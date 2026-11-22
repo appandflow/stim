@@ -357,6 +357,20 @@ so none ever runs beside another.
   A resumed saved output needs its current exact registry key or one targeted
   discovery proof. A rewritten registry alias with no current discovery route
   stays kept rather than resolving every registered root again per path.
+- Other acting ladder units hand off after a whole parked-device operation,
+  shared-cache trim or empty, rung 6 planned action, history action group, or
+  tool-cache plan has returned. The next operation checks cancellation and
+  current volume eligibility after reacquiring its turn; existing pressure
+  checks still decide whether to continue. Critical parked-device cleanup
+  retains its all-parked policy, and explicit unmeasured force retains its
+  all-volume scope. Atomic-cache claims, native children and their final
+  accounting stay within a unit, as do grouped recordings, archives and
+  multi-path tool commands. Rung 0's per-device and rung 4's stage/stop loops
+  still need boundaries outside each completed teardown or workspace claim;
+  no nested lock or claim is suspended by these outer-action boundaries.
+  The final tool cleanup hands off before inventory/reporting. Acting tool
+  cleanup measures its selected cache after reacquisition for its own credit;
+  surveyed ordering and read-only measurement stay unchanged.
 - The maintenance pass gives up the turn once it deletes nothing more, before
   its discovery scan and census.
 - When the passes thread ends, a disk pass it had not answered fails as
@@ -594,6 +608,19 @@ also holds the newest activity the walk read, and the walk reads at
   high sweep checks the latest disk level before refreshing, so a transition
   to critical skips the refresh. Daemon report mode uses known marks without
   deleting or updating them; explicit dry runs retain discovery previews.
+- The automatic normal dormant pass uses its due-refreshed marks for
+  non-Cargo build-output candidates instead of enumerating those outputs
+  again. Missing, due or uncertain saved evidence keeps that family's outputs.
+  Only selected checkouts read marks, at their disk-turn boundaries; an
+  inaccessible unrelated registration does not stop healthy normal work.
+  Current root and output identities/devices, scope, recognition and Git
+  protections are checked before measurement and under the existing native-run
+  and metro-start claims, together with the full current idle/pin/use checks.
+  The current mark's due state and candidate device are checked again there,
+  including after measurement or a yield.
+  A saved path whose recognition changed stays without finding a replacement.
+  The shared normal checkout/dependency inventory, normal Cargo discovery and
+  policy, whole-worktree removal and explicit discovery previews are unchanged.
   A removal exception remains a failed rung, as before; accounting for bytes
   removed before a later removal failed is an existing separate limitation. Registered
   roots without marks are reported; unmarked discovered roots are not listed
@@ -627,6 +654,16 @@ also holds the newest activity the walk read, and the walk reads at
   Other unproved routes remain conservative and omit totals. An observation older
   than the daemon's existing three-interval late-tick limit is unavailable.
   Reporting starts no discovery or size walk on the socket or doctor path.
+  The same authorized batch optionally publishes saved-candidate coverage for
+  outputs, dependencies and worktrees, deduplicated by kind and stored path.
+  It reports cached known bytes, unknown-size counts and each subtype's own
+  oldest generation, including a verified empty observation. Worktree sizes
+  remain unknown when their producer saved no bytes. Missing subtype evidence
+  is unavailable or partial; partial counters describe only verified saved
+  identities and omit an empty total. Read coverage describes the saved file
+  inventory, not never-marked filesystem roots. These counts and estimates are
+  neither current deletion eligibility nor reclaimed bytes. Publication adds
+  no path probes, discovery, sizing or ordinary status reads.
 - The writer also recognizes untagged Cargo targets by the existing Cargo
   manifest/profile rules and marks targets in the holder's `apps/` and
   `packages/` children. The normal lane reads actual Git holders reached by
@@ -676,10 +713,27 @@ also holds the newest activity the walk read, and the walk reads at
   dependency symlinks. Restoring that detail from current targeted evidence
   remains required. Explicit read-only dry runs retain discovery previews.
   Normal dependency deletion and its thresholds are unchanged.
-- Worktree marks and pressure discovery, normal mark-first
+- The scheduled normal worktree inventory also publishes an optional section,
+  preserving actual clean/dirty facts separately from archive eligibility,
+  HEAD/source identity, finish and activity times, exact last Stim use and
+  its existing keep verdict. It writes no mark in a read-only preview.
+  Newly observed Git activity or a finish event can select the worktree
+  section's active cadence without advancing output or dependency stamps.
+  All represented sections retain their independent dirty watermark.
+- Acting rung 7 reports saved worktrees only. It preserves finished-worktree
+  grace, the empty-branch activity floor, and the optional pushed-idle policy,
+  then rechecks selected worktrees with current local/cached Git, scope,
+  path/device, pin and claim facts and one shared device/agent inventory.
+  Automatic-only roots, custom ignored paths, hidden/sparse index flags and
+  current Pod churn stay uncertain where proving removal would need a
+  dependency or filesystem walk. Pressure performs no such walks, full
+  worktree collection, fetch or pull-request refresh. Missing, due,
+  dirty or uncertain evidence stays explicitly unknown. Normal removal and
+  its archive and final-lock safeguards are unchanged.
+- Normal mark-first
   scheduling, per-candidate disk-turn yielding and yield ranking remain
   pending. The no-discovery guarantee applies to output rung 1 and Cargo
-  pressure candidate selection, not the other maintenance stages or normal
+  pressure candidate selection and saved dependency/worktree reports, not the other maintenance stages or normal
   size/cap passes. `stim gc --dry-run` retains discovery previews.
 
 Reason: planning dominates a pressure pass (rung 5's evidence loop took about
@@ -699,6 +753,32 @@ complete one. A late native read cannot publish its result. Node's synchronous
 filesystem calls inside the output checks (including regenerable-directory
 metadata checks and the Metro package-name read) remain noninterruptible, so
 this is an asynchronous-read deadline, not a hard bound on the whole mark.
+
+## Saved candidate order
+
+Rung and substep order stay unchanged. Within the stopped-output family,
+individual saved paths go in descending cached-byte order, with kept paths
+last. A known zero comes before an unknown size; ties and unknowns retain
+input order. The bytes remain approximate yield hints, not exact space freed
+or permission to delete. Ordering starts no size walk. Per-path output
+actions name the saved folder in `target` and the checkout in `workspace`;
+other action families and grouped workspace maintenance actions keep their
+existing target meaning.
+
+A candidate actually evaluated and refused gains a keep reason on its exact
+kind and path until its checkout is marked again. Pressure clearing and a
+healthy volume exclude candidates from that pass without a keep hint. The
+synchronous keep update preserves the current mark generation, dirty time
+and siblings. Mark-based read-only reports use the same saved order and current refusal
+evidence without writing keep hints. Explicit force dry-runs keep their fresh,
+grouped preview semantics.
+
+Cargo pressure planning uses its existing saved-size order at every
+entrypoint, with individual keep hints last. A cached measurement from before
+an acting pressure trim attempt stays unknown until a newer measurement
+exists. Sorting preserves the original action objects and their private
+saved-mark proof. A newly read mark replaces old keep hints; the existing
+per-candidate safety, lock and volume rechecks still decide whether to act.
 
 ## Each rung frees only the volumes under pressure
 
