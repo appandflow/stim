@@ -365,12 +365,26 @@ so none ever runs beside another.
   retains its all-parked policy, and explicit unmeasured force retains its
   all-volume scope. Atomic-cache claims, native children and their final
   accounting stay within a unit, as do grouped recordings, archives and
-  multi-path tool commands. Rung 0's per-device and rung 4's stage/stop loops
-  still need boundaries outside each completed teardown or workspace claim;
-  no nested lock or claim is suspended by these outer-action boundaries.
+  multi-path tool commands. No nested lock or claim is suspended by these
+  outer-action boundaries.
   The final tool cleanup hands off before inventory/reporting. Acting tool
   cleanup measures its selected cache after reacquisition for its own credit;
   surveyed ordering and read-only measurement stay unchanged.
+- An owned rung 0 pass hands off between parked and deferred simulator
+  shutdowns and after the final group. Native shutdown, pool ownership and
+  deferred-marker changes settle first. The next helper rechecks current
+  parked ownership or the exact deferral and workspace use. A pre-handoff
+  stopped/absent native listing cannot clear a deferral: the owned pass keeps
+  that marker for a later fresh-inventory tick. Ordinary tick
+  maintenance supplies no disk callback; forced selection stays unchanged.
+- Rung 4's pressure ladder hands off between whole dormant workspaces and
+  before leaving the rung. Acting admission refreshes the exact registration
+  and device-volume gate; the existing claimed stage checks idle/activity and
+  pins again, using current measured urgency unless explicitly forced. A
+  resumed owned action keeps an already-completed dormant record under the
+  workspace claim. All devices and logs of one workspace remain under that stage's
+  claim. The ordinary activity pass and finer in-claim loops stay separate.
+  Read-only passes neither yield nor refresh their captured project selection.
 - The maintenance pass gives up the turn once it deletes nothing more, before
   its discovery scan and census.
 - When the passes thread ends, a disk pass it had not answered fails as
@@ -704,6 +718,17 @@ also holds the newest activity the walk read, and the walk reads at
   shared dirty watermark; dependency-only writes preserve the output
   generation. Missing or malformed optional evidence leaves output marks
   valid and dependency eligibility unknown.
+- The acting normal linked-dependency phase selects its saved dependency
+  generation inside the existing current Git-holder inventory. A missing or
+  due subtype gets the existing complete inventory and publication first;
+  failed publication keeps it. A fresh subtype supplies only its saved paths
+  that remain fixed dependency locations of the current holder and keys.
+  Partial saved selections never replace a complete generation. Scope,
+  membership, path/device, current generation and dormant settings are checked
+  before ranking and again through the existing claimed deletion recheck.
+  Existing process, activity, tracked-file, pin, lock, install-edit and size
+  protections remain. Source dependencies and explicit previews keep their
+  existing collection path.
 - Acting pressure dependency reports use saved candidates, cached estimates
   and targeted current scope, membership, path/device, Git role/lock,
   pin, activity and warm checks. They discover no dependency candidates,
