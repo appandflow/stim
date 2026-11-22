@@ -605,9 +605,10 @@ also holds the newest activity the walk read, and the walk reads at
   the existing discovery policy with a required target set: only those roots
   and their repository sources are considered as children. It lists no
   sibling-parent folder and does no full discovery or source walk. Current
-  git worktree membership and sibling/explicit-root recognition decide scope;
-  scan-only marks stay pending the targeted sentinel proof in #6093. Native
-  identity is used for both targets and registered coverage. Repository Git
+  Git worktree membership and sibling or explicit-root recognition decide
+  those routes. A scan-only mark must pass the targeted scan sentinel and
+  path-safety checks for its recorded native identity (#6115). Native identity
+  is used for both targets and registered coverage. Repository Git
   commands have 3-second deadlines and bypass per-worktree path-cache probes;
   filesystem identity reads share the single outstanding-read slot. An
   unresolved route keeps the mark. Canonical root/output paths
@@ -774,11 +775,14 @@ also holds the newest activity the walk read, and the walk reads at
   generation, identity/device and membership are checked under the existing
   removal claims in addition to the independent deletion, archive, grace,
   edit, pin and in-use safeguards. Saved data grants no merge or archive authority.
-- Normal mark-first
-  scheduling, per-candidate disk-turn yielding and yield ranking remain
-  pending. The no-discovery guarantee applies to output rung 1 and Cargo
-  pressure candidate selection and saved dependency/worktree reports, not the other maintenance stages or normal
-  size/cap passes. `stim gc --dry-run` retains discovery previews.
+- Normal acting cleanup can yield between individual saved outputs and between
+  dependency or worktree deletion units after their claims settle. Current scope
+  and use are checked again before the next action. Saved output paths and
+  dependency candidates use cached size estimates for their respective rankings.
+  Critical and hard-floor output and Cargo selection and the saved dependency
+  and worktree pressure reports avoid fresh candidate discovery. High pressure
+  can refresh outputs and Cargo targets while still short. Ordinary size/cap
+  passes and `stim gc --dry-run` retain their existing discovery paths.
 
 Reason: planning dominates a pressure pass (rung 5's evidence loop took about
 13,300 s for 0 bytes on the loaded MacBook), and every pass repeats the
@@ -1162,9 +1166,9 @@ implementer of #5942 and its reviews, not by the maintainer.
 
 On macOS, one packaged `stim-fsevents` child of stimd replays filesystem
 history and then streams changed checkout roots. The watched roots come from
-current authorized marks, grouped by their recorded source device; newly
-unmarked roots are already due. Scan-only roots whose current route cannot yet
-be proved stay outside this watch set until [#6093](https://github.com/appandflow/stim/issues/6093).
+current authorized marks, grouped by their recorded source device. New roots
+without marks are already due. A scan-only root enters the watch set after
+its recorded route passes targeted sentinel and path-safety checks (#6115).
 A root-list change replaces the watch with a
 new generation. Output indexes belong only to that generation, and older
 output cannot index the replacement list or advance its checkpoint.

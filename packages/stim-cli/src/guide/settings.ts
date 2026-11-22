@@ -34,7 +34,7 @@ android.keystorePassword is sensitive: its value prints as ******** in every
 output, and a committed .stim.json takes only an \`env:\` or \`file:\`
 reference, never the password itself.
 
-The JSON Schema for .stim.json ships in the stim package as
+The stim package ships the .stim.json schema at
 dist/settings.schema.json. Point an editor at it with a top-level
 "$schema": "${SETTINGS_SCHEMA_URL}"; Stim ignores
 that key. $defs.machine describes the machine settings, and every setting
