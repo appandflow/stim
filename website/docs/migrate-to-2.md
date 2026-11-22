@@ -33,7 +33,7 @@ If `stim service uninstall` reports that the service's daemon is still listening
 
 The live 1.40-to-2.0 upgrade checks kept the existing Metro process and verified the same bundle on macOS, Linux, and Windows. macOS and Linux exercised legacy daemon takeover. Windows started its first resident daemon while the 1.40 Metro was still running. [Upgrade results](https://github.com/appandflow/stim/issues/5590#issuecomment-6888597398)
 
-Update the phone app alongside Desktop if you use it. Upgrades with paired clients and mixed-version app and engine combinations are still being verified. [App and engine compatibility checks](https://github.com/appandflow/stim/issues/5593)
+Update the phone app alongside Desktop if you use it. The [recorded mixed-version checks](https://github.com/appandflow/stim/issues/5593) ran the new phone against 1.40 and 2.0, the old phone against 2.0, and the new Desktop with its 2.0 engine. The new Desktop against a 1.40 LAN engine could not connect (D2), so that case is a remaining verification gap. Desktop 0.3.0 against 2.0 was skipped because a matching Desktop release ships with 2.0; do not rely on the old Desktop connecting.
 
 ## Let an agent migrate
 
@@ -61,11 +61,15 @@ stim gc --dry-run --json
 stim gc --dry-run --pressure high`}
 />
 
-- `--delete` is gone. Use plain `stim gc` to apply the measured level after reviewing a dry run.
+- `--delete` is gone. Use plain `stim gc` to apply the measured level after reviewing a dry run. Acting GC, Desktop item deletion, native-build headroom and background cleanup enter the same daemon-owned queue; a compatible request can join a pass already doing the work.
 - `--cache`, `--older-than`, and `--worktrees` are gone. Review the [maintenance settings](./settings.md#automatic-maintenance) for age and worktree policy. Use `--pressure normal`, `high`, or `critical` to choose a level for one pass.
 - `normal` includes age and dormancy cleanup, such as eligible worktree dependencies, parked devices, and unused iOS simulator runtimes. It can also clear dependencies from a dormant source checkout. `high` also applies pressure cleanup to idle workspaces and trims caches. `critical` can empty shared Stim caches and clean other tools' caches on the default home. An explicit `--pressure critical` runs the last stage even if space is recovered earlier. [Full cleanup rules](./commands.md#gc)
+- Measured disk-pressure cleanup consumes saved candidate records, rechecks current use and ownership on the selected volume, and stops when pressure clears. Missing or unreadable evidence is not permission to delete. The pressure steps for linked-worktree dependencies, finished worktrees and source-checkout dependencies report candidates they keep. `stim gc` includes those reports; the automatic pressure pass does not. Ordinary eligible age and dormancy cleanup remains separate.
+- Idle Cargo and other regenerable build output may need a rebuild if a new build starts after cleanup checked for use. Cargo locks and regular Solana keypairs stay protected, and Exact targets use Exact’s cleaner. Cleanup does not inspect PATH: a command linked into a deleted output may need rebuilding. This loss budget does not extend to source, worktrees or dependency folders.
+- Explicit cache and archive item deletion can return `pending` after eligible directories move to owned trash. `maintenance.pendingDelete` is the count and estimated bytes awaiting the queued drain, not reclaimed space. Unsupported moves use in-place deletion. `stim doctor` reports verified typed trash pending over 24 hours and overdue cleanup marks without deleting anything.
+- Before a native build, Stim requests queued headroom on the volume it will use. The 5 GB `disk.hardFloorGb` refusal floor is unchanged from 1.40; a run can return `STIM_LOW_DISK` if a queued attempt cannot bring it above the floor. `daemon.mode off` and `report` still do not authorize automatic deletion.
 - `stim worktree remove` and the automatic sweep keep a changed `project.pbxproj` and any `ios/Podfile.lock` change they cannot prove came from `pod install`. The proof is `Pods/Manifest.lock` holding the same text, or, when gc deleted `Pods`, the lock hash gc recorded. `worktree remove` refuses a changed `project.pbxproj`, and a tracked file marked `assume-unchanged` or `skip-worktree`, naming the file. Commit or discard the change, or pass `--force`.
-- Review configured `maintenance.discoverRoots` in the dry run. A root you explicitly configured brings eligible checkouts under the cleanup rules even if the root is in a home dot-folder or the system temp directory. [Discovery scope](./worktrees.md#checkouts-stim-never-ran-in)
+- Automatic discovery (`maintenance.autoDiscover`) defaults to off. Cleanup still covers registered workspaces and explicit `maintenance.discoverRoots`; review those roots in the dry run. A root you explicitly configured brings eligible checkouts under the cleanup rules even if the root is in a home dot-folder or the system temp directory. [Discovery scope](./worktrees.md#checkouts-stim-never-ran-in)
 
 If you relied on the 1.40 defaults, review these values. An explicitly configured value still takes precedence.
 
@@ -75,6 +79,7 @@ If you relied on the 1.40 defaults, review these values. An explicitly configure
 | `maintenance.olderThanDays` | 7     | 3    |
 | `disk.minFreeGb`            | 20    | 40   |
 | `disk.criticalFreeGb`       | 6     | 20   |
+| `disk.hardFloorGb`          | 5     | 5    |
 | `ios.simslim`               | `off` | `on` |
 
 These commands keep the 1.40 dormancy and age thresholds.
