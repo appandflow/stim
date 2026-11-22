@@ -718,7 +718,7 @@ also holds the newest activity the walk read, and the walk reads at
   shared dirty watermark; dependency-only writes preserve the output
   generation. Missing or malformed optional evidence leaves output marks
   valid and dependency eligibility unknown.
-- The acting normal linked-dependency phase selects its saved dependency
+- The acting normal dependency phases select their saved dependency
   generation inside the existing current Git-holder inventory. A missing or
   due subtype gets the existing complete inventory and publication first;
   failed publication keeps it. A fresh subtype supplies only its saved paths
@@ -727,16 +727,24 @@ also holds the newest activity the walk read, and the walk reads at
   membership, path/device, current generation and dormant settings are checked
   before ranking and again through the existing claimed deletion recheck.
   Existing process, activity, tracked-file, pin, lock, install-edit and size
-  protections remain. Source dependencies and explicit previews keep their
-  existing collection path.
+  protections remain. Source eligibility starts from saved paths rather than
+  probing for new trees; missing or due observations go through full normal
+  collection before selection. Source grouping, current linked-worktree sharing,
+  copied-from activity and exclusive warm claims remain required. Explicit
+  previews keep their existing collection path.
 - Acting pressure dependency reports use saved candidates, cached estimates
   and targeted current scope, membership, path/device, Git role/lock,
   pin, activity and warm checks. They discover no dependency candidates,
   measure no new sizes and delete nothing. Missing, due or dirty evidence
-  is reported as unknown. Source sharing with other linked worktrees stays
-  explicitly unknown: the pressure report does not scan those worktrees for
-  dependency symlinks. Restoring that detail from current targeted evidence
-  remains required. Explicit read-only dry runs retain discovery previews.
+  is reported as unknown. For a validated source dependency, the current Git
+  worktree list supplies fixed matching dependency-link locations. A current
+  direct link into that saved path reports its borrower. One supervised Node
+  query uses native canonical paths, with a three-second command timeout and
+  at most 64 total candidate–borrower locations per source; its JSON input is capped at 64 KiB.
+  No recursive listing or size walk runs, and an optional stalled lookup does
+  not occupy the passes isolate's shared filesystem-read slot. A negative, changed, deeper, inaccessible or timed-out
+  link remains sharing-unknown, never evidence that the source is unshared.
+  Explicit read-only dry runs retain discovery previews.
   Normal dependency deletion and its thresholds are unchanged.
 - The scheduled normal worktree inventory also publishes an optional section,
   preserving actual clean/dirty facts separately from archive eligibility,
@@ -755,6 +763,17 @@ also holds the newest activity the walk read, and the walk reads at
   worktree collection, fetch or pull-request refresh. Missing, due,
   dirty or uncertain evidence stays explicitly unknown. Normal removal and
   its archive and final-lock safeguards are unchanged.
+- The acting normal worktree planner uses a fresh clean finished observation
+  as a shortlist for the existing current reconciliation, reusing its current
+  branch-status read. Dirty or unknown status, empty branches and opted-in
+  pushed-idle cleanup retain their existing planner path. A fresh clean
+  unfinished observation with unchanged HEAD and membership defers external
+  completion until refresh. Omitted roots never publish partial generations.
+  Missing or due observations use the complete current producer first;
+  failed publication keeps a clean finished removal. Current saved scope,
+  generation, identity/device and membership are checked under the existing
+  removal claims in addition to the independent deletion, archive, grace,
+  edit, pin and in-use safeguards. Saved data grants no merge or archive authority.
 - Normal mark-first
   scheduling, per-candidate disk-turn yielding and yield ranking remain
   pending. The no-discovery guarantee applies to output rung 1 and Cargo
