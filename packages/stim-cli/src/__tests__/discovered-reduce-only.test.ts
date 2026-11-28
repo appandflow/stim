@@ -187,8 +187,8 @@ describe('checkouts found through a tool folder or the full scan', () => {
 
   describe('the artifact and dependency route for a scan-found linked worktree', () => {
     const operation = () => testContext({ env: {} });
-    const scanFoundWorktree = () => {
-      const found = worktree(join(base, 'home', 'projects', 'feature-wt'), 'feature');
+    const scanFoundWorktree = (at = 'feature-wt') => {
+      const found = worktree(join(base, 'home', 'projects', at), 'feature');
       mkdirSync(join(found, 'node_modules', '.bin'), { recursive: true });
       writeFileSync(join(found, 'node_modules', '.bin', 'tool'), '#!/bin/sh\n');
       age(found);
@@ -241,8 +241,8 @@ describe('checkouts found through a tool folder or the full scan', () => {
     });
 
     it('keeps node_modules of a worktree inside a discover root that does not reach its repository', async () => {
-      autoConfig({ discoverRoots: [join(base, 'home')] });
-      const { modules } = scanFoundWorktree();
+      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+      const { modules } = scanFoundWorktree(join('org', 'feature-wt'));
       expect((await candidates()).skips.map((skip) => skip.target)).toEqual([modules]);
     });
 
