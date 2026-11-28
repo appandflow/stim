@@ -20,6 +20,7 @@ import {
   isJsonObject,
   isSensitiveReference,
   SETTING_SCOPES,
+  formerSettingDefinition,
   settingDefinition,
   settingValueError,
   type SettingDefinition,
@@ -30,7 +31,9 @@ import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
 
 export function requireSetting(key: string): SettingDefinition {
-  const setting = settingDefinition(key);
+  // compat C35 permanent
+  const setting = settingDefinition(key) ?? formerSettingDefinition(key);
+  // compat end
   if (setting) return setting;
   throw new SettingsRefusal(
     'STIM_BAD_ARG',
@@ -149,9 +152,10 @@ function writeSetting(
   scope: SettingScope,
   value: unknown,
   signal?: AbortSignal,
+  key = setting.key,
 ) {
   if (scope === 'committed') return writeCommitted(committedTarget(context, setting), setting.key, value, signal);
-  if (scope === 'machine') return writeConfigSettingAsync({ scope }, setting.key, value, signal);
+  if (scope === 'machine') return writeConfigSettingAsync({ scope }, key, value, signal);
   if (scope === 'workspace')
     return writeConfigSettingAsync({ scope, projectPath: context.projectPath! }, setting.key, value, signal);
   return writeConfigSettingAsync({ scope, gitCommonDir: context.gitCommonDir! }, setting.key, value, signal);
@@ -175,8 +179,10 @@ export async function mutateSetting(
   },
 ): Promise<SettingWriteResult> {
   signal?.throwIfAborted();
-  const { key } = request;
-  const setting = requireSetting(key);
+  const setting = requireSetting(request.key);
+  // compat C35 permanent
+  const key = request.action === 'unset' && request.key !== setting.key ? request.key : setting.key;
+  // compat end
   const scope = readScope(request.scope, setting);
   const value = request.action === 'set' ? parseSettingValue(setting, request.value) : undefined;
   if (setting.sensitive && scope === 'committed' && value !== undefined && !isSensitiveReference(value)) {
@@ -202,7 +208,7 @@ export async function mutateSetting(
   beforeWrite?.(context.projectPath);
   const apply = async (): Promise<SettingWriteResult> => {
     const recording = setting.key === 'recording.enabled' ? recordingLayers() : null;
-    const changed = await writeSetting(context, setting, scope, value, signal);
+    const changed = await writeSetting(context, setting, scope, value, signal, key);
     const updated = await readSettingsContext(cwd, env, undefined, undefined, context.projectPath);
     const recordingsDeleted = recording ? await deleteTurnedOffRecordings(recording) : undefined;
     let entry = settingEntry({ ...updated, desktopInstalled: () => false }, setting);

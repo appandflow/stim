@@ -43,9 +43,17 @@ test('native hosting targets accept tailnet names and ports', () => {
     for (const platform of ['ios', 'android']) expect(validate({ [platform]: { remote } })).toBe(false);
 });
 
-test('maintenance.discoverRoots refuses relative entries, the home folder and the filesystem root', () => {
-  expect(settingValueError('maintenance.discoverRoots', ['/data/projects', '~/Developer'])).toBeNull();
-  expect(settingValueError('maintenance.discoverRoots', ['relative/dir'])).toContain('absolute paths');
-  expect(settingValueError('maintenance.discoverRoots', ['~'])).toContain('too broad');
-  expect(settingValueError('maintenance.discoverRoots', ['/'])).toContain('too broad');
+test('the machine schema accepts a config that still uses maintenance.discoverRoots, without listing it as a setting', () => {
+  const schema = settingsJsonSchema();
+  const validate = new Ajv({ strict: false }).compile({ $defs: schema.$defs, $ref: '#/$defs/machine' });
+  expect(validate({ maintenance: { discoverRoots: ['/old'] } })).toBe(true);
+  expect(validate({ maintenance: { discoverRoot: ['/old'] } })).toBe(false);
+  expect(JSON.stringify(schema)).not.toContain('"key":"maintenance.discoverRoots"');
+});
+
+test('maintenance.managedFolders refuses relative entries, the home folder and the filesystem root', () => {
+  expect(settingValueError('maintenance.managedFolders', ['/data/projects', '~/Developer'])).toBeNull();
+  expect(settingValueError('maintenance.managedFolders', ['relative/dir'])).toContain('absolute paths');
+  expect(settingValueError('maintenance.managedFolders', ['~'])).toContain('too broad');
+  expect(settingValueError('maintenance.managedFolders', ['/'])).toContain('too broad');
 });

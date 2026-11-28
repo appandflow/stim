@@ -258,7 +258,7 @@ test('unrelated scan state never resolves the build-worker exclusion', async () 
   await refresh();
   const pathReader = vi.spyOn(gcPaths, 'realpathAsync');
   writeFileSync(discoveryScanFile(), JSON.stringify({ ...readDiscoveryScan(), found: [] }));
-  const configured = { ...config, maintenance: { autoDiscover: true, discoverRoots: [dirname(root)] } };
+  const configured = { ...config, maintenance: { autoDiscover: true, managedFolders: [dirname(root)] } };
   expect((await targetedCheckouts(configured, [], [root])).map(({ path }) => path)).toEqual([root]);
   expect(pathReader).not.toHaveBeenCalled();
 });

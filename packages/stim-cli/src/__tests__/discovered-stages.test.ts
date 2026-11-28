@@ -65,7 +65,7 @@ describe('a discovered checkout in the idle stages', () => {
     for (const path of [app, join(app, 'package.json'), join(app, 'android'), join(app, 'android', 'app')])
       utimesSync(path, old, old);
     utimesSync(join(app, 'android', 'app', 'build'), old, old);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
     const probe = vi.spyOn(gitCommands, 'gitAsync');
     const walks = () => probe.mock.calls.filter(([cwd, args]) => cwd === app && args[0] === 'check-ignore').length;
     const operation = testContext();
@@ -90,7 +90,7 @@ describe('a discovered checkout in the idle stages', () => {
     const app = join(roots, 'app');
     for (const dir of ['android', ...dirs]) mkdirSync(join(app, dir), { recursive: true });
     writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {}, idle };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, idle };
     saveConfig(config);
     return { app, config };
   };
@@ -130,7 +130,7 @@ describe('a discovered checkout in the idle stages', () => {
     const roots = join(base, 'roots');
     const app = join(roots, 'app');
     repo(app);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {}, idle: sourcePassOnly };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, idle: sourcePassOnly };
     saveConfig(config);
     const target = join(app, 'node_modules');
     const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
@@ -180,7 +180,7 @@ describe('a discovered checkout in the idle stages', () => {
       ])
         utimesSync(entry, aged, aged);
     }
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {}, idle: sourcePassOnly };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, idle: sourcePassOnly };
     saveConfig(config);
     const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const target = join(stalledApp, 'node_modules');
@@ -242,7 +242,12 @@ describe('a discovered checkout in the idle stages', () => {
         utimesSync(dir, aged, aged);
       };
       for (const dir of [main, linked, app]) age(dir);
-      const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {}, idle: sourcePassOnly };
+      const config: Config = {
+        maintenance: { managedFolders: [roots] },
+        projects: {},
+        repos: {},
+        idle: sourcePassOnly,
+      };
       saveConfig(config);
       const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
       const linkedTree = join(linked, 'node_modules');
@@ -285,7 +290,7 @@ describe('a discovered checkout in the idle stages', () => {
       join(app, 'android', 'app', 'build'),
     ])
       utimesSync(path, old, old);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
 
     const idle = await stoppedOutputCandidates(config, reading, day);
     expect(idle.map((entry) => entry.path)).toEqual([app]);
@@ -318,7 +323,7 @@ describe('a discovered checkout in the idle stages', () => {
       utimesSync(path, old, old);
     for (const name of ['package.json', '.gitignore']) utimesSync(join(app, name), old, old);
     for (const name of ['index', 'HEAD', join('logs', 'HEAD')]) utimesSync(join(app, '.git', name), old, old);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
     const projectsBefore = JSON.stringify(loadConfig()?.projects ?? {});
 
     const candidates = await stoppedOutputCandidates(config, reading, day);
@@ -367,7 +372,7 @@ describe('a discovered checkout in the idle stages', () => {
 
   it('never deletes the untagged target/ of an idle Cargo workspace root whole', async () => {
     const root = cargoWorkspace();
-    const config: Config = { maintenance: { discoverRoots: [join(base, 'roots')] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [join(base, 'roots')] }, projects: {}, repos: {} };
     saveConfig(config);
 
     expect(await stoppedOutputCandidates(config, reading, day)).toEqual([]);
@@ -382,7 +387,7 @@ describe('a discovered checkout in the idle stages', () => {
     writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
     mkdirSync(join(root, 'target', extra, '..'), { recursive: true });
     writeFileSync(join(root, 'target', extra), 'x');
-    const config: Config = { maintenance: { discoverRoots: [join(base, 'roots')] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [join(base, 'roots')] }, projects: {}, repos: {} };
     saveConfig(config);
 
     expect(await stoppedOutputCandidates(config, reading, day)).toEqual([]);
@@ -425,7 +430,7 @@ describe('a discovered checkout in the idle stages', () => {
     for (const dir of [join(mono, '.git'), join(mono, '.git', 'worktrees', 'mono-wt')])
       for (const name of ['index', 'HEAD', join('logs', 'HEAD')])
         if (existsSync(join(dir, name))) utimesSync(join(dir, name), old, old);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
 
     saveConfig(config);
     expect(await stoppedOutputCandidates(config, reading, day)).toEqual([]);

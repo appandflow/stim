@@ -80,7 +80,11 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
         const entry = settingEntry(context, setting);
         const value = scope ? (entry.layers[scope] ?? null) : entry.value;
         if (wantsJson(opts.json, parent)) {
-          io.out(JSON.stringify(scope ? { key, scope, file: layerFile(context, scope, setting), value } : entry));
+          io.out(
+            JSON.stringify(
+              scope ? { key: setting.key, scope, file: layerFile(context, scope, setting), value } : entry,
+            ),
+          );
           return;
         }
         if (value === null) return;

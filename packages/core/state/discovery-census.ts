@@ -10,9 +10,9 @@ import { discoveryCensusFile } from './paths.ts';
 export interface CensusFind {
   path: string;
   kind: 'reduce-only' | 'dot-folder' | 'untracked' | 'unchecked';
-  /** The folder whose direct children include the checkout, the one `maintenance.discoverRoots` would take. */
+  /** The folder whose direct children include the checkout, the one `maintenance.managedFolders` would take. */
   folder: string;
-  /** Whether `maintenance.discoverRoots` can name `folder`: the home folder and the folders holding it cannot. */
+  /** Whether `maintenance.managedFolders` can name `folder`: the home folder and the folders holding it cannot. */
   adoptable: boolean;
   /** When its build output was last measured, epoch ms; 0 when it was not measured yet. */
   evaluatedAt: number;
@@ -50,7 +50,7 @@ export interface DiscoveryCensus {
   at: number;
   /** The `ranAt` of the scan it was derived from. */
   scanRanAt: number;
-  /** The `maintenance.discoverRoots` entries it was classified under, as absolute paths. */
+  /** The `maintenance.managedFolders` entries it was classified under, as absolute paths. */
   roots: string[];
   /** The existing, non-broad folders of `roots` with symlinks resolved, as the classification used; commands compare strings only. */
   canonicalRoots: string[];

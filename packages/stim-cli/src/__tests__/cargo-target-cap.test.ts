@@ -141,7 +141,7 @@ describe('the Cargo target cap over a root target/', () => {
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-cargo-cap-')));
     vi.stubEnv('STIM_HOME', join(base, 'home'));
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [join(base, 'roots')] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(base, 'roots')] } });
     main = join(base, 'roots', 'main');
     mkdirSync(main, { recursive: true });
     writeFileSync(join(main, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
@@ -315,7 +315,7 @@ describe('the Cargo target cap over a root target/', () => {
     const [action] = (await planCargoTargets({ sizes, settings, pinned: () => false, now: Date.now() })).actions;
     if (!action) throw new Error('no trim was planned');
 
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [] } });
     const outcome = await trimCargoTargetAction(action);
 
     expect(outcome.status).toBe('kept');
@@ -343,7 +343,7 @@ describe('the Cargo target cap over a root target/', () => {
       version: 2,
       projects: {},
       repos: {},
-      maintenance: { discoverRoots: [dotfolder, scratch, ok] },
+      maintenance: { managedFolders: [dotfolder, scratch, ok] },
     });
     for (const folder of [dotfolder, scratch, ok]) {
       const app = join(folder, 'app');

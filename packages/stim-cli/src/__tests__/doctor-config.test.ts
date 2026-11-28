@@ -85,6 +85,46 @@ test('a removed name in the machine config file is an inert key', () => {
   }
 });
 
+test('maintenance.discoverRoots is inert only while maintenance.managedFolders is set, with a fix that keeps that list', () => {
+  const findings = (maintenance: SettingsObject) =>
+    checkMachineSettings({
+      settings: {},
+      layers: [{ scope: 'machine', file: MACHINE, settings: {} }],
+      projectRoot: '/app',
+      optimizations: resolveOptimizations({}, {}),
+      exists: () => false,
+      env: {},
+      machineConfig: { version: 2, projects: {}, repos: {}, maintenance },
+    });
+  expect(findings({ discoverRoots: ['/old'] })).toEqual([]);
+  expect(findings({ discoverRoots: ['/old'], managedFolders: ['/new'] })).toEqual([
+    expect.objectContaining({
+      title: 'A key in the config is inert',
+      fix: 'Run `stim settings unset maintenance.discoverRoots --scope machine`, which removes only maintenance.discoverRoots and keeps maintenance.managedFolders.',
+    }),
+  ]);
+});
+
+test('maintenance.discoverRoots in a project layer gets the plain inert note, whatever the machine config sets', () => {
+  const committed = { maintenance: { discoverRoots: ['/stray'] } };
+  expect(
+    checkMachineSettings({
+      settings: committed,
+      layers: [{ scope: 'committed', file: '/app/.stim.json', settings: committed }],
+      projectRoot: '/app',
+      optimizations: resolveOptimizations({}, {}),
+      exists: () => false,
+      env: {},
+      machineConfig: { version: 2, projects: {}, repos: {}, maintenance: { managedFolders: ['/new'] } },
+    }),
+  ).toEqual([
+    expect.objectContaining({
+      title: 'A key in the config is inert',
+      fix: 'Remove maintenance.discoverRoots from /app/.stim.json.',
+    }),
+  ]);
+});
+
 test('a literal dotted machine property gives no finding about the project setting it spells', () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-dotted-'));
   const before = process.env.STIM_HOME;

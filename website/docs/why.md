@@ -64,7 +64,7 @@ Beyond its own resources, Stim watches CPU, memory and disk for the whole
 machine. It sets concurrency limits so builds, devices and test runs wait their
 turn instead of overloading it. When disk or memory runs low, Stim reclaims it.
 With `maintenance.autoDiscover` on, or folders named in
-`maintenance.discoverRoots`, it also reaches checkouts no `stim` command ran in.
+`maintenance.managedFolders`, it also reaches checkouts no `stim` command ran in.
 [How cleanup works](./maintenance.md) lists what it frees.
 
 ## Why run locally

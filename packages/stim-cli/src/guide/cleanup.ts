@@ -948,7 +948,7 @@ SWEEPING FINISHED WORKTREES
   worktree is managed when a registered project or a workspace.json root lies
   in it, or when discovery finds it (DISCOVERED CHECKOUTS below); a linked
   worktree that none of these names (with maintenance.autoDiscover off, the
-  default, or in a scoped STIM_HOME, every one outside maintenance.discoverRoots
+  default, or in a scoped STIM_HOME, every one outside maintenance.managedFolders
   that no stim command ran in) is reported as not-registered and kept, however
   merged or idle; \`worktree remove\` still
   removes it on request. A worktree is finished when
@@ -1259,7 +1259,7 @@ ORPHANED WORKSPACE DIRECTORIES
 DISCOVERED CHECKOUTS
 A checkout no stim command ran in is managed like a registered workspace once
 discovery finds it. By default (maintenance.autoDiscover false) discovery reads
-only maintenance.discoverRoots (a machine setting: absolute paths below the home
+only maintenance.managedFolders (a machine setting: absolute paths below the home
 folder, a leading ~ expanded; the home folder and / are refused, and doctor
 reports one that is not a folder): its direct children and the linked worktrees
 of their repositories that lie inside it. With
@@ -1270,26 +1270,26 @@ repository, and the two reduce-only sources below. While it is off, the daemon
 still scans and measures, and stim doctor reports a note
 (auto-discover-suggested) when checkouts only automatic discovery would reach
 hold at least 10 GiB of measured build output, with both commands: turn it on,
-or add their folders to maintenance.discoverRoots. Rules below for siblings,
+or add their folders to maintenance.managedFolders. Rules below for siblings,
 worktrees outside roots and reduce-only finds apply only with it on. The
 node_modules and Pods of a checkout only automatic discovery found, reduce-only
 ones included, stay while the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
 finished worktree removal do not wait for it. The setting never affects
-registered workspaces or maintenance.discoverRoots checkouts. A child counts only when Stim's project detection recognises it as
+registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
 a project it handles, itself or through a direct child of its apps, examples or
 packages folder; of a plain Node checkout (git, a root package.json) only its
 finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
 inside its repository's main checkout folder, a folder holding a known project,
-or a maintenance.discoverRoots folder; every other worktree (another tool's
+or a maintenance.managedFolders folder; every other worktree (another tool's
 home, a pin checkout) is listed by stim gc --dry-run as outside the folders Stim
 manages and gets no action of any kind. Nothing under the system temporary
 directory or a dot-folder directly inside the home directory is ever touched,
-except inside a maintenance.discoverRoots folder, which is always considered,
+except inside a maintenance.managedFolders folder, which is always considered,
 and the ~/.codex/worktrees worktrees below, which are only reduced.
 A worktree nested in a registered root is left to that workspace. The home
 directory and / are never a folder that holds known projects. A scoped
-STIM_HOME discovers only from its own maintenance.discoverRoots, whatever
+STIM_HOME discovers only from its own maintenance.managedFolders, whatever
 maintenance.autoDiscover says, and reads no repository. Discovery
 registers nothing, writes nothing and recomputes each run; no git fetch runs in
 a discovered repository and pull requests come from the cache.
@@ -1306,7 +1306,7 @@ folders, other volumes, symlinks, dependency or build folders, deeper
 dot-folders, the Stim home and every dot-folder starting with .stim, the build
 worker root, and the tool homes and caches among the home folder's other
 dot-folders (.npm, .gradle, .cache and the like; .exact is entered), stops at a
-recognised project and goes seven levels deep. A folder that does not answer within 3 seconds is recorded as unreadable, ends that scan early with the finds kept, and is read next scan. Name checkouts in ~/Documents with maintenance.discoverRoots (macOS asks once). The scan has a 45 second budget,
+recognised project and goes seven levels deep. A folder that does not answer within 3 seconds is recorded as unreadable, ends that scan early with the finds kept, and is read next scan. Name checkouts in ~/Documents with maintenance.managedFolders (macOS asks once). The scan has a 45 second budget,
 checked before every read it makes (including every read of the project checks
 below); when it runs out the scan ends truncated as a budget stop and keeps the
 previous finds. It can overrun the budget by at most one read's 3 second timeout,
@@ -1336,7 +1336,7 @@ each recorded checkout again before using it: still a real folder (not a
 symlink), on the home volume, below no skipped folder and still a project;
 anything else is dropped. Checkouts the scan finds under a dot-folder of the
 home folder are recorded in the result and never acted on, because an installed
-tool cannot be told from a checkout there; maintenance.discoverRoots is the way
+tool cannot be told from a checkout there; maintenance.managedFolders is the way
 to manage one. Cleanup does not look at PATH: a command linked into build
 output, dependencies or a Cargo target breaks when that folder goes, until
 rebuilt or reinstalled. A folder read with no answer in 3 seconds stays
@@ -1350,7 +1350,7 @@ finished-worktree check inspects every discovered worktree with git (about 0.14
 seconds each where measured). stim doctor lists the rest and the adopt
 command ("at least": incomplete). Adopting applies the full rules, worktree
 removal included: ask the user. A scoped STIM_HOME uses neither source.
-  stim settings set maintenance.discoverRoots '["~/Developer"]' --scope machine
+  stim settings set maintenance.managedFolders '["~/Developer"]' --scope machine
 Idle, with no Stim activity record, means the newest of its source file writes
 (git-ignored files included; node_modules, Pods and nested worktrees skipped,
 and build, dist, target, .cache and similar folders skipped only where git
@@ -1361,7 +1361,7 @@ evidence that cannot be read keeps it. Its regenerable build outputs go when it 
 node_modules and Pods go too: a linked worktree's after idle.dormantDays (default
 1 day), a main (source) checkout's after idle.sourceDormantDays (default 7 days; 0
 never), by the same evidence, even where no stim command ever ran. For a
-checkout maintenance.discoverRoots does not reach, their going needs
+checkout maintenance.managedFolders does not reach, their going needs
 maintenance.cleanAutoDiscoveredDependencies. A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output

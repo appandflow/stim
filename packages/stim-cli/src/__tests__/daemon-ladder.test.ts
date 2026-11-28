@@ -1512,7 +1512,7 @@ describe('the pressure ladder', () => {
     age(root);
     const operation = testContext();
     const config = input().config;
-    config.maintenance = { autoDiscover: false, discoverRoots: [projects] };
+    config.maintenance = { autoDiscover: false, managedFolders: [projects] };
     saveConfig(config);
     await marks.markWriter(config)({ path: root, at: Date.now(), lastActivityAt: Date.now() - DAY_MS, kept: null });
     expect((await marks.outputMarks(config, operation)).map((mark) => mark.root)).toContain(root);
@@ -1526,7 +1526,7 @@ describe('the pressure ladder', () => {
         lastRung: 1,
         between: async () => {
           handoffs++;
-          saveConfig({ ...config, maintenance: { autoDiscover: false, discoverRoots: [] } });
+          saveConfig({ ...config, maintenance: { autoDiscover: false, managedFolders: [] } });
         },
       },
       pressure('critical'),
@@ -1548,7 +1548,7 @@ describe('the pressure ladder', () => {
     });
     const current = input().config;
     delete current.projects[root];
-    current.maintenance = { discoverRoots: [projects] };
+    current.maintenance = { managedFolders: [projects] };
     saveConfig(current);
 
     await runLadder(

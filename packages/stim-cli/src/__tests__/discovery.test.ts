@@ -289,14 +289,14 @@ describe('discoverCheckouts', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  it('lists only recognised children of maintenance.discoverRoots in a scoped home, writing nothing', async () => {
+  it('lists only recognised children of maintenance.managedFolders in a scoped home, writing nothing', async () => {
     vi.stubEnv('STIM_HOME', join(base, 'home'));
     const roots = join(base, 'roots');
     app(join(roots, 'app'));
     mkdirSync(join(roots, 'docs'));
     mkdirSync(join(roots, 'linked-out'));
     symlinkSync(join(roots, 'app'), join(roots, 'link'));
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
     const found = await discoverCheckouts(config, []);
     expect(found.map(({ path, origin }) => [path, origin])).toEqual([[join(roots, 'app'), 'root']]);
     expect(existsSync(join(base, 'home'))).toBe(false);
@@ -306,7 +306,7 @@ describe('discoverCheckouts', () => {
     vi.stubEnv('STIM_HOME', join(base, 'home'));
     const roots = join(base, 'roots');
     app(join(roots, 'app'));
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
     let release: (value: string) => void = () => {};
     const stuck = answered('/stalled-mount', () => new Promise<string>((resolve) => (release = resolve)), 10).catch(
       () => 'timed out',
@@ -385,7 +385,7 @@ describe('discoverCheckouts', () => {
     const target = join(parent, 'target');
     app(target);
     vi.mocked(realpath).mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'EACCES' }));
-    const config: Config = { projects: {}, repos: {}, maintenance: { discoverRoots: [parent] } };
+    const config: Config = { projects: {}, repos: {}, maintenance: { managedFolders: [parent] } };
 
     expect(await targetedCheckouts(config, [], [target])).toEqual([]);
   });
@@ -401,7 +401,7 @@ describe('discoverCheckouts', () => {
       .mockResolvedValueOnce(parent)
       .mockResolvedValueOnce(target)
       .mockRejectedValueOnce(Object.assign(new Error('denied'), { code: 'EACCES' }));
-    const config: Config = { projects: { [known]: {} }, repos: {}, maintenance: { discoverRoots: [parent] } };
+    const config: Config = { projects: { [known]: {} }, repos: {}, maintenance: { managedFolders: [parent] } };
 
     expect(await targetedCheckouts(config, [known], [target])).toEqual([]);
     expect(vi.mocked(realpath).mock.calls.map(([path]) => path)).toEqual([parent, target, known]);
@@ -464,28 +464,28 @@ describe('discoverCheckouts', () => {
     if (!existsSync(alias)) context.skip();
     const marked = join(alias, 'mobile');
     const registered = join(marked, 'src');
-    const config: Config = { projects: { [registered]: {} }, repos: {}, maintenance: { discoverRoots: [alias] } };
+    const config: Config = { projects: { [registered]: {} }, repos: {}, maintenance: { managedFolders: [alias] } };
 
     expect(await discoverCheckouts(config, [registered])).toEqual([]);
     expect(await targetedCheckouts(config, [registered], [marked])).toEqual([]);
   });
 
-  it('rejects a saved nested standalone checkout after discoverRoots is broadened', async () => {
+  it('rejects a saved nested standalone checkout after maintenance.managedFolders is broadened', async () => {
     vi.stubEnv('STIM_HOME', join(base, 'home'));
     const parent = join(base, 'roots');
     const team = join(parent, 'team');
     const nested = join(team, 'app');
     app(nested);
-    const before: Config = { projects: {}, repos: {}, maintenance: { discoverRoots: [team] } };
+    const before: Config = { projects: {}, repos: {}, maintenance: { managedFolders: [team] } };
     const source = vi.spyOn(worktree, 'resolveSourceCheckoutAsync');
     expect((await targetedCheckouts(before, [], [nested])).map(({ path }) => path)).toEqual([nested]);
 
-    expect(await targetedCheckouts({ ...before, maintenance: { discoverRoots: [parent] } }, [], [nested])).toEqual([]);
+    expect(await targetedCheckouts({ ...before, maintenance: { managedFolders: [parent] } }, [], [nested])).toEqual([]);
     expect(source).not.toHaveBeenCalled();
     source.mockRestore();
   });
 
-  it('keeps maintenance.discoverRoots with automatic discovery off: its children and their worktrees inside it, nothing beside a known repository', async () => {
+  it('keeps maintenance.managedFolders with automatic discovery off: its children and their worktrees inside it, nothing beside a known repository', async () => {
     vi.stubEnv('STIM_HOME', '');
     const commit = (cwd: string) => {
       git(cwd, 'init', '-q', '-b', 'main');
@@ -505,7 +505,7 @@ describe('discoverCheckouts', () => {
     commit(repo);
     git(repo, 'worktree', 'add', '-q', '-b', 'feature', join(base, 'dev', 'feature'));
     app(join(base, 'dev', 'neighbour'));
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: { [repo]: {} }, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: { [repo]: {} }, repos: {} };
 
     expect((await discoverCheckouts(config, [repo])).map(({ path, origin }) => [path, origin])).toEqual([
       [child, 'root'],
@@ -527,7 +527,7 @@ describe('discoverCheckouts', () => {
     git(main, 'worktree', 'add', '-q', '-b', 'child', child);
     const near = join(main, '.worktrees', 'near');
     git(main, 'worktree', 'add', '-q', '-b', 'near', near);
-    const config: Config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
 
     expect((await discoverCheckouts(config, [])).map(({ path, origin }) => [path, origin])).toEqual([
       [child, 'worktree'],
@@ -549,7 +549,7 @@ describe('discoverCheckouts', () => {
     mkdirSync(join(roots, 'lib'));
     writeFileSync(join(roots, 'lib', 'package.json'), '{}');
     const config: Config = {
-      maintenance: { discoverRoots: [roots, join(cli, 'packages')] },
+      maintenance: { managedFolders: [roots, join(cli, 'packages')] },
       projects: {},
       repos: {},
     };
@@ -646,7 +646,7 @@ describe('discoverCheckouts', () => {
           truncation: 'none',
         }),
       );
-      const config: Config = { maintenance: { autoDiscover, discoverRoots: [dev] }, projects: {}, repos: {} };
+      const config: Config = { maintenance: { autoDiscover, managedFolders: [dev] }, projects: {}, repos: {} };
 
       for (const select of autoDiscover ? [{}, { nodeWorktrees: true }] : [{ nodeWorktrees: true }])
         expect((await discoverCheckouts(config, [], undefined, select)).filter(({ path }) => path === mobile)).toEqual([
@@ -746,7 +746,7 @@ describe('discoverCheckouts', () => {
         truncation: 'none',
       }),
     );
-    const config: Config = { maintenance: { autoDiscover: true, discoverRoots: [root] }, projects: {}, repos: {} };
+    const config: Config = { maintenance: { autoDiscover: true, managedFolders: [root] }, projects: {}, repos: {} };
     expect((await discoverCheckouts(config, [])).map(({ path, origin }) => [path, origin])).toEqual([
       [join(root, 'app'), 'root'],
     ]);

@@ -150,7 +150,7 @@ describe('gc marks written by the lane', () => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-gc-marks-')));
     roots = join(base, 'roots');
     vi.stubEnv('STIM_HOME', join(base, 'home'));
-    config = { maintenance: { discoverRoots: [roots] }, projects: {}, repos: {}, idle: { sourceDormantDays: 0 } };
+    config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, idle: { sourceDormantDays: 0 } };
   });
 
   afterEach(() => {

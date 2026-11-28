@@ -47,7 +47,7 @@ function descendable(home: string, path: string): boolean {
 }
 
 /**
- * Whether a census run is due: none exists, the scan it came from is not the last one, `maintenance.discoverRoots` or
+ * Whether a census run is due: none exists, the scan it came from is not the last one, `maintenance.managedFolders` or
  * `maintenance.autoDiscover` (`autoDiscover`, when given) changed, a recorded find lies where the scan no longer descends, some directory is still waiting for a measurement
  * and an hour passed, or a day passed.
  */

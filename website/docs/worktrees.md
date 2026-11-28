@@ -141,7 +141,7 @@ Stim can also clean checkouts where no `stim` command ever ran, but only in
 folders you name:
 
 <StimTabs
-code={`stim settings set maintenance.discoverRoots '["~/Developer"]' --scope machine
+code={`stim settings set maintenance.managedFolders '["~/Developer"]' --scope machine
 stim gc --dry-run`}
 />
 
@@ -154,7 +154,7 @@ maintains](./maintenance.md#which-checkouts-it-maintains) has the rules.
 that adds their folder.
 
 <PromptBox title="Find reclaimable checkouts">
-{`Add my Developer folder to maintenance.discoverRoots, run stim gc --dry-run, and tell me which discovered checkouts hold the most regenerable space and why each is kept or cleared.`}
+{`Add my Developer folder to maintenance.managedFolders, run stim gc --dry-run, and tell me which discovered checkouts hold the most regenerable space and why each is kept or cleared.`}
 </PromptBox>
 
 ## Archived workspaces

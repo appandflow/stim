@@ -75,7 +75,7 @@ describe('a discovered worktree on the removal path', () => {
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-discovered-wt-')));
     vi.stubEnv('STIM_HOME', join(base, 'home'));
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [join(base, 'roots')] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(base, 'roots')] } });
     main = join(base, 'roots', 'main');
     mkdirSync(join(main, 'ios', 'App.xcodeproj'), { recursive: true });
     writeFileSync(join(main, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
@@ -282,7 +282,7 @@ describe('a worktree of a plain Node repository on the removal path', () => {
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-node-wt-')));
     vi.stubEnv('STIM_HOME', join(base, 'home'));
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [join(base, 'roots')] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(base, 'roots')] } });
     main = join(base, 'roots', 'cli');
     mkdirSync(main, { recursive: true });
     writeFileSync(join(main, 'package.json'), JSON.stringify({ name: 'cli', bin: './cli.js' }));

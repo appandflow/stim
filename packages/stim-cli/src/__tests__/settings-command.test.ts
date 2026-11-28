@@ -167,6 +167,50 @@ test('retired 1.x names at machine scope are reported with their file and unset 
   expect(after.concurrency).toEqual({ maxBuilds: 2 });
 });
 
+test('maintenance.discoverRoots from 2.0.0 is read as maintenance.managedFolders, and a write through either name moves it', async () => {
+  const machine = join(home, 'config.json');
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: ['/old'] } });
+
+  const listed = JSON.parse((await settings(['--json'])).out[0] ?? '');
+  expect(entry(listed, 'maintenance.managedFolders')).toMatchObject({ value: ['/old'], origin: 'machine' });
+  expect(listed.unknown).toEqual([]);
+  expect((await settings(['get', 'maintenance.discoverRoots'])).out).toEqual(['["/old"]']);
+
+  saveConfig({
+    version: 2,
+    projects: {},
+    repos: {},
+    maintenance: { discoverRoots: ['/old'], managedFolders: ['/new'] },
+  });
+  const both = JSON.parse((await settings(['--json'])).out[0] ?? '');
+  expect(entry(both, 'maintenance.managedFolders')).toMatchObject({ value: ['/new'] });
+  expect(both.unknown).toEqual([
+    { key: 'maintenance.discoverRoots', scope: 'machine', file: machine, value: ['/old'] },
+  ]);
+
+  expect((await settings(['unset', 'maintenance.discoverRoots'])).exitCode).toBe(0);
+  expect(loadConfig()?.maintenance).toEqual({ managedFolders: ['/new'] });
+
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: ['/old'] } });
+  expect((await settings(['unset', 'maintenance.discoverRoots'])).exitCode).toBe(0);
+  expect(loadConfig()?.maintenance).toBeUndefined();
+
+  saveConfig({
+    version: 2,
+    projects: {},
+    repos: {},
+    maintenance: { discoverRoots: ['/old'], managedFolders: ['/new'] },
+  });
+  const set = await settings(['set', 'maintenance.discoverRoots', '["/set"]', '--json']);
+  expect(JSON.parse(set.out[0] ?? '')).toMatchObject({ key: 'maintenance.managedFolders', changed: true });
+  expect(loadConfig()?.maintenance).toEqual({ managedFolders: ['/set'] });
+
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: ['/old'] } });
+  const unset = await settings(['unset', 'maintenance.managedFolders', '--json']);
+  expect(JSON.parse(unset.out[0] ?? '')).toMatchObject({ changed: true, setting: { origin: 'default', value: [] } });
+  expect(loadConfig()?.maintenance).toBeUndefined();
+});
+
 test('machine records are not unknown keys and unset refuses to remove them', async () => {
   const machine = join(home, 'config.json');
   const text = JSON.stringify({

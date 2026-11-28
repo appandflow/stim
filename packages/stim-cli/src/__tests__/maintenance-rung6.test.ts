@@ -212,12 +212,12 @@ test('the critical-disk warning adds one line with what unmanaged checkouts hold
   warnCriticalDisk(['ios']);
   expect(errors).toHaveLength(2);
   expect(errors[1]).toContain('hold 3.0 GB');
-  expect(errors[1]?.endsWith(`stim settings set maintenance.discoverRoots '["/Users/x/dev"]' --scope machine`)).toBe(
+  expect(errors[1]?.endsWith(`stim settings set maintenance.managedFolders '["/Users/x/dev"]' --scope machine`)).toBe(
     true,
   );
 });
 
-test('the critical-disk warning lists nothing once maintenance.discoverRoots changed since the census, and reads no folder to decide', () => {
+test('the critical-disk warning lists nothing once maintenance.managedFolders changed since the census, and reads no folder to decide', () => {
   mkdirSync(join(home, 'daemon'), { recursive: true });
   mkdirSync(join(home, 'maintenance'), { recursive: true });
   writeFileSync(
@@ -292,7 +292,7 @@ test('the critical-disk warning lists nothing once maintenance.discoverRoots cha
   warnCriticalDisk(['ios']);
   expect(errors).toHaveLength(2);
   errors.length = 0;
-  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: ['/nowhere/stalled-mount'] } });
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: ['/nowhere/stalled-mount'] } });
   warnCriticalDisk(['ios']);
   expect(errors).toHaveLength(1);
 });

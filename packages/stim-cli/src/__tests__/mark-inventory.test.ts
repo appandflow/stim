@@ -169,7 +169,7 @@ test('explicitly disabled discovery excludes old unregistered marks without clai
       ],
     }),
   );
-  config.maintenance = { autoDiscover: false, discoverRoots: [] };
+  config.maintenance = { autoDiscover: false, managedFolders: [] };
   expect(await outputMarkBatch(config, testContext())).toEqual({ marks: [valid], complete: true, listed: true });
 });
 
@@ -178,7 +178,7 @@ test('failed nested registration holder proof omits zero totals and a real retry
   const app = join(root, 'apps', 'mobile');
   mkdirSync(app, { recursive: true });
   config.projects = { [app]: {} };
-  config.maintenance = { autoDiscover: false, discoverRoots: [] };
+  config.maintenance = { autoDiscover: false, managedFolders: [] };
   const saved = record();
   saved.candidates = [
     { kind: 'cargo-target', path: join(root, 'target'), device: 1, bytes: 4096, measuredAt: saved.markedAt },
@@ -258,7 +258,7 @@ test('candidate coverage uses the same authorized file batch and cached subtype 
       ],
     }),
   );
-  config.maintenance = { autoDiscover: false, discoverRoots: [] };
+  config.maintenance = { autoDiscover: false, managedFolders: [] };
   vi.mocked(readFile).mockClear();
   vi.mocked(readdir).mockClear();
   const result = await readMarkHealth(config, testContext());

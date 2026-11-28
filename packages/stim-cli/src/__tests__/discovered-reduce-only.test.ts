@@ -141,12 +141,12 @@ describe('checkouts found through a tool folder or the full scan', () => {
     expect(finds?.untracked).not.toContain(codex);
     expect(finds?.autoDiscover).toBe(false);
 
-    const rooted = { ...config, maintenance: { discoverRoots: [join(base, 'dev')] } };
+    const rooted = { ...config, maintenance: { managedFolders: [join(base, 'dev')] } };
     expect((await discoverCheckouts(rooted, [main])).map(({ path }) => path)).toEqual([sibling]);
     expect((await discoveredOutside(rooted, [main])).map(({ path }) => path)).toEqual([codex]);
   });
 
-  it('never selects a checkout under a home dot-folder from the scan result, only through maintenance.discoverRoots', async () => {
+  it('never selects a checkout under a home dot-folder from the scan result, only through maintenance.managedFolders', async () => {
     const exact = join(base, 'home', '.exact', 'exact2');
     mkdirSync(exact, { recursive: true });
     writeFileSync(join(exact, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
@@ -155,7 +155,7 @@ describe('checkouts found through a tool folder or the full scan', () => {
     expect(await discoverCheckouts(config, [main])).toEqual([]);
     writeScan([exact], [exact]);
     expect(await discoverCheckouts(config, [main])).toEqual([]);
-    const rooted = { ...config, maintenance: { autoDiscover: true, discoverRoots: [join(base, 'home', '.exact')] } };
+    const rooted = { ...config, maintenance: { autoDiscover: true, managedFolders: [join(base, 'home', '.exact')] } };
     expect(
       (await discoverCheckouts(rooted, [main])).map(({ path, origin, reduceOnly }) => [path, origin, reduceOnly]),
     ).toEqual([[exact, 'root', undefined]]);
@@ -234,20 +234,20 @@ describe('checkouts found through a tool folder or the full scan', () => {
       expect(existsSync(modules)).toBe(true);
     });
 
-    it('takes node_modules under a maintenance.discoverRoots folder while the setting is off', async () => {
-      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+    it('takes node_modules under a maintenance.managedFolders folder while the setting is off', async () => {
+      autoConfig({ managedFolders: [join(base, 'home', 'projects')] });
       const { modules } = scanFoundWorktree();
       expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
     });
 
     it('keeps node_modules of a worktree inside a discover root that does not reach its repository', async () => {
-      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+      autoConfig({ managedFolders: [join(base, 'home', 'projects')] });
       const { modules } = scanFoundWorktree(join('org', 'feature-wt'));
       expect((await candidates()).skips.map((skip) => skip.target)).toEqual([modules]);
     });
 
     it('keeps node_modules of a scan find nested deeper than a discover root reaches', async () => {
-      autoConfig({ discoverRoots: [join(base, 'home', 'org')] });
+      autoConfig({ managedFolders: [join(base, 'home', 'org')] });
       const app = join(base, 'home', 'org', 'team', 'app');
       mkdirSync(join(app, 'node_modules'), { recursive: true });
       writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
@@ -382,7 +382,7 @@ describe('checkouts found through a tool folder or the full scan', () => {
       version: 2 as const,
       projects: { [main]: {} },
       repos: {},
-      maintenance: { autoDiscover: true, discoverRoots: [join(codex, 'packages')] },
+      maintenance: { autoDiscover: true, managedFolders: [join(codex, 'packages')] },
     };
     saveConfig(config);
     const found = await discoverCheckouts(config, [main]);
@@ -398,7 +398,7 @@ describe('checkouts found through a tool folder or the full scan', () => {
       skipped: expect.stringContaining('never removes'),
     });
 
-    saveConfig({ ...config, maintenance: { discoverRoots: [join(codex, 'packages')] } });
+    saveConfig({ ...config, maintenance: { managedFolders: [join(codex, 'packages')] } });
     const off = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
     expect(off.worktrees.find((entry) => entry.path === codex)).toMatchObject({ skipCode: 'not-registered' });
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -430,7 +430,7 @@ describe('checkouts found through a tool folder or the full scan', () => {
       version: 2,
       projects: { [main]: {} },
       repos: {},
-      maintenance: { autoDiscover: true, discoverRoots: [join(codex, 'packages')] },
+      maintenance: { autoDiscover: true, managedFolders: [join(codex, 'packages')] },
     });
     vi.stubEnv('STIM_MAINTENANCE_CARGO_TARGET_MAX_GB', '0.000001');
     const { signal } = new AbortController();

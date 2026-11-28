@@ -145,6 +145,24 @@ test.each(SETTINGS)('$key resolves its sources and registry default without losi
   }
 });
 
+test.each([
+  ['only the 2.0.0 name', { discoverRoots: ['/old'] }, ['/old']],
+  ['both names, where the new one wins', { discoverRoots: ['/old'], managedFolders: ['/new'] }, ['/new']],
+  ['the new name cleared to an empty list', { discoverRoots: ['/old'], managedFolders: [] }, []],
+])('maintenance.managedFolders reads %s', (_, maintenance, value) => {
+  expect(machineSettingValue('maintenance.managedFolders', { config: { maintenance }, env: {} })).toEqual({
+    value,
+    error: null,
+  });
+});
+
+test('an invalid maintenance.discoverRoots value is reported under that name', () => {
+  const config = { maintenance: { discoverRoots: ['relative'] } };
+  expect(machineSettingValue('maintenance.managedFolders', { config, env: {} }).error).toMatch(
+    /^Invalid maintenance\.discoverRoots value /,
+  );
+});
+
 test.each(['bogus', '-1', '1.5'])('an invalid concurrency environment limit %s refuses before admission', (raw) => {
   writeConfig({ concurrency: { maxBuilds: 4 }, projects: {}, repos: {} });
   expect(() => getConcurrencyLimits({ env: { STIM_MAX_BUILDS: raw } })).toThrow(

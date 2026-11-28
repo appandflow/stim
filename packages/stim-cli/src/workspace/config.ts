@@ -10,6 +10,7 @@ import { configDir, ensurePrivateDir } from '@stim-cli/core';
 import {
   getConfigPath,
   setSettingValueAt,
+  settingDefinition,
   loadConfig,
   withConfigLock,
   withConfigLockAsync,
@@ -337,7 +338,11 @@ function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, val
   const cfg = value === undefined ? loadConfig() : ensureConfig();
   const settings = cfg ? targetSettings(cfg, target, value !== undefined) : null;
   if (!cfg || !settings) return false;
-  if (!setSettingValueAt(settings, dottedKey, value)) return false;
+  // compat C35 permanent
+  const former = target.scope === 'machine' ? settingDefinition(dottedKey)?.formerly : undefined;
+  const clearedFormer = former !== undefined && setSettingValueAt(settings, former, undefined);
+  if (!setSettingValueAt(settings, dottedKey, value) && !clearedFormer) return false;
+  // compat end
   if (target.scope === 'machine') {
     if (dottedKey === 'remote.buildPoolDisabled' || dottedKey === 'remote.machines')
       validateAutomaticPool('build', cfg);

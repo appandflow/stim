@@ -18,7 +18,7 @@ const isTruncation = (value: unknown): value is ScanTruncation =>
 
 /**
  * What the last full scan of the home folder found: the checkouts Stim's project detection recognises that
- * `maintenance.discoverRoots`, registered projects and the common tool folders do not reach, and what it could not read.
+ * `maintenance.managedFolders`, registered projects and the common tool folders do not reach, and what it could not read.
  */
 export interface DiscoveryScan {
   version: 2;

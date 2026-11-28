@@ -134,9 +134,12 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
 - **Registered**: a checkout where a project command ran, such as
   `worktree warm`, `start`, `ios` or `android`.
 - **Named folders**: the recognised projects directly inside each
-  `maintenance.discoverRoots` folder, and their linked worktrees inside it,
+  `maintenance.managedFolders` folder, and their linked worktrees inside it,
   under the same rules. A plain Node checkout there only has its finished
-  linked worktrees removed.
+  linked worktrees removed. Stim 2.0.0 called this setting
+  `maintenance.discoverRoots`; a config that still uses that name keeps working.
+  Changing the setting stores it under the new name, which an older Stim
+  sharing the same Stim home does not read, so update every copy in that home.
 - **Automatic discovery** (`maintenance.autoDiscover`, off): also the folders
   next to registered checkouts and the linked worktrees of every known
   repository. Checkouts in `~/.codex/worktrees` and a weekly home-folder scan
@@ -153,7 +156,7 @@ To exclude a checkout, run
 `stim settings set maintenance.keep true --scope committed` in it, or drop its
 folder from the list.
 
-<StimTabs code={`stim settings set maintenance.discoverRoots '["~/Developer"]' --scope machine
+<StimTabs code={`stim settings set maintenance.managedFolders '["~/Developer"]' --scope machine
 stim gc --dry-run`} />
 
 ## What commands delete

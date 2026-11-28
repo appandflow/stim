@@ -86,7 +86,8 @@ stim gc --dry-run --json`}
 - `stim worktree remove` refuses a changed `project.pbxproj`, and a tracked
   file marked `assume-unchanged` or `skip-worktree`. Commit or discard the
   change, or pass `--force`.
-- Review any configured `maintenance.discoverRoots` in a dry run first. See
+- Review any configured `maintenance.managedFolders` (`maintenance.discoverRoots`
+  in 2.0.0, which Stim still reads) in a dry run first. See
   [checkouts Stim never ran in](./worktrees.md#checkouts-stim-never-ran-in).
 
 ## First build after the upgrade

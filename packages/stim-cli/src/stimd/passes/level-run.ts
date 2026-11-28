@@ -121,7 +121,7 @@ export async function runMaintenanceAtLevel({
   const found = await discoverCheckouts(loadConfig(), listedRoots(), operation);
   for (const root of broadDiscoverRoots(loadConfig(), env))
     blocked.push(
-      `maintenance.discoverRoots entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
+      `maintenance.managedFolders entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
     );
   const outside = await discoveredOutside(loadConfig(), listedRoots(), operation);
   const now = Date.now();

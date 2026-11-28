@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { inToolFolder, worktreeInScope } from '../workspace/discovery.ts';
 import { isProtectedLocation } from '../workspace/protected-locations.ts';
 
-describe('a protected location and maintenance.discoverRoots, with the real protection rule', () => {
+describe('a protected location and maintenance.managedFolders, with the real protection rule', () => {
   let base: string;
 
   beforeEach(() => {

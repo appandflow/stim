@@ -2649,11 +2649,11 @@ test('gc keeps merged linked worktrees where no stim command ran, and removes th
   expect(existsSync(join(repo, 'package.json'))).toBe(true);
 }, 240_000);
 
-test('gc lists a merged worktree in a maintenance.discoverRoots folder and keeps it while it is recent, with no workspace directory', async () => {
+test('gc lists a merged worktree in a maintenance.managedFolders folder and keeps it while it is recent, with no workspace directory', async () => {
   const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
   const config = loadConfig();
   if (!config) throw new Error('no config');
-  saveConfig({ ...config, maintenance: { discoverRoots: [projects] } });
+  saveConfig({ ...config, maintenance: { managedFolders: [projects] } });
   const before = listWorkspaceDirs().length;
 
   const { payload } = await gcJson({ pressure: 'normal' });

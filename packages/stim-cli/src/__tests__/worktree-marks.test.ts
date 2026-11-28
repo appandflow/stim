@@ -536,7 +536,7 @@ describe('normal saved worktree reconciliation', () => {
 
   test('removes an unregistered discovered plain Node worktree with current finished evidence', async () => {
     config.projects = {};
-    config.maintenance = { autoDiscover: false, discoverRoots: [base] };
+    config.maintenance = { autoDiscover: false, managedFolders: [base] };
     saveConfig(config);
     rmSync(workspaceDir(linked), { recursive: true, force: true });
     writeFileSync(join(linked, 'package.json'), JSON.stringify({ name: 'cli' }));
@@ -550,7 +550,7 @@ describe('normal saved worktree reconciliation', () => {
 
   test('keeps a discovered worktree when only a reduce-only route remains', async () => {
     config.projects = {};
-    config.maintenance = { autoDiscover: false, discoverRoots: [base] };
+    config.maintenance = { autoDiscover: false, managedFolders: [base] };
     saveConfig(config);
     rmSync(workspaceDir(linked), { recursive: true, force: true });
     writeFileSync(join(linked, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
@@ -561,7 +561,7 @@ describe('normal saved worktree reconciliation', () => {
     vi.stubEnv('HOME', join(base, 'host'));
     vi.stubEnv('USERPROFILE', join(base, 'host'));
     vi.stubEnv('STIM_HOME', '');
-    config.maintenance = { autoDiscover: true, discoverRoots: [base] };
+    config.maintenance = { autoDiscover: true, managedFolders: [base] };
     saveConfig(config);
     mkdirSync(dirname(gcMarkFile(linked)), { recursive: true });
     writeFileSync(gcMarkFile(linked), saved);
@@ -596,7 +596,7 @@ describe('normal saved worktree reconciliation', () => {
     vi.setSystemTime(Date.now() + 2 * 3_600_000);
     const plan = await normalPlan();
     config.projects = {};
-    config.maintenance = { autoDiscover: false, discoverRoots: [base] };
+    config.maintenance = { autoDiscover: false, managedFolders: [base] };
     saveConfig(config);
     rmSync(workspaceDir(linked), { recursive: true, force: true });
     vi.spyOn(discovery, 'targetedCheckouts').mockResolvedValue([
