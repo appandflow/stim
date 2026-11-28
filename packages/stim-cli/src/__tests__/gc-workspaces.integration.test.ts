@@ -2724,20 +2724,16 @@ test('gc keeps a finished worktree a running agent session works in', async () =
   expect(existsSync(worktrees.squashed ?? '')).toBe(false);
 }, 240_000);
 
-test('gc keeps a finished registered worktree whose git-ignored hand-written file the main checkout lacks, from the plan on', async () => {
+test('gc removes a finished registered worktree whose git-ignored file the main checkout lacks', async () => {
   const { worktrees } = repoWithMergedBranches();
   const merged = worktrees.merged ?? '';
   mkdirSync(join(merged, '.claude'));
   writeFileSync(join(merged, '.claude', 'tool.sh'), '#!/bin/sh\necho mine\n');
 
   await checkWorktrees();
-  const { payload } = await gcJson({ dryRun: true, pressure: 'normal' });
   await gcJson({ pressure: 'normal' });
 
-  const entry = payload.sections.linkedWorktrees.find((w: { path: string }) => realpathSync.native(w.path) === merged);
-  expect(entry).toMatchObject({ willRemove: false, detail: expect.stringContaining('.claude/tool.sh') });
-  expect(existsSync(join(merged, '.claude', 'tool.sh'))).toBe(true);
-  expect(existsSync(worktrees.squashed ?? '')).toBe(false);
+  expect(existsSync(merged)).toBe(false);
 }, 240_000);
 
 test('gc copies aside a keypair a dormant Cargo trim left in target/custom and a patch in a nested node_modules', async () => {
@@ -2798,56 +2794,6 @@ test('gc copies a pnpm patch and a Solana keypair aside before it removes a fini
   ]);
   expect(readFileSync(join(copy?.dir ?? '', 'target', 'debug', 'Program-Keypair.json'), 'utf8')).toBe('[1,2,3]');
   expect(payload.rescued).toContainEqual(expect.objectContaining({ dir: copy?.dir }));
-}, 240_000);
-
-test('gc keeps a finished registered worktree whose ignored file sits in a tracked folder named like the root Cargo target', async () => {
-  const { repo, worktrees } = repoWithMergedBranches();
-  const merged = worktrees.merged ?? '';
-  writeFileSync(join(repo, '.git', 'info', 'exclude'), '/target/\n.env\n');
-  mkdirSync(join(merged, 'target', 'debug', '.fingerprint'), { recursive: true });
-  writeFileSync(join(merged, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
-  mkdirSync(join(merged, 'infra', 'target'), { recursive: true });
-  writeFileSync(join(merged, 'infra', 'target', 'main.tf'), 'tracked');
-  execSync('git add infra/target/main.tf && git -c user.name=t -c user.email=t@t commit -q -m infra && git push -q', {
-    cwd: merged,
-  });
-  execSync(
-    'git fetch -q origin merged && git -c user.name=t -c user.email=t@t merge -q --no-ff origin/merged -m infra && git push -q origin main',
-    { cwd: join(projects, 'upstream') },
-  );
-  writeFileSync(join(merged, 'infra', 'target', '.env'), 'SECRET=mine');
-
-  await checkWorktrees();
-  await gcJson({ pressure: 'normal' });
-
-  expect(readFileSync(join(merged, 'infra', 'target', '.env'), 'utf8')).toBe('SECRET=mine');
-  expect(existsSync(worktrees.squashed ?? '')).toBe(false);
-}, 240_000);
-
-test('gc keeps a finished registered worktree whose ignored source sits beside a tracked header in a nested Pods tree', async () => {
-  const { repo, worktrees } = repoWithMergedBranches();
-  const merged = worktrees.merged ?? '';
-  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'Pods/\n');
-  const lib = join(merged, 'apps', 'mobile', 'ios', 'Pods', 'Lib');
-  mkdirSync(lib, { recursive: true });
-  writeFileSync(join(lib, 'Lib.h'), 'tracked');
-  execSync(
-    'git add -f apps/mobile/ios/Pods/Lib/Lib.h && git -c user.name=t -c user.email=t@t commit -q -m pods && git push -q',
-    {
-      cwd: merged,
-    },
-  );
-  execSync(
-    'git fetch -q origin merged && git -c user.name=t -c user.email=t@t merge -q --no-ff origin/merged -m pods && git push -q origin main',
-    { cwd: join(projects, 'upstream') },
-  );
-  writeFileSync(join(lib, 'Lib.local.m'), 'written by hand');
-
-  await checkWorktrees();
-  await gcJson({ pressure: 'normal' });
-
-  expect(readFileSync(join(lib, 'Lib.local.m'), 'utf8')).toBe('written by hand');
-  expect(existsSync(worktrees.squashed ?? '')).toBe(false);
 }, 240_000);
 
 test('gc removes a finished registered worktree whose only ignored files are nested Pods and a linked node_modules', async () => {

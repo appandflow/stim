@@ -88,9 +88,10 @@ Exact's cache and Xcode device support.
 
 **Exceptions:**
 
-- A finished worktree goes with its uncommitted changes, once archived. A
-  git-ignored file the main checkout lacks or holds differently, outside dependency and build
-  folders, keeps it.
+- A finished worktree goes with its uncommitted changes, once archived, and
+  with all of its git-ignored files, such as a `.env` created there. Ignored
+  files in a worktree are disposable state; commit what is worth keeping, or
+  keep it in the main checkout or outside the repository.
 - Removing a finished worktree tears down its
   [workspace services](./dev-server-and-logs.md#workspace-services), which
   deletes their data.
@@ -147,9 +148,9 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
   automatic discovery found stay while the checkout does, unless
   `maintenance.cleanAutoDiscoveredDependencies` is also on.
 
-A discovered worktree is removed only when finished, clean, idle for
-`idle.dormantDays`, and holding no ignored file the main checkout lacks or holds differently
-outside build and dependency folders. Nothing is archived, and no `git fetch`
+A discovered worktree is removed only when finished, clean and idle for
+`idle.dormantDays`. Its git-ignored files go with it, as for any finished
+worktree. Nothing is archived, and no `git fetch`
 runs.
 
 To exclude a checkout, run

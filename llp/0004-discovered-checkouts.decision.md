@@ -660,10 +660,6 @@ registered worktree does, at every pressure level, critical included:
   on disk;
 - its `pnpm patch` edit folders and Solana keypairs copied aside first (LLP 0002,
   rescue copies);
-- every git-ignored file present byte for byte in the main checkout, except
-  inside directories git ignores that are named like build output or
-  `node_modules`, or like a tool cache only its tool writes (`.docusaurus`,
-  a project-local `.pnpm-store`);
 - not inside a dot-folder other than `.worktrees`, such as `.claude/worktrees`,
   which another tool manages, of its main checkout or of the nearest checkout that
   holds it (a worktree inside the main checkout).
@@ -673,19 +669,46 @@ scan runs out of time is kept that pass, checked again on a later one, and liste
 under "Needs a person".
 
 Reason: Stim has no record of what it put in a discovered worktree. It did not
-run `pod install` there, did not copy its ignored files with `worktree warm`,
-and has no activity record for it, so a change it cannot explain may be a
-person's work: a hand-written `.env`, a project file edited by hand, an edit
+run `pod install` there and has no activity record for it, so a change it
+cannot explain may be a person's work: a project file edited by hand, an edit
 hidden from `git status`.
 
 Chosen by the coordinator and the reviews of #5519, not by the maintainer.
 
-The tool-cache names come from finished worktrees that `.docusaurus` and a
-`.pnpm-store` held with nothing a person wrote
-([#6643](https://github.com/appandflow/stim/issues/6643)). Carried instruction
-files such as `AGENTS.override.md` and unrecognised binaries still hold.
+A discovered worktree's git-ignored files never keep it, as for a registered
+worktree (below).
 
-Maintainer decision: "Yes for 1-3 hold on for 2", 2026-11-28.
+### Ignored files in a linked worktree are disposable
+
+A git-ignored file in a linked worktree, registered or discovered, never keeps
+a finished worktree, whether or not the main checkout has it and whether or not
+it differs there. That covers files `worktree warm` carried, such as
+`AGENTS.override.md`, generated pages, fetched or built binaries, and an ignored
+file that exists only in the worktree, such as a `.env` created there: it is
+deleted with the worktree. Work worth keeping is committed, or lives in the main
+checkout or outside the repository. A discovered worktree's activity scan
+still counts writes to ignored files, so a recent edit keeps it until it is
+idle. A registered worktree has no such scan: its activity is its git writes
+and its Stim state and logs, so once finished and past `gc.worktreeGraceMinutes`
+it goes even with an ignored file edited minutes before. The pnpm
+patch folders and Solana keypairs are still copied aside first (LLP 0002). The
+main checkout is never removed.
+
+Maintainer decision: "I think new rule should just be anything gitignored outside the main checkout is diposable state", 2026-11-28
+([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
+Applying it to discovered worktrees, including ones found only by automatic
+discovery, is the coordinator's reading of "outside the main checkout", not the
+maintainer's words. Not scanning a registered worktree's files for activity is
+the coordinator's choice too: the scan walks each worktree for up to 15 s and
+keeps one it cannot finish, which would newly hold large finished worktrees.
+
+Reason: comparing each ignored file with the main checkout held finished
+worktrees for files no person wrote. On 2026-11-28 nine worktrees of this
+repository, about 3.4 GiB, were held by a regenerated `.docusaurus` cache, a
+carried `AGENTS.override.md` the main checkout had since updated, and a helper
+binary the main checkout never built (#6643). Stim records nothing that proves a
+carried file unedited, and the maintainer chose disposal over rescue copies or
+a record kept at warm.
 
 ## Plain Node checkouts
 
@@ -785,11 +808,9 @@ dependency passes, discovered-checkout idleness and the removal of a discovered
 worktree, a Cargo `target/`), a command whose command line or working directory
 names the folder at that read keeps it; one started through a link elsewhere
 does not. The removal of a registered worktree and a registered workspace's
-other build outputs have no process read. A finished registered worktree stays,
-at planning and at removal, while a git-ignored file outside its dependency and
-build-output folders is missing from the main checkout or differs there, the
-rule discovered worktrees already had, and its pnpm patches and keypairs are
-copied aside before it goes (LLP 0002).
+other build outputs have no process read. A finished registered worktree's
+pnpm patches and keypairs are copied aside before it goes (LLP 0002); its other
+git-ignored files go with it (above).
 
 Maintainer decision: "Like remove this whole look at stuff on path", 2026-11-20
 (#6024).
@@ -855,7 +876,7 @@ rather than ending at a release.
 
 ## Links
 
-- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6644. Pull request: #5519.
+- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644. Pull request: #5519.
 - Code: `packages/stim-cli/src/workspace/discovery.ts`,
   `packages/stim-cli/src/workspace/discovery-scan.ts`,
   `packages/stim-cli/src/workspace/discovery-census.ts`,

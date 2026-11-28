@@ -296,31 +296,19 @@ test('saved reports share one device and agent inventory across currently author
   expect(devices).toHaveBeenCalledTimes(1);
 }, 20_000);
 
-test.each(['custom ignored', 'hidden index'])(
-  'saved reports keep %s layouts without filesystem edit walks',
-  async (layout) => {
-    finished();
-    await observe();
-    if (layout === 'custom ignored') {
-      writeFileSync(join(source, '.git', 'info', 'exclude'), 'custom-cache/\n');
-      mkdirSync(join(linked, 'custom-cache'));
-      writeFileSync(join(linked, 'custom-cache', 'private.txt'), 'keep');
-    } else git(linked, 'update-index', '--assume-unchanged', 'package.json');
-    const ignored = vi
-      .spyOn(discoveredRemoval, 'ignoredFilesHold')
-      .mockRejectedValue(new Error('must not walk ignored paths'));
-    const removal = vi
-      .spyOn(discoveredRemoval, 'discoveredRemovalHold')
-      .mockRejectedValue(new Error('must not walk dependencies'));
-    const rows = await savedWorktreeReports(config, reading(), 'critical', false);
-    expect(rows).toEqual([
-      expect.objectContaining({ target: linked, detail: expect.stringContaining('normal eligibility check') }),
-    ]);
-    expect(ignored).not.toHaveBeenCalled();
-    expect(removal).not.toHaveBeenCalled();
-  },
-  20_000,
-);
+test('saved reports keep hidden index layouts without filesystem edit walks', async () => {
+  finished();
+  await observe();
+  git(linked, 'update-index', '--assume-unchanged', 'package.json');
+  const removal = vi
+    .spyOn(discoveredRemoval, 'discoveredRemovalHold')
+    .mockRejectedValue(new Error('must not walk dependencies'));
+  const rows = await savedWorktreeReports(config, reading(), 'critical', false);
+  expect(rows).toEqual([
+    expect.objectContaining({ target: linked, detail: expect.stringContaining('normal eligibility check') }),
+  ]);
+  expect(removal).not.toHaveBeenCalled();
+}, 20_000);
 
 test('an unrelated proven missing registration does not hide a saved worktree report', async () => {
   finished();

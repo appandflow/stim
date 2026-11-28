@@ -759,7 +759,7 @@ also holds the newest activity the walk read, and the walk reads at
   grace, the empty-branch activity floor, and the optional pushed-idle policy,
   then rechecks selected worktrees with current local/cached Git, scope,
   path/device, pin and claim facts and one shared device/agent inventory.
-  Automatic-only roots, custom ignored paths, hidden/sparse index flags and
+  Automatic-only roots, hidden/sparse index flags and
   current Pod churn stay uncertain where proving removal would need a
   dependency or filesystem walk. Pressure performs no such walks, full
   worktree collection, fetch or pull-request refresh. Missing, due,
