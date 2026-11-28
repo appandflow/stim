@@ -125,8 +125,8 @@ Automatic maintenance, and `stim gc` when you run it:
 - Saves a recovery archive before removing a finished worktree with
   uncommitted changes, and prints the restore commands. The archive can contain
   secrets. Git-ignored files in a worktree are disposable state and go with
-  it, even a `.env.local` the main checkout lacks: commit what is worth
-  keeping, or keep it in the main checkout or outside the repository.
+  it, even a `.env.local` the main checkout lacks: keep what matters in the
+  main checkout or outside the repository.
 - Shrinks a worktree idle for `idle.dormantDays` (1 day): its build outputs,
   devices, `node_modules` and Pods go. The next Stim command there restores
   the dependencies with `stim worktree warm`.

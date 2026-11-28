@@ -685,8 +685,8 @@ a finished worktree, whether or not the main checkout has it and whether or not
 it differs there. That covers files `worktree warm` carried, such as
 `AGENTS.override.md`, generated pages, fetched or built binaries, and an ignored
 file that exists only in the worktree, such as a `.env` created there: it is
-deleted with the worktree. Work worth keeping is committed, or lives in the main
-checkout or outside the repository. A discovered worktree's activity scan
+deleted with the worktree. Work worth keeping lives in the main checkout or
+outside the repository. A discovered worktree's activity scan
 still counts writes to ignored files, so a recent edit keeps it until it is
 idle. A registered worktree has no such scan: its activity is its git writes
 and its Stim state and logs, so once finished and past `gc.worktreeGraceMinutes`

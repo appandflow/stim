@@ -90,8 +90,8 @@ Exact's cache and Xcode device support.
 
 - A finished worktree goes with its uncommitted changes, once archived, and
   with all of its git-ignored files, such as a `.env` created there. Ignored
-  files in a worktree are disposable state; commit what is worth keeping, or
-  keep it in the main checkout or outside the repository.
+  files in a worktree are disposable state; keep what matters in the main
+  checkout or outside the repository.
 - Removing a finished worktree tears down its
   [workspace services](./dev-server-and-logs.md#workspace-services), which
   deletes their data.
