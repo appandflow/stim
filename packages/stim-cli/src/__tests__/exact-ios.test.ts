@@ -1,9 +1,21 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
+import { buildIosOperation } from '../commands/ios/build.ts';
+import { getExecutor } from '../exec.ts';
 import { exactIosProject } from '../integrations/exact-ios.ts';
+import * as volumeBudget from '../stimd/passes/budget.ts';
 import type { IosArtifactContext } from '../integrations/ios-project.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
@@ -155,6 +167,68 @@ test.skipIf(process.platform === 'win32')(
     await expect(compile(context(null, null))).rejects.toMatchObject({ failure: { code: 'STIM_BAD_ARG' } });
   },
 );
+
+describe('a build-only run, as stim ci build runs it', () => {
+  const app = () => join(root, 'target', 'Shop.app');
+
+  beforeEach(() => {
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue([{ volume: '/', freeMb: 1024 ** 2, device: 7 }]);
+    const runFileAsync = getExecutor().runFileAsync;
+    vi.spyOn(getExecutor(), 'runFileAsync').mockImplementation(async (command, args, options) => {
+      if (command === 'plutil') {
+        const plist = readFileSync(String(args?.at(-1)), 'utf8');
+        return JSON.stringify({ CFBundleIdentifier: plist.match(/<string>([^<]+)<\/string>/)?.[1] });
+      }
+      return runFileAsync(command, args, options);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    exactScript(
+      [
+        `mkdir -p "${app()}"`,
+        `printf '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.shop</string></dict></plist>' > "${app()}/Info.plist"`,
+        'echo "sim=$EXACT_SIM $*" > ran.txt',
+        `echo "host/apple: ${app()} (cargo 3.8 s); built and signed, installed on nothing (--no-install)"`,
+      ].join('\n'),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'builds an app that declares no native modules with no simulator',
+    async () => {
+      writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: [] }));
+
+      const built = await buildIosOperation(testContext({ projectRoot: root, cwd: root }), root, {
+        remoteBuild: 'local',
+      });
+
+      expect(readFileSync(join(root, 'ran.txt'), 'utf8')).toBe('sim= ios --no-install\n');
+      expect(built).toMatchObject({ bundleId: 'com.example.shop', configuration: 'Debug', builtOn: 'here' });
+      expect(readFileSync(join(built.appPath, 'Info.plist'), 'utf8')).toContain('com.example.shop');
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'refuses an app that declares native modules before running Exact',
+    async () => {
+      writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: ['shop-map'] }));
+
+      await expect(
+        buildIosOperation(testContext({ projectRoot: root, cwd: root }), root, { remoteBuild: 'local' }),
+      ).rejects.toMatchObject({
+        code: 'STIM_BAD_ARG',
+        message:
+          "This Exact app declares native modules in app.json, and Exact may run code on a simulator to read them, so on this Mac it builds only next to this workspace's own booted simulator.",
+        remedy:
+          'Build and run it with stim ios, or build it on a build machine with --remote-build, which gives the build a simulator of its own.',
+      });
+      expect(existsSync(join(root, 'ran.txt'))).toBe(false);
+    },
+  );
+});
 
 test('refuses when the workspace simulator does not boot', async () => {
   exactScript('exit 0');

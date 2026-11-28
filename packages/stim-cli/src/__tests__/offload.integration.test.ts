@@ -197,6 +197,36 @@ test("an Exact build skips a machine that lacks Exact's toolchain and names the 
   expect(offerProblems(offer({ exact: { missing }, toolchain: { cocoapods: null } }), EXACT)).toHaveLength(1);
 });
 
+test("a build named for a machine that lacks Exact's toolchain refuses with the install commands to run there", () => {
+  const sha = 'a'.repeat(40);
+  const exact = { exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
+  const bun = 'curl -fsSL https://bun.sh/install | BUN_INSTALL="$HOME/.bun-1.4.2" bash -s "bun-v1.4.2"';
+  const clone = `git clone https://github.com/someone/exact.git ~/.exact/exact2/${sha}`;
+  const fetch = `git -C ~/.exact/exact2/${sha} fetch https://github.com/someone/exact.git ${sha}`;
+  const missing = [
+    { reason: 'no Bun 1.4.2 at ~/.bun-1.4.2', commands: [bun] },
+    { reason: `no exact2 aaaaaaaaaa at ~/.exact/exact2/${sha}`, commands: [clone, fetch] },
+  ];
+  const target: BuildTarget = { ...IOS, runtime: null, exact };
+  const problems = offerProblems(offer({ exact: { missing } }), target);
+  expect(
+    pickOffer({ here: IDLE, target, offers: [{ machine: 'mini', offer: offer({ exact: { missing } }) }] }).candidates,
+  ).toEqual([expect.objectContaining({ machine: 'mini', code: 'exact-tools' })]);
+  expect(buildMachines.predictedRefusal('mini', problems)).toEqual({
+    reason: [
+      `no Bun 1.4.2 at ~/.bun-1.4.2 there (install: ${bun})`,
+      `no exact2 aaaaaaaaaa at ~/.exact/exact2/${sha} there (install: ${clone} && ${fetch})`,
+    ].join('; '),
+    remedy: [
+      "On mini, install Exact's Bun 1.4.2 at ~/.bun-1.4.2:",
+      bun,
+      `On mini, install Exact's exact2 aaaaaaaaaa at ~/.exact/exact2/${sha}:`,
+      clone,
+      fetch,
+    ].join('\n'),
+  });
+});
+
 describe('pickOffer for an Xcode the worker does not select', () => {
   const app = (name: string, version: string, build: string, checks: Partial<XcodeApp> = {}): XcodeApp => ({
     path: `/Applications/${name}.app`,
