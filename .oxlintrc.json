@@ -748,6 +748,29 @@
           }
         ]
       }
+    },
+    {
+      "files": ["packages/stim-cli/src/integrations/exact-plugin.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "node:child_process",
+                "message": "A plugin module runs nothing itself; the host runs the build it returns."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["*", "!node:*"],
+                "allowTypeImports": true,
+                "message": "A plugin module imports only Node built-ins and the plugin types."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

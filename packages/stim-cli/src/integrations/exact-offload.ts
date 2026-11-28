@@ -6,6 +6,8 @@ import { isJsonObject } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { gitQuiet } from '../workspace/git.ts';
 
+export { exactDeclaresModules } from './exact-plugin.ts';
+
 /** The Rust target an Exact iOS simulator build compiles for; Exact's own setup does not install it. */
 export const EXACT_SIM_TARGET = 'aarch64-apple-ios-sim';
 
@@ -57,12 +59,6 @@ function readManifest(root: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
-}
-
-/** Whether `app.json` declares native modules, whose roster Exact may read by running code on a simulator. */
-export function exactDeclaresModules(manifest: Record<string, unknown>): boolean {
-  const { modules } = manifest;
-  return Array.isArray(modules) ? modules.length > 0 : modules !== undefined && modules !== null;
 }
 
 export function exactDeclaredSettings(manifest: Record<string, unknown>): string[] {
