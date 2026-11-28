@@ -6,8 +6,6 @@ import { isJsonObject } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { gitQuiet } from '../workspace/git.ts';
 
-export { exactDeclaresModules } from './exact-plugin.ts';
-
 /** The Rust target an Exact iOS simulator build compiles for; Exact's own setup does not install it. */
 export const EXACT_SIM_TARGET = 'aarch64-apple-ios-sim';
 
@@ -26,13 +24,13 @@ const MAX_SETTING_BYTES = 16 * 1024;
  * The versions of Bun, Rust and exact2 an Exact app builds with, as its own launcher and exact2 checkout pin them, the
  * name of the folder that holds that exact2 checkout, and a remote URL that has the exact2 commit, when one is known.
  */
-export interface ExactPins {
+export type ExactPins = {
   exact2: string;
   bun: string;
   rust: string;
   checkout: string;
   url: string | null;
-}
+};
 
 /**
  * What an offloaded Exact build carries besides the synced checkout: the checkout directory's name for apps at the
@@ -40,11 +38,11 @@ export interface ExactPins {
  * app directory to its exact2 checkout when that path climbs out of the repository (the app's Cargo manifests name
  * exact2's crates by it).
  */
-export interface ExactOffload extends ExactPins {
+export type ExactOffload = ExactPins & {
   name: string;
   env: Record<string, string>;
   link: string | null;
-}
+};
 
 /** One missing piece of Exact's toolchain on a build machine, with the commands that install it there. */
 export interface ExactToolProblem {
@@ -61,7 +59,7 @@ function readManifest(root: string): Record<string, unknown> | null {
   }
 }
 
-export function exactDeclaredSettings(manifest: Record<string, unknown>): string[] {
+function exactDeclaredSettings(manifest: Record<string, unknown>): string[] {
   return Array.isArray(manifest.env)
     ? [...new Set(manifest.env.filter((name): name is string => typeof name === 'string' && SETTING.test(name)))]
     : [];
@@ -253,12 +251,11 @@ export function exactPinsParam(value: unknown): ExactPins | null {
     : null;
 }
 
-export function exactOffloadParam(value: unknown): ExactOffload | null {
-  const pins = exactPinsParam(value);
-  if (!pins || !isJsonObject(value)) return null;
-  const { name, env, link = null } = value;
-  if (typeof name !== 'string' || !APP_NAME.test(name) || !isJsonObject(env)) return null;
-  if (link !== null && (typeof link !== 'string' || !LINK.test(link))) return null;
+/** The settings' values an Exact build request carries, as a build machine reads them; null when malformed. */
+export function exactPayloadParam(value: unknown): { env: Record<string, string> } | null {
+  if (!isJsonObject(value)) return null;
+  const { env } = value;
+  if (!isJsonObject(env)) return null;
   const entries = Object.entries(env);
   if (
     entries.length > MAX_SETTINGS ||
@@ -273,7 +270,60 @@ export function exactOffloadParam(value: unknown): ExactOffload | null {
     return null;
   const settings: Record<string, string> = {};
   for (const [key, setting] of entries) if (typeof setting === 'string') settings[key] = setting;
-  return { ...pins, name, env: settings, link };
+  return { env: settings };
+}
+
+/** Why the synced Exact app at `root` cannot build with the settings a build request carries; null when it can. */
+export function exactProjectProblem(
+  root: string,
+  { env }: { env: Record<string, string> },
+): { code: string; message: string } | null {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
+  } catch {
+    return { code: 'bad-project', message: 'The Exact app has no readable app.json.' };
+  }
+  if (!isJsonObject(manifest)) return { code: 'bad-project', message: 'app.json is not a JSON object.' };
+  const declared = exactDeclaredSettings(manifest);
+  const undeclared = Object.keys(env).filter((name) => !declared.includes(name));
+  if (undeclared.length) return { code: 'bad-request', message: `app.json does not declare ${undeclared.join(', ')}.` };
+  return null;
+}
+
+/**
+ * The environment an offloaded Exact build runs with: this machine's, without the settings `app.json` declares and
+ * Exact's own variables, then the request's settings and `EXACT2` at this machine's exact2 for the pins, or at the
+ * checkout placed at the app's relative path to it.
+ */
+export function exactBuildEnv({
+  root,
+  payload,
+  env,
+  source,
+  sibling,
+}: {
+  root: string;
+  payload: { env: Record<string, string> };
+  env: NodeJS.ProcessEnv;
+  source: string;
+  sibling: string | null;
+}): NodeJS.ProcessEnv {
+  const declared = exactDeclaredSettings(readManifest(root) ?? {});
+  const built: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env))
+    if (
+      !declared.includes(key) &&
+      key !== 'BUN' &&
+      key !== 'CARGO_TARGET_DIR' &&
+      key !== 'EXACT2' &&
+      !key.startsWith('EXACT_')
+    )
+      built[key] = value;
+  Object.assign(built, payload.env, { EXACT2: source });
+  if (sibling) built.EXACT2 = sibling;
+  delete built.EXACT_SIM;
+  return built;
 }
 
 /**

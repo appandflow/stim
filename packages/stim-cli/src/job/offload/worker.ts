@@ -84,16 +84,9 @@ import {
 import type { SwiftpmArtifactReceipt } from '../../offload/swiftpm-artifact.ts';
 import { isJsonObject, windowsShortDir, windowsShortDirKey } from '@stim-cli/core/state';
 import { projectRegistry } from '../../integrations/projects.ts';
-import {
-  exactCheckoutDir,
-  EXACT2_MAKING,
-  reservedAreaEntry,
-  exactDeclaredSettings,
-  exactDeclaresModules,
-  exactToolProblems,
-  type ExactOffload,
-} from '../../integrations/exact-offload.ts';
-import { runExactIosBuild } from '../../integrations/exact-ios.ts';
+import { EXACT2_MAKING, reservedAreaEntry } from '../../integrations/exact-offload.ts';
+import { iosPlugin } from '../../integrations/ios-plugins.ts';
+import { runPluginIosBuild } from '../../integrations/plugin-ios.ts';
 import { forgetCreatedDeviceAsync, readCreatedDevices } from '../../devices/created-devices.ts';
 import { findStaleLedgerEntries } from '../../commands/gc/ledger.ts';
 import {
@@ -188,7 +181,7 @@ interface WorkerJob extends Pick<
   /** The JDK major the client builds on; the build runs on an installed JDK of it when the default differs. */
   jdk?: string;
   native?: BuildStartParams['native'];
-  exact?: ExactOffload;
+  plugin?: BuildStartParams['plugin'];
   optimizations: Optimizations['ios'] | null;
 }
 
@@ -393,8 +386,8 @@ function makePrivateWindowsDirs(dirs: Array<[dir: string, key?: string]>): void 
  * Creates the checkout directory `src` of `area`. On Windows it is a junction to a private `windowsShortDir`, and the
  * repository's Gradle home is made private too; an area whose `src` is a directory keeps it.
  */
-function ensureCheckout(area: string, src: string, job: Pick<WorkerJob, 'exact' | 'project'>): void {
-  if (job.exact && job.project === '') exactCheckout(area, job.exact.name, job.exact.link);
+function ensureCheckout(area: string, src: string, job: Pick<WorkerJob, 'plugin' | 'project'>): void {
+  if (job.plugin && job.project === '') pluginCheckout(area, job.plugin.checkout.name, job.plugin.checkout.sibling);
   const stat = lstatSync(src, { throwIfNoEntry: false });
   if (process.platform === 'win32') {
     const linked = !stat || stat.isSymbolicLink();
@@ -1019,7 +1012,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       return failed('source-moved', (error as Error).message);
     }
     fingerprint = job.expectedFingerprint;
-  } else if (job.platform === 'macos' || job.exact) {
+  } else if (job.platform === 'macos' || job.plugin) {
     fingerprint = job.expectedFingerprint;
     compiled = await compileSyncedManifest(job, root, realRoot, log, time);
   } else {
@@ -1246,12 +1239,12 @@ async function nativeIdentityRefusal(
 }
 
 /**
- * Makes `<area>/src` a link to `<area>/checkout/<name>`: Exact names the crates it generates after the real name of the
- * app directory, so the app must build in a directory named like the client's. The checkout sits as many folders below
- * the area as the app's relative path to exact2 climbs above it, so that path ends inside the area. An existing `src`
- * directory, or the checkout an earlier link pointed at, moves there.
+ * Makes `<area>/src` a link to `<area>/checkout/<name>`: a plugin such as Exact names what it generates after the real
+ * name of the app directory, so the app must build in a directory named like the client's. The checkout sits as many
+ * folders below the area as the app's relative path to its second checkout climbs above it, so that path ends inside
+ * the area. An existing `src` directory, or the checkout an earlier link pointed at, moves there.
  */
-function exactCheckout(area: string, name: string, link: string | null): void {
+function pluginCheckout(area: string, name: string, link: string | null): void {
   const src = join(area, 'src');
   const climbs = (link?.match(/^(?:\.\.\/)+/)?.[0].length ?? 0) / 3;
   const target = join('checkout', ...Array<string>(Math.max(0, climbs - 2)).fill('up'), name);
@@ -1283,8 +1276,8 @@ async function compileSyncedManifest(
       code: 'fingerprint-mismatch',
       message: `the manifest there fingerprints ${digest.slice(0, 12)}, here ${job.expectedFingerprint?.slice(0, 12)}`,
     };
-  return job.exact
-    ? compileExact(job, job.exact, realRoot, log, time)
+  return job.plugin
+    ? compilePlugin(job, job.plugin, realRoot, log, time)
     : workerOperation(root, (context) => compileMacos(context, job, root, log, time));
 }
 
@@ -1424,14 +1417,15 @@ async function deleteLeftoverSimulators(): Promise<void> {
 }
 
 /**
- * A simulator this build's Stim home owns, booted through device admission, for Exact's native-module roster probe,
- * which spawns on a simulator (exact2 `host/apple/build.mjs`) and with no `EXACT_SIM` takes any booted one.
+ * A simulator this build's Stim home owns, booted through device admission, for a plugin build's native-module roster
+ * probe, which for Exact spawns on a simulator (exact2 `host/apple/build.mjs`) and with no `EXACT_SIM` takes any booted
+ * one.
  */
-async function exactProbeSimulator(job: WorkerJob, root: string): Promise<JobSimulator | string> {
+async function probeSimulator(job: WorkerJob, id: string, root: string): Promise<JobSimulator | string> {
   note('build', 'creating a simulator for the native-module roster');
   let simulator: JobSimulator;
   try {
-    simulator = await jobSimulator(`exact-${job.job.slice(0, 8)}`);
+    simulator = await jobSimulator(`${id}-${job.job.slice(0, 8)}`);
   } catch (error) {
     return `could not create a simulator for the native-module roster: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -1450,70 +1444,60 @@ async function exactProbeSimulator(job: WorkerJob, root: string): Promise<JobSim
 }
 
 /**
- * Runs the Exact build with this machine's exact2 for the pins and the client's settings. An app that declares native
- * modules builds next to a simulator this build owns; any other runs on none.
+ * Runs the build of the plugin the job names with this machine's toolchain for its pins and the client's payload. An
+ * app the plugin builds next to a simulator gets one this build owns; any other runs on none.
  */
-async function compileExact(
+async function compilePlugin(
   job: WorkerJob,
-  exact: ExactOffload,
+  plugin: NonNullable<WorkerJob['plugin']>,
   root: string,
   log: NdjsonWriter,
   time: Timer,
 ): Promise<Compiled> {
+  const source = iosPlugin(plugin.id);
+  if (!source) return { ok: false, code: 'unsupported-provider', message: `This Stim builds no ${plugin.id} plugin.` };
+  const { id, name, offload } = source;
   if (job.platform !== 'ios')
-    return { ok: false, code: 'unsupported-provider', message: 'An Exact build is an iOS build.' };
+    return { ok: false, code: 'unsupported-provider', message: `An ${name} build is an iOS build.` };
   const selected = projectRegistry.selectIos(root);
-  if ('problem' in selected || selected.id !== 'exact')
+  if ('problem' in selected || selected.id !== id)
     return {
       ok: false,
       code: 'provider-mismatch',
-      message: 'The transferred project did not select the Exact integration.',
+      message: `The transferred project did not select the ${name} integration.`,
     };
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
-  } catch {
-    return { ok: false, code: 'bad-project', message: 'The Exact app has no readable app.json.' };
-  }
-  if (!isJsonObject(manifest)) return { ok: false, code: 'bad-project', message: 'app.json is not a JSON object.' };
-  const declared = exactDeclaredSettings(manifest);
-  const undeclared = Object.keys(exact.env).filter((name) => !declared.includes(name));
-  if (undeclared.length)
-    return { ok: false, code: 'bad-request', message: `app.json does not declare ${undeclared.join(', ')}.` };
-  const missing = exactToolProblems(exact, process.env);
+  const refused = offload.project(root, plugin.payload);
+  if (refused) return { ok: false, ...refused };
+  const missing = offload.tools(plugin.pins, process.env);
   if (missing.length)
     return {
       ok: false,
-      code: 'exact-tools',
-      message: `Exact's toolchain is incomplete here: ${missing.map((problem) => problem.reason).join('; ')}.`,
+      code: `${id}-tools`,
+      message: `${name}'s toolchain is incomplete here: ${missing.map((problem) => problem.reason).join('; ')}.`,
     };
-  const checkout = exactCheckoutDir(exact);
-  const unplaced = exact.link ? placeExact2(job.area, root, exact.link, checkout, exact.exact2) : null;
-  if (unplaced) return { ok: false, code: 'exact-tools', message: `${unplaced}.` };
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env))
-    if (
-      !declared.includes(key) &&
-      key !== 'BUN' &&
-      key !== 'CARGO_TARGET_DIR' &&
-      key !== 'EXACT2' &&
-      !key.startsWith('EXACT_')
-    )
-      env[key] = value;
-  Object.assign(env, exact.env, { EXACT2: checkout });
-  if (exact.link) env.EXACT2 = resolvePath(root, exact.link);
-  delete env.EXACT_SIM;
-  let probe: Awaited<ReturnType<typeof exactProbeSimulator>> | null = null;
-  let built: Awaited<ReturnType<typeof runExactIosBuild>>;
+  const pinned = offload.source(plugin.pins);
+  const { sibling } = plugin.checkout;
+  const unplaced = sibling ? placeExact2(job.area, root, sibling, pinned.dir, pinned.commit) : null;
+  if (unplaced) return { ok: false, code: `${id}-tools`, message: `${unplaced}.` };
+  const env = offload.env({
+    root,
+    payload: plugin.payload,
+    env: process.env,
+    source: pinned.dir,
+    sibling: sibling ? resolvePath(root, sibling) : null,
+  });
+  let probe: Awaited<ReturnType<typeof probeSimulator>> | null = null;
+  let built: Awaited<ReturnType<typeof runPluginIosBuild>>;
   try {
-    probe = exactDeclaresModules(manifest) ? await exactProbeSimulator(job, root) : null;
-    if (typeof probe === 'string') return { ok: false, code: 'exact-simulator', message: probe };
-    if (probe) env.EXACT_SIM = probe.udid;
-    note('build', `Exact ${job.configuration === 'Release' ? 'Release' : 'Debug'}`);
+    probe = source.ios.simulator(root) ? await probeSimulator(job, id, root) : null;
+    if (typeof probe === 'string') return { ok: false, code: `${id}-simulator`, message: probe };
+    const configuration = job.configuration === 'Release' ? 'Release' : 'Debug';
+    note('build', `${name} ${configuration}`);
     built = await time('buildMs', () =>
-      runExactIosBuild({
+      runPluginIosBuild(source, {
         root,
-        release: job.configuration === 'Release',
+        configuration,
+        simulator: probe && typeof probe !== 'string' ? probe.udid : null,
         env,
         logWriter: log,
         onHeartbeat: (line) => note('build', line),
@@ -1525,7 +1509,7 @@ async function compileExact(
   }
   if (built.ok) return { ok: true, path: built.appPath, cache: {} };
   const lines = built.diagnostics.map((each) => each.message);
-  return { ok: false, code: 'exact-build-failed', message: lines.join(' | ') || 'The Exact build failed.' };
+  return { ok: false, code: `${id}-build-failed`, message: lines.join(' | ') || `The ${name} build failed.` };
 }
 
 function workerOperation<T>(root: string, fn: (context: StimContext) => Promise<T>): Promise<T> {

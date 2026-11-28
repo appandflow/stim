@@ -219,12 +219,10 @@ const protocolError: JsonSchema = {
 
 const sha256: JsonSchema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const buildRepo: JsonSchema = { type: 'string', pattern: BUILD_REPO_PATTERN };
-const exactPinProperties = {
-  exact2: { type: 'string', pattern: '^[0-9a-f]{40}$' },
-  bun: { type: 'string', pattern: '^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$' },
-  rust: { type: 'string', pattern: '^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$' },
-  checkout: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' },
-  url: { type: ['string', 'null'], maxLength: 400 },
+const pluginPinProperties = {
+  id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$' },
+  version: { type: 'string', minLength: 1, maxLength: 100 },
+  pins: { type: 'object', description: "The plugin's own pins, which its validator on the machine reads." },
 };
 const buildArtifactIdentity: JsonSchema = {
   type: 'object',
@@ -2236,13 +2234,13 @@ export function protocolJsonSchema(): JsonSchema {
               gradleArtifact: gradleArtifactQuery,
               reactNativeArtifact: reactNativeArtifactQuery,
               swiftpmArtifact: swiftpmArtifactQuery,
-              exact: {
+              plugin: {
                 type: 'object',
-                required: ['exact2', 'bun', 'rust'],
+                required: ['id', 'version', 'pins'],
                 additionalProperties: false,
                 description:
-                  "An Exact app's pins, its exact2 checkout folder name and a remote URL with the commit; the offer then reports what of Exact's toolchain the machine lacks.",
-                properties: exactPinProperties,
+                  "A project plugin's id, version and pins; the offer then reports what of that plugin's toolchain the machine lacks.",
+                properties: pluginPinProperties,
               },
               warmth: {
                 type: 'object',
@@ -2426,22 +2424,24 @@ export function protocolJsonSchema(): JsonSchema {
                 ...buildCompat,
                 description: 'Compared instead of stimBuild by a machine whose build.offer toolchain reports compat.',
               },
-              exact: {
+              plugin: {
                 type: 'object',
-                required: ['name', 'exact2', 'bun', 'rust', 'env'],
+                required: ['id', 'version', 'pins', 'payload', 'checkout'],
                 additionalProperties: false,
                 description:
-                  "An Exact app's iOS build: its directory name, pins, declared settings' values and the app's relative path to exact2 when it leaves the repository; fingerprint is the synced manifest digest.",
+                  "A project plugin's iOS build: its pins, the payload its build reads, the folder name a repository-root app builds in and the app's relative path to a second checkout beside it; fingerprint is the synced manifest digest.",
                 properties: {
-                  name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' },
-                  ...exactPinProperties,
-                  env: {
+                  ...pluginPinProperties,
+                  payload: { type: 'object' },
+                  checkout: {
                     type: 'object',
-                    maxProperties: 64,
-                    propertyNames: { pattern: '^[A-Z][A-Z0-9_]*$' },
-                    additionalProperties: { type: 'string' },
+                    required: ['name', 'sibling'],
+                    additionalProperties: false,
+                    properties: {
+                      name: { type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$' },
+                      sibling: { type: ['string', 'null'], maxLength: 2000 },
+                    },
                   },
-                  link: { type: ['string', 'null'], maxLength: 2000 },
                 },
               },
               jdk: {

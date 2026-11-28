@@ -186,15 +186,15 @@ describe('pickOffer', () => {
 });
 
 test("an Exact build skips a machine that lacks Exact's toolchain and names the command that installs it", () => {
-  const exact = { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
-  const EXACT: BuildTarget = { ...IOS, runtime: null, exact };
+  const pins = { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
+  const EXACT: BuildTarget = { ...IOS, runtime: null, plugin: { id: 'exact', version: '1.0.0', pins } };
   const missing = [{ reason: 'no Bun 1.4.2 at ~/.bun-1.4.2', commands: ['install-bun'] }];
-  const offers = (each: BuildOffer['exact']) => [{ machine: 'mini', offer: offer({ exact: each }) }];
+  const offers = (each: BuildOffer['plugin']) => [{ machine: 'mini', offer: offer({ plugin: each }) }];
   const refused = pickOffer({ here: IDLE, target: EXACT, offers: offers({ missing }) });
   expect(refused.order).toEqual([]);
   expect(refused.reasons).toEqual(['mini: no Bun 1.4.2 at ~/.bun-1.4.2 there (install: install-bun)']);
   expect(pickOffer({ here: IDLE, target: EXACT, offers: offers({ missing: [] }) }).order).toEqual([0]);
-  expect(offerProblems(offer({ exact: { missing }, toolchain: { cocoapods: null } }), EXACT)).toHaveLength(1);
+  expect(offerProblems(offer({ plugin: { missing }, toolchain: { cocoapods: null } }), EXACT)).toHaveLength(1);
 });
 
 describe('pickOffer for an Xcode the worker does not select', () => {
@@ -778,14 +778,19 @@ describe('strict client routing', () => {
 
   it('an Exact build asks for its pins in the offer and starts on the synced digest with the declared settings', async () => {
     const pins = { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
-    const exact = { ...pins, name: 'shop-app', env: { API_URL: 'x' }, link: '../../.exact/exact2/exact2' };
+    const named = { id: 'exact', version: '1.0.0', pins };
+    const plugin = {
+      ...named,
+      payload: { env: { API_URL: 'x' } },
+      checkout: { name: 'shop-app', sibling: '../../.exact/exact2/exact2' },
+    };
     let started: unknown = null;
     const offered: unknown[] = [];
     const request = vi.fn<BuildConnection['request']>().mockImplementation(async (method, params) => {
       if (method === 'job.start') return { result: { job: 'job-1' } };
       if (method === 'build.offer') {
         offered.push(params);
-        return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }), exact: { missing: [] } }) };
+        return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }), plugin: { missing: [] } }) };
       }
       if (method === 'build.sync') return { result: { missing: [] } };
       started = params;
@@ -801,7 +806,7 @@ describe('strict client routing', () => {
     const choice = await chooseBuildMachine({
       projectRoot: root,
       selected: 'mini',
-      target: { ...IOS, runtime: null, exact: pins },
+      target: { ...IOS, runtime: null, plugin: named },
       here: IDLE,
       machines: credentials,
       note: () => {},
@@ -817,7 +822,7 @@ describe('strict client routing', () => {
         scheme: null,
         isExpo: false,
         optimizations: null,
-        exact,
+        plugin,
       },
       stagingDir: join(root, 'staging'),
       onPhase: () => {},
@@ -826,8 +831,8 @@ describe('strict client routing', () => {
       note: () => {},
     });
     expect(outcome).toMatchObject({ ok: false, reason: 'start: busy: stop here' });
-    expect(offered).toEqual([expect.objectContaining({ exact: pins })]);
-    expect(started).toMatchObject({ platform: 'ios', exact, fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(offered).toEqual([expect.objectContaining({ plugin: named })]);
+    expect(started).toMatchObject({ platform: 'ios', plugin, fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('a sync plan refusal stops the build before any file list or byte reaches the worker', async () => {

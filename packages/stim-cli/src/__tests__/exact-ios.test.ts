@@ -366,7 +366,7 @@ describe('a build named for a build machine that lacks part of Exact', () => {
               jdk: null,
               androidSdk: null,
             },
-            exact: offers.shift() ?? { missing: [] },
+            plugin: offers.shift() ?? { missing: [] },
           },
         };
       },

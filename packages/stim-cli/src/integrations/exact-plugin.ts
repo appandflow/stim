@@ -24,7 +24,7 @@ function readManifest(root: string): Record<string, unknown> | null {
 }
 
 /** Whether `app.json` declares native modules, whose roster Exact may read by running code on a simulator. */
-export function exactDeclaresModules(manifest: Record<string, unknown>): boolean {
+function exactDeclaresModules(manifest: Record<string, unknown>): boolean {
   const { modules } = manifest;
   return Array.isArray(modules) ? modules.length > 0 : modules !== undefined && modules !== null;
 }

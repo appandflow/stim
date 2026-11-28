@@ -7,12 +7,12 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import {
   EXACT_SIM_TARGET,
   exactCheckoutDir,
-  exactOffloadParam,
   exactLocalToolProblems,
   exactOffloadPlan,
   exactToolProblems,
 } from '../integrations/exact-offload.ts';
 import { exactDoctor } from '../integrations/exact-ios.ts';
+import { pluginStartParam } from '../integrations/plugin-offload.ts';
 
 let root: string;
 let app: string;
@@ -142,30 +142,42 @@ test.each(['\u5e97', '\u5e97\u00a0'])('a non-ASCII Git checkout root %j is refus
 });
 
 test('a worker refuses a malformed Exact build request', () => {
-  const valid = {
-    name: 'shop-app',
+  const pins = {
     exact2: sha,
     bun: '1.4.2',
     rust: '1.97.0',
     checkout: 'scroll-zoom',
     url: 'git@github.com:someone/exact.git',
-    env: { API_URL: 'x' },
-    link: '../../.exact/exact2/scroll-zoom',
   };
-  expect(exactOffloadParam(valid)).toEqual(valid);
-  const { checkout: _checkout, url: _url, link: _link, ...older } = valid;
-  expect(exactOffloadParam(older)).toEqual({ ...older, checkout: sha, url: null, link: null });
+  const valid = {
+    id: 'exact',
+    version: '1.0.0',
+    pins,
+    payload: { env: { API_URL: 'x' } },
+    checkout: { name: 'shop-app', sibling: '../../.exact/exact2/scroll-zoom' },
+  };
+  expect(pluginStartParam(valid)).toMatchObject({ plugin: valid });
+  const { checkout: _checkout, url: _url, ...olderPins } = pins;
+  const older = { ...valid, pins: olderPins, checkout: { name: 'shop-app' } };
+  expect(pluginStartParam(older)).toMatchObject({
+    plugin: {
+      ...older,
+      pins: { ...olderPins, checkout: sha, url: null },
+      checkout: { name: 'shop-app', sibling: null },
+    },
+  });
   for (const bad of [
-    { ...valid, name: '../escape' },
-    { ...valid, exact2: 'main' },
-    { ...valid, checkout: '..' },
-    { ...valid, url: 'https://user:token@github.com/someone/exact.git' },
-    { ...valid, link: '/Users/someone/.exact/exact2/scroll-zoom' },
-    { ...valid, link: '../../.exact/../../etc' },
-    { ...valid, env: { 'BAD-NAME': 'x' } },
-    { ...valid, env: { API_URL: 1 } },
+    { ...valid, checkout: { ...valid.checkout, name: '../escape' } },
+    { ...valid, pins: { ...pins, exact2: 'main' } },
+    { ...valid, pins: { ...pins, checkout: '..' } },
+    { ...valid, pins: { ...pins, url: 'https://user:token@github.com/someone/exact.git' } },
+    { ...valid, checkout: { ...valid.checkout, sibling: '/Users/someone/.exact/exact2/scroll-zoom' } },
+    { ...valid, checkout: { ...valid.checkout, sibling: '../../.exact/../../etc' } },
+    { ...valid, payload: { env: { 'BAD-NAME': 'x' } } },
+    { ...valid, payload: { env: { API_URL: 1 } } },
   ])
-    expect(exactOffloadParam(bad)).toBeNull();
+    expect(pluginStartParam(bad)).toBe('An Exact build needs an iOS request with its app name, pins and settings.');
+  expect(pluginStartParam({ ...valid, id: 'godot' })).toBe('build.start names no plugin this Stim builds.');
 });
 
 test("a machine reports each missing piece of Exact's toolchain with the command that installs it", () => {
@@ -287,7 +299,7 @@ test('doctor asks build machines about the pins only for an Exact app they could
     repoRoot: null,
   };
   const inspect = exactDoctor().offloadTargets?.(context, async () => null);
-  expect((await inspect?.())?.map((target) => target.platform === 'ios' && target.exact)).toEqual([
+  expect((await inspect?.())?.map((target) => target.platform === 'ios' && target.plugin?.pins)).toEqual([
     { exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
   ]);
   writeFileSync(join(exact2, 'rust-toolchain.toml'), 'channel = "1.98.0"\n');
