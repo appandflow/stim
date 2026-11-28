@@ -2351,6 +2351,8 @@ test('gc removes a detached worktree only when a merged pull request of the repo
   commitPulls.set(closed.head, [pull(5, 'CLOSED', closed.head)]);
   const fork = detached('fork');
   commitPulls.set(fork.head, [pull(6, 'MERGED', fork.head, 'someone/r')]);
+  const moved = detached('moved');
+  commitPulls.set(moved.head, [pull(7, 'MERGED', moved.head)]);
   const kept = [past, open, closed, fork, detached('unknown')];
   const byName = async (dryRun: boolean) => {
     const { payload } = await gcJson({ dryRun, pressure: 'normal' });
@@ -2391,10 +2393,24 @@ test('gc removes a detached worktree only when a merged pull request of the repo
     expect.stringMatching(/c\d+: object\(oid: \$c\d+\) \{ \.\.\. on Commit \{ associatedPullRequests/),
   ]);
 
-  await gcJson({ pressure: 'normal' });
+  expect(checked.get('moved')).toMatchObject({ willRemove: true, detail: 'PR #7 merged' });
+
+  const plan = sweepPasses.planWorktrees;
+  const spy = vi.spyOn(sweepPasses, 'planWorktrees').mockImplementation(async (...args) => {
+    const planned = await plan(...args);
+    if (planned.actions.some((action) => action.target === moved.path))
+      git('commit -q --allow-empty -m after-plan', moved.path);
+    return planned;
+  });
+  try {
+    await gcJson({ pressure: 'normal' });
+  } finally {
+    spy.mockRestore();
+  }
   expect(existsSync(shipped.path)).toBe(false);
   expect(existsSync(ancestor.path)).toBe(false);
-  for (const { path } of kept) expect(existsSync(path)).toBe(true);
+  expect(git('log -1 --format=%s', moved.path).trim()).toBe('after-plan');
+  for (const { path } of [...kept, moved]) expect(existsSync(path)).toBe(true);
 }, 240_000);
 
 test('a signed-out or unresponsive gh is asked once per repository per worktree check, and every worktree says why', async () => {

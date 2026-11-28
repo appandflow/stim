@@ -1253,7 +1253,7 @@ export async function collectWorktreeSweep({
   };
 }
 
-/** A detached HEAD is looked up by commit only when its unpushed commits are all that keep it. */
+// @ref LLP 0002#a-detached-head-is-finished-only-by-a-merged-pull-request -- looked up only when unpushed commits alone keep it
 function keptOnlyAsUnpushed(facts: WorktreeFacts): boolean {
   return worktreeSkipReason(facts, null)?.code === 'unpushed';
 }
