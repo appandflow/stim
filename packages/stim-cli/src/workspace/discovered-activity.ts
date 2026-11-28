@@ -16,7 +16,7 @@ import { runningFromReason } from './running-from.ts';
 const ALWAYS_SKIPPED = new Set(['.git', '.worktrees', 'node_modules', 'Pods']);
 
 /** Folders holding build output, skipped only where git ignores them: a tracked or unignored one is source. */
-export const SKIPPED_WHERE_IGNORED: ReadonlySet<string> = new Set([
+const SKIPPED_WHERE_IGNORED: ReadonlySet<string> = new Set([
   'build',
   'dist',
   'target',

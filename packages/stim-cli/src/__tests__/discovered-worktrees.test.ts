@@ -125,26 +125,14 @@ describe('a discovered worktree on the removal path', () => {
     expect((await sweep())['gc-touched']).toMatchObject({ skipped: null });
   });
 
-  it('keeps a git-ignored file the main checkout lacks, and removes the worktree once the main checkout holds the same bytes', async () => {
-    const wt = worktree('env-wt');
+  it('removes a worktree whose git-ignored files the main checkout lacks or holds differently', async () => {
+    writeFileSync(join(main, 'AGENTS.override.md'), 'main notes');
+    const wt = worktree('ignored');
     writeFileSync(join(wt, '.env'), 'SECRET=1');
-    utimesSync(join(wt, '.env'), old, old);
-    expect((await sweep())['env-wt']?.skipped).toContain('.env');
-    writeFileSync(join(main, '.env'), 'SECRET=1');
-    expect((await sweep())['env-wt']?.skipped).toBeNull();
-  });
-
-  it('skips ignored directories named like build output at any depth but names any other ignored file that differs', async () => {
-    const wt = worktree('nested');
-    mkdirSync(join(wt, 'packages', 'x', 'dist'), { recursive: true });
-    writeFileSync(join(wt, 'packages', 'x', 'dist', 'index.d.mts'), 'built');
-    mkdirSync(join(wt, 'website', '.docusaurus'), { recursive: true });
-    writeFileSync(join(wt, 'website', '.docusaurus', 'client-manifest.json'), '{}');
-    age(wt);
-    expect((await sweep()).nested?.skipped).toBeNull();
     writeFileSync(join(wt, 'AGENTS.override.md'), 'local notes');
+    writeFileSync(join(wt, 'config', 'dist', 'prod.prod.env'), 'secret');
     age(wt);
-    expect((await sweep()).nested?.skipped).toContain('AGENTS.override.md');
+    expect((await sweep()).ignored?.skipped).toBeNull();
   });
 
   it('keeps a worktree at removal when a file is touched between the plan and the act, though it matches the main checkout', async () => {
@@ -161,11 +149,7 @@ describe('a discovered worktree on the removal path', () => {
     expect(existsSync(wt)).toBe(true);
   });
 
-  it('compares an ignored file inside a tracked dist directory, and keeps a worktree with a tracked file hidden from status', async () => {
-    const wt = worktree('tracked-dist');
-    writeFileSync(join(wt, 'config', 'dist', 'prod.prod.env'), 'secret');
-    age(wt);
-    expect((await sweep())['tracked-dist']?.skipped).toContain('prod.prod.env');
+  it('keeps a worktree with a tracked file hidden from status', async () => {
     const hidden = worktree('hidden');
     git(hidden, 'update-index', '--assume-unchanged', 'package.json');
     writeFileSync(join(hidden, 'package.json'), '{"dependencies":{"expo":"*"},"edited":true}');

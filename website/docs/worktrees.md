@@ -124,8 +124,9 @@ Automatic maintenance, and `stim gc` when you run it:
   prove were merged.
 - Saves a recovery archive before removing a finished worktree with
   uncommitted changes, and prints the restore commands. The archive can contain
-  secrets. A git-ignored file the main checkout lacks or holds differently, such as a `.env.local`,
-  keeps the worktree.
+  secrets. Git-ignored files in a worktree are disposable state and go with
+  it, even a `.env.local` the main checkout lacks: commit what is worth
+  keeping, or keep it in the main checkout or outside the repository.
 - Shrinks a worktree idle for `idle.dormantDays` (1 day): its build outputs,
   devices, `node_modules` and Pods go. The next Stim command there restores
   the dependencies with `stim worktree warm`.
@@ -146,8 +147,8 @@ stim gc --dry-run`}
 />
 
 In those folders Stim treats recognised projects and their linked worktrees
-like its own, and removes a finished worktree only when it is clean, idle, and
-holds no ignored file the main checkout lacks or holds differently. `maintenance.autoDiscover`
+like its own, and removes a finished worktree only when it is clean and idle;
+its git-ignored files go with it. `maintenance.autoDiscover`
 (off by default) reaches further. [Which checkouts it
 maintains](./maintenance.md#which-checkouts-it-maintains) has the rules.
 `stim doctor` reports how much build output such checkouts hold and the command

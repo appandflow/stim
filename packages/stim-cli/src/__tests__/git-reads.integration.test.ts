@@ -26,7 +26,6 @@ import { forgetGitReads, openGitReads } from '../workspace/git-reads.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { scanSourceWrites } from '../workspace/discovered-activity.ts';
 import { answered, Unanswered } from '../workspace/bounded-read.ts';
-import { ignoredFilesHold } from '../workspace/discovered-removal.ts';
 import {
   branchStatusAsync,
   gitCommonDirAsync,
@@ -456,7 +455,6 @@ test("a checkout's core.fsmonitor command never runs from the discovery and gc r
   rmSync(marker);
 
   expect(await scanSourceWrites(linked, Number.POSITIVE_INFINITY)).toHaveProperty('newest');
-  expect(await ignoredFilesHold(linked, main)).toBeNull();
   expect(await branchStatusAsync(linked)).toMatchObject({ dirty: false, branch: 'feature' });
   await removeWorktreeAsync(linked, { from: main });
   expect(existsSync(linked)).toBe(false);

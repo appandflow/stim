@@ -1368,20 +1368,17 @@ CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
 Removing a discovered worktree needs a clean one whose work is merged or whose
 pull request ended, and, at every pressure level with no zero grace, that same
-idleness, no process or agent session, and every git-ignored file present byte
-for byte in the main checkout, except inside regenerable folders: directories
-git reports as ignored that are named node_modules or like build output (build,
-dist, target, .next, .turbo, .expo and the rest of the source scan's list) or
-that the stages recognise; the files inside them are deleted with the worktree.
-An ignored file elsewhere that the main checkout lacks, even inside a tracked
-dist folder, keeps it (more than 200 files or 16 MB to compare also keeps it).
+idleness, and no process or agent session.
+Git-ignored files in a linked worktree are disposable state: they never keep a
+finished worktree and are deleted with it, even a .env or AGENTS.override.md
+the main checkout lacks or holds differently. Commit what is worth keeping, or
+keep it in the main checkout or outside the repository.
 Any change to a tracked file, even Podfile.lock or project.pbxproj, is dirty
 work and keeps it, as does any tracked file marked assume-unchanged or
 skip-worktree, which hides edits from git status. A pnpm patch edit folder
 or a Solana keypair is copied to $STIM_HOME/rescued first (kept 30 days,
 listed by gc and doctor). A finished registered worktree follows the
-ignored-file rules too; Pods under any ios folder and a linked
-node_modules count as regenerable. A worktree inside a
+ignored-file rule too. A worktree inside a
 dot-folder other than .worktrees (.claude/worktrees) of its main checkout, or of
 a worktree inside it, is
 managed by another tool and is never removed, though its outputs are reduced;

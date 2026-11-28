@@ -603,30 +603,9 @@ function dormantMs(operation?: StimContext): number {
   );
 }
 
-/**
- * Why a finished registered worktree stays, or null: a git-ignored file outside its dependency and build-output folders
- * that its main checkout lacks or holds differently.
- */
-async function registeredRemovalHold(path: string, operation?: StimContext): Promise<string | null> {
-  const { ignoredFilesHold } = await import('../../workspace/discovered-removal.ts');
-  const source = await resolveSourceCheckoutAsync(path, {
-    env: operation?.env,
-    signal: operation?.signal,
-    declareFor: operation,
-  });
-  if ('refusal' in source) return 'its main checkout cannot be named, so its git-ignored files cannot be compared';
-  return ignoredFilesHold(path, source.path, operation?.signal);
-}
-
-/**
- * The reasons a worktree stays, read again under the removal locks: for a registered one, `registeredRemovalHold`; for
- * a discovered one, its whole removal evidence.
- */
+/** The reasons a discovered worktree stays, read again under the removal locks: its whole removal evidence. */
 async function removalUseHold(candidate: WorktreeCandidate, operation?: StimContext): Promise<string[]> {
-  if (!candidate.discovered) {
-    const hold = await registeredRemovalHold(candidate.path, operation);
-    return hold ? [hold] : [];
-  }
+  if (!candidate.discovered) return [];
   const { discoveredRemovalHold } = await import('../../workspace/discovered-removal.ts');
   const hold = await discoveredRemovalHold(candidate.path, {
     main: candidate.source ?? null,
@@ -832,32 +811,6 @@ export async function savedWorktreeFacts(
   if (index === null) return { keep: 'its current index flags are unknown' };
   if (index.split('\0').some((record) => record[0] === 'S' || /^[a-z]/.test(record)))
     return { keep: 'its sparse or hidden tracked files need a normal eligibility check' };
-  const ignored = await gitQuietAsync(
-    path,
-    ['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'],
-    read,
-  );
-  if (ignored === null) return { keep: 'its current ignored folders are unknown' };
-  const { SKIPPED_WHERE_IGNORED } = await import('../../workspace/discovered-activity.ts');
-  if (
-    ignored
-      .split('\0')
-      .filter(Boolean)
-      .some((ignoredEntry) => {
-        const rel = ignoredEntry.replace(/\/$/, '');
-        const name = rel.split('/').at(-1) ?? '';
-        return (
-          !ignoredEntry.endsWith('/') ||
-          !(
-            name === 'node_modules' ||
-            SKIPPED_WHERE_IGNORED.has(name) ||
-            rel === 'ios/Pods' ||
-            rel.endsWith('/ios/Pods')
-          )
-        );
-      })
-  )
-    return { keep: 'its custom ignored paths need a normal eligibility check' };
   const target = await localDefaultBranchAsync(source.path, {
     ...childEnvironment(operation?.env ?? process.env),
     signal: operation?.signal,
@@ -1246,12 +1199,6 @@ export async function collectWorktreeSweep({
       );
       if (hold) Object.assign(candidate, { skipCode: 'recent-activity', skipped: `kept: ${hold}`, eligibleAt: null });
     }
-  }
-  for (const candidate of worktrees.filter((entry) => !entry.discovered && entry.skipped === null)) {
-    const hold = await sharedRead(operation, `sweep\0registered-hold\0${canonicalPath(candidate.path)}`, () =>
-      registeredRemovalHold(candidate.path, operation),
-    );
-    if (hold) Object.assign(candidate, { skipCode: 'dirty', skipped: `kept: ${hold}`, eligibleAt: null });
   }
   if (onObservation)
     for (const { candidate, facts, repo, lastUsedAt } of inspected) {
