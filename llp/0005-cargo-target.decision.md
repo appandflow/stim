@@ -73,7 +73,7 @@ does not block a change to these deletes.
 
 Reason: earlier maintainer decisions already accepted such windows ("ok",
 2026-11-19, for a killed trim's staging, because everything it stages is
-regenerable Cargo build output; LLP 0002's "best effort" for dependency edits),
+regenerable Cargo build output),
 and Cargo's own `cargo clean` removes a whole target with no lock. Protecting
 against the window drew a large share of the review findings on #5996 and #6013.
 

@@ -19,8 +19,7 @@ At every level, maintenance, the pressure ladder and `stim gc` never delete:
 - simulators and emulators a person created (`AGENTS.md`, invariant 2);
 - the dependencies (`node_modules` and Pods) of a source (main) checkout,
   except after `idle.sourceDormantDays` without activity, and always after
-  every linked worktree's (LLP 0001, the main checkout goes last);
-- a node_modules or Pods folder with detected hand edits (below).
+  every linked worktree's (LLP 0001, the main checkout goes last).
 
 Only git-ignored regenerable directories go: a real directory inside the
 checkout whose files git ignores, with no tracked or unignored file, not reached
@@ -36,8 +35,8 @@ Work a person made cannot.
 Two things in folders cleanup deletes cannot come back by rebuilding or
 reinstalling: a `pnpm patch` edit folder in a node_modules `.pnpm_patches`, and
 a Solana `*-keypair.json` in a Cargo `target/`. Before maintenance or
-`stim gc` deletes a node_modules (every delete that runs the dependency edit
-check) or removes a finished or discovered worktree, Stim copies them to
+`stim gc` deletes a node_modules or removes a finished or discovered worktree,
+Stim copies them to
 `$STIM_HOME/rescued/<workspace id>/<time>/`, at their paths relative to the
 checkout, with a `manifest.json` naming each source path, its size and the
 time. Then the delete goes ahead.
@@ -104,99 +103,30 @@ lose work silently.
 Chosen by the coordinator and the reviews of #5519 and #5526, not by the
 maintainer.
 
-## Edits inside dependency folders
+## Edits inside dependency folders are not kept
 
-Automatic maintenance and `stim gc` never delete a node_modules or Pods folder
-in which they detect hand edits, at any pressure level. Such a folder can block
-freeing disk at critical: the maintainer chose keeping an agent's fix over its
-disk. Detection is best effort. `stim worktree remove` runs no check and
-deletes the worktree with its dependency folders.
+Maintenance and `stim gc` delete a node_modules or Pods folder, and a finished
+or discovered worktree with it, without looking for edits made inside. This
+holds for every checkout whose dependencies they clean, a source checkout and a
+discovered one included (LLP 0004 says when an auto-found checkout's stay). The
+other holds still apply, and a
+`pnpm patch` edit folder is copied aside first (Rescue copies). A library fix
+lasts only as a committed patch, which `stim guide agent` and `guide cleanup`
+say.
 
-- Where it applies: before automatic maintenance or `stim gc` deletes a
-  node_modules or Pods folder out of a checkout that stays (`stim gc
---dry-run` shows it kept), and before automatic maintenance removes a
-  finished or discovered worktree, which waits while one of its dependency
-  folders has detected edits.
-- A kept folder's reason names the files, in the kept action, the cleanup
-  log, `stim gc --dry-run`, `stim status` (`dependencyEdits`) and
-  `stim doctor`, which says its disk is not freed and how to release it: make
-  the change a patch (`pnpm patch`, `yarn patch`, `patch-package`) or
-  reinstall.
-- Detection lists files modified after a reference, from file times alone.
-  The reference is when an install, `pod install` or `stim worktree warm` that
-  Stim ran there finished. Otherwise it is the package manager's stamp
-  (`.modules.yaml`, `.package-lock.json`, `.yarn-state.yml`,
-  `.yarn-integrity`, `Pods/Manifest.lock`), the nearest one above for a
-  package's own node_modules, or for a tree no stamp covers (Bun) its own and
-  its `.bin` directory's modification times plus one minute. Files inside a
-  10-minute window after the stamp are install-script output when the root
-  `package.json` declares `preinstall`, `install`, `postinstall` or
-  `prepare`; Pods get 60 seconds for `pod install`'s own late writes. A tree
-  with no usable reference, or with a directory that cannot be read, is kept.
-- A later install does not hide an edit already seen: edits are recorded with
-  their size and modification time and stay edits while the file is
-  unchanged. Before Stim runs an install or `pod install` into a tree it
-  records the edits first. When an install Stim did not run moved the stamp,
-  a file changed after the previous reference is still an edit unless its
-  package (`package.json`) or pod (its directory) was created after that
-  reference; inside such a package, a file changed more than 5 seconds after
-  its `package.json` was created is an edit (installs wrote every package's
-  files within 0.5 s in measurements with npm, pnpm, Yarn and Bun). A tree
-  with no record yet uses its stamp file's creation time as the previous
-  reference. Acting passes write the record; `stim doctor`, `stim gc
---dry-run` and report-mode passes write nothing.
-- Not counted as edits: the package manager's state files, dot-directories
-  at a node_modules root other than `.pnpm`, `.bun` and `.deno` (treated as
-  tool caches and not checked, a custom pnpm virtual-store directory
-  included), the `.bin` directory of any node_modules, where package managers
-  regenerate executable links and shims on every install (pnpm 11 writes its
-  shims after `.modules.yaml`), `.gradle`, `.kotlin` and `.cxx` in a package's
-  `android` directory or beside a Gradle build script, a `build` directory
-  there that holds Gradle output and that the package's `package.json` points
-  nothing into, a package's `ios/build`, and `xcuserdata` in Pods.
-- Also not counted, because an iOS build writes them: in Pods, a pod's
-  `.last_build_configuration` and its `artifacts/.last_build_configuration`
-  and `artifacts/*.last_config` (React Native and expo-modules-autolinking
-  swap the prebuilt frameworks), and a dSYM's `Contents/Resources/<UUID>.plist`
-  (Expo's source path mappings); in node_modules, `.DerivedData`, `.build`,
-  `.generated`, `.swiftpm` and `Products` in `expo-modules-jsi/apple`
-  ([#6616](https://github.com/appandflow/stim/issues/6616)).
+Reason: detection read file times, which cannot tell an install's slow or tool
+written output from a hand edit. It kept folders for false positives and needed
+a new rule for each tool, while a reinstall loses an unpatched edit anyway. The
+detection of [#5581](https://github.com/appandflow/stim/issues/5581) is removed
+([#6638](https://github.com/appandflow/stim/issues/6638)).
 
-Known misses, accepted as best effort: an edit that keeps an older
-modification time (`cp -p`, `rsync -t`, a tar extract); a file deleted by
-hand; edits inside the paths above; an edit made inside an install
-window, or inside the first window once a project install moves the stamp; an
-edit to a package whose `package.json` an editor replaced (`sed -i`, save by
-rename), once an install Stim did not run follows. A dependency's own install
-script that writes into its package more than 5 seconds after the package was
-created looks like an edit after a later install Stim did not run, which keeps
-the folder. A record of a tree that is gone is dropped when its volume is shown
-mounted (on Linux, where Stim lists only `/`, only while the tree's parent
-directory exists).
+Maintainer decision: "I feel like its a bit of a rabit hole, what about we just always delete regenerable folders for stim managed projects only, and just add clear guidance in guide that those folder can be deleted and use patches", 2026-11-28.
 
-Reason: an agent patches a library in node_modules to get a build working, and
-a reinstall silently undoes it.
+Maintainer decision: "Do it", 2026-11-28, accepting the plan in #6638.
 
-The maintainer raised the case ("there is 1 case i worry about is agwnt doing
-changes locally in node modules to fix libs and it being deleted on
-maintenance"), approved the measures of #5581, and then decided how far they
-go:
-
-Maintainer decision: "I approve of all fixes", 2026-11-12.
-
-Maintainer decision: "I think it is fine to be best effort and accept some edge cases", 2026-11-13.
-
-Maintainer decision: "Lets also never delete it even on critical pressure, but maybe it can be noted", 2026-11-13.
-
-Maintainer decision: "on worktree remove lets delete it and not even do the check", 2026-11-13.
-
-Maintainer decision: "only for automatic maintenance", 2026-11-13, completed by "/ gc", 2026-11-13.
-
-The coordinator read the last two as: an explicit `stim worktree remove` runs
-no check, while automatic maintenance and `stim gc` keep the folder and hold
-automatic worktree removal. The reference times, windows, margins, exclusions
-and record handling were chosen by the implementing lane and the coordinator in
-#5581 and #5615, not by the maintainer.
+Maintainer decision: "Remove everywhere (Recommended)", 2026-11-28, answering
+whether this includes discovered checkouts
+([comment](https://github.com/appandflow/stim/issues/6638#issuecomment-7241913025)).
 
 ## Machine-wide deletion refuses in a scoped home
 
@@ -240,12 +170,12 @@ rebuilds (LLP 0005, The loss budget for regenerable build output).
 
 ## Links
 
-- Issues: #5492, #5512, #5520, #5581. Pull requests: #5514, #5519, #5526, #5615.
+- Issues: #5492, #5512, #5520, #5581, #6638. Pull requests: #5514, #5519, #5526, #5615.
 - Code: `packages/stim-cli/src/stimd/passes/runtimes.ts` (`planRuntimes`),
   `packages/stim-cli/src/stimd/passes/unowned.ts` (`machineCleanupRefusal`),
   `packages/stim-cli/src/commands/worktree.ts` (`provenPodChurn`),
   `packages/stim-cli/src/workspace/hidden-edits.ts`,
-  `packages/stim-cli/src/workspace/dependency-edits.ts`.
+  `packages/stim-cli/src/workspace/rescue.ts`.
 
 ## Kept worktrees are listed, never acted on
 

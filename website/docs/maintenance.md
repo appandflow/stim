@@ -140,7 +140,9 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
 - **Automatic discovery** (`maintenance.autoDiscover`, off): also the folders
   next to registered checkouts and the linked worktrees of every known
   repository. Checkouts in `~/.codex/worktrees` and a weekly home-folder scan
-  only lose build outputs and dependencies.
+  are never removed. The `node_modules` and Pods of every checkout only
+  automatic discovery found stay while the checkout does, unless
+  `maintenance.cleanAutoDiscoveredDependencies` is also on.
 
 A discovered worktree is removed only when finished, clean, idle for
 `idle.dormantDays`, and holding no ignored file the main checkout lacks or holds differently

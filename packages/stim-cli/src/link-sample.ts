@@ -5,9 +5,11 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { withDirLockAsync } from '@stim-cli/core';
 import { diskUsageLinksFile, diskUsageNativeFile, readDiskUsageLinks, readJsonObject } from '@stim-cli/core/state';
 import { treeSignature } from './private-size.ts';
-import { TREE_DOT_DIRS } from './workspace/dependency-edits.ts';
 import { ARTIFACT_DIRS } from './workspace/regenerable-dirs.ts';
 import { answered, hungRead, Unanswered } from './workspace/bounded-read.ts';
+
+/** The dot-directories at a node_modules root that hold packages; every other one is a tool's cache (`.cache`, `.vite`). */
+const TREE_DOT_DIRS: readonly string[] = ['.pnpm', '.bun', '.deno'];
 
 const PACKAGES = 12;
 const FILES_PER_PACKAGE = 3;

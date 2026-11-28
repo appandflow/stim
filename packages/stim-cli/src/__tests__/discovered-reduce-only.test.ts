@@ -187,8 +187,8 @@ describe('checkouts found through a tool folder or the full scan', () => {
 
   describe('the artifact and dependency route for a scan-found linked worktree', () => {
     const operation = () => testContext({ env: {} });
-    const scanFoundWorktree = () => {
-      const found = worktree(join(base, 'home', 'projects', 'feature-wt'), 'feature');
+    const scanFoundWorktree = (at = 'feature-wt') => {
+      const found = worktree(join(base, 'home', 'projects', at), 'feature');
       mkdirSync(join(found, 'node_modules', '.bin'), { recursive: true });
       writeFileSync(join(found, 'node_modules', '.bin', 'tool'), '#!/bin/sh\n');
       age(found);
@@ -211,6 +211,62 @@ describe('checkouts found through a tool folder or the full scan', () => {
         },
       );
     };
+
+    const autoConfig = (maintenance: Record<string, unknown>) =>
+      saveConfig({
+        version: 2,
+        projects: { [main]: {} },
+        repos: {},
+        maintenance: { autoDiscover: true, ...maintenance },
+      });
+
+    beforeEach(() => autoConfig({ cleanAutoDiscoveredDependencies: true }));
+
+    it('keeps node_modules of a checkout only auto discovery found while the setting is off', async () => {
+      autoConfig({});
+      const { modules } = scanFoundWorktree();
+      const found = await candidates();
+      expect(found.candidates).toEqual([]);
+      expect(found.skips).toEqual([
+        { target: modules, reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies') },
+      ]);
+      expect(await clear(modules)).toMatchObject({ status: 'kept' });
+      expect(existsSync(modules)).toBe(true);
+    });
+
+    it('takes node_modules under a maintenance.discoverRoots folder while the setting is off', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+      const { modules } = scanFoundWorktree();
+      expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
+    });
+
+    it('keeps node_modules of a worktree inside a discover root that does not reach its repository', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+      const { modules } = scanFoundWorktree(join('org', 'feature-wt'));
+      expect((await candidates()).skips.map((skip) => skip.target)).toEqual([modules]);
+    });
+
+    it('keeps node_modules of a scan find nested deeper than a discover root reaches', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home', 'org')] });
+      const app = join(base, 'home', 'org', 'team', 'app');
+      mkdirSync(join(app, 'node_modules'), { recursive: true });
+      writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+      writeFileSync(join(app, '.gitignore'), 'node_modules/\n');
+      git(app, 'init', '-q');
+      git(app, 'add', '-A');
+      git(app, 'commit', '-q', '-m', 'app');
+      writeScan([app]);
+      const found = await collectArtifactsAsync(
+        'dependencies',
+        { ...collectOptions, source: true },
+        signal,
+        operation(),
+      );
+      expect(found.skips).toContainEqual({
+        target: join(app, 'node_modules'),
+        reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies'),
+      });
+    });
 
     it('collects and clears node_modules', async () => {
       const { modules } = scanFoundWorktree();

@@ -20,7 +20,6 @@ import * as gitWorktrees from '../workspace/worktree.ts';
 import * as iosDevices from '../devices/ios.ts';
 import * as agentSessions from '../agent-sessions.ts';
 import * as discoveredRemoval from '../workspace/discovered-removal.ts';
-import * as dependencyEdits from '../workspace/dependency-edits.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { worktreeMarkObserver } from '../daemon/worktree-marks.ts';
@@ -137,9 +136,6 @@ test('saves a clean finished worktree still inside normal grace, reports it only
     throw new Error('must not refresh PRs');
   });
   const fetch = vi.spyOn(mergeState, 'fetchDefaultBranchAsync').mockRejectedValue(new Error('must not fetch'));
-  const edits = vi
-    .spyOn(dependencyEdits, 'dependencyEditsHold')
-    .mockRejectedValue(new Error('must not check dependency edits'));
 
   const high = await savedWorktreeReports(config, reading(), 'high', false);
   const critical = await savedWorktreeReports(config, reading(), 'critical', false);
@@ -154,7 +150,6 @@ test('saves a clean finished worktree still inside normal grace, reports it only
   expect(discover).not.toHaveBeenCalled();
   expect(refresh).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
-  expect(edits).not.toHaveBeenCalled();
   expect(readFileSync(gcMarkFile(linked), 'utf8')).toBe(before);
   expect(existsSync(linked)).toBe(true);
 }, 20_000);
@@ -317,16 +312,12 @@ test.each(['custom ignored', 'hidden index'])(
     const removal = vi
       .spyOn(discoveredRemoval, 'discoveredRemovalHold')
       .mockRejectedValue(new Error('must not walk dependencies'));
-    const edits = vi
-      .spyOn(dependencyEdits, 'checkDependencyEdits')
-      .mockRejectedValue(new Error('must not inspect dependencies'));
     const rows = await savedWorktreeReports(config, reading(), 'critical', false);
     expect(rows).toEqual([
       expect.objectContaining({ target: linked, detail: expect.stringContaining('normal eligibility check') }),
     ]);
     expect(ignored).not.toHaveBeenCalled();
     expect(removal).not.toHaveBeenCalled();
-    expect(edits).not.toHaveBeenCalled();
   },
   20_000,
 );

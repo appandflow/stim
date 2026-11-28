@@ -725,42 +725,12 @@ After updating Stim Host, unregister and register the helper again.`,
   directories are deleted: a real directory inside the checkout whose files git
   ignores, with no tracked or unignored file, not reached through a link.
 
-  Edited dependencies: automatic maintenance and stim gc never delete a
-  node_modules or ios/Pods folder in which they detect hand edits, at any
-  pressure level, critical included, so its disk is not freed; stim gc
-  --dry-run shows it kept. Automatic removal of a finished or discovered
-  worktree also waits while one of its dependency folders has detected edits.
-  A pnpm patch edit folder is copied to $STIM_HOME/rescued before its
-  node_modules goes. stim worktree remove runs no check. The kept action, \`stim status\` (--json
-  dependencyEdits) and \`stim doctor\` name the files; make the change a patch
-  (pnpm patch, yarn patch or patch-package) or reinstall to release the
-  folder. Detection is best effort, from file times alone: a file modified
-  after the install is an edit. The install's time is when an install, pod
-  install or worktree warm that Stim ran there finished; otherwise the package
-  manager's stamp (node_modules/.modules.yaml, .package-lock.json,
-  .yarn-state.yml, .yarn-integrity, Pods/Manifest.lock), or for a tree with
-  none (Bun) its own and its .bin directory's modification times plus a
-  minute. A 10-minute window after the stamp is install output when the root
-  package.json declares preinstall, install, postinstall or prepare (Pods: 60
-  seconds). An edit seen once stays an edit while the file is unchanged, and
-  after an install Stim did not run, a file changed since the previous
-  reference stays an edit unless its package was reinstalled. Not checked:
-  the package manager's state files, dot-directories at a node_modules root
-  other than .pnpm, .bun and .deno (treated as tool caches, a custom pnpm
-  virtual-store directory included), the .bin directory of any node_modules,
-  .gradle, .kotlin, .cxx and Gradle's
-  build in a package's android directory or beside a Gradle build script, a
-  package's ios/build, expo-modules-jsi/apple's .DerivedData, .build,
-  .generated, .swiftpm and Products, Pods' xcuserdata, and what an iOS build
-  writes in Pods: a pod's .last_build_configuration,
-  artifacts/.last_build_configuration and artifacts/*.last_config, and a
-  dSYM's Contents/Resources/<UUID>.plist. Known misses: an edit that keeps
-  an older modification time (cp -p, rsync -t, tar), a file deleted by hand,
-  edits in those paths, an edit inside an install window, and an edit
-  to a package whose package.json an editor replaced, once an install Stim
-  did not run follows. A tree with no install stamp, or a directory that
-  cannot be read, is kept. stim doctor, stim gc --dry-run and report-mode
-  passes write nothing.
+  Dependency folders are disposable: maintenance and stim gc delete the
+  node_modules and ios/Pods of idle workspaces, and a finished or discovered
+  worktree with them, without looking for edits made inside. Make a library fix
+  a patch (pnpm patch, yarn patch, patch-package or a Podfile post_install
+  hook) and commit it. A pnpm patch edit folder is copied to
+  $STIM_HOME/rescued before its node_modules goes.
 
   Where it runs: an acting stim gc (and the API's collectGarbage) asks this
   home's stimd for a pass, starting one whatever daemon.mode says; with
@@ -1301,7 +1271,12 @@ still scans and measures, and stim doctor reports a note
 (auto-discover-suggested) when checkouts only automatic discovery would reach
 hold at least 10 GiB of measured build output, with both commands: turn it on,
 or add their folders to maintenance.discoverRoots. Rules below for siblings,
-worktrees outside roots and reduce-only finds apply only with it on. A child counts only when Stim's project detection recognises it as
+worktrees outside roots and reduce-only finds apply only with it on. The
+node_modules and Pods of a checkout only automatic discovery found, reduce-only
+ones included, stay while the checkout does unless
+maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
+finished worktree removal do not wait for it. The setting never affects
+registered workspaces or maintenance.discoverRoots checkouts. A child counts only when Stim's project detection recognises it as
 a project it handles, itself or through a direct child of its apps, examples or
 packages folder; of a plain Node checkout (git, a root package.json) only its
 finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
@@ -1366,9 +1341,10 @@ to manage one. Cleanup does not look at PATH: a command linked into build
 output, dependencies or a Cargo target breaks when that folder goes, until
 rebuilt or reinstalled. A folder read with no answer in 3 seconds stays
 pending (one per daemon thread), blocks other scan reads and skips a scheduled
-scan; the scan stops there, keeping the previous finds. Reduce-only checkouts have their build outputs, and
-their node_modules and Pods (a linked worktree's after idle.dormantDays, a source
-checkout's after idle.sourceDormantDays), reduced by the rules below. Every one is
+scan; the scan stops there, keeping the previous finds. Reduce-only checkouts have their build outputs reduced
+by the rules below, and their node_modules and Pods (a linked worktree's after
+idle.dormantDays, a source checkout's after idle.sourceDormantDays) only with
+maintenance.cleanAutoDiscoveredDependencies on. Every one is
 evaluated on every pass, like a sibling-discovered checkout; the
 finished-worktree check inspects every discovered worktree with git (about 0.14
 seconds each where measured). stim doctor lists the rest and the adopt
@@ -1384,9 +1360,9 @@ maintenance.keep, a source scan that does not finish within 15 seconds, or
 evidence that cannot be read keeps it. Its regenerable build outputs go when it is idle, and its
 node_modules and Pods go too: a linked worktree's after idle.dormantDays (default
 1 day), a main (source) checkout's after idle.sourceDormantDays (default 7 days; 0
-never), by the same evidence. That holds for every kind of discovered checkout
-(children of the folders holding registered checkouts, children of
-maintenance.discoverRoots, reduce-only finds) even where no stim command ever ran. A
+never), by the same evidence, even where no stim command ever ran. For a
+checkout maintenance.discoverRoots does not reach, their going needs
+maintenance.cleanAutoDiscoveredDependencies. A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.

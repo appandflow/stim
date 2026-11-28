@@ -91,6 +91,7 @@ it('classifies each environment-named setting by the process that makes its deci
     'maintenance.protectRecentHours',
     'maintenance.gradleVersionIdleDays',
     'maintenance.autoDiscover',
+    'maintenance.cleanAutoDiscoveredDependencies',
     'maintenance.removeFinishedWorktrees',
     'maintenance.removeIdleWorktrees',
     'maintenance.workspaceOutputsMaxGb',

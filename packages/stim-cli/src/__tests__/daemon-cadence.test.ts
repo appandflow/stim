@@ -533,7 +533,6 @@ describe('the disk owner', () => {
         [],
         testContext(),
         'idle.sourceDormantDays is 1',
-        'normal',
         turn.boundary,
       );
       await clearing;
