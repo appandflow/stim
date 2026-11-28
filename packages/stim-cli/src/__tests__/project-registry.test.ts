@@ -113,12 +113,15 @@ test('an Exact app selects the exact integration for iOS and has no dev server, 
   write(join(exact, 'exact.mjs'));
   const ios = projectRegistry.selectIos(exact);
   expect('id' in ios ? ios.id : ios.problem.message).toBe('exact');
-  for (const operation of ['android', 'dev-server'] as const) {
-    const problem = projectRegistry.projectProblem(exact, operation);
-    expect(problem?.kind).toBe('not-an-app');
-    expect(problem?.message).toMatch(/is an Exact app/);
-    expect(problem?.remedy).toMatch(/stim ios/);
-  }
+  const devServer = projectRegistry.projectProblem(exact, 'dev-server');
+  expect(devServer?.kind).toBe('not-an-app');
+  expect(devServer?.message).toMatch(/is an Exact app/);
+  expect(devServer?.remedy).toMatch(/stim ios/);
+  expect(projectRegistry.projectProblem(exact, 'android')).toEqual({
+    kind: 'not-an-app',
+    message: `${exact} is an Exact app, and Stim runs Exact apps on iOS simulators only.`,
+    remedy: "Run stim ios to build and run it on this workspace's simulator; use Exact's own commands for Android.",
+  });
 
   const expo = join(dir, 'expo');
   write(join(expo, 'package.json'), JSON.stringify({ dependencies: { expo: '57.0.0' } }));

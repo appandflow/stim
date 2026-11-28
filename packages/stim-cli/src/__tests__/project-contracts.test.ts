@@ -9,7 +9,7 @@ import { doctorOp } from '../commands/doctor.ts';
 import { analyzeStimVersions } from '../diagnostics/stim-installations.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { createProjectRegistry, type ProjectIntegration } from '../integrations/project-registry.ts';
-import { projectIntegrations } from '../integrations/projects.ts';
+import { projectIntegrations, projectRegistry } from '../integrations/projects.ts';
 import { getProject } from '../workspace/config.ts';
 import { nativeIosFixture } from './_native-ios-project.ts';
 import { nativeAndroidFixture } from './_native-android-project.ts';
@@ -150,4 +150,25 @@ test('doctor combines shared findings with the selected native platform and reco
   expect(getProject(root)?.doctorRuns?.ios?.version).toBe('1.2.3');
   expect(getProject(root)?.doctorRuns?.android).toBeUndefined();
   expect(process.exitCode).toBeUndefined();
+});
+
+test('doctor in an Exact app notes how stim ios builds and launches it', async () => {
+  const exact = join(root, 'shop');
+  mkdirSync(exact);
+  writeFileSync(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
+  writeFileSync(join(exact, 'exact.mjs'), '');
+  const doctor = doctorOp(() => analyzeStimVersions('1.2.3', '/tools/stim', []), 'linux', {
+    findProjectRoot: () => exact,
+    selectDoctor: projectRegistry.selectDoctor,
+  });
+  const payload = await output(async () => {
+    await runCli(doctor, ['--json'], { version: '1.2.3' });
+  });
+  expect(payload.findings).toContainEqual({
+    level: 'note',
+    title: 'Exact application',
+    detail:
+      "stim ios builds with ./exact.mjs ios --no-install (--release for --configuration Release) on the workspace's own simulator, or with no simulator for a hosted one, and launches it without Metro. Run Exact's own commands (test, agent) with EXACT_SIM set to a simulator on this Mac.",
+    fix: null,
+  });
 });
