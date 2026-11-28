@@ -230,7 +230,7 @@ async function rebuildWithPnpm(version: string, { keepStore = false } = {}): Pro
 
 test.each([
   { version: '12.8.1', keepStore: false, kept: false },
-  { version: '9.15.9', keepStore: false, kept: true },
+  { version: '10.20.0', keepStore: false, kept: true },
   { version: '12.8.1', keepStore: true, kept: true },
 ])(
   'files written while pnpm $version rebuilt the tree, store kept $keepStore, keep it: $kept',
@@ -242,6 +242,15 @@ test.each([
     expect('keep' in check).toBe(kept);
   },
 );
+
+test('an edit made right after a pnpm rebuild stays an edit under a root install script', async () => {
+  write(join(worktree, 'package.json'), '{"scripts":{"postinstall":"patch-package"}}');
+  await rebuildWithPnpm('12.8.1');
+  await pause();
+  write(join(tree, 'linked', 'patched.js'), 'patched by hand');
+
+  expect(await keptFiles()).toContain('(linked/patched.js)');
+});
 
 test('files recorded as edits during a pnpm rebuild are released, and an edit after it stays after a later install', async () => {
   await rebuildWithPnpm('12.8.1');
