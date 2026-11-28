@@ -26,6 +26,7 @@ export interface GhPullRequest {
   isDraft?: boolean;
   headRepository?: { name?: string | null } | null;
   headRepositoryOwner?: { login?: string | null } | null;
+  baseRepository?: { nameWithOwner?: string | null } | null;
   title?: string;
   reviewDecision?: string | null;
   commits?: { nodes?: { commit?: { statusCheckRollup?: GhCheckRollup | null } }[] };
@@ -101,6 +102,8 @@ function detailOf(pull: GhPullRequest): Pick<PullRequestFact, 'title' | 'reviewD
     checks: checkCounts(pull.commits?.nodes?.[0]?.commit?.statusCheckRollup),
   };
 }
+
+type GhAlias = { nodes?: unknown; associatedPullRequests?: { nodes?: unknown } | null } | string | null;
 
 export type PullRequestLookup = { pullRequest: PullRequestFact | null } | { unavailable: string };
 
@@ -255,30 +258,62 @@ async function selectPullRequestAsync(
   return selectPullRequest(pulls, head, (a, b) => ancestors.get(`${a}:${b}`) ?? false, ownRepos);
 }
 
-/** A worktree whose pull request {@link pullRequestLookups} looks up: its path, branch and HEAD commit. */
+/**
+ * A worktree whose pull request {@link pullRequestLookups} looks up: its path, branch and full HEAD commit. A null
+ * branch is a detached HEAD, looked up by commit.
+ */
 export interface PullRequestQuery {
   cwd: string;
-  branch: string;
+  branch: string | null;
   head: string;
 }
 
-function branchesQuery(count: number, detail: boolean): string {
-  const variables = Array.from({ length: count }, (_, i) => `, $b${i}: String!`).join('');
+function branchesQuery(queries: readonly PullRequestQuery[], detail: boolean): string {
+  const variables = queries
+    .map(({ branch }, i) => (branch === null ? `, $c${i}: GitObjectID!` : `, $b${i}: String!`))
+    .join('');
   const nodes =
     `${GH_SCALAR_FIELDS.replaceAll(',', ' ')} ${GH_GRAPHQL_REPO_SELECTION}` + (detail ? ` ${GH_DETAIL_FIELDS}` : '');
-  const fields = Array.from(
-    { length: count },
-    (_, i) =>
-      ` b${i}: pullRequests(headRefName: $b${i}, states: [OPEN, CLOSED, MERGED], first: 20,` +
-      ` orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ${nodes} } }`,
-  ).join('');
-  return `query($owner: String!, $repo: String!${variables}) { repository(owner: $owner, name: $repo) {${fields} } }`;
+  const fields = queries
+    .map(({ branch }, i) =>
+      branch === null
+        ? ` c${i}: object(oid: $c${i}) { ... on Commit { associatedPullRequests(first: 20) {` +
+          ` nodes { ${nodes} baseRepository { nameWithOwner } } } } }`
+        : ` b${i}: pullRequests(headRefName: $b${i}, states: [OPEN, CLOSED, MERGED], first: 20,` +
+          ` orderBy: {field: CREATED_AT, direction: DESC}) { nodes { ${nodes} } }`,
+    )
+    .join('');
+  const self = queries.some(({ branch }) => branch === null) ? ' nameWithOwner' : '';
+  return `query($owner: String!, $repo: String!${variables}) { repository(owner: $owner, name: $repo) {${self}${fields} } }`;
+}
+
+/**
+ * The merged pull request of this repository whose head is `head` or contains it, among those GitHub associates with
+ * the commit `head`. The association also lists pull requests that only include the commit, ones of other
+ * repositories in the fork network, and open or closed ones; none of those count.
+ */
+async function selectCommitPullRequestAsync(
+  cwd: string,
+  pulls: readonly GhPullRequest[],
+  head: string,
+  repository: string,
+  ownRepos: ReadonlySet<string>,
+  operation?: StimContext,
+): Promise<PullRequestFact | null> {
+  // @ref LLP 0002#a-detached-head-is-finished-only-by-a-merged-pull-request -- merged, same repository, head is or contains HEAD
+  const merged = pulls.filter(
+    (pull) =>
+      pull?.state === 'MERGED' && pull.baseRepository?.nameWithOwner?.toLowerCase() === repository.toLowerCase(),
+  );
+  const fact = await selectPullRequestAsync(cwd, merged, head, ownRepos, operation);
+  return fact?.containsHead ? fact : null;
 }
 
 /**
  * Looks up the pull requests of every branch of one repository in one fixed `gh api graphql` call run from `repo`,
- * which asks for the same 20 newest pull requests of each head branch that `gh pr list --head` returns. `gh` fills
- * `{owner}` and `{repo}` from the remotes of `repo`; branch names travel as variables. Once `gh` is missing, signed
+ * which asks for the same 20 newest pull requests of each head branch that `gh pr list --head` returns, and for the
+ * pull requests GitHub associates with each detached HEAD commit. `gh` fills `{owner}` and `{repo}` from the remotes
+ * of `repo`; branch names and commits travel as variables. Once `gh` is missing, signed
  * out, rate limited or times out, every later call through the same function answers `unavailable` without running it again.
  * With `detail`, it also asks for each pull request's title, review decision and head commit check counts.
  */
@@ -295,8 +330,8 @@ export function pullRequestLookups({ detail = false, operation }: { detail?: boo
     if (unavailable) return all({ unavailable });
     if (!queries.length) return [];
     const args = ['api', 'graphql', '-F', 'owner={owner}', '-F', 'repo={repo}'];
-    queries.forEach(({ branch }, i) => args.push('-f', `b${i}=${branch}`));
-    args.push('-f', `query=${branchesQuery(queries.length, detail)}`);
+    queries.forEach(({ branch, head }, i) => args.push('-f', branch === null ? `c${i}=${head}` : `b${i}=${branch}`));
+    args.push('-f', `query=${branchesQuery(queries, detail)}`);
     let out: string;
     try {
       out = await runOperationFile(operation, exec, 'gh', args, { cwd: repo, timeoutMs: GH_TIMEOUT_MS, env: GH_ENV });
@@ -308,19 +343,34 @@ export function pullRequestLookups({ detail = false, operation }: { detail?: boo
       if (failure.sticky) unavailable = failure.unavailable;
       return all({ unavailable: failure.unavailable });
     }
-    let found: Record<string, { nodes?: unknown } | null> | undefined;
+    let found: Record<string, GhAlias | undefined> | undefined;
     try {
-      found = (JSON.parse(out) as { data?: { repository?: Record<string, { nodes?: unknown } | null> } }).data
-        ?.repository;
+      found = (JSON.parse(out) as { data?: { repository?: Record<string, GhAlias> } }).data?.repository;
     } catch {
       return all({ unavailable: 'gh api graphql printed no JSON' });
     }
     if (!found) return all({ unavailable: 'gh api graphql printed no repository' });
     const ownRepos = remoteRepos(await gitQuietAsync(repo, ['remote', '-v'], gitExecution(operation)));
     const results: PullRequestLookup[] = [];
-    for (const [i, { cwd, head }] of queries.entries()) {
+    const repository = typeof found.nameWithOwner === 'string' ? found.nameWithOwner : null;
+    const aliases = found;
+    const alias = (key: string) => {
+      const answer = aliases[key];
+      return typeof answer === 'object' ? answer : null;
+    };
+    for (const [i, { cwd, branch, head }] of queries.entries()) {
       operation?.signal.throwIfAborted();
-      const pulls = found[`b${i}`]?.nodes;
+      if (branch === null) {
+        const pulls = alias(`c${i}`)?.associatedPullRequests?.nodes;
+        results.push({
+          pullRequest:
+            Array.isArray(pulls) && repository
+              ? await selectCommitPullRequestAsync(cwd, pulls, head, repository, ownRepos, operation)
+              : null,
+        });
+        continue;
+      }
+      const pulls = alias(`b${i}`)?.nodes;
       results.push({
         pullRequest: Array.isArray(pulls)
           ? await selectPullRequestAsync(cwd, pulls as GhPullRequest[], head, ownRepos, operation)

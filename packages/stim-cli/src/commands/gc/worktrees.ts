@@ -824,9 +824,10 @@ export async function savedWorktreeFacts(
           signal: operation?.signal,
           declareFor: operation,
         });
-  const pullRequest = entry.branch
-    ? cachedPullRequest({ path, branch: entry.branch, head }, { maxAgeMs: reportFreshMs(operation) })
-    : null;
+  const pullRequest = cachedPullRequest(
+    { path, branch: entry.branch ?? null, head },
+    { maxAgeMs: reportFreshMs(operation) },
+  );
   const facts: WorktreeFacts = {
     source: 'linked',
     bare: false,
@@ -1252,10 +1253,15 @@ export async function collectWorktreeSweep({
   };
 }
 
+/** A detached HEAD is looked up by commit only when its unpushed commits are all that keep it. */
+function keptOnlyAsUnpushed(facts: WorktreeFacts): boolean {
+  return worktreeSkipReason(facts, null)?.code === 'unpushed';
+}
+
 async function lookUpPullRequests(inspected: readonly Inspected[], operation?: StimContext): Promise<void> {
   const repos = new Map<string, { facts: WorktreeFacts; request: PullRequestRequest }[]>();
   for (const { candidate, facts, repo, branch } of inspected) {
-    if (repo === null || branch === null || candidate.head === null) continue;
+    if (repo === null || candidate.head === null || (branch === null && !keptOnlyAsUnpushed(facts))) continue;
     const request = { path: candidate.path, cwd: candidate.path, branch, head: candidate.head };
     repos.set(repo, [...(repos.get(repo) ?? []), { facts, request }]);
   }
@@ -1281,7 +1287,7 @@ async function lookUpPullRequests(inspected: readonly Inspected[], operation?: S
 function readCachedPullRequests(inspected: readonly Inspected[], now: number, freshMs: number): void {
   const missing = ghMissing();
   for (const { candidate, facts, repo, branch } of inspected) {
-    if (repo === null || branch === null || candidate.head === null) continue;
+    if (repo === null || candidate.head === null || (branch === null && !keptOnlyAsUnpushed(facts))) continue;
     facts.pullRequest = cachedPullRequest(
       { path: candidate.path, branch, head: candidate.head },
       { maxAgeMs: freshMs, now: () => now },

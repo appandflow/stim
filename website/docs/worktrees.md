@@ -121,7 +121,8 @@ Automatic maintenance, and `stim gc` when you run it:
   pull request closed, after a two-hour grace period (`gc.worktreeGraceMinutes`).
 - Removes clean, inactive worktrees with no commits of their own.
 - Keeps active, locked and pinned worktrees, and unpushed commits it cannot
-  prove were merged.
+  prove were merged. A worktree with a detached HEAD counts as merged when
+  GitHub has a merged pull request whose head is that commit or contains it.
 - Saves a recovery archive before removing a finished worktree with
   uncommitted changes, and prints the restore commands. The archive can contain
   secrets. Git-ignored files in a worktree are disposable state and go with

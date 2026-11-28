@@ -2212,13 +2212,14 @@ async function removeOrRefuse(
     inspection.blockers.length &&
     !opts.force &&
     !mergedHead &&
-    branch &&
     inspection.unpushed?.length &&
     !inspection.dirtyLines.length
   ) {
     const head = await resolveFullRefAsync(path, 'HEAD', options);
     const [lookup] = head
-      ? await refreshPullRequests({ maxAgeMs: 0, operation: opts.operation })(path, [{ path, cwd: path, branch, head }])
+      ? await refreshPullRequests({ maxAgeMs: 0, operation: opts.operation })(path, [
+          { path, cwd: path, branch: branch ?? null, head },
+        ])
       : [];
     const pr = endedPullRequest(lookup);
     if (head && pr?.state === 'merged') {

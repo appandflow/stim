@@ -1136,10 +1136,14 @@ SWEEPING FINISHED WORKTREES
   remote branch is gone keeps the worktree as unpushed. An open pull request
   never makes a worktree finished. When gh is
   not installed, not signed in, rate limited, or fails, the JSON pullRequestUnknown field
-  and the report say why, and gc judges from git alone. A detached HEAD is
-  not looked up. \`stim worktree remove\` makes the same check when
-  local-only commits alone would refuse the removal, and accepts a merged
-  pull request whose head is or contains HEAD.
+  and the report say why, and gc judges from git alone. A detached HEAD kept
+  only by unpushed commits is looked up by commit in the same query: a merged
+  pull request of the repository whose head is or contains HEAD makes it
+  finished; an open or closed one, an unknown commit or a failed lookup keeps
+  it. A dry run says "not checked" until an acting pass looked.
+  \`stim worktree remove\` makes the same check when local-only commits
+  alone would refuse the removal, and accepts a merged pull request whose
+  head is or contains HEAD.
     stim gc --dry-run    # report merged worktrees from local state
     stim gc              # refresh, then remove them
     stim gc --pressure critical   # also reports the finished ones without the grace period, and the clean idle ones while maintenance.removeIdleWorktrees is true

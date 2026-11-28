@@ -100,6 +100,19 @@ test('one call per repository asks only for the requests the cache cannot answer
   expect(results.map((result) => ('pullRequest' in result ? result.pullRequest?.number : null))).toEqual([100, 100]);
 });
 
+test('a branch lookup never answers for the same worktree with a detached HEAD, nor the reverse', async () => {
+  const refresh = refreshPullRequests({ maxAgeMs: MAX_AGE, now });
+  const detached = { ...request('one'), branch: null };
+  await refresh('/repo', [request('one')]);
+  expect(cachedPullRequest(detached, { maxAgeMs: MAX_AGE, now })).toBeNull();
+
+  expect(await refresh('/repo', [detached])).toEqual([{ pullRequest: null }]);
+  expect(gh).toHaveLength(2);
+  expect(readPullRequestCache(detached.path)).toMatchObject({ branch: null, head: HEAD, pullRequest: null });
+  expect(cachedPullRequest(request('one'), { maxAgeMs: MAX_AGE, now })).toBeNull();
+  expect(cachedPullRequest(detached, { maxAgeMs: MAX_AGE, now })).toEqual({ pullRequest: null });
+});
+
 test('a lookup made without detail is stale only for a caller that wants detail', async () => {
   await refreshPullRequests({ maxAgeMs: MAX_AGE, now })('/repo', [request('one')]);
   expect(readPullRequestCache(request('one').path)?.partial).toBe(true);
