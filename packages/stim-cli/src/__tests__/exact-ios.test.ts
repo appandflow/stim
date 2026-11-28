@@ -12,10 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
+import { execFileSync } from 'node:child_process';
+import { buildMachinesFile } from '@stim-cli/core/state';
 import { buildIosOperation } from '../commands/ios/build.ts';
+import { iosToolchainAsync } from '../engine/toolchain.ts';
 import { getExecutor } from '../exec.ts';
 import { exactIosProject } from '../integrations/exact-ios.ts';
+import { BuildConnection } from '../offload/client.ts';
+import * as tailnet from '../offload/tailnet.ts';
 import * as volumeBudget from '../stimd/passes/budget.ts';
+import { writeConfigSetting } from '../workspace/config.ts';
 import type { IosArtifactContext } from '../integrations/ios-project.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
@@ -226,6 +232,172 @@ describe('a build-only run, as stim ci build runs it', () => {
           'Build and run it with stim ios, or build it on a build machine with --remote-build, which gives the build a simulator of its own.',
       });
       expect(existsSync(join(root, 'ran.txt'))).toBe(false);
+    },
+  );
+});
+
+describe('a build named for a build machine that lacks part of Exact', () => {
+  const XCODE = 'Xcode 27.0\nBuild version 27A266a';
+  const bun = 'curl -fsSL https://bun.sh/install | BUN_INSTALL="$HOME/.bun-1.4.2" bash -s "bun-v1.4.2"';
+  let app: string;
+  let offers: { missing: { reason: string; commands: string[] }[] }[];
+
+  function git(dir: string, ...args: string[]): void {
+    execFileSync('git', ['-C', dir, ...args], {
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@t',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@t',
+      },
+    });
+  }
+
+  beforeEach(async () => {
+    const repo = realpathSync(root);
+    const exact2 = join(repo, 'pins', 'exact2');
+    mkdirSync(exact2, { recursive: true });
+    writeFileSync(join(exact2, 'rust-toolchain.toml'), '[toolchain]\nchannel = "1.97.0"\n');
+    git(exact2, 'init', '-q');
+    git(exact2, 'add', '.');
+    git(exact2, 'commit', '-q', '-m', 'pin');
+    app = join(repo, 'apps', 'shop-app');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(
+      join(app, 'exact.mjs'),
+      [
+        '#!/bin/sh',
+        'const EXACT2 = resolve(import.meta.dir, process.env.EXACT2 ?? "../../pins/exact2");',
+        'ensureBun("1.4.2");',
+      ].join('\n'),
+    );
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
+    git(repo, 'init', '-q');
+    writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+    writeFileSync(
+      buildMachinesFile(),
+      JSON.stringify({
+        version: 2,
+        machines: [
+          {
+            machine: 'mini',
+            transport: 'tailscale',
+            address: 'mini.tail.ts.net',
+            deviceId: 'ab12',
+            serverKey: 'KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKA',
+            state: 'approved',
+            requestedAt: '2026-09-01T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue([{ volume: '/', freeMb: 1024 ** 2, device: 7 }]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const executor = getExecutor();
+    const runFile = executor.runFile;
+    vi.spyOn(executor, 'runFile').mockImplementation((command, args, options) =>
+      command === 'xcrun' && args?.includes('simctl')
+        ? JSON.stringify({
+            runtimes: [
+              {
+                identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+                name: 'iOS 27.0',
+                version: '27.0',
+                platform: 'iOS',
+                isAvailable: true,
+                supportedDeviceTypes: [{ identifier: 'iPhone-17', name: 'iPhone 17' }],
+              },
+            ],
+          })
+        : runFile(command, args, options),
+    );
+    const runFileAsync = executor.runFileAsync;
+    vi.spyOn(executor, 'runFileAsync').mockImplementation(async (command, args, options) => {
+      if (command === 'xcodebuild') return XCODE;
+      if (command === 'xcrun' && args?.includes('--show-sdk-version')) return '27.0';
+      return runFileAsync(command, args, options);
+    });
+    const local = await iosToolchainAsync(app, null);
+    vi.spyOn(tailnet, 'resolveEndpoint').mockResolvedValue({
+      url: 'ws://127.0.0.1:1',
+      host: 'mini',
+      servername: 'mini',
+    });
+    offers = [];
+    const connection = Object.assign(Object.create(BuildConnection.prototype), {
+      host: [],
+      close: () => {},
+      request: async (method: string) => {
+        if (method === 'job.start') return { result: { job: 'job-1' } };
+        if (method !== 'build.offer') return { error: { code: 'busy', message: 'not expected in this case' } };
+        return {
+          result: {
+            capacity: { running: 0, max: 1, diskFreeBytes: null, minDiskFreeBytes: 0, declined: null },
+            warm: { checkout: false, dependencies: false, build: false },
+            toolchain: {
+              ...local,
+              os: 'darwin',
+              macosSdk: null,
+              bundler: null,
+              runtimes: [],
+              jdk: null,
+              androidSdk: null,
+            },
+            exact: offers.shift() ?? { missing: [] },
+          },
+        };
+      },
+    });
+    vi.spyOn(BuildConnection, 'open').mockResolvedValue(connection);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const build = () => buildIosOperation(testContext({ projectRoot: app, cwd: app }), app, { remoteBuild: 'mini' });
+
+  test.skipIf(process.platform === 'win32')(
+    'refuses before building, with the commands that install each missing piece there',
+    async () => {
+      const sha = 'a'.repeat(40);
+      const clone = `git clone https://github.com/someone/exact.git ~/.exact/exact2/${sha}`;
+      const fetch = `git -C ~/.exact/exact2/${sha} fetch https://github.com/someone/exact.git ${sha}`;
+      offers.push({
+        missing: [
+          { reason: 'no Bun 1.4.2 at ~/.bun-1.4.2', commands: [bun] },
+          { reason: `no exact2 aaaaaaaaaa at ~/.exact/exact2/${sha}`, commands: [clone, fetch] },
+        ],
+      });
+
+      await expect(build()).rejects.toMatchObject({
+        code: 'STIM_OFFLOAD_REFUSED',
+        message: [
+          `mini: no Bun 1.4.2 at ~/.bun-1.4.2 there (install: ${bun})`,
+          `no exact2 aaaaaaaaaa at ~/.exact/exact2/${sha} there (install: ${clone} && ${fetch})`,
+        ].join('; '),
+        remedy: [
+          "On mini, install Exact's Bun 1.4.2 at ~/.bun-1.4.2:",
+          bun,
+          `On mini, install Exact's exact2 aaaaaaaaaa at ~/.exact/exact2/${sha}:`,
+          clone,
+          fetch,
+        ].join('\n'),
+      });
+    },
+  );
+
+  test.skipIf(process.platform === 'win32')(
+    'refuses with a pointer to that command when the machine loses it after the first check',
+    async () => {
+      offers.push({ missing: [] }, { missing: [{ reason: 'no Bun 1.4.2 at ~/.bun-1.4.2', commands: [bun] }] });
+
+      await expect(build()).rejects.toMatchObject({
+        code: 'STIM_OFFLOAD_REFUSED',
+        message: expect.stringContaining(`no Bun 1.4.2 at ~/.bun-1.4.2 there (install: ${bun})`),
+        remedy: 'Run the install command above on that machine, or rerun with --remote-build local.',
+      });
     },
   );
 });

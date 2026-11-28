@@ -10523,23 +10523,6 @@ describe('strict remote machine selection', () => {
       });
     });
 
-    test("an automatic build the paired Mac declines for lacking Exact's toolchain points at its install command", async () => {
-      reserve();
-      configureMini();
-      const reason = 'no Bun 1.4.2 at ~/.bun-1.4.2 there (install: install-bun)';
-      offloadedRelease(false).mockImplementation(async ({ onCandidates }) => {
-        onCandidates?.([{ machine: 'mini', code: 'exact-tools', msg: reason }]);
-        return `mini: ${reason}`;
-      });
-      const result = await run({ json: true, remote: 'mini' }, linux);
-      expect(result.exitCode).toBe(1);
-      expect(parseFirst(result.logs)).toMatchObject({
-        code: 'STIM_OFFLOAD_REFUSED',
-        message: expect.stringContaining(reason),
-        remedy: 'Run the install command above on that machine, or rerun with --remote-build local.',
-      });
-    });
-
     test('macOS still builds here when the paired Mac does not take a remote build', async () => {
       reserve();
       configureMini();
