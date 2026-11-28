@@ -55,7 +55,6 @@ export interface IosPlugin {
     scheme: string | undefined,
     configuration: string | null | undefined,
   ): { message: string; remedy: string } | null;
-  /** The app's bundle id before any build, when the project names it. */
   bundleId(root: string): string | null;
   /** Why a build needs a simulator of its own; the host then refuses a hosted target and a build-only run. */
   simulator(root: string): { reason: string; buildOnly: { message: string; remedy: string } } | null;
@@ -82,14 +81,12 @@ export interface IosPluginSource {
 
 type IosOffloadRequest = ReturnType<NonNullable<IosArtifactRecipe['offload']>['request']>;
 
-/** How a plugin's iOS build is offloaded; host code until the plugin interface carries it. */
 export interface IosPluginOffload<Planned extends object> {
   plan(root: string, env: NodeJS.ProcessEnv): Planned | { unsupported: string };
   target(root: string, planned: Planned): Promise<BuildTarget>;
   request(planned: Planned): Pick<IosOffloadRequest, 'exact'>;
 }
 
-/** Runs the plugin's build and reads the app it built; the caller decides the simulator. */
 export async function runPluginIosBuild(
   { id, ios }: IosPluginSource,
   {
