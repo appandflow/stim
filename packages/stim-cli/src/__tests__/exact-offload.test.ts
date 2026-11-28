@@ -12,6 +12,7 @@ import {
   exactToolProblems,
 } from '../integrations/exact-offload.ts';
 import { exactDoctor } from '../integrations/exact-ios.ts';
+import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
 import { pluginStartParam } from '../integrations/plugin-offload.ts';
 
 let root: string;
@@ -78,6 +79,14 @@ test('an offload carries the pins, the app directory name, the declared settings
     url: null,
     env: { API_URL: 'from-shell', STORE_ID: '42', REGION: 'ca' },
     link: '../../pins/exact2',
+  });
+});
+
+test('a build machine reads the Exact build request the client plans as the client sent it', () => {
+  const planned = EXACT_PLUGIN.offload.plan(app, { API_URL: 'from-shell' });
+  expect(planned).not.toHaveProperty('unsupported');
+  expect(pluginStartParam({ id: EXACT_PLUGIN.id, version: EXACT_PLUGIN.version, ...planned })).toMatchObject({
+    plugin: planned,
   });
 });
 
