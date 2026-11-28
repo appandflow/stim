@@ -174,10 +174,10 @@ Everything else in this section was chosen by the coordinator and the review of
 ## Dependencies of auto-found checkouts stay unless turned on
 
 A checkout that only automatic discovery found, one no `stim` command ran in
-and no `maintenance.discoverRoots` folder holds, keeps its node_modules and Pods
-while it stays, unless the machine setting
-`maintenance.cleanAutoDiscoveredDependencies` (default false) is on. This applies to
-reduce-only finds too, whatever the sections below say about their dependencies.
+that `maintenance.discoverRoots` does not reach (as a direct child of a root or
+a linked worktree inside one), keeps its node_modules and Pods while it stays,
+unless the machine setting `maintenance.cleanAutoDiscoveredDependencies`
+(default false) is on. This applies to reduce-only finds too.
 Build outputs and the removal of finished worktrees, which takes their
 dependencies with them, do not wait for the setting.
 
@@ -198,9 +198,10 @@ Maintainer decision: "Can setting be clear it is for auto discovery only and not
 ## Tool folders and the full scan
 
 With `maintenance.autoDiscover` on, discovery also reads two more sources, and what they find is reduce-only: Stim
-reduces its build outputs and its `node_modules` and Pods (a linked worktree's
-after `idle.dormantDays`, a source checkout's after `idle.sourceDormantDays`) by
-the discovered-checkout rules, and never removes the checkout or worktree. The
+reduces its build outputs by the discovered-checkout rules, and its
+`node_modules` and Pods (a linked worktree's after `idle.dormantDays`, a source
+checkout's after `idle.sourceDormantDays`) only as the section above allows, and
+never removes the checkout or worktree. The
 hold that keeps a worktree inside a dot-folder of its main checkout
 (`.claude/worktrees`) applies to it.
 

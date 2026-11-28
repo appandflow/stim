@@ -165,8 +165,8 @@ export async function artifactCheckoutsAsync(
   const config = loadConfig();
   const discovered = supplied ?? (await discoverCheckouts(config, listedRoots(), operation));
   const explicit = new Set<string>();
-  const discoveredRoots = new Set(discovered.map(({ path }) => path));
-  const known = new Set([...listedRoots(), ...discoveredRoots]);
+  const discoveredRoots = new Map(discovered.map((checkout) => [checkout.path, checkout]));
+  const known = new Set([...listedRoots(), ...discoveredRoots.keys()]);
   const reduceOnly = new Set(discovered.filter((entry) => entry.reduceOnly).map(({ path }) => path));
   for (const root of (await candidateRootsAsync(operation, discovered)).filter((entry) => known.has(entry))) {
     signal.throwIfAborted();
@@ -177,7 +177,8 @@ export async function artifactCheckoutsAsync(
     });
     const entry = artifactWorktree(root, entries, reduceOnly.has(root), source);
     if (entry) {
-      if (!discoveredRoots.has(root) || !keepsDiscoveredDependencies(root, config, operation?.env ?? process.env))
+      const checkout = discoveredRoots.get(root);
+      if (!checkout || !keepsDiscoveredDependencies(checkout, config, operation?.env ?? process.env))
         explicit.add(entry.path);
       const previous = found.get(entry.path);
       const via = [

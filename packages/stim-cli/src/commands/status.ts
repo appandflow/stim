@@ -202,7 +202,6 @@ function sourceDependenciesLine(root: string, { at, dirs }: { at: string; dirs: 
   return `  source checkout: ${dirs.map((dir) => relative(root, dir) || dir).join(' and ')} deleted ${at}; worktree warm has nothing to copy until they are installed here`;
 }
 
-/** One line per dependency tree that maintenance keeps because files in it changed after the install. */
 function serviceLines({ services = [] }: EnvironmentState): string[] {
   return services.map((service) => {
     const ports = Object.entries(service.ports)

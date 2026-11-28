@@ -240,6 +240,28 @@ describe('checkouts found through a tool folder or the full scan', () => {
       expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
     });
 
+    it('keeps node_modules of a scan find nested deeper than a discover root reaches', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home', 'org')] });
+      const app = join(base, 'home', 'org', 'team', 'app');
+      mkdirSync(join(app, 'node_modules'), { recursive: true });
+      writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+      writeFileSync(join(app, '.gitignore'), 'node_modules/\n');
+      git(app, 'init', '-q');
+      git(app, 'add', '-A');
+      git(app, 'commit', '-q', '-m', 'app');
+      writeScan([app]);
+      const found = await collectArtifactsAsync(
+        'dependencies',
+        { ...collectOptions, source: true },
+        signal,
+        operation(),
+      );
+      expect(found.skips).toContainEqual({
+        target: join(app, 'node_modules'),
+        reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies'),
+      });
+    });
+
     it('collects and clears node_modules', async () => {
       const { modules } = scanFoundWorktree();
       const found = await candidates();

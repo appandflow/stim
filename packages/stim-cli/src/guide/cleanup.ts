@@ -1341,9 +1341,10 @@ to manage one. Cleanup does not look at PATH: a command linked into build
 output, dependencies or a Cargo target breaks when that folder goes, until
 rebuilt or reinstalled. A folder read with no answer in 3 seconds stays
 pending (one per daemon thread), blocks other scan reads and skips a scheduled
-scan; the scan stops there, keeping the previous finds. Reduce-only checkouts have their build outputs, and
-their node_modules and Pods (a linked worktree's after idle.dormantDays, a source
-checkout's after idle.sourceDormantDays), reduced by the rules below. Every one is
+scan; the scan stops there, keeping the previous finds. Reduce-only checkouts have their build outputs reduced
+by the rules below, and their node_modules and Pods (a linked worktree's after
+idle.dormantDays, a source checkout's after idle.sourceDormantDays) only with
+maintenance.cleanAutoDiscoveredDependencies on. Every one is
 evaluated on every pass, like a sibling-discovered checkout; the
 finished-worktree check inspects every discovered worktree with git (about 0.14
 seconds each where measured). stim doctor lists the rest and the adopt
@@ -1359,9 +1360,9 @@ maintenance.keep, a source scan that does not finish within 15 seconds, or
 evidence that cannot be read keeps it. Its regenerable build outputs go when it is idle, and its
 node_modules and Pods go too: a linked worktree's after idle.dormantDays (default
 1 day), a main (source) checkout's after idle.sourceDormantDays (default 7 days; 0
-never), by the same evidence. That holds for every kind of discovered checkout
-(children of the folders holding registered checkouts, children of
-maintenance.discoverRoots, reduce-only finds) even where no stim command ever ran. A
+never), by the same evidence, even where no stim command ever ran. For a
+checkout maintenance.discoverRoots does not reach, their going needs
+maintenance.cleanAutoDiscoveredDependencies. A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
