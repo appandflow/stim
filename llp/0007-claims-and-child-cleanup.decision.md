@@ -38,13 +38,26 @@ cannot answer whether a record on disk still describes its writer.
 
 A process ID can be reused after a crash, and a busy build can outlive any age limit. The claim binds ownership to process identity. The claim-set lock closes the gap between a cleanup survey and a new claimant arriving. The shared protocol also lets cache packages recover claims without depending on the CLI. [Shared ownership claims](https://github.com/appandflow/stim/pull/681), [Claim-only directory locks](https://github.com/appandflow/stim/pull/5340).
 
-## A null child is never recovered
+## A null child is never recovered within one boot
 
 A claim whose child file reads `{"record":null}` means an unidentified child may
-still run. A claim in that state is never reaped, whatever its owner's
-liveness, and Stim refuses with the claim's path, its owner and the command that
-removes it. Reason: a recovered claim lets a build start while the child still
-reads or writes the tree.
+still run. Within the boot in which its owner took it, a claim in that state is
+never reaped, whatever its owner's liveness, and Stim refuses with the claim's
+path, its owner and the command that removes it. Reason: a recovered claim lets
+a build start while the child still reads or writes the tree.
+
+A reboot ends every process, so such a claim reads as free when its owner is
+gone and the owner's process token records an earlier boot
+([#6618](https://github.com/appandflow/stim/issues/6618)). Both the token's boot
+id and the current one must be readable and differ; on Linux the PID namespace
+in the token is ignored, so another container of the same boot still refuses.
+Windows tokens carry no boot id, so Windows keeps refusing. A Stim home shared
+between machines or kernels is outside this rule: nothing in a claim names its
+machine, and Stim already reaps another claim whose owner pid it cannot find.
+
+Maintainer decision: "1-2 do it", 2026-11-28, answering "May Stim release one
+after the machine has rebooted since it was taken?"
+([comment](https://github.com/appandflow/stim/issues/6618#issuecomment-7241008706)).
 
 The unresolved-claim reason in `stim status`, `stim gc` and maintenance names
 the claim path, its owner (pid and claim time, and whether it still runs) and the
@@ -242,7 +255,8 @@ rule keeps a forged entry from naming a process that was already running when th
 child started.
 
 A child killed before its bootstrap writes `observing.json` keeps the claim
-as `{"record":null}`. A dead owner with a pending child also keeps the claim.
+as `{"record":null}`. A dead owner with a pending child also keeps
+the claim within one boot.
 
 The child answers a SIGTERM during its module load itself, because a signal
 before its handler exists would kill it unacknowledged.

@@ -957,7 +957,7 @@ async function startOne(
       }
       if (!failure) isReady = await waitReady(root, name, record, options, true);
     } catch (error) {
-      // @ref LLP 0007#a-null-child-is-never-recovered -- unresolved child cleanup retains its slot
+      // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- unresolved child cleanup retains its slot
       retained = error instanceof Error && 'reportCleanup' in error;
       throw error;
     } finally {

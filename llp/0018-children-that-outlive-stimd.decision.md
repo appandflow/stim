@@ -90,7 +90,7 @@ reads `unknown` is not settled; a stop then refuses with `STIM_CLAIM_UNAVAILABLE
 and the claim's remove command. The helper holds no claim of its own.
 
 **Pending child.** From the helper's spawn until it reports, the claim child
-is pending (`{"record":null}`, never recovered, LLP 0007). The window lasts one
+is pending (`{"record":null}`, not recovered until a reboot, LLP 0007). The window lasts one
 Node start and one spawn. In these cases the claim is released:
 
 - the helper reports `failed`, meaning it could not open its output files or

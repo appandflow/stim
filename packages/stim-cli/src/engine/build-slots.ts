@@ -104,7 +104,7 @@ const sameOwner = (a: ClaimProblem, b: ClaimProblem) =>
  * that the same owner left unresolved, in the order of the `cleanup-unresolved` refusal. An engine claim records no
  * job, so while the owner leaves another slot unresolved its engine claims get their own command for when every build
  * of that owner has stopped.
- * @ref LLP 0007#a-null-child-is-never-recovered -- status, gc and maintenance name the claim, its owner and the command
+ * @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- status, gc and maintenance name the claim, its owner and the command
  */
 export function unresolvedBuildSlotClaims(
   env: NodeJS.ProcessEnv,

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getExecutor } from '../exec.ts';
-import { captureProcessToken } from '../process-identity.ts';
+import { captureProcessToken, processTokenBootId } from '../process-identity.ts';
 import {
   claimFailure,
   claimFilesRemoveCommand,
@@ -36,8 +36,17 @@ import {
   sharedClaimDir,
   tryAcquireClaim,
 } from '../ownership-claim.ts';
-import { goneClaimOwner, liveClaimOwner, plantClaim, recycledClaimOwner } from './_factories.ts';
+import {
+  earlierBootClaimOwner,
+  goneClaimOwner,
+  liveClaimOwner,
+  otherPidNamespaceClaimOwner,
+  plantClaim,
+  recycledClaimOwner,
+} from './_factories.ts';
 import { waitForPid } from './_pid-file.ts';
+
+const bootIdReadable = processTokenBootId(captureProcessToken(process.pid)) !== null;
 
 let root: string;
 
@@ -187,6 +196,29 @@ describe('refusing instead of guessing', () => {
     plantClaim(root, 'exclusive', goneClaimOwner(), { claimId: 'spawning', child: { record: null } });
     const err = refusal(() => tryAcquireClaim({ root, mode: 'exclusive' }));
     expect(err.message).toMatch(/killed before recording which one/);
+  });
+
+  test.skipIf(!bootIdReadable)(
+    'an unrecorded child is reaped once its owner was recorded in an earlier boot (skipped where tokens carry no boot id)',
+    () => {
+      plantClaim(root, 'exclusive', earlierBootClaimOwner(), { claimId: 'rebooted', child: { record: null } });
+      const got = tryAcquireClaim({ root, mode: 'exclusive' });
+      expect(got.acquired).toBeTruthy();
+      expect(got.reaped.map((holder) => holder.claimId)).toEqual(['rebooted']);
+    },
+  );
+
+  test.skipIf(process.platform !== 'linux')(
+    'an unrecorded child from another PID namespace of this boot refuses',
+    () => {
+      plantClaim(root, 'exclusive', otherPidNamespaceClaimOwner(), { claimId: 'container', child: { record: null } });
+      expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toContain('container.claim');
+    },
+  );
+
+  test.skipIf(!bootIdReadable)('an earlier boot does not release a child marker that is not an explicit null', () => {
+    plantClaim(root, 'exclusive', earlierBootClaimOwner(), { claimId: 'garbled', child: { record: { pid: 1 } } });
+    expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toContain('garbled.claim');
   });
 
   test('a child marker Stim cannot read is not a claim it may reap', () => {

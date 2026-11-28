@@ -159,3 +159,14 @@ export function processTokenBootId(token: unknown): string | null {
   const decoded = decode(token);
   return decoded.ok ? decoded.value.bootId : null;
 }
+
+/**
+ * Whether `record` was captured before this machine's current boot: both tokens carry a boot id and they differ. Linux
+ * boot ids also name the PID namespace, which is ignored. False when either boot id cannot be read.
+ */
+export function fromEarlierBoot(record: ProcessRecord): boolean {
+  const kernelBoot = (token: unknown) => processTokenBootId(token)?.split(':')[0] ?? null;
+  const recorded = kernelBoot(record.processToken);
+  const current = kernelBoot(captureProcessToken(process.pid));
+  return recorded !== null && current !== null && recorded !== current;
+}
