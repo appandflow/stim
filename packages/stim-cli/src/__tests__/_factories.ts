@@ -232,6 +232,18 @@ export function recycledClaimOwner(): ClaimOwner {
   });
 }
 
+export function earlierBootClaimOwner(): ClaimOwner {
+  return reshape((identity) => ({ ...identity, bootId: otherBoot(String(identity.bootId)) }), goneClaimOwner());
+}
+
+export function otherPidNamespaceClaimOwner(): ClaimOwner {
+  return reshape((identity) => ({ ...identity, bootId: `${identity.bootId}0` }), goneClaimOwner());
+}
+
+function otherBoot(bootId: string): string {
+  return `${bootId.startsWith('0') ? '1' : '0'}${bootId.slice(1)}`;
+}
+
 export function plantClaim(
   root: string,
   mode: 'exclusive' | 'shared',

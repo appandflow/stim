@@ -15,7 +15,12 @@ import {
 import { dirname, join } from 'node:path';
 import { debuglog } from 'node:util';
 import { quotedPath } from './quoted-path.ts';
-import { captureProcessIdentity, inspectProcessIdentity, type ProcessRecord } from './process-identity.ts';
+import {
+  captureProcessIdentity,
+  fromEarlierBoot,
+  inspectProcessIdentity,
+  type ProcessRecord,
+} from './process-identity.ts';
 
 export type ClaimMode = 'exclusive' | 'shared';
 
@@ -394,6 +399,8 @@ export function claimLiveness(holder: ClaimHolder): Liveness {
   const status = inspectProcessIdentity(holder.owner);
   if (status === 'same') return 'live';
   if (status === 'unknown') return 'unknown';
+  // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- no process outlives a reboot
+  if (holder.childPending && fromEarlierBoot(holder.owner)) return 'dead';
   const child = childLiveness(holder.path);
   return child === 'none' ? 'dead' : child;
 }
@@ -846,8 +853,9 @@ export function releaseClaim(handle: ClaimHandle | null | undefined): boolean {
 
 /**
  * Declare that this claim is about to spawn the process that does the real work, before the spawn.
- * A claim marked this way and left without a child record reads as unresolvable rather than as free,
- * so a parent killed between the spawn and the record cannot release a claim its child still needs.
+ * A claim marked this way and left without a child record reads as unresolvable rather than as free
+ * until the machine reboots, so a parent killed between the spawn and the record cannot release a claim
+ * its child still needs.
  */
 export function markClaimChildPending(handle: ClaimHandle): void {
   writeChild(handle, { record: null });

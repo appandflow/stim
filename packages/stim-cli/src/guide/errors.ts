@@ -200,7 +200,9 @@ the code, never on the message.`,
   busy in a long \`simctl\` or gradle call reads as live rather than as stale.
   This code is the one state that cannot be decided: the claim file is truncated
   or not JSON, its identity token does not decode, or the holder spawned the
-  process doing the work and was killed before recording which one.
+  process doing the work and was killed before recording which one. That last
+  claim is recovered once the machine has rebooted since the holder took it
+  (not on Windows).
   Stim will not remove a claim it cannot prove is dead, and it will not wait on
   one either -- a silent wait on a lock nobody holds is what this replaces. The
   message names the claim and the exact, shell-quoted removal that clears it --
