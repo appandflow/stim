@@ -62,6 +62,6 @@ export async function discoveredRemovalHold(
     setting: 'idle.dormantDays',
   });
   if (!decision.stop) return decision.reason;
-  if (!main) return 'its main checkout is unknown';
+  if (!main) return 'its main checkout is unknown, so another tool may manage it';
   return hiddenEditHold(path, operation?.signal);
 }

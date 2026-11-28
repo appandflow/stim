@@ -326,9 +326,10 @@ AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
 node_modules, ios/Pods, DerivedData and the build directories are disposable:
 Stim deletes them in idle workspaces, without looking for edits, and the next
 start, ios or android restores them. Never fix a dependency by editing files
-inside them: the change is lost. Use the project's patch mechanism (patch-package, pnpm patch,
-yarn patch, a Podfile post_install hook) and commit it. A finished worktree goes
-with its git-ignored files, .env included: commit what matters.
+inside them: the change is lost. Use the project's patch mechanism, such as
+patch-package, pnpm patch, yarn patch or a Podfile post_install hook, and commit
+it. A finished worktree goes with its git-ignored files, .env included: keep
+what matters in the main checkout or outside the repository.
 
 OWNERSHIP AND DELETION
 
@@ -340,7 +341,7 @@ Owned iOS simulators run slim, with background services off (guide lifecycle
 simslim). When a system feature misbehaves there, this names it:
   stim logs --source device --level warn --grep "slimming turned off"
 
-worktree remove parks the workspace's simulator or emulator for later adoption.
+worktree remove parks the workspace's simulator or emulator for reuse.
 A parked device is Stim-owned: never delete or erase one by hand.
 
 A physical device (--device) is leased for the run, never owned: Stim never
@@ -351,9 +352,9 @@ changes the team's Apple Developer account.
 
 A build or boot past the machine's caps waits in a queue and prints its
 position; do not start replacement runs while one is queued (guide lifecycle
-concurrency). After idle.minutes (default 15) with no use, Stim stops the
-workspace's Metro and devices; stim status shows the stage. Run stim revive
-before driving the app again.
+concurrency). After idle.minutes (default 15) unused, Stim stops the
+workspace's Metro and devices (stim status shows it); run stim revive before
+driving the app again.
 
 Treat a refusal as an ownership or state mismatch: read its code and remedy.
 Never reach for --force first.
@@ -388,10 +389,9 @@ Ask the user before these actions:
   you run it from: an app you are not driving right now stops. It never
   touches a workspace that is building, driven, leased, shared with stim
   share, hosted or pinned by maintenance.keep. Run stim gc --dry-run first
-  (add --json for the sections) and show the user what it would delete
+  (--json for sections) and show the user what it would delete
   (guide facts gc); stim gc deletes, and --pressure <normal|high|critical>
-  picks the level. The CLI has no flag that picks one cache or item; Stim
-  Desktop does.
+  picks the level. Only Stim Desktop picks one cache or item.
 - settings set daemon.mode on in a home where it is off or report, because
   it lets Stim itself stop idle workspaces and delete their outputs, devices
   and finished worktrees later, with no command from you.
