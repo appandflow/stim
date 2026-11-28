@@ -139,6 +139,28 @@ test.skipIf(process.platform === 'win32')('reports error lines and a run that bu
   });
 });
 
+test.skipIf(process.platform === 'win32')(
+  'names exact.mjs as the build tool, logs the build as exact_build and refuses an external build as Exact',
+  async () => {
+    exactScript('echo "error: Cargo has no shop-apple target"\nexit 2');
+    const records: unknown[] = [];
+    const ctx = context(null);
+    const recipe = exactIosProject(root).artifact({
+      ...ctx,
+      logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
+    });
+
+    expect(recipe.buildTool).toBe('exact.mjs');
+    expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
+      'The Exact integration does not use external builds.',
+    );
+    await recipe.compile();
+    expect(records).toContainEqual(
+      expect.objectContaining({ event: 'exact_build', msg: 'error: Cargo has no shop-apple target' }),
+    );
+  },
+);
+
 test.each([
   [{ app: { id: 'com.example.shop' } }, 'com.example.shop'],
   [{ app: { id: '' } }, null],
