@@ -662,7 +662,8 @@ registered worktree does, at every pressure level, critical included:
   rescue copies);
 - every git-ignored file present byte for byte in the main checkout, except
   inside directories git ignores that are named like build output or
-  `node_modules`;
+  `node_modules`, or like a tool cache only its tool writes (`.docusaurus`,
+  a project-local `.pnpm-store`);
 - not inside a dot-folder other than `.worktrees`, such as `.claude/worktrees`,
   which another tool manages, of its main checkout or of the nearest checkout that
   holds it (a worktree inside the main checkout).
@@ -678,6 +679,13 @@ person's work: a hand-written `.env`, a project file edited by hand, an edit
 hidden from `git status`.
 
 Chosen by the coordinator and the reviews of #5519, not by the maintainer.
+
+The tool-cache names follow a census of 59 worktrees, where `.docusaurus` and a
+`.pnpm-store` held finished worktrees with nothing a person wrote
+([#6643](https://github.com/appandflow/stim/issues/6643)). Carried instruction
+files such as `AGENTS.override.md` and unrecognised binaries still hold.
+
+Maintainer decision: "Yes for 1-3 hold on for 2", 2026-11-28.
 
 ## Plain Node checkouts
 

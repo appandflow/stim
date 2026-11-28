@@ -27,6 +27,8 @@ export const SKIPPED_WHERE_IGNORED: ReadonlySet<string> = new Set([
   '.next',
   '.expo',
   '.turbo',
+  '.docusaurus',
+  '.pnpm-store',
   '.cache',
   'DerivedData',
   'coverage',
