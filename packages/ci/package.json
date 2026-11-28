@@ -38,7 +38,7 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "7.0.6",
     "stim": "workspace:*"
   },
   "devDependencies": {

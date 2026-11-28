@@ -135,10 +135,17 @@ export function preflight(h, platform) {
 export const FIXTURE_COMMANDS = {
   bare(appDir) {
     if (process.env.STIM_E2E_BARE_INIT) return withDir(process.env.STIM_E2E_BARE_INIT, appDir);
+    // cross-spawn 7.1.0 runs a bare-named batch shim as `"npm"`, so npm.cmd's %~dp0 points at the cwd on
+    // Windows and `npm init -y` fails (appandflow/stim#6659).
     return [
       'npx',
       '--yes',
+      '--package',
       '@react-native-community/cli@latest',
+      '--package',
+      'cross-spawn@7.0.6',
+      '--',
+      'rnc-cli',
       'init',
       'StimE2E',
       '--directory',
