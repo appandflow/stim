@@ -1371,8 +1371,8 @@ pull request ended, and, at every pressure level with no zero grace, that same
 idleness, and no process or agent session.
 Git-ignored files in a linked worktree are disposable state: they never keep a
 finished worktree and are deleted with it, even a .env or AGENTS.override.md
-the main checkout lacks or holds differently. Commit what is worth keeping, or
-keep it in the main checkout or outside the repository.
+the main checkout lacks or holds differently. Keep what matters in the main
+checkout or outside the repository.
 Any change to a tracked file, even Podfile.lock or project.pbxproj, is dirty
 work and keeps it, as does any tracked file marked assume-unchanged or
 skip-worktree, which hides edits from git status. A pnpm patch edit folder
