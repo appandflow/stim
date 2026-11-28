@@ -544,7 +544,7 @@ function installInputDigest(roots: Roots, inputs: string[]): string {
   const rows = inputs.map((path): [string, string | null] => {
     const info = statSync(path, { throwIfNoEntry: false });
     if (info && !info.isFile()) throw new Error(`Cannot verify install input ${path}.`);
-    // Git for Windows checks text files out with CRLF (core.autocrlf), while the source checkout's install read LF.
+    // Git for Windows checks text files out with CRLF (core.autocrlf), so a worktree's copy can differ only in line endings.
     return [relocate(path, roots), info ? sha256(readFileSync(path, 'latin1').replaceAll('\r\n', '\n')) : null];
   });
   return sha256(canonicalJson(Object.fromEntries(rows)));
