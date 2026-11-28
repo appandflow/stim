@@ -429,15 +429,12 @@ test('the build.start wire schema accepts every BuildStartParams field, includin
     cacheArtifact: true,
     podsOnWorker: true,
     reuseArtifact: true,
-    exact: {
-      name: 'app',
-      exact2: 'a'.repeat(40),
-      bun: '1.4.2',
-      rust: '1.97.0',
-      checkout: 'exact2',
-      url: null,
-      env: { API_URL: 'x' },
-      link: '../../.exact/exact2/exact2',
+    plugin: {
+      id: 'exact',
+      version: '1.0.0',
+      pins: { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
+      payload: { env: { API_URL: 'x' } },
+      checkout: { name: 'app', sibling: '../../.exact/exact2/exact2' },
     },
   } satisfies Required<Server.BuildStartParams>;
   expect(accepts(full)).toBe(true);

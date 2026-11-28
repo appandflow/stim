@@ -103,7 +103,7 @@ import { fingerprintEnvName } from '../../fingerprint/env.ts';
 import { FINGERPRINT_SCHEMA, fingerprintInputsRow } from '../../fingerprint/key.ts';
 import { spawnEntry } from '../../spawn-entry.ts';
 import { BuildArtifactCache, validArtifactIdentity } from '../../offload/build-artifact-cache.ts';
-import { exactOffloadParam, exactPinsParam, exactToolProblems } from '../../integrations/exact-offload.ts';
+import { pluginOfferParam, pluginStartParam } from '../../integrations/plugin-offload.ts';
 import { runArtifactQuery, type ArtifactQueryResult } from './artifact-query.ts';
 import { foreignDescendants } from './descendants.ts';
 import { groupProcesses, jobLog, keepTail, serviceLine, type CancelReason } from './job-record.ts';
@@ -604,9 +604,9 @@ export class BuildHost {
     const warmth = params.warmth === undefined ? undefined : warmthParam(params.warmth);
     if (warmth === null)
       return refusal('bad-request', 'build.offer warmth needs ios, android or macos and a 16-digit hex project id.');
-    const exactPins = params.exact === undefined ? undefined : exactPinsParam(params.exact);
-    if (exactPins === null || (exactPins !== undefined && params.native !== undefined))
-      return refusal('bad-request', 'An Exact offer needs the exact2 commit and the Bun and Rust versions.');
+    const plugin = params.plugin === undefined ? undefined : pluginOfferParam(params.plugin);
+    if (typeof plugin === 'string') return refusal('bad-request', plugin);
+    if (plugin && params.native !== undefined) return refusal('bad-request', plugin.source.offload.malformed.offer);
     if (params.artifact !== undefined && (params.native !== 'xcode' || !validArtifactIdentity(params.artifact)))
       return refusal('bad-request', 'An artifact lookup needs a complete native Xcode identity.');
     const query = params.gradleArtifact === undefined ? undefined : gradleArtifactQuery(params.gradleArtifact);
@@ -680,7 +680,7 @@ export class BuildHost {
           project: built !== null && !warmHere && this.builtElsewhere(client, params.repo, built),
         },
         ...(artifact !== undefined ? { artifact } : {}),
-        ...(exactPins ? { exact: { missing: exactToolProblems(exactPins, this.environment()) } } : {}),
+        ...(plugin ? { plugin: { missing: plugin.source.offload.tools(plugin.plugin.pins, this.environment()) } } : {}),
       },
     };
   }
@@ -1859,7 +1859,7 @@ export class BuildSession {
       | 'fingerprintRuntime'
       | 'fingerprintInputs'
     > = {};
-    if (!native && platform !== 'macos' && params.exact === undefined) {
+    if (!native && platform !== 'macos' && params.plugin === undefined) {
       const parsed = fingerprintReplay(params, expectedSources);
       if (!parsed) return refusal('bad-request', 'build.start needs a compatible fingerprint replay description.');
       replay = parsed;
@@ -1873,9 +1873,9 @@ export class BuildSession {
         'An android build needs params.android: variant and abi (string or null), gradleBuildCache, pch and compilerCache.',
       );
     }
-    const exact = params.exact === undefined ? undefined : exactOffloadParam(params.exact);
-    if (exact === null || (exact !== undefined && (platform !== 'ios' || native)))
-      return refusal('bad-request', 'An Exact build needs an iOS request with its app name, pins and settings.');
+    const plugin = params.plugin === undefined ? undefined : pluginStartParam(params.plugin);
+    if (typeof plugin === 'string') return refusal('bad-request', plugin);
+    if (plugin && (platform !== 'ios' || native)) return refusal('bad-request', plugin.source.offload.malformed.start);
     let macos: BuildStartParams['macos'] = null;
     if (platform === 'macos') {
       const parsed = macosBuildOptions(params);
@@ -1916,7 +1916,7 @@ export class BuildSession {
         isExpo: params.isExpo === true,
         cacheArtifact: params.cacheArtifact === true,
         ...podsOnWorkerJob(params),
-        ...(exact ? { exact } : {}),
+        ...(plugin ? { plugin: plugin.plugin } : {}),
         stimBuild: params.stimBuild,
         compat,
         ...(typeof params.jdk === 'string' ? { jdk: params.jdk } : {}),

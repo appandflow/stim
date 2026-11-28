@@ -20,7 +20,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { readCreatedDevices, recordCreatedDevice } from '../devices/created-devices.ts';
 import { createOwnedIosSim } from '../devices/ios.ts';
 import { deleteOwnedIosSimNow, teardownOwnedIosSim } from '../devices/teardown.ts';
-import { EXACT_SIM_TARGET, exactOffloadParam, exactOffloadPlan } from '../integrations/exact-offload.ts';
+import { EXACT_SIM_TARGET, exactOffloadPlan } from '../integrations/exact-offload.ts';
 import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
@@ -139,13 +139,15 @@ async function build(
     const text = readFileSync(join(client, path), 'utf8');
     write(join(blobs, sha256.slice(0, 2), sha256), text);
   }
-  const exact = project
-    ? {
-        ...exactOffloadParam(exactOffloadPlan(join(client, project), { EXACT2: join(home, '.exact', 'exact2', sha) })),
-        link,
-      }
+  const fromPlan = project
+    ? exactOffloadPlan(join(client, project), { EXACT2: join(home, '.exact', 'exact2', sha) })
+    : null;
+  if (fromPlan && 'unsupported' in fromPlan) throw new Error(fromPlan.unsupported);
+  const planned = fromPlan
+    ? { ...fromPlan, link }
     : { name: 'shop-app', exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: sha, url: null, env, link };
-  expect(exact).not.toBeNull();
+  const { name, env: settings, link: sibling, ...pins } = planned;
+  const plugin = { id: 'exact', version: '1.0.0', pins, payload: { env: settings }, checkout: { name, sibling } };
   const area = join(root, 'area');
   mkdirSync(area, { recursive: true });
   const job = {
@@ -163,7 +165,7 @@ async function build(
     runtime: null,
     android: null,
     expectedFingerprint: manifestDigest(manifest),
-    exact,
+    plugin,
     optimizations: null,
     compat: 5,
   };

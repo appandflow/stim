@@ -68,7 +68,6 @@ import type { SyncPlan } from './signing-files.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
-import type { ExactOffload, ExactPins, ExactToolProblem } from '../integrations/exact-offload.ts';
 import { OUTPUT_SILENCE_MS, heartbeatPhase, outputLine, silenceText } from './output-silence.ts';
 import { buildsOnlyOnWorker, type BuildTarget, type WorkerToolchain } from '../engine/toolchain.ts';
 import { ambientContext, dependencyLockfile, swiftpmArtifactQuery, type StimContext } from '@stim-cli/core';
@@ -79,6 +78,9 @@ import {
   type BuildRefusalReason,
   type BuildArtifactIdentity,
   type BuildOfferParams,
+  type BuildOfferResult,
+  type BuildPluginPins,
+  type BuildStartParams,
   type BuildFingerprintParams,
   type BuildGradleArtifactQuery,
   type BuildReactNativeArtifactQuery,
@@ -256,8 +258,8 @@ export interface BuildOffer {
   };
   warm: { checkout: boolean; dependencies: boolean; build: boolean; project?: boolean };
   artifact?: CachedBuildArtifact | null;
-  /** What of Exact's toolchain the machine lacks, when the offer asked for an Exact app's pins. */
-  exact?: { missing: ExactToolProblem[] };
+  /** What of the plugin's toolchain the machine lacks, when the offer asked for a plugin's pins. */
+  plugin?: BuildOfferResult['plugin'];
 }
 
 type ArtifactLookup = BuildArtifactIdentity | 'swiftpm' | 'native-gradle' | 'react-native-ios' | 'react-native-android';
@@ -314,9 +316,9 @@ const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 /** Every reason a machine's offer cannot take this build, in either mode; empty when it can. */
 export function offerProblems(offer: BuildOffer, target: BuildTarget, named = false): OffloadProblem[] {
   const problems = toolchainMismatches(target, offer.toolchain);
-  if (target.platform === 'ios' && target.exact && offer.exact)
+  if (target.platform === 'ios' && target.plugin && offer.plugin)
     problems.push(
-      ...offer.exact.missing.map(({ reason, commands }) => ({
+      ...offer.plugin.missing.map(({ reason, commands }) => ({
         code: 'exact' as const,
         reason: `${reason} there (install: ${commands.join(' && ')})`,
         commands,
@@ -893,7 +895,12 @@ function repositoryIdentity(projectRoot: string, repoRoot: string, common: strin
 }
 
 function dependencySelection(identity: RepoIdentity, target: BuildTarget): BuildOfferParams['dependencies'] {
-  if (!identity.lockfile || target.platform === 'macos' || target.native || (target.platform === 'ios' && target.exact))
+  if (
+    !identity.lockfile ||
+    target.platform === 'macos' ||
+    target.native ||
+    (target.platform === 'ios' && target.plugin)
+  )
     return undefined;
   return {
     project: identity.project.split(sep).join('/'),
@@ -1036,7 +1043,7 @@ async function probeMachine(
     gradleArtifact?: BuildGradleArtifactQuery;
     reactNativeArtifact?: BuildReactNativeArtifactQuery;
     swiftpmArtifact?: BuildSwiftpmArtifactQuery;
-    exact?: ExactPins;
+    plugin?: BuildPluginPins;
     warmth?: BuildWarmth;
   },
   {
@@ -1083,7 +1090,7 @@ async function probeMachine(
       ...(identity.swiftpmArtifact ? { swiftpmArtifact: identity.swiftpmArtifact } : {}),
       ...(identity.reactNativeArtifact ? { reactNativeArtifact: identity.reactNativeArtifact } : {}),
       ...(native === 'gradle' && identity.gradleArtifact ? { gradleArtifact: identity.gradleArtifact } : {}),
-      ...(identity.exact ? { exact: identity.exact } : {}),
+      ...(identity.plugin ? { plugin: identity.plugin } : {}),
       ...(identity.warmth ? { warmth: identity.warmth } : {}),
     },
     offerMs,
@@ -1199,7 +1206,7 @@ export async function chooseBuildMachine({
           rubyVersion,
           dependencies: dependencySelection(identity, target),
           ...(target.platform !== 'macos' ? { native: target.native } : {}),
-          ...(target.platform === 'ios' && target.exact ? { exact: target.exact } : {}),
+          ...(target.platform === 'ios' && target.plugin ? { plugin: target.plugin } : {}),
           ...(artifact ? { artifact } : {}),
           ...(gradleQuery ? { gradleArtifact: gradleQuery } : {}),
           ...(reactNativeQuery ? { reactNativeArtifact: reactNativeQuery } : {}),
@@ -1286,7 +1293,7 @@ export type BuildRequest =
       iosProjectPath?: string;
       isExpo: boolean;
       optimizations: unknown;
-      exact?: ExactOffload;
+      plugin?: BuildStartParams['plugin'];
     }
   | {
       platform: 'android';
@@ -1362,18 +1369,18 @@ function macosBuildParameters(request: Extract<BuildRequest, { platform: 'macos'
 
 function startIdentity(request: BuildRequest, synced: string, expected: string | null | undefined) {
   if (request.platform === 'macos') return { fingerprint: synced };
-  return request.platform === 'ios' && request.exact
-    ? { fingerprint: synced, exact: request.exact }
+  return request.platform === 'ios' && request.plugin
+    ? { fingerprint: synced, plugin: request.plugin }
     : { fingerprint: expected };
 }
 
 function builtIdentity(request: BuildRequest, synced: string | null, expected: string | null | undefined) {
-  return request.platform === 'ios' && request.exact ? synced : expected;
+  return request.platform === 'ios' && request.plugin ? synced : expected;
 }
 
 function validArtifactIdentity(request: BuildRequest, fingerprint: string | null | undefined): boolean {
   if (request.platform === 'macos') return true;
-  if (request.platform === 'ios' && request.exact) return fingerprint === null;
+  if (request.platform === 'ios' && request.plugin) return fingerprint === null;
   return request.native?.provider === 'gradle'
     ? fingerprint === null
     : typeof fingerprint === 'string' && fingerprint.length > 0;
@@ -1943,7 +1950,7 @@ export async function offloadBuild(
         ...identity,
         dependencies: dependencySelection(identity, choice.target),
         ...(native ? { native: native.provider } : {}),
-        ...(choice.target.platform === 'ios' && choice.target.exact ? { exact: choice.target.exact } : {}),
+        ...(choice.target.platform === 'ios' && choice.target.plugin ? { plugin: choice.target.plugin } : {}),
         warmth: { platform: choice.target.platform, project: identity.warmthProject },
       });
     const deadline = Date.now() + RESUME_WINDOW_MS;
@@ -2078,7 +2085,7 @@ export async function offloadBuild(
     let lastOutput: { at: number; line: string | null } = { at: Date.now(), line: null };
     let fingerprintInputs: Promise<FingerprintInputs | Uncertain | null> | undefined;
     const keyedByFingerprint =
-      !native && request.platform !== 'macos' && !(request.platform === 'ios' && request.exact);
+      !native && request.platform !== 'macos' && !(request.platform === 'ios' && request.plugin);
     const readFingerprintInputs = () =>
       (fingerprintInputs ??=
         keyedByFingerprint && input.fingerprintInputs ? input.fingerprintInputs() : Promise.resolve(null));
@@ -2392,13 +2399,13 @@ export function offloadCheck(
     }
     resolved ??= targets();
     const judged = await resolved;
-    const exact = judged.find((target) => target.platform === 'ios' && target.exact);
+    const plugin = judged.find((target) => target.platform === 'ios' && target.plugin);
     const probe = await probeMachine(
       credential,
       {
         ...repository,
         rubyVersion: readRubyVersion(projectRoot) ?? undefined,
-        ...(exact?.platform === 'ios' && exact.exact ? { exact: exact.exact } : {}),
+        ...(plugin?.platform === 'ios' && plugin.plugin ? { plugin: plugin.plugin } : {}),
       },
       { connectMs: DOCTOR_CONNECT_MS, offerMs: DOCTOR_OFFER_MS, kind: 'offload-probe' },
     );

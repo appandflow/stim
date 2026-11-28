@@ -190,7 +190,7 @@ export function cocoapodsDifference(
   target: Extract<BuildTarget, { platform: 'ios' }>,
   worker: WorkerToolchain,
 ): OffloadProblem | null {
-  if (target.native || target.exact || target.cocoapodsPinned) return null;
+  if (target.native || target.plugin || target.cocoapodsPinned) return null;
   if (worker.os !== undefined && worker.os !== 'darwin') return null;
   const here = target.local.cocoapods;
   if (!worker.cocoapods) {

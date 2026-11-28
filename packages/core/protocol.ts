@@ -1073,8 +1073,8 @@ export interface BuildOfferParams {
   gradleArtifact?: BuildGradleArtifactQuery;
   reactNativeArtifact?: BuildReactNativeArtifactQuery;
   swiftpmArtifact?: BuildSwiftpmArtifactQuery;
-  /** An Exact app's pins, which the machine checks its own Bun, Rust and exact2 against. */
-  exact?: BuildExactPins;
+  /** A project plugin's id, version and pins, which the machine checks its own toolchain for that plugin against. */
+  plugin?: BuildPluginPins;
   /** The build's platform and the client's project id, which `warm.build` and `warm.project` answer for. */
   warmth?: BuildWarmth;
 }
@@ -1090,15 +1090,13 @@ export interface BuildWarmth {
 }
 
 /**
- * The exact2 commit and the Bun and Rust versions an Exact app builds with, the name of the client's exact2 checkout
- * folder, and the URL of a remote that has the commit, if the client knows one.
+ * The project plugin a build goes through: its id, its version, and the pins its own validator reads, such as the
+ * versions of the tools its builds need.
  */
-export interface BuildExactPins {
-  exact2: string;
-  bun: string;
-  rust: string;
-  checkout: string;
-  url: string | null;
+export interface BuildPluginPins {
+  id: string;
+  version: string;
+  pins: Record<string, unknown>;
 }
 
 /**
@@ -1236,8 +1234,8 @@ export interface BuildOfferResult {
   capacity: BuildCapacity;
   warm: { checkout: boolean; dependencies: boolean; build: boolean; project?: boolean };
   artifact?: CachedBuildArtifact | null;
-  /** What of Exact's toolchain this machine lacks for the offer's `exact` pins, each with its install commands. */
-  exact?: { missing: Array<{ reason: string; commands: string[] }> };
+  /** What of the plugin's toolchain this machine lacks for the offer's `plugin` pins, each with its install commands. */
+  plugin?: { missing: Array<{ reason: string; commands: string[] }> };
 }
 
 /** One file of the client's checkout. A `link` blob holds the symlink's target. */
@@ -1363,12 +1361,14 @@ export interface BuildStartParams {
    */
   reuseArtifact?: boolean;
   /**
-   * An Exact app's iOS build: the app directory's name (Exact names its generated crates after it), its pins, and the
-   * values of the settings its `app.json` declares that the client's environment or `.env.local` sets, and the path from
-   * the app directory to its exact2 checkout when that path climbs out of the repository. `fingerprint` is the synced
-   * manifest's digest, and no artifact is retained.
+   * A project plugin's iOS build: its pins, the payload its build reads, and the checkout layout: the folder name the app
+   * builds in when it is at the repository root, and the app's relative path to a second checkout the plugin needs beside
+   * it, or null. `fingerprint` is the synced manifest's digest, and no artifact is retained.
    */
-  exact?: BuildExactPins & { name: string; env: Record<string, string>; link: string | null };
+  plugin?: BuildPluginPins & {
+    payload: Record<string, unknown>;
+    checkout: { name: string; sibling: string | null };
+  };
 }
 
 export interface BuildJobParams {
