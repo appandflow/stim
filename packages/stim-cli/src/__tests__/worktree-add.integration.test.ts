@@ -61,6 +61,9 @@ function notCloned(pairs: [string, string][]): Error {
 
 let base: string;
 let root: string;
+const suiteGitConfig = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => name.startsWith('GIT_CONFIG')),
+);
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', timeout: 15_000 }).trim();
@@ -168,8 +171,8 @@ afterEach(() => {
   resetExecutor();
   process.exitCode = 0;
   delete process.env.STIM_HOME;
-  for (const name of ['GIT_CONFIG', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0'])
-    delete process.env[name];
+  for (const name of Object.keys(process.env)) if (name.startsWith('GIT_CONFIG')) delete process.env[name];
+  Object.assign(process.env, suiteGitConfig);
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -732,12 +735,14 @@ const unlikeACheckout: [name: string, path: string, commit: string, prepare: () 
     'core.autocrlf=true set through GIT_CONFIG_COUNT',
     checkedOut,
     'HEAD',
-    () =>
+    () => {
+      const at = Number(process.env.GIT_CONFIG_COUNT ?? 0);
       Object.assign(process.env, {
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: 'core.autocrlf',
-        GIT_CONFIG_VALUE_0: 'true',
-      }),
+        GIT_CONFIG_COUNT: String(at + 1),
+        [`GIT_CONFIG_KEY_${at}`]: 'core.autocrlf',
+        [`GIT_CONFIG_VALUE_${at}`]: 'true',
+      });
+    },
   ],
   [
     'core.symlinks=false and a link kept as a file',
