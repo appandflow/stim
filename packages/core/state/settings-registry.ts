@@ -904,7 +904,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
     description:
-      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those under maintenance.discoverRoots, whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
+      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.discoverRoots reaches (a direct child of a root, or a linked worktree inside a root whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
   },
   {
     key: 'maintenance.discoverRoots',

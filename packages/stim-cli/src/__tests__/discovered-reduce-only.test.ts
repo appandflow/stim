@@ -240,6 +240,12 @@ describe('checkouts found through a tool folder or the full scan', () => {
       expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
     });
 
+    it('keeps node_modules of a worktree inside a discover root that does not reach its repository', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home')] });
+      const { modules } = scanFoundWorktree();
+      expect((await candidates()).skips.map((skip) => skip.target)).toEqual([modules]);
+    });
+
     it('keeps node_modules of a scan find nested deeper than a discover root reaches', async () => {
       autoConfig({ discoverRoots: [join(base, 'home', 'org')] });
       const app = join(base, 'home', 'org', 'team', 'app');

@@ -174,8 +174,9 @@ Everything else in this section was chosen by the coordinator and the review of
 ## Dependencies of auto-found checkouts stay unless turned on
 
 A checkout that only automatic discovery found, one no `stim` command ran in
-that `maintenance.discoverRoots` does not reach (as a direct child of a root or
-a linked worktree inside one), keeps its node_modules and Pods while it stays,
+that `maintenance.discoverRoots` does not reach (as a direct child of a root, or
+a linked worktree inside one whose main checkout is such a child), keeps its
+node_modules and Pods while it stays,
 unless the machine setting `maintenance.cleanAutoDiscoveredDependencies`
 (default false) is on. This applies to reduce-only finds too.
 Build outputs and the removal of finished worktrees, which takes their
