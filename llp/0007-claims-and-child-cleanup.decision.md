@@ -55,8 +55,9 @@ Windows tokens carry no boot id, so Windows keeps refusing. A Stim home shared
 between machines or kernels is outside this rule: nothing in a claim names its
 machine, and Stim already reaps another claim whose owner pid it cannot find.
 
-Maintainer decision: "1-2 do it", 2026-11-28, accepting "May Stim release one
+Maintainer decision: "1-2 do it", 2026-11-28, answering "May Stim release one
 after the machine has rebooted since it was taken?"
+([comment](https://github.com/appandflow/stim/issues/6618#issuecomment-7241008706)).
 
 The unresolved-claim reason in `stim status`, `stim gc` and maintenance names
 the claim path, its owner (pid and claim time, and whether it still runs) and the
@@ -254,7 +255,8 @@ rule keeps a forged entry from naming a process that was already running when th
 child started.
 
 A child killed before its bootstrap writes `observing.json` keeps the claim
-as `{"record":null}`. A dead owner with a pending child also keeps the claim.
+as `{"record":null}`. A dead owner with a pending child also keeps
+the claim within one boot.
 
 The child answers a SIGTERM during its module load itself, because a signal
 before its handler exists would kill it unacknowledged.
