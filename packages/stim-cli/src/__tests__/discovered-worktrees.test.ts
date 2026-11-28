@@ -81,7 +81,7 @@ describe('a discovered worktree on the removal path', () => {
     writeFileSync(join(main, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
     writeFileSync(
       join(main, '.gitignore'),
-      '.env\nlocal.db\nnotes/\nnode_modules/\ndist/\nAGENTS.override.md\n*.prod.env\n',
+      '.env\nlocal.db\nnotes/\nnode_modules/\ndist/\n.docusaurus/\nAGENTS.override.md\n*.prod.env\n',
     );
     writeFileSync(join(main, 'ios', 'App.xcodeproj', 'project.pbxproj'), 'original\n');
     mkdirSync(join(main, 'config', 'dist'), { recursive: true });
@@ -138,6 +138,8 @@ describe('a discovered worktree on the removal path', () => {
     const wt = worktree('nested');
     mkdirSync(join(wt, 'packages', 'x', 'dist'), { recursive: true });
     writeFileSync(join(wt, 'packages', 'x', 'dist', 'index.d.mts'), 'built');
+    mkdirSync(join(wt, 'website', '.docusaurus'), { recursive: true });
+    writeFileSync(join(wt, 'website', '.docusaurus', 'client-manifest.json'), '{}');
     age(wt);
     expect((await sweep()).nested?.skipped).toBeNull();
     writeFileSync(join(wt, 'AGENTS.override.md'), 'local notes');
