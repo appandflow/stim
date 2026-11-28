@@ -680,8 +680,8 @@ hidden from `git status`.
 
 Chosen by the coordinator and the reviews of #5519, not by the maintainer.
 
-The tool-cache names follow a census of 59 worktrees, where `.docusaurus` and a
-`.pnpm-store` held finished worktrees with nothing a person wrote
+The tool-cache names come from finished worktrees that `.docusaurus` and a
+`.pnpm-store` held with nothing a person wrote
 ([#6643](https://github.com/appandflow/stim/issues/6643)). Carried instruction
 files such as `AGENTS.override.md` and unrecognised binaries still hold.
 
