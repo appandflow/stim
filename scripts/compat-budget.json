@@ -116,7 +116,7 @@
       "mechanism": "on a host whose stim-server ran 2.0.0-rc.3, a hosted agent-device launch retires, and gc judges and removes, the daemon state rc.3 kept in the launch root itself"
     },
     "C35": {
-      "loc": 20,
+      "loc": 37,
       "end": "permanent",
       "mechanism": "a machine config's maintenance.discoverRoots counts as maintenance.managedFolders while that is unset, and stim settings takes the old name"
     }

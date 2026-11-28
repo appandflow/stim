@@ -64,7 +64,16 @@ function objectSchema(settings: readonly SettingDefinition[], scope: SettingScop
       properties[part] ??= { type: 'object', properties: {}, additionalProperties: false };
       node = properties[part];
     }
-    (node.properties as Record<string, JsonSchema>)[parts.at(-1)!] = leafSchema(setting, scope);
+    const properties = node.properties as Record<string, JsonSchema>;
+    properties[parts.at(-1)!] = leafSchema(setting, scope);
+    // compat C35 permanent
+    if (setting.formerly)
+      properties[setting.formerly.slice(setting.formerly.lastIndexOf('.') + 1)] = {
+        ...Object.fromEntries(Object.entries(leafSchema(setting, scope)).filter(([name]) => name !== 'x-stim')),
+        description: `The name Stim 2.0.0 gave ${setting.key}, read while ${setting.key} is unset`,
+        deprecated: true,
+      };
+    // compat end
   }
   return root;
 }

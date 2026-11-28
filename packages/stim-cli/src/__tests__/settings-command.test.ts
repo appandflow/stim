@@ -188,6 +188,19 @@ test('maintenance.discoverRoots from 2.0.0 is read as maintenance.managedFolders
     { key: 'maintenance.discoverRoots', scope: 'machine', file: machine, value: ['/old'] },
   ]);
 
+  expect((await settings(['unset', 'maintenance.discoverRoots'])).exitCode).toBe(0);
+  expect(loadConfig()?.maintenance).toEqual({ managedFolders: ['/new'] });
+
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: ['/old'] } });
+  expect((await settings(['unset', 'maintenance.discoverRoots'])).exitCode).toBe(0);
+  expect(loadConfig()?.maintenance).toBeUndefined();
+
+  saveConfig({
+    version: 2,
+    projects: {},
+    repos: {},
+    maintenance: { discoverRoots: ['/old'], managedFolders: ['/new'] },
+  });
   const set = await settings(['set', 'maintenance.discoverRoots', '["/set"]', '--json']);
   expect(JSON.parse(set.out[0] ?? '')).toMatchObject({ key: 'maintenance.managedFolders', changed: true });
   expect(loadConfig()?.maintenance).toEqual({ managedFolders: ['/set'] });

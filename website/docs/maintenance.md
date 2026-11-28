@@ -138,6 +138,8 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
   under the same rules. A plain Node checkout there only has its finished
   linked worktrees removed. Stim 2.0.0 called this setting
   `maintenance.discoverRoots`; a config that still uses that name keeps working.
+  Changing the setting stores it under the new name, which an older Stim
+  sharing the same Stim home does not read, so update every copy in that home.
 - **Automatic discovery** (`maintenance.autoDiscover`, off): also the folders
   next to registered checkouts and the linked worktrees of every known
   repository. Checkouts in `~/.codex/worktrees` and a weekly home-folder scan

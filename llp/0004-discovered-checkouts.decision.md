@@ -807,14 +807,24 @@ unreadable launcher entries, which no longer applies.
 The machine setting that names folders of checkouts is
 `maintenance.managedFolders`. Stim 2.0.0 called it `maintenance.discoverRoots`,
 and a machine config value under that name still counts while
-`maintenance.managedFolders` is unset (compat C35, permanent). `stim settings
-get`, `set` and `unset` take the old name as the new one. A write through either
-name stores `maintenance.managedFolders` and removes `maintenance.discoverRoots`
-in the same locked write, and `unset` clears both. When a config holds both
-keys, `maintenance.managedFolders` wins and `stim settings` and `stim doctor`
-report the old key as not read; while it is the only one, they do not. Guides,
+`maintenance.managedFolders` is unset (compat C35, permanent); an invalid value
+there is reported under the old name. `stim settings get` and `set` take the old
+name as the new one. A `set` through either name stores
+`maintenance.managedFolders` and removes `maintenance.discoverRoots` in the same
+locked write. `unset maintenance.managedFolders` clears both keys;
+`unset maintenance.discoverRoots` removes only the old key, so it never clears
+the list that wins. When a config holds both keys, `maintenance.managedFolders`
+wins and `stim settings` and `stim doctor` report the old key as not read,
+doctor with that `unset` as the fix; while it is the only one, they do not. The published
+schema accepts the old key under `$defs.machine` without its `x-stim` entry, so
+editors do not reject a 2.0.0 config and Stim Desktop does not list it. Guides,
 messages and the website use only the new name. The setting has no environment
 variable.
+
+An older engine sharing the home reads only the old key. Once a write moves the
+value, that engine sees no managed folders and its doctor calls
+`maintenance.managedFolders` an inert key, until every engine in the home is
+updated.
 
 Reason: the folders are the ones the person chose for Stim to manage, the
 explicit counterpart of `maintenance.autoDiscover`, and the old name read like
@@ -828,8 +838,10 @@ Maintainer decision: "Yes for 1-3 hold on for 2", 2026-11-28 (#6644), answering
 in a separate PR with the old name still working?"
 
 The coordinator, not the maintainer, chose that the new key wins when both are
-set, that a write moves the value to the new key, and that the compatibility
-path is permanent rather than ending at a release.
+set, that a write moves the value to the new key without mirroring it to the old
+one (so an older engine loses the folders after a write), that unsetting the old
+name removes only the old key, and that the compatibility path is permanent
+rather than ending at a release.
 
 ## Links
 

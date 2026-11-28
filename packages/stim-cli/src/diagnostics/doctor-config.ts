@@ -18,6 +18,7 @@ import {
   type SettingsLayer,
 } from '../workspace/settings.ts';
 import {
+  formerSettingDefinition,
   REMOVED_SETTINGS,
   replacementAdvice,
   settingDefinition,
@@ -156,6 +157,16 @@ export function checkMachineSettings({
     if (reportedInert.has(`${key}\0${file}`)) return;
     reportedInert.add(`${key}\0${file}`);
     if (leftovers.some((leftover) => leftover.key === key && leftover.file === file)) return;
+    // compat C35 permanent
+    const renamed = formerSettingDefinition(key);
+    if (renamed)
+      return void findings.push({
+        level: 'note',
+        title: 'A key in the config is inert',
+        detail: `${key} in ${file} is the old name of ${renamed.key}, which is also set there and wins, so ${key} changes nothing.`,
+        fix: `Run \`stim settings unset ${key}\`, which removes only ${key} and keeps ${renamed.key}.`,
+      });
+    // compat end
     findings.push({
       level: 'note',
       title: 'A key in the config is inert',

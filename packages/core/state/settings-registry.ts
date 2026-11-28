@@ -1471,6 +1471,7 @@ export function machineSettingValue(
   const explicit = raw !== undefined && raw !== '';
   let value: unknown;
   let checked: unknown;
+  let source = key;
   if (explicit) {
     value = coerceSettingText(setting, raw.trim());
     checked = value;
@@ -1483,6 +1484,10 @@ export function machineSettingValue(
         return { value: undefined, error: `${group} in the config is not an object` };
     }
     const configured = configuredSettingValue(config, setting);
+    // compat C35 permanent
+    if (setting.formerly && configured !== undefined && settingValueAt(config, key) === undefined)
+      source = setting.formerly;
+    // compat end
     checked = configured === undefined ? setting.default : configured;
     if (env.STIM_HOME && setting.scopedHomeValue !== undefined) value = setting.scopedHomeValue;
     else if (env.CI && setting.ciValue !== undefined) value = setting.ciValue;
@@ -1490,7 +1495,7 @@ export function machineSettingValue(
   }
   const expected = checked === undefined ? null : settingValueError(setting, checked);
   const error = expected
-    ? `Invalid ${explicit ? setting.env : key} value ${JSON.stringify(explicit ? raw : checked)}. Expected ${expected}.`
+    ? `Invalid ${explicit ? setting.env : source} value ${JSON.stringify(explicit ? raw : checked)}. Expected ${expected}.`
     : null;
   return { value, error };
 }
