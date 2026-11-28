@@ -356,7 +356,11 @@ describe('a build named for a build machine that lacks part of Exact', () => {
     vi.restoreAllMocks();
   });
 
-  const build = () => buildIosOperation(testContext({ projectRoot: app, cwd: app }), app, { remoteBuild: 'mini' });
+  const build = () => {
+    const env = { ...process.env };
+    delete env.EXACT2;
+    return buildIosOperation(testContext({ projectRoot: app, cwd: app, env }), app, { remoteBuild: 'mini' });
+  };
 
   test.skipIf(process.platform === 'win32')(
     'refuses before building, with the commands that install each missing piece there',
@@ -454,7 +458,13 @@ function plan(options: IosCommandOptions) {
   const settingsContext = { projectPath: root, gitCommonDir: null, repoRoot: null };
   const planner = exactIosProject(root).plan;
   if (!planner) throw new Error('The Exact integration has no plan.');
-  return planner(options, { context: settingsContext, settings: resolveSettings(settingsContext) }, testContext());
+  const env = { ...process.env };
+  delete env.CARGO_TARGET_DIR;
+  return planner(
+    options,
+    { context: settingsContext, settings: resolveSettings(settingsContext) },
+    testContext({ env }),
+  );
 }
 
 test('plans an uncached build on this machine with the bundle id from app.json', async () => {
