@@ -898,6 +898,15 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.discoverRoots: linked worktrees of repositories Stim knows, direct children of folders holding a known project, ~/.codex/worktrees and the home folder scan. Off, they act only on registered workspaces and maintenance.discoverRoots',
   },
   {
+    key: 'maintenance.cleanAutoDiscoveredDependencies',
+    type: BOOLEAN,
+    scopes: MACHINE,
+    default: false,
+    env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
+    description:
+      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those under maintenance.discoverRoots, whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
+  },
+  {
     key: 'maintenance.discoverRoots',
     type: { kind: 'strings', absolutePaths: true },
     scopes: MACHINE,

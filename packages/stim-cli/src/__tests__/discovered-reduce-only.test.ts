@@ -212,6 +212,34 @@ describe('checkouts found through a tool folder or the full scan', () => {
       );
     };
 
+    const autoConfig = (maintenance: Record<string, unknown>) =>
+      saveConfig({
+        version: 2,
+        projects: { [main]: {} },
+        repos: {},
+        maintenance: { autoDiscover: true, ...maintenance },
+      });
+
+    beforeEach(() => autoConfig({ cleanAutoDiscoveredDependencies: true }));
+
+    it('keeps node_modules of a checkout only auto discovery found while the setting is off', async () => {
+      autoConfig({});
+      const { modules } = scanFoundWorktree();
+      const found = await candidates();
+      expect(found.candidates).toEqual([]);
+      expect(found.skips).toEqual([
+        { target: modules, reason: expect.stringContaining('maintenance.cleanAutoDiscoveredDependencies') },
+      ]);
+      expect(await clear(modules)).toMatchObject({ status: 'kept' });
+      expect(existsSync(modules)).toBe(true);
+    });
+
+    it('takes node_modules under a maintenance.discoverRoots folder while the setting is off', async () => {
+      autoConfig({ discoverRoots: [join(base, 'home', 'projects')] });
+      const { modules } = scanFoundWorktree();
+      expect((await candidates()).candidates.map((entry) => entry.path)).toEqual([modules]);
+    });
+
     it('collects and clears node_modules', async () => {
       const { modules } = scanFoundWorktree();
       const found = await candidates();

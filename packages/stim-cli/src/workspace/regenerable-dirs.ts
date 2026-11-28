@@ -86,11 +86,6 @@ function* existingDirsReads(root: string, dirs: readonly string[]): DirReads<str
   return found;
 }
 
-/** The existing real directories among `dirs` under `root`, never through a link. */
-export function existingDirsOf(root: string, dirs: readonly string[]): string[] {
-  return readSync(existingDirsReads(root, dirs));
-}
-
 const DERIVED_DATA_NAME = '.dd';
 const CXX_NAME = '.cxx';
 const NOT_SCANNED = new Set(['node_modules', 'Pods', '.git', '.worktrees', ...ARTIFACT_DIRS.build]);

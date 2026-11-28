@@ -407,7 +407,9 @@ stim gc --pressure critical --dry-run
 Runs one automatic maintenance pass now and deletes what it finds: build
 outputs and caches over their caps, orphaned devices and records of removed
 projects, old archives, finished worktrees past their grace period, and the
-regenerable files of idle workspaces. Preview with `--dry-run` first.
+regenerable files of idle workspaces, `node_modules` and `ios/Pods` included.
+Edits made inside them are deleted too, so keep library fixes as committed
+patches. Preview with `--dry-run` first.
 It also stops orphaned EAS sessions of the current Expo project. A pnpm patch
 edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`

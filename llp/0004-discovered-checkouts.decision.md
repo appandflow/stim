@@ -171,6 +171,30 @@ the maintainer's words.
 Everything else in this section was chosen by the coordinator and the review of
 #5519, not by the maintainer.
 
+## Dependencies of auto-found checkouts stay unless turned on
+
+A checkout that only automatic discovery found, one no `stim` command ran in
+and no `maintenance.discoverRoots` folder holds, keeps its node_modules and Pods
+while it stays, unless the machine setting
+`maintenance.cleanAutoDiscoveredDependencies` (default false) is on. This applies to
+reduce-only finds too, whatever the sections below say about their dependencies.
+Build outputs and the removal of finished worktrees, which takes their
+dependencies with them, do not wait for the setting.
+
+Reason: dependencies are deleted without a check for hand edits (LLP 0002), so a
+checkout Stim was never run in or pointed at should not lose them by surprise.
+
+Maintainer decision: "Check goes but auto discovery checkout never delete their regeneratanle folders unless a new setting is on, discover roots since it is an explicit can be deleted too
+Lets just try to avoid surprises", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6638#issuecomment-7242121995)).
+
+Maintainer decision: "Dependencies only (Recommended)", 2026-11-28, answering
+what the setting controls
+([comment](https://github.com/appandflow/stim/issues/6638#issuecomment-7242232202)).
+
+Maintainer decision: "Can setting be clear it is for auto discovery only and not discovery root", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6638#issuecomment-7242276263)).
+
 ## Tool folders and the full scan
 
 With `maintenance.autoDiscover` on, discovery also reads two more sources, and what they find is reduce-only: Stim

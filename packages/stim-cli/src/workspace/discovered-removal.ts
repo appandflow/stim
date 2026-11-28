@@ -7,7 +7,6 @@ import { discoveredEvidence, SKIPPED_WHERE_IGNORED } from './discovered-activity
 import type { DiscoveredReads } from './discovered-reads.ts';
 import { gitQuietAsync } from './git.ts';
 import { hiddenEditHold } from './hidden-edits.ts';
-import { checkDependencyEdits, dependencyEditsHold } from './dependency-edits.ts';
 import { absent } from './scan-rules.ts';
 
 const MAX_IGNORED_FILES = 200;
@@ -96,17 +95,6 @@ export async function ignoredFilesHold(path: string, main: string, signal?: Abor
       const stat = await lstat(join(path, child)).catch(() => null);
       if (!stat) return unreadable;
       const directory = stat.isDirectory() && !stat.isSymbolicLink();
-      if (directory && podsFolder(child)) {
-        // @ref LLP 0002#edits-inside-dependency-folders -- git lists only the ignored parent, so check the Pods here
-        const edits = await checkDependencyEdits(join(path, child), {
-          level: 'high',
-          worktree: path,
-          readOnly: true,
-          signal,
-        });
-        if ('keep' in edits) return `its ${child}: ${edits.keep}`;
-        continue;
-      }
       if (directory && regenerableFolder(child, folders)) continue;
       if (stat.isSymbolicLink() && name === 'node_modules') continue;
       const hold = directory ? await walk(child) : await check(child);
@@ -183,9 +171,5 @@ export async function discoveredRemovalHold(
   });
   if (!decision.stop) return decision.reason;
   if (!main) return 'its main checkout is unknown, so its git-ignored files cannot be compared';
-  return (
-    (await hiddenEditHold(path, operation?.signal)) ??
-    (await ignoredFilesHold(path, main, operation?.signal)) ??
-    (await dependencyEditsHold(path, operation?.signal))
-  );
+  return (await hiddenEditHold(path, operation?.signal)) ?? (await ignoredFilesHold(path, main, operation?.signal));
 }

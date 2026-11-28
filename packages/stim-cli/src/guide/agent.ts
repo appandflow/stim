@@ -161,10 +161,10 @@ RULES DURING THE LOOP
   code with a patch (patch-package or pnpm patch), which is hashed, or run ios or
   android with --no-build-cache --remote-build local to compile it here. See
   guide lifecycle builds.
-- Maintenance deletes node_modules and ios/Pods of idle workspaces. One with
-  an edit you made is kept, and its disk stays used, but a reinstall or stim
-  worktree remove still loses the edit: make it a patch (pnpm patch, yarn
-  patch or patch-package) instead (guide cleanup).
+- node_modules and ios/Pods can be deleted at any time: maintenance deletes
+  those of idle workspaces without looking for edits made inside. Never leave a
+  fix there: make it a patch (pnpm patch, yarn patch or patch-package) and
+  commit it (guide cleanup).
 - For stale Metro transforms or file-map state, use stim start --reset-cache.
   It restarts only this app's verified owned Metro, preserving devices and other
   apps' caches. See guide lifecycle for reset scope.
@@ -324,9 +324,9 @@ AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
       body: () => `DISPOSABLE STATE
 
 node_modules, ios/Pods, DerivedData and the build directories are disposable:
-Stim deletes them in idle workspaces and the next start, ios or android
-restores them. Never fix a dependency by editing files inside them: the change
-is lost. Use the project's patch mechanism, such as patch-package, pnpm patch,
+Stim deletes them in idle workspaces, without looking for edits, and the next
+start, ios or android restores them. Never fix a dependency by editing files
+inside them: the change is lost. Use the project's patch mechanism, such as patch-package, pnpm patch,
 yarn patch or a Podfile post_install hook, and commit it.
 
 OWNERSHIP AND DELETION

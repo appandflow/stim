@@ -64,8 +64,9 @@ stim stop`}
 
 Stim does not see an edit you make directly to a dependency's files, such as
 `node_modules/<package>/ios/*.m`. The next run installs the cached app without
-your change. Make the change a patch with `patch-package` or `pnpm patch`;
-Stim hashes patches. To try an edit first, build fresh on this machine:
+your change. Maintenance also deletes the `node_modules` and `ios/Pods` of idle
+workspaces without looking for edits, so the change is lost. Make it a patch with
+`patch-package` or `pnpm patch` and commit it; Stim hashes patches. To try an edit first, build fresh on this machine:
 
 <StimTabs
 code={`stim ios --no-build-cache --remote-build local

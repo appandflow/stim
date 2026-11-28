@@ -366,7 +366,6 @@ describe('an acting run asks git again under the claim', () => {
         pinned: () => false,
         worktrees,
         recheck: async () => null,
-        level: 'critical',
         operation,
       });
       expect(results.get(target)?.status).toBe(status);
@@ -396,7 +395,6 @@ describe('an acting run asks git again under the claim', () => {
         pinned: () => false,
         worktrees,
         recheck: async () => null,
-        level: 'critical',
         operation,
       });
       expect(results.get(target)?.status).toBe('kept');
@@ -429,7 +427,6 @@ describe('an acting run asks git again under the claim', () => {
         pinned: () => false,
         worktrees,
         recheck: async () => null,
-        level: 'critical',
         listing: async () => self,
         operation,
       });

@@ -21,6 +21,13 @@ export function autoDiscoverEnabled(config: Config | null, env: NodeJS.ProcessEn
   return machineSettingValue(AUTO_DISCOVER_SETTING, { config, env }).value === true;
 }
 
+// @ref LLP 0004#dependencies-of-auto-found-checkouts-stay-unless-turned-on -- explicit means a configured root
+/** Whether the dependencies of a checkout discovery found at `path` stay: no discover root holds it and the setting is off. */
+export function keepsDiscoveredDependencies(path: string, config: Config | null, env: NodeJS.ProcessEnv): boolean {
+  if (machineSettingValue('maintenance.cleanAutoDiscoveredDependencies', { config, env }).value === true) return false;
+  return !canonicalDiscoverRoots(config, env).some((root) => inside(canonicalPath(path), root));
+}
+
 type DiscoveryOrigin = 'worktree' | 'sibling' | 'root' | 'scan';
 
 // @ref LLP 0004#tool-folders-and-the-full-scan -- reduce-only tool folders

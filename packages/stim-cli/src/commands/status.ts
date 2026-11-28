@@ -79,7 +79,6 @@ import { isBootedParked, parkedMaxSetting, POOL_SETTING_REMEDY, readParked } fro
 import type { EnvironmentState, VolumeInfo, WorktreeFacts } from '../status.ts';
 import { physicalDeviceLine } from '../physical-devices.ts';
 import { hostedAgentLine } from '../hosted-names.ts';
-import { editsKeptReason } from '../workspace/dependency-edits.ts';
 
 function iosStatusLines(record: EnvironmentState['ios'], slotLabel: string): string[] {
   const out: string[] = [];
@@ -204,12 +203,6 @@ function sourceDependenciesLine(root: string, { at, dirs }: { at: string; dirs: 
 }
 
 /** One line per dependency tree that maintenance keeps because files in it changed after the install. */
-function dependencyEditsLines({ path, dependencyEdits = [] }: EnvironmentState): string[] {
-  return dependencyEdits.map((edits) =>
-    chalk.yellow(`  dependency edits: ${relative(path, edits.tree) || edits.tree} has ${editsKeptReason(edits)}`),
-  );
-}
-
 function serviceLines({ services = [] }: EnvironmentState): string[] {
   return services.map((service) => {
     const ports = Object.entries(service.ports)
@@ -361,7 +354,6 @@ export function renderStatus(
     if (!labelOnlyRoots[i]) out.push(chalk.dim(stageLine(state, snapshot, now)));
     if (!labelOnlyRoots[i] && state.sourceDependenciesCleared)
       out.push(chalk.dim(sourceDependenciesLine(state.path, state.sourceDependenciesCleared)));
-    out.push(...dependencyEditsLines(state));
     if (state.metro) {
       const label = state.metro.running
         ? chalk.green(`running (pid ${state.metro.pid})`)

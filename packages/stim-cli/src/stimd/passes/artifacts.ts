@@ -2,7 +2,7 @@ import { lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { lstat, readdir, stat as pathStat } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { lastNativeUseFrom, type MaintenanceAction, type PressureLevel } from '@stim-cli/core/state';
+import { lastNativeUseFrom, type MaintenanceAction } from '@stim-cli/core/state';
 import {
   agentSessionUse,
   candidateRoots,
@@ -20,7 +20,7 @@ import {
 } from '../../commands/gc/workspaces.ts';
 import { reclaimKeys } from '../../commands/worktree.ts';
 import { loadConfig } from '../../workspace/config.ts';
-import { discoverCheckouts, type DiscoveredCheckout } from '../../workspace/discovery.ts';
+import { discoverCheckouts, keepsDiscoveredDependencies, type DiscoveredCheckout } from '../../workspace/discovery.ts';
 import { gitQuiet, gitQuietAsync } from '../../workspace/git.ts';
 import { childEnvironment } from '../../workspace/git-read.ts';
 import { withIdleWorkspace, workspaceInUse, workspaceInUseAsync } from '../../workspace/in-use.ts';
@@ -41,7 +41,7 @@ import {
   type RunningProcesses,
 } from '../../workspace/running-from.ts';
 import { finishLightened, recordLightened, restoreProblem, workspaceKeys } from '../../workspace/lightened.ts';
-import { checkDependencyEdits, forgetDependencyInstall } from '../../workspace/dependency-edits.ts';
+import { rescueBeforeDelete } from '../../workspace/rescue.ts';
 import { recordSourceDependencies, takeWarmClaim, warmCopyingFrom } from '../../workspace/source-dependencies.ts';
 import {
   listWorktrees,
@@ -74,6 +74,8 @@ export interface ArtifactWorktree {
   /** Why a running agent session keeps the worktree, read when the worktrees were listed. */
   agents?: string[];
   reduceOnly: boolean;
+  /** Only auto discovery found the checkout and `maintenance.cleanAutoDiscoveredDependencies` is off. */
+  keepDependencies?: boolean;
 }
 
 export interface ArtifactCandidate {
@@ -85,6 +87,7 @@ export interface ArtifactCandidate {
   /** In a source checkout, whose dependencies no worktree warm restores. */
   source?: boolean;
   reduceOnly: boolean;
+  keepDependencies?: boolean;
 }
 
 /** One holder's normal inventory, before idle eligibility removes its younger dependency trees. */
@@ -159,7 +162,9 @@ export async function artifactCheckoutsAsync(
   supplied?: readonly DiscoveredCheckout[],
 ): Promise<ArtifactWorktree[]> {
   const found = new Map<string, ArtifactWorktree>();
-  const discovered = supplied ?? (await discoverCheckouts(loadConfig(), listedRoots(), operation));
+  const config = loadConfig();
+  const discovered = supplied ?? (await discoverCheckouts(config, listedRoots(), operation));
+  const explicit = new Set<string>();
   const discoveredRoots = new Set(discovered.map(({ path }) => path));
   const known = new Set([...listedRoots(), ...discoveredRoots]);
   const reduceOnly = new Set(discovered.filter((entry) => entry.reduceOnly).map(({ path }) => path));
@@ -172,6 +177,8 @@ export async function artifactCheckoutsAsync(
     });
     const entry = artifactWorktree(root, entries, reduceOnly.has(root), source);
     if (entry) {
+      if (!discoveredRoots.has(root) || !keepsDiscoveredDependencies(root, config, operation?.env ?? process.env))
+        explicit.add(entry.path);
       const previous = found.get(entry.path);
       const via = [
         ...new Set([
@@ -186,6 +193,7 @@ export async function artifactCheckoutsAsync(
       });
     }
   }
+  for (const entry of found.values()) if (!explicit.has(entry.path)) entry.keepDependencies = true;
   return [...found.values()];
 }
 
@@ -415,6 +423,8 @@ function artifactGuard(
   if (warming) return warming;
   if (candidate.agents?.length) return `in use: ${candidate.agents.join('; ')}`;
   if (!pathExists(path)) return 'it is already gone';
+  if (kind === 'dependencies' && candidate.keepDependencies)
+    return 'only auto discovery found its checkout, so its dependencies stay; maintenance.cleanAutoDiscoveredDependencies lets Stim delete them';
   let real: string;
   try {
     real = canonicalPath(path);
@@ -503,6 +513,7 @@ export async function collectArtifactsAsync(
           locked: worktree.locked,
           agents: worktree.agents,
           reduceOnly: worktree.reduceOnly,
+          keepDependencies: worktree.keepDependencies,
           ...(options.source ? { source: true } : {}),
         };
         const inUse = protectedHere ? null : await inUseOf(candidate, kind, signal, operation);
@@ -628,6 +639,7 @@ export function collectArtifacts(
           keys: worktree.keys,
           locked: worktree.locked,
           reduceOnly: worktree.reduceOnly,
+          keepDependencies: worktree.keepDependencies,
         };
         const reason = protectedHere
           ? 'the command that started this pass runs inside its worktree'
@@ -652,8 +664,6 @@ export async function clearArtifact(
     restoreCache?: Parameters<typeof restoreProblem>[1];
     /** Why the workspace is no longer idle, asked again under its native-run claim; null when it still is. */
     recheck?: (keys: readonly string[], worktree: string) => Promise<string | null>;
-    /** The pressure level the deletion runs at, which decides what files changed after the install do. */
-    level?: PressureLevel;
     /** The process listing the check before the claim reads instead of a fresh one; the check under it reads fresh. */
     listing?: () => Promise<RunningProcesses | null>;
     operation?: StimContext;
@@ -678,6 +688,7 @@ export async function clearArtifact(
     locked: worktree.locked,
     agents,
     reduceOnly: worktree.reduceOnly,
+    keepDependencies: worktree.keepDependencies,
   };
   const running = kind === 'dependencies' ? await (options.listing ?? readRunningProcessesAsync)() : null;
   const pinned = await pinsOf(candidate.keys, options.pinned);
@@ -714,13 +725,8 @@ export async function clearArtifact(
     if (late) return late;
     const record = kind === 'dependencies';
     if (record) {
-      // @ref LLP 0002#edits-inside-dependency-folders -- a folder with hand edits is kept at every pressure level
-      const edits = await checkDependencyEdits(candidate.path, {
-        level: options.level ?? 'normal',
-        worktree: candidate.worktree,
-        signal,
-      });
-      if ('keep' in edits) return edits.keep;
+      const held = await rescueBeforeDelete(candidate.worktree, { trees: [candidate.path] }, signal);
+      if (held) return held;
       recordLightened(candidate.keys, candidate.path);
     }
     if (kind === 'build' && basename(candidate.path) === 'target') {
@@ -728,10 +734,7 @@ export async function clearArtifact(
       return result.removed.length ? null : result.kept.join('; ') || 'nothing in it could be removed';
     }
     rmSync(candidate.path, { recursive: true, force: true });
-    if (record) {
-      finishLightened(candidate.keys, candidate.path);
-      forgetDependencyInstall(candidate.path);
-    }
+    if (record) finishLightened(candidate.keys, candidate.path);
     return null;
   };
   const kept = key
@@ -777,8 +780,6 @@ export async function clearSourceTrees(
     worktrees: readonly ArtifactWorktree[];
     /** Why the checkout is no longer idle, asked once under the claims; null when it still is. */
     recheck: (keys: readonly string[], worktree: string) => Promise<string | null>;
-    /** The pressure level the deletion runs at, which decides what files changed after the install do. */
-    level: PressureLevel;
     /** The process listing the checks before the claims read instead of a fresh one; the checks under them read fresh. */
     listing?: () => Promise<RunningProcesses | null>;
     operation?: StimContext;
@@ -810,6 +811,7 @@ export async function clearSourceTrees(
     agents: (await agentSessionUse([worktree.path], Date.now(), signal))[0] ?? [],
     source: true,
     reduceOnly: worktree.reduceOnly,
+    keepDependencies: worktree.keepDependencies,
   };
   const checkTree = async (
     path: string,
@@ -866,9 +868,8 @@ export async function clearSourceTrees(
         keepAll([path], problem);
         continue;
       }
-      // @ref LLP 0002#edits-inside-dependency-folders -- a folder with hand edits is kept at every pressure level
-      const edits = await checkDependencyEdits(path, { level: options.level, worktree: worktree.path, signal });
-      if ('keep' in edits) keepAll([path], edits.keep);
+      const held = await rescueBeforeDelete(worktree.path, { trees: [path] }, signal);
+      if (held) keepAll([path], held);
       else stillSelected.push(path);
     }
     selected = stillSelected;
@@ -878,7 +879,6 @@ export async function clearSourceTrees(
       begun.push(path);
       try {
         rmSync(path, { recursive: true, force: true });
-        forgetDependencyInstall(path);
         results.set(path, { status: 'done', bytes: 0, detail: path });
       } catch (error) {
         results.set(path, {

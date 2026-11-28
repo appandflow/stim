@@ -9,7 +9,6 @@ import {
   readDiskUsagePartial,
   readDiskUsagePrivateUnknown,
   type DaemonLadderAction,
-  type PressureLevel,
   type BuildEndMarker,
 } from '@stim-cli/core/state';
 import { getProject } from '../workspace/config.ts';
@@ -42,7 +41,6 @@ import { matchWorktreeEntry, resolveSourceCheckoutAsync } from '../workspace/wor
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
 import { buildOutputDirs, dependencyTreeSignature } from '../workspace/discovery-census.ts';
 import { ARTIFACT_DIRS } from '../workspace/regenerable-dirs.ts';
-import { checkDependencyEdits } from '../workspace/dependency-edits.ts';
 import { writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { reduceDormantOutputs } from './dormant-outputs.ts';
 import { markWriter, refreshCargoHolderMarks } from './marks.ts';
@@ -437,7 +435,6 @@ export async function clearDependency(
   reason: string,
   operation?: StimContext,
   requireRestorable: boolean = true,
-  level: PressureLevel = 'normal',
   saved?: (candidate: ArtifactCandidate, fresh?: boolean) => Promise<string | null>,
   listing?: () => Promise<RunningProcesses | null>,
 ): Promise<{ status: 'done' | 'kept' | 'failed'; bytes: number; detail: string }> {
@@ -462,7 +459,6 @@ export async function clearDependency(
         recheck: async (keys, worktree) =>
           (await saved?.({ ...dependency.candidate, keys: [...keys], worktree }, true)) ??
           (await stillUnused(false, keys, worktree, idleMs, operation)),
-        level,
         ...(listing ? { listing } : {}),
         operation,
       },
@@ -487,7 +483,6 @@ export async function clearSourceCheckouts(
   worktrees: readonly ArtifactWorktree[],
   operation: StimContext | undefined,
   setting: string,
-  level: PressureLevel,
   between: () => Promise<void>,
   saved?: (candidate: ArtifactCandidate, fresh?: boolean) => Promise<string | null>,
   listing?: () => Promise<RunningProcesses | null>,
@@ -502,7 +497,6 @@ export async function clearSourceCheckouts(
       idleMs,
       protectedRoot,
       worktrees,
-      level,
       operation,
       setting,
       saved,
@@ -525,7 +519,6 @@ export async function clearSourceDependencies(
   idleMs: number,
   protectedRoot: string,
   worktrees: readonly ArtifactWorktree[],
-  level: PressureLevel,
   operation?: StimContext,
   setting?: string,
   saved?: (candidate: ArtifactCandidate, fresh?: boolean) => Promise<string | null>,
@@ -559,7 +552,6 @@ export async function clearSourceDependencies(
         recheck: async (keys, worktree) =>
           (await markedProblem(true, keys, worktree)) ??
           (await stillUnused(true, keys, worktree, idleMs, operation, setting)),
-        level,
         ...(listing ? { listing } : {}),
         operation,
       },
@@ -574,24 +566,6 @@ export async function clearSourceDependencies(
     const detail = error instanceof Error ? error.message : String(error);
     return dependencies.map(() => ({ status: 'failed' as const, bytes: 0, detail }));
   }
-}
-
-/** A dry run's outcome for one dependency tree at `level`: kept when the edit check keeps it, else `would`. */
-export async function wouldDelete(
-  dependency: RankedDependency,
-  level: PressureLevel,
-  detail: string,
-  operation?: StimContext,
-  bytes: number = dependency.privateBytes ?? 0,
-): Promise<{ status: 'would' | 'kept'; bytes: number; detail: string }> {
-  const edits = await checkDependencyEdits(dependency.candidate.path, {
-    level,
-    worktree: dependency.candidate.worktree,
-    readOnly: true,
-    signal: operation?.signal,
-  });
-  if ('keep' in edits) return { status: 'kept', bytes: 0, detail: edits.keep };
-  return { status: 'would', bytes, detail };
 }
 
 /**
@@ -861,7 +835,6 @@ async function takeIdleDependencies(
           worktrees,
           operation,
           why,
-          'normal',
           between,
           saved?.problem,
           listing,
@@ -885,16 +858,14 @@ async function takeIdleDependencies(
             reason,
             operation,
             false,
-            'normal',
             saved?.problem,
             listing,
           )
-      : await wouldDelete(
-          dependency,
-          'normal',
-          input.force ? 'stim gc would do this' : 'daemon.mode report acts on nothing',
-          operation,
-        );
+      : {
+          status: 'would',
+          bytes: dependency.privateBytes ?? 0,
+          detail: input.force ? 'stim gc would do this' : 'daemon.mode report acts on nothing',
+        };
     const restoreWith = source ? SOURCE_RESTORE : RESTORE;
     const restore = result.status === 'done' ? { restore: restoreWith } : {};
     actions.push({
