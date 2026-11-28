@@ -326,8 +326,9 @@ AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
 node_modules, ios/Pods, DerivedData and the build directories are disposable:
 Stim deletes them in idle workspaces, without looking for edits, and the next
 start, ios or android restores them. Never fix a dependency by editing files
-inside them: the change is lost. Use the project's patch mechanism, such as patch-package, pnpm patch,
-yarn patch or a Podfile post_install hook, and commit it.
+inside them: the change is lost. Use the project's patch mechanism (patch-package, pnpm patch,
+yarn patch, a Podfile post_install hook) and commit it. A finished worktree goes
+with its git-ignored files, .env included: commit what matters.
 
 OWNERSHIP AND DELETION
 
@@ -335,9 +336,8 @@ Stim creates, boots, and deletes only devices it created. Owned simulators use
 the stim-<label> (<model> <runtime>) name. Never point Stim at a user-created
 emulator or simulator.
 
-Owned iOS simulators run slim, with background system services off (guide
-lifecycle simslim). When a system feature misbehaves on the simulator, this
-names the feature and the category to keep:
+Owned iOS simulators run slim, with background services off (guide lifecycle
+simslim). When a system feature misbehaves there, this names it:
   stim logs --source device --level warn --grep "slimming turned off"
 
 worktree remove parks the workspace's simulator or emulator for later adoption.
@@ -357,8 +357,8 @@ before driving the app again.
 
 Treat a refusal as an ownership or state mismatch: read its code and remedy.
 Never reach for --force first.
-Stim leaves externally started Metro servers alone. Stop them with their original
-tool; neither a matching Metro port nor --force grants process ownership.
+Stim leaves Metro servers it did not start alone; stop them with their own
+tool: neither the port nor --force grants ownership.
 Named ports are separate: ports stop kills TCP listeners on the workspace's
 reserved named ports, even outside the workspace. Read guide ports before use.
 

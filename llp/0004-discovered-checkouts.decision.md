@@ -668,14 +668,15 @@ A dirty discovered worktree is kept, never archived. A checkout whose source
 scan runs out of time is kept that pass, checked again on a later one, and listed
 under "Needs a person".
 
-Its git-ignored files never keep it, as for a registered worktree (below).
-
 Reason: Stim has no record of what it put in a discovered worktree. It did not
 run `pod install` there and has no activity record for it, so a change it
 cannot explain may be a person's work: a project file edited by hand, an edit
 hidden from `git status`.
 
 Chosen by the coordinator and the reviews of #5519, not by the maintainer.
+
+A discovered worktree's git-ignored files never keep it, as for a registered
+worktree (below).
 
 ### Ignored files in a linked worktree are disposable
 
@@ -685,13 +686,21 @@ it differs there. That covers files `worktree warm` carried, such as
 `AGENTS.override.md`, generated pages, fetched or built binaries, and an ignored
 file that exists only in the worktree, such as a `.env` created there: it is
 deleted with the worktree. Work worth keeping is committed, or lives in the main
-checkout or outside the repository. The activity scan still counts writes to
-ignored files, so a recent edit keeps the worktree until it is idle. The pnpm
+checkout or outside the repository. A discovered worktree's activity scan
+still counts writes to ignored files, so a recent edit keeps it until it is
+idle. A registered worktree has no such scan: its activity is its git writes
+and its Stim state and logs, so once finished and past `gc.worktreeGraceMinutes`
+it goes even with an ignored file edited minutes before. The pnpm
 patch folders and Solana keypairs are still copied aside first (LLP 0002). The
 main checkout is never removed.
 
 Maintainer decision: "I think new rule should just be anything gitignored outside the main checkout is diposable state", 2026-11-28
 ([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
+Applying it to discovered worktrees, including ones found only by automatic
+discovery, is the coordinator's reading of "outside the main checkout", not the
+maintainer's words. Not scanning a registered worktree's files for activity is
+the coordinator's choice too: the scan walks each worktree for up to 15 s and
+keeps one it cannot finish, which would newly hold large finished worktrees.
 
 Reason: comparing each ignored file with the main checkout held finished
 worktrees for files no person wrote. On 2026-11-28 nine worktrees of this

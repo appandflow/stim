@@ -135,7 +135,7 @@ describe('a discovered worktree on the removal path', () => {
     expect((await sweep()).ignored?.skipped).toBeNull();
   });
 
-  it('keeps a worktree at removal when a file is touched between the plan and the act, though it matches the main checkout', async () => {
+  it('keeps a worktree at removal when an ignored file is touched between the plan and the act', async () => {
     writeFileSync(join(main, 'local.db'), 'same');
     const wt = worktree('late');
     writeFileSync(join(wt, 'local.db'), 'same');

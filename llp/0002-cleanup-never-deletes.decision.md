@@ -30,7 +30,10 @@ finished linked worktree also deletes all of its git-ignored files, which are
 disposable state (LLP 0004).
 
 Reason: everything Stim deletes must come back by rebuilding or reinstalling.
-Work a person made cannot.
+Work a person made cannot. The git-ignored files of a finished linked worktree
+are the exception the maintainer accepted: "I think new rule should just be
+anything gitignored outside the main checkout is diposable state", 2026-11-28
+([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
 
 ## Rescue copies
 
