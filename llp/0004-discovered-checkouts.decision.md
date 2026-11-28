@@ -815,7 +815,9 @@ locked write. `unset maintenance.managedFolders` clears both keys;
 `unset maintenance.discoverRoots` removes only the old key, so it never clears
 the list that wins. When a config holds both keys, `maintenance.managedFolders`
 wins and `stim settings` and `stim doctor` report the old key as not read,
-doctor with that `unset` as the fix; while it is the only one, they do not. The published
+doctor with `stim settings unset maintenance.discoverRoots --scope machine` as
+the fix; while it is the only one, they do not. The old key anywhere else (a
+`.stim.json`, a project or repo settings block) is an ordinary inert key. The published
 schema accepts the old key under `$defs.machine` without its `x-stim` entry, so
 editors do not reject a 2.0.0 config and Stim Desktop does not list it. Guides,
 messages and the website use only the new name. The setting has no environment

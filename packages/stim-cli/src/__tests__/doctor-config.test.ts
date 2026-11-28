@@ -100,7 +100,27 @@ test('maintenance.discoverRoots is inert only while maintenance.managedFolders i
   expect(findings({ discoverRoots: ['/old'], managedFolders: ['/new'] })).toEqual([
     expect.objectContaining({
       title: 'A key in the config is inert',
-      fix: 'Run `stim settings unset maintenance.discoverRoots`, which removes only maintenance.discoverRoots and keeps maintenance.managedFolders.',
+      fix: 'Run `stim settings unset maintenance.discoverRoots --scope machine`, which removes only maintenance.discoverRoots and keeps maintenance.managedFolders.',
+    }),
+  ]);
+});
+
+test('maintenance.discoverRoots in a project layer gets the plain inert note, whatever the machine config sets', () => {
+  const committed = { maintenance: { discoverRoots: ['/stray'] } };
+  expect(
+    checkMachineSettings({
+      settings: committed,
+      layers: [{ scope: 'committed', file: '/app/.stim.json', settings: committed }],
+      projectRoot: '/app',
+      optimizations: resolveOptimizations({}, {}),
+      exists: () => false,
+      env: {},
+      machineConfig: { version: 2, projects: {}, repos: {}, maintenance: { managedFolders: ['/new'] } },
+    }),
+  ).toEqual([
+    expect.objectContaining({
+      title: 'A key in the config is inert',
+      fix: 'Remove maintenance.discoverRoots from /app/.stim.json.',
     }),
   ]);
 });

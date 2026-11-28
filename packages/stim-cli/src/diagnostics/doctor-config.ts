@@ -153,18 +153,18 @@ export function checkMachineSettings({
     ...(repositoryLayer ? unknownSettingKeys(repositoryLayer.settings) : []),
   ]);
   const reportedInert = new Set<string>();
-  const reportInert = (key: string, file: string) => {
-    if (reportedInert.has(`${key}\0${file}`)) return;
-    reportedInert.add(`${key}\0${file}`);
+  const reportInert = (key: string, file: string, machine = false) => {
+    if (reportedInert.has(`${key}\0${file}\0${machine}`)) return;
+    reportedInert.add(`${key}\0${file}\0${machine}`);
     if (leftovers.some((leftover) => leftover.key === key && leftover.file === file)) return;
     // compat C35 permanent
-    const renamed = formerSettingDefinition(key);
+    const renamed = machine ? formerSettingDefinition(key) : null;
     if (renamed)
       return void findings.push({
         level: 'note',
         title: 'A key in the config is inert',
-        detail: `${key} in ${file} is the old name of ${renamed.key}, which is also set there and wins, so ${key} changes nothing.`,
-        fix: `Run \`stim settings unset ${key}\`, which removes only ${key} and keeps ${renamed.key}.`,
+        detail: `${key} in ${file} is the old name of ${renamed.key}, which this machine config also sets and which wins, so ${key} changes nothing.`,
+        fix: `Run \`stim settings unset ${key} --scope machine\`, which removes only ${key} and keeps ${renamed.key}.`,
       });
     // compat end
     findings.push({
@@ -180,7 +180,7 @@ export function checkMachineSettings({
     }
   }
   const machineFile = layers.find((layer) => layer.scope === 'machine')?.file ?? getConfigPath();
-  for (const { key } of unknownMachineEntries(machineConfig)) reportInert(key, machineFile);
+  for (const { key } of unknownMachineEntries(machineConfig)) reportInert(key, machineFile, true);
 
   const buildValueRefusal = configSettingRefusal('remote.build', remoteBuild);
   if (buildValueRefusal)
