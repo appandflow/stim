@@ -43,9 +43,9 @@ test('native hosting targets accept tailnet names and ports', () => {
     for (const platform of ['ios', 'android']) expect(validate({ [platform]: { remote } })).toBe(false);
 });
 
-test('maintenance.discoverRoots refuses relative entries, the home folder and the filesystem root', () => {
-  expect(settingValueError('maintenance.discoverRoots', ['/data/projects', '~/Developer'])).toBeNull();
-  expect(settingValueError('maintenance.discoverRoots', ['relative/dir'])).toContain('absolute paths');
-  expect(settingValueError('maintenance.discoverRoots', ['~'])).toContain('too broad');
-  expect(settingValueError('maintenance.discoverRoots', ['/'])).toContain('too broad');
+test('maintenance.managedFolders refuses relative entries, the home folder and the filesystem root', () => {
+  expect(settingValueError('maintenance.managedFolders', ['/data/projects', '~/Developer'])).toBeNull();
+  expect(settingValueError('maintenance.managedFolders', ['relative/dir'])).toContain('absolute paths');
+  expect(settingValueError('maintenance.managedFolders', ['~'])).toContain('too broad');
+  expect(settingValueError('maintenance.managedFolders', ['/'])).toContain('too broad');
 });

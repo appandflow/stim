@@ -12,18 +12,18 @@ import { isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper, targetedScanSkipper } from './scan-rules.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from './worktree.ts';
 
-const DISCOVER_ROOTS_SETTING = 'maintenance.discoverRoots';
+const DISCOVER_ROOTS_SETTING = 'maintenance.managedFolders';
 const AUTO_DISCOVER_SETTING = 'maintenance.autoDiscover';
 
-// @ref LLP 0004#automatic-discovery-is-off-by-default -- only registered workspaces and discoverRoots unless turned on
-/** Whether `maintenance.autoDiscover` is on: discovery then also reaches past `maintenance.discoverRoots`. */
+// @ref LLP 0004#automatic-discovery-is-off-by-default -- only registered workspaces and managedFolders unless turned on
+/** Whether `maintenance.autoDiscover` is on: discovery then also reaches past `maintenance.managedFolders`. */
 export function autoDiscoverEnabled(config: Config | null, env: NodeJS.ProcessEnv): boolean {
   return machineSettingValue(AUTO_DISCOVER_SETTING, { config, env }).value === true;
 }
 
 // @ref LLP 0004#dependencies-of-auto-found-checkouts-stay-unless-turned-on -- explicit means a root reaches it
 /**
- * Whether a discovered checkout's dependencies stay: the setting is off and `maintenance.discoverRoots` does not reach
+ * Whether a discovered checkout's dependencies stay: the setting is off and `maintenance.managedFolders` does not reach
  * it, as a direct child of a root, or a linked worktree inside one whose main checkout is such a child.
  */
 export function keepsDiscoveredDependencies(
@@ -53,7 +53,7 @@ export interface DiscoveredCheckout {
   /** The canonical path of the checkout. */
   path: string;
   origin: DiscoveryOrigin;
-  /** The repository, folder or `maintenance.discoverRoots` entry that led to it. */
+  /** The repository, folder or `maintenance.managedFolders` entry that led to it. */
   from: string;
   /** Found through a tool folder or the full scan: Stim reduces its outputs and never removes it. */
   reduceOnly?: boolean;
@@ -231,7 +231,7 @@ function expandHome(path: string): string {
   return path === '~' || path.startsWith('~/') ? join(homedir(), path.slice(1)) : path;
 }
 
-/** The `maintenance.discoverRoots` entries, a leading `~` expanded, and the entries that are not absolute paths. */
+/** The `maintenance.managedFolders` entries, a leading `~` expanded, and the entries that are not absolute paths. */
 function configuredRoots(config: Config | null, env: NodeJS.ProcessEnv): { roots: string[]; invalid: string[] } {
   const { value, error } = machineSettingValue(DISCOVER_ROOTS_SETTING, { config, env });
   if (error || !Array.isArray(value)) return { roots: [], invalid: error ? [error] : [] };
@@ -242,7 +242,7 @@ function configuredRoots(config: Config | null, env: NodeJS.ProcessEnv): { roots
   };
 }
 
-/** The existing `maintenance.discoverRoots` folders discovery uses: symlinks resolved, too broad ones left out. */
+/** The existing `maintenance.managedFolders` folders discovery uses: symlinks resolved, too broad ones left out. */
 function canonicalDiscoverRoots(config: Config | null, env: NodeJS.ProcessEnv): string[] {
   return configuredRoots(config, env)
     .roots.filter((root) => existsSync(root))
@@ -259,7 +259,7 @@ export function discoveryDisabled(config: Config | null, env: NodeJS.ProcessEnv)
   );
 }
 
-/** The `maintenance.discoverRoots` entries that do not name a folder, for doctor to report. */
+/** The `maintenance.managedFolders` entries that do not name a folder, for doctor to report. */
 export function missingDiscoverRoots(config: Config | null, env: NodeJS.ProcessEnv): string[] {
   return configuredRoots(config, env).roots.filter((root) => {
     try {
@@ -275,7 +275,7 @@ export function isBroadFolder(folder: string, home: string = canonicalPath(homed
   return folder === parse(folder).root || home === folder || home.startsWith(`${folder}${sep}`);
 }
 
-/** The `maintenance.discoverRoots` entries that name a too broad folder once symlinks resolve, which discovery ignores. */
+/** The `maintenance.managedFolders` entries that name a too broad folder once symlinks resolve, which discovery ignores. */
 export function broadDiscoverRoots(config: Config | null, env: NodeJS.ProcessEnv): string[] {
   return configuredRoots(config, env).roots.filter((root) => existsSync(root) && isBroadFolder(canonicalPath(root)));
 }
@@ -289,8 +289,8 @@ export function inToolFolder(path: string, home: string): boolean {
 
 /**
  * Whether Stim acts on a discovered linked worktree: it lies in its repository's own main checkout folder, in a folder
- * that holds a known project, or in a `maintenance.discoverRoots` folder, and not in a protected location. A path inside
- * a `maintenance.discoverRoots` folder is never protected.
+ * that holds a known project, or in a `maintenance.managedFolders` folder, and not in a protected location. A path inside
+ * a `maintenance.managedFolders` folder is never protected.
  */
 export function worktreeInScope(
   path: string,
@@ -314,8 +314,8 @@ interface Discovery {
 /**
  * The checkouts this Stim home discovers beyond its registered workspaces: linked worktrees of the repositories of its
  * projects (`git worktree list`) inside the folders Stim manages, recognised direct children of the folders holding
- * those checkouts, and recognised direct children of `maintenance.discoverRoots`. Nothing under the system temporary
- * directory or a dot-folder of the home directory is included unless it lies inside a `maintenance.discoverRoots`
+ * those checkouts, and recognised direct children of `maintenance.managedFolders`. Nothing under the system temporary
+ * directory or a dot-folder of the home directory is included unless it lies inside a `maintenance.managedFolders`
  * folder, or is a worktree in a tool folder or a checkout of the last full scan, which are reduce-only. A scoped
  * STIM_HOME discovers only from that setting, so a scratch home never reaches the repositories of another. Discovery
  * registers and writes nothing; the full scan's result is read from the file the daemon wrote. A plain Node checkout
@@ -660,7 +660,7 @@ export interface UnmanagedScanFinds {
   untracked: string[];
   /** Finds, of either kind, whose validity a read that did not answer left unestablished: neither managed nor gone. */
   unchecked: string[];
-  /** The existing, non-broad `maintenance.discoverRoots` folders with symlinks resolved, as this classification used. */
+  /** The existing, non-broad `maintenance.managedFolders` folders with symlinks resolved, as this classification used. */
   canonicalRoots: string[];
   /** The `maintenance.autoDiscover` value this classification used. */
   autoDiscover: boolean;
@@ -675,7 +675,7 @@ const touches = (path: string, other: string): boolean =>
  * is unmanaged unless a registered project or a discovered checkout touches it. With `maintenance.autoDiscover` off it
  * also computes what automatic discovery would select and lists what it adds as `untracked`; this is the one place that
  * runs automatic discovery while the setting is off, in the daemon's census, not in a pass. `untrackedBefore`, the list
- * an earlier census computed, is reused instead of computing it again. Lying inside a `maintenance.discoverRoots`
+ * an earlier census computed, is reused instead of computing it again. Lying inside a `maintenance.managedFolders`
  * folder or a tool folder is not coverage: discovery reaches only the direct children of a root and the worktrees git
  * lists, and a find it did not select stays listed. (The scan prunes `.codex`, so a find under the tool folder cannot
  * come from it.) Each dot-folder find is revalidated like a scan find. A find of either kind whose revalidation did

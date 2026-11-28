@@ -85,7 +85,7 @@ describe('runDiscoveryCensusIfDue', () => {
       version: 2,
       projects: {},
       repos: {},
-      maintenance: { autoDiscover: true, discoverRoots: [join(home, 'dev', 'tools')] },
+      maintenance: { autoDiscover: true, managedFolders: [join(home, 'dev', 'tools')] },
     });
     checkout(join(home, 'dev', 'old'), 8192);
     checkout(join(home, 'dev', 'fresh'));
@@ -125,7 +125,7 @@ describe('runDiscoveryCensusIfDue', () => {
   });
 
   it('lists what automatic discovery would add as untracked while it is off, and classifies again when it is turned on', async () => {
-    const roots = { discoverRoots: [join(home, 'dev', 'tools')] };
+    const roots = { managedFolders: [join(home, 'dev', 'tools')] };
     saveConfig({ version: 2, projects: {}, repos: {}, maintenance: roots });
     const { census: off } = await run(t0);
     expect(off?.autoDiscover).toBe(false);
@@ -146,7 +146,7 @@ describe('runDiscoveryCensusIfDue', () => {
   });
 
   it('reuses the untracked list for a day while maintenance.autoDiscover is off, even when hourly runs continue the measuring', async () => {
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [join(home, 'dev', 'tools')] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(home, 'dev', 'tools')] } });
     const { census: first } = await run(t0, { maxCheckouts: 1 });
     expect(first).toMatchObject({ untrackedAt: t0, pending: true });
     checkout(join(home, 'dev', 'later'));
@@ -160,7 +160,7 @@ describe('runDiscoveryCensusIfDue', () => {
   });
 
   it('keeps an unchecked find and the census pending on the next run while maintenance.autoDiscover is off', async () => {
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [join(home, 'dev', 'tools')] } });
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(home, 'dev', 'tools')] } });
     writeFileSync(join(home, 'dev', 'fresh', 'package.json'), '<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> main\n');
     const unchecked = (census: Awaited<ReturnType<typeof run>>['census']) =>
       census?.finds.filter(({ kind }) => kind === 'unchecked').map(({ path }) => path.slice(home.length));
@@ -180,7 +180,7 @@ describe('runDiscoveryCensusIfDue', () => {
       version: 2,
       projects: {},
       repos: {},
-      maintenance: { autoDiscover: true, discoverRoots: [join(home, 'dev', 'tools'), join(home, '.tools')] },
+      maintenance: { autoDiscover: true, managedFolders: [join(home, 'dev', 'tools'), join(home, '.tools')] },
     });
     await runDiscoveryScanIfDue(tick(), { home, now: t0 + 8 * day, attempted: { at: 0 } });
     const { census } = await run(t0 + 8 * day);
@@ -292,7 +292,7 @@ describe('runDiscoveryCensusIfDue', () => {
       version: 2,
       projects: {},
       repos: {},
-      maintenance: { autoDiscover: true, discoverRoots: [join(home, 'dev', 'tools'), join(home, 'dev')] },
+      maintenance: { autoDiscover: true, managedFolders: [join(home, 'dev', 'tools'), join(home, 'dev')] },
     });
     const { census } = await run(t0 + hour);
     expect(census?.finds.filter(({ kind }) => kind === 'reduce-only')).toEqual([]);
@@ -688,7 +688,7 @@ describe('runDiscoveryCensusIfDue', () => {
 
   describe('below a configured root', () => {
     const under = (root: string) =>
-      saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { autoDiscover: true, discoverRoots: [root] } });
+      saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { autoDiscover: true, managedFolders: [root] } });
     const reportOf = (root: string) =>
       discoveryReport({
         autoDiscover: true,

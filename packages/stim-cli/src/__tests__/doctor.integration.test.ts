@@ -2323,7 +2323,7 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
     ],
   });
   const { command } = payload.discovery.groups[0];
-  expect(command).toContain('maintenance.discoverRoots');
+  expect(command).toContain('maintenance.managedFolders');
   const suggestion = payload.findings.find(({ code }: { code?: string }) => code === 'auto-discover-suggested');
   expect(suggestion?.fix).toContain('stim settings set maintenance.autoDiscover true --scope machine');
   expect(suggestion?.fix).toContain(command);

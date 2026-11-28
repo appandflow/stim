@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { isScopedHome } from '@stim-cli/core';
 import {
   coerceSettingText,
+  configuredSettingValue,
   settingValueAt,
   SETTING_SCOPES,
   SETTINGS,
@@ -195,7 +196,7 @@ export function settingEntry(context: SettingsContext, setting: SettingDefinitio
   const layers: Partial<Record<SettingScope, unknown>> = {};
   for (const scope of PRECEDENCE) {
     if (!setting.scopes.includes(scope) || layerFile(context, scope, setting) === null) continue;
-    const value = settingValueAt(layerSettings(context, scope, setting), setting.key);
+    const value = configuredSettingValue(layerSettings(context, scope, setting), setting);
     if (value !== undefined) layers[scope] = masked(setting, value);
   }
   const envValue = setting.env ? context.env[setting.env] : undefined;

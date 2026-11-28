@@ -1,7 +1,7 @@
 import { basename, resolve, sep } from 'node:path';
 import type { CensusFind, DiscoveryCensusFile, DiscoveryScanFile, ScanTruncation } from '@stim-cli/core/state';
 
-export const DISCOVER_ROOTS_KEY = 'maintenance.discoverRoots';
+export const DISCOVER_ROOTS_KEY = 'maintenance.managedFolders';
 export const AUTO_DISCOVER_KEY = 'maintenance.autoDiscover';
 
 /** How long a measurement of a checkout's build output stays current before the daemon measures it again. */
@@ -28,7 +28,7 @@ interface UnmanagedGroup {
   partial: number;
   /** Checkouts the daemon has not measured yet, wholly or in part. */
   notMeasuredYet: number;
-  /** The command that adds `folder` to the machine's `maintenance.discoverRoots`; null with `commandProblem` set. */
+  /** The command that adds `folder` to the machine's `maintenance.managedFolders`; null with `commandProblem` set. */
   command: string | null;
   commandProblem: 'too-broad' | 'already-named' | 'setting-unreadable' | 'unchecked' | null;
   /**
@@ -61,7 +61,7 @@ export interface DiscoveryReport {
   /** Whether the census was made from the scan the scan file holds now; when false its sizes are not shown. */
   censusCurrent: boolean;
   /**
-   * `maintenance.discoverRoots` or `maintenance.autoDiscover` changed since the census classified, so the classification
+   * `maintenance.managedFolders` or `maintenance.autoDiscover` changed since the census classified, so the classification
    * may be stale.
    */
   rootsChangedSinceCensus: boolean;
@@ -88,7 +88,7 @@ function expandHome(path: string, home: string): string {
   return path === '~' || path.startsWith('~/') ? `${home}${path.slice(1)}` : path;
 }
 
-/** The `maintenance.discoverRoots` entries as absolute paths, a leading `~` expanded; empty when the value does not read. */
+/** The `maintenance.managedFolders` entries as absolute paths, a leading `~` expanded; empty when the value does not read. */
 export function rootsOf(setting: DiscoverRootsValue, home: string): string[] {
   if (setting.error || !isStrings(setting.value)) return [];
   return setting.value.map((entry) => resolve(expandHome(entry, home))).toSorted();
@@ -305,7 +305,7 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
     : '';
   const lines = [
     `${when}${cut}${unread}`,
-    'It does not scan ~/Documents; name a folder of checkouts there in maintenance.discoverRoots.',
+    'It does not scan ~/Documents; name a folder of checkouts there in maintenance.managedFolders.',
   ];
   if (report.census === 'absent') return [...lines, 'The daemon has not yet listed and measured what it found.'];
   if (report.census === 'unreadable')
@@ -331,7 +331,7 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
     );
   if (report.rootsChangedSinceCensus)
     lines.push(
-      'That list was made before maintenance.discoverRoots or maintenance.autoDiscover last changed, so some of these may be managed now; the daemon lists again within about an hour.',
+      'That list was made before maintenance.managedFolders or maintenance.autoDiscover last changed, so some of these may be managed now; the daemon lists again within about an hour.',
     );
   const outdated = !report.censusCurrent || report.rootsChangedSinceCensus;
   for (const group of report.groups) {
@@ -353,19 +353,19 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
     if (!outdated) {
       lines.push(
         group.kind === 'untracked'
-          ? '  Automatic discovery (maintenance.autoDiscover) is off, so Stim does nothing with them. Adding the folder to maintenance.discoverRoots applies the discovered-checkout rules, which include removing finished linked worktrees:'
+          ? '  Automatic discovery (maintenance.autoDiscover) is off, so Stim does nothing with them. Adding the folder to maintenance.managedFolders applies the discovered-checkout rules, which include removing finished linked worktrees:'
           : group.kind === 'reduce-only'
-            ? '  Stim reduces their build output when idle and never removes them. Adding the folder to maintenance.discoverRoots applies the full discovered-checkout rules, which include removing finished linked worktrees:'
-            : '  Under a home dot-folder, where Stim cannot tell a checkout from an installed tool, so it does nothing with them. Adding the folder to maintenance.discoverRoots lets Stim reduce their build output and, for linked worktrees, remove finished ones:',
+            ? '  Stim reduces their build output when idle and never removes them. Adding the folder to maintenance.managedFolders applies the full discovered-checkout rules, which include removing finished linked worktrees:'
+            : '  Under a home dot-folder, where Stim cannot tell a checkout from an installed tool, so it does nothing with them. Adding the folder to maintenance.managedFolders lets Stim reduce their build output and, for linked worktrees, remove finished ones:',
       );
       lines.push(
         group.command
           ? `  ${group.command}`
           : group.commandProblem === 'too-broad'
-            ? '  This folder is the home folder or holds it, which maintenance.discoverRoots cannot name.'
+            ? '  This folder is the home folder or holds it, which maintenance.managedFolders cannot name.'
             : group.commandProblem === 'already-named'
-              ? '  This folder is already named in maintenance.discoverRoots, so there is nothing to add; these are listed because discovery did not select them or could not check them yet.'
-              : '  maintenance.discoverRoots does not read, so no command is offered; fix it with stim settings first.',
+              ? '  This folder is already named in maintenance.managedFolders, so there is nothing to add; these are listed because discovery did not select them or could not check them yet.'
+              : '  maintenance.managedFolders does not read, so no command is offered; fix it with stim settings first.',
       );
     }
     for (const { path, gitActivityAt } of group.members)
@@ -407,7 +407,7 @@ export const AUTO_DISCOVER_ENV = 'STIM_MAINTENANCE_AUTO_DISCOVER';
 /**
  * The doctor suggestion while `maintenance.autoDiscover` is off: when the checkouts only automatic discovery would reach
  * hold at least `AUTO_DISCOVER_SUGGESTION_BYTES` of measured build output in the census, turn it on or add their folders
- * to `maintenance.discoverRoots`. The bytes count build output only, of measured checkouts only, so an incomplete
+ * to `maintenance.managedFolders`. The bytes count build output only, of measured checkouts only, so an incomplete
  * census leaves the suggestion out rather than adding it; a cached size can still overstate a directory deleted since it
  * was measured. Null below the threshold, with discovery on, or when the census is not current for the scan and the
  * settings. `override` is the value of the environment variable that overrides the machine setting, when set.

@@ -58,6 +58,8 @@ export function shownSettingType(type: SettingType): Exclude<SettingType, Plugin
  * replaces every layer and the default while STIM_HOME is set and `env` is not.
  * `ciValue` replaces every layer and the default while CI is set and `env` is not.
  * `desktopDefault` replaces `default` on macOS while Stim Desktop is installed.
+ * `formerly` is the key an earlier Stim read: a config value under it counts while
+ * `key` is unset in that layer, and `stim settings` takes it as `key`.
  */
 export interface SettingDefinition {
   key: string;
@@ -71,6 +73,9 @@ export interface SettingDefinition {
   scopedHomeValue?: string | number | boolean;
   ciValue?: string | number | boolean;
   desktopDefault?: string;
+  // compat C35 permanent
+  formerly?: string;
+  // compat end
 }
 
 export interface SettingEntry {
@@ -895,7 +900,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     env: 'STIM_MAINTENANCE_AUTO_DISCOVER',
     description:
-      'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.discoverRoots: linked worktrees of repositories Stim knows, direct children of folders holding a known project, ~/.codex/worktrees and the home folder scan. Off, they act only on registered workspaces and maintenance.discoverRoots',
+      'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.managedFolders: linked worktrees of repositories Stim knows, direct children of folders holding a known project, ~/.codex/worktrees and the home folder scan. Off, they act only on registered workspaces and maintenance.managedFolders',
   },
   {
     key: 'maintenance.cleanAutoDiscoveredDependencies',
@@ -904,15 +909,18 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
     description:
-      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.discoverRoots reaches (a direct child of a root, or a linked worktree inside a root whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
+      'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.managedFolders reaches (a direct child of one of those folders, or a linked worktree inside one whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
   },
   {
-    key: 'maintenance.discoverRoots',
+    key: 'maintenance.managedFolders',
     type: { kind: 'strings', absolutePaths: true },
     scopes: MACHINE,
     default: [],
+    // compat C35 permanent
+    formerly: 'maintenance.discoverRoots',
+    // compat end
     description:
-      'Absolute folders (a leading ~ is the home folder) whose direct children Maintenance and stim gc treat as checkouts, even when no stim command ever ran in them, when Stim recognises them as a project it handles, with their linked worktrees inside the folder, whatever maintenance.autoDiscover says. A folder named here is always considered, even under a home dot-folder or the system temporary directory. A discovered checkout follows the rules of a registered workspace, and a scoped STIM_HOME discovers only from this list',
+      'Absolute folders (a leading ~ is the home folder) whose direct children Maintenance and stim gc treat as checkouts, even when no stim command ever ran in them, when Stim recognises them as a project it handles, with their linked worktrees inside the folder, whatever maintenance.autoDiscover says. A folder named here is always considered, even under a home dot-folder or the system temporary directory. A discovered checkout follows the rules of a registered workspace, and a scoped STIM_HOME discovers only from this list. Formerly maintenance.discoverRoots, still read while this is unset',
   },
   {
     key: 'maintenance.keep',
@@ -1232,6 +1240,23 @@ export function settingDefinition(key: string): SettingDefinition | null {
   return BY_KEY.get(key) ?? null;
 }
 
+// compat C35 permanent
+const BY_FORMER_KEY: ReadonlyMap<string, SettingDefinition> = new Map(
+  SETTINGS.flatMap((setting) => (setting.formerly ? [[setting.formerly, setting] as const] : [])),
+);
+
+/** The setting an earlier Stim read under `key`, which `stim settings` still takes. */
+export function formerSettingDefinition(key: string): SettingDefinition | null {
+  return BY_FORMER_KEY.get(key) ?? null;
+}
+
+/** The value of `setting` in one config layer: under its key, or under `formerly` while the key is unset there. */
+export function configuredSettingValue(layer: unknown, setting: SettingDefinition): unknown {
+  const value = settingValueAt(layer, setting.key);
+  return value === undefined && setting.formerly ? settingValueAt(layer, setting.formerly) : value;
+}
+// compat end
+
 export function isLayeredSetting(setting: SettingDefinition): boolean {
   return setting.scopes.some((scope) => scope !== 'machine');
 }
@@ -1457,7 +1482,7 @@ export function machineSettingValue(
       if (container !== undefined && !isJsonObject(container))
         return { value: undefined, error: `${group} in the config is not an object` };
     }
-    const configured = settingValueAt(config, key);
+    const configured = configuredSettingValue(config, setting);
     checked = configured === undefined ? setting.default : configured;
     if (env.STIM_HOME && setting.scopedHomeValue !== undefined) value = setting.scopedHomeValue;
     else if (env.CI && setting.ciValue !== undefined) value = setting.ciValue;

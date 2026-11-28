@@ -91,7 +91,7 @@ function report(
 describe('adoptCommand', () => {
   it('builds the pasteable command from the current value, quoting a path with a single quote for the shell', () => {
     expect(adoptCommand({ value: ['/a'], error: null }, "/Users/me/it's here")).toBe(
-      `stim settings set maintenance.discoverRoots '["/a","/Users/me/it'\\''s here"]' --scope machine`,
+      `stim settings set maintenance.managedFolders '["/a","/Users/me/it'\\''s here"]' --scope machine`,
     );
   });
 
@@ -118,11 +118,11 @@ describe('discoveryReport', () => {
       { folder: '/Users/me/.exact/exact2', kind: 'dot-folder', checkouts: 1, bytes: 80 * GB },
     ]);
     expect(result.groups[1]?.command).toBe(
-      `stim settings set maintenance.discoverRoots '["/Users/me/.exact/exact2"]' --scope machine`,
+      `stim settings set maintenance.managedFolders '["/Users/me/.exact/exact2"]' --scope machine`,
     );
   });
 
-  it('shows a folder that maintenance.discoverRoots names since the daemon classified, with no command and the reason', () => {
+  it('shows a folder that maintenance.managedFolders names since the daemon classified, with no command and the reason', () => {
     const result = report([find({ path: '/Users/me/dev/app1' }), find({ path: '/Users/me/work/app2' })], {
       value: ['~/dev'],
       error: null,
@@ -471,7 +471,7 @@ describe('lowDiskLine', () => {
       home,
     );
     expect(line).toContain('hold 82.0 GB');
-    expect(line?.endsWith(`stim settings set maintenance.discoverRoots '["/Users/me/dev"]' --scope machine`)).toBe(
+    expect(line?.endsWith(`stim settings set maintenance.managedFolders '["/Users/me/dev"]' --scope machine`)).toBe(
       true,
     );
   });
@@ -529,8 +529,8 @@ describe('a list older than the state it is read against', () => {
     const changed = lines(recorded([]), ['/Users/me/dev']);
     const unchanged = lines(recorded(['/Users/me/dev']), ['/Users/me/dev']);
     const group = changed.findIndex((line) => line.startsWith('~/dev:'));
-    expect(changed.findIndex((line) => line.includes('maintenance.discoverRoots'))).toBeLessThan(group);
-    expect(changed.slice(group + 1).some((line) => line.includes('maintenance.discoverRoots'))).toBe(false);
+    expect(changed.findIndex((line) => line.includes('maintenance.managedFolders'))).toBeLessThan(group);
+    expect(changed.slice(group + 1).some((line) => line.includes('maintenance.managedFolders'))).toBe(false);
     expect(changed.some((line) => line.includes('stim settings set'))).toBe(false);
     expect(unchanged.some((line) => line.includes('discovery did not select'))).toBe(true);
     expect(changed.some((line) => line.includes('discovery did not select'))).toBe(false);
@@ -567,7 +567,7 @@ describe('a list older than the state it is read against', () => {
         home,
       ).join('\n');
     expect(text('read')).toContain(
-      'does not scan ~/Documents; name a folder of checkouts there in maintenance.discoverRoots',
+      'does not scan ~/Documents; name a folder of checkouts there in maintenance.managedFolders',
     );
     expect(text('absent')).not.toContain('Documents');
   });
@@ -606,7 +606,7 @@ describe('autoDiscoverSuggestion', () => {
     );
     expect(suggestion?.fix).toContain('`stim settings set maintenance.autoDiscover true --scope machine`');
     expect(suggestion?.fix).toContain(
-      `\`stim settings set maintenance.discoverRoots '["/Users/me/work","/Users/me/dev","/Users/me/dev/.worktrees"]' --scope machine\``,
+      `\`stim settings set maintenance.managedFolders '["/Users/me/work","/Users/me/dev","/Users/me/dev/.worktrees"]' --scope machine\``,
     );
     expect(suggestion?.detail).toContain('2 checkouts');
 
@@ -642,6 +642,6 @@ describe('autoDiscoverSuggestion', () => {
     const finds = [untracked('/Users/me/dev/.hidden-app', AUTO_DISCOVER_SUGGESTION_BYTES)];
     const fix = autoDiscoverSuggestion(offReport(finds), noRoots, false, home, null)?.fix;
     expect(fix).toContain('stim settings set maintenance.autoDiscover true --scope machine');
-    expect(fix).not.toContain('maintenance.discoverRoots');
+    expect(fix).not.toContain('maintenance.managedFolders');
   });
 });

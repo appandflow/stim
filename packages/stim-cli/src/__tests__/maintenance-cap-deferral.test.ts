@@ -520,7 +520,7 @@ test.skipIf(process.platform === 'win32')(
 test('a discovered checkout whose source scan ran out of time is listed as kept for this pass', async () => {
   vi.spyOn(daemonPasses, 'runDormantReduction').mockResolvedValue([]);
   vi.spyOn(daemonPasses, 'runForcedLadder').mockResolvedValue(null);
-  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { discoverRoots: [base] } });
+  saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [base] } });
   upsertProject(join(base, 'app'), { metroPort: null });
   const other = join(base, 'other');
   mkdirSync(join(other, 'ios', 'App.xcodeproj'), { recursive: true });

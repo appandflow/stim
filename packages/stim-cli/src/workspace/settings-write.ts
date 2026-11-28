@@ -20,6 +20,7 @@ import {
   isJsonObject,
   isSensitiveReference,
   SETTING_SCOPES,
+  formerSettingDefinition,
   settingDefinition,
   settingValueError,
   type SettingDefinition,
@@ -30,7 +31,9 @@ import { stimDesktopInstalledAsync } from '../devices/stim-desktop.ts';
 import { deleteTurnedOffRecordings, recordingLayers } from './recordings.ts';
 
 export function requireSetting(key: string): SettingDefinition {
-  const setting = settingDefinition(key);
+  // compat C35 permanent
+  const setting = settingDefinition(key) ?? formerSettingDefinition(key);
+  // compat end
   if (setting) return setting;
   throw new SettingsRefusal(
     'STIM_BAD_ARG',
@@ -175,8 +178,8 @@ export async function mutateSetting(
   },
 ): Promise<SettingWriteResult> {
   signal?.throwIfAborted();
-  const { key } = request;
-  const setting = requireSetting(key);
+  const setting = requireSetting(request.key);
+  const { key } = setting;
   const scope = readScope(request.scope, setting);
   const value = request.action === 'set' ? parseSettingValue(setting, request.value) : undefined;
   if (setting.sensitive && scope === 'committed' && value !== undefined && !isSensitiveReference(value)) {

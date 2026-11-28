@@ -75,7 +75,7 @@ beforeEach(() => {
   config = {
     projects: {},
     repos: {},
-    maintenance: { autoDiscover: false, discoverRoots: [join(holder, 'apps')], cargoTargetMaxGb: 1 },
+    maintenance: { autoDiscover: false, managedFolders: [join(holder, 'apps')], cargoTargetMaxGb: 1 },
   };
   saveConfig(config);
 });
@@ -125,7 +125,7 @@ test('a discovered nested app authorizes only its exact holder Cargo candidates 
 test.each(['route', 'recognition'] as const)('removed %s after marking keeps the saved holder', async (change) => {
   await refresh();
   if (change === 'route') {
-    config.maintenance = { autoDiscover: false, discoverRoots: [], cargoTargetMaxGb: 1 };
+    config.maintenance = { autoDiscover: false, managedFolders: [], cargoTargetMaxGb: 1 };
     saveConfig(config);
   } else writeFileSync(join(app, 'package.json'), '{}');
   expect(await outputMarks(config, testContext())).toEqual([]);
@@ -165,7 +165,7 @@ test('pins, protected active roots and a route removed after planning keep targe
   expect(await trimCargoTargetAction(action, testContext(), false, undefined, holder)).toMatchObject({
     status: 'kept',
   });
-  config.maintenance = { autoDiscover: false, discoverRoots: [], cargoTargetMaxGb: 1 };
+  config.maintenance = { autoDiscover: false, managedFolders: [], cargoTargetMaxGb: 1 };
   saveConfig(config);
   expect(await trimCargoTargetAction(action, testContext())).toMatchObject({ status: 'kept' });
   expect(readFileSync(join(target, 'debug', 'incremental', 'artifact'), 'utf8')).toBe('cargo');

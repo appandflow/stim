@@ -14,6 +14,7 @@ import {
 import type { TunnelMode } from '../engine/metro-reach.ts';
 import type { RemoteDeviceBackend } from '../engine/device-remote.ts';
 import {
+  formerSettingDefinition,
   isLayeredSetting,
   isJsonObject as isPlainObject,
   settingValueAt,
@@ -605,7 +606,12 @@ export function unknownMachineEntries(machine: unknown): Array<{ key: string; va
   if (!isPlainObject(machine)) return [];
   return unknownScopedEntries(
     Object.fromEntries(Object.entries(machine).filter(([key]) => !MACHINE_RECORD_KEYS.has(key))),
-  );
+  ).filter(({ key }) => {
+    // compat C35 permanent
+    const renamed = formerSettingDefinition(key);
+    return !renamed || settingValueAt(machine, renamed.key) !== undefined;
+    // compat end
+  });
 }
 
 function machineLayerSettings(machine: unknown): SettingsObject | null {
