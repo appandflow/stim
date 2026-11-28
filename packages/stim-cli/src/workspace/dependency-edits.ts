@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, type Stats } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, type Stats } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import {
@@ -376,6 +376,24 @@ function reference(tree: string, worktree: string, record: DependencyInstallReco
   return { since: stampedAt, graceEnd: stampedAt + grace, before: null, born, unstamped: linkedOnly };
 }
 
+/**
+ * When the first install of a pnpm tree rebuilt after `installedAt` ended, or null. pnpm 10 and later rewrite
+ * `.modules.yaml` in place and create it and `.pnpm` anew only when they rebuild node_modules (measured with 10.0.0,
+ * 10.12.1, 10.20.0, 10.34.6, 11.0.0, 11.28.13, 12.0.0 and 12.8.1); pnpm 9 and Yarn 1 replace their stamp on every
+ * install.
+ */
+function rebuiltInstallEnd(tree: string, installedAt: number): number | null {
+  const stamp = join(tree, '.modules.yaml');
+  try {
+    const ended = lstatSync(stamp).birthtimeMs;
+    if (!(ended > installedAt && lstatSync(join(tree, '.pnpm')).birthtimeMs > installedAt)) return null;
+    const major = /packageManager"?: *"?pnpm@(\d+)/.exec(readFileSync(stamp, 'utf8'))?.[1];
+    return Number(major) >= 10 ? ended : null;
+  } catch {
+    return null;
+  }
+}
+
 function unchanged(tree: string, file: DependencyEditFile): boolean {
   try {
     const stat = lstatSync(join(tree, ...file.rel.split('/')));
@@ -435,8 +453,18 @@ async function recordedEdits(
   const tree = canonicalOr(path);
   const record = readDependencyInstall(tree);
   const signature = treeSignature(tree);
+  const window = reference(tree, worktree, record);
+  const rebuilt =
+    window && record?.installedAt && kindOf(tree) === 'node_modules'
+      ? rebuiltInstallEnd(tree, record.installedAt)
+      : null;
+  // @ref LLP 0002#edits-inside-dependency-folders -- a rebuilt pnpm tree holds no edit older than its first install
+  const rebuiltOutputEnd = window && rebuilt !== null ? rebuilt + (window.graceEnd - window.since) : null;
   const known = (record?.edits?.files ?? []).filter(
-    (file) => unchanged(tree, file) && !notAnEdit(kindOf(tree), file.rel.split('/')),
+    (file) =>
+      unchanged(tree, file) &&
+      !notAnEdit(kindOf(tree), file.rel.split('/')) &&
+      !(rebuiltOutputEnd !== null && file.mtimeMs <= rebuiltOutputEnd),
   );
   if (
     level !== 'critical' &&
@@ -449,11 +477,14 @@ async function recordedEdits(
       keep: editsKeptReason({ count: known.length, complete: record.edits.complete, files: known.map((f) => f.rel) }),
       edited: true,
     };
-  const window = reference(tree, worktree, record);
   if (!window) return { keep: 'it has no install stamp to compare its files with, so its edits cannot be checked' };
   if (record?.reference !== null && record?.reference !== undefined) {
     if (window.since > record.reference) window.before = record.reference;
   } else if (window.born !== null) window.before = window.born + (window.graceEnd - window.since);
+  if (rebuiltOutputEnd !== null) {
+    if (record?.edits && !record.edits.complete) window.before = rebuiltOutputEnd;
+    else if (window.before !== null) window.before = Math.max(window.before, rebuiltOutputEnd);
+  }
   const scan = await scanEdits(tree, window, signal);
   if ('problem' in scan) return { keep: `its files cannot be checked for edits: ${scan.problem}` };
   const edits = merge(known, scan.edits);

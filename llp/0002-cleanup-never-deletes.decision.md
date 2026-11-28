@@ -145,6 +145,16 @@ deletes the worktree with its dependency folders.
   with no record yet uses its stamp file's creation time as the previous
   reference. Acting passes write the record; `stim doctor`, `stim gc
 --dry-run` and report-mode passes write nothing.
+- A pnpm 10 or later tree rebuilt after Stim's recorded install, shown by a
+  `.modules.yaml` and a `.pnpm` created after it, holds no edit older than that
+  rebuild's end (plus the install-script window), also for files already
+  recorded as edits. A slow rebuild, into an empty store for example, writes a
+  package's files long after its `package.json`. npm, pnpm 9 and Yarn trees get
+  no such release: pnpm 9 and Yarn 1 replace their stamp on every install, so
+  its creation time does not date a rebuild
+  ([#6617](https://github.com/appandflow/stim/issues/6617)). Those two also make
+  the stamp creation time above, used for a tree with no record, the latest
+  install's.
 - Not counted as edits: the package manager's state files, dot-directories
   at a node_modules root other than `.pnpm`, `.bun` and `.deno` (treated as
   tool caches and not checked, a custom pnpm virtual-store directory

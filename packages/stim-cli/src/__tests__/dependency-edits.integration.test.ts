@@ -213,6 +213,60 @@ test('an edit inside a package added after the first install stays an edit after
   expect(await keptFiles()).toContain('(added/index.js)');
 }, 15_000);
 
+async function rebuildWithPnpm(version: string, { keepStore = false } = {}): Promise<void> {
+  write(join(tree, '.pnpm', 'lock.yaml'));
+  await pause();
+  recordDependencyInstall([tree]);
+  await pause();
+  if (!keepStore) {
+    rmSync(join(tree, '.pnpm'), { recursive: true });
+    write(join(tree, '.pnpm', 'lock.yaml'));
+  }
+  write(join(tree, '.pnpm', 'pkg@1.0.0', 'node_modules', 'pkg', 'package.json'), '{}');
+  write(join(tree, 'linked', 'built.js'), 'installed');
+  await pause();
+  write(join(tree, '.modules.yaml'), `{"packageManager": "pnpm@${version}"}`);
+}
+
+test.each([
+  { version: '12.8.1', keepStore: false, kept: false },
+  { version: '9.15.9', keepStore: false, kept: true },
+  { version: '12.8.1', keepStore: true, kept: true },
+])(
+  'files written while pnpm $version rebuilt the tree, store kept $keepStore, keep it: $kept',
+  async ({ version, keepStore, kept }) => {
+    await rebuildWithPnpm(version, { keepStore });
+
+    const check = await checkDependencyEdits(tree, { level: 'high', worktree });
+
+    expect('keep' in check).toBe(kept);
+  },
+);
+
+test('files recorded as edits during a pnpm rebuild are released, and an edit after it stays after a later install', async () => {
+  await rebuildWithPnpm('12.8.1');
+  const rel = 'linked/built.js';
+  const stat = lstatSync(join(tree, rel));
+  updateDependencyInstall(tree, (record) => ({
+    ...record,
+    reference: Date.now(),
+    edits: {
+      signature: treeSignature(tree)!,
+      files: [{ rel, mtimeMs: stat.mtimeMs, size: stat.size }],
+      complete: false,
+      at: new Date().toISOString(),
+    },
+  }));
+  expect(await checkDependencyEdits(tree, { level: 'high', worktree })).toEqual({ delete: true });
+
+  await pause();
+  write(join(tree, 'linked', 'patched.js'), 'patched by hand');
+  await pause();
+  writeFileSync(join(tree, '.modules.yaml'), '{"packageManager": "pnpm@12.8.1", "again": true}');
+
+  expect(await keptFiles()).toContain('(linked/patched.js)');
+});
+
 test('an edit stays an edit after Stim runs an install that leaves it in place', async () => {
   installAt(ago(2 * HOUR));
   recordDependencyInstall([tree], ago(2 * HOUR).getTime());

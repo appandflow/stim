@@ -744,7 +744,9 @@ After updating Stim Host, unregister and register the helper again.`,
   package.json declares preinstall, install, postinstall or prepare (Pods: 60
   seconds). An edit seen once stays an edit while the file is unchanged, and
   after an install Stim did not run, a file changed since the previous
-  reference stays an edit unless its package was reinstalled. Not checked:
+  reference stays an edit unless its package was reinstalled. When pnpm 10 or
+  later rebuilt node_modules after Stim's install (new .modules.yaml and
+  .pnpm), nothing older than that rebuild is an edit. Not checked:
   the package manager's state files, dot-directories at a node_modules root
   other than .pnpm, .bun and .deno (treated as tool caches, a custom pnpm
   virtual-store directory included), the .bin directory of any node_modules,
