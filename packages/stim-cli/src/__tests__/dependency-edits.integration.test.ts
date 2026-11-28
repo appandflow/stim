@@ -247,11 +247,13 @@ test('files recorded as edits during a pnpm rebuild are released, and an edit af
   await rebuildWithPnpm('12.8.1');
   const rel = 'linked/built.js';
   const stat = lstatSync(join(tree, rel));
+  const signature = treeSignature(tree);
+  if (signature === null) throw new Error('the tree has no install signature');
   updateDependencyInstall(tree, (record) => ({
     ...record,
     reference: Date.now(),
     edits: {
-      signature: treeSignature(tree)!,
+      signature,
       files: [{ rel, mtimeMs: stat.mtimeMs, size: stat.size }],
       complete: false,
       at: new Date().toISOString(),
