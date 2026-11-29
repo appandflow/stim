@@ -59,9 +59,9 @@ route work. Mark writing and deletion rechecks share callback realpath
 spelling, because Node's promise API uses native spelling (nodejs/node#37737).
 
 Targeted validation does not call the full scan's ancestor-listing validator.
-A root proved only by a stored scan therefore stays kept until an equivalent
-non-enumerating sentinel proof is implemented in #6093, which remains required
-for the full GC redesign. An ordinary current sibling, explicit-root or Git
+A root proved only by a stored scan is checked against the sentinel evidence
+that scan saved, without listing its parents (#6109, #6115), and stays kept
+when that evidence is missing or changed. An ordinary current sibling, explicit-root or Git
 route can still prove that root independently. Normal discovery keeps its
 existing scan safety, enumeration and read policy.
 
