@@ -415,21 +415,40 @@ interface MirrorRecord {
   [path: string]: { sha256: string; kind: ManifestEntry['kind']; mtimeMs: number; size: number };
 }
 
+// @ref LLP 0009#repository-ownership-and-cleanup -- only this Git setup runs before device or project processes
+function initializeMirror(src: string): { needsInitialCommit: boolean } | { error: string } {
+  try {
+    const gitDir = join(src, '.git');
+    const metadata = lstatSync(gitDir, { throwIfNoEntry: false });
+    if (metadata && !metadata.isDirectory()) throw new Error(`${gitDir} is not a real directory.`);
+    const location = ['--git-dir', gitDir, '--work-tree', src];
+    if (metadata && gitQuiet(src, [...location, 'rev-parse', '--verify', 'HEAD']) !== null)
+      return { needsInitialCommit: false };
+    git(src, [...location, 'init', '--quiet'], { write: true, timeoutMs: 30_000 });
+    git(src, [...location, 'config', '--local', 'core.excludesFile', '/dev/null'], {
+      write: true,
+      timeoutMs: 30_000,
+    });
+    return { needsInitialCommit: true };
+  } catch (error) {
+    if (error instanceof Error && 'reportCleanup' in error) throw error;
+    cancelled.signal.throwIfAborted();
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function materialize(
   job: WorkerJob,
   src: string,
+  needsInitialCommit: boolean,
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
   } catch {}
-  if (!existsSync(join(src, '.git'))) {
-    git(src, ['init', '--quiet'], { write: true, timeoutMs: 30_000 });
-    git(src, ['config', 'core.excludesFile', '/dev/null'], { write: true, timeoutMs: 30_000 });
-  }
   git(src, ['read-tree', '--empty'], { write: true, timeoutMs: 30_000 });
-  if (gitQuiet(src, ['rev-parse', '--verify', 'HEAD']) === null) {
+  if (needsInitialCommit) {
     // React Native development podspecs resolve HEAD even for local path pods.
     git(
       src,
@@ -942,14 +961,16 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
     }
   };
   const failed = (code: string, message: string): WorkerResult => ({ ok: false, code, message, timings });
-  await deleteLeftoverSimulators();
   ensureCheckout(job.area, join(job.area, 'src'), job);
   const src = realpathSync(join(job.area, 'src'));
   const root = join(src, job.project);
 
+  const mirror = await time('syncMs', () => initializeMirror(src));
+  if ('error' in mirror) return failed('mirror-prepare', `Cannot initialize the worker's Git mirror: ${mirror.error}`);
+  await deleteLeftoverSimulators();
   const log = relayWriter(join(job.area, 'build.ndjson'));
 
-  const mirrored = await time('syncMs', () => materialize(job, src));
+  const mirrored = await time('syncMs', () => materialize(job, src, mirror.needsInitialCommit));
   const realSrc = realpathSync(src);
   const realRoot = realpathSync(root);
   if (realRoot !== realSrc && !realRoot.startsWith(`${realSrc}${sep}`))

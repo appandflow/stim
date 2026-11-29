@@ -263,6 +263,11 @@ repository in its own area and Stim home under `server.workerRoot`, guarded by a
 claim. Non-Android claims follow the worker process group. Android claims
 stay child-pending because Gradle daemons leave that group; cancellation
 releases them only after this repository's verified daemon identities exit.
+Git initialization and local config run before simulator cleanup and project
+code. An ordinary failure there reports the Git error as a finished build
+failure so the host can release its claims after the worker's group exits.
+A mirror without a usable Git HEAD is initialized again in place, using that
+mirror's own Git directory.
 Unknown cleanup or a server crash retains unresolved repository and build-slot
 claims for manual inspection and recovery, and the refusal names one command
 that removes the fingerprint work directory and every retained claim. A worker
