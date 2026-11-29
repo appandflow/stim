@@ -144,6 +144,16 @@ test('a project plugin with no entry module is listed, tested and reported from 
   });
 });
 
+test('doctor names the shipped plugins for an unknown name instead of a package.json to correct', async () => {
+  writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: ['godt'] }));
+  const settings = await readSettingsContext(base, process.env);
+  const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
+  expect(rest).toEqual([]);
+  expect(finding).toMatchObject({ code: 'plugin-ref', title: 'plugins names godt, which this Stim cannot load' });
+  expect(finding?.fix).toContain('The plugins this Stim ships are godot');
+  expect(finding?.fix).not.toContain('package.json');
+});
+
 test('a directory with no entry module is read directly only when it declares the project kind', async () => {
   const transport = join(base, 'transport');
   mkdirSync(transport);

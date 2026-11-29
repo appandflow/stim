@@ -1,11 +1,12 @@
 import { AGENT_DRIVER_API_VERSION } from '@stim-cli/agent-driver/driver';
 import { CACHE_PROVIDER_API_VERSION } from '@stim-cli/cache';
 import { kindError, projectPlugin } from '@stim-cli/core/plugin-loader';
-import { isJsonObject, settingDefinition, type PluginKind } from '@stim-cli/core/state';
+import { isJsonObject, settingDefinition, SHIPPED_PLUGIN_NAME, type PluginKind } from '@stim-cli/core/state';
 import { TRANSPORT_API_VERSION } from '@stim-cli/transport';
 import type { Finding } from './diagnostics/doctor.ts';
 import { BUILTIN_PLUGINS, BUILTIN_PREFIX } from './plugin-builtins.ts';
 import { PROJECT_API_VERSION } from './project-plugin.ts';
+import { shippedPluginNames } from './shipped-plugins.ts';
 import { resolveCacheProviderConfig, type ProjectSettingsContext } from './workspace/settings.ts';
 import { settingEntry, type SettingsContext } from './workspace/settings-payload.ts';
 
@@ -120,8 +121,10 @@ export async function pluginRefFindings(context: ProjectSettingsContext): Promis
       title: `${plugin.selectedBy.join(', ')} names ${plugin.name}, which this Stim cannot load`,
       detail: `${plugin.reason}. Commands that use it go on without it.`,
       fix:
-        plugin.source === 'machine'
-          ? `Correct ${plugin.name}'s package.json, or take it out of the list with \`stim settings set ${plugin.selectedBy[0]} <json array> --scope machine\`; \`stim plugin list\` shows what Stim accepts`
-          : `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`,
+        plugin.source === 'machine' && SHIPPED_PLUGIN_NAME.test(plugin.name)
+          ? `The plugins this Stim ships are ${shippedPluginNames().join(', ') || 'none'}. Name one of them, or take ${plugin.name} out of the list with \`stim settings set ${plugin.selectedBy[0]} <json array> --scope machine\`; \`stim plugin list\` shows what Stim accepts`
+          : plugin.source === 'machine'
+            ? `Correct ${plugin.name}'s package.json, or take it out of the list with \`stim settings set ${plugin.selectedBy[0]} <json array> --scope machine\`; \`stim plugin list\` shows what Stim accepts`
+            : `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`,
     }));
 }

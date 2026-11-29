@@ -749,6 +749,15 @@ test('settings set plugins writes the list and warns about a directory Stim woul
   ]);
 });
 
+test('settings set plugins warns about an unknown shipped name with the names Stim ships, not a package.json', async () => {
+  const { note, exitCode } = await settings(['set', 'plugins', '["godt"]', '--scope', 'machine']);
+  expect(exitCode).toBe(0);
+  expect(loadConfig()).toMatchObject({ plugins: ['godt'] });
+  const warnings = note.filter((line) => line.startsWith('Warning:'));
+  expect(warnings).toEqual([expect.stringContaining('The plugins this Stim ships are godot')]);
+  expect(warnings[0]).not.toContain('package.json');
+});
+
 test.each([
   ['a module that is not installed', null, [expect.stringMatching(/^Warning: \.\/provider does not resolve from /)]],
   [

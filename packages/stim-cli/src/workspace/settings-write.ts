@@ -20,6 +20,7 @@ import {
   isJsonObject,
   isSensitiveReference,
   SETTING_SCOPES,
+  SHIPPED_PLUGIN_NAME,
   formerSettingDefinition,
   settingDefinition,
   settingValueError,
@@ -202,8 +203,13 @@ export async function mutateSetting(
   }
   if (key === 'plugins' && Array.isArray(value)) {
     const { projectPluginProblems } = await import('../integrations/projects.ts');
-    for (const problem of projectPluginProblems(value))
-      note(`Warning: ${problem}. Stim goes on without that plugin until its package.json is accepted.`);
+    const { shippedPluginNames } = await import('../shipped-plugins.ts');
+    for (const { reference, problem } of projectPluginProblems(value))
+      note(
+        SHIPPED_PLUGIN_NAME.test(reference)
+          ? `Warning: ${problem}. The plugins this Stim ships are ${shippedPluginNames().join(', ') || 'none'}; Stim goes on without ${reference}. Name one of them, or run this command again with a list that leaves ${reference} out.`
+          : `Warning: ${problem}. Stim goes on without that plugin until its package.json is accepted.`,
+      );
   }
   beforeWrite?.(context.projectPath);
   const apply = async (): Promise<SettingWriteResult> => {
