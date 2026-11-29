@@ -97,11 +97,17 @@ release like the other two.
   an operation, and imports no module for any of them. Project detection is
   synchronous and runs in `status`, `stop`, `logs`, discovery and stimd; a
   `detect()` function would put plugin code in every one of them. A plugin's
-  module is imported only to serve an iOS operation (a run, build, plan or
-  doctor) on a root the registry selected that plugin for: never in a root of
-  another project type, never in a root where the plugin yields to a bundled
-  integration, and never for a command that only reads a project's type.
-  Maintainer decision: "I think plugins can be code as long as we don't
+  module is imported only for an iOS operation (`stim ios`, its `--plan`, a
+  build, or a doctor that covers iOS, plain `stim doctor` included) on a root
+  the registry selected that plugin for iOS, and only when no bundled
+  integration recognises the folder as an application or cannot read it.
+  In a folder a bundled integration recognises, even one where the plugin
+  still serves iOS because the bundled integration does not, the iOS
+  operation refuses with `STIM_NO_PROJECT`, naming the bundled project type,
+  and a doctor reports a note; no plugin code runs there. A doctor for another
+  platform, or one where a bundled integration won iOS, imports nothing.
+  Commands that only read a project's type import nothing. Maintainer
+  decision: "I think plugins can be code as long as we don't
   execute any code while running regular commands for projects of other
   types", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
@@ -113,8 +119,9 @@ release like the other two.
 - The module is a file inside the plugin directory, both resolved through
   symbolic links, and Stim imports it by file URL from one function, guarded
   by a lint rule that rejects an import of a computed path anywhere else in
-  the CLI. For a shipped plugin Stim first checks that the manifest's package
-  name is `@stim-cli/plugin-<name>` for the entry that named it. The module
+  the CLI. For a shipped plugin Stim checks that the manifest's package name
+  is `@stim-cli/plugin-<name>` for the entry that named it, where it reads the
+  manifest and again before the import. The module
   exports `createProjectPlugin(host)`, called once for each operation within
   30 seconds, with one host object: the project root, the operation's abort
   signal, and an `exec` that runs a program in the root with no shell through
@@ -130,12 +137,25 @@ release like the other two.
   refuses the operation with `STIM_NO_PROJECT`, naming the plugin and the
   reason; Stim never falls back to another integration. A plugin's iOS build
   is never cached or offloaded.
+- The whole-folder rule above is the pull request's reading of that sentence,
+  which the maintainer has not confirmed: the plugin's per-operation yield,
+  which version 1 targets keep, would otherwise let a native Android or Swift
+  package folder that holds a plugin's markers run its code.
+- A load that is refused or runs out of time aborts the host's signal, which
+  ends any program the module started through `exec`. A command that imported
+  a plugin module exits once its result is written, so a timer or handle the
+  module left open does not keep it running; stimd, which also imports a
+  module for an operation it runs for Desktop or the phone, keeps such a
+  handle until it exits. Module code runs in the process that imports it,
+  with no isolation.
 - Node cannot import a module twice in one process, so a process that
-  imported a plugin's module refuses that plugin once a file of its directory,
-  outside `node_modules` and entries whose name starts with a dot, changes,
-  rather than run the old code. A
-  command imports in a process of its own; stimd keeps the code it imported
-  until it restarts. The build copies each shipped plugin's files, without
+  imported a plugin's module refuses that plugin once a file of its directory
+  changes, rather than run the old code. The check covers the files of the
+  plugin directory by path, size and modification time, except
+  `node_modules` and entries whose name starts with a dot: a change there,
+  such as an updated dependency, is not detected. A command imports in a
+  process of its own; stimd keeps the code it imported until it restarts, and
+  no command restarts it. The build copies each shipped plugin's files, without
   `node_modules`, to `dist/plugins/<name>` and writes
   `dist/shipped-plugins-digest.mjs`, a digest of them, so that the build id,
   which hashes the top-level `*.mjs` of `dist`, changes with a shipped
@@ -146,7 +166,8 @@ release like the other two.
   simulator, cache and launch code". The factory export and its name, the
   host object's members, the field names `module` and `targets.ios`, the
   `ProjectPluginIos` members, the 30-second limit, the refusal code, the
-  stamp rule for a process that already imported a module, the digest file
+  whole-folder rule, the explicit exit of a command that imported a module,
+  the stamp rule for a process that already imported a module, the digest file
   and `stim plugin test` checking the module's path without importing it are
   choices of the pull request that added them, not the maintainer's words.
 - The machine setting `plugins` names the directories. A project setting, as

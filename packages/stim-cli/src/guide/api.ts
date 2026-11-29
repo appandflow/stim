@@ -387,8 +387,9 @@ kinds.project 2 adds an iOS target built by the plugin's module:
     "targets": { "ios": {} } }
 
 module is a path inside the plugin directory, symbolic links included. Stim
-imports it only for ios, ios --plan, a build or doctor in a root of this type,
-never in another project's root. It exports createProjectPlugin(host)
+imports it only for ios, ios --plan, a build or a doctor covering iOS in a
+root of this type, and never in a folder a bundled integration recognises as
+an app: there ios refuses with STIM_NO_PROJECT naming that type. It exports createProjectPlugin(host)
 (ProjectPluginModule): host has root, signal and exec(file, args, { timeoutMs,
 env }), which runs a program in the root with no shell and resolves { code,
 stdout, stderr }. It returns { ios } (ProjectPluginIos): plain functions for
@@ -396,8 +397,11 @@ the bundle id, a scheme check, the build's absolute program, arguments and
 env, and the .app read from the build's output. Stim boots the simulator,
 runs the build, installs and launches the app; no cache or offload. A module
 that cannot load, throws or returns a wrong shape refuses with
-STIM_NO_PROJECT naming the plugin. A process that imported a module refuses
-it after the plugin's files change; run the command again.
+STIM_NO_PROJECT naming the plugin. The module runs in Stim's process, and a
+command that imported it exits once its result is written. A process that
+imported a module refuses it after the plugin's files change, outside
+node_modules and dot-entries; run the command again. stimd keeps the old code
+until it restarts.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a

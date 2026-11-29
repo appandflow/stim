@@ -256,10 +256,14 @@ the plugin's own module:
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
 - Stim imports the module only to run, plan, build or diagnose an iOS app in
-  a folder that holds the markers. Detecting the type, listing its platforms
-  and every command in a project of another type read the `package.json`
-  alone, and a React Native or Expo app that holds a marker keeps its own
-  build.
+  a folder that holds the markers, plain `stim doctor` included. Detecting
+  the type, listing its platforms and every command in a project of another
+  type read the `package.json` alone.
+- Stim runs no plugin code in a folder that a project type it bundles also
+  recognises as an app, such as a React Native, Expo, native Android, Swift
+  package or Exact project. There `stim ios` for the plugin stops with
+  `STIM_NO_PROJECT` and names that type; keep the plugin's project in a
+  folder of its own.
 - The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
   `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
   the project root with no shell and resolves its exit code and output; the
@@ -274,8 +278,13 @@ the plugin's own module:
 - A module that is missing, fails to load, throws or returns the wrong shape
   stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
   `stim doctor` reports the same.
+- The module runs inside Stim's process. A command that loaded it exits once
+  it has printed its result, even if the module left a timer running.
 - Node loads a module once per process. After you edit a plugin, a process
   that already loaded it refuses it; run the command again from a terminal.
+  Stim does not notice a change inside `node_modules` or a folder whose name
+  starts with a dot, and Stim's background process keeps the code it loaded
+  until it restarts.
 
 #### The Godot plugin
 
