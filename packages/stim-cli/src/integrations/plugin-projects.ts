@@ -94,6 +94,11 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       );
     if (shipped !== null) named.set(shipped, reference);
     const read = readProjectPlugin(dir, taken);
+    const expected = shipped === null ? null : `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
+    if (expected !== null && read.declaredPackageName !== null && read.declaredPackageName !== expected)
+      return rejected(
+        `The plugin Stim ships as ${reference} has a package.json named ${read.declaredPackageName}, not ${expected}`,
+      );
     if (read.project)
       taken.set(
         read.project.id,

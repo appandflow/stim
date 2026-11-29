@@ -267,6 +267,11 @@ try {
       `the built package resolves the shipped plugin ${name}`,
     );
   }
+  assert.match(
+    readFileSync(join(repositoryRoot, 'packages/stim-cli/dist/shipped-plugins-digest.mjs'), 'utf8'),
+    /^export default '[0-9a-f]{64}';\n$/,
+    'the built package holds the digest of its shipped plugins, which its build id hashes',
+  );
 } finally {
   rmSync(pluginHome, { recursive: true, force: true });
 }

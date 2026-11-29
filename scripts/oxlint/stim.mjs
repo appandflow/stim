@@ -75,6 +75,23 @@ const staticImports = {
   },
 };
 
+const computedImport = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return {
+      ImportExpression(node) {
+        const { source } = node;
+        if (source.type === 'Literal' || (source.type === 'TemplateLiteral' && source.expressions.length === 0)) return;
+        context.report({
+          node,
+          message:
+            'An import of a computed path loads code no static import names; add the file to the stim/computed-import exceptions in .oxlintrc.json only with a reason.',
+        });
+      },
+    };
+  },
+};
+
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)(.*)$/s;
 const reasoned = /^\s+[^\s-].*?\s-{2,}\s+\S/s;
 
@@ -152,6 +169,7 @@ export default {
   rules: {
     'package-fence': packageFence,
     'static-imports': staticImports,
+    'computed-import': computedImport,
     'directive-reason': directiveReason,
     'no-snapshot': noSnapshot,
     'refusal-remedy': refusalRemedy,
