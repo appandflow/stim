@@ -7,7 +7,8 @@ import { processContext } from '../cli-operation.ts';
 import { collectStore } from '../engine-store/gc.ts';
 import { takeLock } from '../engine-store/locks.ts';
 import { migrateHomes, promote, type Promotion } from '../engine-store/promote.ts';
-import { npmChannelVersion } from '../engine-store/npm.ts';
+import { getExecutor } from '../exec.ts';
+import { npmEnv } from '../engine-store/npm.ts';
 import { newestBad } from '../engine-store/select.ts';
 import { machineRoot, readSchema, SCHEMA } from '../engine-store/schema.ts';
 import { BUILD_DIR, engineRoot, readManifest, readRecords } from '../engine-store/store.ts';
@@ -59,7 +60,7 @@ const status = defineOp({
     console.log(
       `previous ${previous ?? 'none'}, staged ${staged?.version ?? 'none'}, schema ${JSON.stringify(schemas)}`,
     );
-    const release = observedEngineRelease(root, current, newestBad(state.bad));
+    const release = observedEngineRelease(root, current);
     for (const line of await updateSuggestions(current.version, release, { engine: current, host: true }))
       console.log(line);
   },
@@ -146,7 +147,12 @@ const update = defineOp({
     const root = engineRoot(process.env);
     const { current, state } = readRecords(root);
     if (!current) return missing();
-    const view = await npmChannelVersion(current.channel, 60_000, process.cwd(), process.env);
+    const view = (
+      await getExecutor().runFileAsync('npm', ['view', `stim@${current.channel}`, 'version'], {
+        timeoutMs: 60_000,
+        env: npmEnv(process.env),
+      })
+    ).trim();
     const bad = newestBad(state.bad);
     if (bad && (compareVersions(view, bad) ?? 1) <= 0)
       refuse(

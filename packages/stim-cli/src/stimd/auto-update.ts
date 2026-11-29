@@ -108,13 +108,17 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;
   const executor = getExecutor();
   const options = { timeoutMs: NPM_TIMEOUT_MS, env: npmEnv(env) };
-  const registry = (await executor.runFileAsync('npm', ['config', 'get', 'registry'], options)).trim();
-  const output = await executor.runFileAsync(
-    'npm',
-    ['view', 'stim', 'dist-tags', 'versions', '--json', '--registry', registry],
-    options,
-  );
-  const packument = parsePackument(output);
+  let publicRegistry: boolean;
+  let packument: Packument;
+  try {
+    const registry = (await executor.runFileAsync('npm', ['config', 'get', 'registry'], options)).trim();
+    publicRegistry = registry.replace(/\/?$/, '/') === PUBLIC_NPM_REGISTRY;
+    packument = parsePackument(
+      await executor.runFileAsync('npm', ['view', 'stim', 'dist-tags', 'versions', '--json'], options),
+    );
+  } catch {
+    throw new Error('Could not check for engine updates through npm');
+  }
   const { target: view, newerMajor } = autoUpdateTarget(packument, current.channel, current.version);
   const version = packument['dist-tags'][current.channel];
   if (version && compareVersions(version, current.version) !== null) {
@@ -126,7 +130,7 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
       channel,
       version,
       observedAt: at,
-      publicRegistry: registry.replace(/\/?$/, '/') === PUBLIC_NPM_REGISTRY,
+      publicRegistry,
     });
   }
   const held = newerMajor ? `; ${newerMajor} is a new major, which stim engine update moves to` : '';

@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { compareVersions } from '../bin/route.mjs';
 import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
-import { npmChannelVersion, PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
-import { newestBad } from './engine-store/select.ts';
+import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
 import { loadServerCli } from './server-cli.ts';
 import { projectRegistry } from './integrations/projects.ts';
@@ -84,23 +81,10 @@ export function updateCacheFile(channel: UpdateChannel = 'latest'): string {
 
 type UpdateObservation = { version: string; observedAt: string };
 
-function engineUpdateCache(channel: UpdateChannel): UpdateCache {
-  const env = Object.entries(process.env).filter(([key]) => /^(npm_config_|home$|userprofile$|path$)/i.test(key));
-  const scope = createHash('sha256')
-    .update(JSON.stringify([process.cwd(), env.toSorted()]))
-    .digest('hex');
-  return { file: join(getConfigDir(), `engine-update-check-${channel}.json`), scope };
-}
-
-type UpdateCache = { file: string; scope?: string };
-
-function readUpdateCache(
-  channel: UpdateChannel,
-  { file, scope }: UpdateCache = { file: updateCacheFile(channel) },
-): { checkedAt: string; observation: UpdateObservation | null } | null {
+function readUpdateCache(channel: UpdateChannel): { checkedAt: string; observation: UpdateObservation | null } | null {
   try {
-    const parsed = JSON.parse(readFileSync(file, 'utf-8'));
-    if (typeof parsed?.checkedAt !== 'string' || parsed.scope !== scope) return null;
+    const parsed = JSON.parse(readFileSync(updateCacheFile(channel), 'utf-8'));
+    if (typeof parsed?.checkedAt !== 'string') return null;
     const version = parsed[channel];
     const observedAt = parsed.observedAt ?? parsed.checkedAt;
     const observation = typeof version === 'string' && typeof observedAt === 'string' ? { version, observedAt } : null;
@@ -110,18 +94,14 @@ function readUpdateCache(
   }
 }
 
-function writeUpdateCache(
-  channel: UpdateChannel,
-  { file: target, scope }: UpdateCache,
-  checkedAt: string,
-  observation: UpdateObservation | null,
-): void {
+function writeUpdateCache(channel: UpdateChannel, checkedAt: string, observation: UpdateObservation | null): void {
+  const target = updateCacheFile(channel);
   const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     mkdirSync(getConfigDir(), { recursive: true });
     writeFileSync(
       tmp,
-      `${JSON.stringify({ checkedAt, scope, [channel]: observation?.version ?? null, observedAt: observation?.observedAt })}\n`,
+      `${JSON.stringify({ checkedAt, [channel]: observation?.version ?? null, observedAt: observation?.observedAt })}\n`,
     );
     renameSync(tmp, target);
   } catch {
@@ -148,25 +128,13 @@ export async function checkForUpdate(
     channel = 'latest',
   }: { now?: Date; fetch?: typeof fetch; channel?: UpdateChannel } = {},
 ): Promise<string | null> {
-  return checkRelease(running, now, channel, { file: updateCacheFile(channel) }, () =>
-    fetchRelease(channel, fetchImpl),
-  );
-}
-
-async function checkRelease(
-  running: string,
-  now: Date,
-  channel: UpdateChannel,
-  cache: UpdateCache,
-  lookup: () => Promise<string | null>,
-): Promise<string | null> {
   if (process.env.STIM_NO_UPDATE_CHECK) return null;
-  const cached = readUpdateCache(channel, cache);
+  const cached = readUpdateCache(channel);
   const checkedAt = cached ? Date.parse(cached.checkedAt) : NaN;
   let version = cached && cached.observation?.observedAt === cached.checkedAt ? cached.observation.version : null;
   if (Number.isNaN(checkedAt) || now.getTime() - checkedAt > UPDATE_CHECK_INTERVAL_MS) {
     try {
-      version = await lookup();
+      version = await fetchRelease(channel, fetchImpl);
     } catch {
       version = null;
     }
@@ -174,12 +142,11 @@ async function checkRelease(
     const at = now.toISOString();
     try {
       await withConfigLockAsync(() => {
-        const current = readUpdateCache(channel, cache);
+        const current = readUpdateCache(channel);
         const observation = current?.observation ?? null;
         const observedAt = Date.parse(observation?.observedAt ?? '');
         writeUpdateCache(
           channel,
-          cache,
           current && Date.parse(current.checkedAt) > now.getTime() ? current.checkedAt : at,
           version && !(observedAt > now.getTime()) ? { version, observedAt: at } : observation,
         );
@@ -205,26 +172,10 @@ interface GuideStatusFacts {
 
 type UpdateRelease = { version: string; channel: UpdateChannel; source?: 'public npm' | 'stimd' };
 
-export function observedEngineRelease(
-  root: string,
-  engine: Current,
-  bad?: string,
-  now: Date = new Date(),
-): UpdateRelease | null {
+export function observedEngineRelease(root: string, engine: Current): UpdateRelease | null {
   const channel = engine.channel ?? 'latest';
   const newer = (version: string | undefined): version is string =>
     !!version && (compareStimVersions(version, engine.version) ?? 0) > 0;
-  const local = readUpdateCache(channel, engineUpdateCache(channel));
-  const tip = local?.observation?.version;
-  if (
-    local?.observation &&
-    local.observation.observedAt === local.checkedAt &&
-    now.getTime() - Date.parse(local.checkedAt) <= UPDATE_CHECK_INTERVAL_MS &&
-    newer(tip) &&
-    (!bad || (compareVersions(tip, bad) ?? 1) > 0)
-  )
-    return { version: tip, channel };
-
   const guide = readUpdateCache(channel)?.observation;
   const daemon = observedUpdate(root, channel);
   const publicTip =
@@ -235,7 +186,7 @@ export function observedEngineRelease(
   if (!publicTip && newer(daemon?.version)) return { version: daemon.version, channel, source: 'stimd' };
   if (channel === 'next') {
     const latest = readUpdateCache('latest')?.observation?.version;
-    if (newer(latest)) return { version: latest, channel: 'latest' };
+    if (newer(latest)) return { version: latest, channel: 'latest', source: 'public npm' };
   }
   return null;
 }
@@ -243,9 +194,7 @@ export function observedEngineRelease(
 const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
 /**
- * One line for a newer stim than `running` (`release`), with an informational notice if its channel
- * differs from the engine's or the CLI's npm lookup did not verify the suggested update. With `host`, on macOS,
- * also checks for an older Stim Host in `~/Applications`, loading the server bundle to read the pinned version.
+ * Reports newer releases and, with `host` on macOS, checks the installed Stim Host against the running build's pin.
  */
 // @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
 export async function updateSuggestions(
@@ -267,18 +216,18 @@ export async function updateSuggestions(
         lines.push(
           `stim ${latest} is available on ${channel} (running ${running}); the engine follows ${configuredChannel}.`,
         );
-      else if (release.source)
+      else {
+        const source = release.source === 'stimd' ? 'according to stimd' : 'on public npm';
+        const policy =
+          majorOf(latest) !== majorOf(running)
+            ? ' A new major requires a manual update.'
+            : setting === 'on'
+              ? ''
+              : ' Set engine.autoUpdate to on to opt into same-major updates.';
         lines.push(
-          `stim ${latest} is available ${release.source === 'public npm' ? 'on public npm' : 'according to stimd'} (running ${running}).`,
+          `stim ${latest} is available ${source} (running ${running}). Manual updates follow the engine's configured channel.${policy}`,
         );
-      else if (majorOf(latest) !== majorOf(running))
-        lines.push(
-          `stim ${latest} is a new major (running ${running}), which automatic updates do not take:  stim engine update`,
-        );
-      else
-        lines.push(
-          `stim ${latest} is available (running ${running}):  stim engine update${setting === 'on' ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
-        );
+      }
     }
   }
   if (host && process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
@@ -520,26 +469,17 @@ export async function guideStatus({
   const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
   const root = engineRoot(env);
   let engine: Current | null = null;
-  let bad: string | undefined;
   try {
-    const records = readRecords(root);
-    engine = records.current;
-    bad = newestBad(records.state.bad);
+    engine = readRecords(root).current;
   } catch {}
-  const channel = engine?.channel ?? 'latest';
   const [latest] = await Promise.all([
     checkForUpdate(running, { now, fetch: fetchImpl }),
-    channel === 'next' ? checkForUpdate(running, { now, fetch: fetchImpl, channel }) : null,
-    engine
-      ? checkRelease(engine.version, now, channel, engineUpdateCache(channel), () =>
-          npmChannelVersion(channel, UPDATE_CHECK_TIMEOUT_MS, process.cwd(), process.env),
-        )
-      : null,
+    engine?.channel === 'next' ? checkForUpdate(running, { now, fetch: fetchImpl, channel: 'next' }) : null,
   ]);
   const release = process.env.STIM_NO_UPDATE_CHECK
     ? null
     : engine
-      ? observedEngineRelease(root, engine, bad, now)
+      ? observedEngineRelease(root, engine)
       : latest
         ? { version: latest, channel: 'latest' as const }
         : null;

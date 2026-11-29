@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { autoUpdateOn, autoUpdateTarget, checkForUpdate, observedUpdate } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { resetExecutor, setExecutor, type ExecOptions } from '../exec.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { classifyFailure, crashLoopAction } from '../stimd/crash-hold.ts';
 
@@ -100,6 +100,7 @@ describe('engine.autoUpdate', () => {
 });
 
 describe('automatic update target', () => {
+  const privateRegistry = 'https://fixture-user:fixture-placeholder@npm.example.test/';
   const packument = (tags: { latest?: string; next?: string }, versions: string[]) => ({
     'dist-tags': tags,
     versions: Object.fromEntries(versions.map((version) => [version, {}])),
@@ -134,8 +135,8 @@ describe('automatic update target', () => {
   ])('checks the rollback major for bad builds (same-major crash: %s)', async (sameMajor, message) => {
     const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
     const build = 'aaaaaaaaaaaa';
-    const registry = sameMajor ? 'https://npm.example.test/' : 'https://registry.npmjs.org/';
-    const runFileAsync = vi.fn<(command: string, args: string[], options?: unknown) => Promise<string>>(
+    const registry = sameMajor ? privateRegistry : 'https://registry.npmjs.org/';
+    const runFileAsync = vi.fn<(command: string, args: string[], options: ExecOptions) => Promise<string>>(
       async (command, args) => {
         if (command !== 'npm') return 'staged';
         if (args[0] === 'config') return registry;
@@ -156,17 +157,12 @@ describe('automatic update target', () => {
           bad: ['3.0.0', ...(sameMajor ? ['2.5.0'] : [])].map((version) => ({ version })),
         }),
       );
-      expect(await checkForUpdate({ root, build }, 'fixture', {})).toBe(message);
-      expect(runFileAsync.mock.calls[1]?.[1]).toEqual([
-        'view',
-        'stim',
-        'dist-tags',
-        'versions',
-        '--json',
-        '--registry',
-        registry,
-      ]);
+      expect(await checkForUpdate({ root, build }, 'fixture', { npm_config_registry: registry })).toBe(message);
+      const viewArgs = runFileAsync.mock.calls[1]?.[1];
+      expect(viewArgs?.join(' ') === 'view stim dist-tags versions --json').toBe(true);
+      expect(Object.keys(runFileAsync.mock.calls[1]?.[2].env ?? {})).toEqual(['PATH']);
       expect(observedUpdate(root, 'latest')).toMatchObject({ version: '3.1.0', publicRegistry: !sameMajor });
+      expect(readFileSync(join(root, 'update-check.json'), 'utf8').includes(registry)).toBe(false);
       const selectorCalls = runFileAsync.mock.calls
         .filter(([command]) => command === process.execPath)
         .map(([, args]) => args);
@@ -175,6 +171,27 @@ describe('automatic update target', () => {
           ? []
           : [[join(root, build, 'dist', 'engine-select.mjs'), '--release', '2.5.0', '--set-by', 'auto-update']],
       );
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['config', 'view'])('keeps registry details out of npm %s failures', async (failedCommand) => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const runFileAsync = async (_command: string, args: string[]) => {
+      if (args[0] === failedCommand) throw new Error(`npm failed for ${privateRegistry}`);
+      return privateRegistry;
+    };
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.4.0', channel: 'latest' }),
+      );
+      const message = await checkForUpdate({ root, build }, 'fixture', {}).catch(String);
+      expect(message === 'Error: Could not check for engine updates through npm').toBe(true);
     } finally {
       resetExecutor();
       rmSync(root, { recursive: true, force: true });

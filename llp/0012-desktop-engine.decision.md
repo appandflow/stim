@@ -207,15 +207,14 @@ and `keepHostCurrent`). `on` updates every engine; `auto` keeps its earlier
 meaning, the engine of Stim Desktop or a service plus Stim Host for any engine.
 The team's machines set `on` in their machine config.
 
-With updates off, Stim still says when one exists. For a managed engine,
-`stim guide` uses the same npm version lookup as `stim engine update`. It
-caches the result by channel and npm invocation context for a day with a two
-second timeout. A verified newer tip that clears the manual crash hold shows
-`stim engine update` and, for a same-major update when the setting is not
-`on`, `stim settings set engine.autoUpdate on --scope machine`. Public npm
-and stimd observations are informational when the CLI lookup cannot verify
-an update. A `next` engine can also see an informational notice for `latest`.
-`stim engine status` reads the same caches without a network call and prints
+With updates off, Stim still says when a newer release exists. The
+`stim guide` STATUS block checks public npm with a two second timeout and
+caches answers by channel for a day. For managed engines it combines those
+answers with stimd's observations and identifies the source of the notice.
+Manual updates follow the engine's configured channel. A same-major notice
+can describe the automatic-update opt-in, and a `next` engine can also see
+an informational notice for `latest`. `stim engine status` reads the same
+caches without a network call and prints
 one more line if Stim Host is older than the version the running build pins,
 naming the setting under which stimd installs it at its
 next start. Only `stim engine status` checks Stim Host, because reading the pin
