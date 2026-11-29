@@ -152,8 +152,8 @@ function doctorSelection(
       problem
         ? []
         : Promise.all(
-            [...providers.values()].flatMap(({ match, operations }) =>
-              match.doctor ? [match.doctor(operations)] : [],
+            [...providers.values()].flatMap(({ match, operations: served }) =>
+              match.doctor ? [match.doctor(served)] : [],
             ),
           ),
   };
