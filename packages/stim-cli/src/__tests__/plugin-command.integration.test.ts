@@ -72,7 +72,7 @@ test('plugin list names the bundled plugins and a cache provider it cannot load'
   const { payload, exitCode } = await stim(['list', '--json'], app);
   expect(exitCode).toBe(0);
   expect(payload).toEqual({
-    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 1, project: 1 },
+    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 1, project: 2 },
     plugins: [
       expect.objectContaining({ name: 'builtin:local', kinds: { transport: 1 }, accepted: true }),
       expect.objectContaining({ name: 'builtin:tailscale', kinds: { transport: 1 }, accepted: true }),

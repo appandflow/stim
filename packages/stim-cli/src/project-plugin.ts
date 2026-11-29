@@ -1,8 +1,10 @@
-import { readFileSync, statSync } from 'node:fs';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 
-export const PROJECT_API_VERSION = 1 as const;
+export const PROJECT_API_VERSION = 2 as const;
+
+const PROJECT_API_VERSIONS: readonly number[] = [1, PROJECT_API_VERSION];
 
 /**
  * One build command of a project plugin target: the executable, then its arguments. The executable is an absolute
@@ -25,10 +27,13 @@ export interface ProjectPluginAndroidTarget {
   };
 }
 
+/** The iOS target of a project plugin, `kinds.project` 2 only: an empty object. The plugin's `module` builds it. */
+export type ProjectPluginIosTarget = Record<string, never>;
+
 /**
- * The `stimPlugin.project` block of a project plugin's package.json. Stim reads it from disk and never imports the
- * package's code: a folder that holds every marker is a project root of this type. Without `targets` Stim builds and
- * runs nothing there.
+ * The `stimPlugin.project` block of a project plugin's package.json. Stim reads it from disk to detect a project, list
+ * its platforms and refuse an operation, and imports `module` only to serve an iOS operation in a root of this type: a
+ * folder that holds every marker is a project root of this type. Without `targets` Stim builds and runs nothing there.
  */
 export interface ProjectPluginManifest {
   /** Lowercase letters, digits and hyphens, starting with a letter, at most 40 characters; never the id of a project integration Stim bundles. */
@@ -37,8 +42,87 @@ export interface ProjectPluginManifest {
   name: string;
   /** One to 16 names of files directly in the project root: no path separator, no glob character. */
   markers: readonly string[];
-  /** The builds the plugin declares. `android` is the only target. */
-  targets?: { android?: ProjectPluginAndroidTarget };
+  /**
+   * `kinds.project` 2 only, and required by `targets.ios`: the plugin's ES module, a relative path of plain segments
+   * that resolves, symbolic links followed, to a file inside the plugin directory.
+   */
+  module?: string;
+  /** The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios`. */
+  targets?: {
+    android?: ProjectPluginAndroidTarget;
+    ios?: ProjectPluginIosTarget;
+  };
+}
+
+/** What a project plugin's module gets from Stim: one per operation, bound to the project root. */
+export interface ProjectPluginHost {
+  /** The project root the operation acts on. */
+  root: string;
+  /** Aborts when the operation is cancelled. */
+  signal: AbortSignal;
+  /**
+   * Runs `file`, an absolute path or a bare name on `PATH`, with `args` in `root` and no shell, under the operation's
+   * environment with `env` added. Resolves with the exit code (null when a signal ended it) and the output for any
+   * exit; rejects when the program cannot start, runs longer than `timeoutMs`, or the operation is cancelled.
+   */
+  exec(
+    file: string,
+    args: readonly string[],
+    options: { timeoutMs: number; env?: Record<string, string> },
+  ): Promise<{ code: number | null; stdout: string; stderr: string }>;
+}
+
+/** One line of `stim doctor` that a project plugin reports. */
+export interface ProjectPluginFinding {
+  level: 'note' | 'cost';
+  title: string;
+  detail: string;
+  fix: string | null;
+}
+
+/**
+ * The iOS build of a project type, as plain functions over plain data. Stim keeps the simulator, the launch, the logs
+ * and the build's process: it runs the program `build` returns and reads the app `result` names.
+ */
+export interface ProjectPluginIos {
+  /** Why Stim never caches this project's builds. */
+  cacheIneligible: string;
+  /** Why the `--scheme` and `--configuration` given cannot build this project; null when they can. */
+  configurationProblem(
+    scheme: string | undefined,
+    configuration: string | null | undefined,
+  ): { message: string; remedy: string } | null;
+  /** The app's bundle id, read before a build; null when the project does not say. */
+  bundleId(root: string): string | null;
+  /** Why a build needs a simulator of its own; Stim then refuses a hosted simulator and a build-only run. */
+  simulator(root: string): { reason: string; buildOnly: { message: string; remedy: string } } | null;
+  /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. */
+  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): boolean | undefined;
+  /**
+   * The build to run in `root` with no shell: `argv[0]` is an absolute path, which may be inside the project.
+   * `simulator` is the udid of the booted simulator the build runs next to, or null for none.
+   */
+  build(input: { root: string; configuration: string | null; simulator: string | null; env: NodeJS.ProcessEnv }): {
+    argv: [string, ...string[]];
+    env: NodeJS.ProcessEnv;
+  };
+  /** The built `.app` and the failure diagnostics, read from the build's output lines and exit; `error` is a spawn failure. */
+  result(run: { lines: readonly string[]; exitCode: number | null; error: string | null }): {
+    app: string | null;
+    diagnostics: string[];
+  };
+  /** What `stim doctor` reports for a project of this type. */
+  doctor(): ProjectPluginFinding[];
+}
+
+/** The targets a project plugin's module serves; `ios` when the manifest declares `targets.ios`. */
+export interface ProjectPluginTargets {
+  ios?: ProjectPluginIos;
+}
+
+/** The ES module a `kinds.project` 2 manifest names in `module`. */
+export interface ProjectPluginModule {
+  createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets | Promise<ProjectPluginTargets>;
 }
 
 export interface ProjectContractResult {
@@ -81,9 +165,9 @@ function kindsError(kinds: unknown, dir: string): string | null {
   const found = kinds.project;
   if (found === undefined)
     return `${dir} is not a project plugin: its stimPlugin.kinds declares ${Object.keys(kinds).join(', ') || 'no kind'}`;
-  return found === PROJECT_API_VERSION
+  return typeof found === 'number' && PROJECT_API_VERSIONS.includes(found)
     ? null
-    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${PROJECT_API_VERSION}: stim engine update`;
+    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${PROJECT_API_VERSIONS.join(' and ')}: stim engine update`;
 }
 
 function idError(id: unknown): string | null {
@@ -128,7 +212,9 @@ function unknownKey(value: Record<string, unknown>, known: readonly string[]): s
 function readCommand(command: unknown, at: string): { command: ProjectPluginCommand } | { error: string } {
   const [executable, ...args] = isStrings(command) ? command : [];
   if (!isStrings(command) || executable === undefined || command.includes(''))
-    return { error: `${at} must be an array of non-empty strings: the executable, then its arguments` };
+    return {
+      error: `${at} must be an array of non-empty strings: the executable, then its arguments`,
+    };
   if (
     executable !== executable.trim() ||
     PLACEHOLDER.test(executable) ||
@@ -151,32 +237,88 @@ function readCommand(command: unknown, at: string): { command: ProjectPluginComm
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a target field this Stim does not know rejects the manifest
-function readTargets(targets: unknown): { targets?: ProjectPluginManifest['targets'] } | { error: string } {
+function readTargets(
+  targets: unknown,
+  version: unknown,
+): { targets?: ProjectPluginManifest['targets'] } | { error: string } {
   const at = 'stimPlugin.project.targets';
   if (targets === undefined) return {};
   if (!isJsonObject(targets)) return { error: `${at} must be an object` };
-  const target = unknownKey(targets, ['android']);
+  const withIos = version === PROJECT_API_VERSION;
+  const target = unknownKey(targets, withIos ? ['android', 'ios'] : ['android']);
   if (target !== undefined)
-    return { error: `${at} declares ${JSON.stringify(target)}; android is the only target this stim builds` };
-  const { android } = targets;
-  if (android === undefined) return { targets: {} };
+    return {
+      error: `${at} declares ${JSON.stringify(target)}; ${withIos ? 'android and ios are the targets' : 'android is the only target'} this stim builds`,
+    };
+  const { android, ios } = targets;
+  if (ios !== undefined && (!isJsonObject(ios) || Object.keys(ios).length > 0))
+    return {
+      error: `${at}.ios must be an empty object: the plugin's module builds it`,
+    };
+  const iosTarget = ios === undefined ? {} : { ios: {} };
+  if (android === undefined) return { targets: iosTarget };
   if (!isJsonObject(android) || !isJsonObject(android.build))
     return { error: `${at}.android must be an object with a build object` };
   const { build } = android;
   const unknown = unknownKey(android, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
   if (unknown !== undefined)
-    return { error: `${at}.android holds ${JSON.stringify(unknown)}, which this stim does not know` };
+    return {
+      error: `${at}.android holds ${JSON.stringify(unknown)}, which this stim does not know`,
+    };
   if (build.output !== 'apk')
-    return { error: `${at}.android.build.output is ${JSON.stringify(build.output)}; it must be "apk"` };
+    return {
+      error: `${at}.android.build.output is ${JSON.stringify(build.output)}; it must be "apk"`,
+    };
   const debug = readCommand(build.debug, `${at}.android.build.debug`);
   if ('error' in debug) return debug;
   const release = build.release === undefined ? null : readCommand(build.release, `${at}.android.build.release`);
   if (release && 'error' in release) return release;
   return {
     targets: {
-      android: { build: { debug: debug.command, ...(release ? { release: release.command } : {}), output: 'apk' } },
+      android: {
+        build: {
+          debug: debug.command,
+          ...(release ? { release: release.command } : {}),
+          output: 'apk',
+        },
+      },
+      ...iosTarget,
     },
   };
+}
+
+const MODULE_SEGMENT = /^(?!\.\.?$)[^\\/:*?"<>|\p{C}]+$/u;
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module is a relative path of plain segments, and only targets.ios needs one
+function moduleError(module: unknown, ios: boolean): string | null {
+  const at = 'stimPlugin.project.module';
+  if (module === undefined)
+    return ios ? `${at} is missing; stimPlugin.project.targets.ios is built by the module it names` : null;
+  if (!ios) return `${at} names a module, and only stimPlugin.project.targets.ios uses one`;
+  return typeof module === 'string' && module.split('/').every((segment) => MODULE_SEGMENT.test(segment))
+    ? null
+    : `${at} is ${JSON.stringify(module)}; it must be a relative path inside the plugin directory, with plain names separated by /`;
+}
+
+/**
+ * The file `module` names in the plugin directory `dir`, both resolved through symbolic links, or why it is not a file
+ * inside that directory.
+ */
+export function containedModule(dir: string, module: string): { file: string } | { error: string } {
+  let base: string;
+  let file: string;
+  try {
+    base = realpathSync(dir);
+    file = realpathSync(join(base, module));
+  } catch (error) {
+    return { error: `its module ${module} cannot be read: ${reason(error)}` };
+  }
+  const inside = relative(base, file);
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+    return {
+      error: `its module ${module} resolves to ${file}, outside the plugin directory ${base}`,
+    };
+  return statSync(file).isFile() ? { file } : { error: `its module ${module} is not a file` };
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the manifest is read, no module is resolved or imported
@@ -200,24 +342,38 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   if (!isJsonObject(manifest)) return failed(`${join(dir, 'package.json')} is not a JSON object`);
   const plugin = isJsonObject(manifest.stimPlugin) ? manifest.stimPlugin : {};
   const block = isJsonObject(plugin.project) ? plugin.project : null;
-  const declared = readTargets(block?.targets);
+  const version = isJsonObject(plugin.kinds) ? plugin.kinds.project : undefined;
+  const declared = readTargets(block?.targets, version);
+  const ios = 'targets' in declared && declared.targets?.ios !== undefined;
   const holder = block && typeof block.id === 'string' ? reserved.get(block.id) : undefined;
   const checks: ManifestCheck[] = [
     { name: 'package.json is a JSON object', error: null },
-    { name: `stimPlugin.kinds declares project ${PROJECT_API_VERSION}`, error: kindsError(plugin.kinds, dir) },
+    {
+      name: `stimPlugin.kinds declares project ${PROJECT_API_VERSIONS.join(' or ')}`,
+      error: kindsError(plugin.kinds, dir),
+    },
     {
       name: 'stimPlugin.project is an object',
       error: block ? null : 'stimPlugin.project must be an object with id, name and markers',
     },
     ...(block
       ? [
-          { name: 'stimPlugin.project.id is a lowercase id', error: idError(block.id) },
+          {
+            name: 'stimPlugin.project.id is a lowercase id',
+            error: idError(block.id),
+          },
           {
             name: 'stimPlugin.project.id is not taken',
             error: holder ? `stimPlugin.project.id ${JSON.stringify(block.id)} is the id of ${holder}` : null,
           },
-          { name: 'stimPlugin.project.name is one printable line', error: nameError(block.name) },
-          { name: 'stimPlugin.project.markers are file names', error: markersError(block.markers) },
+          {
+            name: 'stimPlugin.project.name is one printable line',
+            error: nameError(block.name),
+          },
+          {
+            name: 'stimPlugin.project.markers are file names',
+            error: markersError(block.markers),
+          },
           ...(block.targets === undefined
             ? []
             : [
@@ -226,10 +382,18 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                   error: 'error' in declared ? declared.error : null,
                 },
               ]),
+          ...(version === PROJECT_API_VERSION && (ios || block.module !== undefined)
+            ? [
+                {
+                  name: 'stimPlugin.project.module names the module of targets.ios',
+                  error: moduleError(block.module, ios),
+                },
+              ]
+            : []),
         ]
       : []),
   ];
-  const { id, name, markers } = block ?? {};
+  const { id, name, markers, module } = block ?? {};
   const accepted =
     checks.every((check) => check.error === null) &&
     typeof id === 'string' &&
@@ -240,7 +404,13 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
     kinds: isJsonObject(plugin.kinds) ? plugin.kinds : {},
     checks,
     project: accepted
-      ? { id, name, markers, ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}) }
+      ? {
+          id,
+          name,
+          markers,
+          ...(ios && typeof module === 'string' ? { module } : {}),
+          ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}),
+        }
       : null,
   };
 }
@@ -256,8 +426,9 @@ export function holdsMarkers(root: string, project: ProjectPluginManifest): bool
 }
 
 /**
- * Checks a project plugin's package.json: the kind integer, and the id, name, marker and target rules of
- * `stimPlugin.project`. It reads the manifest only and runs no declared command; the kind has no module to load.
+ * Checks a project plugin's package.json: the kind integer, and the id, name, marker, target and module rules of
+ * `stimPlugin.project`, and that `module` names a file inside the plugin directory. It reads files only: it imports
+ * no module and runs no declared command.
  */
 export async function runProjectContract(options: ProjectContractOptions): Promise<ProjectContractResult[]> {
   const { reference, baseDir } = options;
@@ -270,7 +441,19 @@ export async function runProjectContract(options: ProjectContractOptions): Promi
       },
     ];
   const { bundledProjectIds } = await import('./integrations/projects.ts');
-  return readProjectPlugin(resolve(baseDir, reference), bundledProjectIds()).checks.map(({ name, error }) =>
-    error === null ? { name, passed: true } : { name, passed: false, error },
-  );
+  const dir = resolve(baseDir, reference);
+  const read = readProjectPlugin(dir, bundledProjectIds());
+  const module = read.project?.module;
+  const found = module === undefined ? null : containedModule(dir, module);
+  return [
+    ...read.checks,
+    ...(found
+      ? [
+          {
+            name: 'stimPlugin.project.module is a file inside the plugin directory',
+            error: 'error' in found ? found.error : null,
+          },
+        ]
+      : []),
+  ].map(({ name, error }) => (error === null ? { name, passed: true } : { name, passed: false, error }));
 }
