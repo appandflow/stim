@@ -7,6 +7,7 @@ import {
   readGcReportCache,
   easMachineStateRoot,
   GC_REPORT_STALE_MS,
+  GC_REPORT_IDLE_REFRESH_MS,
 } from '@stim-cli/core/state';
 import { stat } from 'node:fs/promises';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
@@ -76,7 +77,7 @@ const MISSING_ROOT_RETRY_MS = 10 * 60_000;
 const missingRootRetryAt = new Map<string, number>();
 let lastAttempted: string | undefined;
 
-/** Refreshes the due marks of known roots; true once every root was tried, false when it stopped early. */
+/** Refreshes the due marks of known roots; false when pressure work took the disk or the config is unreadable. */
 export async function refreshKnownMarks(
   input: MarkRefreshInput,
   operation: StimContext,
@@ -132,7 +133,7 @@ export async function refreshKnownMarks(
       if (error instanceof MarkInterrupted) return false;
       if (error instanceof MissingMarkRoot) missingRootRetryAt.set(path, Date.now() + MISSING_ROOT_RETRY_MS);
       log?.('debug', 'gc_mark_refresh_failed', error instanceof Error ? error.message : String(error), { root: path });
-      if (error instanceof Unanswered) return false;
+      if (error instanceof Unanswered) return true;
     } finally {
       operation.signal.removeEventListener('abort', cancel);
     }
@@ -141,13 +142,13 @@ export async function refreshKnownMarks(
   return true;
 }
 
-const REPORT_IDLE_REFRESH_MS = 60 * 60_000;
+const REPORT_BUDGET_MS = 15 * 60_000;
 let reportFailedAt = -Infinity;
 
 /**
  * Sweeps the shared gc report into `$STIM_HOME/gc/report-cache.json` right after a complete mark refresh, so its plan
- * reads fresh marks: once the cached report is `GC_REPORT_STALE_MS` old and a mark was written after it, or an hour
- * old, and not within `GC_REPORT_STALE_MS` of a failed sweep.
+ * reads fresh marks: once the cached report is `GC_REPORT_STALE_MS` old and a mark was written after it, or
+ * `GC_REPORT_IDLE_REFRESH_MS` old, and not within `GC_REPORT_STALE_MS` of a failed sweep. A sweep past 15 minutes fails.
  */
 export async function refreshGcReport(operation: StimContext, log?: DeviceReading['log']): Promise<void> {
   // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- swept after a complete mark refresh
@@ -157,18 +158,30 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
     const measuredAt = Date.parse(cached.measuredAt);
     const age = Date.now() - measuredAt;
     if (age < GC_REPORT_STALE_MS) return;
-    if (age < REPORT_IDLE_REFRESH_MS && !readGcMarks().some(({ markedAt }) => Date.parse(markedAt) > measuredAt))
+    if (age < GC_REPORT_IDLE_REFRESH_MS && !readGcMarks().some(({ markedAt }) => Date.parse(markedAt) > measuredAt))
       return;
   }
   const { sweepGcReport, saveGcReportCache } = await import('../commands/gc.ts');
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new Error(`the gc report sweep passed its ${REPORT_BUDGET_MS / 60_000} minute budget`)),
+    REPORT_BUDGET_MS,
+  );
+  const signal = AbortSignal.any([operation.signal, deadline.signal]);
+  const bounded = { ...operation, signal };
+  inheritDeclaredSpawns(operation, bounded);
+  operationState(bounded).runSignal = signal;
   try {
-    const { cache } = await sweepGcReport({ operation, easLedgerRoot: easMachineStateRoot(operation.env) });
-    operation.signal.throwIfAborted();
+    const { cache } = await sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(operation.env) });
+    signal.throwIfAborted();
     saveGcReportCache(cache);
   } catch (error) {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation.signal.throwIfAborted();
     reportFailedAt = Date.now();
-    log?.('warn', 'gc_report_refresh_failed', error instanceof Error ? error.message : String(error));
+    const reason = deadline.signal.aborted ? deadline.signal.reason : error;
+    log?.('warn', 'gc_report_refresh_failed', reason instanceof Error ? reason.message : String(reason));
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -10,9 +10,12 @@ import {
 } from '@stim-cli/core/state';
 import { writeCacheFile } from '../cache-file.ts';
 import { runGc } from '../commands/gc.ts';
-import { runMaintenanceAtLevel, type LevelRun } from '../stimd/passes/level-run.ts';
+import { measureLevel, runMaintenanceAtLevel, type LevelRun } from '../stimd/passes/level-run.ts';
 
-vi.mock('../stimd/passes/level-run.ts', () => ({ runMaintenanceAtLevel: vi.fn<typeof runMaintenanceAtLevel>() }));
+vi.mock('../stimd/passes/level-run.ts', () => ({
+  measureLevel: vi.fn<typeof measureLevel>(),
+  runMaintenanceAtLevel: vi.fn<typeof runMaintenanceAtLevel>(),
+}));
 
 const PRESSURE: DaemonPressure = {
   level: 'normal',
@@ -43,6 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation((line: string) => void out.push(line));
   vi.spyOn(console, 'error').mockImplementation((line: string) => void err.push(line));
   vi.clearAllMocks();
+  vi.mocked(measureLevel).mockResolvedValue(PRESSURE);
   vi.mocked(runMaintenanceAtLevel).mockResolvedValue({
     pressure: PRESSURE,
     level: 'normal',
@@ -129,6 +133,15 @@ test.each([
   out = [];
   await runGc({ dryRun: true, json: true });
   expect(JSON.parse(out[0] ?? '')).toMatchObject({ measured: { from: 'cache', at: printed.measured.at } });
+  expect(runMaintenanceAtLevel).toHaveBeenCalledOnce();
+});
+
+test('a cached report read at another pressure level is measured again at the level the machine measures now', async () => {
+  cache(new Date().toISOString());
+  vi.mocked(measureLevel).mockResolvedValue({ ...PRESSURE, level: 'high', disk: 'high' });
+  await runGc({ dryRun: true, json: true });
+  expect(JSON.parse(out[0] ?? '')).toMatchObject({ measured: { from: 'scan' } });
+  expect(err.join('\n')).toMatch(/measured at normal pressure and the machine measures high now/);
   expect(runMaintenanceAtLevel).toHaveBeenCalledOnce();
 });
 

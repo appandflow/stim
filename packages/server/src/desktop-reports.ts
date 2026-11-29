@@ -106,6 +106,7 @@ export class DesktopReports {
       return () => {};
     }
     const entry = this.entry(target);
+    if (entry.cached && !entry.pending) this.reseed(entry);
     if (!this.fresh(entry) && !entry.pending) this.start(entry);
     entry.listeners.add(listener);
     const snapshot = this.snapshot(entry);

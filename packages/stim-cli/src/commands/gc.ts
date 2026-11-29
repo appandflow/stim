@@ -9,7 +9,7 @@ import { dirname, sep } from 'node:path';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import {
   GC_REPORT_CACHE_VERSION,
-  GC_REPORT_STALE_MS,
+  GC_REPORT_IDLE_REFRESH_MS,
   gcReportCacheFile,
   gcReportFile,
   readGcReportCache,
@@ -28,7 +28,7 @@ import { formatBytes, listMountedVolumes } from '../fs-util.ts';
 import { formatElapsed, formatLongDuration, plural } from '../command-output.ts';
 import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
-import { runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
+import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { writeCacheFile } from '../cache-file.ts';
@@ -331,12 +331,13 @@ export async function sweepGcReport(deps: GcDependencies): Promise<{ cache: GcRe
   };
 }
 
-/** Writes `cache` to `$STIM_HOME/gc/report-cache.json` unless the file holds a report measured later. */
-export function saveGcReportCache(cache: GcReportCache): void {
+/** Writes `cache` to `$STIM_HOME/gc/report-cache.json` unless the file holds a report measured later; false when it did not. */
+export function saveGcReportCache(cache: GcReportCache): boolean {
   const current = readGcReportCache();
   // Two writers that both read before either renames can leave the older report; it is rebuildable and the next refresh replaces it.
-  if (current && Date.parse(current.measuredAt) > Date.parse(cache.measuredAt)) return;
+  if (current && Date.parse(current.measuredAt) > Date.parse(cache.measuredAt)) return false;
   writeCacheFile(gcReportCacheFile(), cache);
+  return true;
 }
 
 async function readGcParts(
@@ -542,30 +543,35 @@ function saveGcDetail(lines: readonly string[]): string {
 }
 
 /**
- * A dry run's answer from the shared report: the cached one, or, when `--refresh` asks or none is cached, one this
- * process sweeps and caches; null for `--pressure`, which scans in this process since the report holds only the
- * measured level's plan.
+ * A dry run's answer from the shared report: the cached one while the machine measures the level it was read at, or,
+ * when `--refresh` asks, none is cached or the level changed, one this process sweeps and caches; null for
+ * `--pressure`, which scans in this process since the report holds only the measured level's plan.
  */
 async function sharedDryRun(
   opts: GcOptions,
   deps: GcDependencies,
-): Promise<{ cache: GcReportCache; from: 'cache' | 'scan' } | null> {
+): Promise<{ cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean } | null> {
   // @ref LLP 0001#stim-gc-deletes-by-default -- a dry run answers from the cached report unless --refresh
   if (opts.pressure) return null;
   const cached = opts.refresh ? null : readGcReportCache();
-  if (cached) return { cache: cached, from: 'cache' };
-  console.error(
-    opts.refresh
-      ? 'Stim: measuring the gc report again in this process, which can take minutes.'
-      : 'Stim: no gc report is cached yet; measuring one in this process, which can take minutes.',
-  );
+  if (cached) {
+    const { level } = await measureLevel(deps.operation);
+    if (level === cached.report.level) return { cache: cached, from: 'cache', saved: false };
+    console.error(
+      `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
+    );
+  } else
+    console.error(
+      opts.refresh
+        ? 'Stim: measuring the gc report again in this process, which can take minutes.'
+        : 'Stim: no gc report is cached yet; measuring one in this process, which can take minutes.',
+    );
   const { cache } = await sweepGcReport(deps);
-  saveGcReportCache(cache);
-  return { cache, from: 'scan' };
+  return { cache, from: 'scan', saved: saveGcReportCache(cache) };
 }
 
 function printSharedDryRun(
-  { cache, from }: { cache: GcReportCache; from: 'cache' | 'scan' },
+  { cache, from, saved }: { cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean },
   opts: GcOptions,
 ): GcExecutionResult {
   const payload = {
@@ -573,7 +579,7 @@ function printSharedDryRun(
     measured: { from, at: cache.measuredAt, parts: cache.parts },
   } as unknown as GcRunPayload;
   const age = Date.now() - Date.parse(cache.measuredAt);
-  if (from === 'cache' && age > GC_REPORT_STALE_MS)
+  if (from === 'cache' && age > GC_REPORT_IDLE_REFRESH_MS)
     console.error(
       `Stim: the cached gc report is ${formatLongDuration(age)} old; stimd refreshes it while daemon.mode is on and pressure is normal. Run stim gc --dry-run --refresh to measure it now.`,
     );
@@ -582,7 +588,7 @@ function printSharedDryRun(
   console.log(
     from === 'cache'
       ? `Cached report measured ${formatLongDuration(age)} ago, at ${cache.measuredAt}; stim gc --dry-run --refresh measures again.`
-      : `Measured at ${cache.measuredAt}; the cached report is updated.`,
+      : `Measured at ${cache.measuredAt}; ${saved ? 'the cached report is updated' : 'the cached report, measured later, is kept'}.`,
   );
   const detail = saveGcDetail(gcDetailLines(run));
   for (const line of formatGcSummary(run, { act: false, chosen: false, detail })) console.log(line);

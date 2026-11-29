@@ -31,10 +31,13 @@ A dry run answers from the cached gc report in
 `$STIM_HOME/gc/report-cache.json`, the one Stim Desktop and phone machine
 details read (LLP 0012, "The gc report answers from its cache"), and prints
 when it was measured; `--json` adds `measured` with the report's time and each
-part's (plan, sections, inventory). A report older than 15 minutes still
-answers and says so on stderr, with the `--refresh` command. With no cached
-report, or with `--refresh`, the dry run sweeps the same report in its own
-process, prints it and caches it. `--pressure` scans in its own process and
+part's (plan, sections, inventory). A report older than an hour still answers
+and says so on stderr, with the `--refresh` command. With no cached report,
+with `--refresh`, or when the machine measures another pressure level than the
+one the report was read at, the dry run sweeps the same report in its own
+process, prints it and caches it. Like the report stimd writes, that sweep
+reads build-state sizes only from the disk-usage cache and walks no unknown
+dependency size. `--pressure` scans in its own process and
 leaves the cache as it is, since the cached plan holds only the measured
 level. `--refresh` without `--dry-run` is refused: an acting `stim gc`, a
 maintenance pass and Stim Desktop's Free space never read the cached report
@@ -45,7 +48,8 @@ Maintainer decision: "could gc defaults to cached, but have refresh flag or smt"
 Maintainer decision: "same way automatic maintenance and desktop will work?", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
 
 Chosen by the implementing agent, not the maintainer: the `measured` field,
-answering from a cached report of any age with a note past 15 minutes,
+answering from a cached report of any age with a note past an hour, sweeping
+again when the measured level changed, the sweep's report-mode reads,
 `--pressure` scanning in process, and refusing `--refresh` without
 `--dry-run`.
 
@@ -67,9 +71,11 @@ measures high or critical pressure and `off` cancel it, and shutdown waits for
 it. After a refresh that tried
 every known root, stimd sweeps the report when the cached one is 15 minutes
 old and a mark was written after it, or an hour old, and not within 15 minutes
-of a failed sweep. It writes the file unless it already holds a report
-measured later. Under `off`, or with no stimd, the report ages; readers show
-its age and the `--refresh` command. stim-server sweeps in process only when
+of a failed sweep; a sweep past 15 minutes fails. It writes the file unless it
+already holds a report measured later. Under `off` or `report`, at high or
+critical pressure, or with no stimd, the report ages; readers show its age and
+the `--refresh` command, and a dry run at another level sweeps again. An
+acting pass does not refresh it (#6624). stim-server sweeps in process only when
 the report is missing or Desktop asks for fresh, and writes the same file.
 Nothing deletes from the report: each deleting path reads its candidates
 again first.

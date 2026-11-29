@@ -244,7 +244,7 @@ test.each(['generation', 'device'] as const)('changed holder %s keeps its previo
   expect(readFileSync(gcMarkFile(root), 'utf8')).toBe(before);
 });
 
-test('later due roots refresh across successive batches when the first root repeatedly exhausts its budget', async () => {
+test('later due roots refresh across successive batches when the first root repeatedly exhausts its budget, and each batch lets the gc report refresh', async () => {
   save(day, 0);
   const later = join(base, 'later');
   mkdirSync(later);
@@ -272,7 +272,7 @@ test('later due roots refresh across successive batches when the first root repe
   const first = batch();
   await vi.waitFor(() => expect(attempts).toBe(1));
   await vi.advanceTimersByTimeAsync(3_000);
-  await first;
+  expect(await first).toBe(true);
   expect(completed).toBe(0);
   for (const attempt of [2, 3]) {
     await vi.advanceTimersByTimeAsync(10 * minute);
@@ -283,7 +283,7 @@ test('later due roots refresh across successive batches when the first root repe
       expect(readGcMark(later)?.markedAt).toBeDefined();
     } finally {
       await vi.advanceTimersByTimeAsync(3_000);
-      await next;
+      expect(await next).toBe(true);
     }
   }
   expect(hungRead()).toBeNull();
@@ -413,7 +413,7 @@ test.each([
   expect(readGcReportCache()?.measuredAt === fresh.measuredAt).toBe(sweeps === 1);
 });
 
-test('a gc report sweep that is aborted writes nothing, and one that fails waits before stimd sweeps again', async () => {
+test('a gc report sweep that is aborted writes nothing, one that fails waits before stimd sweeps again, and one past its budget fails', async () => {
   const controller = new AbortController();
   vi.mocked(sweepGcReport).mockImplementation(async () => {
     controller.abort(new Error('stimd is stopping'));
@@ -430,7 +430,21 @@ test('a gc report sweep that is aborted writes nothing, and one that fails waits
   await refreshGcReport(testContext());
   expect(sweepGcReport).not.toHaveBeenCalled();
   vi.advanceTimersByTime(16 * minute);
-  vi.mocked(sweepGcReport).mockResolvedValue({ cache: report(new Date().toISOString()), payload: PAYLOAD });
-  await refreshGcReport(testContext());
+  vi.mocked(sweepGcReport).mockImplementation(
+    ({ operation }) =>
+      new Promise((_resolve, reject) =>
+        operation?.signal.addEventListener('abort', () => reject(operation.signal.reason), { once: true }),
+      ),
+  );
+  log.mockClear();
+  const hung = refreshGcReport(testContext(), log);
+  await vi.advanceTimersByTimeAsync(15 * minute);
+  await hung;
   expect(sweepGcReport).toHaveBeenCalledOnce();
+  expect(log).toHaveBeenCalledWith(
+    'warn',
+    'gc_report_refresh_failed',
+    'the gc report sweep passed its 15 minute budget',
+  );
+  expect(readGcReportCache()).toBeNull();
 });

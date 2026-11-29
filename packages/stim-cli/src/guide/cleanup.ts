@@ -551,8 +551,9 @@ After updating Stim Host, unregister and register the helper again.`,
   measured; JSON adds measured {from, at, parts}, each part's time no older
   than its rows. stimd sweeps it again after refreshing gc marks once it is 15
   minutes old and a mark changed, or an hour old, while daemon.mode is on and
-  pressure is normal; otherwise it ages, and a report older than 15 minutes
-  says so on stderr. With no cached report or with --refresh, the dry run
+  pressure is normal; otherwise it ages, and a report older than an hour says
+  so on stderr. With no cached report, with --refresh, or when the machine
+  measures another pressure level than the report's, the dry run
   scans in its own process (measured.from scan) and caches what it read;
   --pressure scans and leaves the cache as it is. The cached sweep reads
   build-state sizes only from the disk-usage cache, so a stale one is

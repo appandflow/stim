@@ -79,8 +79,11 @@ export function readGcLog(file: string = gcLogFile()): (GcLogRecord | GcLogEntry
 
 export const GC_REPORT_CACHE_VERSION = 2;
 
-/** A cached gc report older than this is stale: readers say so and stimd sweeps it again; about three of the slowest sweeps seen (#6606). */
+/** stimd sweeps a cached gc report this old once a gc mark changed after it; about three of the slowest sweeps seen (#6606). */
 export const GC_REPORT_STALE_MS: number = 15 * 60_000;
+
+/** stimd sweeps a cached gc report this old even when no gc mark changed; a dry run calls an older one stale. */
+export const GC_REPORT_IDLE_REFRESH_MS: number = 60 * 60_000;
 
 /** The parts of a gc report, in the order a sweep reads them: the maintenance plan, the storage sections, the inventory. */
 export type GcReportPart = 'plan' | 'sections' | 'inventory';

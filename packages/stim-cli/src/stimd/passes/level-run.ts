@@ -67,7 +67,7 @@ export interface LevelRun {
 }
 
 /** Measures disk and memory once and classifies them as the daemon would. */
-async function measureLevel(operation?: StimContext): Promise<DaemonPressure> {
+export async function measureLevel(operation?: StimContext): Promise<DaemonPressure> {
   const config = loadConfig();
   const { thresholds } = diskThresholds(config, operation?.env);
   const [disk, memory] = await Promise.all([
