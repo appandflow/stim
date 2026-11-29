@@ -196,13 +196,14 @@ export async function listStatusCacheEntriesAsync(signal?: AbortSignal): Promise
 }
 
 /**
- * A worktree's cached pull request lookup: the branch and HEAD it was looked up for, and when. `containsHead` and
- * `endedAt` (epoch milliseconds) carry the lookup's pull request facts; entries written before them leave them out.
- * `partial` marks a lookup made without the title, checks and review decision.
+ * A worktree's cached pull request lookup: the branch and HEAD it was looked up for, and when. A null branch is a
+ * detached HEAD looked up by commit. `containsHead` and `endedAt` (epoch milliseconds) carry the lookup's pull request
+ * facts; entries written before them leave them out. `partial` marks a lookup made without the title, checks and
+ * review decision.
  */
 export interface PullRequestCacheEntry {
   path: string;
-  branch: string;
+  branch: string | null;
   head: string;
   checkedAt: string;
   pullRequest: WorktreePullRequest | null;
@@ -244,7 +245,8 @@ function pullRequestOf(value: unknown): WorktreePullRequest | null | undefined {
 /** The cached pull request lookup of the worktree at `path`, or null before one succeeded. */
 export function readPullRequestCache(path: string): PullRequestCacheEntry | null {
   const entry = readJsonObject(pullRequestCacheFile(path));
-  if (!entry || entry.path !== path || typeof entry.branch !== 'string' || typeof entry.head !== 'string') return null;
+  if (!entry || entry.path !== path || typeof entry.head !== 'string') return null;
+  if (typeof entry.branch !== 'string' && entry.branch !== null) return null;
   if (typeof entry.checkedAt !== 'string') return null;
   const pullRequest = pullRequestOf(entry.pullRequest);
   if (pullRequest === undefined) return null;

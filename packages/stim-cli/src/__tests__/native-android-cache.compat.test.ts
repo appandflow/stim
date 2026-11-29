@@ -12,10 +12,10 @@ test.each([false, true])(
   async (v3) => {
     const sdk = androidHome();
     const signer = findBuildTool(['apksigner'], { home: sdk });
-    const aapt = findBuildTool(['aapt'], { home: sdk });
+    const aapt2 = findBuildTool(['aapt2'], { home: sdk });
     const executor = getExecutor();
     const keytool = executor.findExecutable('keytool');
-    if (!signer || !aapt || !keytool) throw new Error('Android SDK apksigner/aapt and a JDK keytool are required.');
+    if (!signer || !aapt2 || !keytool) throw new Error('Android SDK apksigner/aapt2 and a JDK keytool are required.');
     const platform = (await readdir(join(sdk, 'platforms')))
       .filter((name) => /^android-\d+$/.test(name))
       .toSorted((a, b) => Number(b.slice(8)) - Number(a.slice(8)))[0];
@@ -33,24 +33,9 @@ test.each([false, true])(
     try {
       await command(process.execPath, [cli, 'settings', 'set', 'iosSimulatorApp', 'stim-desktop']);
       await command(process.execPath, [cli, 'settings', 'set', 'androidEmulatorApp', 'stim-desktop']);
-      const manifest = join(root, 'AndroidManifest.xml');
-      const unsigned = join(root, 'unsigned.apk');
       const signed = join(root, 'signed.apk');
+      const split = join(root, 'split.apk');
       const key = join(root, 'fixture.jks');
-      await writeFile(
-        manifest,
-        '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.stim.cache.compat" android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="23"/><application android:hasCode="false" android:label="Cache probe"/></manifest>',
-      );
-      await command(aapt.path, [
-        'package',
-        '-f',
-        '-M',
-        manifest,
-        '-I',
-        join(sdk, 'platforms', platform, 'android.jar'),
-        '-F',
-        unsigned,
-      ]);
       await command(keytool, [
         '-genkeypair',
         '-keystore',
@@ -69,22 +54,41 @@ test.each([false, true])(
         'CN=Stim cache compatibility',
         '-noprompt',
       ]);
-      await command(signer.path, [
-        'sign',
-        '--v2-signing-enabled',
-        'true',
-        '--v3-signing-enabled',
-        String(v3),
-        '--ks',
-        key,
-        '--ks-pass',
-        'pass:fixture-pass',
-        '--key-pass',
-        'pass:fixture-pass',
-        '--out',
-        signed,
-        unsigned,
-      ]);
+      const apk = async (output: string, attributes: string) => {
+        const manifest = join(root, 'AndroidManifest.xml');
+        const unsigned = join(root, 'unsigned.apk');
+        await writeFile(
+          manifest,
+          `<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.stim.cache.compat" ${attributes}android:versionCode="1" android:versionName="1"><uses-sdk android:minSdkVersion="23"/><application android:hasCode="false" android:label="Cache probe"/></manifest>`,
+        );
+        await command(aapt2.path, [
+          'link',
+          '-o',
+          unsigned,
+          '-I',
+          join(sdk, 'platforms', platform, 'android.jar'),
+          '--manifest',
+          manifest,
+        ]);
+        await command(signer.path, [
+          'sign',
+          '--v2-signing-enabled',
+          'true',
+          '--v3-signing-enabled',
+          String(v3),
+          '--ks',
+          key,
+          '--ks-pass',
+          'pass:fixture-pass',
+          '--key-pass',
+          'pass:fixture-pass',
+          '--out',
+          output,
+          unsigned,
+        ]);
+      };
+      await apk(signed, '');
+      await apk(split, 'split="config.x86_64" ');
       const context = testContext({ home, cwd: root, projectRoot: root });
       const cache = nativeAndroidCache(sdk, null, () => 'dev.stim.cache.compat', context);
       const target = {
@@ -100,6 +104,9 @@ test.each([false, true])(
       expect(await materializeNativeApk(target.key, stored, sdk, null, context)).toMatchObject({
         androidPackage: 'dev.stim.cache.compat',
       });
+      await expect(cache.store({ ...target, key: 'native-compat-split', sourcePath: split })).rejects.toThrow(
+        'The native APK is not a standalone Android package.',
+      );
       const before = await readFile(stored);
       const controller = new AbortController();
       controller.abort();

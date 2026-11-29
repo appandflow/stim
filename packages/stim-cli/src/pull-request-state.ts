@@ -40,7 +40,7 @@ function statusPullRequest(fact: PullRequestFact, checkedAt: string): WorktreePu
  * for the same pull request, and the checks and review decision cached for the same HEAD.
  */
 function recordPullRequestLookup(
-  { path, branch, head }: { path: string; branch: string; head: string },
+  { path, branch, head }: { path: string; branch: string | null; head: string },
   fact: PullRequestFact | null,
   checkedAt: string,
 ): void {
@@ -89,12 +89,13 @@ function lookupOf(cached: PullRequestCacheEntry): PullRequestLookup | null {
 }
 
 /**
- * The cached lookup of the worktree at `path` when it was made for `branch` at `head` less than `maxAgeMs` ago, with
- * the title, checks and review decision when `detail` asks for them. Null when the cache cannot answer, which includes
- * an entry written before it recorded whether the pull request contains HEAD. The cached fact carries no detail.
+ * The cached lookup of the worktree at `path` when it was made for `branch` (null for a detached HEAD) at `head` less
+ * than `maxAgeMs` ago, with the title, checks and review decision when `detail` asks for them. Null when the cache
+ * cannot answer, which includes an entry written before it recorded whether the pull request contains HEAD. The cached
+ * fact carries no detail.
  */
 export function cachedPullRequest(
-  { path, branch, head }: { path: string; branch: string; head: string },
+  { path, branch, head }: { path: string; branch: string | null; head: string },
   { maxAgeMs, detail = false, now = Date.now }: { maxAgeMs: number; detail?: boolean; now?: () => number },
 ): PullRequestLookup | null {
   const cached = readPullRequestCache(path);

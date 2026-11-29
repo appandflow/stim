@@ -1805,7 +1805,11 @@ test(
   GIT_REMOVAL_TIMEOUT_MS,
 );
 
-function answerGh(pullsOf: (branch: string) => object[], calls: { cwd?: string; args: string[] }[] = []) {
+function answerGh(
+  pullsOf: (branch: string) => object[],
+  calls: { cwd?: string; args: string[] }[] = [],
+  pullsOfCommit: (head: string) => object[] | null = () => null,
+) {
   const current = getExecutor();
   setExecutor({
     ...current,
@@ -1818,11 +1822,13 @@ function answerGh(pullsOf: (branch: string) => object[], calls: { cwd?: string; 
     runFileAsync: async (file, args: string[], opts) => {
       if (file !== 'gh') return current.runFileAsync(file, args, opts);
       calls.push({ cwd: opts?.cwd, args });
-      const fields = args.flatMap((arg) => {
-        const variable = /^(b\d+)=(.*)$/s.exec(arg);
-        return variable ? [[variable[1], { nodes: pullsOf(variable[2]!) }]] : [];
+      const fields = args.flatMap((arg): [string, unknown][] => {
+        const [, alias = '', kind, value = ''] = /^((b|c)\d+)=(.*)$/s.exec(arg) ?? [];
+        if (kind === 'b') return [[alias, { nodes: pullsOf(value) }]];
+        const nodes = kind === 'c' ? pullsOfCommit(value) : null;
+        return kind === 'c' ? [[alias, nodes && { associatedPullRequests: { nodes } }]] : [];
       });
-      return JSON.stringify({ data: { repository: Object.fromEntries(fields) } });
+      return JSON.stringify({ data: { repository: { nameWithOwner: 'o/r', ...Object.fromEntries(fields) } } });
     },
   });
   return calls;
@@ -2309,6 +2315,104 @@ test('gc removes a worktree whose pull request merged or closed only when nothin
   for (const name of ['unsaved', 'wip', 'gone', 'noPr']) expect(existsSync(worktrees[name]!)).toBe(true);
 }, 240_000);
 
+test('gc removes a detached worktree only when a merged pull request of the repository has its HEAD as head or contains it', async () => {
+  const { git } = gitRepoWithWorktrees([]);
+  const detached = (name: string) => {
+    const path = join(projects, name);
+    git(`worktree add -q --detach "${path}" main`);
+    writeFileSync(join(path, `${name}.txt`), name);
+    git(`add ${name}.txt`, path);
+    git(`commit -q -m ${name}`, path);
+    upsertProject(path, { metroPort: null });
+    return { path, head: git('rev-parse HEAD', path).trim() };
+  };
+  const pull = (number: number, state: string, headRefOid: string, base = 'o/r') => ({
+    number,
+    url: `https://github.com/o/r/pull/${number}`,
+    state,
+    headRefOid,
+    mergedAt: '2026-09-01T00:00:00Z',
+    closedAt: '2026-09-01T00:00:00Z',
+    baseRepository: { nameWithOwner: base },
+  });
+  const commitPulls = new Map<string, object[]>();
+  const shipped = detached('shipped');
+  commitPulls.set(shipped.head, [pull(1, 'MERGED', shipped.head)]);
+  const ancestor = detached('ancestor');
+  git('commit -q --allow-empty -m later', ancestor.path);
+  commitPulls.set(ancestor.head, [pull(2, 'MERGED', git('rev-parse HEAD', ancestor.path).trim())]);
+  git(`checkout -q --detach ${ancestor.head}`, ancestor.path);
+  const past = detached('past');
+  git('commit -q --allow-empty -m local', past.path);
+  commitPulls.set(git('rev-parse HEAD', past.path).trim(), [pull(3, 'MERGED', past.head)]);
+  const open = detached('open');
+  commitPulls.set(open.head, [pull(4, 'OPEN', open.head)]);
+  const closed = detached('closed');
+  commitPulls.set(closed.head, [pull(5, 'CLOSED', closed.head)]);
+  const fork = detached('fork');
+  commitPulls.set(fork.head, [pull(6, 'MERGED', fork.head, 'someone/r')]);
+  const moved = detached('moved');
+  commitPulls.set(moved.head, [pull(7, 'MERGED', moved.head)]);
+  const kept = [past, open, closed, fork, detached('unknown')];
+  const byName = async (dryRun: boolean) => {
+    const { payload } = await gcJson({ dryRun, pressure: 'normal' });
+    return new Map(payload.sections.linkedWorktrees.map((w: { path: string }) => [basename(w.path), w]));
+  };
+
+  const current = getExecutor();
+  setExecutor({
+    ...current,
+    findExecutable: (name) => (name === 'gh' ? '/usr/bin/gh' : current.findExecutable(name)),
+    runFileAsync: async (file, args, opts) => {
+      if (file === 'gh')
+        throw Object.assign(new Error('Command failed: gh api graphql'), { status: 1, stderr: 'HTTP 502' });
+      return current.runFileAsync(file, args, opts);
+    },
+  });
+  expect((await byName(true)).get('shipped')).toMatchObject({
+    willRemove: false,
+    reason: 'unpushed',
+    detail: expect.stringContaining('its pull request was not checked'),
+  });
+  await checkWorktrees();
+  expect((await byName(true)).get('shipped')).toMatchObject({ willRemove: false, reason: 'unpushed' });
+  setExecutor(current);
+
+  const ghCalls = answerGh(
+    () => [],
+    [],
+    (head) => commitPulls.get(head) ?? null,
+  );
+  await checkWorktrees();
+  const checked = await byName(true);
+  expect(checked.get('shipped')).toMatchObject({ willRemove: true, detail: 'PR #1 merged' });
+  expect(checked.get('ancestor')).toMatchObject({ willRemove: true, detail: 'PR #2 merged' });
+  for (const { path } of kept)
+    expect(checked.get(basename(path))).toMatchObject({ willRemove: false, reason: 'unpushed', pullRequest: null });
+  expect(ghCalls.map(({ args }) => args.at(-1))).toEqual([
+    expect.stringMatching(/c\d+: object\(oid: \$c\d+\) \{ \.\.\. on Commit \{ associatedPullRequests/),
+  ]);
+
+  expect(checked.get('moved')).toMatchObject({ willRemove: true, detail: 'PR #7 merged' });
+
+  const plan = sweepPasses.planWorktrees;
+  const spy = vi.spyOn(sweepPasses, 'planWorktrees').mockImplementation(async (...args) => {
+    const planned = await plan(...args);
+    if (planned.actions.some((action) => action.target === moved.path))
+      git('commit -q --allow-empty -m after-plan', moved.path);
+    return planned;
+  });
+  try {
+    await gcJson({ pressure: 'normal' });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(existsSync(shipped.path)).toBe(false);
+  expect(existsSync(ancestor.path)).toBe(false);
+  expect(git('log -1 --format=%s', moved.path).trim()).toBe('after-plan');
+  for (const { path } of [...kept, moved]) expect(existsSync(path)).toBe(true);
+}, 240_000);
+
 test('a signed-out or unresponsive gh is asked once per repository per worktree check, and every worktree says why', async () => {
   const { worktrees } = gitRepoWithWorktrees(['one', 'two']);
   for (const path of Object.values(worktrees)) upsertProject(path, { metroPort: null });
@@ -2452,24 +2556,43 @@ test('a gc dry run lists simulators and AVDs the same number of times however ma
 }, 60_000);
 
 test('worktree remove accepts local-only commits that a merged pull request holds, not a closed one', async () => {
-  const { worktrees } = gitRepoWithWorktrees(['squashed', 'closed']);
+  const { worktrees, git: repoGit } = gitRepoWithWorktrees(['squashed', 'closed']);
   const git = (args: string, cwd: string) =>
     execSync(`git ${args}`, { cwd, encoding: 'utf-8', timeout: 15_000 }).trim();
+  for (const name of ['detached', 'detachedOpen']) {
+    worktrees[name] = join(projects, name);
+    repoGit(`worktree add -q --detach "${worktrees[name]}" main`);
+  }
   const heads: Record<string, string> = {};
-  for (const name of ['squashed', 'closed']) {
+  const names = ['squashed', 'closed', 'detached', 'detachedOpen'];
+  for (const name of names) {
     writeFileSync(join(worktrees[name]!, 'change.txt'), name);
     git('add change.txt', worktrees[name]!);
     git(`commit -q -m ${name}`, worktrees[name]!);
     heads[name] = git('rev-parse HEAD', worktrees[name]!);
   }
-  const state: Record<string, string> = { squashed: 'MERGED', closed: 'CLOSED' };
+  const state: Record<string, string> = {
+    squashed: 'MERGED',
+    closed: 'CLOSED',
+    detached: 'MERGED',
+    detachedOpen: 'OPEN',
+  };
   const current = getExecutor();
   const runFile: typeof current.runFile = (file, args, opts) => {
     if (file !== 'gh') return current.runFile(file, args, opts);
-    const branch = args.find((arg) => arg.startsWith('b0='))!.slice(3);
-    const pull = { number: 7, url: 'https://github.com/o/r/pull/7', state: state[branch], headRefOid: heads[branch] };
-    const nodes = [{ ...pull, mergedAt: '2026-09-01T00:00:00Z', closedAt: '2026-09-01T00:00:00Z' }];
-    return JSON.stringify({ data: { repository: { b0: { nodes } } } });
+    const branch = args.find((arg) => arg.startsWith('b0='))?.slice(3);
+    const name = branch ?? names.find((n) => heads[n] === args.find((arg) => arg.startsWith('c0='))?.slice(3)) ?? '';
+    const pull = { number: 7, url: 'https://github.com/o/r/pull/7', state: state[name], headRefOid: heads[name] };
+    const nodes = [
+      {
+        ...pull,
+        mergedAt: '2026-09-01T00:00:00Z',
+        closedAt: '2026-09-01T00:00:00Z',
+        baseRepository: { nameWithOwner: 'o/r' },
+      },
+    ];
+    const answer = branch ? { b0: { nodes } } : { nameWithOwner: 'o/r', c0: { associatedPullRequests: { nodes } } };
+    return JSON.stringify({ data: { repository: answer } });
   };
   setExecutor({
     ...current,
@@ -2482,9 +2605,13 @@ test('worktree remove accepts local-only commits that a merged pull request hold
   await captureLog(async () => {
     expect(await removeWorktreeTarget(worktrees.squashed)).toBe(true);
     expect(await removeWorktreeTarget(worktrees.closed)).toBe(false);
+    expect(await removeWorktreeTarget(worktrees.detached)).toBe(true);
+    expect(await removeWorktreeTarget(worktrees.detachedOpen)).toBe(false);
   });
   expect(existsSync(worktrees.squashed!)).toBe(false);
   expect(existsSync(worktrees.closed!)).toBe(true);
+  expect(existsSync(join(projects, 'detached'))).toBe(false);
+  expect(existsSync(join(projects, 'detachedOpen'))).toBe(true);
 }, 60_000);
 
 test('an idle worktree gc at critical keeps because it was used after the plan is not a failure', async () => {

@@ -27,8 +27,8 @@ export async function inspectApk(
   signal?.throwIfAborted();
   if (!(await stat(path)).isFile()) throw new Error('The native APK is not a regular file.');
   const signer = findBuildTool(['apksigner'], { home: sdk });
-  const aapt = findBuildTool(['aapt'], { home: sdk });
-  if (!signer || !aapt) throw new Error('Android SDK apksigner and aapt are required to verify a cached native APK.');
+  const aapt2 = findBuildTool(['aapt2'], { home: sdk });
+  if (!signer || !aapt2) throw new Error('Android SDK apksigner and aapt2 are required to verify a cached native APK.');
   const before = await digest(path, signal);
   const options = { timeoutMs: 30_000, signal, declareFor: operation };
   const executor = getExecutor();
@@ -39,7 +39,7 @@ export async function inspectApk(
     .flatMap((match) => (match[1] ? [match[1].toLowerCase()] : []))
     .toSorted();
   if (!signers.length) throw new Error('The native APK has no verified signing certificate.');
-  const badging = await executor.runFileAsync(aapt.path, ['dump', 'badging', path], options);
+  const badging = await executor.runFileAsync(aapt2.path, ['dump', 'badging', path], options);
   const line = badging.split(/\r?\n/).find((value) => value.startsWith('package:'));
   const androidPackage = line?.match(/^package: name='([A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+)'/)?.[1];
   if (!line || !androidPackage || /\bsplit=/.test(line))

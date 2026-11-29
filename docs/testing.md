@@ -117,9 +117,9 @@ stops that daemon. A change in how agent-device records process start times
 fails here. It needs no simulator, emulator or phone.
 
 The focused `native-android-cache.compat.test.ts` probe requires an installed
-Android SDK platform, `aapt`, `apksigner`, and JDK `keytool`. It creates and signs
-a temporary manifest-only APK with a disposable keystore, verifies cache reuse,
-cancellation and corruption rejection, then removes its private cache state. It
+Android SDK platform, `aapt2`, `apksigner`, and JDK `keytool`. It creates and signs
+temporary manifest-only APKs with a disposable keystore, verifies cache reuse,
+cancellation, corruption rejection and split APK refusal, then removes its private cache state. It
 does not require a phone or emulator.
 
 The focused `swiftpm-peer-cache.compat.test.ts` probe needs Xcode and its macOS
