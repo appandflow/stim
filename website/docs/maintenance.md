@@ -152,8 +152,10 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
   automatic discovery found stay while the checkout does, unless
   `maintenance.cleanAutoDiscoveredDependencies` is also on.
 
-A discovered worktree is removed only when finished, clean and idle for
-`idle.dormantDays`. Its git-ignored files go with it, as for any finished
+A discovered worktree is removed by the rules of a registered one, finished and
+clean, and only when nothing runs from it and no agent session is in it.
+That includes one another tool keeps inside the repository, such as
+`.claude/worktrees`. Its git-ignored files go with it, as for any finished
 worktree. Nothing is archived, and no `git fetch`
 runs.
 

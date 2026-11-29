@@ -1387,9 +1387,9 @@ maintenance.cleanAutoDiscoveredDependencies. A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
-Removing a discovered worktree needs a clean one whose work is merged or whose
-pull request ended, and, at every pressure level with no zero grace, that same
-idleness, and no process or agent session.
+Removing a discovered worktree follows the registered-worktree rules (a clean
+one whose work is merged or whose pull request ended), and at every pressure
+level needs no process running from it and no agent session in it.
 Git-ignored files in a linked worktree are disposable state: they never keep a
 finished worktree and are deleted with it, even a .env or AGENTS.override.md
 the main checkout lacks or holds differently. Keep what matters in the main
@@ -1399,11 +1399,8 @@ work and keeps it, as does any tracked file marked assume-unchanged or
 skip-worktree, which hides edits from git status. A pnpm patch edit folder
 or a Solana keypair is copied to $STIM_HOME/rescued first (kept 30 days,
 listed by gc and doctor). A finished registered worktree follows the
-ignored-file rule too. A worktree inside a
-dot-folder other than .worktrees (.claude/worktrees) of its main checkout, or of
-a worktree inside it, is
-managed by another tool and is never removed, though its outputs are reduced;
-so is a reduce-only checkout (above). Dirty work is never archived.
+ignored-file rule too. A reduce-only checkout (above) is never removed. Dirty
+work is never archived.
 stim gc --dry-run lists the discovered checkouts and what each
 would lose, or why it is kept; one whose scan ran out of time is listed under
 Needs a person.

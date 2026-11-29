@@ -202,9 +202,7 @@ With `maintenance.autoDiscover` on, discovery also reads two more sources, and w
 reduces its build outputs by the discovered-checkout rules, and its
 `node_modules` and Pods (a linked worktree's after `idle.dormantDays`, a source
 checkout's after `idle.sourceDormantDays`) only as the section above allows, and
-never removes the checkout or worktree. The
-hold that keeps a worktree inside a dot-folder of its main checkout
-(`.claude/worktrees`) applies to it.
+never removes the checkout or worktree.
 
 - Common tool folders: linked worktrees of known repositories in
   `~/.codex/worktrees`. The list is one constant with that one path.
@@ -394,8 +392,7 @@ decision leaves open:
 1. Checkouts found only through a common path or the full scan are reduced and
    never removed by Stim: build outputs, tagged caches, and a linked worktree's
    `node_modules` and Pods go by the discovered-checkout rules, and the checkout
-   or worktree itself stays. This is the rule that already applies to a worktree
-   in a dot-folder of its main checkout (`.claude/worktrees`). Removal is what
+   or worktree itself stays. Removal is what
    doctor suggests to the person. A folder named in `maintenance.managedFolders`
    keeps the full discovered rules, removal of finished worktrees included.
    (Added by the implementing lane, not part of the recorded reading: the rule
@@ -643,54 +640,65 @@ The 15 second figure was chosen by the agent that implemented #5997, and the
 one-hour reuse of a timed-out verdict was already in force for the entry count;
 neither is the maintainer's.
 
-## Removing a discovered worktree needs more evidence
+## Removing a discovered worktree
 
 A discovered linked worktree follows the registered-workspace rules for build
-outputs and dependencies. Removing the worktree itself needs more than a
-registered worktree does, at every pressure level, critical included:
+outputs, dependencies and removal: it goes once finished and clean, as a
+registered one does. Removal adds three reads, at every pressure level, critical
+included, checked again under the removal locks:
 
-- no activity for `idle.dormantDays` by the full evidence (source writes
-  including git-ignored files, last commit, git's own writes, a completed
-  scan), with no zero grace, checked again under the removal locks;
-- no process running from it and no agent session in it;
-- no change to any tracked file. A registered worktree may lose a
-  `Podfile.lock` change proven to be `pod install` output (LLP 0002); a
-  discovered one gets no such exclusion;
+- no agent session in it, followed by a fresh check for processes running from it;
 - no tracked file marked `assume-unchanged`, or `skip-worktree` with the file
   on disk;
 - its `pnpm patch` edit folders and Solana keypairs copied aside first (LLP 0002,
-  rescue copies);
-- not inside a dot-folder other than `.worktrees`, such as `.claude/worktrees`,
-  which another tool manages, of its main checkout or of the nearest checkout that
-  holds it (a worktree inside the main checkout).
+  rescue copies). The same walk keeps a nested Git checkout outside node_modules.
 
-A dirty discovered worktree is kept, never archived. A checkout whose source
-scan runs out of time is kept that pass, checked again on a later one, and listed
-under "Needs a person".
+A dirty discovered worktree is kept, never archived. Any change to a tracked
+file keeps it: a registered worktree may lose a `Podfile.lock` change proven to
+be `pod install` output (LLP 0002), and a discovered one gets no such exclusion.
 
-Reason: Stim has no record of what it put in a discovered worktree. It did not
-run `pod install` there and has no activity record for it, so a change it
-cannot explain may be a person's work: a project file edited by hand, an edit
-hidden from `git status`.
+Removal does not walk the worktree's files for recent writes, and a worktree
+inside a dot-folder of its repository, such as `.claude/worktrees`, is removed
+like any other. The worst case is a merged, clean, idle worktree another tool
+created, whose tool then lists a stale entry. `idle.dormantDays` no longer gates
+removal either: a clean worktree with no commits of its own goes once its git
+writes are older than the registered rules' grace, as a registered one does. The source walk still gates the
+dormant build outputs of a checkout with no Stim record (see "The source scan
+has a time budget").
 
-Chosen by the coordinator and the reviews of #5519, not by the maintainer.
+Reason: a non-ignored edit already makes a worktree dirty, so the walk added only
+the recency of git-ignored files, which the 2026-11-28 decision below made
+disposable. The walk and the dot-folder test took seven fixes (#5785, #5969,
+#6002, #6044, #6066, #6646, #6651). Stim has no record of what it put in a
+discovered worktree, so a change it cannot explain may be a person's work; the
+dirty, hidden-edit, process and agent-session reads cover that.
 
-A discovered worktree's git-ignored files never keep it, as for a registered
-worktree (below).
+Maintainer decision: "should be same rules as registered workspace",
+2026-11-11, for discovered checkouts.
+
+Maintainer decision: "Yes do all 4", 2026-11-29, in chat with the coordinator
+(recorded in #6683), answering an audit whose second candidate was dropping the
+source walk and the dot-folder test from removal.
+
+Keeping the process, agent-session and hidden-edit reads, and the walk for
+dormant build outputs, was the audit's recommendation, not the maintainer's
+words.
+
+The ignored-file rule below applies to discovered and registered worktrees.
 
 ### Ignored files in a linked worktree are disposable
 
-A git-ignored file in a linked worktree, registered or discovered, never keeps
-a finished worktree, whether or not the main checkout has it and whether or not
-it differs there. That covers files `worktree warm` carried, such as
+Ordinary git-ignored files in a finished linked worktree are disposable,
+regardless of what the main checkout contains. The bounded rescue walk protects
+nested Git checkouts outside node_modules. Disposable files include those
+`worktree warm` carried, such as
 `AGENTS.override.md`, generated pages, fetched or built binaries, and an ignored
 file that exists only in the worktree, such as a `.env` created there: it is
 deleted with the worktree. Work worth keeping lives in the main checkout or
-outside the repository. A discovered worktree's activity scan
-still counts writes to ignored files, so a recent edit keeps it until it is
-idle. A registered worktree has no such scan: its activity is its git writes
-and its Stim state and logs, so once finished and past `gc.worktreeGraceMinutes`
-it goes even with an ignored file edited minutes before. The pnpm
+outside the repository. Removal skips the file activity scan: its
+activity is its git writes and its Stim state and logs, so once finished and
+past `gc.worktreeGraceMinutes` it goes even with an ignored file edited minutes
+before. The pnpm
 patch folders and Solana keypairs are still copied aside first (LLP 0002). The
 main checkout is never removed.
 
@@ -698,9 +706,8 @@ Maintainer decision: "I think new rule should just be anything gitignored outsid
 ([#6643 comment](https://github.com/appandflow/stim/issues/6643#issuecomment-7245188583)).
 Applying it to discovered worktrees, including ones found only by automatic
 discovery, is the coordinator's reading of "outside the main checkout", not the
-maintainer's words. Not scanning a registered worktree's files for activity is
-the coordinator's choice too: the scan walks each worktree for up to 15 s and
-keeps one it cannot finish, which would newly hold large finished worktrees.
+maintainer's words. Not scanning a worktree's files for activity before removal
+follows the 2026-11-29 decision above ("Removing a discovered worktree").
 
 Reason: comparing each ignored file with the main checkout held finished
 worktrees for files no person wrote. On 2026-11-28 nine worktrees of this
@@ -724,8 +731,8 @@ unless an app child or a registered project leads to the same repository, which
 keeps the full rules.
 
 One rule applies: finished linked worktree removal (`collectWorktreeSweep`, which
-`stim gc` runs and rung 7 reports), with the evidence and keeps of every discovered worktree,
-the extra evidence of the section above included. Discovery returns only those
+`stim gc` runs and rung 7 reports), with the evidence and keeps of every discovered worktree
+(see "Removing a discovered worktree"). Discovery returns only those
 linked worktrees, and only to that check (`nodeWorktrees`). Nothing else of theirs
 is touched: no `node_modules`, build or `dist` output, Cargo target, device, Metro or
 log, and their main checkouts are never acted on. `stim gc --dry-run` lists the
@@ -876,7 +883,7 @@ rather than ending at a release.
 
 ## Links
 
-- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644. Pull request: #5519.
+- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683. Pull request: #5519.
 - Code: `packages/stim-cli/src/workspace/discovery.ts`,
   `packages/stim-cli/src/workspace/discovery-scan.ts`,
   `packages/stim-cli/src/workspace/discovery-census.ts`,
