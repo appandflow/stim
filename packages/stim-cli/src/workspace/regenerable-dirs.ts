@@ -2,6 +2,7 @@ import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { canonicalPath } from '../commands/gc/paths.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
 import { gitQuietAsync } from './git.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
@@ -132,13 +133,17 @@ function* derivedDataDirs(root: string): DirReads<{ path: string; named: boolean
 }
 
 const CARGO_TARGET = 'target';
-const EXACT_APP_FILES = ['exact.mjs'];
+const WHOLE_OUTPUTS = PROJECT_OUTPUTS.flatMap(({ outputs }) => outputs.filter(({ deletedWhole }) => deletedWhole));
 
-function* exactTargetDirs(root: string): DirReads<string[]> {
+function* declaredOutputDirs(root: string): DirReads<string[]> {
   const names = yield* namesIn(root);
-  if (!EXACT_APP_FILES.every((name) => names.includes(name))) return [];
-  const path = join(root, CARGO_TARGET);
-  return (yield* realDirectory(path)) ? [path] : [];
+  const found: string[] = [];
+  for (const output of WHOLE_OUTPUTS) {
+    if (!output.beside.every((name) => names.includes(name))) continue;
+    const path = join(root, output.dir);
+    if (yield* realDirectory(path)) found.push(path);
+  }
+  return found;
 }
 
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
@@ -173,9 +178,12 @@ function* untaggedRootTargetDirs(root: string): DirReads<string[]> {
   return [];
 }
 
-/** The Cargo `target/` directly under `root` that Stim deletes whole: an Exact app's or one with a signed root tag. */
+/**
+ * The Cargo `target/` directly under `root` that Stim deletes whole: a declared project output or one with a signed
+ * root tag.
+ */
 function* wholeCargoTargetDirsReads(root: string): DirReads<string[]> {
-  return [...new Set([...(yield* exactTargetDirs(root)), ...(yield* taggedRootTargetDirs(root))])];
+  return [...new Set([...(yield* declaredOutputDirs(root)), ...(yield* taggedRootTargetDirs(root))])];
 }
 
 function* cargoTargetDirsReads(root: string): DirReads<string[]> {
@@ -185,7 +193,7 @@ function* cargoTargetDirsReads(root: string): DirReads<string[]> {
 }
 
 /**
- * The Cargo `target/` directly under `root` that the Cargo trims manage: an Exact app's (beside its `exact.mjs`), one that
+ * The Cargo `target/` directly under `root` that the Cargo trims manage: a project type's declared output, one that
  * carries Cargo's `CACHEDIR.TAG` with its signature line, or one beside a `Cargo.toml` that holds files only Cargo writes
  * (a `.rustc_info.json`, or a direct child profile holding `.fingerprint`). Only the first two are build output; the
  * dormant reduction deletes any of them whole but a Solana keypair folder.
@@ -208,7 +216,7 @@ function* discoveredBuildDirsReads(root: string): DirReads<string[]> {
 /**
  * The directories under `root` that hold only what a build regenerates and that the fixed `ARTIFACT_DIRS.build` names
  * cannot list: the Android CMake directories `android/.cxx` and `android/<module>/.cxx`, a `.dd` directory laid
- * out as DerivedData, and a Cargo `target/` directly under `root`: an Exact app's (beside its `exact.mjs`) or one that
+ * out as DerivedData, and a Cargo `target/` directly under `root`: a project type's declared output or one that
  * carries Cargo's `CACHEDIR.TAG` with its signature line. A `.dd` that is not laid out as DerivedData is not one, nor is
  * a `target/` anywhere else.
  */
@@ -279,8 +287,8 @@ export function isBuildDirPathAsync(path: string, signal: AbortSignal): Promise<
 /**
  * Why `path`, inside the checkout at `root`, must not be deleted as a regenerable directory, or null when it is a real
  * directory inside `root` whose every file git ignores and, for a Cargo `target/` deleted whole (`processes`), no other
- * process runs from or works in that app: Exact's own commands (web, Android, tests) build into the same directory
- * without Stim seeing them. Where the processes cannot be listed (Windows), that `target/` is kept.
+ * process runs from or works in that app: the project's own commands build into the same directory without Stim
+ * seeing them. Where the processes cannot be listed (Windows), that `target/` is kept.
  */
 export async function regenerableDirProblem(
   root: string,

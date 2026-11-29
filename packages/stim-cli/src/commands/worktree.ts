@@ -5,7 +5,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { existsSync, lstatSync, realpathSync, rmSync, statSync } from 'fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { answered } from '../workspace/bounded-read.ts';
-import { exactOwnedEntry } from '../workspace/cargo-target.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { brokenPodLinks, inspectPodsFlavor } from '../diagnostics/doctor-pods-flavor.ts';
 import { iosConfigurationSetting } from './ios/support.ts';
@@ -245,14 +245,19 @@ function checkNativeDir(
   };
 }
 
-// Exact's dep-info check (exact2 scripts/cargo-dep-info.mjs) fails every build in a target/ built at another path.
-function exactTargetWithheld(root: string, rel: string): string | null {
+const NOT_COPIED = PROJECT_OUTPUTS.flatMap(({ outputs }) => outputs).filter(({ notCopied }) => notCopied !== null);
+
+function declaredOutputWithheld(root: string, rel: string): string | null {
   const target = join(root, rel);
-  return basename(rel) === 'target' &&
-    (existsSync(join(root, dirname(rel), 'exact.mjs')) ||
-      (statSync(target, { throwIfNoEntry: false })?.isDirectory() && exactOwnedEntry(target)))
-    ? "Exact refuses a Cargo target/ built in another checkout, so this worktree's first build compiles its own"
-    : null;
+  for (const output of NOT_COPIED)
+    if (
+      basename(rel) === output.dir &&
+      (output.beside.every((name) => existsSync(join(root, dirname(rel), name))) ||
+        (statSync(target, { throwIfNoEntry: false })?.isDirectory() &&
+          output.ownedEntries.some((name) => lstatSync(join(target, name), { throwIfNoEntry: false }))))
+    )
+      return output.notCopied;
+  return null;
 }
 
 function reportCarriedStateHealth(
@@ -602,8 +607,8 @@ export async function warmWorktreeTarget(opts: {
                   precloned: opts.precloned,
                   ignored: opts.ignored,
                   withhold: (rel) => {
-                    const exact = exactTargetWithheld(root, rel);
-                    return exact ? Promise.resolve(exact) : nativeDir(rel);
+                    const declared = declaredOutputWithheld(root, rel);
+                    return declared ? Promise.resolve(declared) : nativeDir(rel);
                   },
                 }),
               );
@@ -736,7 +741,7 @@ async function uncarriedDirectories(
   return new Set(
     ignored.filter(
       (rel) =>
-        (!carried.has(rel) || expoNative(rel) || exactTargetWithheld(root, rel) !== null) &&
+        (!carried.has(rel) || expoNative(rel) || declaredOutputWithheld(root, rel) !== null) &&
         lstatSync(join(root, rel), { throwIfNoEntry: false })?.isDirectory(),
     ),
   );

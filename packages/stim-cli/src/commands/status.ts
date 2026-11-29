@@ -35,6 +35,7 @@ import { admissionLimits, getConfigDir } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { describeMetroLastStop } from '../stimd/metro/stop-cause.ts';
 import { PLUGIN_PROJECT_ID } from '../integrations/plugin-projects.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { detectIsExpo, projectShortcut } from '../workspace/project.ts';
 import { buildStatusLine } from '../engine/build-progress.ts';
@@ -133,10 +134,10 @@ function androidStatusLines(record: EnvironmentState['android'], slotLabel: stri
   return out;
 }
 
-function appKind(path: string, isExpo: boolean | undefined): 'expo' | 'exact' | 'bare' {
+function appKind(path: string, isExpo: boolean | undefined): string {
   if (isExpo ?? detectIsExpo(path)) return 'expo';
   const ios = projectRegistry.selectIos(path);
-  return 'id' in ios && ios.id === 'exact' ? 'exact' : 'bare';
+  return ('id' in ios && PROJECT_OUTPUTS.find(({ id }) => id === ios.id)?.statusLabel) || 'bare';
 }
 
 function pluginProject(path: string, bundleId: string | null | undefined): ReturnType<typeof projectPluginAt> {
