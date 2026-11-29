@@ -272,15 +272,16 @@ public enum EngineInstall {
   /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. The selector refuses a
   /// build marked bad and stages the move while work runs. `--explicit` authorizes clearing a pin behind Update
   /// Engine or switching an engine on `latest` to `next` for a prerelease. It runs the first Node
-  /// `current.json` records that still exists, else `fallbackNode`: a recorded Homebrew keg path is gone after `brew
-  /// upgrade`. Requires a packaged target that can enforce the guards even when the installed selector is older.
+  /// `current.json` records that still exists, then tries the stable Homebrew opt links used by the engine shim,
+  /// then `fallbackNode`. Requires a packaged target that can enforce the guards even when the installed selector is older.
   // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
   public static func updateRequest(
     _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, supportsGuardedPromotion: Bool,
     fallbackNode: String?, environment: [String: String], home: String
   ) -> ProcessRequest? {
     guard supportsGuardedPromotion, let engine, let wanted,
-      let node = engine.node.map(\.path).first(where: FileManager.default.isExecutableFile(atPath:)) ?? fallbackNode
+      let node = engine.node.map(\.path).first(where: FileManager.default.isExecutableFile(atPath:))
+        ?? engine.node.lazy.compactMap({ homebrewOptNode($0.path) }).first ?? fallbackNode
     else { return nil }
     let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
     let arguments =
@@ -289,5 +290,11 @@ public enum EngineInstall {
     var request = ProcessRequest(node, arguments, cwd: home, environment: environment, timeout: 600)
     request.captureStderr = true
     return request
+  }
+
+  private static func homebrewOptNode(_ path: String) -> String? {
+    guard let keg = path.wholeMatch(of: /(.+)\/Cellar\/([^\/]+)\/[^\/]+\/bin\/node/) else { return nil }
+    let opt = "\(keg.1)/opt/\(keg.2)/bin/node"
+    return FileManager.default.isExecutableFile(atPath: opt) ? opt : nil
   }
 }

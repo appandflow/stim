@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
+import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
 import { loadServerCli } from './server-cli.ts';
 import { projectRegistry } from './integrations/projects.ts';
@@ -111,7 +112,7 @@ function writeUpdateCache(channel: UpdateChannel, checkedAt: string, observation
 }
 
 async function fetchRelease(channel: UpdateChannel, fetchImpl: typeof fetch): Promise<string | null> {
-  const res = await fetchImpl(`https://registry.npmjs.org/stim/${channel}`, {
+  const res = await fetchImpl(`${PUBLIC_NPM_REGISTRY}stim/${channel}`, {
     signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS),
   });
   if (!res.ok) return null;
@@ -177,7 +178,9 @@ export function observedEngineRelease(root: string, engine: Current): UpdateRele
     entries
       .filter((entry): entry is UpdateObservation => !!entry && Number.isFinite(Date.parse(entry.observedAt)))
       .toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0]?.version;
-  const version = newest(readUpdateCache(channel)?.observation, observedUpdate(root, channel));
+  const guide = readUpdateCache(channel)?.observation;
+  const daemon = observedUpdate(root, channel);
+  const version = daemon?.publicRegistry ? newest(guide, daemon) : (newest(guide) ?? newest(daemon));
   if (version && (compareStimVersions(version, engine.version) ?? 0) > 0) return { version, channel };
   if (channel === 'next') {
     const latest = newest(readUpdateCache('latest')?.observation);

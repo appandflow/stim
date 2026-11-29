@@ -123,6 +123,27 @@ import Testing
     #expect(arguments(upgraded, "2.3.0")?.first == "/probed/node")
   }
 
+  @Test func desktopUsesHomebrewOptNodeAfterTheRecordedKegIsRemoved() throws {
+    let prefix = try scratch()
+    defer { try? FileManager.default.removeItem(at: prefix) }
+    let files = FileManager.default
+    let keg = prefix.appendingPathComponent("Cellar/node@24/24.2.0")
+    let bin = keg.appendingPathComponent("bin")
+    let opt = prefix.appendingPathComponent("opt")
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    try files.createDirectory(at: opt, withIntermediateDirectories: true)
+    try files.createSymbolicLink(at: bin.appendingPathComponent("node"), withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+    try files.createSymbolicLink(at: opt.appendingPathComponent("node@24"), withDestinationURL: keg)
+    let removedNode = prefix.appendingPathComponent("Cellar/node@24/24.1.0/bin/node").path
+    let engine = EnginePointer(
+      version: "2.1.0", build: "3f9a1c0d22e8", dir: "3f9a1c0d22e8",
+      node: [.init(path: removedNode, version: "24.1.0")], channel: "latest", pinned: false, setBy: "install:machine")
+    let request = EngineInstall.updateRequest(
+      EngineRoot(environment: ["STIM_ENGINE_ROOT": prefix.path]), engine: engine, wanted: SemanticVersion("2.2.0"),
+      supportsGuardedPromotion: true, fallbackNode: nil, environment: [:], home: prefix.path)
+    #expect(request?.executable == opt.appendingPathComponent("node@24/bin/node").path)
+  }
+
   @Test(arguments: [
     (#"{"flipped":"deadbeefcafe"}"#, EnginePromotionResult.flipped),
     (#"{"staged":"deadbeefcafe"}"#, .staged),

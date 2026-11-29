@@ -215,9 +215,10 @@ when an engine is installed, followed by `stim settings set engine.autoUpdate on
 machine` unless the setting is `on`. When the named release is on a different
 channel, the notice names the release channel and the configured channel and
 omits action commands. Both `stim guide` and `stim engine status` use the newest
-successful observation of the engine's channel from the guide or stimd, even
-when the observed tip is older than the engine. `stim engine status` makes no
-network call and prints
+successful observation of the engine's channel when the guide and stimd both
+check public npm, even when the observed tip is older than the engine. A stimd
+observation from a custom or unknown registry is used only if there is no
+public observation for that channel. `stim engine status` makes no network call and prints
 one more line if Stim Host is older than the version the running build pins,
 naming the setting under which stimd installs it at its
 next start. Only `stim engine status` checks Stim Host, because reading the pin

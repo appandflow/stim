@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions } from '../../bin/route.mjs';
-import { npmEnv } from '../engine-store/npm.ts';
+import { npmEnv, PUBLIC_NPM_REGISTRY } from '../engine-store/npm.ts';
 import { badInMajor, majorOf, newestBad } from '../engine-store/select.ts';
 import { FORMAT, readRecords, writeRecord } from '../engine-store/store.ts';
 import type { StoreEngine } from '../daemon/engine-switch.ts';
@@ -62,13 +62,15 @@ const checkFile = (root: string) => join(root, 'update-check.json');
 export function observedUpdate(
   root: string,
   channel: string | undefined,
-): { version: string; observedAt: string } | null {
+): { version: string; observedAt: string; publicRegistry: boolean } | null {
   try {
     const value = JSON.parse(readFileSync(checkFile(root), 'utf8'));
     if (value?.format !== FORMAT || value.channel !== channel) return null;
     const version = value.version ?? value.newerMajor;
     const observedAt = value.observedAt ?? value.at;
-    return typeof version === 'string' && typeof observedAt === 'string' ? { version, observedAt } : null;
+    return typeof version === 'string' && typeof observedAt === 'string'
+      ? { version, observedAt, publicRegistry: value.publicRegistry === true }
+      : null;
   } catch {
     return null;
   }
@@ -104,16 +106,28 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
   });
   if (!current || current.dir !== build) return 'the engine points at another build';
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;
-  const output = await getExecutor().runFileAsync('npm', ['view', 'stim', 'dist-tags', 'versions', '--json'], {
-    timeoutMs: NPM_TIMEOUT_MS,
-    env: npmEnv(env),
-  });
+  const executor = getExecutor();
+  const options = { timeoutMs: NPM_TIMEOUT_MS, env: npmEnv(env) };
+  const registry = (await executor.runFileAsync('npm', ['config', 'get', 'registry'], options)).trim();
+  const output = await executor.runFileAsync(
+    'npm',
+    ['view', 'stim', 'dist-tags', 'versions', '--json', '--registry', registry],
+    options,
+  );
   const packument = parsePackument(output);
   const { target: view, newerMajor } = autoUpdateTarget(packument, current.channel, current.version);
   const version = packument['dist-tags'][current.channel];
   if (version && compareVersions(version, current.version) !== null) {
     const at = new Date().toISOString();
-    writeRecord(checkFile(root), { format: FORMAT, at, why, channel, version, observedAt: at });
+    writeRecord(checkFile(root), {
+      format: FORMAT,
+      at,
+      why,
+      channel,
+      version,
+      observedAt: at,
+      publicRegistry: registry.replace(/\/?$/, '/') === PUBLIC_NPM_REGISTRY,
+    });
   }
   const held = newerMajor ? `; ${newerMajor} is a new major, which stim engine update moves to` : '';
   if (!view) return `${current.channel} has nothing newer than ${current.version} in its major${held}`;

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { autoUpdateOn, autoUpdateTarget, checkForUpdate } from '../stimd/auto-update.ts';
+import { autoUpdateOn, autoUpdateTarget, checkForUpdate, observedUpdate } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { loadConfig } from '../workspace/config.ts';
@@ -134,9 +134,13 @@ describe('automatic update target', () => {
   ])('checks the rollback major for bad builds (same-major crash: %s)', async (sameMajor, message) => {
     const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
     const build = 'aaaaaaaaaaaa';
+    const registry = sameMajor ? 'https://npm.example.test/' : 'https://registry.npmjs.org/';
     const runFileAsync = vi.fn<(command: string, args: string[], options?: unknown) => Promise<string>>(
-      async (command) =>
-        command === 'npm' ? JSON.stringify({ 'dist-tags': { latest: '3.1.0' }, versions: published }) : 'staged',
+      async (command, args) => {
+        if (command !== 'npm') return 'staged';
+        if (args[0] === 'config') return registry;
+        return JSON.stringify({ 'dist-tags': { latest: '3.1.0' }, versions: published });
+      },
     );
     setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
     try {
@@ -153,6 +157,16 @@ describe('automatic update target', () => {
         }),
       );
       expect(await checkForUpdate({ root, build }, 'fixture', {})).toBe(message);
+      expect(runFileAsync.mock.calls[1]?.[1]).toEqual([
+        'view',
+        'stim',
+        'dist-tags',
+        'versions',
+        '--json',
+        '--registry',
+        registry,
+      ]);
+      expect(observedUpdate(root, 'latest')).toMatchObject({ version: '3.1.0', publicRegistry: !sameMajor });
       const selectorCalls = runFileAsync.mock.calls
         .filter(([command]) => command === process.execPath)
         .map(([, args]) => args);
