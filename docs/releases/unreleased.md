@@ -1,1 +1,5 @@
 # Unreleased
+
+## Added
+
+- Stim ships the Godot project plugin, which recognises a folder holding `project.godot` and builds it for Android with `godot --headless --export-debug Android`. It is off until the machine setting `plugins` names it: `stim settings set plugins '["godot"]' --scope machine`. An entry of `plugins` is now the name of a plugin shipped with Stim or an absolute directory; a name Stim does not ship is written with a warning and reported as rejected by `stim plugin list`. [#6663](https://github.com/appandflow/stim/issues/6663)

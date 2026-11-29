@@ -97,8 +97,25 @@ internals, and its integer may change in a minor release like the other two.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
-  directory; a package name is not accepted, because no install location for
-  one is decided.
+  directory or the name of a plugin shipped with Stim; any other package name
+  is not accepted, because no install location for one is decided.
+- A plugin shipped with Stim is a directory inside the published `stim`
+  package, `dist/plugins/<name>`, that holds the same `package.json` manifest
+  a third-party plugin has, read by the same reader. Its source is the
+  workspace package `packages/plugin-<name>`, which the build copies there.
+  The Godot plugin is the first, named `godot`. A shipped plugin that is not
+  named is off, so it reserves no id; one that is named takes its id like any
+  entry, in list order. A name the package does not ship is an entry
+  `stim plugin list` reports as rejected.
+  Maintainer decision: "Lets use our monorepo for opt in plugins godot and
+  exact", 2026-11-28
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247760019)).
+  Maintainer decision: "Accept all", 2026-11-28
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
+  which accepted D8 as shown: "Monorepo plugins ship inside the `stim`
+  package, enabled by name". The directory layout, the package name
+  `@stim-cli/plugin-godot` and the handling of an unknown name are choices of
+  the pull request that added them, not the maintainer's words.
 - A match with no `targets` has no platform and answers every operation with
   a problem. A plugin cannot declare a bundled integration's id or one an
   earlier entry holds.
@@ -211,5 +228,7 @@ is deferred to a future versioned API change under the gate above.
 plugins, detection from the manifest only, and an experimental kind that loads
 from outside the package.
 [Project kind decision](https://github.com/appandflow/stim/issues/6599#issuecomment-7231963979).
-The setting's name, `plugins`, and the directory-only reference are the
-implementing agent's choices; the maintainer has not stated them.
+The setting's name, `plugins`, and the absolute directory reference are the
+implementing agent's choices; the maintainer has not stated them. The
+reference by name follows D8, quoted in
+[Frozen and experimental plugin kinds](#frozen-and-experimental-plugin-kinds).

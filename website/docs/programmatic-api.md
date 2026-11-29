@@ -91,6 +91,8 @@ A plugin is a package that implements a plugin kind: `cache-provider`,
 with the `cache.provider` setting, and a machine lists project plugins in the
 `plugins` setting. Stim bundles the `local` and `tailscale` transports and the
 `agent-device` agent driver; other transports and drivers are not loaded yet.
+Stim also ships the `godot` project plugin, which stays off until the
+`plugins` setting names it.
 Only the `cache-provider` contract is stable in 2.x; the other kinds are
 experimental, and their contracts may change in a minor release.
 
@@ -134,17 +136,24 @@ builds the project for Android.
 
 ```json
 {
-  "name": "stim-plugin-godot",
+  "name": "my-engine-plugin",
   "stimPlugin": {
     "kinds": { "project": 1 },
-    "project": { "id": "godot", "name": "Godot", "markers": ["project.godot"] }
+    "project": { "id": "my-engine", "name": "My Engine", "markers": ["engine.cfg"] }
   }
 }
 ```
 
-Add the plugin's directory to the machine setting `plugins`, by absolute path:
+The machine setting `plugins` turns project plugins on. An entry is the name
+of a plugin Stim ships, or a plugin directory by absolute path:
 
-<StimTabs code={`stim settings set plugins '["~/src/stim-plugin-godot"]' --scope machine`} />
+<StimTabs code={`stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine`} />
+
+The setting is a list: read it first with `stim settings get plugins` and
+write the whole list back to keep the entries already there. A shipped plugin
+that is not named stays off. A name Stim does not ship is written anyway and
+reported as rejected by `stim plugin list` and `stim doctor`, as is a
+directory whose manifest Stim does not accept.
 
 A folder that holds every marker as a file is then a project root of that
 type:
@@ -160,7 +169,7 @@ type:
 #### An Android build
 
 `targets.android` declares the one build Stim runs for the type. This is the
-Godot plugin's:
+shipped Godot plugin's:
 
 ```json
 "project": {
@@ -217,6 +226,31 @@ The rules for the manifest:
 - `markers` are 1 to 16 names of files directly in the project root, with no
   path separator and no glob. Run Stim from the folder that holds them.
 
+An entry that declares an id an earlier entry holds is rejected, so with
+`["godot", "~/src/stim-plugin-godot"]` the directory is rejected, and with the
+order reversed the shipped plugin is.
+
+#### The Godot plugin
+
+Name `godot` in `plugins` and run Stim from the folder that holds
+`project.godot`. `stim status` names it a Godot project, `stim android`
+exports it and runs it on the workspace's emulator, and `stim ios`, `stim macos`
+and `stim start` refuse with a message that names Godot. What the project and
+the machine need:
+
+- An export preset named `Android` in `export_presets.cfg`, with
+  `package/unique_name` set and the `arm64-v8a` architecture on. Commit that
+  file.
+- `rendering/textures/vram_compression/import_etc2_astc=true` in
+  `project.godot`.
+- `godot` on `PATH`, at version 4, with the Android export template of the
+  same version installed.
+- The Android SDK path, the JDK path and a debug keystore in Godot's editor
+  settings (Editor Settings, Export, Android), and a release keystore in the
+  preset for `--variant release`.
+
+A project in a subfolder is not found from the repository root.
+
 Stim never imports a project plugin's code. It reads the list again when the
 setting or a named `package.json` changes, so nothing needs a restart.
 `stim plugin list` shows each entry and why Stim rejects one, `stim doctor`
@@ -225,11 +259,11 @@ manifest.
 
 <PromptBox
 title="Add a project type"
-response={`plugins now lists ~/src/stim-plugin-godot. stim plugin list shows it as project 1, and stim status names this folder a Godot project.`}
+response={`plugins now lists godot. stim plugin list shows it as project 1, and stim status names this folder a Godot project.`}
 
 >
 
-{`Add the Stim project plugin at ~/src/stim-plugin-godot to the machine setting plugins, keeping any entries already there. Then run stim plugin list and stim status here and tell me what they report.`}
+{`Turn on the godot project plugin that ships with Stim by adding godot to the machine setting plugins, keeping any entries already there. Then run stim plugin list and stim status here and tell me what they report.`}
 </PromptBox>
 
 <PromptBox
