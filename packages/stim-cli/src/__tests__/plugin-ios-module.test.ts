@@ -135,7 +135,7 @@ test('no module is imported in a root of another project type, by any registry m
       () => projectRegistry.selectDoctor(at, 'ios').load(),
     ];
     for (const load of loads) await load?.().catch(() => undefined);
-    expect(existsSync(sentinel), at).toBe(false);
+    expect(existsSync(sentinel) ? at : null).toBeNull();
   }
 
   const own = root('fixture', { [MARKER]: '' });
