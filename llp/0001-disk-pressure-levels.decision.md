@@ -60,8 +60,9 @@ plan the same work whichever directory they start from. No pass keeps a
 workspace because the command that started it runs there; the guards that keep
 a workspace in use stay (running dev servers and devices, live claims, the
 agent sessions and Stim commands that keep a worktree from removal, idle and dormant periods,
-recent use, pins, the pnpm patch copy-aside, and every fail-closed rule). The
-caller's directory is only where child processes run. The orphaned EAS
+recent use, pins, the pnpm patch copy-aside, and every fail-closed rule). An
+acting pass's child processes run from stimd's directory, so a pass that
+removes the worktree a `stim gc` ran from goes on normally. The orphaned EAS
 session stop, which listed only the current Expo project's sessions through
 eas-cli, is no longer part of gc: listing every project's would take a
 per-project network scan. Only `--pressure` and the other explicit flags
@@ -598,9 +599,9 @@ to this home's stimd and run nothing in their own process; `gc --dry-run` and
 whatever `daemon.mode` says, as Metro does; under `off` that stimd serves the
 request as a command it runs and exits after it. With no stimd the request
 fails with `STIM_DAEMON_UNAVAILABLE`. stimd's config and environment apply to
-the pass, not the caller's `STIM_*` overrides; the caller's working directory
-travels only as the directory child processes run from (below, "A gc pass
-does not depend on the directory it runs from").
+the pass, not the caller's `STIM_*` overrides, and its child processes run
+from stimd's directory, not the caller's (below, "A gc pass does not depend on
+the directory it runs from").
 
 - A request with no level, or a level at or below that of the pass running or
   queued on the passes thread, joins it: the running pass first, then the

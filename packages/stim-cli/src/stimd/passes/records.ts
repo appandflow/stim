@@ -64,8 +64,8 @@ function staleRecordCount(devices: DeviceRecords | null): number {
 /**
  * The records that outlived what they describe and the leftovers of removed projects, by the rules `stim gc` applies:
  * registry entries whose project is gone or unreadable, the owned devices and device records of removed projects,
- * stale ledger entries, gone Stim homes and build claims whose holder is gone, workspace logs over their cap, parked
- * hosted devices and, outside the daemon, the orphaned EAS sessions of the current Expo project.
+ * stale ledger entries, gone Stim homes and build claims whose holder is gone, workspace logs over their cap and parked
+ * hosted devices.
  */
 export async function planRecords({
   devices = true,

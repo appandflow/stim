@@ -1147,7 +1147,8 @@ RULES
                               $STIM_HOME/disk-usage, pull-requests and
                               git-merge whose path is gone from a
                               mounted volume; a run removes the file
-    orphanedEasSessions     { id, name, platform, status, projectScope }
+    orphanedEasSessions     { id, name, platform, status, projectScope };
+                            always empty: gc no longer lists EAS sessions
     staleBuildLocks         { path, platform, key, pid, projectRoot }
     staleBuildSlots         { path, index, pid, projectRoot }
     unresolvedBuildClaims   { kind: "lock" | "slot", path }  never touched

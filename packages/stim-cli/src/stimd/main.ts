@@ -1612,7 +1612,8 @@ async function runStimdInner(
               ...(level ? { level } : {}),
               client: params.client === 'desktop' ? 'desktop' : 'manual',
               ...(params.walkUnknown === false ? { walkUnknown: false } : {}),
-              cwd,
+              // @ref LLP 0001#a-gc-pass-does-not-depend-on-the-directory-it-runs-from -- a pass's children run from stimd's directory
+              cwd: process.cwd(),
             },
             (action) => reply({ op: 'gc.action', action }),
             params.progress === true ? (stream, text) => reply({ op: 'gc.output', stream, text }) : undefined,

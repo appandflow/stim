@@ -5,7 +5,6 @@ import {
   readGcMarks,
   readDiscoveryCensusFile,
   readGcReportCache,
-  easMachineStateRoot,
   GC_REPORT_STALE_MS,
   GC_REPORT_IDLE_REFRESH_MS,
 } from '@stim-cli/core/state';
@@ -17,7 +16,6 @@ import { listedRoots } from '../commands/gc/worktrees.ts';
 import { MarkInterrupted, requestMark } from './disk-owner.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
-import { runReport } from '../report-runtime.ts';
 import { markDue, markWriter, type HolderMarkScope } from './marks.ts';
 import { inheritDeclaredSpawns, operationState } from '../engine/operation-state.ts';
 import { dormantAfterMs, readCheckout, type DeviceReading } from './stages.ts';
@@ -163,13 +161,12 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
     if (age < GC_REPORT_IDLE_REFRESH_MS && !readGcMarks().some(({ markedAt }) => Date.parse(markedAt) > measuredAt))
       return;
   }
-  const { sweepGcReport, saveGcReportCache } = await import('../commands/gc.ts');
+  const [{ saveGcReportCache }, { sweepGcReportBounded }] = await Promise.all([
+    import('../commands/gc.ts'),
+    import('../stimd/gc-item.ts'),
+  ]);
   try {
-    const { cache } = await runReport(
-      operation,
-      (bounded) => sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(bounded.env) }),
-      REPORT_BUDGET_MS,
-    );
+    const cache = await sweepGcReportBounded(operation, REPORT_BUDGET_MS);
     operation.signal.throwIfAborted();
     saveGcReportCache(cache);
   } catch (error) {
