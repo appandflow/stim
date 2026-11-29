@@ -238,7 +238,9 @@ test("the survey never lists Exact's shared cache, with every tool present", asy
     PNPM_HOME: join(home, '.local', 'share', 'pnpm'),
   }))
     vi.stubEnv(name, value);
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   setExecutor({
     ...getExecutor(),
     findExecutable: (name) => join('/usr/local/bin', name),
