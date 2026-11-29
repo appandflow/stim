@@ -16,8 +16,6 @@ import {
   archiveDir,
   buildSlotPath,
   diskUsageCacheFile,
-  diskUsageLinksFile,
-  diskUsageNativeFile,
   gitMergeCacheFile,
   gcLogFile,
   maintenanceStateFile,
@@ -185,10 +183,10 @@ describe('status caches', () => {
     for (const file of [present, unmounted, foreign, ...stale]) expect(existsSync(file)).toBe(true);
   });
 
-  test('the link sample and native package records of a dependency tree whose checkout is gone are deleted', async () => {
+  test('the link sample and native package records an earlier Stim left for a dependency tree whose checkout is gone are deleted', async () => {
     const modules = join(projects, 'gone', 'node_modules');
-    const files = [diskUsageLinksFile(modules), diskUsageNativeFile(modules)].map((file) =>
-      seedStatusCache(file, modules),
+    const files = ['.links.json', '.native.json'].map((suffix) =>
+      seedStatusCache(diskUsageCacheFile(modules).replace(/\.json$/, suffix), modules),
     );
     const { actions } = await plan();
 
