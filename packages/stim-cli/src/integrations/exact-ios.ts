@@ -4,7 +4,7 @@ import type { IosProject } from './ios-project.ts';
 import { pluginIosDoctor, pluginIosProject } from './plugin-ios.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 
-export function exactIosProject(root: string): IosProject {
+export function exactIosProject(root: string): Promise<IosProject> {
   return pluginIosProject(root, EXACT_PLUGIN);
 }
 

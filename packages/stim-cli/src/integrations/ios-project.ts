@@ -33,7 +33,7 @@ export type IosCompileResult = Pick<BuildIosResult, 'durationMs' | 'transcriptLi
   );
 
 export interface IosArtifactRecipe {
-  /** The tool named in build progress and failures; xcodebuild when absent. */
+  /** The tool named in local build progress and failures; xcodebuild when absent. */
   buildTool?: string;
   /** `incremental` says whether an uncached build compiles on output an earlier build left. */
   identity(): Promise<IosArtifactIdentity | { cacheIneligible: string; incremental?: boolean }>;
