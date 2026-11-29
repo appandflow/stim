@@ -415,48 +415,81 @@ interface MirrorRecord {
   [path: string]: { sha256: string; kind: ManifestEntry['kind']; mtimeMs: number; size: number };
 }
 
+const REPOSITORY_GIT_ENV = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_GRAFT_FILE',
+  'GIT_SHALLOW_FILE',
+  'GIT_NAMESPACE',
+  'GIT_QUARANTINE_PATH',
+  'GIT_CONFIG',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_PARAMETERS',
+]);
+
+function mirrorGit(src: string) {
+  const config = ['-c', 'core.hooksPath=/dev/null', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+  const gitDir = join(src, '.git');
+  const omitEnv = Object.keys(process.env).filter((name) => REPOSITORY_GIT_ENV.has(name.toUpperCase()));
+  const env = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  return {
+    run(args: readonly string[], options: Parameters<typeof git>[2] = {}) {
+      return git(src, [...config, ...args], { ...options, omitEnv, env: { ...env, ...options.env } });
+    },
+    hasGitDir: () =>
+      gitQuiet(src, ['--git-dir', gitDir, 'rev-parse', '--resolve-git-dir', gitDir], { omitEnv, env }) !== null,
+    head: () => gitQuiet(src, ['rev-parse', '--verify', 'HEAD'], { omitEnv, env }),
+  };
+}
+
+function initializeMirror(src: string, { run, hasGitDir, head }: ReturnType<typeof mirrorGit>): void {
+  const gitDir = join(src, '.git');
+  const metadata = lstatSync(gitDir, { throwIfNoEntry: false });
+  if (metadata && !metadata.isDirectory()) throw new Error(`${gitDir} is not a real directory.`);
+  const common = join(gitDir, 'commondir');
+  if (lstatSync(common, { throwIfNoEntry: false })) throw new Error(`${common} can redirect the Git mirror.`);
+  const options = { write: true, timeoutMs: 30_000 };
+  if (!metadata || !hasGitDir()) {
+    const uid = process.getuid?.();
+    if (uid !== undefined && (lstatSync(src).uid !== uid || (metadata && metadata.uid !== uid)))
+      throw new Error(`${src} or its Git directory is owned by another user.`);
+    run(['init', '--quiet', '--template='], options);
+  }
+  const top = run(['rev-parse', '--show-toplevel']);
+  if (realpathSync(top) !== src) throw new Error(`Git resolved ${top} instead of the mirror at ${src}.`);
+  const needsInitialCommit = head() === null;
+  if (needsInitialCommit) run(['config', '--local', 'core.excludesFile', '/dev/null'], options);
+  run(['read-tree', '--empty'], options);
+  if (needsInitialCommit) {
+    // React Native development podspecs resolve HEAD even for local path pods.
+    run(['commit', '--quiet', '--allow-empty', '--no-gpg-sign', '-m', 'Initialize build mirror'], {
+      ...options,
+      env: {
+        GIT_AUTHOR_NAME: 'Stim',
+        GIT_AUTHOR_EMAIL: 'build@stim.invalid',
+        GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
+        GIT_COMMITTER_NAME: 'Stim',
+        GIT_COMMITTER_EMAIL: 'build@stim.invalid',
+        GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
+      },
+    });
+  }
+}
+
 async function materialize(
   job: WorkerJob,
   src: string,
+  runGit: ReturnType<typeof mirrorGit>['run'],
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
   } catch {}
-  if (!existsSync(join(src, '.git'))) {
-    git(src, ['init', '--quiet'], { write: true, timeoutMs: 30_000 });
-    git(src, ['config', 'core.excludesFile', '/dev/null'], { write: true, timeoutMs: 30_000 });
-  }
-  git(src, ['read-tree', '--empty'], { write: true, timeoutMs: 30_000 });
-  if (gitQuiet(src, ['rev-parse', '--verify', 'HEAD']) === null) {
-    // React Native development podspecs resolve HEAD even for local path pods.
-    git(
-      src,
-      [
-        '-c',
-        'core.hooksPath=/dev/null',
-        'commit',
-        '--quiet',
-        '--allow-empty',
-        '--no-gpg-sign',
-        '-m',
-        'Initialize build mirror',
-      ],
-      {
-        write: true,
-        env: {
-          GIT_AUTHOR_NAME: 'Stim',
-          GIT_AUTHOR_EMAIL: 'build@stim.invalid',
-          GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
-          GIT_COMMITTER_NAME: 'Stim',
-          GIT_COMMITTER_EMAIL: 'build@stim.invalid',
-          GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
-        },
-        timeoutMs: 30_000,
-      },
-    );
-  }
   let retained: string[] = [];
   if (job.native) {
     if (job.native.provider === 'gradle') {
@@ -473,6 +506,7 @@ async function materialize(
         src,
         { complete: true, ignored: [], outputs: retained },
         retained.map((path) => join(src, path)),
+        cancelled.signal,
       );
     }
     const keep = new Set(
@@ -541,18 +575,12 @@ async function materialize(
     next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: after.mtimeMs, size: after.size };
     written += 1;
   }
-  if (job.native) {
-    const indexed = job.manifest.filter((entry) => entry.kind !== 'directory').map((entry) => `${entry.path}\0`);
-    if (indexed.length)
-      git(src, ['update-index', '--add', '--info-only', '-z', '--stdin'], {
-        write: true,
-        input: indexed.join(''),
-        timeoutMs: 120_000,
-      });
-  }
   const untracked = job.native
     ? []
-    : git(src, ['ls-files', '-z', '-o', '--exclude-standard'], { untrimmed: true, timeoutMs: 120_000 })
+    : runGit(['ls-files', '-z', '-o', '--exclude-standard'], {
+        untrimmed: true,
+        timeoutMs: 120_000,
+      })
         .split('\0')
         .filter(Boolean);
   let removed = 0;
@@ -569,9 +597,52 @@ async function materialize(
     } catch {}
   }
   const tmp = `${recordFile}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(next));
-  renameSync(tmp, recordFile);
+  try {
+    writeFileSync(tmp, JSON.stringify(next));
+    renameSync(tmp, recordFile);
+  } catch (error) {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {}
+    throw error;
+  }
   return { written, removed, record: next };
+}
+
+// @ref LLP 0009#repository-ownership-and-cleanup -- only mirror file operations and private Git run here
+async function prepareMirror(job: WorkerJob, checkout: string) {
+  try {
+    cancelled.signal.throwIfAborted();
+    if (process.platform !== 'win32') ensureCheckout(job.area, checkout, job);
+    const src = realpathSync(checkout);
+    const commands = mirrorGit(src);
+    initializeMirror(src, commands);
+    const mirrored = await materialize(job, src, commands.run);
+    cancelled.signal.throwIfAborted();
+    const root = join(src, job.project);
+    const realSrc = realpathSync(src);
+    const realRoot = realpathSync(root);
+    if (realRoot !== realSrc && !realRoot.startsWith(`${realSrc}${sep}`))
+      return { problem: { code: 'bad-project', message: `${job.project} leaves the checkout.` } };
+    return { src, root, realSrc, realRoot, mirrored };
+  } catch (error) {
+    if (error instanceof Error && 'reportCleanup' in error) throw error;
+    cancelled.signal.throwIfAborted();
+    const reason = error instanceof Error ? error.message : String(error);
+    return { problem: { code: 'mirror-prepare', message: `Cannot prepare the worker's Git mirror: ${reason}` } };
+  }
+}
+
+// Git update-index can run the mirror's configured clean filters, so failures here cannot acknowledge cleanup.
+function indexNativeMirror(job: WorkerJob, src: string): void {
+  if (!job.native) return;
+  const indexed = job.manifest.filter((entry) => entry.kind !== 'directory').map((entry) => `${entry.path}\0`);
+  if (indexed.length)
+    mirrorGit(src).run(['update-index', '--add', '--info-only', '-z', '--stdin'], {
+      write: true,
+      input: indexed.join(''),
+      timeoutMs: 120_000,
+    });
 }
 
 /** The synced files whose content no longer matches the manifest, such as a lockfile pod install rewrote. */
@@ -943,17 +1014,14 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   };
   const failed = (code: string, message: string): WorkerResult => ({ ok: false, code, message, timings });
   await deleteLeftoverSimulators();
-  ensureCheckout(job.area, join(job.area, 'src'), job);
-  const src = realpathSync(join(job.area, 'src'));
-  const root = join(src, job.project);
-
+  const checkout = join(job.area, 'src');
+  if (process.platform === 'win32') ensureCheckout(job.area, checkout, job);
+  const prepared = await time('syncMs', () => prepareMirror(job, checkout));
+  if (prepared.problem) return failed(prepared.problem.code, prepared.problem.message);
+  const { src, root, realSrc, realRoot, mirrored } = prepared;
+  await time('syncMs', () => indexNativeMirror(job, src));
   const log = relayWriter(join(job.area, 'build.ndjson'));
 
-  const mirrored = await time('syncMs', () => materialize(job, src));
-  const realSrc = realpathSync(src);
-  const realRoot = realpathSync(root);
-  if (realRoot !== realSrc && !realRoot.startsWith(`${realSrc}${sep}`))
-    return failed('bad-project', `${job.project} leaves the checkout.`);
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);
   let fingerprint: string | null;
   let compiled: Compiled;
