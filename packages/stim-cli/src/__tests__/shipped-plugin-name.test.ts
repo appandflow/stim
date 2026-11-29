@@ -38,3 +38,22 @@ test('a shipped plugin whose package.json names another package is rejected wher
     }),
   ]);
 });
+
+test("a malformed shipped manifest reports the manifest reader's error", () => {
+  writeFileSync(join(shipped.dir, 'package.json'), '{ broken');
+  expect(readProjectPlugins(['fixture'], new Map())).toEqual([
+    expect.objectContaining({ project: null, problem: expect.stringContaining('is not valid JSON') }),
+  ]);
+});
+
+test('a shipped manifest without a name does not report its fallback name as declared', () => {
+  writeFileSync(
+    join(shipped.dir, 'package.json'),
+    JSON.stringify({
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'fixture', name: 'Fixture', markers: ['fixture.cfg'] } },
+    }),
+  );
+  expect(readProjectPlugins(['fixture'], new Map())).toEqual([
+    expect.objectContaining({ project: expect.objectContaining({ id: 'fixture' }), problem: null }),
+  ]);
+});
