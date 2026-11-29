@@ -133,6 +133,15 @@ test.skipIf(process.platform === 'win32')(
         rmSync(join(root, 'staged.json'));
         writeFileSync(stateFile, JSON.stringify(state));
 
+        const rolledBack = { ...current, channel: 'next' };
+        writeFileSync(currentFile, JSON.stringify(rolledBack));
+        expect(select('b', ['--set-by', 'auto-update'])).toEqual({
+          refused: expect.stringContaining('current engine major'),
+        });
+        expect(read(currentFile)).toEqual(rolledBack);
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        writeFileSync(currentFile, JSON.stringify(current));
+
         expect(
           select('b', ['--explicit', '--pin', 'fixture pin', '--channel', 'next', '--set-by', 'fixture']),
         ).toHaveProperty('staged');
@@ -141,8 +150,9 @@ test.skipIf(process.platform === 'win32')(
           refused: expect.stringContaining('already staged'),
         });
         expect(select('b', ['--set-by', 'update:desktop', '--explicit', '--channel', 'next'])).toEqual({
-          refused: expect.stringContaining('already staged'),
+          staged: pending.dir,
         });
+        expect(select('c', ['--set-by', 'update:desktop'])).toEqual({ staged: pending.dir });
         expect(read(join(root, 'staged.json'))).toEqual(pending);
       } finally {
         releaseClaim(claim);

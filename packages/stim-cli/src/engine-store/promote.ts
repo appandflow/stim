@@ -11,7 +11,7 @@ import { claimsHeld, readBuildClaims } from './claims.ts';
 import { collectStore } from './gc.ts';
 import { takeLock } from './locks.ts';
 import { machineRoot, migrateSchema, readSchema, restoreSchema, schemaRefusal } from './schema.ts';
-import { badInMajor, promotionRefusal } from './select.ts';
+import { badInMajor, majorOf, promotionRefusal } from './select.ts';
 import { BUILD_DIR, FORMAT, readManifest, readRecords, removeRecord, writeRecord, writeState } from './store.ts';
 import type { Current, Manifest, Staged } from './store.ts';
 import { cloneTree, fetchTree, removeTree, scratchName, seal, selfTest } from './tree.ts';
@@ -93,8 +93,17 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
     const background = promotion.setBy === 'auto-update';
     const explicit = promotion.explicit === true;
     const own = stimBuildId(dirname(fileURLToPath(import.meta.url)));
-    if ((desktop || background) && pending && (compareVersions(manifest.version, pending.version) ?? 1) <= 0)
+    if (background && current && majorOf(manifest.version) !== majorOf(current.version))
+      return refuse(
+        `automatic updates stay within the current engine major (${current.version}); refusing ${manifest.version}`,
+      );
+    if ((desktop || background) && pending && (compareVersions(manifest.version, pending.version) ?? 1) <= 0) {
+      if (desktop) {
+        collectStore(root);
+        return { staged: pending.dir };
+      }
       return refuse(`stim ${pending.version} is already staged; keeping it for the next engine switch`);
+    }
     // Check both sides of handover for these updates: the other build may still use the old selector.
     if (own === build || desktop || background) {
       const refusal = promotionRefusal(
