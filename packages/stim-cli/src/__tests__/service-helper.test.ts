@@ -136,7 +136,6 @@ test.skipIf(process.platform !== 'darwin')(
 test.skipIf(process.platform !== 'darwin')(
   'helper registration replaces an older Stim Host with the pinned release before registering',
   async () => {
-    saveConfig({ projects: {}, repos: {}, engine: { autoUpdate: 'auto' } });
     const executable = installHost('0.1.1');
     const release = join(home, 'release');
     installHost(pinned.version, release);
