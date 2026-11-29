@@ -1904,6 +1904,7 @@ describe('the pressure ladder', () => {
   });
 
   test("the last rung reports Exact's shared cache with the command that clears it, and leaves it", async () => {
+    vi.stubEnv('USERPROFILE', home);
     const exact = join(home, '.cache', 'exact');
     mkdirSync(exact, { recursive: true });
     writeFileSync(join(exact, 'toolchain'), 'x'.repeat(4096));

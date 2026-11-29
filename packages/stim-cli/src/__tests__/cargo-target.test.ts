@@ -147,13 +147,6 @@ test('an Exact ledger stamp keeps a profile whose directories were not written f
   expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: ['debug'] });
 });
 
-test("Exact's .exact-swept folder is never a profile, whatever it holds", () => {
-  makeProfile('debug', 3 * DAY);
-  makeProfile('.exact-swept/debug', 3 * DAY);
-
-  expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: ['debug'] });
-});
-
 test('a target triple holding anything but Cargo files and profiles loses only its stale profiles', () => {
   makeProfile('apple-modules/host-dev', 3 * DAY);
   writeFileSync(join(target, 'apple-modules', 'kept-crates-host-dev.json'), '{}');
@@ -201,6 +194,16 @@ describe.skipIf(process.platform === 'win32')('trimming in place (Cargo locks ne
     expect(existsSync(join(target, 'release', 'deps', 'libx.rlib'))).toBe(true);
     expect(readdirSync(target).filter((name) => name.startsWith('.stim-'))).toEqual([]);
     expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: [] });
+  });
+
+  test("Exact's .exact-swept folder is never trimmed as a profile, whatever it holds", async () => {
+    makeProfile('debug', 3 * DAY);
+    makeProfile('.exact-swept/debug', 3 * DAY);
+
+    const result = await trimCargoTarget(target, { needBytes: 0 });
+
+    expect(result).toMatchObject({ removed: ['debug'], kept: [] });
+    expect(existsSync(join(target, '.exact-swept', 'debug', 'deps', 'libx.rlib'))).toBe(true);
   });
 
   test('a profile a process works in or runs a binary from stays, and an unreadable process list keeps everything', async () => {
