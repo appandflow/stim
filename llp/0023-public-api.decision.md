@@ -114,8 +114,10 @@ internals, and its integer may change in a minor release like the other two.
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
   which accepted D8 as shown: "Monorepo plugins ship inside the `stim`
   package, enabled by name". The directory layout, the package name
-  `@stim-cli/plugin-godot` and the handling of an unknown name are choices of
-  the pull request that added them, not the maintainer's words.
+  `@stim-cli/plugin-godot`, the handling of an unknown name, and list order
+  deciding the id, so that an earlier directory entry keeps it over the
+  shipped plugin, are choices of the pull request that added them, not the
+  maintainer's words.
 - A match with no `targets` has no platform and answers every operation with
   a problem. A plugin cannot declare a bundled integration's id or one an
   earlier entry holds.
