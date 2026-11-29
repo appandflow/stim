@@ -206,7 +206,7 @@ export async function mutateSetting(
     for (const { reference, problem } of projectPluginProblems(value))
       note(
         SHIPPED_PLUGIN_NAME.test(reference)
-          ? `Warning: ${problem}. Stim goes on without ${reference}; name a plugin this Stim ships instead, or run this command again with a list that leaves ${reference} out.`
+          ? `Warning: ${problem}. Stim goes on without this ${reference} entry; to drop it, run this command again with a list that leaves that entry out.`
           : `Warning: ${problem}. Stim goes on without that plugin until its package.json is accepted.`,
       );
   }
