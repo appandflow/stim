@@ -1016,10 +1016,10 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   const checkout = join(job.area, 'src');
   if (process.platform === 'win32') ensureCheckout(job.area, checkout, job);
   const prepared = await time('syncMs', () => prepareMirror(job, checkout));
+  await deleteLeftoverSimulators();
   if (prepared.problem) return failed(prepared.problem.code, prepared.problem.message);
   const { src, root, realSrc, realRoot, mirrored } = prepared;
   await time('syncMs', () => indexNativeMirror(job, src));
-  await deleteLeftoverSimulators();
   const log = relayWriter(join(job.area, 'build.ndjson'));
 
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);
