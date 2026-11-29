@@ -40,7 +40,7 @@ const status = defineOp({
   name: 'status',
   description: 'Show the engine, its previous and staged builds, and the state schemas',
   options: { json: { flags: '--json', description: 'print JSON' } },
-  async run({ options: opts }) {
+  async run({ options: opts, version }) {
     const root = engineRoot(process.env);
     const { current, previous, staged, state } = readRecords(root);
     const schemas = {
@@ -50,22 +50,31 @@ const status = defineOp({
     };
     const report = { root, current, previous, staged, installed: state.installed, bad: state.bad, schemas };
     if (opts.json) return console.log(JSON.stringify(report));
-    if (!current) return console.log(`No engine is installed at ${root}; run stim engine install to install one.`);
-    console.log(`stim ${current.version} (${current.build}) on ${current.channel}, set by ${current.setBy}`);
+    if (!current) {
+      console.log(`No engine is installed at ${root}; run stim engine install to install one.`);
+      for (const line of await updateSuggestions(version, null, { engine: null, host: true })) console.log(line);
+      return;
+    }
+    const channel = current.channel ?? 'latest';
+    console.log(`stim ${current.version} (${current.build}) on ${channel}, set by ${current.setBy}`);
     if (current.pinned) console.log(`pinned: ${current.pinReason}; run stim engine update to resume updates`);
     else if (current.pinReason) console.log(`${current.pinReason}; updates resume at the next newer build`);
     console.log(
       `previous ${previous ?? 'none'}, staged ${staged?.version ?? 'none'}, schema ${JSON.stringify(schemas)}`,
     );
-    const cached = readUpdateCache()?.latest;
-    const held = heldMajor(root, current.channel);
-    const release = [
-      ...(held ? [{ version: held, channel: current.channel }] : []),
-      ...(cached ? [{ version: cached, channel: 'latest' as const }] : []),
-    ]
-      .filter(({ version }) => (compareVersions(version, current.version) ?? 0) > 0)
-      .toSorted((a, b) => compareVersions(b.version, a.version) ?? 0)[0];
-    for (const line of await updateSuggestions(current.version, release ?? null, { host: true })) console.log(line);
+    const newer = (candidate: string | null): candidate is string =>
+      candidate !== null && (compareVersions(candidate, current.version) ?? 0) > 0;
+    const onChannel = [heldMajor(root, channel), readUpdateCache(channel)?.version ?? null]
+      .filter(newer)
+      .toSorted((a, b) => compareVersions(b, a) ?? 0)[0];
+    const latest = channel === 'next' && !onChannel ? (readUpdateCache('latest')?.version ?? null) : null;
+    const release = onChannel
+      ? { version: onChannel, channel }
+      : newer(latest)
+        ? { version: latest, channel: 'latest' as const }
+        : null;
+    for (const line of await updateSuggestions(current.version, release, { engine: current, host: true }))
+      console.log(line);
   },
 });
 

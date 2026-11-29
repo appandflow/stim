@@ -3,6 +3,8 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { daemonClaimRoot, legacyDaemonSocket, UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
 import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
+import { runCli } from '../cli/define-op.ts';
+import engineOp from '../commands/engine.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { checkForUpdate, doctorDueReason, guideStatus, recordDoctorCheck, updateCacheFile } from '../guide-status.ts';
 
@@ -160,6 +162,78 @@ test.each<[string, string, unknown, RegExp, boolean]>([
   },
 );
 
+test('a next engine discovers and caches a same-major release for offline engine status', async () => {
+  const running = '2.2.0-rc.1';
+  const next = '2.2.0-rc.2';
+  const engineRoot = join(home, 'engine');
+  mkdirSync(engineRoot);
+  writeFileSync(
+    join(engineRoot, 'current.json'),
+    JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'next' }),
+  );
+  writeFileSync(updateCacheFile(), JSON.stringify({ checkedAt: NOW.toISOString(), latest: '2.1.0' }));
+  const registry = fakeFetch(next);
+  const options = { projectRoot: null, running, now: NOW, fetch: registry.fetch };
+  const first = await guideStatus(options);
+  expect(first).toContain(`stim ${next} is available (running ${running}):  stim engine update`);
+  expect(first).toContain('stim settings set engine.autoUpdate on --scope machine');
+  expect(await guideStatus(options)).toBe(first);
+  expect(registry.calls).toEqual(['https://registry.npmjs.org/stim/next']);
+
+  const fetch = vi.fn<typeof globalThis.fetch>(() => {
+    throw new Error('offline');
+  });
+  vi.stubGlobal('fetch', fetch);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(`stim ${next} is available (running ${running}):  stim engine update`),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.skipIf(process.platform !== 'darwin')(
+  'engine status offers Host update opt-in without a managed engine',
+  async () => {
+    vi.stubEnv('HOME', home);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const contents = join(home, 'Applications', 'Stim Host.app', 'Contents');
+    mkdirSync(contents, { recursive: true });
+    writeFileSync(
+      join(contents, 'Info.plist'),
+      '<plist><dict><key>CFBundleIdentifier</key><string>dev.stim.host</string><key>CFBundleShortVersionString</key><string>0.0.1</string></dict></plist>',
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    await runCli(engineOp, ['status'], { version: '2.4.0' });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('No engine is installed'));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/Stim Host 0\.0\.1 .* after {2}stim settings set engine\.autoUpdate on --scope machine/),
+    );
+    log.mockClear();
+    await runCli(engineOp, ['status', '--json'], { version: '2.4.0' });
+    expect(log.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          root: join(home, 'engine'),
+          current: null,
+          previous: null,
+          staged: null,
+          installed: [],
+          bad: [],
+          schemas: { build: 1 },
+        }),
+      ],
+    ]);
+  },
+);
+
 test.each(['2.2.0', '3.0.0'])(
   'guideStatus reports a latest release (%s) to a next engine without commands',
   async (latest) => {
@@ -172,7 +246,8 @@ test.each(['2.2.0', '3.0.0'])(
       projectRoot: null,
       running: '2.2.0-rc.1',
       now: NOW,
-      fetch: fakeFetch(latest).fetch,
+      fetch: async (url) =>
+        new Response(JSON.stringify({ version: String(url).endsWith('/latest') ? latest : '2.2.0-rc.1' })),
     });
     expect(status).toContain(`stim ${latest} is available on latest`);
     expect(status).toContain('the engine follows next');

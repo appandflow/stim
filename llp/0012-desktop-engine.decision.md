@@ -208,9 +208,10 @@ meaning, the engine of Stim Desktop or a service plus Stim Host for any engine.
 The team's machines set `on` in their machine config.
 
 With updates off, Stim still says when one exists. The `stim guide` STATUS
-block, from the registry check it already caches for a day with a two second
-timeout, prints one line for a newer stim: `stim engine update` when an engine
-is installed, followed by `stim settings set engine.autoUpdate on --scope
+block caches registry answers by channel for a day with a two second timeout.
+It checks the configured channel and uses `latest` as an informational fallback
+for a `next` engine. It prints one line for a newer stim: `stim engine update`
+when an engine is installed, followed by `stim settings set engine.autoUpdate on --scope
 machine` unless the setting is `on`. When the named release is on a different
 channel, the notice names the release channel and the configured channel and
 omits action commands. `stim engine status` prints the
@@ -229,9 +230,10 @@ the same major, otherwise to the newest release of the engine's major on that
 channel, stable only on `latest`. It records a tag of a later major in
 `update-check.json`, and `stim engine status` names it with `stim engine
 update`. Under `off` stimd makes no check, so a later major reaches a person
-through the `stim guide` check of the `latest` tag. A person's `stim engine update` follows the channel's tag across a
-major: they asked, and a major only changes a frozen surface (RELEASE.md, rule
-6), whose migration the release notes give.
+through the `stim guide` check of the configured tag. A person's `stim engine
+update` follows the channel's tag across a major: they asked, and a major only
+changes a frozen surface (RELEASE.md, rule 6), whose migration the release
+notes give.
 
 Maintainer decision: "Can we default to no auto update, but turn on on our machies", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
 
