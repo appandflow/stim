@@ -700,7 +700,7 @@ also holds the newest activity the walk read, and the walk reads at
   and their repository sources are considered as children. It lists no
   sibling-parent folder and does no full discovery or source walk. Current
   git worktree membership and sibling/explicit-root recognition decide scope;
-  a scan-only mark needs the saved scan's sentinel proof (LLP 0004). Native
+  a full-scan find never authorizes a mark (LLP 0004). Native
   identity is used for both targets and registered coverage. Repository Git
   commands have 3-second deadlines and bypass per-worktree path-cache probes;
   filesystem identity reads share the single outstanding-read slot. An
@@ -760,7 +760,7 @@ also holds the newest activity the walk read, and the walk reads at
   only when they were more than twice the effective generation interval old at
   the observation time. The interval follows the due-only writer policy in on
   mode; report mode retains its hourly normal-walk floor. Partial coverage omits totals. Definite
-  exclusions when discovery has no routes do not make coverage partial.
+  exclusions from current discovery scope, including marks left by retired routes, do not make coverage partial.
   Other unproved routes remain conservative and omit totals. An observation older
   than the daemon's existing three-interval late-tick limit is unavailable.
   Reporting starts no discovery or size walk on the socket or doctor path.
@@ -1324,8 +1324,7 @@ the 2026-11-18 decision.
 On macOS, one packaged `stim-fsevents` child of stimd replays filesystem
 history and then streams changed checkout roots. The watched roots come from
 current authorized marks, grouped by their recorded source device; newly
-unmarked roots are already due. Scan-only roots whose saved sentinel proof does
-not hold stay outside this watch set.
+unmarked roots are already due.
 A root-list change replaces the watch with a
 new generation. Output indexes belong only to that generation, and older
 output cannot index the replacement list or advance its checkpoint.

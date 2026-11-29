@@ -73,7 +73,6 @@ export interface ArtifactWorktree {
   discoveredApps?: string[];
   /** Why a running agent session keeps the worktree, read when the worktrees were listed. */
   agents?: string[];
-  reduceOnly: boolean;
   /** Only auto discovery found the checkout and `maintenance.cleanAutoDiscoveredDependencies` is off. */
   keepDependencies?: boolean;
 }
@@ -86,7 +85,6 @@ export interface ArtifactCandidate {
   agents?: string[];
   /** In a source checkout, whose dependencies no worktree warm restores. */
   source?: boolean;
-  reduceOnly: boolean;
   keepDependencies?: boolean;
 }
 
@@ -123,7 +121,7 @@ function registeredRoots(roots: string[]): string[] {
 export function artifactWorktrees(): ArtifactWorktree[] {
   const found = new Map<string, ArtifactWorktree>();
   for (const root of registeredRoots(candidateRoots())) {
-    const entry = artifactWorktree(root, listWorktrees(root), false);
+    const entry = artifactWorktree(root, listWorktrees(root));
     if (entry) found.set(entry.path, entry);
   }
   return [...found.values()];
@@ -132,7 +130,6 @@ export function artifactWorktrees(): ArtifactWorktree[] {
 function artifactWorktree(
   root: string,
   entries: WorktreeEntry[],
-  reduceOnly: boolean,
   source: SourceCheckout = sourceCheckoutOf(entries),
 ): ArtifactWorktree | null {
   const entry = matchWorktreeEntry(entries, root);
@@ -144,7 +141,6 @@ function artifactWorktree(
     linked: entry.path !== source.path,
     locked: Boolean(entry.locked),
     keys,
-    reduceOnly,
   };
 }
 
@@ -167,7 +163,6 @@ export async function artifactCheckoutsAsync(
   const explicit = new Set<string>();
   const discoveredRoots = new Map(discovered.map((checkout) => [checkout.path, checkout]));
   const known = new Set([...listedRoots(), ...discoveredRoots.keys()]);
-  const reduceOnly = new Set(discovered.filter((entry) => entry.reduceOnly).map(({ path }) => path));
   for (const root of (await candidateRootsAsync(operation, discovered)).filter((entry) => known.has(entry))) {
     signal.throwIfAborted();
     const { entries, ...source } = await resolveSourceCheckoutAsync(root, {
@@ -175,7 +170,7 @@ export async function artifactCheckoutsAsync(
       signal,
       declareFor: operation,
     });
-    const entry = artifactWorktree(root, entries, reduceOnly.has(root), source);
+    const entry = artifactWorktree(root, entries, source);
     if (entry) {
       const checkout = discoveredRoots.get(root);
       if (!checkout || !keepsDiscoveredDependencies(checkout, config, operation?.env ?? process.env))
@@ -187,11 +182,7 @@ export async function artifactCheckoutsAsync(
           ...(discoveredRoots.has(root) && root !== entry.path ? [root] : []),
         ]),
       ];
-      found.set(entry.path, {
-        ...entry,
-        ...(previous?.reduceOnly ? { reduceOnly: true } : {}),
-        ...(via.length ? { discoveredApps: via } : {}),
-      });
+      found.set(entry.path, { ...entry, ...(via.length ? { discoveredApps: via } : {}) });
     }
   }
   for (const entry of found.values()) if (!explicit.has(entry.path)) entry.keepDependencies = true;
@@ -513,7 +504,6 @@ export async function collectArtifactsAsync(
           keys: worktree.keys,
           locked: worktree.locked,
           agents: worktree.agents,
-          reduceOnly: worktree.reduceOnly,
           keepDependencies: worktree.keepDependencies,
           ...(options.source ? { source: true } : {}),
         };
@@ -595,7 +585,6 @@ export function collectArtifacts(
           path,
           keys: worktree.keys,
           locked: worktree.locked,
-          reduceOnly: worktree.reduceOnly,
           keepDependencies: worktree.keepDependencies,
         };
         const reason = protectedHere
@@ -644,7 +633,6 @@ export async function clearArtifact(
     keys: worktree.keys,
     locked: worktree.locked,
     agents,
-    reduceOnly: worktree.reduceOnly,
     keepDependencies: worktree.keepDependencies,
   };
   const running = kind === 'dependencies' ? await (options.listing ?? readRunningProcessesAsync)() : null;
@@ -767,7 +755,6 @@ export async function clearSourceTrees(
     locked: worktree.locked,
     agents: (await agentSessionUse([worktree.path], Date.now(), signal))[0] ?? [],
     source: true,
-    reduceOnly: worktree.reduceOnly,
     keepDependencies: worktree.keepDependencies,
   };
   const checkTree = async (

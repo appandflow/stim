@@ -1,12 +1,12 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
-import { buildWorkerRoot, type ScanFolderProof } from '@stim-cli/core/state';
-import { canonicalPath, realpathAsync } from '../commands/gc/paths.ts';
+import { buildWorkerRoot } from '@stim-cli/core/state';
+import { canonicalPath } from '../commands/gc/paths.ts';
 import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { answered, hungRead, Unanswered } from './bounded-read.ts';
-import { appOwnedRoots, declaresAppDependency } from './project-files.ts';
+import { declaresAppDependency } from './project-files.ts';
 import { loadConfig } from './config.ts';
 
 export const MAX_DEPTH = 7;
@@ -25,11 +25,10 @@ const HOME_SKIPPED = new Set(
  * Dot-folders directly in the home folder that hold many files and no projects: tool homes, package and build caches,
  * runtimes, editor state and other tools' own state. Counted on one machine (entries to depth four): .gradle 67k,
  * .agent-device 45k, .member-app-metro-cache 25k, .dartwords-metro-cache 17k, .npm 16k, .bun 16k, .rvm 15k, .yarn 15k,
- * .android 7k, .vscode 6k, .cursor 5k, .claude 3k, .cache 2k, .ivy2 2k, .cargo 2k. `.codex` is reached through its
- * worktrees folder. `.volta`, `.asdf`, `.mise`, `.fnm`, `.pyenv`, `.rbenv`, `.sdkman`, `.deno`, `.pub-cache` and `.fvm` are
+ * .android 7k, .vscode 6k, .cursor 5k, .claude 3k, .cache 2k, .ivy2 2k, .cargo 2k. `.volta`, `.asdf`, `.mise`, `.fnm`, `.pyenv`, `.rbenv`, `.sdkman`, `.deno`, `.pub-cache` and `.fvm` are
  * version managers and package caches whose installs hold thousands of files and no checkouts of the user's. Every other home dot-folder is entered, such as `.exact`, except those starting with `.stim`: the
  * Stim home and every other Stim state folder (`.stim-agent`, `.stim-release`, `.stim-npm`) hold no checkouts the user owns,
- * and the build worker's client checkouts must never become reduce-only.
+ * and the build worker's client checkouts must never be reported as the user's.
  */
 const HOME_DOT_PRUNED = new Set([
   '.git',
@@ -129,19 +128,6 @@ export function scanSkipper(home: string): (path: string) => boolean {
   return skipScanPaths(home, scanExclusions().map(canonicalPath));
 }
 
-export async function targetedScanSkipper(home: string, signal?: AbortSignal): Promise<(path: string) => boolean> {
-  const paths: string[] = [];
-  for (const path of scanExclusions()) {
-    try {
-      paths.push(await answered(path, () => realpathAsync(path), 3000, signal));
-    } catch (error) {
-      if (!absent(error)) throw error;
-      paths.push(resolve(path));
-    }
-  }
-  return skipScanPaths(home, paths);
-}
-
 /** The files of a folder that project detection reads or stats: the manifests every integration's `inspect` looks at. */
 /**
  * Compared case-insensitively on every volume: a case-insensitive one reads `Package.JSON` as `package.json`. On a case-
@@ -176,47 +162,6 @@ interface Entry {
   isSymbolicLink(): boolean;
 }
 
-export type ScanIdentity = Pick<ScanFolderProof, 'dev' | 'ino' | 'mtimeNs' | 'ctimeNs'>;
-export interface ScanMetadata {
-  dev: number;
-  identity?: ScanIdentity;
-}
-
-export async function scanMetadata(path: string): Promise<ScanMetadata> {
-  const info = await lstat(path, { bigint: true });
-  return {
-    dev: Number(info.dev),
-    ...(info.isDirectory() && !info.isSymbolicLink()
-      ? {
-          identity: {
-            dev: String(info.dev),
-            ino: String(info.ino),
-            mtimeNs: String(info.mtimeNs),
-            ctimeNs: String(info.ctimeNs),
-          },
-        }
-      : {}),
-  };
-}
-
-export function sameScanIdentity(left: ScanIdentity, right: ScanIdentity | undefined): boolean {
-  return (
-    right !== undefined &&
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.mtimeNs === right.mtimeNs &&
-    left.ctimeNs === right.ctimeNs
-  );
-}
-
-export function scanSentinels(entries: readonly Entry[]): string[] {
-  return entries
-    .filter(
-      ({ name }) => DETECTION_FILES.has(folded(name)) || OWNED_ROOTS.has(folded(name)) || XCODE_CONTAINER.test(name),
-    )
-    .map(({ name }) => name);
-}
-
 /** How the recognition gate reads the disk; injected by tests. */
 export interface RecognitionIo {
   readEntries: (path: string) => Promise<Entry[]>;
@@ -225,7 +170,6 @@ export interface RecognitionIo {
   lstat: (path: string) => Promise<Omit<Entry, 'name'>>;
   stat: (path: string) => Promise<{ isDirectory(): boolean; dev: number }>;
   realpath: (path: string) => Promise<string>;
-  metadata: (path: string) => Promise<ScanMetadata>;
 }
 
 export const REAL_RECOGNITION_IO: RecognitionIo = {
@@ -234,166 +178,7 @@ export const REAL_RECOGNITION_IO: RecognitionIo = {
   lstat: (path) => lstat(path),
   stat: (path) => stat(path),
   realpath: (path) => realpath(path),
-  metadata: scanMetadata,
 };
-
-async function proofGate(
-  folder: string,
-  proof: ScanFolderProof | undefined,
-  timeoutMs: number,
-  io: RecognitionIo,
-): Promise<{ listing: Entry[]; safety: Safety }> {
-  if (!proof) return { listing: [], safety: 'unreadable' };
-  try {
-    const current = await answered(folder, () => io.metadata(folder), timeoutMs);
-    if (!sameScanIdentity(proof, current.identity)) return { listing: [], safety: 'unreadable' };
-    const listing: Entry[] = [];
-    for (const name of proof.sentinels) {
-      const info = await answered(folder, () => io.lstat(join(folder, name)), timeoutMs);
-      listing.push({
-        name,
-        isFile: () => info.isFile(),
-        isDirectory: () => info.isDirectory(),
-        isSymbolicLink: () => info.isSymbolicLink(),
-      });
-    }
-    const safety = await folderSafety(folder, listing, timeoutMs, io);
-    const after = await answered(folder, () => io.metadata(folder), timeoutMs);
-    return { listing, safety: sameScanIdentity(proof, after.identity) ? safety : 'unreadable' };
-  } catch {
-    return { listing: [], safety: 'unreadable' };
-  }
-}
-
-async function candidateUnowned(
-  root: string,
-  timeoutMs: number,
-  io: RecognitionIo,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  const read = <T>(path: string, start: () => Promise<T>) => answered(path, start, timeoutMs, signal);
-  const regular = async (path: string) => {
-    try {
-      const info = await read(path, () => io.lstat(path));
-      if (!info.isFile() || info.isSymbolicLink()) throw new Error('unproved project sentinel');
-      return true;
-    } catch (error) {
-      if (absent(error)) return false;
-      throw error;
-    }
-  };
-  const identity = await read(root, () => io.realpath(root));
-  for (let folder = dirname(root); ; folder = dirname(folder)) {
-    signal?.throwIfAborted();
-    const manifest = join(folder, 'package.json');
-    const hasManifest = await regular(manifest);
-    const pkg: unknown = hasManifest ? JSON.parse(await read(manifest, () => io.readText(manifest))) : null;
-    for (const owned of appOwnedRoots(folder, pkg)) {
-      try {
-        if ((await read(owned, () => io.realpath(owned))) === identity) return false;
-      } catch (error) {
-        if (!absent(error)) throw error;
-      }
-    }
-    if (
-      hasManifest ||
-      (await regular(join(folder, 'Package.swift'))) ||
-      (await declaredRoot((name) => regular(join(folder, name))))
-    )
-      return true;
-    if (dirname(folder) === folder) return true;
-  }
-}
-
-async function declaredRoot(present: (name: string) => Promise<boolean>): Promise<boolean> {
-  for (const { markers } of PROJECT_OUTPUTS) {
-    let all = true;
-    for (const name of markers)
-      if (!(await present(name))) {
-        all = false;
-        break;
-      }
-    if (all) return true;
-  }
-  return false;
-}
-
-async function nativeCandidateProof(
-  root: string,
-  listings: ReadonlyMap<string, readonly Entry[]>,
-  timeoutMs: number,
-  io: RecognitionIo,
-  signal?: AbortSignal,
-): Promise<ReadonlyMap<string, boolean>> {
-  const exists = async (folder: string, name: string) => {
-    try {
-      await answered(folder, () => io.lstat(join(folder, name)), timeoutMs);
-      return true;
-    } catch (error) {
-      if (absent(error)) return false;
-      throw error;
-    }
-  };
-  const explicit = new Map<string, boolean>();
-  const isExplicit = async (folder: string) => {
-    if (!explicit.has(folder))
-      explicit.set(
-        folder,
-        (await exists(folder, 'package.json')) ||
-          (await exists(folder, 'Package.swift')) ||
-          (await declaredRoot((name) => exists(folder, name))),
-      );
-    return explicit.get(folder) === true;
-  };
-  const candidates = new Map<string, boolean>();
-  if (await isExplicit(root)) return candidates;
-  for (const [folder, entries] of listings) {
-    if (
-      !entries.some(({ name }) => ['settings.gradle', 'settings.gradle.kts'].includes(folded(name))) ||
-      !entries.some(({ name }) => ['gradlew', 'gradlew.bat'].includes(folded(name)))
-    )
-      continue;
-    let safe = false;
-    for (let here = folder; within(here, root); here = join(here, '..')) {
-      if (await isExplicit(here)) {
-        safe = true;
-        break;
-      }
-      if (here === root) break;
-    }
-    if (!safe) {
-      let unowned = false;
-      try {
-        unowned = await candidateUnowned(folder, timeoutMs, io, signal);
-      } catch (error) {
-        signal?.throwIfAborted();
-        if (hungRead() !== null) throw error;
-      }
-      candidates.set(folder, unowned);
-      const rel = relative(root, folder).split(sep);
-      const [container, child] = rel;
-      if (
-        rel.length === 2 &&
-        container !== undefined &&
-        child !== undefined &&
-        PROJECT_FOLDERS.includes(folded(container))
-      ) {
-        const alias = join(root, folded(container), child);
-        if (alias === folder || listings.has(alias)) continue;
-        try {
-          const identity = await answered(folder, () => io.realpath(folder), timeoutMs, signal);
-          const aliased = await answered(alias, () => io.realpath(alias), timeoutMs, signal);
-          candidates.set(alias, identity === aliased && unowned);
-        } catch (error) {
-          signal?.throwIfAborted();
-          if (hungRead() !== null) throw error;
-          candidates.set(alias, false);
-        }
-      }
-    }
-  }
-  return candidates;
-}
 
 /**
  * `unsafe`: a structural fact, the folder is not a checkout and there is nothing to record. `denied`: a read failed for a
@@ -532,21 +317,15 @@ export async function scanEntryValid(
     timeoutMs = 3000,
     io = REAL_RECOGNITION_IO,
     ancestors = new Map(),
-    proofs,
-    identity,
-    signal,
   }: {
     home: string;
     /** `'unknown'`: a read that decides it failed, so the folder may still be a checkout. */
-    isCheckout: (path: string, candidates?: ReadonlyMap<string, boolean>) => boolean | 'unknown';
+    isCheckout: (path: string) => boolean | 'unknown';
     skip: (path: string) => boolean;
     timeoutMs?: number;
     io?: RecognitionIo;
     /** The listing and safety of folders on the way to a checkout, shared by the entries of one revalidation. */
     ancestors?: Map<string, Promise<{ listing: Entry[]; safety: Safety }>>;
-    proofs?: Readonly<Record<string, ScanFolderProof>>;
-    identity?: string;
-    signal?: AbortSignal;
   },
 ): Promise<'valid' | 'invalid' | 'pending'> {
   if (hungRead() !== null) return 'pending';
@@ -557,7 +336,7 @@ export async function scanEntryValid(
     if ((await answered(path, () => io.lstat(path), timeoutMs)).isSymbolicLink()) return 'invalid';
     const info = await answered(path, () => io.stat(path), timeoutMs);
     if (!info.isDirectory()) return 'invalid';
-    if ((await answered(path, () => io.realpath(path), timeoutMs)) !== (identity ?? path)) return 'invalid';
+    if ((await answered(path, () => io.realpath(path), timeoutMs)) !== path) return 'invalid';
     if ((await answered(home, () => io.stat(home), timeoutMs)).dev !== info.dev) return 'invalid';
   } catch (error) {
     return absent(error) ? 'invalid' : 'pending';
@@ -569,41 +348,18 @@ export async function scanEntryValid(
       .map((_, i, parts) => join(home, ...parts.slice(0, i + 1))),
   ];
   let own: Entry[] = [];
-  const listings = new Map<string, Entry[]>();
-  const readingIo = proofs
-    ? {
-        ...io,
-        readEntries: async (folder: string) => {
-          const entries = await io.readEntries(folder);
-          listings.set(folder, entries);
-          return entries;
-        },
-      }
-    : io;
   for (const folder of chain) {
     let gate = ancestors.get(folder);
     if (!gate) {
-      gate =
-        proofs && folder !== path
-          ? proofGate(folder, proofs[folder], timeoutMs, io)
-          : gateOf(folder, timeoutMs, readingIo);
+      gate = gateOf(folder, timeoutMs, io);
       ancestors.set(folder, gate);
     }
     const { listing, safety } = await gate;
     if (safety !== 'safe') return safety === 'unsafe' ? 'invalid' : 'pending';
     if (folder === path) own = listing;
   }
-  const nested = await nestedSafety(path, own, timeoutMs, readingIo);
+  const nested = await nestedSafety(path, own, timeoutMs, io);
   if (nested !== 'safe') return nested === 'unsafe' ? 'invalid' : 'pending';
-  let candidates: ReadonlyMap<string, boolean> | undefined;
-  if (proofs) {
-    try {
-      candidates = await nativeCandidateProof(path, listings, timeoutMs, io, signal);
-    } catch {
-      signal?.throwIfAborted();
-      return 'pending';
-    }
-  }
-  const recognised = isCheckout(path, candidates);
+  const recognised = isCheckout(path);
   return recognised === 'unknown' ? 'pending' : recognised ? 'valid' : 'invalid';
 }

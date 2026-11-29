@@ -35,7 +35,7 @@ const scan: DiscoveryScan = {
 
 function find(over: Partial<CensusFind> & Pick<CensusFind, 'path'>): CensusFind {
   return {
-    kind: 'reduce-only',
+    kind: 'scan',
     folder: over.path.slice(0, over.path.lastIndexOf('/')),
     adoptable: true,
     evaluatedAt: now,
@@ -53,7 +53,7 @@ function find(over: Partial<CensusFind> & Pick<CensusFind, 'path'>): CensusFind 
 const census = (finds: CensusFind[]): DiscoveryCensusFile => ({
   status: 'read',
   census: {
-    version: 1,
+    version: 2,
     at: now,
     scanRanAt: scan.ranAt,
     roots: [],
@@ -102,7 +102,7 @@ describe('adoptCommand', () => {
 });
 
 describe('discoveryReport', () => {
-  it('groups by containing folder, reduce-only first, each with its own sum and adopt command', () => {
+  it('groups by containing folder, scan finds first, each with its own sum and adopt command', () => {
     const result = report([
       find({
         path: '/Users/me/.exact/exact2/a',
@@ -114,7 +114,7 @@ describe('discoveryReport', () => {
       find({ path: '/Users/me/dev/app2', bytes: 3 * GB }),
     ]);
     expect(result.groups.map(({ folder, kind, checkouts, bytes }) => ({ folder, kind, checkouts, bytes }))).toEqual([
-      { folder: '/Users/me/dev', kind: 'reduce-only', checkouts: 2, bytes: 5 * GB },
+      { folder: '/Users/me/dev', kind: 'scan', checkouts: 2, bytes: 5 * GB },
       { folder: '/Users/me/.exact/exact2', kind: 'dot-folder', checkouts: 1, bytes: 80 * GB },
     ]);
     expect(result.groups[1]?.command).toBe(
@@ -282,7 +282,7 @@ describe('completeness', () => {
   it('is false for a pending census or one made from another scan, and true only when nothing is unknown', () => {
     const pending: DiscoveryCensusFile = {
       status: 'read',
-      census: { version: 1, at: now, scanRanAt: scan.ranAt, roots: [], canonicalRoots: [], pending: true, finds: [] },
+      census: { version: 2, at: now, scanRanAt: scan.ranAt, roots: [], canonicalRoots: [], pending: true, finds: [] },
     };
     const input = { scan: finished(), setting: noRoots, home, canonical: same };
     expect(discoveryReport({ autoDiscover: true, ...input, census: pending }).complete).toBe(false);
@@ -297,7 +297,7 @@ describe('completeness', () => {
     const file: DiscoveryCensusFile = {
       status: 'read',
       census: {
-        version: 1,
+        version: 2,
         at: now,
         scanRanAt: scan.ranAt,
         roots: ['/Users/me'],
@@ -357,7 +357,7 @@ describe('what the listing may claim', () => {
     const recorded = (roots: string[]): DiscoveryCensusFile => ({
       status: 'read',
       census: {
-        version: 1,
+        version: 2,
         at: now,
         scanRanAt: scan.ranAt,
         roots,
@@ -449,15 +449,19 @@ describe('discoveryLines', () => {
     expect(lines).toContain('could not read ~/Documents/x');
     expect(lines).toContain('~/dev: 1 checkout, at least 2.0 GB of build output');
     expect(lines).toContain('~/.exact/exact2: 1 checkout, at least 80.0 GB of build output');
-    expect(lines).toContain('Stim reduces their build output when idle and never removes them');
-    expect(lines).toContain('Stim cannot tell a checkout from an installed tool, so it does nothing with them');
+    expect(lines).toContain(
+      'The full scan only reports these checkouts. Cleanup can still remove them with an enclosing managed worktree.',
+    );
+    expect(lines).toContain(
+      'Stim cannot tell a checkout from an installed tool. Cleanup can still remove them with an enclosing managed worktree.',
+    );
     expect(lines).toContain(`'["/Users/me/.exact/exact2"]'`);
     expect(lines).toContain('Stim has not checked whether they are in use or hold uncommitted or unpushed work');
   });
 });
 
 describe('lowDiskLine', () => {
-  it('names the total and the largest reduce-only folder, though a dot-folder group is larger', () => {
+  it('names the total and the largest scan folder, though a dot-folder group is larger', () => {
     const line = lowDiskLine(
       report([
         find({
@@ -522,7 +526,7 @@ describe('a list older than the state it is read against', () => {
     );
   const recorded = (roots: string[], at = now, finds = [find({ path: '/Users/me/dev/a' })]): DiscoveryCensusFile => ({
     status: 'read',
-    census: { version: 1, at, scanRanAt: scan.ranAt, roots, canonicalRoots: [], pending: false, finds },
+    census: { version: 2, at, scanRanAt: scan.ranAt, roots, canonicalRoots: [], pending: false, finds },
   });
 
   it('says the list predates the setting before the group, and offers no command or reason the old state decides', () => {
@@ -616,8 +620,8 @@ describe('autoDiscoverSuggestion', () => {
 
   it('counts only untracked checkouts, and says nothing with automatic discovery on', () => {
     const big = AUTO_DISCOVER_SUGGESTION_BYTES * 2;
-    const reduceOnly = [find({ path: '/Users/me/dev/a', bytes: big })];
-    expect(autoDiscoverSuggestion(offReport(reduceOnly), noRoots, false, home, null)).toBeNull();
+    const scanFinds = [find({ path: '/Users/me/dev/a', bytes: big })];
+    expect(autoDiscoverSuggestion(offReport(scanFinds), noRoots, false, home, null)).toBeNull();
     const finds = [untracked('/Users/me/dev/a', big)];
     expect(autoDiscoverSuggestion(offReport(finds, { autoDiscover: true }), noRoots, true, home, null)).toBeNull();
   });

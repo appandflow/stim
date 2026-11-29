@@ -148,8 +148,8 @@ stim gc --dry-run`}
 />
 
 In those folders Stim treats recognised projects and their linked worktrees
-like its own, and removes a finished worktree only when it is clean and idle;
-its git-ignored files go with it. `maintenance.autoDiscover`
+like its own, and removes a finished worktree only when it is clean and
+nothing runs from it; its git-ignored files go with it. `maintenance.autoDiscover`
 (off by default) reaches further. [Which checkouts it
 maintains](./maintenance.md#which-checkouts-it-maintains) has the rules.
 `stim doctor` reports how much build output such checkouts hold and the command

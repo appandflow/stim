@@ -19,12 +19,7 @@ import { answered, Unanswered } from '../workspace/bounded-read.ts';
 import type { Config } from '../workspace/config.ts';
 import { idleOutputs } from './idle.ts';
 import { dormantAfterMs, readCheckout, type CheckoutReading, type DeviceReading } from './stages.ts';
-import {
-  discoverCheckouts,
-  discoveryDisabled,
-  targetedCheckouts,
-  type DiscoveredCheckout,
-} from '../workspace/discovery.ts';
+import { discoverCheckouts, targetedCheckouts, type DiscoveredCheckout } from '../workspace/discovery.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
 import { appRoots, artifactCheckoutsAsync, type ArtifactWorktree } from '../stimd/passes/artifacts.ts';
 import { discoveredCargoCandidates, discoveredCargoHolders, registeredCargoHolders } from './cargo-marks.ts';
@@ -197,9 +192,7 @@ export async function outputMarkBatch(
   });
   return {
     marks: selected,
-    complete:
-      complete &&
-      (selected.length === marks.length || (scopeComplete && discoveryDisabled(config, operation?.env ?? {}))),
+    complete: complete && (selected.length === marks.length || scopeComplete),
     listed: true,
   };
 }
@@ -248,6 +241,7 @@ async function authorizedMarks(
         listedRoots(),
         unregistered.map(({ root }) => root),
         operation,
+        { unanswered },
       )
     ).map(({ path }) => path),
   );
@@ -275,6 +269,7 @@ async function authorizedMarks(
         mark.candidates.some(({ kind }) => kind === 'cargo-target'),
     ),
     operation,
+    unanswered,
   );
   const selected: GcMark[] = [];
   for (const mark of marks) {

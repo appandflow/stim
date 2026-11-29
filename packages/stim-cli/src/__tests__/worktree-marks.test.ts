@@ -10,8 +10,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { discoveryScanFile, gcMarkFile, readGcMark, worktreeArchiveRoot, type Config } from '@stim-cli/core/state';
+import { join } from 'node:path';
+import { gcMarkFile, readGcMark, worktreeArchiveRoot, type Config } from '@stim-cli/core/state';
 import * as worktrees from '../commands/gc/worktrees.ts';
 import * as discovery from '../workspace/discovery.ts';
 import * as pullRequests from '../pull-request-state.ts';
@@ -534,75 +534,6 @@ describe('normal saved worktree reconciliation', () => {
     expect(readGcMark(linked)?.worktree?.finished).toBeTruthy();
     expect((await normalRemove(plan)).status).toBe('done');
     expect(existsSync(linked)).toBe(false);
-  }, 20_000);
-
-  test('keeps a discovered worktree when only a reduce-only route remains', async () => {
-    config.projects = {};
-    config.maintenance = { autoDiscover: false, managedFolders: [base] };
-    saveConfig(config);
-    rmSync(workspaceDir(linked), { recursive: true, force: true });
-    writeFileSync(join(linked, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
-    finished();
-    vi.setSystemTime(Date.now() + 10 * day);
-    const plan = await normalPlan();
-    const saved = readFileSync(gcMarkFile(linked));
-    vi.stubEnv('HOME', join(base, 'host'));
-    vi.stubEnv('USERPROFILE', join(base, 'host'));
-    vi.stubEnv('STIM_HOME', '');
-    config.maintenance = { autoDiscover: true, managedFolders: [base] };
-    saveConfig(config);
-    mkdirSync(dirname(gcMarkFile(linked)), { recursive: true });
-    writeFileSync(gcMarkFile(linked), saved);
-    mkdirSync(dirname(discoveryScanFile()), { recursive: true });
-    writeFileSync(
-      discoveryScanFile(),
-      JSON.stringify({
-        version: 2,
-        completedAt: 1,
-        lowScanAt: 0,
-        ranAt: 1,
-        durationMs: 1,
-        trigger: 'weekly',
-        visited: 1,
-        found: [linked],
-        dotFolderFound: [],
-        unreadable: [],
-        truncated: false,
-        truncation: 'none',
-      }),
-    );
-    const broad = vi.spyOn(discovery, 'discoverCheckouts').mockRejectedValue(new Error('must not rediscover'));
-    const result = await normalRemove(plan);
-    expect(result.status).toBe('kept');
-    expect(result.detail).toContain('saved discovery classification');
-    expect(broad).not.toHaveBeenCalled();
-    expect(existsSync(linked)).toBe(true);
-  }, 20_000);
-
-  test('keeps the real claimed checkout when its current exact route becomes reduce-only', async () => {
-    finished();
-    vi.setSystemTime(Date.now() + 2 * 3_600_000);
-    const plan = await normalPlan();
-    config.projects = {};
-    config.maintenance = { autoDiscover: false, managedFolders: [base] };
-    saveConfig(config);
-    rmSync(workspaceDir(linked), { recursive: true, force: true });
-    vi.spyOn(discovery, 'targetedCheckouts').mockResolvedValue([
-      { path: linked, from: base, origin: 'worktree', reduceOnly: true },
-    ]);
-    expect((await normalRemove(plan)).status).toBe('kept');
-    expect(existsSync(linked)).toBe(true);
-  }, 20_000);
-
-  test('does not promote a reduce-only normal inventory row to whole-worktree removal', async () => {
-    finished();
-    vi.setSystemTime(Date.now() + 2 * 3_600_000);
-    const plan = await normalPlan();
-    const candidate = plan.sweep.worktrees.find(({ path }) => path === linked);
-    if (!candidate) throw new Error('fixture worktree candidate missing');
-    candidate.reduceOnly = true;
-    expect((await normalRemove(plan)).status).toBe('kept');
-    expect(existsSync(linked)).toBe(true);
   }, 20_000);
 
   test('uses current planner holder facts once for nested-app shortlisting', async () => {

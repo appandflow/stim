@@ -2,14 +2,14 @@ import { isJsonObject, readStateFile } from './json-file.ts';
 import { discoveryCensusFile } from './paths.ts';
 
 /**
- * A checkout Stim does not fully manage: `reduce-only` ones are reduced and never removed, `dot-folder` ones lie under a
- * home dot-folder, where Stim does nothing with them, `untracked` ones only automatic discovery would reach, so Stim
+ * A checkout Stim does not fully manage: `scan` ones the full scan found outside a home dot-folder, `dot-folder` ones
+ * under one, both reported only, so Stim does nothing with them, `untracked` ones only automatic discovery would reach, so Stim
  * does nothing with them while `maintenance.autoDiscover` is off, and `unchecked` ones could not be revalidated this time
  * because a read did not answer (neither managed nor gone; any measurement is from an earlier run).
  */
 export interface CensusFind {
   path: string;
-  kind: 'reduce-only' | 'dot-folder' | 'untracked' | 'unchecked';
+  kind: 'scan' | 'dot-folder' | 'untracked' | 'unchecked';
   /** The folder whose direct children include the checkout, the one `maintenance.managedFolders` would take. */
   folder: string;
   /** Whether `maintenance.managedFolders` can name `folder`: the home folder and the folders holding it cannot. */
@@ -45,7 +45,8 @@ export interface CensusFind {
  * not fully manage, and the size of their build output. Commands read it and never walk the disk.
  */
 export interface DiscoveryCensus {
-  version: 1;
+  /** Version 1 classifications are stale. Only the daemon reuses their measurements. */
+  version: 1 | 2;
   /** When the daemon last wrote it, epoch ms. */
   at: number;
   /** The `ranAt` of the scan it was derived from. */
@@ -67,14 +68,15 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 
-function parseFind(value: unknown): CensusFind | null {
+function parseFind(value: unknown, version: DiscoveryCensus['version']): CensusFind | null {
   if (
     !isJsonObject(value) ||
     typeof value.path !== 'string' ||
-    (value.kind !== 'reduce-only' &&
+    (value.kind !== 'scan' &&
       value.kind !== 'dot-folder' &&
       value.kind !== 'untracked' &&
-      value.kind !== 'unchecked') ||
+      value.kind !== 'unchecked' &&
+      !(version === 1 && value.kind === 'reduce-only')) ||
     typeof value.folder !== 'string' ||
     typeof value.adoptable !== 'boolean' ||
     !finite(value.evaluatedAt) ||
@@ -90,7 +92,7 @@ function parseFind(value: unknown): CensusFind | null {
     return null;
   return {
     path: value.path,
-    kind: value.kind,
+    kind: value.kind === 'reduce-only' ? 'scan' : value.kind,
     folder: value.folder,
     adoptable: value.adoptable,
     evaluatedAt: value.evaluatedAt,
@@ -109,7 +111,7 @@ function parseFind(value: unknown): CensusFind | null {
 export function parseDiscoveryCensus(value: unknown): DiscoveryCensus | null {
   if (
     !isJsonObject(value) ||
-    value.version !== 1 ||
+    (value.version !== 1 && value.version !== 2) ||
     !finite(value.at) ||
     !finite(value.scanRanAt) ||
     !strings(value.roots) ||
@@ -122,12 +124,12 @@ export function parseDiscoveryCensus(value: unknown): DiscoveryCensus | null {
     return null;
   const finds: CensusFind[] = [];
   for (const entry of value.finds) {
-    const find = parseFind(entry);
+    const find = parseFind(entry, value.version);
     if (!find) return null;
     finds.push(find);
   }
   return {
-    version: 1,
+    version: value.version,
     at: value.at,
     scanRanAt: value.scanRanAt,
     roots: value.roots,

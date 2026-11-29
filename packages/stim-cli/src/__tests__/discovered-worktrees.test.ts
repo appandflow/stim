@@ -12,12 +12,16 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRescuedCopies } from '@stim-cli/core/state';
+import { readDiscoveryCensusFile, readDiscoveryScanFile, readRescuedCopies } from '@stim-cli/core/state';
 import { saveConfig, upsertProject } from '../workspace/config.ts';
 import { collectWorktreeSweep, removeWorktrees } from '../commands/gc/worktrees.ts';
-import * as reads from '../workspace/discovered-reads.ts';
 import { discoveredRemovalHold } from '../workspace/discovered-removal.ts';
+import * as reads from '../workspace/discovered-reads.ts';
 import { worktreeInScope } from '../workspace/discovery.ts';
+import { runDiscoveryCensusIfDue } from '../workspace/discovery-census.ts';
+import { discoveryLines, discoveryReport } from '../workspace/discovery-report.ts';
+import { runDiscoveryScanIfDue } from '../workspace/discovery-scan.ts';
+import { testContext } from './_context.ts';
 
 vi.mock('../workspace/protected-locations.ts', () => ({
   isProtectedLocation: () => false,
@@ -102,14 +106,10 @@ describe('a discovered worktree on the removal path', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
-  it('is removable only when every file, ignored ones included, has been idle, and keeps a recent edit to an ignored file', async () => {
-    const quiet = worktree('quiet');
+  it('removes a finished worktree with a recent write to a git-ignored file', async () => {
     const busy = worktree('busy');
     writeFileSync(join(busy, 'local.db'), 'written now');
-    const found = await sweep();
-    expect(found.quiet?.skipped).toBeNull();
-    expect(found.busy).toMatchObject({ skipCode: 'recent-activity', skipped: expect.stringContaining('file edit') });
-    expect(quiet).toBeTruthy();
+    expect((await sweep()).busy?.skipped).toBeNull();
   });
 
   it('treats a worktree whose reflog entry is old but whose logs/HEAD mtime is fresh, as after git gc, as idle', async () => {
@@ -135,20 +135,6 @@ describe('a discovered worktree on the removal path', () => {
     expect((await sweep()).ignored?.skipped).toBeNull();
   });
 
-  it('keeps a worktree at removal when an ignored file is touched between the plan and the act', async () => {
-    writeFileSync(join(main, 'local.db'), 'same');
-    const wt = worktree('late');
-    writeFileSync(join(wt, 'local.db'), 'same');
-    age(wt);
-    const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
-    expect(planned.worktrees.find((entry) => entry.path === wt)?.skipped).toBeNull();
-    writeFileSync(join(wt, 'local.db'), 'same');
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    await removeWorktrees(planned, { now: Date.now() });
-    expect(existsSync(wt)).toBe(true);
-  });
-
   it('keeps a worktree with a tracked file hidden from status', async () => {
     const hidden = worktree('hidden');
     git(hidden, 'update-index', '--assume-unchanged', 'package.json');
@@ -158,44 +144,10 @@ describe('a discovered worktree on the removal path', () => {
     expect((await sweep()).hidden?.skipped).toContain('package.json');
   });
 
-  it('never removes a worktree another tool keeps in a dot-folder of the main checkout or of a worktree inside it', async () => {
-    const hold = await discoveredRemovalHold(join(main, '.claude', 'worktrees', 'x'), {
-      main,
-      idleMs: day,
-      reads: reads.discoveredReads(),
-      reduceOnly: false,
-    });
-    expect(hold).toContain('managed by another tool');
-    const feature = join(main, '.worktrees', 'feature');
-    mkdirSync(feature, { recursive: true });
-    writeFileSync(join(feature, '.git'), 'gitdir: elsewhere\n');
-    expect(
-      await discoveredRemovalHold(join(feature, '.claude', 'worktrees', 'task'), {
-        main,
-        idleMs: day,
-        reads: reads.discoveredReads(),
-        reduceOnly: false,
-      }),
-    ).toContain('managed by another tool');
-    const session = join(main, '.claude', 'worktrees', 'session');
-    mkdirSync(session, { recursive: true });
-    writeFileSync(join(session, '.git'), 'gitdir: elsewhere\n');
-    expect(
-      await discoveredRemovalHold(join(session, '.worktrees', 'task'), {
-        main,
-        idleMs: day,
-        reads: reads.discoveredReads(),
-        reduceOnly: false,
-      }),
-    ).toContain('managed by another tool');
-    expect(
-      await discoveredRemovalHold(join(main, '.worktrees', 'x'), {
-        main,
-        idleMs: day,
-        reads: reads.discoveredReads(),
-        reduceOnly: false,
-      }),
-    ).not.toContain('another tool');
+  it('does not hold a worktree another tool keeps in a dot-folder of the main checkout', async () => {
+    const task = worktree('task', false, join(main, '.claude', 'worktrees'));
+    const quiet = { processes: async () => ({ commands: [], cwds: [] }), sessions: async () => [] };
+    expect(await discoveredRemovalHold(task, { main, reads: quiet })).toBeNull();
   });
 
   it('keeps a hand edit to a tracked project.pbxproj as dirty work', async () => {
@@ -222,6 +174,61 @@ describe('a discovered worktree on the removal path', () => {
     const held = (await sweep()).held;
     expect(held?.skipped).toContain('agent session');
     expect(held?.skipped).toContain('process 1 runs from it');
+  });
+
+  it.each(['directory', 'gitfile'])('keeps an ignored clone with local commits and a .git %s', async (metadata) => {
+    const wt = worktree('task', false, join(main, '.claude', 'worktrees'));
+    saveConfig({
+      version: 2,
+      projects: {},
+      repos: {},
+      maintenance: { managedFolders: [join(base, 'roots'), join(main, '.claude', 'worktrees')] },
+    });
+    const scratch = join(wt, 'notes');
+    const gitDir = metadata === 'gitfile' ? ['--separate-git-dir', join(base, 'scratch.git')] : [];
+    git(base, 'clone', '-q', '--no-local', ...gitDir, join(base, 'remote.git'), scratch);
+    writeFileSync(join(scratch, 'local.txt'), 'work present only in the clone');
+    git(scratch, 'add', 'local.txt');
+    git(scratch, 'commit', '-qm', 'local only');
+    expect(git(wt, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+    expect(git(scratch, 'rev-list', '--count', 'origin/main..HEAD').trim()).toBe('1');
+    vi.spyOn(reads, 'discoveredReads').mockImplementation(() => ({
+      processes: async () => ({ commands: [], cwds: [] }),
+      sessions: async () => [],
+    }));
+    const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
+    expect(planned.worktrees.find((entry) => entry.path === wt)).toMatchObject({ discovered: true, skipped: null });
+    await removeWorktrees({ ...planned, worktrees: planned.worktrees.filter((entry) => entry.path === wt) });
+    expect(git(scratch, 'log', '-1', '--format=%s').trim()).toBe('local only');
+  });
+
+  it('keeps a worktree when a build starts during lock-time agent discovery', async () => {
+    const wt = worktree('task');
+    const quiet = { processes: async () => ({ commands: [], cwds: [] }), sessions: async () => [] };
+    const read = vi.spyOn(reads, 'discoveredReads').mockReturnValue(quiet);
+    const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
+    expect(planned.worktrees.find((entry) => entry.path === wt)).toMatchObject({ discovered: true, skipped: null });
+
+    let building = false;
+    read.mockReturnValue({
+      processes: async () => ({
+        commands: building ? [{ pid: 1, line: `node ${join(wt, 'notes', 'build.cjs')}` }] : [],
+        cwds: [],
+      }),
+      sessions: async () => {
+        await Promise.resolve();
+        building = true;
+        return [];
+      },
+    });
+
+    const failures = await removeWorktrees({
+      ...planned,
+      worktrees: planned.worktrees.filter((entry) => entry.path === wt),
+    });
+    expect(failures).toBe(0);
+    expect(building).toBe(true);
+    expect(existsSync(wt)).toBe(true);
   });
 
   it('leaves a clean detached worktree outside the folders it manages alone', async () => {
@@ -286,8 +293,58 @@ describe('a worktree of a plain Node repository on the removal path', () => {
     rmSync(base, { recursive: true, force: true });
   });
 
+  it('warns that a scan-reported nested Expo app can go with its managed Node worktree', async () => {
+    vi.spyOn(reads, 'discoveredReads').mockImplementation(() => ({
+      processes: async () => ({ commands: [], cwds: [] }),
+      sessions: async () => [],
+    }));
+    const demo = 'tools/demo';
+    mkdirSync(join(main, demo), { recursive: true });
+    writeFileSync(join(main, demo, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+    writeFileSync(join(main, '.gitignore'), 'node_modules/\n.env\n');
+    git(main, 'add', '-A');
+    git(main, 'commit', '-qm', 'add demo');
+    git(main, 'push', '-q');
+    const holder = worktree('done');
+    const app = join(holder, demo);
+    writeFileSync(join(app, '.env'), 'FIXTURE_ONLY=1');
+    age(holder);
+    vi.stubEnv('HOME', base);
+    vi.stubEnv('USERPROFILE', base);
+    vi.stubEnv('STIM_HOME', '');
+    const managedFolders = [join(base, 'roots')];
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { autoDiscover: false, managedFolders } });
+    const operation = testContext({ env: {} });
+    const now = Date.now();
+    await runDiscoveryScanIfDue(
+      { operation, measured: { measurement: { disk: [{ volume: '/', freeMb: 500_000 }] } } },
+      { home: base, now, attempted: { at: 0 } },
+    );
+    await runDiscoveryCensusIfDue({ operation }, { now, attempted: { at: 0 } });
+    const report = discoveryReport({
+      scan: readDiscoveryScanFile(),
+      census: readDiscoveryCensusFile(),
+      setting: { value: managedFolders, error: null },
+      autoDiscover: false,
+      home: base,
+      canonical: null,
+    });
+    expect(report.groups.find(({ members }) => members.some(({ path }) => path === app))?.kind).toBe('scan');
+    expect(discoveryLines(report, base).join('\n')).toContain(
+      'Cleanup can still remove them with an enclosing managed worktree.',
+    );
+
+    const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now, refresh: false, operation });
+    expect(planned.worktrees.find(({ path }) => path === holder)).toMatchObject({ discovered: true, skipped: null });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await removeWorktrees(planned, { now, operation });
+    expect(existsSync(join(app, '.env'))).toBe(false);
+  });
+
   it('removes a finished one with its node_modules, and one with an unfinished pnpm patch after copying it aside, and keeps a dirty one', async () => {
     const done = worktree('done');
+    git(join(done, 'node_modules', 'dep'), 'init', '-q');
     const dirty = worktree('dirty');
     writeFileSync(join(dirty, 'notes.txt'), 'untracked');
     const patched = worktree('patched');
