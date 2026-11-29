@@ -1,9 +1,20 @@
-import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { stimBuildId } from '@stim-cli/core/state';
 import { clonePairs } from '../clone.ts';
 import { getExecutor } from '../exec.ts';
+import { shippedPluginDigestModule } from '../shipped-plugin-digest.ts';
 import { SCHEMA } from './schema.ts';
 import { FORMAT, MANIFEST, readManifest, writeRecord } from './store.ts';
 
@@ -33,8 +44,12 @@ export function removeTree(path: string): void {
  * `<root>/<build id>`, with its manifest, and returns the build id.
  */
 export function seal(root: string, scratch: string): string {
-  const build = stimBuildId(join(scratch, 'dist'));
+  const dist = join(scratch, 'dist');
+  const build = stimBuildId(dist);
   if (!build) throw new Error(`${scratch} has no built Stim in dist/.`);
+  const digest = join(dist, 'shipped-plugins-digest.mjs');
+  if (existsSync(digest) && readFileSync(digest, 'utf8') !== shippedPluginDigestModule(join(dist, 'plugins')))
+    throw new Error('Shipped plugin digest does not match the installed files.');
   const { version, engines } = JSON.parse(readFileSync(join(scratch, 'package.json'), 'utf8'));
   writeRecord(join(scratch, MANIFEST), {
     format: FORMAT,

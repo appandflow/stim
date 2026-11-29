@@ -9,6 +9,7 @@
     "url": "git+https://github.com/appandflow/stim.git",
     "directory": "packages/plugin-godot"
   },
+  "files": [],
   "stimPlugin": {
     "kinds": {
       "project": 1

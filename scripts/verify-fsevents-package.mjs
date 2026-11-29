@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { shippedPluginDigestModule } from '../packages/stim-cli/build-plugin-digest.ts';
+import { shippedPluginDigestModule } from '../packages/stim-cli/src/shipped-plugin-digest.ts';
 
 const pin = JSON.parse(
   readFileSync(new URL('../packages/stim-cli/native/fsevents-release.json', import.meta.url), 'utf8'),
