@@ -205,7 +205,7 @@ const test = defineOp({
     plugin: 'a plugin directory or module path, a package installed here, or builtin:<name>',
   },
   description:
-    'Run the contract kit of each kind the plugin declares, with the module loaded in a worker thread as Stim runs it; a project plugin has no module, so only its package.json is checked',
+    'Run the contract kit of each kind the plugin declares, with the module loaded in a worker thread as Stim runs it; a project plugin is checked from its package.json and module path, without importing the module',
   options: { json: { flags: '--json', description: 'print the checks as JSON' } },
   run: ({ args: [reference], options }) =>
     run(Boolean(options.json), async () => {

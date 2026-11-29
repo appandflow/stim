@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -143,6 +152,49 @@ test('a project plugin with no entry module is listed, tested and reported from 
     },
   });
 });
+
+test.skipIf(process.platform === 'win32')(
+  "plugin test checks a project plugin's module path without importing the module",
+  async () => {
+    const sentinel = join(base, 'imported');
+    const dir = join(base, 'ios-plugin');
+    mkdirSync(dir);
+    const project = {
+      id: 'ios-thing',
+      name: 'Thing',
+      markers: ['thing.cfg'],
+      module: 'plugin.mjs',
+      targets: { ios: {} },
+    };
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({ name: 'thing', stimPlugin: { kinds: { project: 2 }, project } }),
+    );
+    writeFileSync(
+      join(dir, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, '');\n`,
+    );
+    expect(await stim(['test', dir, '--json'], base)).toMatchObject({ exitCode: 0, payload: { passed: true } });
+
+    rmSync(join(dir, 'plugin.mjs'));
+    writeFileSync(join(base, 'outside.mjs'), '');
+    symlinkSync(join(base, 'outside.mjs'), join(dir, 'plugin.mjs'));
+    expect(await stim(['test', dir, '--json'], base)).toMatchObject({
+      exitCode: 1,
+      payload: {
+        checks: expect.arrayContaining([
+          {
+            kind: 'project',
+            name: 'stimPlugin.project.module is a file inside the plugin directory',
+            passed: false,
+            error: expect.stringContaining('outside the plugin directory'),
+          },
+        ]),
+      },
+    });
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
 
 test.each([
   ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
