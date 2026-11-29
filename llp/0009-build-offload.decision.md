@@ -263,11 +263,11 @@ repository in its own area and Stim home under `server.workerRoot`, guarded by a
 claim. Non-Android claims follow the worker process group. Android claims
 stay child-pending because Gradle daemons leave that group; cancellation
 releases them only after this repository's verified daemon identities exit.
-Mirror preparation initializes Git, transfers files, and verifies the resolved
-project path before simulator cleanup or project code. The worker attempts
-owned simulator cleanup before reporting an ordinary preparation failure.
-The report carries the cause so the host can release the claims after verifying the
-worker's process group has exited. Mirror Git commands use normal Git
+The worker attempts owned simulator cleanup before preparing the mirror. Mirror
+preparation initializes Git, transfers files, and verifies the resolved project
+path before running project tools. An ordinary preparation failure reports its
+cause so the host can release the claims after verifying the worker's process
+group has exited. Mirror Git commands use normal Git
 repository discovery to preserve its ownership checks and require the resolved
 root to be the mirror before changing the initialized config or index. They disable hooks
 and automatic maintenance and ignore inherited templates, config, and

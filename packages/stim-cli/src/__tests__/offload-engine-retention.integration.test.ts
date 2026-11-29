@@ -151,38 +151,25 @@ function mirrorFixture(extraFiles: Record<string, string> = {}) {
 
 describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
   test('a partial Git init releases all build claims and can be retried in the same mirror', async () => {
-    const { root, area, src, gitDir, claimsReleased, start, source } = mirrorFixture();
-    const workerHome = join(area, 'home');
-    mkdirSync(workerHome, { recursive: true });
-    const ledger = join(workerHome, 'created-devices.json');
-    writeFileSync(ledger, JSON.stringify({ version: 1, ios: ['LEFT-BY-A-STOPPED-BUILD'], android: [], web: [] }));
-    const bin = join(root, 'bin');
-    mkdirSync(bin);
-    writeFileSync(
-      join(bin, 'xcrun'),
-      '#!/bin/sh\n[ "$*" = "simctl list devices --json" ] || exit 1\nprintf "%s\\n" \'{"devices":{}}\'\n',
-      { mode: 0o755 },
-    );
-    const env = { PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` };
+    const { src, gitDir, claimsReleased, start, source } = mirrorFixture();
     mkdirSync(gitDir, { recursive: true });
     const lock = join(gitDir, 'config.lock');
     writeFileSync(lock, '');
     const mirrorInode = statSync(gitDir).ino;
     try {
-      expect(await start(env)).toMatchObject({
+      expect(await start()).toMatchObject({
         ok: false,
         code: 'mirror-prepare',
         message: expect.stringContaining('could not lock config file'),
       });
       expect(existsSync(join(gitDir, 'HEAD'))).toBe(false);
       expect(existsSync(join(src, 'Package.swift'))).toBe(false);
-      expect(JSON.parse(readFileSync(ledger, 'utf8'))).toMatchObject({ ios: [] });
       claimsReleased();
     } finally {
       rmSync(lock);
     }
 
-    expect(await start(env)).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
     expect(existsSync(join(gitDir, 'HEAD'))).toBe(true);
     expect(statSync(gitDir).ino).toBe(mirrorInode);
     expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
@@ -218,22 +205,41 @@ describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
   );
 
   test('a failed mirror record write releases build claims and admits a retry', async () => {
-    const { area, src, claimsReleased, start, source } = mirrorFixture();
+    const { root, area, src, claimsReleased, start, source } = mirrorFixture();
+    const workerHome = join(area, 'home');
+    mkdirSync(workerHome, { recursive: true });
+    const ledger = join(workerHome, 'created-devices.json');
+    writeFileSync(ledger, JSON.stringify({ version: 1, ios: ['LEFT-BY-A-STOPPED-BUILD'], android: [], web: [] }));
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'xcrun'),
+      [
+        '#!/bin/sh',
+        '[ "$*" = "simctl list devices --json" ] || exit 1',
+        '[ ! -e src/Package.swift ] || exit 1',
+        `printf '%s\\n' '{"devices":{}}'`,
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    const env = { PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` };
     const record = join(area, 'mirror.json');
     mkdirSync(record, { recursive: true });
     try {
-      expect(await start()).toMatchObject({
+      expect(await start(env)).toMatchObject({
         ok: false,
         code: 'mirror-prepare',
         message: expect.stringContaining('mirror.json'),
       });
       expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
+      expect(JSON.parse(readFileSync(ledger, 'utf8'))).toMatchObject({ ios: [] });
       expect(readdirSync(area).filter((name) => name.startsWith('mirror.json.'))).toEqual([]);
       claimsReleased();
     } finally {
       rmSync(record, { recursive: true });
     }
-    expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(await start(env)).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
     expect(statSync(record).isFile()).toBe(true);
     claimsReleased();
   });
