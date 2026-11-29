@@ -548,17 +548,7 @@ function isSymlink(path: string): boolean {
   }
 }
 
-const LINK_SCAN_ENTRIES = 2000;
-const LINK_SCAN_DEPTH = 2;
-
-/**
- * Why a listed linked worktree keeps a source checkout's dependency tree: a symlink in it resolves into the tree, or the
- * worktree could not be fully checked. The same relative path is checked first. The scan then reads the worktree's
- * directories down to `LINK_SCAN_DEPTH` levels (so `apps/<app>/node_modules` is seen) and checks every entry in them,
- * a `node_modules` entry itself included, without descending into `node_modules` or `.git`. Past `LINK_SCAN_ENTRIES`
- * entries or at a directory it cannot read, the check is incomplete and the tree is kept. A worktree git does not
- * list is not scanned.
- */
+// @ref LLP 0001#the-main-checkout-goes-last -- only a same-path link in a listed linked worktree keeps the tree
 function linkedWorktreeUsing(
   candidate: ArtifactCandidate,
   worktrees: readonly Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[],
@@ -577,40 +567,6 @@ function linkedWorktreeUsing(
     if (!other.linked || (other.source !== undefined && other.source !== candidate.worktree)) continue;
     const direct = join(other.path, rel);
     if (isSymlink(direct) && into(direct)) return `the worktree ${other.path} links ${rel} to it`;
-    let seen = 0;
-    let incomplete = false;
-    const scan = (dir: string, depth: number): string | null => {
-      let entries;
-      try {
-        entries = readdirSync(dir, { withFileTypes: true });
-      } catch {
-        incomplete = true;
-        return null;
-      }
-      for (const entry of entries) {
-        if (++seen > LINK_SCAN_ENTRIES) {
-          incomplete = true;
-          return null;
-        }
-        const path = join(dir, entry.name);
-        if (entry.isSymbolicLink()) {
-          if (into(path)) return path;
-        } else if (
-          depth < LINK_SCAN_DEPTH &&
-          entry.isDirectory() &&
-          entry.name !== '.git' &&
-          entry.name !== 'node_modules'
-        ) {
-          const found = scan(path, depth + 1);
-          if (found) return found;
-          if (incomplete) return null;
-        }
-      }
-      return null;
-    };
-    const found = scan(other.path, 0);
-    if (found) return `the worktree ${other.path} links ${relative(other.path, found)} to it`;
-    if (incomplete) return `the worktree ${other.path} could not be fully checked for links into it`;
   }
   return null;
 }

@@ -1152,8 +1152,8 @@ working there and no write, is not activity.
 
 It is kept while a process works in it or names a path in it, an agent session
 works in it, an app in it is in use or pinned with `maintenance.keep`, a warm is
-copying from it, or a linked worktree of the same repository links into the
-tree or cannot be fully checked for links. The tree must be a real git-ignored
+copying from it, or a linked worktree of the same repository has a symlink at
+the same relative path that resolves into the tree. The tree must be a real git-ignored
 directory that is not a mount point, and at the 7-day rule it must have been
 measured. The deletion holds the warm claim of the checkout exclusively, and the
 native-run claims of the root and of every workspace in it.
@@ -1161,6 +1161,14 @@ native-run claims of the root and of every workspace in it.
 Reason: new worktrees are warmed from the main checkout, so keeping it installed
 is worth more than keeping any one worktree installed, and a warm must never
 copy from a tree that is being deleted.
+
+Only the same-path link is checked. `stim worktree warm` never links a
+worktree's dependencies into the source, so a link elsewhere is a hand-made
+layout; deleting under it breaks that worktree's install until it reinstalls.
+
+Maintainer decision: "Yes do all 4", 2026-11-29, approving the removal of the
+two-level link scan and its 2,000-entry hold, among four audit simplifications
+(#6682).
 
 `maintenance.olderThanDays`, the age of the age sweep, defaults to 3 days. The
 simulator runtime keep (LLP 0002) still uses at least 7 days.
