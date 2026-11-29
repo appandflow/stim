@@ -731,8 +731,10 @@ test('warm leaves an Exact app target/ behind, since Exact fails every build in 
   write(root, 'crates/target', 'a file');
   const result = await runWarm(target);
   expect(result.code).toBe(0);
-  expect(result.stderr).toMatch(/left out apps\/exact\/target:/);
-  expect(result.stderr).toMatch(/left out target:/);
+  const reason =
+    "Exact refuses a Cargo target/ built in another checkout, so this worktree's first build compiles its own";
+  expect(result.stderr).toContain(`left out apps/exact/target: ${reason}\n`);
+  expect(result.stderr).toContain(`left out target: ${reason}\n`);
   expect(existsSync(join(target, 'target'))).toBe(false);
   expect(existsSync(join(target, 'apps/exact/target'))).toBe(false);
   expect(readFileSync(join(target, 'apps/exact/.exact/shells/Cargo.toml'), 'utf-8')).toBe('generated');

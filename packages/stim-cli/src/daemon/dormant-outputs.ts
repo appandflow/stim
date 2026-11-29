@@ -9,6 +9,7 @@ import { workspaceOutputPaths } from '../commands/gc/workspaces.ts';
 import { RESERVE_RELEASED, releaseReserveWhenFull } from '../disk-reserve.ts';
 import { withWorkspaceProcessLock, workspaceProcessLockError } from '../engine/workspace-process-lock.ts';
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
+import { projectOutputMembers } from '../integrations/project-outputs.ts';
 import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { deleteCargoTarget, recentTargetUse, removablePaths, type CargoTrimResult } from '../workspace/cargo-target.ts';
 import { loadConfig, type Config } from '../workspace/config.ts';
@@ -328,7 +329,8 @@ async function eligible(
   for (const output of [...outputs.paths, ...targets.filter((dir) => !outputs.paths.includes(dir))]) {
     const target = targets.includes(output);
     const recent = target
-      ? (recentTargetUse(output, Date.now(), afterMs) ?? (await nothingRemovable(output, plan)))
+      ? (recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs) ??
+        (await nothingRemovable(output, plan)))
       : null;
     if (recent) {
       plan.kept.push(`kept ${output}: ${recent}`);
