@@ -415,67 +415,90 @@ interface MirrorRecord {
   [path: string]: { sha256: string; kind: ManifestEntry['kind']; mtimeMs: number; size: number };
 }
 
+const REPOSITORY_GIT_ENV = new Set([
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_GRAFT_FILE',
+  'GIT_SHALLOW_FILE',
+  'GIT_NAMESPACE',
+  'GIT_QUARANTINE_PATH',
+  'GIT_CONFIG',
+]);
+
+function mirrorGitScope(src: string) {
+  return {
+    location: ['--git-dir', join(src, '.git'), '--work-tree', src],
+    omitEnv: Object.keys(process.env).filter((name) => REPOSITORY_GIT_ENV.has(name.toUpperCase())),
+  };
+}
+
 // @ref LLP 0009#repository-ownership-and-cleanup -- only this Git setup runs before device or project processes
-function initializeMirror(src: string): { needsInitialCommit: boolean } | { error: string } {
+function initializeMirror(src: string): string | null {
   try {
     const gitDir = join(src, '.git');
     const metadata = lstatSync(gitDir, { throwIfNoEntry: false });
     if (metadata && !metadata.isDirectory()) throw new Error(`${gitDir} is not a real directory.`);
-    const location = ['--git-dir', gitDir, '--work-tree', src];
-    if (metadata && gitQuiet(src, [...location, 'rev-parse', '--verify', 'HEAD']) !== null)
-      return { needsInitialCommit: false };
-    git(src, [...location, 'init', '--quiet'], { write: true, timeoutMs: 30_000 });
-    git(src, [...location, 'config', '--local', 'core.excludesFile', '/dev/null'], {
-      write: true,
-      timeoutMs: 30_000,
-    });
-    return { needsInitialCommit: true };
+    const { location, omitEnv } = mirrorGitScope(src);
+    const needsInitialCommit =
+      !metadata || gitQuiet(src, [...location, 'rev-parse', '--verify', 'HEAD'], { omitEnv }) === null;
+    const setup = [...location, '-c', 'core.hooksPath=/dev/null'];
+    const options = { write: true, timeoutMs: 30_000, omitEnv };
+    if (needsInitialCommit) {
+      git(src, [...setup, 'init', '--quiet'], options);
+      git(src, [...setup, 'config', '--local', 'core.excludesFile', '/dev/null'], options);
+    }
+    git(src, [...setup, 'read-tree', '--empty'], options);
+    if (needsInitialCommit) {
+      // React Native development podspecs resolve HEAD even for local path pods.
+      git(
+        src,
+        [
+          ...setup,
+          '-c',
+          'maintenance.auto=false',
+          '-c',
+          'gc.auto=0',
+          'commit',
+          '--quiet',
+          '--allow-empty',
+          '--no-gpg-sign',
+          '-m',
+          'Initialize build mirror',
+        ],
+        {
+          ...options,
+          env: {
+            GIT_AUTHOR_NAME: 'Stim',
+            GIT_AUTHOR_EMAIL: 'build@stim.invalid',
+            GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
+            GIT_COMMITTER_NAME: 'Stim',
+            GIT_COMMITTER_EMAIL: 'build@stim.invalid',
+            GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
+          },
+        },
+      );
+    }
+    return null;
   } catch (error) {
     if (error instanceof Error && 'reportCleanup' in error) throw error;
     cancelled.signal.throwIfAborted();
-    return { error: error instanceof Error ? error.message : String(error) };
+    return error instanceof Error ? error.message : String(error);
   }
 }
 
 async function materialize(
   job: WorkerJob,
   src: string,
-  needsInitialCommit: boolean,
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
   const recordFile = join(job.area, 'mirror.json');
   let previous: MirrorRecord = {};
   try {
     previous = JSON.parse(readFileSync(recordFile, 'utf8')) as MirrorRecord;
   } catch {}
-  git(src, ['read-tree', '--empty'], { write: true, timeoutMs: 30_000 });
-  if (needsInitialCommit) {
-    // React Native development podspecs resolve HEAD even for local path pods.
-    git(
-      src,
-      [
-        '-c',
-        'core.hooksPath=/dev/null',
-        'commit',
-        '--quiet',
-        '--allow-empty',
-        '--no-gpg-sign',
-        '-m',
-        'Initialize build mirror',
-      ],
-      {
-        write: true,
-        env: {
-          GIT_AUTHOR_NAME: 'Stim',
-          GIT_AUTHOR_EMAIL: 'build@stim.invalid',
-          GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z',
-          GIT_COMMITTER_NAME: 'Stim',
-          GIT_COMMITTER_EMAIL: 'build@stim.invalid',
-          GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
-        },
-        timeoutMs: 30_000,
-      },
-    );
-  }
   let retained: string[] = [];
   if (job.native) {
     if (job.native.provider === 'gradle') {
@@ -560,18 +583,24 @@ async function materialize(
     next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: after.mtimeMs, size: after.size };
     written += 1;
   }
+  const { location, omitEnv } = mirrorGitScope(src);
   if (job.native) {
     const indexed = job.manifest.filter((entry) => entry.kind !== 'directory').map((entry) => `${entry.path}\0`);
     if (indexed.length)
-      git(src, ['update-index', '--add', '--info-only', '-z', '--stdin'], {
+      git(src, [...location, 'update-index', '--add', '--info-only', '-z', '--stdin'], {
         write: true,
+        omitEnv,
         input: indexed.join(''),
         timeoutMs: 120_000,
       });
   }
   const untracked = job.native
     ? []
-    : git(src, ['ls-files', '-z', '-o', '--exclude-standard'], { untrimmed: true, timeoutMs: 120_000 })
+    : git(src, [...location, 'ls-files', '-z', '-o', '--exclude-standard'], {
+        omitEnv,
+        untrimmed: true,
+        timeoutMs: 120_000,
+      })
         .split('\0')
         .filter(Boolean);
   let removed = 0;
@@ -965,12 +994,13 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   const src = realpathSync(join(job.area, 'src'));
   const root = join(src, job.project);
 
-  const mirror = await time('syncMs', () => initializeMirror(src));
-  if ('error' in mirror) return failed('mirror-prepare', `Cannot initialize the worker's Git mirror: ${mirror.error}`);
+  const mirrorProblem = await time('syncMs', () => initializeMirror(src));
+  if (mirrorProblem !== null)
+    return failed('mirror-prepare', `Cannot prepare the worker's Git mirror: ${mirrorProblem}`);
   await deleteLeftoverSimulators();
   const log = relayWriter(join(job.area, 'build.ndjson'));
 
-  const mirrored = await time('syncMs', () => materialize(job, src, mirror.needsInitialCommit));
+  const mirrored = await time('syncMs', () => materialize(job, src));
   const realSrc = realpathSync(src);
   const realRoot = realpathSync(root);
   if (realRoot !== realSrc && !realRoot.startsWith(`${realSrc}${sep}`))

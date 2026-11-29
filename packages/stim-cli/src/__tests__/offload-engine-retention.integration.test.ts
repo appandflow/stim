@@ -1,5 +1,15 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,99 +66,174 @@ test('a worker that exits without an acknowledgement retains its selected engine
   }
 });
 
-test.skipIf(process.platform === 'win32')(
-  'a partial Git init releases all build claims and can be retried in the same mirror',
-  { timeout: 30_000 },
-  async () => {
-    const root = mkdtempSync(join(tmpdir(), 'stim-offload-engine-'));
-    fixture.root = join(root, 'engine');
-    const tree = join(fixture.root, '0123456789ab');
-    mkdirSync(join(tree, 'dist'), { recursive: true });
-    writeFileSync(join(tree, 'dist', 'cli.mjs'), '');
-    writeFileSync(join(tree, '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
-    const home = join(root, 'home');
-    mkdirSync(home);
-    writeFileSync(
-      join(home, 'config.json'),
-      JSON.stringify({ server: { maxLoadPerCore: 100_000 }, concurrency: { maxBuilds: 1 } }),
-    );
-    vi.stubEnv('STIM_HOME', home);
-    let invalidBranch = true;
-    const host = new BuildHost({
-      worker: fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url)),
-      workerArgs: ['__job', 'offload-worker'],
-      env: process.env,
-      currentEnv: () => ({
-        ...process.env,
-        GIT_CONFIG_COUNT: invalidBranch ? '1' : '0',
-        GIT_CONFIG_KEY_0: 'init.defaultBranch',
-        GIT_CONFIG_VALUE_0: 'bad?branch',
-      }),
-      limits: { minFreeBytes: 0 },
-    });
-    let finish: (value: BuildJobOutcome) => void;
-    const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, (event) => {
-      if ('outcome' in event && event.outcome) finish(event.outcome);
-    });
-    const area = join(host.clientDir('client'), 'repos', 'repo');
-    const src = join(area, 'src');
-    const gitDir = join(src, '.git');
-    const claimRoots = [`${area}.claims`, buildSlotPath(0), buildClaimRoot(fixture.root, '0123456789ab')];
-    const claimsReleased = () => {
-      for (const path of claimRoots) expect(readClaimSet(path)).toMatchObject({ live: [], unresolved: [] });
-    };
-    const start = async () => {
-      const outcome = new Promise<BuildJobOutcome>((resolve) => {
-        finish = resolve;
-      });
-      const params = {
-        repo: 'repo',
-        project: '',
-        platform: 'macos',
-        stimBuild: 'fixture',
-        compat: 6,
-        fingerprint: 'a'.repeat(64),
-        macos: { product: 'Fixture', infoPlist: 'Info.plist', bundleId: 'dev.stim.fixture' },
-      };
-      const started = await session.start(params);
-      if ('error' in started) throw new Error(started.error.message);
-      return outcome;
-    };
+function mirrorFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'stim-offload-engine-'));
+  fixture.root = join(root, 'engine');
+  const tree = join(fixture.root, '0123456789ab');
+  mkdirSync(join(tree, 'dist'), { recursive: true });
+  writeFileSync(join(tree, 'dist', 'cli.mjs'), '');
+  writeFileSync(join(tree, '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
+  const home = join(root, 'home');
+  mkdirSync(home);
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({ server: { maxLoadPerCore: 100_000 }, concurrency: { maxBuilds: 1 } }),
+  );
+  vi.stubEnv('STIM_HOME', home);
+  let gitEnv: NodeJS.ProcessEnv = {};
+  const host = new BuildHost({
+    worker: fileURLToPath(new URL('../../dist/cli.mjs', import.meta.url)),
+    workerArgs: ['__job', 'offload-worker'],
+    env: process.env,
+    currentEnv: () => ({ ...process.env, GIT_CONFIG_COUNT: '0', ...gitEnv }),
+    limits: { minFreeBytes: 0 },
+  });
+  let finish: (value: BuildJobOutcome) => void;
+  const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, (event) => {
+    if ('outcome' in event && event.outcome) finish(event.outcome);
+  });
+  onTestFinished(async () => {
+    session.close();
     try {
-      const source = Buffer.from('// build mirror fixture\n');
-      const hash = createHash('sha256').update(source).digest('hex');
-      expect(
-        session.sync({
-          repo: 'repo',
-          files: [{ path: 'Package.swift', kind: 'file', size: source.length, sha256: hash }],
-          done: true,
-        }),
-      ).toMatchObject({ result: { missing: [hash] } });
-      expect(session.blob(Buffer.concat([Buffer.from(hash, 'hex'), source]))).toBeNull();
-
-      const failed = await start();
-      expect(existsSync(join(gitDir, 'config'))).toBe(true);
-      expect(existsSync(join(gitDir, 'HEAD'))).toBe(false);
-      expect(existsSync(join(src, 'Package.swift'))).toBe(false);
-      expect(failed).toMatchObject({
-        ok: false,
-        code: 'mirror-prepare',
-        message: expect.stringContaining('bad?branch'),
-      });
-      claimsReleased();
-      const mirrorInode = statSync(gitDir).ino;
-
-      invalidBranch = false;
-      expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
-      expect(existsSync(join(gitDir, 'HEAD'))).toBe(true);
-      expect(statSync(gitDir).ino).toBe(mirrorInode);
-      expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
-      claimsReleased();
-    } finally {
-      session.close();
       await host.close();
+    } finally {
       vi.unstubAllEnvs();
       rmSync(root, { recursive: true, force: true });
     }
-  },
-);
+  });
+  const area = join(host.clientDir('client'), 'repos', 'repo');
+  const src = join(area, 'src');
+  const gitDir = join(src, '.git');
+  const claimRoots = [`${area}.claims`, buildSlotPath(0), buildClaimRoot(fixture.root, '0123456789ab')];
+  const claimsReleased = () => {
+    for (const path of claimRoots) expect(readClaimSet(path)).toMatchObject({ live: [], unresolved: [] });
+  };
+  const source = Buffer.from('// build mirror fixture\n');
+  const hash = createHash('sha256').update(source).digest('hex');
+  expect(
+    session.sync({
+      repo: 'repo',
+      files: [{ path: 'Package.swift', kind: 'file', size: source.length, sha256: hash }],
+      done: true,
+    }),
+  ).toMatchObject({ result: { missing: [hash] } });
+  expect(session.blob(Buffer.concat([Buffer.from(hash, 'hex'), source]))).toBeNull();
+  const start = async (nextEnv: NodeJS.ProcessEnv = {}) => {
+    gitEnv = nextEnv;
+    const outcome = new Promise<BuildJobOutcome>((resolve) => {
+      finish = resolve;
+    });
+    const started = await session.start({
+      repo: 'repo',
+      project: '',
+      platform: 'macos',
+      stimBuild: 'fixture',
+      compat: 6,
+      fingerprint: 'a'.repeat(64),
+      macos: { product: 'Fixture', infoPlist: 'Info.plist', bundleId: 'dev.stim.fixture' },
+    });
+    if ('error' in started) throw new Error(started.error.message);
+    return outcome;
+  };
+  return { root, src, gitDir, claimsReleased, start, source };
+}
+
+describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
+  test('a partial Git init releases all build claims and can be retried in the same mirror', async () => {
+    const { src, gitDir, claimsReleased, start, source } = mirrorFixture();
+    const failed = await start({
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'init.defaultBranch',
+      GIT_CONFIG_VALUE_0: 'bad?branch',
+    });
+    expect(existsSync(join(gitDir, 'config'))).toBe(true);
+    expect(existsSync(join(gitDir, 'HEAD'))).toBe(false);
+    expect(existsSync(join(src, 'Package.swift'))).toBe(false);
+    expect(failed).toMatchObject({
+      ok: false,
+      code: 'mirror-prepare',
+      message: expect.stringContaining('bad?branch'),
+    });
+    claimsReleased();
+    const mirrorInode = statSync(gitDir).ino;
+
+    expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(existsSync(join(gitDir, 'HEAD'))).toBe(true);
+    expect(statSync(gitDir).ino).toBe(mirrorInode);
+    expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
+    claimsReleased();
+  });
+
+  test.each(['index.lock', 'refs/heads/main.lock'])(
+    'a held %s reports the cause and admits the next build',
+    async (name) => {
+      const { src, gitDir, claimsReleased, start, source } = mirrorFixture();
+      execFileSync('git', ['init', '--quiet', '--initial-branch=main', src]);
+      const hook = join(gitDir, 'hooks', 'post-index-change');
+      const hookMarker = join(src, '..', 'post-index-change-ran');
+      writeFileSync(hook, '#!/bin/sh\nprintf ran > ../post-index-change-ran\n', { mode: 0o755 });
+      const lock = join(gitDir, name);
+      writeFileSync(lock, '');
+      try {
+        expect(await start()).toMatchObject({
+          ok: false,
+          code: 'mirror-prepare',
+          message: expect.stringContaining(name),
+        });
+        expect(existsSync(join(src, 'Package.swift'))).toBe(false);
+        claimsReleased();
+      } finally {
+        rmSync(lock);
+      }
+      expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+      expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
+      expect(existsSync(hookMarker)).toBe(false);
+      claimsReleased();
+    },
+  );
+
+  test('the worker mirror does not use another repository named by inherited Git settings', async () => {
+    const { root, src, claimsReleased, start, source } = mirrorFixture();
+    const outside = join(root, 'unrelated');
+    const outsideGit = join(outside, '.git');
+    const git = (...args: string[]) => execFileSync('git', ['-C', outside, ...args], { encoding: 'utf8' });
+    execFileSync('git', ['init', '--quiet', outside]);
+    git(
+      '-c',
+      'core.hooksPath=/dev/null',
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@stim.invalid',
+      'commit',
+      '--quiet',
+      '--allow-empty',
+      '--no-gpg-sign',
+      '-m',
+      'Unrelated repo',
+    );
+    writeFileSync(join(outside, 'staged'), 'work in progress');
+    git('add', 'staged');
+    const head = git('rev-parse', 'HEAD');
+    const index = join(outsideGit, 'index');
+    const objects = join(outsideGit, 'objects');
+    const outsideIndex = readFileSync(index);
+    const outsideObjects = readdirSync(objects, { recursive: true }).toSorted();
+
+    const outcome = await start({
+      GIT_DIR: outsideGit,
+      GIT_WORK_TREE: outside,
+      GIT_COMMON_DIR: outsideGit,
+      GIT_INDEX_FILE: index,
+      GIT_OBJECT_DIRECTORY: objects,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
+    });
+
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(index)).toEqual(outsideIndex);
+    expect(readdirSync(objects, { recursive: true }).toSorted()).toEqual(outsideObjects);
+    expect(outcome).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
+    claimsReleased();
+  });
+});
