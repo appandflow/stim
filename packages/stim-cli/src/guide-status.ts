@@ -149,7 +149,7 @@ const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
 /**
  * One line for a newer stim than `running` (`latest`), naming `stim engine update` when an engine is installed and,
- * while `engine.autoUpdate` is unset or `off`, the setting. With `host`, on macOS, one more for a Stim Host in
+ * unless `engine.autoUpdate` is `on`, the setting. With `host`, on macOS, one more for a Stim Host in
  * `~/Applications` older than the one this build pins, which loads the server bundle to read the pin.
  */
 // @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
@@ -161,10 +161,11 @@ export async function updateSuggestions(
   let setting: unknown;
   let engine = false;
   try {
-    setting = loadConfig()?.engine?.autoUpdate;
     engine = readRecords(engineRoot(env)).current !== null;
   } catch {}
-  const on = setting === 'on' || setting === 'auto';
+  try {
+    setting = loadConfig()?.engine?.autoUpdate;
+  } catch {}
   const lines: string[] = [];
   if (latest && !engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@latest`);
   else if (latest && majorOf(latest) !== majorOf(running))
@@ -173,14 +174,14 @@ export async function updateSuggestions(
     );
   else if (latest)
     lines.push(
-      `stim ${latest} is available (running ${running}):  stim engine update${on ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
+      `stim ${latest} is available (running ${running}):  stim engine update${setting === 'on' ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
     );
   if (host && process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
     try {
       const older = (await loadServerCli()).olderHostApp();
       if (older)
         lines.push(
-          `Stim Host ${older.installed} is older than the ${older.pinned} this stim pins; stimd installs it at its next start${on ? '' : ` after  ${AUTO_UPDATE_ON}`}`,
+          `Stim Host ${older.installed} is older than the ${older.pinned} this stim pins; stimd installs it at its next start${setting === 'on' || setting === 'auto' ? '' : ` after  ${AUTO_UPDATE_ON}`}`,
         );
     } catch {}
   }

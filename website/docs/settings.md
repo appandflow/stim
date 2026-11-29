@@ -214,7 +214,7 @@ stim settings set recording.enabled false --scope machine
 ### Engine updates
 
 `engine.autoUpdate` (default `off`): Stim does not update the engine or Stim
-Host by itself. `stim guide` and `stim engine status` name a newer release with
+Host by itself. `stim guide`, and `stim engine status` once a check has seen one, name a newer release with
 `stim engine update`, which moves the engine when you run it, and the setting
 that turns automatic updates on; `stim engine status` also names an older Stim
 Host. `on` lets `stimd` move the engine to the newest

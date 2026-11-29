@@ -1448,7 +1448,7 @@ bundle: a server already running from the old one keeps running until its next
 restart. Uninstall --helper downloads nothing. Desktop does not download Stim
 Host; for a missing or too old one it shows that command.
 
-stimd keeps an installed Stim Host current. At each start, which every engine
+stimd can keep an installed Stim Host current. At each start, which every engine
 update causes, it installs the pinned release over a `~/Applications/Stim
 Host.app` whose version is older, through the same download, digest and
 signature checks. Every Host install, from stimd or a command, takes a

@@ -211,7 +211,7 @@ With updates off, Stim still says when one exists. The `stim guide` STATUS
 block, from the registry check it already caches for a day with a two second
 timeout, prints one line for a newer stim: `stim engine update` when an engine
 is installed, followed by `stim settings set engine.autoUpdate on --scope
-machine` while the setting is unset or `off`. `stim engine status` prints the
+machine` unless the setting is `on`. `stim engine status` prints the
 same line from that cached answer, or from a later major stimd's last check
 recorded, with no network call, and one more for a Stim Host older than the
 running build pins, naming the setting under which stimd installs it at its

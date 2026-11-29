@@ -60,11 +60,13 @@ export const updateDue = (lastAt: number, now: number, everyMs: number): boolean
 
 const checkFile = (root: string) => join(root, 'update-check.json');
 
-/** A release of a later major that the last automatic check left for a person, or null. */
-export function heldMajor(root: string): string | null {
+/** A release of a later major on `channel` that the last automatic check left for a person, or null. */
+export function heldMajor(root: string, channel: string | undefined): string | null {
   try {
     const value = JSON.parse(readFileSync(checkFile(root), 'utf8'));
-    return value?.format === FORMAT && typeof value.newerMajor === 'string' ? value.newerMajor : null;
+    return value?.format === FORMAT && value.channel === channel && typeof value.newerMajor === 'string'
+      ? value.newerMajor
+      : null;
   } catch {
     return null;
   }
@@ -88,8 +90,15 @@ export function lastUpdateCheck(root: string): number {
  */
 export async function checkForUpdate(engine: StoreEngine, why: string, env: NodeJS.ProcessEnv): Promise<string> {
   const { root, build } = engine;
-  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, newerMajor: heldMajor(root) });
   const { current, state } = readRecords(root);
+  const channel = current?.channel;
+  writeRecord(checkFile(root), {
+    format: FORMAT,
+    at: new Date().toISOString(),
+    why,
+    channel,
+    newerMajor: heldMajor(root, channel),
+  });
   if (!current || current.dir !== build) return 'the engine points at another build';
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;
   const output = await getExecutor().runFileAsync('npm', ['view', 'stim', 'dist-tags', 'versions', '--json'], {
@@ -97,7 +106,7 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
     env: npmEnv(env),
   });
   const { target: view, newerMajor } = autoUpdateTarget(parsePackument(output), current.channel, current.version);
-  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, newerMajor });
+  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, channel, newerMajor });
   const held = newerMajor ? `; ${newerMajor} is a new major, which stim engine update moves to` : '';
   if (!view) return `${current.channel} has nothing newer than ${current.version} in its major${held}`;
   const bad = newestBad(state.bad);
