@@ -173,14 +173,38 @@ work or breaks a build in progress. For regenerable build output, a build that
 starts after the last check is the accepted exception: it loses that output and
 rebuilds (LLP 0005, The loss budget for regenerable build output).
 
+## A detached HEAD is finished only by a merged pull request
+
+A linked worktree with a detached HEAD has no branch whose pull request or
+deleted upstream could cover its unpushed commits. Maintenance, `stim gc` and
+`stim worktree remove` look up the pull requests GitHub associates with the
+HEAD commit, in the same `gh api graphql` call per repository as the branch
+lookups, and only for a detached worktree whose unpushed commits are all that
+keep it. Its unpushed commits stop blocking only when a merged pull request of
+the same repository has HEAD as its head, or a head that contains HEAD by a
+local ancestry check. An open or closed pull request, one that only includes
+the commit, one of another repository, an unknown commit, and a failed lookup
+waive nothing. Removal still requires HEAD to be unchanged under the removal
+locks. The cache entry records a null branch, so a dry run says "not checked"
+until an acting pass has looked.
+
+A detached worktree whose content reached the default branch by patch id, with
+no such pull request, stays kept: removal would leave its commits unreachable,
+so the person decides.
+
+[Issue #6645](https://github.com/appandflow/stim/issues/6645), [comment](https://github.com/appandflow/stim/issues/6645#issuecomment-7246140950)
+
+Maintainer decision: "use your recs for rest and git it merged", 2026-11-28
+
 ## Links
 
-- Issues: #5492, #5512, #5520, #5581, #6638. Pull requests: #5514, #5519, #5526, #5615.
+- Issues: #5492, #5512, #5520, #5581, #6638, #6645. Pull requests: #5514, #5519, #5526, #5615.
 - Code: `packages/stim-cli/src/stimd/passes/runtimes.ts` (`planRuntimes`),
   `packages/stim-cli/src/stimd/passes/unowned.ts` (`machineCleanupRefusal`),
   `packages/stim-cli/src/commands/worktree.ts` (`provenPodChurn`),
   `packages/stim-cli/src/workspace/hidden-edits.ts`,
-  `packages/stim-cli/src/workspace/rescue.ts`.
+  `packages/stim-cli/src/workspace/rescue.ts`,
+  `packages/stim-cli/src/workspace/pull-request.ts` (`selectCommitPullRequestAsync`).
 
 ## Kept worktrees are listed, never acted on
 
