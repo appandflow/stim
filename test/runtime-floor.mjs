@@ -295,7 +295,7 @@ try {
   const stimIn = (cwd, ...args) =>
     spawnSync(process.execPath, [join(repositoryRoot, 'packages/stim-cli/dist/cli.mjs'), ...args], {
       cwd,
-      env: { ...process.env, STIM_HOME: pluginHome, STIM_DAEMON: 'off' },
+      env: { ...process.env, STIM_HOME: pluginHome, STIM_DAEMON: 'off', HOME: pluginHome, USERPROFILE: pluginHome },
       encoding: 'utf8',
     });
   const app = join(pluginHome, 'app');
