@@ -313,6 +313,57 @@ try {
   assert.notEqual(refused.status, 0);
   assert.match(refused.stdout, /"code":"STIM_NO_PROJECT".*the sentinel module ran/);
   assert.equal(existsSync(sentinel), true, "the plugin's own root imports its module");
+  const lingering = join(pluginHome, 'lingering-plugin');
+  mkdirSync(lingering);
+  writeFileSync(
+    join(lingering, 'package.json'),
+    JSON.stringify({
+      name: 'stim-plugin-lingering',
+      type: 'module',
+      stimPlugin: {
+        kinds: { project: 2 },
+        project: {
+          id: 'lingering',
+          name: 'Lingering',
+          markers: ['lingering.marker'],
+          module: 'plugin.mjs',
+          targets: { ios: {} },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(lingering, 'plugin.mjs'),
+    `setInterval(() => {}, 1000);
+const ios = {
+  cacheIneligible: 'fixture',
+  configurationProblem: () => null,
+  bundleId: () => 'dev.stim.lingering',
+  simulator: () => null,
+  incremental: () => undefined,
+  build: ({ env }) => ({ argv: ['/usr/bin/true'], env }),
+  result: () => ({ app: null, diagnostics: [] }),
+  doctor: () => [],
+};
+export const createProjectPlugin = () => ({ ios });
+`,
+  );
+  writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [lingering] }));
+  const lingeringRoot = join(pluginHome, 'lingering-project');
+  mkdirSync(lingeringRoot);
+  writeFileSync(join(lingeringRoot, 'lingering.marker'), '');
+  const ended = spawnSync(
+    process.execPath,
+    [join(repositoryRoot, 'packages/stim-cli/dist/cli.mjs'), 'ios', '--plan', '--json'],
+    {
+      cwd: lingeringRoot,
+      env: { ...process.env, STIM_HOME: pluginHome, STIM_DAEMON: 'off', HOME: pluginHome, USERPROFILE: pluginHome },
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  );
+  assert.equal(ended.signal, null, 'a command whose plugin module keeps a timer ends once its result is written');
+  assert.match(ended.stdout, /dev\.stim\.lingering|"code"/);
 } finally {
   rmSync(pluginHome, { recursive: true, force: true });
 }

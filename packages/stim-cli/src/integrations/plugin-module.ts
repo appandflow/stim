@@ -19,6 +19,7 @@ import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
 const loaded = new Map<string, string>();
+const IMPORTED = Symbol.for('stim.pluginModuleImported');
 
 type PluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
 
@@ -59,13 +60,15 @@ function treeStamp(dir: string): string {
   return hash.digest('hex');
 }
 
-function host(root: string): ProjectPluginHost {
+function host(root: string, load: AbortSignal): ProjectPluginHost {
   const context = processContext(root);
-  const { signal } = context;
+  const signal = AbortSignal.any([context.signal, load]);
   return {
     root,
     signal,
     async exec(file, args, { timeoutMs, env = {} }) {
+      if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0)
+        throw new TypeError(`host.exec needs timeoutMs, a positive number of milliseconds, not ${describe(timeoutMs)}`);
       let stderr = '';
       const childEnv = Object.fromEntries(
         Object.entries({ ...context.env, ...env }).filter((pair): pair is [string, string] => pair[1] !== undefined),
@@ -115,6 +118,21 @@ function describe(value: unknown): string {
   }
 }
 
+/** Whether `value` is a promise or thenable; its rejection is consumed so a refused value cannot end the process. */
+function thenable(value: unknown): boolean {
+  try {
+    const then: unknown =
+      (typeof value === 'object' || typeof value === 'function') && value !== null
+        ? Reflect.get(value, 'then')
+        : undefined;
+    if (typeof then !== 'function') return false;
+    Promise.resolve(value).catch(() => undefined);
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 const MEMBERS = ['configurationProblem', 'bundleId', 'simulator', 'incremental', 'build', 'result', 'doctor'] as const;
 
 /** The module's `ios` with every result checked, so a value of the wrong shape refuses the operation instead of breaking it. */
@@ -127,8 +145,15 @@ function checkedIos(ios: Record<string, unknown>, cacheIneligible: string, fail:
     } catch (error) {
       throw fail(`its ios.${member}() threw: ${reason(error)}`);
     }
-    if (!valid(value)) throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`);
-    return value;
+    if (thenable(value)) throw fail(`its ios.${member}() returned a promise; ios members return plain values`);
+    let copy: unknown;
+    try {
+      copy = structuredClone(value);
+    } catch (error) {
+      throw fail(`its ios.${member}() returned a value Stim cannot read: ${reason(error)}`);
+    }
+    if (!valid(copy)) throw fail(`its ios.${member}() returned ${describe(copy)}, which is not what it declares`);
+    return copy;
   };
   return {
     cacheIneligible,
@@ -222,6 +247,20 @@ const LOCAL_ONLY: IosPluginOffload = {
   env: ({ env }) => env,
 };
 
+/** The `ios` object a factory returned and its cache reason, or why it cannot be used; a getter that throws is a reason. */
+function readIos(targets: unknown): { ios: Record<string, unknown>; cacheIneligible: string } | string {
+  try {
+    const ios = isJsonObject(targets) ? targets.ios : undefined;
+    if (!isJsonObject(ios)) return 'createProjectPlugin() returned no ios object';
+    const missing = MEMBERS.find((member) => typeof ios[member] !== 'function');
+    if (missing !== undefined) return `its ios object has no ${missing}() function`;
+    const { cacheIneligible } = ios;
+    return isString(cacheIneligible) ? { ios, cacheIneligible } : 'its ios.cacheIneligible is not a string';
+  } catch (error) {
+    return `its ios object cannot be read: ${reason(error)}`;
+  }
+}
+
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the one place Stim imports a project plugin's module
 /** Imports the module of the plugin the registry selected for `root` and returns the iOS build it serves. */
 export async function loadPluginIos(plugin: PluginMatch, root: string): Promise<IosPluginSource> {
@@ -234,15 +273,28 @@ export async function loadPluginIos(plugin: PluginMatch, root: string): Promise<
   const found = containedModule(plugin.dir, module);
   if ('error' in found) throw fail(found.error);
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a process never runs a module older than the plugin's files
-  const stamp = treeStamp(realpathSync(plugin.dir));
-  const earlier = loaded.get(found.file);
+  let dir: string;
+  let stamp: string;
+  try {
+    dir = realpathSync(plugin.dir);
+    stamp = treeStamp(dir);
+  } catch (error) {
+    throw fail(`its directory cannot be read: ${reason(error)}`);
+  }
+  const earlier = loaded.get(dir);
   if (earlier !== undefined && earlier !== stamp)
     throw fail(
       'its files changed after this process imported its module, and Node cannot import a module again',
       'Run the command from a terminal, which imports the plugin in a process of its own; a stimd that imported it keeps the old code until it restarts.',
     );
-  loaded.set(found.file, stamp);
+  loaded.set(dir, stamp);
+  Reflect.set(globalThis, IMPORTED, true);
   let version = '';
+  const load = new AbortController();
+  const refuse = (why: string): Error => {
+    load.abort();
+    return fail(why);
+  };
   const result = await loadKind<unknown>({
     reference: plugin.dir,
     kind: 'project',
@@ -256,22 +308,18 @@ export async function loadPluginIos(plugin: PluginMatch, root: string): Promise<
       load: () => import(pathToFileURL(found.file).href),
     },
     factory: 'createProjectPlugin',
-    input: host(root),
+    input: host(root, load.signal),
     accept: (value) => value,
     timeoutMs: LOAD_TIMEOUT_MS,
   });
-  if ('unavailable' in result) throw fail(result.unavailable);
-  const ios = isJsonObject(result.value) ? result.value.ios : undefined;
-  if (!isJsonObject(ios)) throw fail('createProjectPlugin() returned no ios object');
-  const missing = MEMBERS.find((member) => typeof ios[member] !== 'function');
-  if (missing !== undefined) throw fail(`its ios object has no ${missing}() function`);
-  const { cacheIneligible } = ios;
-  if (!isString(cacheIneligible)) throw fail('its ios.cacheIneligible is not a string');
+  if ('unavailable' in result) throw refuse(result.unavailable);
+  const read = readIos(result.value);
+  if (typeof read === 'string') throw refuse(read);
   return {
     id: plugin.project.id,
     name: plugin.project.name,
     version,
-    ios: checkedIos(ios, cacheIneligible, fail),
+    ios: checkedIos(read.ios, read.cacheIneligible, fail),
     offload: LOCAL_ONLY,
   };
 }

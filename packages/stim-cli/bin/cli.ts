@@ -176,9 +176,13 @@ export async function main(argv: string[], ctx: MainContext = {}): Promise<void>
     await end?.();
   }
   const hung = hungRead() !== null;
-  if (hung && exitCode === undefined) exitCode = typeof process.exitCode === 'number' ? process.exitCode : 0;
+  // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a command that imported a plugin module ends once its result is written
+  const pluginCode = Reflect.get(globalThis, Symbol.for('stim.pluginModuleImported')) === true;
+  if ((hung || pluginCode) && exitCode === undefined)
+    exitCode = typeof process.exitCode === 'number' ? process.exitCode : 0;
   if (exitCode !== undefined) {
     await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
+    if (pluginCode) await new Promise<void>((resolve) => process.stderr.write('', () => resolve()));
     if (hung && process.platform !== 'win32' && process.execve) {
       // process.exit joins every libuv thread pool thread, so it blocks on a filesystem read that never answers.
       process.emit('exit', exitCode);
