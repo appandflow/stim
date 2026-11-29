@@ -1903,6 +1903,45 @@ describe('the pressure ladder', () => {
     expect(pass.pressure.level).toBe('normal');
   });
 
+  test("the last rung reports Exact's shared cache with the command that clears it, and records no clean of it", async () => {
+    vi.stubEnv('USERPROFILE', home);
+    const exact = join(home, '.cache', 'exact');
+    mkdirSync(exact, { recursive: true });
+    writeFileSync(join(exact, 'toolchain'), 'x'.repeat(4096));
+    setExecutor({ ...getExecutor(), findExecutable: () => null });
+    vi.spyOn(runningFrom, 'readRunningProcessesAsync').mockResolvedValue({
+      commands: [{ pid: process.pid, line: 'node vitest' }],
+      cwds: [],
+    });
+    vi.spyOn(inventory, 'collectInventory').mockRejectedValue(new Error('no inventory fixture'));
+    const operation = testContext({
+      env: {
+        ...process.env,
+        STIM_HOME: undefined,
+        ANDROID_HOME: projects,
+        XDG_CACHE_HOME: undefined,
+        XDG_DATA_HOME: undefined,
+        GRADLE_USER_HOME: undefined,
+      },
+    });
+
+    const pass = await runLadder(
+      { ...input(true, async () => pressure('critical')), fromRung: 9, operation },
+      pressure('critical'),
+    );
+
+    expect(pass.actions.filter((action) => action.kind === 'report-tool-cache')).toEqual([
+      expect.objectContaining({
+        rung: 9,
+        target: `Exact's shared cache (${exact})`,
+        outcome: 'kept',
+        bytes: 0,
+        detail: expect.stringContaining(`; Stim only reports it: rm -rf ${exact} (when no Exact build runs)`),
+      }),
+    ]);
+    expect(pass.actions.filter((action) => action.kind === 'clean-tool-cache')).toEqual([]);
+  });
+
   test.each([
     { act: true, marked: false, absent: false },
     { act: true, marked: true, absent: false },

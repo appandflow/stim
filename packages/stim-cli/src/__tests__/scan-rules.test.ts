@@ -126,6 +126,7 @@ describe('scanEntryValid with a hand-edited scan result', () => {
       for (const entries of [
         [fifo('package.json')],
         [file('package.json'), fifo('gradlew')],
+        [file('app.json'), fifo('exact.mjs')],
         [folder('App.xcodeproj')],
         [file('package.json'), folder('App.xcodeproj')],
       ])
