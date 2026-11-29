@@ -365,7 +365,8 @@ final class ServerController: ObservableObject {
     return current == generation
   }
 
-  /// `stim engine update` through the engine; a failure leaves the older engine running.
+  /// Moves the engine to the version this Desktop names (`EngineInstall.updateRequests`); a failure leaves the older
+  /// engine running.
   func updateEngine(generation current: Int? = nil) async {
     let environment = await engineEnvironment()
     startDetail = "Updating the Stim engine"
@@ -376,7 +377,7 @@ final class ServerController: ObservableObject {
     {
       let result = try? await step.run()
       guard result?.succeeded == true else {
-        DebugLog.warning(.server, "stim \(step.arguments.joined(separator: " ")) failed: \(result?.stderrText ?? "")")
+        DebugLog.warning(.server, "\(step.arguments.joined(separator: " ")) failed: \(result?.stderrText ?? "")")
         break
       }
     }

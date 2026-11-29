@@ -231,16 +231,22 @@ public enum EngineInstall {
     return request
   }
 
-  /// `stim engine update` through the installed engine, which also clears a pin, after `stim engine use --channel
-  /// next` when the engine follows `latest` and this Desktop needs a prerelease.
+  /// Moves the engine to `wanted`, the version this Desktop names, through the installed engine's `engine-select`,
+  /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. An unattended promotion
+  /// refuses a build marked bad and is staged while work runs; it is a person's (`--explicit`) only to clear a pin
+  /// behind Update Engine, or to switch an engine on `latest` to `next` for a prerelease. Empty without an engine, a
+  /// recorded Node or `wanted`.
+  // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
   public static func updateRequests(
     _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, environment: [String: String], home: String
   ) -> [ProcessRequest] {
-    let switches = engine?.channel == "latest" && wanted?.prerelease.isEmpty == false
-    return ((switches ? [["engine", "use", "--channel", "next"]] : []) + [["engine", "update"]]).map {
-      var request = ProcessRequest(root.stim, $0, cwd: home, environment: environment, timeout: 600)
-      request.captureStderr = true
-      return request
-    }
+    guard let engine, let node = engine.node.first?.path, let wanted else { return [] }
+    let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
+    let arguments =
+      ["\(root.path)/\(engine.dir)/dist/engine-select.mjs", "--release", wanted.description, "--set-by", "update:desktop"]
+      + (engine.pinned || toNext ? ["--explicit"] : []) + (toNext ? ["--channel", "next"] : [])
+    var request = ProcessRequest(node, arguments, cwd: home, environment: environment, timeout: 600)
+    request.captureStderr = true
+    return [request]
   }
 }

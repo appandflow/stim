@@ -237,15 +237,29 @@ Maintainer decision: "We should keep suggesting to update and turn on autoupdate
 
 Maintainer decision: "Also does it consider major versions? I think auto update shound not update past majors", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
 
+Stim Desktop updates itself, so when it needs a newer engine than the
+installed one it still moves the engine, whatever `engine.autoUpdate` says: at
+once for an engine it installed, behind Update Engine otherwise. It moves to
+exactly the version it names (`StimEngineVersion`), not the channel's newest,
+so it never crosses that version's major and lands on the build it was released
+with. It runs the installed engine's `engine-select --release <version>
+--set-by update:desktop` rather than a CLI command, because the installed
+engine is older than Desktop and its `stim engine` commands can only follow the
+channel tip or pin (`use`). The promotion leaves no pin. It is unattended, so a
+build marked bad is refused and the move is staged while work runs, except
+behind Update Engine on a pinned engine and when an engine on `latest` must move
+to `next` for a prerelease; those pass `--explicit`, as `stim engine update`
+did.
+
+Maintainer decision: "desktop has its own auto update feature and can update stim to the engine it needs yes", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
 Chosen by the implementing agent, not the maintainer: keeping `auto` as a
 choice with its earlier meaning; reusing the `stim guide` STATUS check and
 `stim engine status` as the places that suggest the update rather than adding
 one; naming the setting rather than an install command for an older Stim
-Host; manual
-`stim engine update` crossing a major; and leaving Desktop's own engine moves
-alone: a Desktop that needs a newer engine than the installed one still runs
-`stim engine update` (at once for an engine it installed), and Desktop's
-build-machine updates stay behind their own preference.
+Host; manual `stim engine update` crossing a major; Desktop targeting exactly
+the version it names rather than the newest of that major; and Desktop's
+build-machine updates staying behind their own preference.
 
 ## Code
 
@@ -253,4 +267,4 @@ build-machine updates stay behind their own preference.
 - [Failing a command whose stimd went away](../packages/stim-cli/src/daemon/client.ts).
 - [stimd socket](../packages/stim-cli/src/stimd/main.ts) and [Desktop bootstrap proof](../packages/server/src/desktop-bootstrap.ts).
 - [The cached gc report](../packages/server/src/desktop-reports.ts) and [Desktop's polls](../apps/desktop/Sources/StimStores/GcReportStore.swift).
-- [Automatic engine updates](../packages/stim-cli/src/stimd/auto-update.ts), [Stim Host updates](../packages/stim-cli/src/stimd/host-update.ts) and [the update suggestions](../packages/stim-cli/src/guide-status.ts).
+- [Desktop's engine move](../apps/desktop/Sources/StimKit/EngineInstall.swift), [automatic engine updates](../packages/stim-cli/src/stimd/auto-update.ts), [Stim Host updates](../packages/stim-cli/src/stimd/host-update.ts) and [the update suggestions](../packages/stim-cli/src/guide-status.ts).

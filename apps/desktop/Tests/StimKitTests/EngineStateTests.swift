@@ -95,6 +95,28 @@ import Testing
     #expect(NodeChoice.decide(system: nil, managed: nil) == .download)
   }
 
+  @Test func desktopMovesTheEngineToTheVersionItNamesNotTheChannelTip() throws {
+    let root = EngineRoot(environment: ["STIM_ENGINE_ROOT": "/s/engine"])
+    func engine(pinned: Bool) throws -> EnginePointer {
+      try JSONDecoder().decode(
+        EnginePointer.self,
+        from: Data(
+          #"{"version":"2.1.0","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[{"path":"/n/node","version":"24.0.0"}],"channel":"latest","pinned":\#(pinned),"setBy":"install:desktop"}"#
+            .utf8))
+    }
+    func arguments(_ pointer: EnginePointer, _ wanted: String) -> [[String]] {
+      EngineInstall.updateRequests(root, engine: pointer, wanted: SemanticVersion(wanted), environment: [:], home: "/h")
+        .map { [$0.executable] + $0.arguments }
+    }
+    let select = ["/n/node", "/s/engine/3f9a1c0d22e8/dist/engine-select.mjs", "--release"]
+    #expect(arguments(try engine(pinned: false), "2.3.0") == [select + ["2.3.0", "--set-by", "update:desktop"]])
+    #expect(
+      arguments(try engine(pinned: true), "2.3.0") == [select + ["2.3.0", "--set-by", "update:desktop", "--explicit"]])
+    #expect(
+      arguments(try engine(pinned: false), "2.3.0-next.1")
+        == [select + ["2.3.0-next.1", "--set-by", "update:desktop", "--explicit", "--channel", "next"]])
+  }
+
   @Test func theManagedNodeArchiveMustMatchBothThePinAndTheReleaseChecksums() throws {
     let sums = try String(
       contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
