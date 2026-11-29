@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IosPlugin } from './plugin-ios.ts';
 
-const EXACT_CLI = 'exact.mjs';
+export const EXACT_CLI = 'exact.mjs';
 const BUILT_APP = /^host\/apple: (\/.+?\.app)(?: on | \(|$)/;
 const ERROR_LINE = /^error(?:\[\w+\])?: /;
 const MISSING_HERMES = /^the pinned Hermes bundle for \S+ is not installed:/;
