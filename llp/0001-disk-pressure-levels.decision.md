@@ -371,9 +371,7 @@ it would have taken, what that would free when the size is known, and why. Rung
 main checkout report after its own. Rungs 5 and 7 run last, after rung 9. Only
 `stim gc` and `stim gc --dry-run` run them, each time, at critical too. The
 stim-daemon's ladder passes and the ladder a command runs, a build's headroom
-run included, never run them. The
-pressure path does not check dependency trees for hand edits; the dormant
-steps still do before they delete. The dormant steps,
+run included, never run them. The dormant steps,
 `stim worktree remove` and the worktree check of the maintenance pass are what
 delete dependencies and worktrees.
 
@@ -702,7 +700,7 @@ also holds the newest activity the walk read, and the walk reads at
   and their repository sources are considered as children. It lists no
   sibling-parent folder and does no full discovery or source walk. Current
   git worktree membership and sibling/explicit-root recognition decide scope;
-  scan-only marks stay pending the targeted sentinel proof in #6093. Native
+  a scan-only mark needs the saved scan's sentinel proof (LLP 0004). Native
   identity is used for both targets and registered coverage. Repository Git
   commands have 3-second deadlines and bypass per-worktree path-cache probes;
   filesystem identity reads share the single outstanding-read slot. An
@@ -824,8 +822,8 @@ also holds the newest activity the walk read, and the walk reads at
   Partial saved selections never replace a complete generation. Scope,
   membership, path/device, current generation and dormant settings are checked
   before ranking and again through the existing claimed deletion recheck.
-  Existing process, activity, tracked-file, pin, lock, install-edit and size
-  protections remain. Source eligibility starts from saved paths rather than
+  Existing process, activity, tracked-file, pin, lock and size protections
+  remain. Source eligibility starts from saved paths rather than
   probing for new trees; missing or due observations go through full normal
   collection before selection. Source grouping, current linked-worktree sharing,
   copied-from activity and exclusive warm claims remain required. Explicit
@@ -1318,8 +1316,8 @@ the 2026-11-18 decision.
 On macOS, one packaged `stim-fsevents` child of stimd replays filesystem
 history and then streams changed checkout roots. The watched roots come from
 current authorized marks, grouped by their recorded source device; newly
-unmarked roots are already due. Scan-only roots whose current route cannot yet
-be proved stay outside this watch set until [#6093](https://github.com/appandflow/stim/issues/6093).
+unmarked roots are already due. Scan-only roots whose saved sentinel proof does
+not hold stay outside this watch set.
 A root-list change replaces the watch with a
 new generation. Output indexes belong only to that generation, and older
 output cannot index the replacement list or advance its checkpoint.
