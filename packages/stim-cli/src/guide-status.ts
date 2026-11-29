@@ -77,22 +77,32 @@ export function updateCacheFile(channel: UpdateChannel = 'latest'): string {
   return join(getConfigDir(), channel === 'latest' ? 'update-check.json' : 'update-check-next.json');
 }
 
-export function readUpdateCache(channel: UpdateChannel): { checkedAt: string; version: string | null } | null {
+type UpdateObservation = { version: string; observedAt: string };
+
+export function readUpdateCache(
+  channel: UpdateChannel,
+): { checkedAt: string; observation: UpdateObservation | null } | null {
   try {
     const parsed = JSON.parse(readFileSync(updateCacheFile(channel), 'utf-8'));
     if (typeof parsed?.checkedAt !== 'string') return null;
-    return { checkedAt: parsed.checkedAt, version: typeof parsed[channel] === 'string' ? parsed[channel] : null };
+    const version = parsed[channel];
+    const observedAt = parsed.observedAt ?? parsed.checkedAt;
+    const observation = typeof version === 'string' && typeof observedAt === 'string' ? { version, observedAt } : null;
+    return { checkedAt: parsed.checkedAt, observation };
   } catch {
     return null;
   }
 }
 
-function writeUpdateCache(channel: UpdateChannel, checkedAt: string, version: string | null): void {
+function writeUpdateCache(channel: UpdateChannel, checkedAt: string, observation: UpdateObservation | null): void {
   const target = updateCacheFile(channel);
   const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   try {
     mkdirSync(getConfigDir(), { recursive: true });
-    writeFileSync(tmp, `${JSON.stringify({ checkedAt, [channel]: version })}\n`);
+    writeFileSync(
+      tmp,
+      `${JSON.stringify({ checkedAt, [channel]: observation?.version ?? null, observedAt: observation?.observedAt })}\n`,
+    );
     renameSync(tmp, target);
   } catch {
     try {
@@ -121,14 +131,16 @@ export async function checkForUpdate(
   if (process.env.STIM_NO_UPDATE_CHECK) return null;
   const cached = readUpdateCache(channel);
   const checkedAt = cached ? Date.parse(cached.checkedAt) : NaN;
-  let version = cached?.version ?? null;
+  let version = cached && cached.observation?.observedAt === cached.checkedAt ? cached.observation.version : null;
   if (Number.isNaN(checkedAt) || now.getTime() - checkedAt > UPDATE_CHECK_INTERVAL_MS) {
     try {
       version = await fetchRelease(channel, fetchImpl);
     } catch {
       version = null;
     }
-    writeUpdateCache(channel, now.toISOString(), version);
+    if (version && compareStimVersions(version, running) === null) version = null;
+    const at = now.toISOString();
+    writeUpdateCache(channel, at, version ? { version, observedAt: at } : (cached?.observation ?? null));
   }
   if (!version) return null;
   const comparison = compareStimVersions(version, running);

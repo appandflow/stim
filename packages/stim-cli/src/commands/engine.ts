@@ -15,7 +15,7 @@ import { BUILD_DIR, engineRoot, readManifest, readRecords } from '../engine-stor
 import { setWritable } from '../engine-store/tree.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 import { readUpdateCache, updateSuggestions } from '../guide-status.ts';
-import { heldMajor } from '../stimd/auto-update.ts';
+import { observedUpdate } from '../stimd/auto-update.ts';
 
 function refuse(code: string, message: string, remedy: string): never {
   throw Object.assign(new Error(`${message} ${remedy}`), { code, remedy });
@@ -64,11 +64,12 @@ const status = defineOp({
     );
     const newer = (candidate: string | null): candidate is string =>
       candidate !== null && (compareVersions(candidate, current.version) ?? 0) > 0;
-    const onChannel = [heldMajor(root, channel), readUpdateCache(channel)?.version ?? null]
-      .filter(newer)
-      .toSorted((a, b) => compareVersions(b, a) ?? 0)[0];
-    const latest = channel === 'next' && !onChannel ? (readUpdateCache('latest')?.version ?? null) : null;
-    const release = onChannel
+    const observed = [readUpdateCache(channel)?.observation, observedUpdate(root, channel)]
+      .filter((entry): entry is NonNullable<typeof entry> => !!entry && Number.isFinite(Date.parse(entry.observedAt)))
+      .toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0];
+    const onChannel = observed?.version ?? null;
+    const latest = channel === 'next' ? (readUpdateCache('latest')?.observation?.version ?? null) : null;
+    const release = newer(onChannel)
       ? { version: onChannel, channel }
       : newer(latest)
         ? { version: latest, channel: 'latest' as const }

@@ -196,6 +196,44 @@ test('a next engine discovers and caches a same-major release for offline engine
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test('engine status uses a newer guide observation even when its channel tip is older than the engine', async () => {
+  const running = '2.4.0';
+  const engineRoot = join(home, 'engine');
+  mkdirSync(engineRoot);
+  writeFileSync(
+    join(engineRoot, 'current.json'),
+    JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'latest' }),
+  );
+  writeFileSync(
+    join(engineRoot, 'update-check.json'),
+    JSON.stringify({
+      format: 1,
+      channel: 'latest',
+      newerMajor: '3.0.0',
+      at: new Date(NOW.getTime() - DAY).toISOString(),
+    }),
+  );
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('stim 3.0.0 is a new major'));
+
+  await guideStatus({ projectRoot: null, running, now: NOW, fetch: fakeFetch('2.3.0').fetch });
+  log.mockClear();
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('stim engine update'));
+
+  await guideStatus({
+    projectRoot: null,
+    running,
+    now: new Date(NOW.getTime() + 2 * DAY),
+    fetch: fakeFetch(null).fetch,
+  });
+  log.mockClear();
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('stim engine update'));
+});
+
 test.skipIf(process.platform !== 'darwin')(
   'engine status offers Host update opt-in without a managed engine',
   async () => {

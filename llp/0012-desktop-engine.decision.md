@@ -214,10 +214,11 @@ for a `next` engine. It prints one line for a newer stim: `stim engine update`
 when an engine is installed, followed by `stim settings set engine.autoUpdate on --scope
 machine` unless the setting is `on`. When the named release is on a different
 channel, the notice names the release channel and the configured channel and
-omits action commands. `stim engine status` prints the
-same line from that cached answer, or from a later major stimd's last check
-recorded, with no network call, and one more for a Stim Host older than the
-running build pins, naming the setting under which stimd installs it at its
+omits action commands. `stim engine status` uses the newest successful
+observation of the engine's channel from the guide or stimd, even when the
+observed tip is older than the engine. It makes no network call and prints
+one more line if Stim Host is older than the version the running build pins,
+naming the setting under which stimd installs it at its
 next start. Only `stim engine status` checks Stim Host, because reading the pin
 loads the server bundle, a cost `stim guide`, which agents run often, should
 not pay. A phone that speaks a newer phone API
@@ -227,9 +228,9 @@ only under `on` or `auto`.
 An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in
 the same major, otherwise to the newest release of the engine's major on that
-channel, stable only on `latest`. It records a tag of a later major in
-`update-check.json`, and `stim engine status` names it with `stim engine
-update`. Under `off` stimd makes no check, so a later major reaches a person
+channel, stable only on `latest`. It records the observed channel tip in
+`update-check.json`, and `stim engine status` names an available later major
+with `stim engine update`. Under `off` stimd makes no check, so a later major reaches a person
 through the `stim guide` check of the configured tag. A person's `stim engine
 update` follows the channel's tag across a major: they asked, and a major only
 changes a frozen surface (RELEASE.md, rule 6), whose migration the release

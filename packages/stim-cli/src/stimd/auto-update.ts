@@ -58,13 +58,17 @@ export const updateDue = (lastAt: number, now: number, everyMs: number): boolean
 
 const checkFile = (root: string) => join(root, 'update-check.json');
 
-/** A release of a later major on `channel` that the last automatic check left for a person, or null. */
-export function heldMajor(root: string, channel: string | undefined): string | null {
+/** The last successful automatic observation of this channel's tip. */
+export function observedUpdate(
+  root: string,
+  channel: string | undefined,
+): { version: string; observedAt: string } | null {
   try {
     const value = JSON.parse(readFileSync(checkFile(root), 'utf8'));
-    return value?.format === FORMAT && value.channel === channel && typeof value.newerMajor === 'string'
-      ? value.newerMajor
-      : null;
+    if (value?.format !== FORMAT || value.channel !== channel) return null;
+    const version = value.version ?? value.newerMajor;
+    const observedAt = value.observedAt ?? value.at;
+    return typeof version === 'string' && typeof observedAt === 'string' ? { version, observedAt } : null;
   } catch {
     return null;
   }
@@ -90,12 +94,13 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
   const { root, build } = engine;
   const { current, state } = readRecords(root);
   const channel = current?.channel;
+  const previous = observedUpdate(root, channel);
   writeRecord(checkFile(root), {
     format: FORMAT,
     at: new Date().toISOString(),
     why,
     channel,
-    newerMajor: heldMajor(root, channel),
+    ...previous,
   });
   if (!current || current.dir !== build) return 'the engine points at another build';
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;
@@ -103,8 +108,13 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
     timeoutMs: NPM_TIMEOUT_MS,
     env: npmEnv(env),
   });
-  const { target: view, newerMajor } = autoUpdateTarget(parsePackument(output), current.channel, current.version);
-  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, channel, newerMajor });
+  const packument = parsePackument(output);
+  const { target: view, newerMajor } = autoUpdateTarget(packument, current.channel, current.version);
+  const version = packument['dist-tags'][current.channel];
+  if (version && compareVersions(version, current.version) !== null) {
+    const at = new Date().toISOString();
+    writeRecord(checkFile(root), { format: FORMAT, at, why, channel, version, observedAt: at });
+  }
   const held = newerMajor ? `; ${newerMajor} is a new major, which stim engine update moves to` : '';
   if (!view) return `${current.channel} has nothing newer than ${current.version} in its major${held}`;
   const bad = newestBad(badInMajor(state.bad, view));
