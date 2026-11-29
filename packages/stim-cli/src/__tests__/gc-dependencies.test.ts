@@ -2,8 +2,6 @@ import { realSize, RealSizeError } from 'real-size';
 import {
   currentSourceDependencies,
   diskUsageCacheFile,
-  diskUsageLinksFile,
-  diskUsageNativeFile,
   diskUsageWalkClaims,
   readJsonObject,
   readRescuedCopies,
@@ -11,28 +9,23 @@ import {
   workspaceLightenedFile,
 } from '@stim-cli/core/state';
 import { execSync, spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  chmodSync,
   linkSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
-  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { writeCacheFile } from '../cache-file.ts';
 import { treeSignature } from '../private-size.ts';
-import { hardLinkSample, type LinkSampleIo } from '../link-sample.ts';
-import { hungRead } from '../workspace/bounded-read.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { readGcReport, runGc as runGcCommand, runGcPass } from '../commands/gc.ts';
 import * as gcDevices from '../commands/gc/devices.ts';
@@ -606,50 +599,16 @@ test.skipIf(process.platform === 'win32')(
     recordWorkspaceUse(app, new Date(Date.now() - 60 * 60_000));
     utimesSync(workspaceStateFile(app), new Date(Date.now() - 60 * 60_000), new Date(Date.now() - 60 * 60_000));
 
-    mkdirSync(join(linker, 'apps', 'x'), { recursive: true });
-    symlinkSync(modules, join(linker, 'apps', 'x', 'node_modules'));
+    rmSync(join(linker, 'node_modules'), { recursive: true, force: true });
+    symlinkSync(modules, join(linker, 'node_modules'));
     writeFileSync(join(linker, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
     const linked: { payload: LevelPayload } = await gcJson();
     expect(rung8(linked.payload, modules)).toMatchObject({ outcome: 'kept' });
-    expect(rung8(linked.payload, modules)?.detail).toMatch(/links apps\/x\/node_modules to it/);
+    expect(rung8(linked.payload, modules)?.detail).toMatch(/links node_modules to it/);
     await quietly(() => runGc({ pressure: 'critical' }));
     expect(existsSync(sourceModules(source))).toBe(true);
   },
   60_000,
-);
-
-test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-  'a source checkout keeps its dependencies when a linked worktree is too large to scan for links or has an unreadable directory',
-  async () => {
-    const roots = idleRepo([{ name: 'linker', workspace: true }]);
-    const source = roots.repo ?? '';
-    const linker = roots.linker ?? '';
-    const modules = join(source, 'node_modules');
-    writeFileSync(join(linker, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
-    for (let i = 0; i < 2100; i++) writeFileSync(join(linker, `filler-${i}.txt`), '');
-    mkdirSync(join(linker, 'apps', 'x'), { recursive: true });
-    symlinkSync(modules, join(linker, 'apps', 'x', 'node_modules'));
-    ageTree(linker, new Date(Date.now() - 60 * 60_000));
-    const large: { payload: LevelPayload } = await gcJson();
-    expect(rung8(large.payload, modules)).toMatchObject({ outcome: 'kept' });
-    expect(rung8(large.payload, modules)?.detail).toMatch(/links apps\/x\/node_modules|could not be fully checked/);
-    await quietly(() => runGc({ pressure: 'critical' }));
-    expect(existsSync(sourceModules(source))).toBe(true);
-
-    rmSync(join(linker, 'apps'), { recursive: true });
-    for (let i = 0; i < 2100; i++) rmSync(join(linker, `filler-${i}.txt`));
-    mkdirSync(join(linker, 'sealed'));
-    chmodSync(join(linker, 'sealed'), 0o000);
-    try {
-      const sealed: { payload: LevelPayload } = await gcJson();
-      expect(rung8(sealed.payload, modules)?.detail).toMatch(/could not be fully checked/);
-      await quietly(() => runGc({ pressure: 'critical' }));
-      expect(existsSync(sourceModules(source))).toBe(true);
-    } finally {
-      chmodSync(join(linker, 'sealed'), 0o755);
-    }
-  },
-  120_000,
 );
 
 test.skipIf(process.platform === 'win32')(
@@ -913,553 +872,34 @@ test.skipIf(process.platform === 'win32')(
   60_000,
 );
 
-const linkedDetail =
-  /^its real size is unknown, but (\d+) of the \1 files sampled from it are hard links another folder such as a package store also holds, so deleting it would free little and it stays$/;
-
-function pnpmTree(modules: string, how: 'linked' | 'copied', at: Date, count = 8): string {
-  const built = how === 'linked' ? modules : join(projects, `built-${randomUUID()}`);
-  const store = join(projects, `store-${randomUUID()}`);
-  for (let index = 0; index < count; index++) {
-    const name = index % 2 ? `pkg${index}` : `@scope/pkg${index}`;
-    const entry = `${name.replace('/', '+')}@1.0.${index}`;
-    const dir = join(built, '.pnpm', entry, 'node_modules', name);
-    mkdirSync(join(dir, 'lib'), { recursive: true });
-    for (const file of ['package.json', 'index.js', join('lib', 'main.js')]) {
-      const stored = join(store, entry, file);
-      mkdirSync(dirname(stored), { recursive: true });
-      writeFileSync(stored, `${entry} ${file}`);
-      linkSync(stored, join(dir, file));
-    }
-    mkdirSync(dirname(join(built, name)), { recursive: true });
-    symlinkSync(relative(dirname(join(built, name)), dir), join(built, name));
-  }
-  writeFileSync(join(built, '.modules.yaml'), JSON.stringify({ storeDir: store, virtualStoreDir: '.pnpm' }));
-  if (how === 'copied') {
-    rmSync(modules, { recursive: true, force: true });
-    execSync(`cp -R "${built}" "${modules}"`);
-    rmSync(built, { recursive: true, force: true });
-    rmSync(store, { recursive: true, force: true });
-  }
-  ageTree(modules, at);
-  rmSync(diskUsageCacheFile(modules), { force: true });
-  return store;
-}
-
-function dependencyAction(payload: LevelPayload, target: string, rung: number | null) {
-  return payload.actions.find(
-    (action) => action.kind === 'delete-dependencies' && action.target === target && action.rung === rung,
-  );
-}
-
 test.skipIf(process.platform === 'win32')(
-  'rungs 5 and 8 report trees of unknown size without sampling them for hard links, and delete none',
-  async () => {
-    const roots = idleRepo([
-      { name: 'linked', workspace: true },
-      { name: 'copied', workspace: true },
-    ]);
-    const hourAgo = new Date(Date.now() - 60 * 60_000);
-    const modules = (name: string) => join(roots[name] ?? '', 'node_modules');
-    for (const name of ['repo', 'linked']) pnpmTree(modules(name), 'linked', hourAgo);
-    pnpmTree(modules('copied'), 'copied', hourAgo);
-    for (const name of ['repo', 'linked', 'copied']) walks.set(modules(name), () => null);
-
-    const high: LevelPayload = (await gcJson('high')).payload;
-    const critical: LevelPayload = (await gcJson('critical')).payload;
-    await quietly(() => runGc({ pressure: 'high' }));
-
-    for (const name of ['linked', 'copied'])
-      expect(dependencyAction(high, modules(name), 5)?.detail).toMatch(/^report only/);
-    expect(dependencyAction(critical, modules('repo'), 8)?.detail).toMatch(/^report only/);
-    for (const name of ['repo', 'linked']) expect(existsSync(diskUsageLinksFile(modules(name)))).toBe(false);
-    expect(existsSync(modules('copied'))).toBe(true);
-  },
-  60_000,
-);
-
-test.skipIf(process.platform === 'win32')(
-  'the dormant step takes a hard-linked tree of unknown size as unknown when its link verdict cannot be written',
+  'the dormant step takes a linked worktree tree of unknown size whose files are hard links into a pnpm store',
   async () => {
     const roots = idleRepo([{ name: 'linked', workspace: true }]);
-    const modules = join(roots.linked ?? '', 'node_modules');
     saveConfig({ ...currentConfig(), idle: { dormantDays: 0.01 } });
-    pnpmTree(modules, 'linked', new Date(Date.now() - 60 * 60_000));
+    const modules = join(roots.linked ?? '', 'node_modules');
+    const store = join(projects, 'store');
+    for (let index = 0; index < 8; index++) {
+      const entry = `pkg${index}@1.0.${index}`;
+      const dir = join(modules, '.pnpm', entry, 'node_modules', `pkg${index}`);
+      mkdirSync(dir, { recursive: true });
+      mkdirSync(join(store, entry), { recursive: true });
+      for (const file of ['package.json', 'index.js', 'main.js']) {
+        writeFileSync(join(store, entry, file), `${entry} ${file}`);
+        linkSync(join(store, entry, file), join(dir, file));
+      }
+    }
+    writeFileSync(join(modules, '.modules.yaml'), JSON.stringify({ storeDir: store, virtualStoreDir: '.pnpm' }));
+    ageTree(modules, new Date(Date.now() - 60 * 60_000));
+    rmSync(diskUsageCacheFile(modules), { force: true });
     walks.set(modules, () => null);
-    mkdirSync(join(diskUsageLinksFile(modules), 'occupied'), { recursive: true });
-    const { payload }: { payload: LevelPayload } = await gcJson('normal');
-    expect(readJsonObject(diskUsageNativeFile(modules))?.complete).toBe(true);
-    expect(dependencyAction(payload, modules, null)).toMatchObject({ outcome: 'would' });
-    expect(dependencyAction(payload, modules, null)?.detail ?? '').not.toMatch(linkedDetail);
+
+    const { actions }: LevelPayload = (await gcJson('normal')).payload;
+    expect(
+      actions.find(
+        (action) => action.kind === 'delete-dependencies' && action.target === modules && action.rung === null,
+      )?.outcome,
+    ).toBe('would');
   },
   60_000,
-);
-
-test.skipIf(process.platform === 'win32')(
-  'at normal, the dormant step and the 7-day source rule keep a tree of unknown size whose sample is hard links, and the verdict holds until its install changes',
-  async () => {
-    const roots = idleRepo([
-      { name: 'linked', workspace: true },
-      { name: 'copied', workspace: true },
-    ]);
-    const source = roots.repo ?? '';
-    const config = loadConfig();
-    if (!config) throw new Error('no config');
-    saveConfig({ ...config, idle: { dormantDays: 0.01 } });
-    ageCheckout(source, daysAgo(8));
-    const modules = (name: string) => join(roots[name] ?? '', 'node_modules');
-    const hourAgo = new Date(Date.now() - 60 * 60_000);
-    pnpmTree(modules('repo'), 'linked', daysAgo(8));
-    pnpmTree(modules('linked'), 'linked', hourAgo);
-    pnpmTree(modules('copied'), 'copied', hourAgo);
-    for (const name of ['repo', 'linked', 'copied']) walks.set(modules(name), () => null);
-
-    const first: LevelPayload = (await gcJson('normal')).payload;
-    for (const name of ['repo', 'linked']) {
-      expect(dependencyAction(first, modules(name), null)?.outcome).toBe('kept');
-      expect(dependencyAction(first, modules(name), null)?.detail).toMatch(linkedDetail);
-    }
-    expect(dependencyAction(first, modules('copied'), null)?.outcome).toBe('would');
-
-    const linked = modules('linked');
-    writeCacheFile(diskUsageLinksFile(linked), {
-      ...readJsonObject(diskUsageLinksFile(linked)),
-      linked: 99,
-      sampled: 99,
-    });
-    const again: LevelPayload = (await gcJson('normal')).payload;
-    expect(dependencyAction(again, linked, null)?.detail).toContain('99 of the 99 files');
-
-    pnpmTree(linked, 'copied', new Date(hourAgo.getTime() - 60_000));
-    const reinstalled: LevelPayload = (await gcJson('normal')).payload;
-    expect(dependencyAction(reinstalled, linked, null)?.outcome).toBe('would');
-  },
-  60_000,
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample that finds too few files or does not answer in time leaves the tree unknown, and one that timed out is retried after 6 hours',
-  async () => {
-    const few = join(projects, 'few', 'node_modules');
-    pnpmTree(few, 'linked', new Date());
-    for (const entry of readdirSync(join(few, '.pnpm')).slice(4))
-      rmSync(join(few, '.pnpm', entry), { recursive: true });
-    expect(await hardLinkSample(few)).toBeNull();
-    expect(readJsonObject(diskUsageLinksFile(few))?.verdict).toBe('other');
-
-    const modules = join(projects, 'slow', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    let answer: () => void = () => {};
-    const entries = vi.fn<LinkSampleIo['entries']>(
-      () =>
-        new Promise((done) => {
-          answer = () => done([]);
-        }),
-    );
-    const io: LinkSampleIo = {
-      entries,
-      lstat: async () => ({ kind: 'file', nlink: 2, dev: 1, ino: 1 }),
-      ends: async () => '',
-    };
-    const sampled = hardLinkSample(modules, undefined, io);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(await sampled).toBeNull();
-    answer();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(readJsonObject(diskUsageLinksFile(modules))?.verdict).toBe('timeout');
-    expect(await hardLinkSample(modules, undefined, io)).toBeNull();
-    expect(entries).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(Date.now() + 6 * 60 * 60_000);
-    entries.mockResolvedValue([]);
-    expect(await hardLinkSample(modules, undefined, io)).toBeNull();
-    expect(entries).toHaveBeenCalledTimes(2);
-    expect(readJsonObject(diskUsageLinksFile(modules))?.verdict).toBe('other');
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'on a disk that takes 1 ms per read, a link sample of a 3,000-package tree lists its native packages over two runs and then checks only their build folders',
-  async () => {
-    const modules = join(projects, 'slow', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const store = join(projects, 'slow-store');
-    const pnpm = join(modules, '.pnpm');
-    const packageDir = (index: number) => join(pnpm, `pkg${index}@1.0.0`, 'node_modules', `pkg${index}`);
-    const native = new Set(Array.from({ length: 100 }, (_, index) => packageDir(index * 30)));
-    const inodes = new Map<string, number>();
-    const slow = <T>(value: () => T) =>
-      new Promise<T>((done, fail) =>
-        setTimeout(() => {
-          try {
-            done(value());
-          } catch (error) {
-            fail(error);
-          }
-        }, 1),
-      );
-    const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-    const reads = { entries: 0, lstat: 0 };
-    const built = new Set<string>();
-    const io: LinkSampleIo = {
-      entries: (path) => {
-        reads.entries++;
-        return slow(() => {
-          if (/\/(android|ios)$/.test(path))
-            return built.has(path) ? [{ name: 'build', kind: 'directory' as const }] : [];
-          if (path === modules) return [{ name: '.pnpm', kind: 'directory' }];
-          if (path === pnpm)
-            return Array.from({ length: 3000 }, (_, index) => ({ name: `pkg${index}@1.0.0`, kind: 'directory' }));
-          const files = ['package.json', 'index.js', 'main.js'].map((name) => ({ name, kind: 'file' as const }));
-          const folders = native.has(path)
-            ? ['android', 'ios'].map((name) => ({ name, kind: 'directory' as const }))
-            : [];
-          return [...files, ...folders];
-        });
-      },
-      lstat: (path) => {
-        reads.lstat++;
-        return slow(() => {
-          if (path === store || path.endsWith('@1.0.0/node_modules/' + path.split('/').at(-1)))
-            return { kind: 'directory', nlink: 1, dev: 1, ino: 0 };
-          if (/\.(json|js)$/.test(path)) {
-            if (!inodes.has(path)) inodes.set(path, inodes.size + 1);
-            return { kind: 'file', nlink: 2, dev: 1, ino: inodes.get(path) ?? 0 };
-          }
-          throw missing();
-        });
-      },
-      ends: () => slow(() => JSON.stringify({ storeDir: store })),
-    };
-    const run = async () => {
-      const result = hardLinkSample(modules, undefined, io);
-      await vi.advanceTimersByTimeAsync(10_000);
-      return result;
-    };
-
-    expect(await run()).toBeNull();
-    expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    const first = readJsonObject(diskUsageNativeFile(modules));
-    expect(first?.complete).toBe(false);
-    expect(first?.last).toEqual(expect.any(String));
-
-    expect(await run()).toEqual({ linked: 36, sampled: 36 });
-    expect(readJsonObject(diskUsageNativeFile(modules))).toMatchObject({ complete: true });
-    expect(readJsonObject(diskUsageNativeFile(modules))?.roots).toHaveLength(200);
-
-    reads.entries = 0;
-    reads.lstat = 0;
-    expect(await run()).toEqual({ linked: 36, sampled: 36 });
-    expect(reads).toEqual({ entries: 100 * 2, lstat: 1 });
-
-    built.add(join(packageDir(30), 'android'));
-    expect(await run()).toBeNull();
-    expect(readJsonObject(diskUsageLinksFile(modules))?.verdict).toBe('other');
-  },
-);
-
-function memoryTree(modules: string, delayMs = 0) {
-  const timing = { delayMs };
-  const store = join(modules, '..', 'memory-store');
-  const pnpm = join(modules, '.pnpm');
-  const packageDir = (index: number) =>
-    join(pnpm, `pkg${String(index).padStart(2, '0')}@1.0.0`, 'node_modules', `pkg${String(index).padStart(2, '0')}`);
-  const failing = new Set<string>();
-  const inodes = new Map<string, number>();
-  const built = new Set<string>();
-  const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-  const answer = <T>(value: () => T) =>
-    new Promise<T>((done, fail) =>
-      setTimeout(() => {
-        try {
-          done(value());
-        } catch (error) {
-          fail(error);
-        }
-      }, timing.delayMs),
-    );
-  const io: LinkSampleIo = {
-    entries: (path) =>
-      answer(() => {
-        if (failing.delete(path)) throw Object.assign(new Error('EIO'), { code: 'EIO' });
-        if (path.endsWith('/android'))
-          return built.has(join(path, 'build')) ? [{ name: 'build', kind: 'directory' as const }] : [];
-        if (path === modules) return [{ name: '.pnpm', kind: 'directory' }];
-        if (path === pnpm)
-          return Array.from({ length: 20 }, (_, index) => ({
-            name: `pkg${String(index).padStart(2, '0')}@1.0.0`,
-            kind: 'directory',
-          }));
-        return [
-          ...['package.json', 'index.js', 'main.js'].map((name) => ({ name, kind: 'file' as const })),
-          ...(path === packageDir(3) ? [{ name: 'android', kind: 'directory' as const }] : []),
-        ];
-      }),
-    lstat: (path) =>
-      answer(() => {
-        if (path === store || built.has(path) || /@1\.0\.0\/node_modules\/pkg\d+$/.test(path))
-          return { kind: 'directory', nlink: 1, dev: 1, ino: 0 };
-        if (/\.(json|js)$/.test(path)) {
-          if (!inodes.has(path)) inodes.set(path, inodes.size + 1);
-          return { kind: 'file', nlink: 2, dev: 1, ino: inodes.get(path) ?? 0 };
-        }
-        throw missing();
-      }),
-    ends: () => answer(() => JSON.stringify({ storeDir: store })),
-  };
-  return { io, packageDir, failing, built, timing };
-}
-
-test.skipIf(process.platform === 'win32')(
-  'a package whose listing fails leaves the native listing incomplete with no verdict, and the next run lists it and finds its build output',
-  async () => {
-    const modules = join(projects, 'flaky', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const { io, packageDir, failing, built } = memoryTree(modules);
-    const run = async () => {
-      const result = hardLinkSample(modules, undefined, io);
-      await vi.advanceTimersByTimeAsync(100);
-      return result;
-    };
-    failing.add(packageDir(3));
-    expect(await run()).toBeNull();
-    expect(readJsonObject(diskUsageNativeFile(modules))).toMatchObject({ last: packageDir(2), complete: false });
-    expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    built.add(join(packageDir(3), 'android', 'build'));
-    expect(await run()).toBeNull();
-    expect(readJsonObject(diskUsageNativeFile(modules))).toMatchObject({
-      roots: [join(packageDir(3), 'android')],
-      complete: true,
-    });
-    expect(readJsonObject(diskUsageLinksFile(modules))?.verdict).toBe('other');
-    built.clear();
-    rmSync(diskUsageLinksFile(modules));
-    expect(await run()).not.toBeNull();
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  "a link sample whose reads take 1.9 s ends within its 2 s budget or the caller's deadline, starts no read with less than 500 ms left, and records no verdict when the deadline cut it",
-  async () => {
-    const modules = join(projects, 'budget', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const { io } = memoryTree(modules, 1900);
-    const timed = async (until?: number) => {
-      const started = Date.now();
-      let ended = 0;
-      const result = hardLinkSample(modules, undefined, io, until).finally(() => {
-        ended = Date.now();
-      });
-      await vi.advanceTimersByTimeAsync(1000);
-      const pending = hungRead();
-      await vi.advanceTimersByTimeAsync(9000);
-      return { result: await result, elapsed: ended - started, pending, after: hungRead() };
-    };
-    expect(await timed(Date.now() + 1000)).toEqual({ result: null, elapsed: 1000, pending: modules, after: null });
-    expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    expect(await timed()).toEqual({ result: null, elapsed: 1900, pending: null, after: null });
-    expect(readJsonObject(diskUsageLinksFile(modules))?.verdict).toBe('timeout');
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample read cut short by the deadline stays the pending read until it answers, and no other read starts meanwhile',
-  async () => {
-    const modules = join(projects, 'stalled', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const answers: (() => void)[] = [];
-    const entries = vi.fn<LinkSampleIo['entries']>(
-      () =>
-        new Promise((done) => {
-          answers.push(() => done([]));
-        }),
-    );
-    const io: LinkSampleIo = {
-      entries,
-      lstat: async () => ({ kind: 'file', nlink: 1, dev: 1, ino: 1 }),
-      ends: async () => '',
-    };
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const result = hardLinkSample(modules, undefined, io, Date.now() + 1000);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(await result).toBeNull();
-      expect(hungRead()).toBe(modules);
-    }
-    expect(entries).toHaveBeenCalledTimes(1);
-    expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    for (const answer of answers) answer();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(hungRead()).toBeNull();
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample started with under 500 ms of the caller deadline left records no verdict, and the next one with time samples the tree',
-  async () => {
-    const modules = join(projects, 'late', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const { io } = memoryTree(modules);
-    expect(await hardLinkSample(modules, undefined, io, Date.now() + 400)).toBeNull();
-    expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    const result = hardLinkSample(modules, undefined, io);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await result).toEqual({ linked: 36, sampled: 36 });
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a recorded links verdict whose store check has under 500 ms left gives no verdict and keeps the record',
-  async () => {
-    const modules = join(projects, 'starved', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const { io, timing } = memoryTree(modules);
-    const first = hardLinkSample(modules, undefined, io);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await first).toEqual({ linked: 36, sampled: 36 });
-    const recorded = readFileSync(diskUsageLinksFile(modules), 'utf8');
-    timing.delayMs = 300;
-    const starved = hardLinkSample(modules, undefined, io, Date.now() + 700);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await starved).toBeNull();
-    expect(readFileSync(diskUsageLinksFile(modules), 'utf8')).toBe(recorded);
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample whose verdict cannot be written gives no verdict',
-  async () => {
-    const modules = join(projects, 'unwritable', 'node_modules');
-    mkdirSync(modules, { recursive: true });
-    const { io } = memoryTree(modules);
-    mkdirSync(join(diskUsageLinksFile(modules), 'occupied'), { recursive: true });
-    const result = hardLinkSample(modules, undefined, io);
-    await vi.advanceTimersByTimeAsync(100);
-    expect(await result).toBeNull();
-  },
-);
-
-test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-  'a pnpm tree whose .pnpm folder cannot be listed records no verdict, and is sampled once it can',
-  async () => {
-    const modules = join(projects, 'unlisted', 'node_modules');
-    pnpmTree(modules, 'linked', new Date());
-    chmodSync(join(modules, '.pnpm'), 0o000);
-    try {
-      expect(await hardLinkSample(modules)).toBeNull();
-      expect(existsSync(diskUsageLinksFile(modules))).toBe(false);
-    } finally {
-      chmodSync(join(modules, '.pnpm'), 0o755);
-    }
-    expect(await hardLinkSample(modules)).not.toBeNull();
-  },
-);
-
-test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
-  'a hoisted tree whose scope folder cannot be listed gets no links verdict until it can, and then its build output is found',
-  async () => {
-    const hoisted = join(projects, 'scoped', 'node_modules');
-    const store = join(projects, 'scoped-store');
-    for (let index = 0; index < 8; index++)
-      for (const file of ['package.json', 'index.js', 'main.js']) {
-        mkdirSync(join(store, `pkg${index}`), { recursive: true });
-        mkdirSync(join(hoisted, `pkg${index}`), { recursive: true });
-        writeFileSync(join(store, `pkg${index}`, file), `pkg${index} ${file}`);
-        linkSync(join(store, `pkg${index}`, file), join(hoisted, `pkg${index}`, file));
-      }
-    writeFileSync(join(hoisted, '.modules.yaml'), JSON.stringify({ nodeLinker: 'hoisted', storeDir: store }));
-    mkdirSync(join(hoisted, '@scope', 'native', 'android', 'build'), { recursive: true });
-    chmodSync(join(hoisted, '@scope'), 0o000);
-    try {
-      expect(await hardLinkSample(hoisted)).toBeNull();
-      expect(existsSync(diskUsageLinksFile(hoisted))).toBe(false);
-    } finally {
-      chmodSync(join(hoisted, '@scope'), 0o755);
-    }
-    expect(await hardLinkSample(hoisted)).toBeNull();
-    expect(readJsonObject(diskUsageLinksFile(hoisted))?.verdict).toBe('other');
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample counts only hard links that a pnpm store outside the tree still holds',
-  async () => {
-    const peers = (modules: string, storeDir?: string) => {
-      for (let index = 0; index < 8; index++)
-        for (const file of ['package.json', 'index.js', 'main.js']) {
-          const [first, second] = ['18', '19'].map((react) =>
-            join(modules, '.pnpm', `pkg${index}@1.0.0_react@${react}`, 'node_modules', `pkg${index}`),
-          );
-          mkdirSync(first ?? '', { recursive: true });
-          mkdirSync(second ?? '', { recursive: true });
-          writeFileSync(join(first ?? '', file), `pkg${index} ${file}`);
-          linkSync(join(first ?? '', file), join(second ?? '', file));
-        }
-      if (storeDir) writeFileSync(join(modules, '.modules.yaml'), JSON.stringify({ storeDir }));
-    };
-    const inTree = join(projects, 'peers', 'node_modules');
-    peers(inTree);
-    expect(await hardLinkSample(inTree)).toBeNull();
-    const absent = join(projects, 'absent', 'node_modules');
-    peers(absent, join(projects, 'no-store'));
-    expect(await hardLinkSample(absent)).toBeNull();
-
-    const linked = join(projects, 'linked', 'node_modules');
-    const store = pnpmTree(linked, 'linked', new Date());
-    expect(await hardLinkSample(linked)).toEqual({ linked: 24, sampled: 24 });
-    const signature = treeSignature(linked);
-    rmSync(store, { recursive: true });
-    expect(treeSignature(linked)).toBe(signature);
-    expect(await hardLinkSample(linked)).toBeNull();
-    expect(readJsonObject(diskUsageLinksFile(linked))?.verdict).toBe('other');
-  },
-);
-
-test.skipIf(process.platform === 'win32')(
-  'a link sample is not links once any package with a native folder holds build output, even after a links verdict, or when the tree holds a cache, and reads a hoisted tree from its top-level and scoped folders and its store from the end of a large .modules.yaml',
-  async () => {
-    const built = join(projects, 'built', 'node_modules');
-    pnpmTree(built, 'linked', new Date(), 60);
-    const packages = readdirSync(join(built, '.pnpm'))
-      .filter((entry) => entry.includes('@1.0.'))
-      .toSorted();
-    const unsampled = packages[30] ?? '';
-    const name = unsampled.slice(0, unsampled.indexOf('@1.0.')).replace('+', '/');
-    const android = join(built, '.pnpm', unsampled, 'node_modules', name, 'android');
-    mkdirSync(android);
-    expect(await hardLinkSample(built)).toEqual({ linked: 36, sampled: 36 });
-    expect(readJsonObject(diskUsageNativeFile(built))).toMatchObject({ roots: [android], complete: true });
-    const signature = treeSignature(built);
-    mkdirSync(join(android, 'build'));
-    expect(treeSignature(built)).toBe(signature);
-    expect(await hardLinkSample(built)).toBeNull();
-    expect(readJsonObject(diskUsageLinksFile(built))?.verdict).toBe('other');
-
-    const cached = join(projects, 'cached', 'node_modules');
-    pnpmTree(cached, 'linked', new Date());
-    mkdirSync(join(cached, '.cache', 'babel'), { recursive: true });
-    expect(await hardLinkSample(cached)).toBeNull();
-
-    const hoisted = join(projects, 'hoisted', 'node_modules');
-    const store = join(projects, 'hoisted-store');
-    for (let index = 0; index < 8; index++)
-      for (const file of ['package.json', 'index.js', 'main.js']) {
-        mkdirSync(join(store, `pkg${index}`), { recursive: true });
-        mkdirSync(join(hoisted, `pkg${index}`), { recursive: true });
-        writeFileSync(join(store, `pkg${index}`, file), `pkg${index} ${file}`);
-        linkSync(join(store, `pkg${index}`, file), join(hoisted, `pkg${index}`, file));
-      }
-    const hoistedDependencies = Object.fromEntries(
-      Array.from({ length: 50 }, (_, index) => [`dep${index}@1.0.0`, { [`dep${index}`]: 'private' }]),
-    );
-    const hoistedLocations = Object.fromEntries(
-      Array.from({ length: 30_000 }, (_, index) => [`dep${index}@1.0.0`, [`node_modules/dep${index}`]]),
-    );
-    writeFileSync(
-      join(hoisted, '.modules.yaml'),
-      JSON.stringify({ hoistedDependencies, hoistedLocations, nodeLinker: 'hoisted', storeDir: store }, null, 2),
-    );
-    expect(statSync(join(hoisted, '.modules.yaml')).size).toBeGreaterThan(1024 * 1024);
-    mkdirSync(join(hoisted, '@scope', 'native', 'ios'), { recursive: true });
-    expect(await hardLinkSample(hoisted)).toEqual({ linked: 24, sampled: 24 });
-    mkdirSync(join(hoisted, '@scope', 'native', 'ios', 'build'));
-    expect(await hardLinkSample(hoisted)).toBeNull();
-  },
 );

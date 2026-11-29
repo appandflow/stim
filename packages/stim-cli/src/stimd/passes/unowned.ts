@@ -13,6 +13,7 @@ import { MACHINE_CLEANUP_TEST_GUARD_ENV } from './machine-cleanup-guard-env.ts';
 import { STAGING as STAGED } from '../../commands/gc/gradle-versions.ts';
 import { runOperationFile } from '../../engine/operation-exec.ts';
 import { formatBytes, measuredDirectorySizeAsync } from '../../fs-util.ts';
+import { PROJECT_OUTPUTS } from '../../integrations/project-outputs.ts';
 import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
 
 const SIZE_TIMEOUT_MS = 300_000;
@@ -406,7 +407,7 @@ export async function cleanToolCache(
   };
 }
 
-/** What the last rung only reports: Android NDKs and Exact's shared cache, each with the command a person runs. */
+/** What the last rung only reports: Android NDKs and the caches project types declare, each with the command to run. */
 export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
   const reported: ReportedCache[] = [];
   const ndkRoot = join(androidHome(env), 'ndk');
@@ -420,13 +421,10 @@ export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
       path: join(ndkRoot, version),
       command: `sdkmanager --uninstall "ndk;${version}"`,
     });
-  const exact = join(homedir(), '.cache', 'exact');
-  if (existsSync(exact))
-    reported.push({
-      label: "Exact's shared cache",
-      path: exact,
-      command: `rm -rf ${exact} (when no Exact build runs)`,
-    });
+  for (const cache of PROJECT_OUTPUTS.flatMap(({ caches }) => caches)) {
+    const path = join(homedir(), ...cache.inHome);
+    if (existsSync(path)) reported.push({ label: cache.label, path, command: `rm -rf ${path} ${cache.note}` });
+  }
   return reported;
 }
 

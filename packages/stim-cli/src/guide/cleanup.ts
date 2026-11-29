@@ -730,9 +730,8 @@ After updating Stim Host, unregister and register the helper again.`,
   stim gc's ladder rung 8 only reports one idle 2 minutes. Nothing that runs from or works in it, builds, drives,
   leases, hosts or is pinned with maintenance.keep is touched, nor a checkout
   whose node_modules a linked worktree listed by git links to (a symlink at the
-  same relative path or in its top two directory levels, up to 2000 entries,
-  resolving into the tree; past the bound or at an unreadable directory the
-  tree is kept; unlisted worktrees are not scanned), nor a tree of unknown size at the 7-day
+  same relative path resolving into the tree; links elsewhere and unlisted
+  worktrees are not checked), nor a tree of unknown size at the 7-day
   rule (gc tries to measure it first), or that is not a real
   git-ignored directory with no tracked or unignored file and on its own volume. The deletion is
   recorded in the checkout's workspace; \`stim worktree warm\` in a linked

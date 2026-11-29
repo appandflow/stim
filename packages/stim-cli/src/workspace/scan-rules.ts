@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
 import { buildWorkerRoot, type ScanFolderProof } from '@stim-cli/core/state';
 import { canonicalPath, realpathAsync } from '../commands/gc/paths.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { answered, hungRead, Unanswered } from './bounded-read.ts';
 import { appOwnedRoots, declaresAppDependency } from './project-files.ts';
 import { loadConfig } from './config.ts';
@@ -155,8 +156,8 @@ const DETECTION_FILES = new Set([
   'gradlew',
   'gradlew.bat',
   'package.swift',
-  'exact.mjs',
   'app.json',
+  ...PROJECT_OUTPUTS.flatMap(({ markers }) => markers.map((name) => name.toLowerCase())),
 ]);
 const PROJECT_FOLDERS = ['apps', 'examples', 'packages'];
 const PROJECT_FOLDER_ENTRIES = 50;
@@ -297,11 +298,24 @@ async function candidateUnowned(
     if (
       hasManifest ||
       (await regular(join(folder, 'Package.swift'))) ||
-      ((await regular(join(folder, 'exact.mjs'))) && (await regular(join(folder, 'app.json'))))
+      (await declaredRoot((name) => regular(join(folder, name))))
     )
       return true;
     if (dirname(folder) === folder) return true;
   }
+}
+
+async function declaredRoot(present: (name: string) => Promise<boolean>): Promise<boolean> {
+  for (const { markers } of PROJECT_OUTPUTS) {
+    let all = true;
+    for (const name of markers)
+      if (!(await present(name))) {
+        all = false;
+        break;
+      }
+    if (all) return true;
+  }
+  return false;
 }
 
 async function nativeCandidateProof(
@@ -327,7 +341,7 @@ async function nativeCandidateProof(
         folder,
         (await exists(folder, 'package.json')) ||
           (await exists(folder, 'Package.swift')) ||
-          ((await exists(folder, 'exact.mjs')) && (await exists(folder, 'app.json'))),
+          (await declaredRoot((name) => exists(folder, name))),
       );
     return explicit.get(folder) === true;
   };

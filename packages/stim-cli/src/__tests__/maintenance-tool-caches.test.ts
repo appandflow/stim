@@ -253,6 +253,8 @@ test("the survey never lists Exact's shared cache, with every tool present", asy
 
   expect(plans.map(({ cache }) => cache.tool)).toContain('npm');
   expect(
-    plans.flatMap(({ cache }) => cache.paths).filter((path) => path === exact || path.startsWith(`${exact}${sep}`)),
+    plans
+      .flatMap(({ cache }) => cache.paths)
+      .filter((path) => path === exact || path.startsWith(`${exact}${sep}`) || exact.startsWith(`${path}${sep}`)),
   ).toEqual([]);
 });

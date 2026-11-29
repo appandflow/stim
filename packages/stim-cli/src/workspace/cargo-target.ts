@@ -5,6 +5,7 @@ import { releaseReserveWhenFull } from '../disk-reserve.ts';
 import { getExecutor } from '../exec.ts';
 import { addSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { exactClean, type ExactCleanReport } from '../integrations/exact-clean.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
@@ -19,15 +20,18 @@ const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-
 const PROFILE_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
 const EXACT_LEDGER = '.exact-sweep.json';
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
-const EXACT_APPLE_LOCKS = '.apple-cargo-locks';
-/** The lock files Cargo and Exact take in a `target/`, which a delete leaves in place. */
-const LOCK_FILES = new Set([...PROFILE_LOCKS, `${EXACT_LEDGER}.lock`]);
-const NOT_PROFILES = new Set(['.exact-swept']);
-/** What Exact writes in a `target/` it owns: its sweep ledger and lock, and the folders that hold an app's records. */
-const EXACT_OWNED = [EXACT_LEDGER, `${EXACT_LEDGER}.lock`, 'web-receipts', 'native-receipts', 'receipts', 'traces'];
+const DECLARED = PROJECT_OUTPUTS.flatMap((project) => project.outputs.map((output) => ({ project, output })));
+const UNENTERED = new Set(DECLARED.flatMap(({ output }) => output.unenteredDirs));
+/** The lock files Cargo and project types take in a `target/`, which a delete leaves in place. */
+const LOCK_FILES = new Set([...PROFILE_LOCKS, ...DECLARED.flatMap(({ output }) => output.keptFiles)]);
+const NOT_PROFILES = new Set(DECLARED.flatMap(({ output }) => output.notProfiles));
 
-export function exactOwnedEntry(target: string): string | undefined {
-  return EXACT_OWNED.find((name) => lstatSync(join(target, name), { throwIfNoEntry: false }));
+function ownedEntry(target: string): { name: string; entry: string } | undefined {
+  for (const { project, output } of DECLARED) {
+    const entry = output.ownedEntries.find((name) => lstatSync(join(target, name), { throwIfNoEntry: false }));
+    if (entry) return { name: project.name, entry };
+  }
+  return undefined;
 }
 
 /** What an earlier engine's staged trim left, which may hold records it moved aside; nothing removes it automatically. */
@@ -99,7 +103,7 @@ async function leftAlone(path: string): Promise<boolean> {
   const stat = await lstat(path).catch(() => null);
   if (!stat) return true;
   if (!stat.isDirectory()) return kept(basename(path));
-  if (basename(path) === EXACT_APPLE_LOCKS) return true;
+  if (UNENTERED.has(basename(path))) return true;
   const names = await readdir(path).catch(() => null);
   if (!names) return true;
   if (!names.length) return false;
@@ -379,12 +383,12 @@ async function sizeOf(path: string, signal?: AbortSignal, lowPriority = false): 
 /** The bytes a trim counts toward what it must cover: none for a walk that timed out. */
 const plannedBytes = ({ bytes, partial }: DirectorySize): number => (partial ? 0 : bytes);
 
-/** Whether the remover leaves the file `name` in place: a lock file Cargo or Exact takes, or a Solana keypair. */
+/** Whether the remover leaves the file `name` in place: a lock file Cargo or a project type takes, or a keypair. */
 const kept = (name: string): boolean => LOCK_FILES.has(name) || isKeypairName(name);
 
 /** What a removal left that is worth reporting: anything but the lock files it always leaves. */
 const reported = (left: readonly string[]): string[] =>
-  left.filter((path) => !LOCK_FILES.has(basename(path)) && basename(path) !== EXACT_APPLE_LOCKS);
+  left.filter((path) => !LOCK_FILES.has(basename(path)) && !UNENTERED.has(basename(path)));
 
 /** Raised under the Cargo locks to stop a trim or delete and keep the rest of the target, with the reason as message. */
 class KeepTarget extends Error {}
@@ -392,10 +396,10 @@ class KeepTarget extends Error {}
 // @ref LLP 0005#one-remover -- never through a link, never onto another device, never a lock file or a keypair
 /**
  * Removes `path` in place, deepest first: a symbolic link is unlinked and never followed, a directory on a device other
- * than `dev` and Exact's `.apple-cargo-locks` are not entered, a lock file Cargo or Exact takes and a `*-keypair.json`
- * (any case) are never unlinked, and a directory goes once it is empty. The contents of a `.fingerprint`
- * go before its siblings, so a build after a delete stopped part way rebuilds every unit and reruns its build scripts,
- * and the emptied `.fingerprint` goes after them, so such a profile is still listed and trimmed again. A path already
+ * than `dev` and a folder a project type declares unentered are not entered, a lock file Cargo or a project type takes
+ * and a `*-keypair.json` (any case) are never unlinked, and a directory goes once it is empty. The contents of a
+ * `.fingerprint` go before its siblings, so a build after a delete stopped part way rebuilds every unit and reruns its
+ * build scripts, and the emptied `.fingerprint` goes after them, so such a profile is still listed and trimmed again. A path already
  * gone counts as removed. Returns the paths it left because of those rules; a directory a build filled again meanwhile
  * stays too. With `keepDir` a directory's contents go but the directory stays.
  */
@@ -414,7 +418,7 @@ async function removeInPlace(path: string, dev: number, signal?: AbortSignal, ke
     });
     return [];
   }
-  if (stat.dev !== dev || name === EXACT_APPLE_LOCKS) return [path];
+  if (stat.dev !== dev || UNENTERED.has(name)) return [path];
   const names = await readdir(path).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return null;
     throw error;
@@ -709,9 +713,9 @@ interface DeleteOptions {
  * Deletes everything in `target` the remover may delete, every top-level entry but a symbolic link and a `deploy/`
  * holding a keypair, that holds anything the remover removes (`removableEntries`), in place under all its Cargo locks,
  * once it is still a Cargo `target/` Stim recognises, shows no use within `idleMs` (`recentTargetUse`), and no process
- * uses any path in it. An Exact app's `target/` goes to Exact's cleaner instead (`exactDelete`), and one holding
- * Exact's files (`EXACT_OWNED`) with no Exact app beside it stays. Lock files and keypairs stay, and so does the
- * `target/` while anything is left in it.
+ * uses any path in it. An Exact app's `target/` goes to Exact's cleaner instead (`exactDelete`), and one holding an
+ * entry a project type declares it owns there (`ownedEntry`) with no such project beside it stays. Lock files and
+ * keypairs stay, and so does the `target/` while anything is left in it.
  */
 export async function deleteCargoTarget(
   registeredTarget: string,
@@ -744,9 +748,11 @@ export async function deleteCargoTarget(
       );
     return exactDelete(app, target, result, signal);
   }
-  const exactOwned = exactOwnedEntry(target);
-  if (exactOwned)
-    return keep(`it holds Exact's ${exactOwned} but no Exact app beside it, so it may be shared by Exact apps`);
+  const owned = ownedEntry(target);
+  if (owned)
+    return keep(
+      `it holds ${owned.name}'s ${owned.entry} but no ${owned.name} app beside it, so it may be shared by ${owned.name} apps`,
+    );
   const sizes = new Map<string, DirectorySize>();
   for (const name of names) sizes.set(name, await sizeOf(join(target, name), signal));
   let done: Awaited<ReturnType<typeof withCargoLocks<string[]>>>;

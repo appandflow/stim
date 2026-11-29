@@ -2776,11 +2776,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   process there is not activity. A tree of unknown size is not taken at the
   7-day rule (stim gc measures them first, up to 2 minutes, and says why one
   stays unknown). A
-  linked worktree listed by git with a symlink at the same relative path, or in
-  its top two directory levels (up to 2000 entries, not entering node_modules or
-  .git), that resolves into the tree keeps it; past 2000 entries or at a
-  directory it cannot read, the worktree could not be fully checked and the tree
-  is kept; a worktree git does not list is not scanned. A checkout's trees are
+  linked worktree listed by git with a symlink at the same relative path that
+  resolves into the tree keeps it; links elsewhere in a worktree, and worktrees
+  git does not list, are not checked. A checkout's trees are
   deleted in one hold, not all or nothing: each tree is checked on its own and a
   tree that fails a guard is kept while the others go; the survivors get one
   recheck under the claims (the native-run claim of every workspace in it and of

@@ -371,9 +371,7 @@ it would have taken, what that would free when the size is known, and why. Rung
 main checkout report after its own. Rungs 5 and 7 run last, after rung 9. Only
 `stim gc` and `stim gc --dry-run` run them, each time, at critical too. The
 stim-daemon's ladder passes and the ladder a command runs, a build's headroom
-run included, never run them. The
-pressure path neither samples hard links nor checks dependency trees for hand
-edits; the dormant steps still do both before they delete. The dormant steps,
+run included, never run them. The dormant steps,
 `stim worktree remove` and the worktree check of the maintenance pass are what
 delete dependencies and worktrees.
 
@@ -702,7 +700,7 @@ also holds the newest activity the walk read, and the walk reads at
   and their repository sources are considered as children. It lists no
   sibling-parent folder and does no full discovery or source walk. Current
   git worktree membership and sibling/explicit-root recognition decide scope;
-  scan-only marks stay pending the targeted sentinel proof in #6093. Native
+  a scan-only mark needs the saved scan's sentinel proof (LLP 0004). Native
   identity is used for both targets and registered coverage. Repository Git
   commands have 3-second deadlines and bypass per-worktree path-cache probes;
   filesystem identity reads share the single outstanding-read slot. An
@@ -824,8 +822,8 @@ also holds the newest activity the walk read, and the walk reads at
   Partial saved selections never replace a complete generation. Scope,
   membership, path/device, current generation and dormant settings are checked
   before ranking and again through the existing claimed deletion recheck.
-  Existing process, activity, tracked-file, pin, lock, install-edit and size
-  protections remain. Source eligibility starts from saved paths rather than
+  Existing process, activity, tracked-file, pin, lock and size protections
+  remain. Source eligibility starts from saved paths rather than
   probing for new trees; missing or due observations go through full normal
   collection before selection. Source grouping, current linked-worktree sharing,
   copied-from activity and exclusive warm claims remain required. Explicit
@@ -1152,8 +1150,8 @@ working there and no write, is not activity.
 
 It is kept while a process works in it or names a path in it, an agent session
 works in it, an app in it is in use or pinned with `maintenance.keep`, a warm is
-copying from it, or a linked worktree of the same repository links into the
-tree or cannot be fully checked for links. The tree must be a real git-ignored
+copying from it, or a linked worktree of the same repository has a symlink at
+the same relative path that resolves into the tree. The tree must be a real git-ignored
 directory that is not a mount point, and at the 7-day rule it must have been
 measured. The deletion holds the warm claim of the checkout exclusively, and the
 native-run claims of the root and of every workspace in it.
@@ -1161,6 +1159,14 @@ native-run claims of the root and of every workspace in it.
 Reason: new worktrees are warmed from the main checkout, so keeping it installed
 is worth more than keeping any one worktree installed, and a warm must never
 copy from a tree that is being deleted.
+
+Only the same-path link is checked. `stim worktree warm` never links a
+worktree's dependencies into the source, so a link elsewhere is a hand-made
+layout; deleting under it breaks that worktree's install until it reinstalls.
+
+Maintainer decision: "Yes do all 4", 2026-11-29, approving the removal of the
+two-level link scan and its 2,000-entry hold, among four audit simplifications
+(#6682).
 
 `maintenance.olderThanDays`, the age of the age sweep, defaults to 3 days. The
 simulator runtime keep (LLP 0002) still uses at least 7 days.
@@ -1280,92 +1286,32 @@ than an unknown size. The JSON field names (`partial` on a worktree and a kept
 group, `realPartial`, `removePartial` and `keptPartial` on a summary) were
 chosen by the implementer of #6415, after `freedPartial`.
 
-## A tree of hard links stays
+## No step samples a tree for hard links
 
-A `node_modules` or Pods tree whose private size is unknown when it is ranked
-(never measured, its walk failed or timed out, a partial count under 256 MB,
-or a volume that cannot tell) is sampled: the link counts of up to 36 regular
-files, at most 3 from each of up to 12 packages spread over the sorted package
-list (`.pnpm/*/node_modules/<name>` for pnpm's isolated layout, the top-level
-folders otherwise), read without following a symlink. The sample, the listing
-and the build output check below each have 2 seconds, so one tree can take up
-to about 6 seconds and a stat of the store, but no read starts once the 10
-seconds of the whole step are spent and each read gets only what is left of
-them, so all trees of one step take at most about 10 seconds. The tree counts as hard links only
-when its `.modules.yaml` records a pnpm `storeDir` that is a directory outside
-the tree, it has no dot directory at its root other than a package manager's
-own (a cache such as `.cache` holds its own bytes), at least 20 distinct files
-(by device and inode) from 5 packages were read, at least 90% of them have more
-than one link and sit on the store's device, and no package holds output a
-native build wrote in place (`android/build`, `android/.cxx`,
-`android/.gradle`, `android/app/build`, `.build`, `ios/build`,
-`apple/.DerivedData`). For that last check, once a sample finds links, the
-packages holding an `android`, `ios`, `apple` or `.build` folder are listed
-once per install signature, one directory read per package, 2 seconds at a
-time from after the last package listed (by path, in sorted order), so a large tree on a slow disk is
-listed over a few runs and has no `links` verdict until the list is complete
-(a package whose listing fails other than by being absent stops the listing
-there, to be retried on the next run, and a `.pnpm` or scope folder that
-cannot be listed gives no verdict at all until it can);
-every use of a `links` verdict, a recorded one included, then reads the
-`android`, `ios` and `apple` folders of those packages once each (and
-`android/app` when present) for build output folders, and a build output
-folder or a check that does not answer or fails ends it. No read starts with
-less than 500 ms of its budget left, so a read near the end of the budget does
-not become the pending read that stops the discovery and source scans; one that
-does not answer in the time it got is the pending read, as any other, and a
-sample that the step's limit left less than its full 2 seconds records no
-`timeout` verdict, so it is sampled again on the next run. The verdict and the
-listing are written under their file's lock, waited for at most 200 ms; when
-the lock or the write fails or times out there is no verdict, and the tree
-stays unknown. Build
-output outside those folders is not seen: a `.build` folder that appears after
-the listing in a package with none of them, `android/<module>/build` or
-`android/<module>/.cxx` of a library with several modules, or
-`node_modules/react-native/ReactAndroid/build` and `.cxx` when React Native is
-built from source. Such a tree is kept by the 7-day source rule and the
-dormant step, with a kept reason that gives the counts. The pressure ladder
-does not sample: rungs 5 and 8 only report (Rungs 5, 7 and 8 only report), and
-report a tree of unknown size as freeing an unknown amount. Anything else (no recorded or existing store, as for
-every tree pnpm did not install, too few files, or reads that did not answer)
-leaves the tree unknown and the rules above unchanged. The verdict is recorded
-beside the size cache with the install signature and the store, and reused for
-6 hours while the signature holds; a `links` verdict is reused only while its
-store is still a directory (one bounded stat). The 6 hours keep the cost at a
-few dozen stats per unknown tree per 6 hours. Only a tree with no measurement
-is sampled; at the 7-day rule `stim gc` first tries to measure it, so the sample never replaces a
-measurement.
+No step samples a `node_modules` or Pods tree whose private size is unknown
+to see whether its files are hard links into a package store. The dormant
+step takes such a tree of an idle linked worktree after the measured trees,
+and the 7-day source rule keeps such a tree of a source checkout, as for any
+tree of unknown size. The link sample and native package records an earlier
+Stim wrote beside the size cache (`<hash>.links.json`, `<hash>.native.json`)
+stay until the status cache sweep deletes them with their checkout.
 
-Reason: with pnpm on a volume without clones, a tree's files are hard links
-into the package store, so deleting the tree frees little and costs a
-reinstall, and on a slow disk the walk that would show it is the one that
-fails. A link count proves that another name holds the file's data, not where
-that name is: copies hard-linked to each other inside the tree, such as pnpm
-peer variants of one package, raise it too, and deleting the tree frees them.
-The recorded store outside the tree, on the same device as the linked files, is
-the evidence that the other name is outside. Matching a sampled file to its
-store entry would mean hashing the file, since the store is addressed by
-content, so the sample does not do it. The case it leaves is a store that still
-exists but no longer holds these files while copies inside the tree link to
-each other; the 6 hour reuse and the store check bound how long a verdict
-outlives a removed store. A sample sees a few packages, so a package outside it
-can still hold gigabytes of its own files. A tree copied with `cp`,
-as `stim worktree warm` copies where the volume cannot clone, has files with one
-link, and the tests check a `cp -R` copy. The implementer expects the same of
-`package-import-method=copy`, a store on another volume and APFS clones, and
-did not verify them; where that holds, the sample leaves those trees unknown.
+Reason: the sample protected no user data, only a low-yield delete of a
+regenerable tree. At worst pnpm relinks a deleted tree from its store on the
+next install. The sample cost a sampler of about 450 lines, a `.modules.yaml`
+parser, a check for native build output with documented misses and two locked
+records per tree.
 
 Maintainer decision: "Like if wr detect it is links", 2026-11-18, quoted in
-#5942.
+#5942. It added the sample.
 
-The sample size, the per-package spread, the 90% share, the 20 file and 5
-package minimums, the store, cache and build output checks, the 2 and 10 second
-limits and the 6 hour reuse were chosen by the
-implementer of #5942 and its reviews, not by the maintainer.
+Maintainer decision: "Yes do all 4", 2026-11-29, quoted in #6685, answering
+an audit of cleanup rules whose first candidate drops the sample. It replaces
+the 2026-11-18 decision.
 
 ## Links
 
-- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6067. Pull requests: #5514, #5540.
+- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6067, #6685. Pull requests: #5514, #5540.
 - Code: `packages/stim-cli/src/policy/checkout-order.ts`,
   `packages/stim-cli/src/workspace/source-dependencies.ts`,
   `packages/stim-cli/src/stimd/passes/artifacts.ts`,
@@ -1378,8 +1324,8 @@ implementer of #5942 and its reviews, not by the maintainer.
 On macOS, one packaged `stim-fsevents` child of stimd replays filesystem
 history and then streams changed checkout roots. The watched roots come from
 current authorized marks, grouped by their recorded source device; newly
-unmarked roots are already due. Scan-only roots whose current route cannot yet
-be proved stay outside this watch set until [#6093](https://github.com/appandflow/stim/issues/6093).
+unmarked roots are already due. Scan-only roots whose saved sentinel proof does
+not hold stay outside this watch set.
 A root-list change replaces the watch with a
 new generation. Output indexes belong only to that generation, and older
 output cannot index the replacement list or advance its checkpoint.
