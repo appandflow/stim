@@ -1903,6 +1903,31 @@ describe('the pressure ladder', () => {
     expect(pass.pressure.level).toBe('normal');
   });
 
+  test("the last rung reports Exact's shared cache with the command that clears it, and leaves it", async () => {
+    const exact = join(home, '.cache', 'exact');
+    mkdirSync(exact, { recursive: true });
+    writeFileSync(join(exact, 'toolchain'), 'x'.repeat(4096));
+    vi.spyOn(unowned, 'surveyToolCaches').mockResolvedValue([]);
+    vi.spyOn(inventory, 'collectInventory').mockRejectedValue(new Error('no inventory fixture'));
+    const operation = testContext({ env: { ...process.env, STIM_HOME: undefined, ANDROID_HOME: projects } });
+
+    const pass = await runLadder(
+      { ...input(true, async () => pressure('critical')), fromRung: 9, operation },
+      pressure('critical'),
+    );
+
+    expect(pass.actions.filter((action) => action.kind === 'report-tool-cache')).toEqual([
+      expect.objectContaining({
+        rung: 9,
+        target: `Exact's shared cache (${exact})`,
+        outcome: 'kept',
+        bytes: 0,
+        detail: expect.stringContaining(`; Stim only reports it: rm -rf ${exact} (when no Exact build runs)`),
+      }),
+    ]);
+    expect(existsSync(join(exact, 'toolchain'))).toBe(true);
+  });
+
   test.each([
     { act: true, marked: false, absent: false },
     { act: true, marked: true, absent: false },

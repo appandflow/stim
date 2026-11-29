@@ -147,6 +147,13 @@ test('an Exact ledger stamp keeps a profile whose directories were not written f
   expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: ['debug'] });
 });
 
+test("Exact's .exact-swept folder is never a profile, whatever it holds", () => {
+  makeProfile('debug', 3 * DAY);
+  makeProfile('.exact-swept/debug', 3 * DAY);
+
+  expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: ['debug'] });
+});
+
 test('a target triple holding anything but Cargo files and profiles loses only its stale profiles', () => {
   makeProfile('apple-modules/host-dev', 3 * DAY);
   writeFileSync(join(target, 'apple-modules', 'kept-crates-host-dev.json'), '{}');
@@ -603,6 +610,14 @@ describe.skipIf(process.platform === 'win32')('deleting an idle Cargo target who
       "Exact's ledger stamps a unit",
     ],
     [
+      "Exact's ledger is not a unit ledger",
+      () => {
+        writeFileSync(join(dir, '.exact-sweep.json'), '{"units":');
+        ageTree(dir);
+      },
+      '/.exact-sweep.json is not a unit ledger',
+    ],
+    [
       'a process runs a binary in it',
       () => stubProcesses({ lsof: () => `p100\nn${real}/debug/app\n` }),
       'a process uses',
@@ -825,6 +840,36 @@ describe.skipIf(process.platform === 'win32')(
         "Exact's cleaner cannot run",
       ],
       ['the checkout pins no Bun', () => writeFileSync(join(checkout, 'package.json'), '{}'), 'pins no Bun version'],
+      [
+        'Exact refuses the clean after a dry run that listed paths',
+        () => {
+          const planned = report;
+          report = (args) =>
+            args.includes('--dry-run')
+              ? planned(args)
+              : {
+                  status: 1,
+                  stdout: JSON.stringify({
+                    version: 1,
+                    status: 'refused',
+                    remove: [],
+                    kept: [],
+                    held: [],
+                    error: 'the target is shared',
+                  }),
+                };
+        },
+        "Exact's cleaner refuses it: the target is shared",
+      ],
+      [
+        'Exact lists nothing its builds remake',
+        () =>
+          (report = () => ({
+            status: 0,
+            stdout: JSON.stringify({ version: 1, status: 'ok', remove: [], kept: [], held: [] }),
+          })),
+        "Exact's cleaner lists nothing its builds remake",
+      ],
     ])('it stays whole when %s', async (_, arrange, why) => {
       arrange();
 
@@ -835,7 +880,28 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(dir, 'bake', 'app', 'development', 'app.bin'))).toBe(true);
     });
 
-    test('a clean that ends without a report fails with an unknown outcome instead of keeping the target', async () => {
+    test.each([
+      [
+        'ends without a report',
+        () => ({ status: 137, stdout: '' }),
+        () => "Exact's clean ended without a report: Command failed; what it removed is not known",
+      ],
+      [
+        'reports it failed part way',
+        () => ({
+          status: 1,
+          stdout: JSON.stringify({
+            version: 1,
+            status: 'failed',
+            remove: [join(realpathSync(dir), 'debug')],
+            kept: [],
+            held: [],
+            error: 'disk I/O error',
+          }),
+        }),
+        () => `Exact's cleaner failed: disk I/O error; it had removed ${join(realpathSync(dir), 'debug')}`,
+      ],
+    ])('a clean that %s fails instead of keeping the target', async (_, clean, message) => {
       report = (args) =>
         args.includes('--dry-run')
           ? {
@@ -848,9 +914,9 @@ describe.skipIf(process.platform === 'win32')(
                 held: [],
               }),
             }
-          : { status: 137, stdout: '' };
+          : clean();
 
-      await expect(remove()).rejects.toThrow('what it removed is not known');
+      await expect(remove()).rejects.toThrow(message());
     });
 
     test.each([
@@ -870,7 +936,7 @@ describe.skipIf(process.platform === 'win32')(
       await expect(remove()).rejects.toThrow('refused');
     });
 
-    test('a target Exact kept is not asked about again within a day', async () => {
+    test('a target Exact kept is not asked about again within a day, and is asked once a day has passed', async () => {
       report = () => ({
         status: 1,
         stdout: JSON.stringify({ version: 1, status: 'busy', remove: [], kept: [], held: ['/t/debug/.cargo-lock'] }),
@@ -882,6 +948,12 @@ describe.skipIf(process.platform === 'win32')(
 
       expect(calls).toHaveLength(asked);
       expect(result.kept).toEqual([expect.stringContaining('Stim asks again after a day')]);
+
+      vi.setSystemTime(Date.now() + DAY);
+      const later = await remove();
+
+      expect(calls).toHaveLength(2 * asked);
+      expect(later.kept).toEqual(['Exact reports it in use: /t/debug/.cargo-lock']);
     });
 
     test("an earlier Stim's staged trim keeps the target, and Exact is never asked", async () => {
@@ -944,6 +1016,7 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     expect(result.kept).toEqual([expect.stringContaining('.exact-sweep.json.lock but no Exact app beside it')]);
     expect(existsSync(join(dir, 'web-receipts', 'r.json'))).toBe(true);
     expect(existsSync(join(dir, 'debug', 'app'))).toBe(true);
+    expect(await removablePaths(dir)).toEqual({ paths: [join(dir, 'debug'), join(dir, 'web-receipts')] });
   });
 
   test("a target holding Exact's ledger with no Exact app beside it stays whole", async () => {
