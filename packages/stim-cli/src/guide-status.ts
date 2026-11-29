@@ -7,6 +7,7 @@ import { loadServerCli } from './server-cli.ts';
 import { projectRegistry } from './integrations/projects.ts';
 import type { DoctorPlatform } from './diagnostics/doctor.ts';
 import { compareStimVersions } from './diagnostics/stim-installations.ts';
+import { observedUpdate } from './stimd/auto-update.ts';
 import { legacyDaemonHolder } from './daemon/legacy-daemon.ts';
 import { readSettingsContext, unknownEntries } from './workspace/settings-payload.ts';
 import {
@@ -79,9 +80,7 @@ export function updateCacheFile(channel: UpdateChannel = 'latest'): string {
 
 type UpdateObservation = { version: string; observedAt: string };
 
-export function readUpdateCache(
-  channel: UpdateChannel,
-): { checkedAt: string; observation: UpdateObservation | null } | null {
+function readUpdateCache(channel: UpdateChannel): { checkedAt: string; observation: UpdateObservation | null } | null {
   try {
     const parsed = JSON.parse(readFileSync(updateCacheFile(channel), 'utf-8'));
     if (typeof parsed?.checkedAt !== 'string') return null;
@@ -140,7 +139,18 @@ export async function checkForUpdate(
     }
     if (version && compareStimVersions(version, running) === null) version = null;
     const at = now.toISOString();
-    writeUpdateCache(channel, at, version ? { version, observedAt: at } : (cached?.observation ?? null));
+    try {
+      await withConfigLockAsync(() => {
+        const current = readUpdateCache(channel);
+        const observation = current?.observation ?? null;
+        const observedAt = Date.parse(observation?.observedAt ?? '');
+        writeUpdateCache(
+          channel,
+          current && Date.parse(current.checkedAt) > now.getTime() ? current.checkedAt : at,
+          version && !(observedAt > now.getTime()) ? { version, observedAt: at } : observation,
+        );
+      });
+    } catch {}
   }
   if (!version) return null;
   const comparison = compareStimVersions(version, running);
@@ -160,6 +170,21 @@ interface GuideStatusFacts {
 }
 
 type UpdateRelease = { version: string; channel: Current['channel'] };
+
+export function observedEngineRelease(root: string, engine: Current): UpdateRelease | null {
+  const channel = engine.channel ?? 'latest';
+  const newest = (...entries: (UpdateObservation | null | undefined)[]): string | undefined =>
+    entries
+      .filter((entry): entry is UpdateObservation => !!entry && Number.isFinite(Date.parse(entry.observedAt)))
+      .toSorted((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt))[0]?.version;
+  const version = newest(readUpdateCache(channel)?.observation, observedUpdate(root, channel));
+  if (version && (compareStimVersions(version, engine.version) ?? 0) > 0) return { version, channel };
+  if (channel === 'next') {
+    const latest = newest(readUpdateCache('latest')?.observation);
+    if (latest && (compareStimVersions(latest, engine.version) ?? 0) > 0) return { version: latest, channel: 'latest' };
+  }
+  return null;
+}
 
 const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
@@ -435,23 +460,26 @@ export async function guideStatus({
     }
   }
   const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
+  const root = engineRoot(env);
   let engine: Current | null = null;
   try {
-    engine = readRecords(engineRoot(env)).current;
+    engine = readRecords(root).current;
   } catch {}
-  const [latest, next] = await Promise.all([
+  const [latest] = await Promise.all([
     checkForUpdate(running, { now, fetch: fetchImpl }),
     engine?.channel === 'next' ? checkForUpdate(running, { now, fetch: fetchImpl, channel: 'next' }) : null,
   ]);
-  const release = next
-    ? { version: next, channel: 'next' as const }
-    : latest
-      ? { version: latest, channel: 'latest' as const }
-      : null;
+  const release = process.env.STIM_NO_UPDATE_CHECK
+    ? null
+    : engine
+      ? observedEngineRelease(root, engine)
+      : latest
+        ? { version: latest, channel: 'latest' as const }
+        : null;
   return renderGuideStatus({
     running,
     leftovers,
     doctor,
-    updates: await updateSuggestions(running, release, { engine }),
+    updates: await updateSuggestions(engine?.version ?? running, release, { engine }),
   });
 }

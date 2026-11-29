@@ -196,6 +196,51 @@ test('a next engine discovers and caches a same-major release for offline engine
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test('guide and engine status suppress a stale next hint after stimd observes an older tip', async () => {
+  const running = '2.4.0-next.1';
+  const engineRoot = join(home, 'engine');
+  mkdirSync(engineRoot);
+  writeFileSync(
+    join(engineRoot, 'current.json'),
+    JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'next' }),
+  );
+  const checkedAt = new Date(NOW.getTime() - DAY / 2).toISOString();
+  writeFileSync(updateCacheFile(), JSON.stringify({ checkedAt, latest: '2.4.0' }));
+  writeFileSync(updateCacheFile('next'), JSON.stringify({ checkedAt, next: '3.0.0-next.1' }));
+  writeFileSync(
+    join(engineRoot, 'update-check.json'),
+    JSON.stringify({ format: 1, channel: 'next', version: '2.3.0-next.1', observedAt: NOW.toISOString() }),
+  );
+  const registry = fakeFetch(null);
+  const guide = await guideStatus({ projectRoot: null, running, now: NOW, fetch: registry.fetch });
+  expect(registry.calls).toEqual([]);
+  expect(guide).toContain('stim 2.4.0 is available on latest');
+  expect(guide).not.toMatch(/3\.0\.0|stim engine update/);
+
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('stim 2.4.0 is available on latest'));
+  expect(log).not.toHaveBeenCalledWith(expect.stringMatching(/3\.0\.0|stim engine update/));
+});
+
+test('a failed overlapping registry lookup keeps the successful observation', async () => {
+  let finish!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const pending = checkForUpdate('2.4.0', { now: NOW, fetch: () => response });
+  const later = new Date(NOW.getTime() + 1000);
+  await checkForUpdate('2.4.0', { now: later, fetch: fakeFetch('2.3.0').fetch });
+  finish(new Response(null, { status: 503 }));
+  await pending;
+  expect(JSON.parse(readFileSync(updateCacheFile(), 'utf8'))).toEqual({
+    checkedAt: later.toISOString(),
+    latest: '2.3.0',
+    observedAt: later.toISOString(),
+  });
+});
+
 test('engine status uses a newer guide observation even when its channel tip is older than the engine', async () => {
   const running = '2.4.0';
   const engineRoot = join(home, 'engine');

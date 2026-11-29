@@ -214,9 +214,10 @@ for a `next` engine. It prints one line for a newer stim: `stim engine update`
 when an engine is installed, followed by `stim settings set engine.autoUpdate on --scope
 machine` unless the setting is `on`. When the named release is on a different
 channel, the notice names the release channel and the configured channel and
-omits action commands. `stim engine status` uses the newest successful
-observation of the engine's channel from the guide or stimd, even when the
-observed tip is older than the engine. It makes no network call and prints
+omits action commands. Both `stim guide` and `stim engine status` use the newest
+successful observation of the engine's channel from the guide or stimd, even
+when the observed tip is older than the engine. `stim engine status` makes no
+network call and prints
 one more line if Stim Host is older than the version the running build pins,
 naming the setting under which stimd installs it at its
 next start. Only `stim engine status` checks Stim Host, because reading the pin
@@ -255,7 +256,8 @@ behind Update Engine or move a `latest` engine to `next` for a prerelease. The
 selector checks crash history for both paths under the promotion lock. The
 Desktop release build checks the exact published npm tarball for
 `stimDesktopPromotionProtocol: 1` before recording that capability in the app
-bundle. Desktop refuses exact promotion without it, since the installed
+bundle. Publishing builds require the marker. Artifact-only dry runs can build
+against an older engine. Desktop refuses exact promotion without it, since the installed
 selector can predate the checks and relies on the target selector at handover.
 Desktop shows the selector's refusal, busy response or staged update in its
 server status. Desktop and stimd automatic updates preserve an equal or newer
