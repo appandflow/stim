@@ -14,7 +14,7 @@ import { machineRoot, migrateSchema, readSchema, restoreSchema, schemaRefusal } 
 import { badInMajor, promotionRefusal } from './select.ts';
 import { BUILD_DIR, FORMAT, readManifest, readRecords, removeRecord, writeRecord, writeState } from './store.ts';
 import type { Current, Manifest, Staged } from './store.ts';
-import { cloneTree, fetchTree, scratchName, seal, selfTest } from './tree.ts';
+import { cloneTree, fetchTree, removeTree, scratchName, seal, selfTest } from './tree.ts';
 
 export interface Promotion {
   root: string;
@@ -72,12 +72,17 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
               : `adding ${source.dir} to the store`,
         ),
       );
-      if ('version' in source) await fetchTree(root, { release: source.version }, scratch, log);
-      else if ('packages' in source) await fetchTree(root, { from: source.packages }, scratch, log);
-      else if (installKind(realpathSync(source.dir), realpathSync(root)) === 'development')
-        await fetchTree(root, { pack: source.dir }, scratch, log);
-      else await cloneTree(source.dir, scratch, ctx);
-      build = seal(root, scratch);
+      try {
+        if ('version' in source) await fetchTree(root, { release: source.version }, scratch, log);
+        else if ('packages' in source) await fetchTree(root, { from: source.packages }, scratch, log);
+        else if (installKind(realpathSync(source.dir), realpathSync(root)) === 'development')
+          await fetchTree(root, { pack: source.dir }, scratch, log);
+        else await cloneTree(source.dir, scratch, ctx);
+        build = seal(root, scratch);
+      } catch (error) {
+        if (existsSync(scratch)) removeTree(scratch);
+        throw error;
+      }
     }
     const manifest = readManifest(join(root, build)) ?? fail(`${join(root, build)} has no store manifest.`);
     const refuse = (refused: string) => (collectStore(root), { refused });

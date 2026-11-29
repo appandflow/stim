@@ -199,7 +199,7 @@ test('the critical-disk warning adds one line with what unmanaged checkouts hold
   writeFileSync(
     census,
     JSON.stringify({
-      version: 1,
+      version: 2,
       at: ranAt,
       scanRanAt: ranAt,
       roots: [],
@@ -262,7 +262,7 @@ test('the critical-disk warning lists nothing once maintenance.managedFolders ch
   writeFileSync(
     join(home, 'maintenance', 'discovery-census.json'),
     JSON.stringify({
-      version: 1,
+      version: 2,
       at: ranAt,
       scanRanAt: ranAt,
       roots: [],

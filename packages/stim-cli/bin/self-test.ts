@@ -16,6 +16,8 @@ const dist = dirname(realpathSync(fileURLToPath(import.meta.url)));
 register(`data:text/javascript,${encodeURIComponent(HOOK)}`, {
   data: { tree: `${pathToFileURL(dirname(dist)).href}/` },
 });
+const { verifyShippedPluginDigest } = await import('../src/shipped-plugin-digest.ts');
+verifyShippedPluginDigest(dist);
 Reflect.set(globalThis, Symbol.for('stim.main'), true);
 const { main } = await import(pathToFileURL(`${dist}/cli.mjs`).href);
 await main([process.argv[0], 'stim', 'engine', 'status', '--json']);

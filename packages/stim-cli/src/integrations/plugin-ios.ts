@@ -1,5 +1,4 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { basename } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { machineCapacity, placementWord } from '@stim-cli/core/state';
 import { OffloadRefusal } from '../build-placement.ts';
@@ -48,30 +47,35 @@ import { pluginCheckoutParam } from './plugin-offload.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 import type { PlanRefusal, ProjectPlanResult } from './project-plan.ts';
 
-/** An iOS project type's own facts, as plain functions over plain data; the host builds the run, plan and doctor. */
+type Awaitable<T> = T | Promise<T>;
+
+/** An iOS project type's own facts, as plain functions over plain data; the host builds the run, plan and doctor, and awaits each answer. */
 export interface IosPlugin {
   /** Why the host never caches this project's builds. */
   cacheIneligible: string;
   configurationProblem(
     scheme: string | undefined,
     configuration: string | null | undefined,
-  ): { message: string; remedy: string } | null;
-  bundleId(root: string): string | null;
+  ): Awaitable<{ message: string; remedy: string } | null>;
+  bundleId(root: string): Awaitable<string | null>;
   /** Why a build needs a simulator of its own; the host then refuses a hosted target and a build-only run. */
-  simulator(root: string): { reason: string; buildOnly: { message: string; remedy: string } } | null;
+  simulator(root: string): Awaitable<{ reason: string; buildOnly: { message: string; remedy: string } } | null>;
   /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. */
-  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): boolean | undefined;
+  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
   /** The build to run, with no shell; `simulator` is the udid the build runs next to, or null for none. */
-  build(input: { root: string; configuration: string | null; simulator: string | null; env: NodeJS.ProcessEnv }): {
-    argv: [string, ...string[]];
+  build(input: {
+    root: string;
+    configuration: string | null;
+    simulator: string | null;
     env: NodeJS.ProcessEnv;
-  };
+  }): Awaitable<{ argv: [string, ...string[]]; env: NodeJS.ProcessEnv }>;
   /** The built app's path and the failure diagnostics, read from the build's output and exit; `error` is a spawn failure. */
-  result(run: { lines: readonly string[]; exitCode: number | null; error: string | null }): {
-    app: string | null;
-    diagnostics: string[];
-  };
-  doctor(): Finding[];
+  result(run: {
+    lines: readonly string[];
+    exitCode: number | null;
+    error: string | null;
+  }): Awaitable<{ app: string | null; diagnostics: string[] }>;
+  doctor(): Awaitable<Finding[]>;
 }
 
 /** The checkout an offloaded build asks for: the folder a repository-root app builds in, and the app's path to a second checkout. */
@@ -116,6 +120,7 @@ export interface IosPluginSource {
   id: string;
   name: string;
   version: string;
+  buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
 }
@@ -167,7 +172,7 @@ export async function runPluginIosBuild(
     estimateMs: number | null;
   },
 ): Promise<IosCompileResult> {
-  const { argv, env: buildEnv } = ios.build({ root, configuration, simulator, env });
+  const { argv, env: buildEnv } = await ios.build({ root, configuration, simulator, env });
   const run = await runCaptured({
     cmd: argv[0],
     args: argv.slice(1),
@@ -187,7 +192,7 @@ export async function runPluginIosBuild(
     transcriptLines: run.transcript.length,
     compilationCache: COMPILATION_CACHE_UNAVAILABLE,
   };
-  const { app: appPath, diagnostics: errors } = ios.result({
+  const { app: appPath, diagnostics: errors } = await ios.result({
     lines: run.transcript,
     exitCode: run.code,
     error: run.error ? String(run.error) : null,
@@ -224,7 +229,7 @@ async function compile(
       estimateMs: context.estimates().coldBuildMs,
     });
   if (!booting) {
-    const needs = source.ios.simulator(root);
+    const needs = await source.ios.simulator(root);
     if (needs) throw new IosRecipeRefusal({ code: 'STIM_BAD_ARG', ...needs.buildOnly });
     return run(null);
   }
@@ -250,9 +255,9 @@ function pluginRecipe(root: string, source: IosPluginSource, context: IosArtifac
     return planned;
   };
   return {
-    buildTool: basename(ios.build({ root, configuration: context.configuration, simulator: null, env: {} }).argv[0]),
+    buildTool: source.buildTool,
     identity: async () => {
-      const incremental = ios.incremental(root, context.configuration, context.operation?.env ?? {});
+      const incremental = await ios.incremental(root, context.configuration, context.operation?.env ?? {});
       return { cacheIneligible: ios.cacheIneligible, ...(incremental === undefined ? {} : { incremental }) };
     },
     cache: () =>
@@ -325,12 +330,12 @@ function pluginRecipe(root: string, source: IosPluginSource, context: IosArtifac
   };
 }
 
-function schemeProblem(
+async function schemeProblem(
   ios: IosPlugin,
   scheme: string | undefined,
   configuration: string | null | undefined,
-): FailArgs | null {
-  const problem = ios.configurationProblem(scheme, configuration);
+): Promise<FailArgs | null> {
+  const problem = await ios.configurationProblem(scheme, configuration);
   return problem ? { code: 'STIM_BAD_ARG', ...problem } : null;
 }
 
@@ -384,7 +389,7 @@ async function planPluginIos(
       },
     };
   const { ios } = source;
-  const hostedUnsupported = ios.simulator(root)?.reason;
+  const hostedUnsupported = (await ios.simulator(root))?.reason;
   if (remote && hostedUnsupported && (remote.machine !== 'auto' || remote.placement === 'remote-only'))
     return {
       refusal: {
@@ -434,7 +439,7 @@ async function planPluginIos(
       },
     };
   const configuration = resolveConfiguration(options.configuration, settings);
-  const configurationProblem = schemeProblem(ios, options.scheme, configuration);
+  const configurationProblem = await schemeProblem(ios, options.scheme, configuration);
   if (configurationProblem)
     return {
       refusal: {
@@ -481,9 +486,9 @@ async function planPluginIos(
       missReason: skippedMissReason(ios.cacheIneligible),
       refusal: placement && 'refusal' in placement ? placement.refusal : null,
     },
-    ios.incremental(root, configuration, operation.env),
+    await ios.incremental(root, configuration, operation.env),
   );
-  const bundleId = ios.bundleId(root);
+  const bundleId = await ios.bundleId(root);
   return {
     ...plan,
     placement: devicePlacement,
@@ -492,9 +497,9 @@ async function planPluginIos(
   };
 }
 
-export function pluginIosProject(root: string, source: IosPluginSource): IosProject {
+export async function pluginIosProject(root: string, source: IosPluginSource): Promise<IosProject> {
   const { ios } = source;
-  const hostedUnsupported = ios.simulator(root)?.reason;
+  const hostedUnsupported = (await ios.simulator(root))?.reason;
   return {
     plan: (options, resolved, operation) =>
       planPluginIos(root, source, options, resolved, operation ?? processContext(root)),
@@ -516,10 +521,10 @@ export function pluginIosDoctor(
   hostFindings: (context: DoctorContext) => Finding[],
 ): ProjectDoctor {
   return {
-    inspect: (context) =>
-      context.options.platform && context.options.platform !== 'ios'
-        ? []
-        : [...source.ios.doctor(), ...hostFindings(context)],
+    inspect: async (context) => {
+      if (context.options.platform && context.options.platform !== 'ios') return [];
+      return [...(await source.ios.doctor()), ...hostFindings(context)];
+    },
     offloadTargets: ({ root, options: { platform, operation, remoteEnv } }) => {
       if (platform && platform !== 'ios') return null;
       const plan = pluginOffloadPlan(source, root, operation?.env ?? remoteEnv ?? {});

@@ -65,6 +65,7 @@ interface ManifestCheck {
 
 interface ProjectPluginRead {
   package: string;
+  declaredPackageName: string | null;
   kinds: Record<string, unknown>;
   checks: ManifestCheck[];
   project: ProjectPluginManifest | null;
@@ -183,6 +184,7 @@ function readTargets(targets: unknown): { targets?: ProjectPluginManifest['targe
 export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, string>): ProjectPluginRead {
   const failed = (error: string): ProjectPluginRead => ({
     package: basename(dir),
+    declaredPackageName: null,
     kinds: {},
     checks: [{ name: 'package.json is a JSON object', error }],
     project: null,
@@ -235,8 +237,10 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
     typeof id === 'string' &&
     typeof name === 'string' &&
     isStrings(markers);
+  const declaredPackageName = (typeof manifest.name === 'string' && manifest.name.trim()) || null;
   return {
-    package: typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim() : basename(dir),
+    package: declaredPackageName ?? basename(dir),
+    declaredPackageName,
     kinds: isJsonObject(plugin.kinds) ? plugin.kinds : {},
     checks,
     project: accepted

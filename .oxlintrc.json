@@ -182,6 +182,19 @@
     },
     {
       "files": ["packages/stim-cli/src/**/*.{ts,mts,mjs,js}"],
+      "excludeFiles": [
+        "**/__tests__/**",
+        "**/*.test.*",
+        "packages/stim-cli/src/api/engine-route.ts",
+        "packages/stim-cli/src/kit-worker.ts",
+        "packages/stim-cli/src/stimd/attached.ts"
+      ],
+      "rules": {
+        "stim/computed-import": "error"
+      }
+    },
+    {
+      "files": ["packages/stim-cli/src/**/*.{ts,mts,mjs,js}"],
       "excludeFiles": ["**/__tests__/**", "**/*.test.*"],
       "rules": {
         "stim/static-imports": [

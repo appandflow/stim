@@ -162,6 +162,17 @@ SIGTERM off Windows, with a timed hard-kill fallback. On Windows, EOF gives
 the job a chance to cancel its build because Node implements SIGTERM there
 with `TerminateProcess`. This spawn and framing are frozen.
 
+The build id names a build by the top-level `*.mjs` files of its `dist`. The
+build copies each shipped plugin's manifest and the literal regular files in
+its `files` list to `dist/plugins/<name>`, refusing symbolic links. It stages
+these assets without execute bits because npm and pnpm pack ordinary files
+with different permission rules. It writes `dist/shipped-plugins-digest.mjs`
+from the paths and hashes of the files it copied, so a change to a shipped
+plugin changes the build id. The publish check and engine store recompute the
+digest from the tarball and installed files respectively. The incoming build's
+self-test also checks its installed digest because older residents seal by build
+id before they run that self-test and cache the build.
+
 Executing the client’s version keeps a worker update from changing the build recipe or forcing an otherwise eligible run back to the client. The resident server carries frames across versions while the job interprets its own protocol. [Exact client jobs](https://github.com/appandflow/stim/pull/5373), [Engine integration](https://github.com/appandflow/stim/pull/5380).
 
 ## Node versions of client and worker

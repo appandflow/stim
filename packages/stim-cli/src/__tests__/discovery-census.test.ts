@@ -1,13 +1,29 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StimContext } from '@stim-cli/core';
-import { readDiscoveryCensusFile, readDiscoveryScanFile, readDiskUsage } from '@stim-cli/core/state';
+import {
+  discoveryCensusFile,
+  readDiscoveryCensusFile,
+  readDiscoveryScanFile,
+  readDiskUsage,
+  type ProjectRecord,
+} from '@stim-cli/core/state';
 import * as diskUsage from '../disk-usage.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
-import { discoveryLines, discoveryReport, lowDiskLine } from '../workspace/discovery-report.ts';
+import { autoDiscoverSuggestion, discoveryLines, discoveryReport, lowDiskLine } from '../workspace/discovery-report.ts';
 import { censusDue, dependencyTreeSignature, runDiscoveryCensusIfDue } from '../workspace/discovery-census.ts';
 import { runDiscoveryScanIfDue } from '../workspace/discovery-scan.ts';
 import { hungRead } from '../workspace/bounded-read.ts';
@@ -72,6 +88,19 @@ describe('runDiscoveryCensusIfDue', () => {
     return { result, census: file.status === 'read' ? file.census : null };
   }
 
+  /** A registered git checkout in `~/dev`, so automatic discovery would reach its siblings there. */
+  function registerSibling(): Record<string, ProjectRecord> {
+    const registered = join(home, 'dev', 'registered');
+    checkout(registered);
+    for (const args of [
+      ['init', '-q', '-b', 'main'],
+      ['add', '-A'],
+      ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init'],
+    ])
+      execFileSync('git', ['-C', registered, ...args]);
+    return { [registered]: {} };
+  }
+
   const scanAt = (now: number) => runDiscoveryScanIfDue(tick(), { home, now, attempted: { at: 0 } });
 
   beforeEach(async () => {
@@ -112,8 +141,8 @@ describe('runDiscoveryCensusIfDue', () => {
       adoptable,
     ]);
     expect(found).toEqual([
-      ['/dev/fresh', 'reduce-only', '/dev', true],
-      ['/dev/old', 'reduce-only', '/dev', true],
+      ['/dev/fresh', 'scan', '/dev', true],
+      ['/dev/old', 'scan', '/dev', true],
       ['/.exact/exact2/a', 'dot-folder', '/.exact/exact2', true],
       ['/.exact/exact2/b', 'dot-folder', '/.exact/exact2', true],
       ['/.mytool', 'dot-folder', '', false],
@@ -126,7 +155,8 @@ describe('runDiscoveryCensusIfDue', () => {
 
   it('lists what automatic discovery would add as untracked while it is off, and classifies again when it is turned on', async () => {
     const roots = { managedFolders: [join(home, 'dev', 'tools')] };
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: roots });
+    const projects = registerSibling();
+    saveConfig({ version: 2, projects, repos: {}, maintenance: roots });
     const { census: off } = await run(t0);
     expect(off?.autoDiscover).toBe(false);
     expect(off?.finds.map(({ path, kind }) => [path.slice(home.length), kind])).toEqual([
@@ -138,22 +168,42 @@ describe('runDiscoveryCensusIfDue', () => {
     ]);
     expect(off?.finds.find(({ path }) => path.endsWith('/dev/old'))?.bytes).toBeGreaterThanOrEqual(8192);
 
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { ...roots, autoDiscover: true } });
+    saveConfig({ version: 2, projects, repos: {}, maintenance: { ...roots, autoDiscover: true } });
     const { census: on } = await run(t0 + hour);
     expect(on?.autoDiscover).toBe(true);
-    expect(on?.finds.filter(({ kind }) => kind === 'reduce-only')).toHaveLength(2);
-    expect(on?.finds.some(({ kind }) => kind === 'untracked')).toBe(false);
+    expect(on?.finds.some(({ path }) => path.startsWith(join(home, 'dev')))).toBe(false);
+  });
+
+  it('lists the scan finds no route reaches as scan finds whatever maintenance.autoDiscover says', async () => {
+    for (const autoDiscover of [false, true]) {
+      saveConfig({
+        version: 2,
+        projects: {},
+        repos: {},
+        maintenance: { autoDiscover, managedFolders: [join(home, 'dev', 'tools')] },
+      });
+      const { census } = await run(t0 + (autoDiscover ? hour : 0));
+      expect(census?.finds.filter(({ path }) => path.startsWith(join(home, 'dev'))).map(({ kind }) => kind)).toEqual([
+        'scan',
+        'scan',
+      ]);
+    }
   });
 
   it('reuses the untracked list for a day while maintenance.autoDiscover is off, even when hourly runs continue the measuring', async () => {
-    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { managedFolders: [join(home, 'dev', 'tools')] } });
+    saveConfig({
+      version: 2,
+      projects: registerSibling(),
+      repos: {},
+      maintenance: { managedFolders: [join(home, 'dev', 'tools')] },
+    });
     const { census: first } = await run(t0, { maxCheckouts: 1 });
     expect(first).toMatchObject({ untrackedAt: t0, pending: true });
     checkout(join(home, 'dev', 'later'));
     await runDiscoveryScanIfDue(tick(), { home, now: t0 + 8 * day, attempted: { at: 0 } });
     const { census: second } = await run(t0 + hour, { maxCheckouts: 1 });
     expect(second?.untrackedAt).toBe(t0);
-    expect(second?.finds.some(({ path }) => path.endsWith('/later'))).toBe(false);
+    expect(second?.finds.find(({ path }) => path.endsWith('/later'))?.kind).toBe('scan');
     const { census: third } = await run(t0 + day, { maxCheckouts: 1 });
     expect(third?.untrackedAt).toBe(t0 + day);
     expect(third?.finds.find(({ path }) => path.endsWith('/later'))?.kind).toBe('untracked');
@@ -295,7 +345,7 @@ describe('runDiscoveryCensusIfDue', () => {
       maintenance: { autoDiscover: true, managedFolders: [join(home, 'dev', 'tools'), join(home, 'dev')] },
     });
     const { census } = await run(t0 + hour);
-    expect(census?.finds.filter(({ kind }) => kind === 'reduce-only')).toEqual([]);
+    expect(census?.finds.filter(({ kind }) => kind === 'scan')).toEqual([]);
   });
 
   it('classifies the scan it records, not a discovery the same operation computed from an older scan', async () => {
@@ -531,7 +581,88 @@ describe('runDiscoveryCensusIfDue', () => {
     });
   });
 
+  it.each([false, true])(
+    'retains measurements without trusting legacy classifications (autoDiscover=%s)',
+    async (automatic) => {
+      const folders = [join(home, 'dev', 'tools')];
+      saveConfig({
+        version: 2,
+        projects: {},
+        repos: {},
+        maintenance: { autoDiscover: automatic, managedFolders: folders },
+      });
+      const path = join(home, 'dev', 'fresh');
+      const { census } = await run(t0);
+      if (!census) throw new Error('missing fixture census');
+      const bytes = 12 * 1024 ** 3;
+      writeFileSync(
+        discoveryCensusFile(),
+        JSON.stringify({
+          ...census,
+          version: 1,
+          finds: [
+            ...census.finds.filter((find) => find.path !== path),
+            {
+              ...census.finds.find((find) => find.path === path),
+              kind: automatic ? 'reduce-only' : 'untracked',
+              bytes,
+            },
+          ],
+        }),
+      );
+      const setting = { value: folders, error: null };
+      const report = discoveryReport({
+        autoDiscover: automatic,
+        scan: readDiscoveryScanFile(),
+        census: readDiscoveryCensusFile(),
+        setting,
+        home,
+        canonical: null,
+      });
+      expect(autoDiscoverSuggestion(report, setting, automatic, home, null)).toBeNull();
+      if (automatic) {
+        const { REAL_RECOGNITION_IO } = await import('../workspace/scan-rules.ts');
+        const real = REAL_RECOGNITION_IO.lstat;
+        vi.spyOn(REAL_RECOGNITION_IO, 'lstat').mockImplementation(async (file) => {
+          if (file === path) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+          return real(file);
+        });
+      }
+      const { census: upgraded } = await run(t0 + hour);
+      expect(upgraded?.version).toBe(2);
+      expect(upgraded?.finds.find((find) => find.path === path)).toMatchObject({
+        kind: automatic ? 'unchecked' : 'scan',
+        bytes,
+        evaluatedAt: t0,
+      });
+    },
+  );
+
   describe('finds whose validity could not be established', () => {
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'keeps a measured scan find unchecked when its parent loses search permission',
+      async () => {
+        const parent = join(home, 'dev');
+        const path = join(parent, 'fresh');
+        const { census: first } = await run(t0);
+        const measured = first?.finds.find((find) => find.path === path);
+        expect(measured).toMatchObject({ kind: 'scan', evaluatedAt: t0, measuredDirs: 1 });
+
+        chmodSync(parent, 0o600);
+        try {
+          const { census } = await run(t0 + day);
+          expect(census?.finds.find((find) => find.path === path)).toMatchObject({
+            kind: 'unchecked',
+            evaluatedAt: t0,
+            measuredDirs: 1,
+          });
+          expect(census?.pending).toBe(true);
+        } finally {
+          chmodSync(parent, 0o700);
+        }
+      },
+    );
+
     it('are kept as unchecked with their earlier measurement and age, and make the census retry within the hour', async () => {
       const { census: first } = await run(t0);
       expect(first?.pending).toBe(false);

@@ -17,7 +17,7 @@ const RESCUE_MS = 30_000;
  * `manifest.json`, at their paths relative to `root`: every file of the `.pnpm_patches` of each node_modules in
  * `trees`, and with `whole`, of every node_modules in `root`, plus every `*-keypair.json` in any letter case anywhere in
  * it outside `.git` and node_modules. Links are neither followed nor copied. Returns why the delete must not go ahead,
- * when a read or copy fails or does not finish within RESCUE_MS, or null.
+ * when the worktree contains a nested Git checkout or a read or copy fails or exceeds RESCUE_MS, or null.
  */
 export async function rescueBeforeDelete(
   root: string,
@@ -45,13 +45,17 @@ export async function rescueBeforeDelete(
         const here = next;
         for (const entry of await bounded(here, () => readdir(here, { withFileTypes: true }))) {
           const path = join(here, entry.name);
-          if (worktree && entry.name === 'node_modules') {
+          if (worktree && entry.name === '.git') {
+            if (here !== checkout && (entry.isDirectory() || entry.isFile()))
+              return `it contains a nested Git checkout at ${here}`;
+          } else if (worktree && entry.name === 'node_modules') {
             if (entry.isDirectory()) await patches(path);
           } else if (entry.isDirectory()) {
-            if (!worktree || entry.name !== '.git') queue.push(path);
+            queue.push(path);
           } else if (entry.isFile() && (!worktree || isKeypairName(entry.name))) found.push(path);
         }
       }
+      return null;
     };
     const patches = async (modules: string) => {
       const patchDir = join(modules, '.pnpm_patches');
@@ -61,7 +65,10 @@ export async function rescueBeforeDelete(
       });
       if (stat?.isDirectory()) await walk(patchDir, false);
     };
-    if (whole) await walk(checkout, true);
+    if (whole) {
+      const hold = await walk(checkout, true);
+      if (hold) return hold;
+    }
     for (const tree of trees) {
       const canonical = await real(tree);
       if (canonical?.startsWith(`${checkout}${sep}`)) await patches(canonical);

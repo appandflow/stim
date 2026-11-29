@@ -90,6 +90,14 @@ tester.run('refusal-remedy', plugin.rules['refusal-remedy'], {
   ],
 });
 
+tester.run('computed-import', plugin.rules['computed-import'], {
+  valid: ["const load = () => import('./plugin-ios.ts');", 'const load = () => import(`./plugin-ios.ts`);'],
+  invalid: [
+    { code: 'const load = (file) => import(pathToFileURL(file).href);', errors: 1 },
+    { code: 'const load = (dir) => import(`${dir}/index.mjs`);', errors: 1 },
+  ],
+});
+
 const lazy = [{ modules: ['@stim-cli/transport-tailscale'] }];
 const allowSmall = [{ modules: ['@stim-cli/transport-tailscale'], allow: ['@stim-cli/transport-tailscale/small'] }];
 const net = fileURLToPath(new URL('../../packages/server/src/example.ts', import.meta.url));

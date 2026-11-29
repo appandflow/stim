@@ -1,5 +1,5 @@
-import { isScopedHome, type StimContext } from '@stim-cli/core';
-import { readDiscoveryScan, readGcMark } from '@stim-cli/core/state';
+import type { StimContext } from '@stim-cli/core';
+import { readGcMark } from '@stim-cli/core/state';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { stat } from 'node:fs/promises';
 import { listedRoots, type WorktreeSweep } from '../commands/gc/worktrees.ts';
@@ -50,7 +50,6 @@ export function normalWorktreeSelection(operation?: StimContext, idle = false) {
       }
     },
     async problem(candidate: WorktreeSweep['worktrees'][number], keys: readonly string[]): Promise<string | null> {
-      if (candidate.reduceOnly) return 'its normal inventory permits output reduction only';
       if (
         candidate.dirty ||
         (candidate.merge?.merged === false && candidate.merge.noOwnCommits) ||
@@ -76,19 +75,13 @@ export function normalWorktreeSelection(operation?: StimContext, idle = false) {
           return 'its current linked Git holder could not be verified';
         const registered = listedRoots();
         const members = registered.filter((root) => matchWorktreeEntry(entries, root)?.path === holder.path);
-        if (!members.length) {
-          const scan = isScopedHome(operation?.env) ? null : readDiscoveryScan();
-          if (
-            [...(scan?.found ?? []), ...(scan?.dotFolderFound ?? [])].some(
-              (path) => matchWorktreeEntry(entries, path)?.path === holder.path,
-            )
+        if (
+          !members.length &&
+          !(await targetedCheckouts(config, registered, [candidate.path], operation, { nodeWorktrees: true })).some(
+            ({ path }) => path === candidate.path,
           )
-            return 'its saved discovery classification permits output reduction only';
-          const route = (
-            await targetedCheckouts(config, registered, [candidate.path], operation, { nodeWorktrees: true })
-          ).find(({ path }) => path === candidate.path);
-          if (!route || route.reduceOnly) return 'its current scope does not authorize worktree removal';
-        }
+        )
+          return 'its current scope does not authorize worktree removal';
         const currentKeys = [...new Set([...keys, ...members])];
         if (currentKeys.length !== saved.keys.length || currentKeys.some((key) => !saved.keys.includes(key)))
           return 'its workspace membership changed since the worktree observation';
