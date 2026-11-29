@@ -1,6 +1,6 @@
 import type { ProjectOutputs } from './project-outputs.ts';
 
-const LEDGER = '.exact-sweep.json';
+export const LEDGER = '.exact-sweep.json';
 
 export const exactOutputs: ProjectOutputs = {
   id: 'exact',

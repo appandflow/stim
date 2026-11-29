@@ -1,11 +1,16 @@
-import { lstatSync, readFileSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'node:fs';
 import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { releaseReserveWhenFull } from '../disk-reserve.ts';
 import { getExecutor } from '../exec.ts';
 import { addSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
-import { exactClean, type ExactCleanReport } from '../integrations/exact-clean.ts';
-import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
+import {
+  PROJECT_OUTPUTS,
+  projectOutputMembers,
+  type DeclaredMembers,
+  type OutputClean,
+  type OutputUse,
+} from '../integrations/project-outputs.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
@@ -18,7 +23,6 @@ const PROFILE_PARTS = [FINGERPRINT, 'deps', 'build', 'incremental'];
 const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-lock']);
 /** Cargo 1.97 locks the build and artifact directories separately and takes .cargo-lock for older Cargo. */
 const PROFILE_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
-const EXACT_LEDGER = '.exact-sweep.json';
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
 const DECLARED = PROJECT_OUTPUTS.flatMap((project) => project.outputs.map((output) => ({ project, output })));
 const UNENTERED = new Set(DECLARED.flatMap(({ output }) => output.unenteredDirs));
@@ -66,9 +70,9 @@ function targetEntries(target: string): { output: string[]; kept: string[] } | n
 
 /**
  * What the dormant delete would remove from `target`, as absolute paths: each top-level entry of `targetEntries`' output
- * but one that holds only what the remover leaves (lock files, keypairs and links). For an Exact app's `target/` it is an
- * upper bound, since Exact's cleaner decides at the delete what goes; Stim does not run that cleaner to plan, because
- * every run writes Exact's sweep files into the `target/` and would make it look used.
+ * but one that holds only what the remover leaves (lock files, keypairs and links). For a `target/` a project type's own
+ * cleaner deletes it is an upper bound, since that cleaner decides at the delete what goes; Stim does not run it to plan,
+ * because a run may write the project's records into the `target/` and make it look used.
  */
 export async function removablePaths(target: string): Promise<{ paths: string[] } | { kept: string }> {
   const names = await removableEntries(target);
@@ -84,15 +88,20 @@ async function removableEntries(target: string): Promise<string[] | null> {
   return output;
 }
 
-/** Whether `app` holds an `exact.mjs` of any kind, as Exact app discovery reads it: a link counts too. */
-const isExactApp = (app: string): boolean => lstatSync(join(app, 'exact.mjs'), { throwIfNoEntry: false }) !== undefined;
+/** The project type whose output files `app` holds beside its `target/`, each of any kind: a link counts too. */
+const projectBeside = (app: string, members: readonly DeclaredMembers[]): DeclaredMembers | undefined =>
+  members.find(({ project }) =>
+    project.outputs.some(({ beside }) =>
+      beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
+    ),
+  );
 
-/** Why Exact's cleaner removed nothing, for a kept detail. */
-function exactKept(report: ExactCleanReport | { unsupported: string } | { unknown: string }): string {
-  if ('unknown' in report) return `Exact's clean ended without a report: ${report.unknown}`;
-  if ('unsupported' in report) return `Exact's cleaner cannot run, so Stim keeps it: ${report.unsupported}`;
-  if (report.status === 'busy') return `Exact reports it in use: ${report.held.join(', ')}`;
-  return `Exact's cleaner ${report.status === 'refused' ? 'refuses it' : 'failed'}: ${report.error ?? 'no reason given'}`;
+/** Why the project type `name`'s cleaner removed nothing, for a kept detail. */
+function cleanerKept(name: string, report: OutputClean): string {
+  if ('unknown' in report) return `${name}'s clean ended without a report: ${report.unknown}`;
+  if ('unsupported' in report) return `${name}'s cleaner cannot run, so Stim keeps it: ${report.unsupported}`;
+  if (report.status === 'busy') return `${name} reports it in use: ${report.held.join(', ')}`;
+  return `${name}'s cleaner ${report.status === 'refused' ? 'refuses it' : 'failed'}: ${report.error ?? 'no reason given'}`;
 }
 
 /**
@@ -122,7 +131,7 @@ const FOLD_CASE = process.platform === 'darwin' || process.platform === 'win32';
 export interface CargoProfile {
   /** The profile directory relative to `target/`: `debug` or `<triple>/<profile>`. */
   path: string;
-  /** When a build last wrote it or Exact's ledger last stamped it, in ms, or null when that cannot be read. */
+  /** When a build last wrote it or a project type's records last date it, in ms, or null when that cannot be read. */
   lastUsedMs: number | null;
 }
 
@@ -153,33 +162,6 @@ export function staleCargoPaths(
     else if (!paths.includes(triple)) paths.push(triple);
   }
   return paths.filter((path) => !paths.some((other) => path.startsWith(`${other}/`)));
-}
-
-/**
- * Exact's `.exact-sweep.json` ledger (`{ units: { "<profile>#<hash>": ms } }`): the stamp of each unit and the newest
- * per profile, which Exact refreshes from the fingerprint files a build read. Null when the text is not that shape.
- */
-function parseSweepLedger(
-  text: string,
-): { units: Map<string, number>; newest: Map<string, number>; at: number | null } | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  const units = isRecord(parsed) ? parsed.units : undefined;
-  if (!isRecord(units)) return null;
-  const stamps = new Map<string, number>();
-  const newest = new Map<string, number>();
-  for (const [key, at] of Object.entries(units)) {
-    const profile = key.split('#')[0];
-    if (!profile || typeof at !== 'number' || !Number.isFinite(at)) return null;
-    stamps.set(key, at);
-    newest.set(profile, Math.max(newest.get(profile) ?? 0, at));
-  }
-  const at = isRecord(parsed) && typeof parsed.at === 'number' && Number.isFinite(parsed.at) ? parsed.at : null;
-  return { units: stamps, newest, at };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -245,48 +227,31 @@ function newestMtime(profile: string): number | null {
   return newest;
 }
 
-interface Ledger {
-  units: Map<string, number>;
-  newest: Map<string, number>;
-  at: number | null;
-}
-
-const EMPTY_LEDGER: Ledger = { units: new Map(), newest: new Map(), at: null };
-
-function readLedger(target: string): Ledger | { refusal: string } {
-  return readLedgerAt(join(target, EXACT_LEDGER));
-}
-
-function readLedgerAt(ledgerPath: string): Ledger | { refusal: string } {
-  if (!lstatSync(ledgerPath, { throwIfNoEntry: false })) return EMPTY_LEDGER;
-  let text: string;
-  try {
-    text = readFileSync(ledgerPath, 'utf8');
-  } catch {
-    return { refusal: `Exact's ${ledgerPath} cannot be read` };
-  }
-  return parseSweepLedger(text) ?? { refusal: `Exact's ${ledgerPath} is not a unit ledger` };
-}
-
 /**
- * What of an Exact app's Cargo `target/` no build used for a day, as paths relative to it, or why that cannot be told.
- * A profile is in use when a build wrote its directories or Exact's ledger stamps one of its units that recently; reads
- * leave no trace here, since APFS records an access time only for the first read after a write. Anything unreadable is
- * in use.
+ * What of a Cargo `target/` no build used for a day, as paths relative to it, or why that cannot be told. A profile is
+ * in use when a build wrote its directories or a project type's records (`members`) date it that recently; reads leave
+ * no trace here, since APFS records an access time only for the first read after a write. Anything unreadable is in use.
  */
 export function staleCargoTargetPaths(
   target: string,
+  members: readonly DeclaredMembers[],
   now: number,
   idleMs: number = CARGO_PROFILE_IDLE_MS,
 ): { paths: string[] } | { refusal: string } {
   const listed = profilePaths(target);
   if (!listed) return { refusal: `${target} cannot be listed` };
-  const read = readLedger(target);
-  if ('refusal' in read) return read;
-  const ledger = read.newest;
+  const recorded: ReadonlyMap<string, number>[] = [];
+  for (const { members: code } of members) {
+    const use = code.outputUse(target);
+    if ('unknown' in use) return { refusal: use.unknown };
+    recorded.push(use.lastUse);
+  }
   const profiles: CargoProfile[] = listed.profiles.map((path) => {
     const written = newestMtime(join(target, path));
-    return { path, lastUsedMs: written === null ? null : Math.max(written, ledger.get(path) ?? 0) };
+    return {
+      path,
+      lastUsedMs: written === null ? null : Math.max(written, ...recorded.map((uses) => uses.get(path) ?? 0)),
+    };
   });
   return { paths: staleCargoPaths(profiles, listed.extras, now, idleMs) };
 }
@@ -548,7 +513,7 @@ export async function trimCargoTarget(
   if ('kept' in first) return keep(first.kept);
   const { used } = first;
   if (idleOnly && used.length) return keep(`a process uses ${used[0]}, and the cap trims an idle target/ only`);
-  const stale = staleCargoTargetPaths(target, now, profileIdleMs);
+  const stale = staleCargoTargetPaths(target, await projectOutputMembers(), now, profileIdleMs);
   if ('refusal' in stale) return keep(stale.refusal);
   const profilesAt = (dir: string): string[] =>
     fingerprintDir(dir) ? [dir] : (subdirectories(dir) ?? []).map((entry) => join(dir, entry.name));
@@ -646,15 +611,22 @@ export async function trimCargoTarget(
 
 /**
  * Why `target` shows use within `idleMs`: a modification time that recent, or one that cannot be read, on the `target/`
- * itself or in a top-level entry (`recentEntryUse`). Null when all of it went unwritten that long.
+ * itself or in a top-level entry (`recentEntryUse`), or a project type's records (`members`) of that time. Null when all
+ * of it went unwritten that long.
  */
-export function recentTargetUse(target: string, now: number, idleMs: number): string | null {
+export function recentTargetUse(
+  target: string,
+  members: readonly DeclaredMembers[],
+  now: number,
+  idleMs: number,
+): string | null {
   const entries = entriesOf(target);
   if (!entries) return `${target} cannot be listed`;
   const root = recentWrite([target], now, idleMs);
   if (root) return root;
+  const uses = members.map(({ members: code }) => code.outputUse(target));
   for (const { name } of entries) {
-    const why = recentEntryUse(join(target, name), name, now, idleMs);
+    const why = recentEntryUse(join(target, name), name, uses, now, idleMs);
     if (why) return why;
   }
   return null;
@@ -676,18 +648,23 @@ function recentWrite(paths: readonly string[], now: number, idleMs: number): str
 /**
  * Why the top-level entry `name` of a target, at `path`, shows use within `idleMs`: its own modification time, each of
  * its direct children's, a profile in it or directly inside it with its `.fingerprint`, `deps`, `build` and
- * `incremental`, or, for Exact's ledger, a unit stamp that recent.
+ * `incremental`, or, for the entry holding a project type's records (`uses`), a recorded use that recent.
  */
-function recentEntryUse(path: string, name: string, now: number, idleMs: number): string | null {
+function recentEntryUse(
+  path: string,
+  name: string,
+  uses: readonly OutputUse[],
+  now: number,
+  idleMs: number,
+): string | null {
   const inner = lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? entriesOf(path) : [];
   if (!inner) return `${path} cannot be listed`;
   const written = recentWrite([path, ...inner.map((entry) => join(path, entry.name))], now, idleMs);
   if (written) return written;
-  if (name === EXACT_LEDGER) {
-    const ledger = readLedgerAt(path);
-    if ('refusal' in ledger) return ledger.refusal;
-    if ([...ledger.newest.values()].some((at) => now - at <= idleMs))
-      return "Exact's ledger stamps a unit in that time";
+  for (const use of uses) {
+    if (use.entry !== name) continue;
+    if ('unknown' in use) return use.unknown;
+    if ([...use.lastUse.values()].some((at) => now - at <= idleMs)) return use.recent;
   }
   const profiles = fingerprintDir(path)
     ? [name]
@@ -713,9 +690,9 @@ interface DeleteOptions {
  * Deletes everything in `target` the remover may delete, every top-level entry but a symbolic link and a `deploy/`
  * holding a keypair, that holds anything the remover removes (`removableEntries`), in place under all its Cargo locks,
  * once it is still a Cargo `target/` Stim recognises, shows no use within `idleMs` (`recentTargetUse`), and no process
- * uses any path in it. An Exact app's `target/` goes to Exact's cleaner instead (`exactDelete`), and one holding an
- * entry a project type declares it owns there (`ownedEntry`) with no such project beside it stays. Lock files and
- * keypairs stay, and so does the `target/` while anything is left in it.
+ * uses any path in it. A `target/` beside a project type's own files goes to that type's cleaner instead
+ * (`cleanThrough`), and one holding an entry a project type declares it owns there (`ownedEntry`) with no such project
+ * beside it stays. Lock files and keypairs stay, and so does the `target/` while anything is left in it.
  */
 export async function deleteCargoTarget(
   registeredTarget: string,
@@ -728,7 +705,8 @@ export async function deleteCargoTarget(
   const admitted = await admitCargoTarget(registeredTarget);
   if ('kept' in admitted) return keep(admitted.kept);
   const { path: target, dev } = admitted;
-  const blocked = idleMs === undefined ? null : recentTargetUse(target, Date.now(), idleMs);
+  const members = await projectOutputMembers();
+  const blocked = idleMs === undefined ? null : recentTargetUse(target, members, Date.now(), idleMs);
   if (blocked) return keep(blocked);
   if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
   const names = await removableEntries(target);
@@ -738,15 +716,16 @@ export async function deleteCargoTarget(
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
   const app = dirname(target);
-  if (isExactApp(app)) {
+  const cleaner = projectBeside(app, members);
+  if (cleaner) {
     const entries = entriesOf(target);
     if (!entries) return keep(`${target} cannot be listed`);
     const staged = entries.find((entry) => staging(entry.name));
     if (staged)
       return keep(
-        `it holds ${staged.name} from an earlier Stim, which Exact's cleaner would remove with what it stages`,
+        `it holds ${staged.name} from an earlier Stim, which ${cleaner.project.name}'s cleaner would remove with what it stages`,
       );
-    return exactDelete(app, target, result, signal);
+    return cleanThrough(cleaner, app, target, result, signal);
   }
   const owned = ownedEntry(target);
   if (owned)
@@ -780,51 +759,52 @@ export async function deleteCargoTarget(
   return result;
 }
 
-/** When Exact's cleaner last kept each target without removing anything, so a pass within a day does not ask again. */
-const exactKeptAt = new Map<string, number>();
+/** When a project type's cleaner last kept each target without removing anything, so a pass within a day asks no more. */
+const cleanerKeptAt = new Map<string, number>();
 
 // @ref LLP 0005#exact-apps-clean-through-exact -- Stim checks the app is idle, Exact decides what goes
 /**
- * Hands the idle Exact app `app`'s `target/` (`target`, canonical) to Exact's cleaner, once no process runs from or
- * works in the app: a dev server or a running app holds no lock Exact could see. An unsupported checkout, or a busy
+ * Hands the idle app `app`'s `target/` (`target`, canonical) to its project type's cleaner, once no process runs from or
+ * works in the app: a dev server or a running app holds no lock the cleaner could see. An unsupported cleaner, or a busy
  * or refused clean, keeps the target. A dry run first lists what goes, which Stim measures; the
  * clean then removes it all or nothing. A failed clean, or one that ends without a report, throws: what it removed is
  * not known. A keep without a removal is not asked again for a day.
  */
-async function exactDelete(
+async function cleanThrough(
+  { project, members }: DeclaredMembers,
   app: string,
   target: string,
   result: CargoTrimResult,
   signal?: AbortSignal,
 ): Promise<CargoTrimResult> {
   const keep = (why: string): CargoTrimResult => ({ ...result, kept: [...result.kept, why] });
-  const asked = exactKeptAt.get(target);
+  const asked = cleanerKeptAt.get(target);
   if (asked !== undefined && Date.now() - asked < CARGO_PROFILE_IDLE_MS)
     return keep(
-      `Exact's cleaner kept it ${Math.round((Date.now() - asked) / 60_000)} minutes ago; Stim asks again after a day`,
+      `${project.name}'s cleaner kept it ${Math.round((Date.now() - asked) / 60_000)} minutes ago; Stim asks again after a day`,
     );
-  const keptByExact = (why: string): CargoTrimResult => {
-    exactKeptAt.set(target, Date.now());
+  const keptByCleaner = (why: string): CargoTrimResult => {
+    cleanerKeptAt.set(target, Date.now());
     return keep(why);
   };
   const running = runningFromReason(app, await othersRunningAsync(await readRunningProcessesAsync(signal), signal));
   if (running) return keep(`its app may be in use: ${running.replace(/ it\b/, ' its app')}`);
   const options = signal ? { signal } : {};
-  const planned = await exactClean(app, { ...options, dryRun: true });
-  if (!('status' in planned) || planned.status !== 'ok') return keptByExact(exactKept(planned));
-  if (!planned.remove.length) return keptByExact("Exact's cleaner lists nothing its builds remake");
+  const planned = await members.cleanOutput(target, { ...options, dryRun: true });
+  if (!('status' in planned) || planned.status !== 'ok') return keptByCleaner(cleanerKept(project.name, planned));
+  if (!planned.remove.length) return keptByCleaner(`${project.name}'s cleaner lists nothing its builds remake`);
   const sizes = new Map<string, DirectorySize>();
   for (const path of planned.remove) sizes.set(path, await sizeOf(path, signal));
-  const report = await exactClean(app, options);
+  const report = await members.cleanOutput(target, options);
   if ('unknown' in report || ('status' in report && report.status === 'failed'))
     throw new Error(
       'unknown' in report
-        ? `${exactKept(report)}; what it removed is not known`
-        : `${exactKept(report)}; it had removed ${report.remove.length ? report.remove.join(', ') : 'nothing'}`,
+        ? `${cleanerKept(project.name, report)}; what it removed is not known`
+        : `${cleanerKept(project.name, report)}; it had removed ${report.remove.length ? report.remove.join(', ') : 'nothing'}`,
     );
   if ('unsupported' in report || report.status === 'busy' || report.status === 'refused')
-    return keptByExact(exactKept(report));
-  exactKeptAt.delete(target);
+    return keptByCleaner(cleanerKept(project.name, report));
+  cleanerKeptAt.delete(target);
   result.removed.push(
     ...report.remove.map((path) => (path.startsWith(`${target}/`) ? path.slice(target.length + 1) : path)),
   );

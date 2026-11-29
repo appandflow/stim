@@ -15,6 +15,7 @@ import {
   type PressureLevel,
 } from '@stim-cli/core/state';
 import { refreshMeasure } from '../../disk-usage.ts';
+import { projectOutputMembers } from '../../integrations/project-outputs.ts';
 import { RESERVE_RELEASED } from '../../disk-reserve.ts';
 import { diskPressure, diskThresholds } from '../../daemon/pressure.ts';
 import { measuredDirectorySizeAsync } from '../../fs-util.ts';
@@ -293,7 +294,7 @@ export async function planCargoTargets({
       continue;
     }
     if (bytes === null) plan.blocked.push(why);
-    const stale = staleCargoTargetPaths(dir, now);
+    const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
     if ('refusal' in stale) {
       plan.skips.push({ target: dir, reason: stale.refusal, workspace });
       continue;
@@ -431,7 +432,7 @@ export async function planCargoTargetsAtPressure({
         refuse('pinned by maintenance.keep');
         continue;
       }
-      const stale = staleCargoTargetPaths(dir, now);
+      const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
       if ('refusal' in stale) {
         refuse(stale.refusal);
         continue;
