@@ -475,7 +475,7 @@ jobs:
         if: runner.os == 'Windows'
         run: >-
           pnpm test packages/stim-cli/src/__tests__/worktree-warm.integration.test.ts
-          -t 'warm carries pnpm directory links into the destination checkout|direct cloning preserves source timestamps'
+          -t 'warm carries pnpm directory links into the destination checkout|direct cloning preserves source timestamps|the cache gate checks the carried install'
 
   test-macos:
     name: test (macos)

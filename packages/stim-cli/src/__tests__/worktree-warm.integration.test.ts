@@ -397,6 +397,7 @@ test('warm does not mention the source checkout dependencies when it has them', 
 
 test.each([
   'matching inputs',
+  'CRLF checkout',
   'pnpm install',
   'manifest rewritten in source after install',
   'generated native directory after warm',
@@ -413,22 +414,27 @@ test.each([
 ])(
   'the cache gate checks the carried install with %s',
   async (scenario) => {
-    const manifest = JSON.stringify({ name: 'warm-fixture', dependencies: { 'react-native': '1.0.0' } });
+    const manifest = JSON.stringify({ name: 'warm-fixture', dependencies: { 'react-native': '1.0.0' } }, null, 2);
     const pnpm = scenario === 'pnpm install';
     const lockfile = pnpm ? 'pnpm-lock.yaml' : 'package-lock.json';
     const stamp = pnpm ? 'node_modules/.modules.yaml' : 'node_modules/.package-lock.json';
     const patch = 'patches/react-native+1.0.0.patch';
-    const lock = '{"lockfileVersion":3,"packages":{"node_modules/react-native":{"version":"1.0.0"}}}';
+    const lock = JSON.stringify(
+      { lockfileVersion: 3, packages: { 'node_modules/react-native': { version: '1.0.0' } } },
+      null,
+      2,
+    );
+    const checkedOut = (text: string) => (scenario === 'CRLF checkout' ? text.replaceAll('\n', '\r\n') : text);
     const installed = new Date(Date.now() - 60_000);
     const beforeInstall = new Date(installed.getTime() - 60_000);
     const checkout = new Date(Date.now() + 60_000);
     write(root, 'package.json', manifest);
-    write(target, 'package.json', manifest);
+    write(target, 'package.json', checkedOut(manifest));
     write(root, lockfile, lock);
-    write(target, lockfile, scenario === 'changed lockfile' ? lock.replaceAll('1.0.0', '2.0.0') : lock);
-    write(root, patch, 'patch applied in source');
+    write(target, lockfile, checkedOut(scenario === 'changed lockfile' ? lock.replaceAll('1.0.0', '2.0.0') : lock));
+    write(root, patch, 'patch applied\nin source\n');
     if (scenario !== 'removed patch' && scenario !== 'patch deleted in source before warm')
-      write(target, patch, 'patch applied in source');
+      write(target, patch, checkedOut('patch applied\nin source\n'));
     if (scenario === 'different npm config') {
       write(root, '.npmrc', 'ignore-scripts=true\n');
       write(target, '.npmrc', 'ignore-scripts=false\n');
@@ -454,13 +460,14 @@ test.each([
     if (scenario === 'lockfile edited after warm') write(target, lockfile, lock.replaceAll('1.0.0', '2.0.0'));
     if (scenario === 'patch removed after warm') rmSync(join(target, patch));
     if (scenario === 'patch rewritten after warm') {
-      write(target, patch, 'patch applied in source');
+      write(target, patch, 'patch applied\nin source\n');
       utimesSync(join(target, patch), checkout, checkout);
     }
     if (scenario === 'stamp replaced after warm') write(target, stamp, lock);
     const stale = expect.stringMatching(new RegExp(`${lockfile} changed after the last install`));
     const matches = [
       'matching inputs',
+      'CRLF checkout',
       'pnpm install',
       'manifest rewritten in source after install',
       'generated native directory after warm',

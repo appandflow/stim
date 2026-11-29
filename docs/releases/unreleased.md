@@ -8,3 +8,4 @@
 ## Fixed
 
 - On Windows, a fresh install of Stim no longer picks up cross-spawn 7.1.0, which runs `npm` and other batch shims by their bare name in a way that makes npm look for its own files in the current directory (`Cannot find module ...\node_modules\npm\bin\npm-prefix.js`). Stim pins cross-spawn 7.0.6 until upstream fixes it. Fixes [#6659](https://github.com/appandflow/stim/issues/6659)
+- On Windows, a native build in a worktree that `stim worktree add` or `warm` filled from an npm or pnpm checkout is stored in the build cache again. Git for Windows checks `package.json`, the lockfile and patches out with CRLF line endings, so the warm no longer matched them against the source checkout's LF files, and every build printed `package-lock.json changed after the last install; the build will be installed but not cached`. The warm now compares these files without regard to line endings. Fixes [#6633](https://github.com/appandflow/stim/issues/6633)
