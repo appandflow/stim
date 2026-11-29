@@ -371,9 +371,16 @@ final class ServerController: ObservableObject {
     let environment = await engineEnvironment()
     startDetail = "Updating the Stim engine"
     defer { startDetail = nil }
+    let home = environment["HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
+    var fallbackNode: String?
+    if case .use(let found) = NodeChoice.decide(
+      system: await NodeRuntime.probe(environment: environment, home: home), managed: ManagedNode.installed(engineRoot))
+    {
+      fallbackNode = found.path
+    }
     for step in EngineInstall.updateRequests(
-      engineRoot, engine: EngineFiles.pointer(engineRoot).value, wanted: EngineInstall.wanted, environment: environment,
-      home: NSHomeDirectory())
+      engineRoot, engine: EngineFiles.pointer(engineRoot).value, wanted: EngineInstall.wanted, fallbackNode: fallbackNode,
+      environment: environment, home: NSHomeDirectory())
     {
       let result = try? await step.run()
       guard result?.succeeded == true else {

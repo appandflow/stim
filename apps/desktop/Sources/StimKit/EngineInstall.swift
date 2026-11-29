@@ -234,13 +234,17 @@ public enum EngineInstall {
   /// Moves the engine to `wanted`, the version this Desktop names, through the installed engine's `engine-select`,
   /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. An unattended promotion
   /// refuses a build marked bad and is staged while work runs; it is a person's (`--explicit`) only to clear a pin
-  /// behind Update Engine, or to switch an engine on `latest` to `next` for a prerelease. Empty without an engine, a
-  /// recorded Node or `wanted`.
+  /// behind Update Engine, or to switch an engine on `latest` to `next` for a prerelease. It runs the first Node
+  /// `current.json` records that still exists, else `fallbackNode`: a recorded Homebrew keg path is gone after `brew
+  /// upgrade`. Empty without an engine, a Node or `wanted`.
   // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
   public static func updateRequests(
-    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, environment: [String: String], home: String
+    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, fallbackNode: String?,
+    environment: [String: String], home: String
   ) -> [ProcessRequest] {
-    guard let engine, let node = engine.node.first?.path, let wanted else { return [] }
+    guard let engine, let wanted,
+      let node = engine.node.map(\.path).first(where: FileManager.default.isExecutableFile(atPath:)) ?? fallbackNode
+    else { return [] }
     let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
     let arguments =
       ["\(root.path)/\(engine.dir)/dist/engine-select.mjs", "--release", wanted.description, "--set-by", "update:desktop"]
