@@ -29,6 +29,7 @@ import * as paths from '../commands/gc/paths.ts';
 import { refreshGcReport, refreshKnownMarks, refreshKnownOutputMark } from '../daemon/mark-refresh.ts';
 import { saveGcReportCache, sweepGcReport, type GcRunPayload } from '../commands/gc.ts';
 import { answered, hungRead, pendingRead } from '../workspace/bounded-read.ts';
+import { trackReportResource } from '../report-runtime.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
 
@@ -394,7 +395,14 @@ const PAYLOAD: GcRunPayload = {
 
 function report(measuredAt: string): GcReportCache {
   const parts = { plan: measuredAt, sections: measuredAt, inventory: measuredAt };
-  return { version: GC_REPORT_CACHE_VERSION, measuredAt, parts, report: { level: 'normal' }, run: {} };
+  return {
+    version: GC_REPORT_CACHE_VERSION,
+    measuredAt,
+    parts,
+    protectedRoot: '/',
+    report: { level: 'normal' },
+    run: {},
+  };
 }
 
 test('stimd sweeps no gc report while a timed-out read of its isolate is still pending', async () => {
@@ -458,10 +466,30 @@ test('a gc report sweep that is aborted writes nothing, one that fails waits bef
   await vi.advanceTimersByTimeAsync(15 * minute);
   await hung;
   expect(sweepGcReport).toHaveBeenCalledOnce();
-  expect(log).toHaveBeenCalledWith(
-    'warn',
-    'gc_report_refresh_failed',
-    'the gc report sweep passed its 15 minute budget',
-  );
+  expect(log).toHaveBeenCalledWith('warn', 'gc_report_refresh_failed', 'The report exceeded its 900 second budget.');
   expect(readGcReportCache()).toBeNull();
+});
+
+test('a child cleanup failure of an aborted gc report sweep reaches stimd instead of being dropped', async () => {
+  vi.advanceTimersByTime(day);
+  const controller = new AbortController();
+  let started = () => {};
+  const sweeping = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  vi.mocked(sweepGcReport).mockImplementation(({ operation }) => {
+    trackReportResource(operation, new Promise<void>(() => {}), () =>
+      Promise.reject(Object.assign(new Error('a child of the sweep is still running'), { reportCleanup: true })),
+    );
+    started();
+    return new Promise(() => {});
+  });
+  const swept = refreshGcReport(testContext({ signal: controller.signal })).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  await sweeping;
+  controller.abort(new Error('stimd is stopping'));
+  await vi.advanceTimersByTimeAsync(35_000);
+  expect(await swept).toMatchObject({ message: 'a child of the sweep is still running', reportCleanup: true });
 });

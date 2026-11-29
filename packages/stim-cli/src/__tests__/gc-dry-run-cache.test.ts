@@ -10,6 +10,7 @@ import {
 } from '@stim-cli/core/state';
 import { writeCacheFile } from '../cache-file.ts';
 import { runGc } from '../commands/gc.ts';
+import { triggeringRoot } from '../stimd/passes/preview.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun } from '../stimd/passes/level-run.ts';
 
 vi.mock('../stimd/passes/level-run.ts', () => ({
@@ -67,11 +68,12 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function cache(measuredAt: string): GcReportCache {
+function cache(measuredAt: string, protectedRoot = triggeringRoot()): GcReportCache {
   const cached: GcReportCache = {
     version: GC_REPORT_CACHE_VERSION,
     measuredAt,
     parts: { plan: measuredAt, sections: measuredAt, inventory: measuredAt },
+    protectedRoot,
     report: {
       mode: 'dry-run',
       level: 'normal',
@@ -144,6 +146,25 @@ test('a cached report read at another pressure level is measured again at the le
   expect(err.join('\n')).toMatch(/measured at normal pressure and the machine measures high now/);
   expect(runMaintenanceAtLevel).toHaveBeenCalledOnce();
 });
+
+test.each([
+  ['names the workspace the writer protected', '/cached', 1],
+  ['would act on the workspace this dry run protects', '/elsewhere/app', 1, triggeringRoot()],
+  ['names neither workspace', '/elsewhere/app', 0],
+])(
+  'a cached report written from another workspace whose plan %s is read again only when it matters',
+  async (_case, writer, scans, target?: string) => {
+    const written = cache(new Date().toISOString(), writer);
+    if (target)
+      writeCacheFile(gcReportCacheFile(), {
+        ...written,
+        report: { ...written.report, actions: [{ ...action, target }] },
+      });
+    await runGc({ dryRun: true, json: true });
+    expect(JSON.parse(out[0] ?? '')).toMatchObject({ measured: { from: scans ? 'scan' : 'cache' } });
+    expect(vi.mocked(runMaintenanceAtLevel).mock.calls).toHaveLength(scans);
+  },
+);
 
 test('a --refresh scan leaves a report another writer measured later', async () => {
   const later = cache(new Date(Date.now() + 60_000).toISOString());

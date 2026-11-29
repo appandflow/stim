@@ -29,6 +29,7 @@ import { formatElapsed, formatLongDuration, plural } from '../command-output.ts'
 import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
+import { triggeringRoot } from '../stimd/passes/preview.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { writeCacheFile } from '../cache-file.ts';
@@ -325,6 +326,7 @@ export async function sweepGcReport(deps: GcDependencies): Promise<{ cache: GcRe
       version: GC_REPORT_CACHE_VERSION,
       measuredAt: parts.plan,
       parts,
+      protectedRoot: triggeringRoot(deps.operation),
       report: { ...payload },
       run: { usage: run.usage, cachePaths: run.cachePaths, sweptCachePaths: run.sweptCachePaths },
     },
@@ -556,10 +558,19 @@ async function sharedDryRun(
   const cached = opts.refresh ? null : readGcReportCache();
   if (cached) {
     const { level } = await measureLevel(deps.operation);
-    if (level === cached.report.level) return { cache: cached, from: 'cache', saved: false };
-    console.error(
-      `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
-    );
+    const root = triggeringRoot(deps.operation);
+    if (level !== cached.report.level)
+      console.error(
+        `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
+      );
+    else if (
+      cached.protectedRoot !== root &&
+      (planNames(cached, root, true) || planNames(cached, cached.protectedRoot))
+    )
+      console.error(
+        `Stim: the cached gc report protects ${cached.protectedRoot}, not the workspace this dry run protects, and its plan names one of them; measuring again in this process, which can take minutes.`,
+      );
+    else return { cache: cached, from: 'cache', saved: false };
   } else
     console.error(
       opts.refresh
@@ -570,14 +581,29 @@ async function sharedDryRun(
   return { cache, from: 'scan', saved: saveGcReportCache(cache) };
 }
 
+/**
+ * Whether the cached plan has a row naming `root` (only rows it would act on, with `acting`), so the workspace a dry
+ * run protects changes what it shows.
+ */
+function planNames(cache: GcReportCache, root: string, acting = false): boolean {
+  const { actions, discovered } = cachedPayload(cache);
+  const rows = [...(actions ?? []), ...(discovered ?? []).flatMap((checkout) => checkout.actions)];
+  const named = JSON.stringify(root).slice(1, -1);
+  return rows.some((row) => (!acting || row.outcome === 'would') && JSON.stringify(row).includes(named));
+}
+
+function cachedPayload(cache: GcReportCache): GcRunPayload {
+  return cache.report as unknown as GcRunPayload;
+}
+
 function printSharedDryRun(
   { cache, from, saved }: { cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean },
   opts: GcOptions,
 ): GcExecutionResult {
-  const payload = {
-    ...cache.report,
+  const payload: GcRunPayload = {
+    ...cachedPayload(cache),
     measured: { from, at: cache.measuredAt, parts: cache.parts },
-  } as unknown as GcRunPayload;
+  };
   const age = Date.now() - Date.parse(cache.measuredAt);
   if (from === 'cache' && age > GC_REPORT_IDLE_REFRESH_MS)
     console.error(

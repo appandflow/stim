@@ -94,6 +94,8 @@ export interface GcReportCache {
   measuredAt: string;
   /** When the sweep started reading each part, as ISO times: no row of a part is older than its time. */
   parts: Record<GcReportPart, string>;
+  /** The workspace root the plan protects, the one its writer ran from, as `stim gc` protects the caller's own. */
+  protectedRoot: string;
   /** The dry-run payload `stim gc --dry-run --json` prints. */
   report: Record<string, unknown>;
   /** The plan's internal fields the plain dry-run summary reads; carries no compatibility. */
@@ -110,6 +112,7 @@ export function readGcReportCache(file: string = gcReportCacheFile()): GcReportC
     value.version !== GC_REPORT_CACHE_VERSION ||
     !isTime(value.measuredAt) ||
     !isJsonObject(value.parts) ||
+    typeof value.protectedRoot !== 'string' ||
     !isJsonObject(value.report) ||
     !isJsonObject(value.run)
   )
@@ -120,6 +123,7 @@ export function readGcReportCache(file: string = gcReportCacheFile()): GcReportC
     version: GC_REPORT_CACHE_VERSION,
     measuredAt: value.measuredAt,
     parts: { plan, sections, inventory },
+    protectedRoot: value.protectedRoot,
     report: value.report,
     run: value.run,
   };

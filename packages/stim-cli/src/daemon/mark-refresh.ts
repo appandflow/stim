@@ -10,6 +10,7 @@ import {
   GC_REPORT_IDLE_REFRESH_MS,
 } from '@stim-cli/core/state';
 import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
@@ -17,6 +18,7 @@ import { listedRoots } from '../commands/gc/worktrees.ts';
 import { MarkInterrupted, requestMark } from './disk-owner.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
+import { runReport } from '../report-runtime.ts';
 import { markDue, markWriter, type HolderMarkScope } from './marks.ts';
 import { inheritDeclaredSpawns, operationState } from '../engine/operation-state.ts';
 import { dormantAfterMs, readCheckout, type DeviceReading } from './stages.ts';
@@ -149,8 +151,8 @@ let reportFailedAt = -Infinity;
  * Sweeps the shared gc report into `$STIM_HOME/gc/report-cache.json` right after a complete mark refresh, so its plan
  * reads fresh marks: once the cached report is `GC_REPORT_STALE_MS` old and a mark was written after it, or
  * `GC_REPORT_IDLE_REFRESH_MS` old, or read at another level than normal; not within `GC_REPORT_STALE_MS` of a failed
- * sweep or while a timed-out read of this isolate is pending. A sweep past 15 minutes fails, even one whose reads ignore
- * the abort.
+ * sweep or while a timed-out read of this isolate is pending. The sweep runs as a report with a 15 minute budget, from
+ * the home folder as stim-server's does, so its plan protects no workspace.
  */
 export async function refreshGcReport(operation: StimContext, log?: DeviceReading['log']): Promise<void> {
   // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- swept after a complete mark refresh
@@ -164,35 +166,20 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
       return;
   }
   const { sweepGcReport, saveGcReportCache } = await import('../commands/gc.ts');
-  const deadline = new AbortController();
-  const timer = setTimeout(
-    () => deadline.abort(new Error(`the gc report sweep passed its ${REPORT_BUDGET_MS / 60_000} minute budget`)),
-    REPORT_BUDGET_MS,
-  );
-  const signal = AbortSignal.any([operation.signal, deadline.signal]);
-  const bounded = { ...operation, signal };
-  inheritDeclaredSpawns(operation, bounded);
-  operationState(bounded).runSignal = signal;
+  const fromHome = { ...operation, cwd: homedir() };
+  inheritDeclaredSpawns(operation, fromHome);
   try {
-    const swept = sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(operation.env) });
-    swept.catch(() => {});
-    const { cache } = await Promise.race([
-      swept,
-      new Promise<never>((_resolve, reject) => {
-        const stop = () => reject(signal.reason);
-        if (signal.aborted) stop();
-        else signal.addEventListener('abort', stop, { once: true });
-      }),
-    ]);
-    signal.throwIfAborted();
+    const { cache } = await runReport(
+      fromHome,
+      (bounded) => sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(bounded.env) }),
+      REPORT_BUDGET_MS,
+    );
+    operation.signal.throwIfAborted();
     saveGcReportCache(cache);
   } catch (error) {
     if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
     operation.signal.throwIfAborted();
     reportFailedAt = Date.now();
-    const reason = deadline.signal.aborted ? deadline.signal.reason : error;
-    log?.('warn', 'gc_report_refresh_failed', reason instanceof Error ? reason.message : String(reason));
-  } finally {
-    clearTimeout(timer);
+    log?.('warn', 'gc_report_refresh_failed', error instanceof Error ? error.message : String(error));
   }
 }
