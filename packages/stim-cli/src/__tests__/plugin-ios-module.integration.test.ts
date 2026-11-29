@@ -1,12 +1,18 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hostSimulatorArch } from '@stim-cli/core';
 import { vi } from 'vitest';
 import { processContext } from '../cli-operation.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
+import { NATIVE_RUN_LOCK } from '../engine/native-run.ts';
+import { workspaceProcessLockPath } from '../engine/workspace-process-lock.ts';
 import { projectRegistry } from '../integrations/projects.ts';
+import type { ProjectPluginModule } from '../plugin.ts';
+import { readClaimSet } from '../ownership-claim.ts';
+import { workspaceDir } from '../workspace/paths.ts';
 
 let dir: string;
 
@@ -167,6 +173,52 @@ test.skipIf(process.platform === 'win32')('the plan drains parent-owned exec on 
   expectChildGone(pidFile);
 });
 
+const nonHostArch = hostSimulatorArch() === 'arm64' ? 'x86_64' : 'arm64';
+
+const architecturePlugin: ProjectPluginModule['createProjectPlugin'] = (host) => ({
+  ios: {
+    cacheIneligible: 'fixture',
+    configurationProblem: () => null,
+    bundleId: () => 'dev.stim.fixture',
+    simulator: () => null,
+    incremental: () => undefined,
+    async build({ arch }) {
+      const { code, stdout } = await host.exec(process.execPath, ['-p', 'process.execPath'], { timeoutMs: 5000 });
+      if (code !== 0) throw new Error('could not resolve the fixture build tool');
+      return {
+        argv: [stdout.trim(), '-e', "require('node:fs').writeFileSync('Fixture.app/arch', process.argv[1])", arch],
+        env: {},
+      };
+    },
+    result: () => ({ app: host.root + '/Fixture.app', diagnostics: [] }),
+    doctor: () => [],
+  },
+});
+
+test.each([
+  { requested: undefined, reported: hostSimulatorArch(), compiled: hostSimulatorArch() },
+  { requested: nonHostArch, reported: nonHostArch, compiled: nonHostArch },
+  { requested: 'all', reported: null, compiled: 'all' },
+] as const)(
+  'build-only reports $reported and the plugin tool builds $compiled',
+  async ({ requested, reported, compiled }) => {
+    const root = fixture(`export const createProjectPlugin = ${architecturePlugin.toString()};`);
+    const app = join(root, 'Fixture.app');
+    mkdirSync(app);
+    writeFileSync(
+      join(app, 'Info.plist'),
+      '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.fixture</string></dict></plist>',
+    );
+
+    const output = vi.fn<ReturnType<typeof processContext>['output']>();
+    const context = { ...processContext(root), output };
+    const built = await buildIosOperation(context, root, { arch: requested, remoteBuild: 'local' });
+    expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('compiling Debug with plugin.mjs'));
+    expect(built).toMatchObject({ arch: reported, bundleId: 'dev.stim.fixture' });
+    expect(readFileSync(join(built.appPath, 'arch'), 'utf8')).toBe(compiled);
+  },
+);
+
 test.skipIf(process.platform === 'win32')('build-only drains parent-owned exec on a scheme refusal', async () => {
   const pidFile = join(dir, 'child.pid');
   const root = fixture(`${hostChild(pidFile)}
@@ -186,6 +238,72 @@ test.skipIf(process.platform === 'win32')('build-only drains parent-owned exec o
   });
   expectChildGone(pidFile);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'parallel host exec keeps the native claim pending and drains before the build starts',
+  async () => {
+    const pidFile = join(dir, 'child.pid');
+    const ready = join(dir, 'short-child-finished');
+    const release = join(dir, 'release-build');
+    const buildStarted = join(dir, 'build-started');
+    const late = join(dir, 'late-exec');
+    const buildScript = join(dir, 'build.cjs');
+    const paths = JSON.stringify({ pidFile, ready, release, buildStarted, late, buildScript });
+    const root = fixture(`${hostChild(pidFile)}
+      import { writeFileSync } from 'node:fs';
+      const { ready, release, buildStarted, late, buildScript } = ${paths};
+      export const createProjectPlugin = (host) => ({ ios: {
+        ...${ios},
+        build: async () => {
+          await start(host);
+          await host.exec(process.execPath, ['-e', ''], { timeoutMs: 5000 });
+          writeFileSync(ready, '');
+          while (!existsSync(release)) await new Promise((resolve) => setTimeout(resolve, 10));
+          const timer = setInterval(() => {
+            if (!existsSync(buildStarted)) return;
+            clearInterval(timer);
+            void host.exec(process.execPath, ['-e', 'require("node:fs").writeFileSync(process.argv[1], "")', late],
+              { timeoutMs: 5000 }).catch(() => writeFileSync(late, 'refused'));
+          }, 10);
+          return { argv: [process.execPath, buildScript], env: {} };
+        },
+      } });
+    `);
+    writeFileSync(
+      buildScript,
+      `const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+       const { pidFile, buildStarted, late } = ${paths};
+       try {
+         process.kill(Number(readFileSync(pidFile)), 0);
+         writeFileSync(buildStarted, 'overlap');
+       } catch (error) {
+         if (error.code !== 'ESRCH') throw error;
+         writeFileSync(buildStarted, 'drained');
+       }
+       const timer = setInterval(() => {
+         if (existsSync(late)) clearInterval(timer);
+       }, 10);
+       setTimeout(() => clearInterval(timer), 3000).unref();`,
+    );
+
+    const build = buildIosOperation(processContext(root), root, { remoteBuild: 'local' });
+    async function checkClaim() {
+      try {
+        await vi.waitFor(() => expect(existsSync(ready)).toBe(true), { timeout: 5000 });
+        expect(alive(Number(readFileSync(pidFile, 'utf8')))).toBe(true);
+        const lock = workspaceProcessLockPath(workspaceDir(root), NATIVE_RUN_LOCK, true);
+        expect(readClaimSet(lock).live).toEqual([expect.objectContaining({ childDeclared: true, child: null })]);
+      } finally {
+        writeFileSync(release, '');
+      }
+    }
+    await Promise.all([expect(build).rejects.toMatchObject({ code: 'STIM_BUILD_FAILED' }), checkClaim()]);
+    expect(readFileSync(buildStarted, 'utf8')).toBe('drained');
+    expect(readFileSync(late, 'utf8')).toBe('refused');
+    expectChildGone(pidFile);
+  },
+  15_000,
+);
 
 test.skipIf(process.platform === 'win32')(
   'selected iOS doctor drains parent-owned exec before giving findings',

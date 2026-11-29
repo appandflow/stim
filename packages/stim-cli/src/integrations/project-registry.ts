@@ -116,7 +116,7 @@ function operationSelection(
   };
 }
 
-function moduleIosProblem(root: string, plugin: string): ProjectProblem | null {
+export function moduleIosProblem(root: string, plugin: string): ProjectProblem | null {
   try {
     const project = builtInProjectFolder(root);
     return project === null

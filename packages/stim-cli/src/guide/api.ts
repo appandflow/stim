@@ -393,16 +393,15 @@ excludes the whole folder, including Android-only projects and macOS Xcode
 containers. Stim skips loading if it cannot read project markers. Version 1 and
 manifest-only Android targets still yield per operation.
 
-The module exports createProjectPlugin(host). The host exposes root, signal
-and exec(file, args, { timeoutMs, env }). Exec runs in the project root without
-a shell and returns { code, stdout, stderr }. The factory returns { ios }
-with functions for the bundle ID, scheme check, build command with an absolute
-program path, and built app. Stim owns the simulator, build and launch.
-Plugin iOS builds skip caching and offload. Startup and each member call
-have separate 30-second limits. Module failures in iOS commands report
-STIM_NO_PROJECT and name the plugin. Stim ends the worker and drains host.exec at operation exit.
-The worker isolates module lifetime and shares Stim's OS permissions.
-Directly spawned children are outside host.exec cleanup.
+createProjectPlugin(host) returns { ios }. Members return data or a Promise.
+The build names an absolute executable and receives arch (arm64, x86_64 or all).
+host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
+in root without a shell and returns { code, stdout, stderr }. Stim owns the
+simulator, build and launch. Plugin iOS builds skip caching and offload.
+Startup and each member have separate 30-second limits. Module failures
+report STIM_NO_PROJECT and name the plugin. On exit Stim ends the worker
+and drains host.exec. The worker shares Stim's OS permissions. Directly
+spawned children are outside host.exec cleanup.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a

@@ -275,7 +275,10 @@ the plugin's own module:
 - It returns `{ ios }` (`ProjectPluginIos`): plain functions that give the
   app's bundle id, check `--scheme` and `--configuration`, return the build's
   program (an absolute path, which may be inside the project), arguments and
-  environment, and read the built `.app` from the build's output.
+  environment, and read the built `.app` from the build's output. Each
+  member can return data directly or in a Promise. The build receives the
+  effective simulator artifact architecture in `arch` (`arm64`, `x86_64`,
+  or `all` for a universal simulator app).
 - `stim ios` boots the workspace's own simulator, runs that build, installs
   the app and launches it as a native process with no Metro. The build is
   never cached and never runs on a build machine.

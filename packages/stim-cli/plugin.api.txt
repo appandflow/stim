@@ -310,15 +310,15 @@
 [project] interface ProjectPluginHost { @@2p timeoutMs: number;
 [project] interface ProjectPluginIos {
 [project] interface ProjectPluginIos { @@1 build(input: {
-[project] interface ProjectPluginIos { @@1 bundleId(root: string): string | null;
+[project] interface ProjectPluginIos { @@1 bundleId(root: string): Awaitable<string | null>;
 [project] interface ProjectPluginIos { @@1 cacheIneligible: string;
-[project] interface ProjectPluginIos { @@1 configurationProblem(scheme: string | undefined, configuration: string | null | undefined): {
-[project] interface ProjectPluginIos { @@1 doctor(): ProjectPluginFinding[];
-[project] interface ProjectPluginIos { @@1 incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): boolean | undefined;
+[project] interface ProjectPluginIos { @@1 configurationProblem(scheme: string | undefined, configuration: string | null | undefined): Awaitable<{
+[project] interface ProjectPluginIos { @@1 doctor(): Awaitable<ProjectPluginFinding[]>;
+[project] interface ProjectPluginIos { @@1 incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
 [project] interface ProjectPluginIos { @@1 result(run: {
-[project] interface ProjectPluginIos { @@1 simulator(root: string): {
-[project] interface ProjectPluginIos { @@1 } | null;
-[project] interface ProjectPluginIos { @@1p }): {
+[project] interface ProjectPluginIos { @@1 simulator(root: string): Awaitable<{
+[project] interface ProjectPluginIos { @@1 } | null>;
+[project] interface ProjectPluginIos { @@1p }): Awaitable<{
 [project] interface ProjectPluginIos { @@2 app: string | null;
 [project] interface ProjectPluginIos { @@2 argv: [string, ...string[]];
 [project] interface ProjectPluginIos { @@2 buildOnly: {
@@ -327,6 +327,7 @@
 [project] interface ProjectPluginIos { @@2 message: string;
 [project] interface ProjectPluginIos { @@2 reason: string;
 [project] interface ProjectPluginIos { @@2 remedy: string;
+[project] interface ProjectPluginIos { @@2p arch: "arm64" | "x86_64" | "all";
 [project] interface ProjectPluginIos { @@2p configuration: string | null;
 [project] interface ProjectPluginIos { @@2p env: NodeJS.ProcessEnv;
 [project] interface ProjectPluginIos { @@2p error: string | null;
@@ -348,6 +349,7 @@
 [project] interface ProjectPluginModule { @@1 createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets | Promise<ProjectPluginTargets>;
 [project] interface ProjectPluginTargets {
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;
+[project] type Awaitable<T> = T | Promise<T>;
 [project] type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
 [project] type ProjectPluginIosTarget = Record<string, never>;
 [transport] declare const TRANSPORT_API_VERSION: 1;

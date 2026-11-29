@@ -80,9 +80,12 @@ export interface ProjectPluginFinding {
   fix: string | null;
 }
 
+type Awaitable<T> = T | Promise<T>;
+
 /**
  * The iOS build of a project type, as plain functions over plain data. Stim keeps the simulator, the launch, the logs
  * and the build's process: it runs the program `build` returns and reads the app `result` names.
+ * Each method can return its data directly or in a Promise.
  */
 export interface ProjectPluginIos {
   /** Why Stim never caches this project's builds. */
@@ -91,28 +94,33 @@ export interface ProjectPluginIos {
   configurationProblem(
     scheme: string | undefined,
     configuration: string | null | undefined,
-  ): { message: string; remedy: string } | null;
+  ): Awaitable<{ message: string; remedy: string } | null>;
   /** The app's bundle id, read before a build; null when the project does not say. */
-  bundleId(root: string): string | null;
+  bundleId(root: string): Awaitable<string | null>;
   /** Why a build needs a simulator of its own; Stim then refuses a hosted simulator and a build-only run. */
-  simulator(root: string): { reason: string; buildOnly: { message: string; remedy: string } } | null;
+  simulator(root: string): Awaitable<{ reason: string; buildOnly: { message: string; remedy: string } } | null>;
   /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. */
-  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): boolean | undefined;
+  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
   /**
    * The build to run in `root` with no shell: `argv[0]` is an absolute path, which may be inside the project.
    * `simulator` is the udid of the booted simulator the build runs next to, or null for none.
+   * `arch` is the effective simulator artifact architecture, or `all` for a universal simulator app.
    */
-  build(input: { root: string; configuration: string | null; simulator: string | null; env: NodeJS.ProcessEnv }): {
-    argv: [string, ...string[]];
+  build(input: {
+    root: string;
+    configuration: string | null;
+    simulator: string | null;
+    arch: 'arm64' | 'x86_64' | 'all';
     env: NodeJS.ProcessEnv;
-  };
+  }): Awaitable<{ argv: [string, ...string[]]; env: NodeJS.ProcessEnv }>;
   /** The built `.app` and the failure diagnostics, read from the build's output lines and exit; `error` is a spawn failure. */
-  result(run: { lines: readonly string[]; exitCode: number | null; error: string | null }): {
-    app: string | null;
-    diagnostics: string[];
-  };
+  result(run: {
+    lines: readonly string[];
+    exitCode: number | null;
+    error: string | null;
+  }): Awaitable<{ app: string | null; diagnostics: string[] }>;
   /** What `stim doctor` reports for a project of this type. */
-  doctor(): ProjectPluginFinding[];
+  doctor(): Awaitable<ProjectPluginFinding[]>;
 }
 
 /** The targets a project plugin's module serves; `ios` when the manifest declares `targets.ios`. */

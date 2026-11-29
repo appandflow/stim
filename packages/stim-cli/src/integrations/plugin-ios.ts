@@ -27,6 +27,7 @@ import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { iosSyncPlan } from '../offload/signing-files.ts';
+import type { ProjectPluginIos } from '../project-plugin.ts';
 import {
   parseIosRemote,
   remoteIosSetting,
@@ -62,13 +63,7 @@ export interface IosPlugin {
   simulator(root: string): Awaitable<{ reason: string; buildOnly: { message: string; remedy: string } } | null>;
   /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. */
   incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
-  /** The build to run, with no shell; `simulator` is the udid the build runs next to, or null for none. */
-  build(input: {
-    root: string;
-    configuration: string | null;
-    simulator: string | null;
-    env: NodeJS.ProcessEnv;
-  }): Awaitable<{ argv: [string, ...string[]]; env: NodeJS.ProcessEnv }>;
+  build: ProjectPluginIos['build'];
   /** The built app's path and the failure diagnostics, read from the build's output and exit; `error` is a spawn failure. */
   result(run: {
     lines: readonly string[];
@@ -158,6 +153,7 @@ export async function runPluginIosBuild(
     root,
     configuration,
     simulator,
+    arch = 'all',
     env,
     logWriter,
     onHeartbeat,
@@ -166,13 +162,14 @@ export async function runPluginIosBuild(
     root: string;
     configuration: string | null;
     simulator: string | null;
+    arch?: Parameters<IosPlugin['build']>[0]['arch'];
     env: NodeJS.ProcessEnv;
     logWriter: NdjsonWriter;
     onHeartbeat: (line: string) => void;
     estimateMs: number | null;
   },
 ): Promise<IosCompileResult> {
-  const { argv, env: buildEnv } = await ios.build({ root, configuration, simulator, env });
+  const { argv, env: buildEnv } = await ios.build({ root, configuration, simulator, arch, env });
   const run = await runCaptured({
     cmd: argv[0],
     args: argv.slice(1),
@@ -223,6 +220,7 @@ async function compile(
       root,
       configuration: context.configuration,
       simulator,
+      arch: context.target.arch ?? context.target.keyArch ?? 'all',
       env: context.operation?.env ?? {},
       logWriter: context.logWriter(),
       onHeartbeat: context.note,

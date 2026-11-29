@@ -209,6 +209,30 @@ test('no module is imported in a root of another project type, by any registry m
   ]);
 });
 
+test('retained iOS loaders refuse to import after the root becomes a built-in project', async () => {
+  const sentinel = join(home, 'imported');
+  setPlugins(plugin('sentinel', sentinelSource(sentinel)));
+  const at = root('fixture', { [MARKER]: '' });
+  const selected = projectRegistry.selectIos(at);
+  if (!('load' in selected)) throw new Error(selected.problem.message);
+  const [doctor] = await projectRegistry.selectDoctor(at, 'ios').load();
+  if (!doctor) throw new Error('expected an iOS doctor');
+
+  write(join(at, 'Package.swift'));
+  await expect(withIosOperationScope(processContext(at), (scope) => selected.load({}, scope))).rejects.toMatchObject({
+    code: 'STIM_NO_PROJECT',
+    message: expect.stringContaining('Swift package'),
+  });
+  expect(await doctor.inspect(doctorContext(at, 'ios'))).toEqual([
+    expect.objectContaining({
+      level: 'cost',
+      detail: expect.stringContaining('Swift package'),
+      fix: 'Run the plugin from its own project folder.',
+    }),
+  ]);
+  expect(existsSync(sentinel)).toBe(false);
+});
+
 test('a conventional native folder refuses a module when the parent manifest cannot be classified', async () => {
   const sentinel = join(home, 'imported');
   setPlugins(plugin('sentinel', sentinelSource(sentinel)));
@@ -385,7 +409,7 @@ test('a build program that is not an absolute path refuses the build', async () 
   if (!match) throw new Error('the fixture plugin does not match its root');
   await withIosOperationScope(processContext(own), async (scope) => {
     const { ios } = await loadPluginIos(match, own, scope);
-    await expect(ios.build({ root: own, configuration: null, simulator: null, env: {} })).rejects.toThrow(
+    await expect(ios.build({ root: own, configuration: null, simulator: null, arch: 'all', env: {} })).rejects.toThrow(
       /its ios\.build\(\) returned the program "build\.sh", not an absolute path/,
     );
     expect(await ios.incremental(own, null, {})).toBeUndefined();

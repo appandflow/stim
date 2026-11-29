@@ -7,10 +7,13 @@ import { processContext } from '../cli-operation.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
 import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
+import { operationState } from '../engine/operation-state.ts';
+import { fenceDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginIosDoctor } from './plugin-ios.ts';
+import { moduleIosProblem } from './project-registry.ts';
 import {
   containedModule,
   PROJECT_API_VERSION,
@@ -44,12 +47,58 @@ function failure(plugin: PluginMatch, root: string, why: string): Error {
 }
 
 function execHost(root: string, { context }: IosOperationScope, signal: AbortSignal) {
-  const pending = new Set<Promise<unknown>>();
-  let cleanupFailure: unknown;
-  const controller = new AbortController();
-  const childSignal = AbortSignal.any([signal, controller.signal]);
+  function execWindow() {
+    const controller = new AbortController();
+    const childSignal = AbortSignal.any([signal, controller.signal]);
+    const pending = new Set<Promise<unknown>>();
+    let fence: ReturnType<typeof fenceDeclaredSpawns> | undefined;
+    let closing: Promise<void> | undefined;
+    return {
+      start(args: Parameters<ProjectPluginHost['exec']>) {
+        const child = run(
+          childSignal,
+          () => {
+            if (operationState(context).declaring.size) fence ??= fenceDeclaredSpawns(context);
+          },
+          ...args,
+        );
+        pending.add(child);
+        void child.then(
+          () => pending.delete(child),
+          (error: unknown) => {
+            if (unresolvedCleanup(error)) cleanupFailure ??= error;
+            pending.delete(child);
+          },
+        );
+        return child;
+      },
+      close() {
+        controller.abort();
+        return (closing ??= (async () => {
+          await Promise.allSettled(pending);
+          try {
+            await fence?.finish(cleanupFailure);
+          } catch (error) {
+            cleanupFailure = error;
+          }
+        })());
+      },
+    };
+  }
 
-  const run: ProjectPluginHost['exec'] = async (file, args, options) => {
+  let window: ReturnType<typeof execWindow> | undefined;
+  let cleanupFailure: unknown;
+  let closed = false;
+  let tail = Promise.resolve();
+  const checkCleanup = () => {
+    if (cleanupFailure) throw cleanupFailure;
+  };
+
+  const run = async (
+    childSignal: AbortSignal,
+    protect: () => void,
+    ...[file, args, options]: Parameters<ProjectPluginHost['exec']>
+  ): ReturnType<ProjectPluginHost['exec']> => {
     childSignal.throwIfAborted();
     if (!isString(file) || !Array.isArray(args) || !args.every(isString))
       throw new TypeError('host.exec needs a program and an array of string arguments');
@@ -62,12 +111,14 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
     const childEnv = Object.fromEntries(
       Object.entries({ ...context.env, ...env }).filter((pair): pair is [string, string] => pair[1] !== undefined),
     );
+    protect();
     try {
       const stdout = await getExecutor().runFileAsync(file, [...args], {
         timeoutMs,
         signal: childSignal,
         context,
         declareFor: context,
+        cleanupOnExit: true,
         cwd: root,
         env: childEnv,
         untrimmed: true,
@@ -93,22 +144,33 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
   };
   return {
     exec(...args: Parameters<ProjectPluginHost['exec']>) {
-      const child = run(...args);
-      pending.add(child);
-      const settled = () => pending.delete(child);
-      void child.then(settled, (error: unknown) => {
-        if (unresolvedCleanup(error)) cleanupFailure ??= error;
-        settled();
+      if (closed || !window) throw new Error('host.exec requires an active project plugin call');
+      return window.start(args);
+    },
+    invoke<T>(call: () => Promise<T>): Promise<T> {
+      const result = tail.then(async () => {
+        checkCleanup();
+        const active = execWindow();
+        window = active;
+        try {
+          return await call();
+        } finally {
+          await active.close();
+          window = undefined;
+          checkCleanup();
+        }
       });
-      return child;
+      tail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
     },
     async dispose() {
-      controller.abort();
-      await Promise.allSettled(pending);
+      closed = true;
+      await window?.close();
     },
-    checkCleanup() {
-      if (cleanupFailure) throw cleanupFailure;
-    },
+    checkCleanup,
   };
 }
 
@@ -126,18 +188,24 @@ function describe(value: unknown): string {
   }
 }
 
-function checkedIos(worker: KitWorker, cacheIneligible: string, fail: (why: string) => Error): IosPlugin {
+function checkedIos(
+  worker: KitWorker,
+  cacheIneligible: string,
+  fail: (why: string) => Error,
+  invoke: ReturnType<typeof execHost>['invoke'],
+): IosPlugin {
   const call = async <T>(
     member: keyof Omit<IosPlugin, 'cacheIneligible'>,
     args: unknown[],
     valid: (value: unknown) => value is T,
   ): Promise<T> => {
-    let value: unknown;
-    try {
-      value = await worker.call(member, ...args);
-    } catch (error) {
-      throw fail(`its ios.${member}() failed: ${reason(error)}`);
-    }
+    const value = await invoke(async () => {
+      try {
+        return await worker.call(member, ...args);
+      } catch (error) {
+        throw fail(`its ios.${member}() failed: ${reason(error)}`);
+      }
+    });
     if (!valid(value)) throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`);
     return value;
   };
@@ -273,19 +341,31 @@ export async function loadPluginIos(
   const { context } = scope;
   const runSignal = runCancellationSignal(context);
   const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
-  const { exec, dispose, checkCleanup } = execHost(root, scope, signal);
-  const opening = startKitWorker({
-    href: pathToFileURL(found.file).href,
-    factory: 'createProjectPlugin',
-    env: context.env,
-    project: { id: plugin.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
-    host: { exec },
-    disposeHost: dispose,
-    timeoutMs: LOAD_TIMEOUT_MS,
+  const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
+  let started: ReturnType<typeof startKitWorker> | undefined;
+  const opening = invoke(() => {
+    const problem = moduleIosProblem(root, plugin.package);
+    if (problem)
+      throw Object.assign(new Error(problem.message), {
+        code: 'STIM_NO_PROJECT',
+        projectPluginFailure: true,
+        remedy: problem.remedy,
+      });
+
+    started = startKitWorker({
+      href: pathToFileURL(found.file).href,
+      factory: 'createProjectPlugin',
+      env: context.env,
+      project: { id: plugin.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
+      host: { exec },
+      disposeHost: dispose,
+      timeoutMs: LOAD_TIMEOUT_MS,
+    });
+    return started;
   });
   scope.own(async () => {
-    const worker = await opening;
-    if (!('unavailable' in worker)) await worker.terminate();
+    const worker = await started;
+    if (worker && !('unavailable' in worker)) await worker.terminate();
     checkCleanup();
   });
   const worker = await opening;
@@ -296,7 +376,7 @@ export async function loadPluginIos(
     name: plugin.project.name,
     version: isJsonObject(manifest) && isString(manifest.version) ? manifest.version : '',
     buildTool: module,
-    ios: checkedIos(worker, worker.project.cacheIneligible, fail),
+    ios: checkedIos(worker, worker.project.cacheIneligible, fail, invoke),
     offload: LOCAL_ONLY,
   };
 }
