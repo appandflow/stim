@@ -213,10 +213,18 @@ stim settings set recording.enabled false --scope machine
 
 ### Engine updates
 
-`engine.autoUpdate` (default `auto`): `stimd` moves the engine to the newest
-release on its channel by itself when Stim Desktop or a service installed it.
-`on` and `off` force it. `off` also stops `stimd` from updating an installed
-Stim Host to the version this release pins.
+`engine.autoUpdate` (default `off`): Stim does not update the engine or Stim
+Host by itself. `stim guide` and `stim engine status` name a newer release with
+`stim engine update`, which moves the engine when you run it, and the setting
+that turns automatic updates on. `on` lets `stimd` move the engine to the newest
+release in its major on its channel and update an installed Stim Host to the
+version that release pins. `auto` does the same for an engine Stim Desktop
+installed or a service runs, and only Stim Host for any other. A new major is
+never automatic: run `stim engine update` to move to it.
+
+```bash
+stim settings set engine.autoUpdate on --scope machine
+```
 
 ### Runaway Apple background services
 

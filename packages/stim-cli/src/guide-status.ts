@@ -1,7 +1,9 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { getConfigDir, getProject, upsertProject, withConfigLockAsync } from './workspace/config.ts';
+import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
+import { engineRoot, readRecords } from './engine-store/store.ts';
+import { loadServerCli } from './server-cli.ts';
 import { projectRegistry } from './integrations/projects.ts';
 import type { DoctorPlatform } from './diagnostics/doctor.ts';
 import { compareStimVersions } from './diagnostics/stim-installations.ts';
@@ -10,6 +12,7 @@ import { readSettingsContext, unknownEntries } from './workspace/settings-payloa
 import {
   isJsonObject,
   parseUnit,
+  readHelperHeartbeat,
   RETIRED_SETTING_KEYS,
   UPGRADE_GUIDE_URL,
   type DoctorRunRecord,
@@ -79,7 +82,7 @@ interface UpdateCache {
   latest: string | null;
 }
 
-function readUpdateCache(): UpdateCache | null {
+export function readUpdateCache(): UpdateCache | null {
   try {
     const parsed = JSON.parse(readFileSync(updateCacheFile(), 'utf-8'));
     if (typeof parsed?.checkedAt !== 'string') return null;
@@ -140,7 +143,45 @@ interface GuideStatusFacts {
   running: string;
   leftovers: string[];
   doctor: DoctorDue[];
-  latest: string | null;
+  updates: string[];
+}
+
+const AUTO_UPDATE_ON = 'to take updates by itself:  stim settings set engine.autoUpdate on --scope machine';
+
+/**
+ * One line each for a newer stim than `running` (`latest`) and for a Stim Host in `~/Applications` older than the one
+ * this build pins, naming the command that updates it and, while `engine.autoUpdate` is unset or `off`, the setting.
+ * Reads only local files besides what the caller fetched.
+ */
+// @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
+export async function updateSuggestions(
+  running: string,
+  latest: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string[]> {
+  let setting: unknown;
+  let engine = false;
+  try {
+    setting = loadConfig()?.engine?.autoUpdate;
+    engine = readRecords(engineRoot(env)).current !== null;
+  } catch {}
+  const hint = setting === 'on' || setting === 'auto' ? '' : `; ${AUTO_UPDATE_ON}`;
+  const lines: string[] = [];
+  if (latest && !engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@latest`);
+  else if (latest && majorOf(latest) !== majorOf(running))
+    lines.push(
+      `stim ${latest} is a new major (running ${running}), which automatic updates do not take:  stim engine update`,
+    );
+  else if (latest) lines.push(`stim ${latest} is available (running ${running}):  stim engine update${hint}`);
+  if (process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
+    try {
+      const host = (await loadServerCli()).olderHostApp();
+      const command = readHelperHeartbeat() ? 'stim service install --helper' : 'stim service install';
+      if (host)
+        lines.push(`Stim Host ${host.installed} is older than the ${host.pinned} this stim pins:  ${command}${hint}`);
+    } catch {}
+  }
+  return lines;
 }
 
 const majorOf = (version: string | undefined): number | null => {
@@ -316,7 +357,7 @@ async function upgradeLeftovers(
   return found;
 }
 
-function renderGuideStatus({ running, leftovers, doctor, latest }: GuideStatusFacts): string | null {
+function renderGuideStatus({ leftovers, doctor, updates }: GuideStatusFacts): string | null {
   const lines: string[] = [];
   if (leftovers.length)
     lines.push(
@@ -328,7 +369,7 @@ function renderGuideStatus({ running, leftovers, doctor, latest }: GuideStatusFa
     const command = doctor.length === 1 ? `stim doctor --platform ${doctor[0]?.platform}` : 'stim doctor';
     lines.push(`  Doctor is due for ${named}.`, `  Run before native work:  ${command}`);
   }
-  if (latest) lines.push(`  stim ${latest} is available (running ${running}):  npm install -g stim@latest`);
+  for (const update of updates) lines.push(`  ${update}`);
   if (!lines.length) return null;
   return ['STATUS', ...lines].join('\n');
 }
@@ -369,5 +410,5 @@ export async function guideStatus({
   }
   const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
   const latest = await checkForUpdate(running, { now, fetch: fetchImpl });
-  return renderGuideStatus({ running, leftovers, doctor, latest });
+  return renderGuideStatus({ running, leftovers, doctor, updates: await updateSuggestions(running, latest, env) });
 }

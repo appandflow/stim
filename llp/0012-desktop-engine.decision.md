@@ -198,9 +198,54 @@ Chosen by the implementing agent, not the maintainer: the 15 minute sweep
 budget, the 5 minute retry after a failed first sweep, Desktop's poll
 intervals, and stim-server taking a newer file on reads rather than watching it.
 
+## Engine updates are opt-in
+
+stimd moves the machine engine and replaces an older Stim Host in
+`~/Applications` only when `engine.autoUpdate` says so. The default is `off`,
+and an unset setting reads as `off` in both places that decide (`autoUpdateOn`
+and `keepHostCurrent`). `on` updates every engine; `auto` keeps its earlier
+meaning, the engine of Stim Desktop or a service plus Stim Host for any engine.
+The team's machines set `on` in their machine config.
+
+With updates off, Stim still says when one exists. The `stim guide` STATUS
+block, from the registry check it already caches for a day with a two second
+timeout, prints one line for a newer stim: `stim engine update` when an engine
+is installed, followed by `stim settings set engine.autoUpdate on --scope
+machine` while the setting is unset or `off`. It prints one line for a Stim
+Host older than the running build pins, read from the bundle's Info.plist.
+`stim engine status` prints the same lines from the cached answer and from
+stimd's last check, with no network call. A phone that speaks a newer phone API
+keeps its existing update card; stimd checks for a newer engine on its hello
+only under `on` or `auto`.
+
+An automatic update stays within the engine's major. stimd reads the channel's
+tag and published versions in one `npm view` and moves to the tag when it is in
+the same major, otherwise to the newest release of the engine's major on that
+channel, stable only on `latest`. It records a tag of a later major in
+`update-check.json`, and `stim engine status` names it with `stim engine
+update`. A person's `stim engine update` follows the channel's tag across a
+major: they asked, and a major only changes a frozen surface (RELEASE.md, rule
+6), whose migration the release notes give.
+
+Maintainer decision: "Can we default to no auto update, but turn on on our machies", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Maintainer decision: "We should keep suggesting to update and turn on autoupdate but i think it is better off", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Maintainer decision: "Also does it consider major versions? I think auto update shound not update past majors", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Chosen by the implementing agent, not the maintainer: keeping `auto` as a
+choice with its earlier meaning; reusing the `stim guide` STATUS check and
+`stim engine status` as the places that suggest the update rather than adding
+one; the Stim Host command chosen by the helper's heartbeat file; manual
+`stim engine update` crossing a major; and leaving Desktop's own engine moves
+alone: a Desktop that needs a newer engine than the installed one still runs
+`stim engine update` (at once for an engine it installed), and Desktop's
+build-machine updates stay behind their own preference.
+
 ## Code
 
 - [Home and socket discovery](../apps/desktop/Sources/StimKit/StimHome.swift), [machine engine paths](../apps/desktop/Sources/StimKit/EngineState.swift), [server lifecycle](../apps/desktop/Sources/StimDesktop/ServerController.swift), and [paired endpoint validation](../apps/desktop/Sources/StimKit/PairingPayload.swift).
 - [Failing a command whose stimd went away](../packages/stim-cli/src/daemon/client.ts).
 - [stimd socket](../packages/stim-cli/src/stimd/main.ts) and [Desktop bootstrap proof](../packages/server/src/desktop-bootstrap.ts).
 - [The cached gc report](../packages/server/src/desktop-reports.ts) and [Desktop's polls](../apps/desktop/Sources/StimStores/GcReportStore.swift).
+- [Automatic engine updates](../packages/stim-cli/src/stimd/auto-update.ts), [Stim Host updates](../packages/stim-cli/src/stimd/host-update.ts) and [the update suggestions](../packages/stim-cli/src/guide-status.ts).

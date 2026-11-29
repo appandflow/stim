@@ -14,11 +14,13 @@ let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'stim-guide-status-'));
   process.env.STIM_HOME = home;
+  process.env.STIM_ENGINE_ROOT = join(home, 'engine');
   delete process.env.STIM_NO_UPDATE_CHECK;
 });
 
 afterEach(() => {
   delete process.env.STIM_HOME;
+  delete process.env.STIM_ENGINE_ROOT;
   delete process.env.STIM_NO_UPDATE_CHECK;
   rmSync(home, { recursive: true, force: true });
 });
@@ -126,6 +128,37 @@ test('guideStatus skips the doctor lines when the config is corrupt instead of r
   expect(status).toContain('stim 1.5.0 is available');
   expect(status).not.toContain('Doctor');
 });
+
+test.each<[string, string, unknown, RegExp, boolean]>([
+  [
+    'the unset default',
+    '2.5.0',
+    undefined,
+    /stim 2\.5\.0 is available \(running 2\.4\.0\): {2}stim engine update/,
+    true,
+  ],
+  [
+    'engine.autoUpdate on',
+    '2.5.0',
+    'on',
+    /stim 2\.5\.0 is available \(running 2\.4\.0\): {2}stim engine update$/m,
+    false,
+  ],
+  ['a new major', '3.0.0', undefined, /stim 3\.0\.0 is a new major .*: {2}stim engine update$/m, false],
+])(
+  'with an engine installed, guideStatus suggests stim engine update under %s',
+  async (_name, latest, setting, line, hint) => {
+    mkdirSync(join(home, 'engine'));
+    writeFileSync(
+      join(home, 'engine', 'current.json'),
+      JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa' }),
+    );
+    if (setting) writeFileSync(join(home, 'config.json'), JSON.stringify({ engine: { autoUpdate: setting } }));
+    const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch(latest).fetch });
+    expect(status).toMatch(line);
+    expect(status?.includes('stim settings set engine.autoUpdate on --scope machine')).toBe(hint);
+  },
+);
 
 test('guideStatus sends a home and project an earlier Stim left to the migration guide until they are migrated', async () => {
   const root = appRoot();

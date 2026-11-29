@@ -586,8 +586,8 @@ stim engine rollback
 ```
 
 The engine is the one Stim build every copy on the machine runs. `status`
-shows it and its previous build. `update` moves it to the newest version on
-its channel. `use <version|path>` pins a version or a built checkout, with
+shows it and its previous build, and names a newer release when one is known.
+`update` moves it to the newest version on its channel, a new major included. `use <version|path>` pins a version or a built checkout, with
 `--channel latest|next` to pick a channel. `rollback` runs the previous build,
 and `--restore-state` also puts back the state snapshot taken before a newer
 build migrated the home. `install` makes this copy the engine and `uninstall`

@@ -586,8 +586,8 @@ signature, and it only needs a new version when the launcher changes.
    `stim` release (or checkout build), `install` downloads that zip,
    checks the digest and the team's Developer ID signature, and installs
    `~/Applications/Stim Host.app` (`dev.stim.host`). stimd also installs it at
-   start over an older Stim Host already in `~/Applications`, unless
-   `engine.autoUpdate` is `off`, and the helper of a replaced bundle exits so
+   start over an older Stim Host already in `~/Applications` when
+   `engine.autoUpdate` is `on` or `auto` (the default is `off`), and the helper of a replaced bundle exits so
    launchd starts the new one. A Mac that had Stim Host
    Dev keeps that bundle in `~/Applications`; its owner can delete it and its
    System Settings entries after the switch. Update the paragraphs that

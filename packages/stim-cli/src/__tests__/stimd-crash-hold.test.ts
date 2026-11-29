@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { autoUpdateOn } from '../stimd/auto-update.ts';
+import { autoUpdateOn, autoUpdateTarget } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
 import { loadConfig } from '../workspace/config.ts';
 import { classifyFailure, crashLoopAction } from '../stimd/crash-hold.ts';
@@ -92,8 +92,39 @@ describe('engine.autoUpdate', () => {
     ['an engine installed through npx', 'auto', 'install:npx', false, false],
     ['the setting turned on for a plain install', 'on', 'install:machine', false, true],
     ['the setting turned off for a Desktop install', 'off', 'install:desktop', true, false],
+    ['the unset default for a Desktop install a service runs', undefined, 'install:desktop', true, false],
   ])('%s', (_name, setting, installedBy, service, on) => {
     expect(autoUpdateOn(setting, installedBy, service)).toBe(on);
+  });
+});
+
+describe('automatic update target', () => {
+  const packument = (tags: { latest?: string; next?: string }, versions: string[]) => ({
+    'dist-tags': tags,
+    versions: Object.fromEntries(versions.map((version) => [version, {}])),
+  });
+  const published = ['2.4.0', '2.5.0', '2.6.0-next.2', '3.0.0-next.1', '3.0.0', '3.1.0'];
+  it.each<[string, 'latest' | 'next', { latest?: string; next?: string }, string, string | null, string | null]>([
+    ['moves to a tip in the same major', 'latest', { latest: '2.5.0' }, '2.4.0', '2.5.0', null],
+    [
+      'stops at the newest stable of its major when latest is a new major',
+      'latest',
+      { latest: '3.1.0' },
+      '2.4.0',
+      '2.5.0',
+      '3.1.0',
+    ],
+    [
+      'takes a prerelease of its major on next',
+      'next',
+      { next: '3.0.0-next.1' },
+      '2.5.0',
+      '2.6.0-next.2',
+      '3.0.0-next.1',
+    ],
+    ['reports the new major with nothing newer in its own', 'latest', { latest: '3.1.0' }, '2.5.0', null, '3.1.0'],
+  ])('%s', (_name, channel, tags, current, target, newerMajor) => {
+    expect(autoUpdateTarget(packument(tags, published), channel, current)).toEqual({ target, newerMajor });
   });
 });
 

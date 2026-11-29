@@ -1455,10 +1455,14 @@ signature checks. Every Host install, from stimd or a command, takes a
 machine-wide lock in `~/.stim/machine/host`, so the stimds of several Stim
 homes and a concurrent `stim service install` do not swap the bundle at once. A failed attempt
 retries hourly until one succeeds. It never installs Stim Host on a Mac that
-has none there, never downgrades a newer one, and skips the update when
-`engine.autoUpdate` is `off`; under the default `auto` it updates Host even
+has none there, never downgrades a newer one, and updates only when
+`engine.autoUpdate` is `on` or `auto`; under `auto` it updates Host even
 for an engine that does not update itself, such as a global npm install,
-because the Host should match whichever engine runs. Replacing the bundle under running processes
+because the Host should match whichever engine runs. Under the default `off`
+(LLP 0012, "Engine updates are opt-in") stimd leaves Host alone, and `stim
+guide` and `stim engine status` name the older Host with `stim service install
+--helper` when the helper's heartbeat file exists, else `stim service install`;
+either installs the pinned release first. Replacing the bundle under running processes
 is safe: on the maintainer's MacBook on 2026-11-27 the registered helper
 kept running when a notarized same-team build replaced the bundle, and the
 server launched by `stim-host` runs node, not the bundle's code.
@@ -1548,7 +1552,7 @@ service, not only fseventsd. Footprint can only raise the measured memory, so
 a service that qualified before still qualifies. For #6604: updating only an
 older installed Host and never downgrading one, since the stimds of worktree
 builds and scratch homes share the real `~/Applications`; reusing
-`engine.autoUpdate` `off` as the opt-out; the hourly retry; the two-cycle
+`engine.autoUpdate` `off` as the opt-out (now the default, LLP 0012); the hourly retry; the two-cycle
 settle check; and one lock for every Host install. No settings are added.
 
 Code: [helper](../packages/server/host/stim-host-helper.c),

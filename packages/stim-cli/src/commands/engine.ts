@@ -14,6 +14,8 @@ import { machineRoot, readSchema, SCHEMA } from '../engine-store/schema.ts';
 import { BUILD_DIR, engineRoot, readManifest, readRecords } from '../engine-store/store.ts';
 import { setWritable } from '../engine-store/tree.ts';
 import { spawnEntry } from '../spawn-entry.ts';
+import { readUpdateCache, updateSuggestions } from '../guide-status.ts';
+import { heldMajor } from '../stimd/auto-update.ts';
 
 function refuse(code: string, message: string, remedy: string): never {
   throw Object.assign(new Error(`${message} ${remedy}`), { code, remedy });
@@ -38,7 +40,7 @@ const status = defineOp({
   name: 'status',
   description: 'Show the engine, its previous and staged builds, and the state schemas',
   options: { json: { flags: '--json', description: 'print JSON' } },
-  run({ options: opts }) {
+  async run({ options: opts }) {
     const root = engineRoot(process.env);
     const { current, previous, staged, state } = readRecords(root);
     const schemas = {
@@ -55,6 +57,10 @@ const status = defineOp({
     console.log(
       `previous ${previous ?? 'none'}, staged ${staged?.version ?? 'none'}, schema ${JSON.stringify(schemas)}`,
     );
+    const latest = [readUpdateCache()?.latest, heldMajor(root)]
+      .filter((each): each is string => !!each && (compareVersions(each, current.version) ?? 0) > 0)
+      .toSorted((a, b) => compareVersions(b, a) ?? 0)[0];
+    for (const line of await updateSuggestions(current.version, latest ?? null)) console.log(line);
   },
 });
 
