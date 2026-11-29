@@ -212,8 +212,8 @@ block, from the registry check it already caches for a day with a two second
 timeout, prints one line for a newer stim: `stim engine update` when an engine
 is installed, followed by `stim settings set engine.autoUpdate on --scope
 machine` unless the setting is `on`. When the named release is on a different
-channel, the suggestion names the channel change before the update and omits
-the automatic update setting. `stim engine status` prints the
+channel, the notice names the release channel and the configured channel and
+omits action commands. `stim engine status` prints the
 same line from that cached answer, or from a later major stimd's last check
 recorded, with no network call, and one more for a Stim Host older than the
 running build pins, naming the setting under which stimd installs it at its
