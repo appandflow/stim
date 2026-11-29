@@ -1489,7 +1489,7 @@ async function compilePlugin(
   let probe: Awaited<ReturnType<typeof probeSimulator>> | null = null;
   let built: Awaited<ReturnType<typeof runPluginIosBuild>>;
   try {
-    probe = source.ios.simulator(root) ? await probeSimulator(job, id, root) : null;
+    probe = (await source.ios.simulator(root)) ? await probeSimulator(job, id, root) : null;
     if (typeof probe === 'string') return { ok: false, code: `${id}-simulator`, message: probe };
     const configuration = job.configuration === 'Release' ? 'Release' : 'Debug';
     note('build', `${name} ${configuration}`);

@@ -955,7 +955,7 @@ export async function acquireIosArtifact(
     requireLocalBuild(buildMachine);
     builtOn = 'here';
     buildFailure = { ...buildFailure, builtOn };
-    const tool = recipe.buildTool ?? 'xcodebuild';
+    const tool = recipe.buildTool ? await recipe.buildTool : 'xcodebuild';
     phase('build', `compiling ${configuration || 'Debug'} with ${tool}`);
     const result = await recipe.compile();
     compilationCache = result.compilationCache;

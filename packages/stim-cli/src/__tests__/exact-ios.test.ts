@@ -86,7 +86,7 @@ function context(
   };
 }
 
-const compile = (ctx: IosArtifactContext) => exactIosProject(root).artifact(ctx).compile();
+const compile = async (ctx: IosArtifactContext) => (await exactIosProject(root)).artifact(ctx).compile();
 
 test.skipIf(process.platform !== 'darwin')(
   'installs the app Exact reports, building on the booted simulator',
@@ -145,12 +145,12 @@ test.skipIf(process.platform === 'win32')(
     exactScript('echo "error: Cargo has no shop-apple target"\nexit 2');
     const records: unknown[] = [];
     const ctx = context(null);
-    const recipe = exactIosProject(root).artifact({
+    const recipe = (await exactIosProject(root)).artifact({
       ...ctx,
       logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
     });
 
-    expect(recipe.buildTool).toBe('exact.mjs');
+    expect(await recipe.buildTool).toBe('exact.mjs');
     expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
       'The Exact integration does not use external builds.',
     );
@@ -168,7 +168,7 @@ test.each([
 ])('takes the bundle id from app.json app.id before any build: %j', async (manifest, id) => {
   writeFileSync(join(root, 'app.json'), JSON.stringify(manifest));
 
-  expect(await exactIosProject(root).bundleId()).toBe(id);
+  expect(await (await exactIosProject(root)).bundleId()).toBe(id);
 });
 
 test('reports an exact.mjs that cannot run', async () => {
@@ -185,7 +185,7 @@ test.skipIf(process.platform === 'win32')(
   async () => {
     exactScript('echo "sim=$EXACT_SIM $*" > ran.txt\nexit 1');
     writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: [] }));
-    expect(exactIosProject(root).targets).toContain('hosted');
+    expect((await exactIosProject(root)).targets).toContain('hosted');
 
     const shell = testContext({ env: { ...process.env, EXACT_SIM: 'USER-SIM' } });
     expect(await compile({ ...context(null, null), operation: shell })).toMatchObject({ ok: false, exitCode: 1 });
@@ -442,7 +442,7 @@ test.skipIf(process.platform === 'win32')(
     exactScript('[ "$EXACT_SIM" = SIM-2 ] && exit 7\nexit 1');
     let finish: (udid: string) => void = () => {};
     let calls = 0;
-    const recipe = exactIosProject(root).artifact(
+    const recipe = (await exactIosProject(root)).artifact(
       context(null, () => {
         calls += 1;
         return new Promise((resolve) => (finish = (udid) => resolve({ ok: true, udid })));
@@ -464,7 +464,7 @@ test.skipIf(process.platform === 'win32')(
 
 test("an Exact build is incremental when target/ already holds the simulator's Rust output for its configuration", async () => {
   const incremental = async (configuration: string | null) => {
-    const identity = await exactIosProject(root).artifact(context(configuration)).identity();
+    const identity = await (await exactIosProject(root)).artifact(context(configuration)).identity();
     return 'incremental' in identity ? identity.incremental : undefined;
   };
   const triple = process.arch === 'arm64' ? 'aarch64-apple-ios-sim' : 'x86_64-apple-ios';
@@ -476,9 +476,9 @@ test("an Exact build is incremental when target/ already holds the simulator's R
   expect(await incremental('Release')).toBe(false);
 });
 
-function plan(options: IosCommandOptions) {
+async function plan(options: IosCommandOptions) {
   const settingsContext = { projectPath: root, gitCommonDir: null, repoRoot: null };
-  const planner = exactIosProject(root).plan;
+  const planner = (await exactIosProject(root)).plan;
   if (!planner) throw new Error('The Exact integration has no plan.');
   const env = { ...process.env };
   delete env.CARGO_TARGET_DIR;
@@ -529,7 +529,7 @@ test('refuses to plan the EAS device the run refuses', async () => {
 
 test('an app that declares native modules keeps an automatic placement here and refuses a hosted one', async () => {
   writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: ['camera'] }));
-  expect(exactIosProject(root).targets).not.toContain('hosted');
+  expect((await exactIosProject(root)).targets).not.toContain('hosted');
   expect(await plan({ remoteBuild: 'local', remote: 'auto' })).toMatchObject({
     placement: expect.stringMatching(/^this machine; an Exact app that declares native modules/),
   });
