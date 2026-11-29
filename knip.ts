@@ -42,7 +42,7 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
     'packages/stim-cli': {
       // TypeScript reads it as the declarations of bin/route.mjs, which the published router imports.
       ignore: ['bin/route.d.mts'],
-      entry: ['src/injected/*.cjs', ...Object.values(buildEntries).map((entry) => `${entry}!`)],
+      entry: ['src/injected/*.cjs', 'build-plugins.ts!', ...Object.values(buildEntries).map((entry) => `${entry}!`)],
       ignoreBinaries: ['mkfifo', 'clang'],
       node: false,
       // tsdown bundles the workspace packages; their bare unique-pid import stays external.

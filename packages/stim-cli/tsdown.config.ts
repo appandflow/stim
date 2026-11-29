@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, wri
 import { basename, resolve } from 'node:path';
 import { defineConfig } from 'tsdown';
 import { buildEntries } from './build-entries.ts';
-import { copyShippedPlugins } from './src/shipped-plugins.ts';
+import { copyShippedPlugins } from './build-plugins.ts';
 import { SETTINGS_SCHEMA_FILE, settingsJsonSchema } from '@stim-cli/core/state';
 import { PROTOCOL_SCHEMA_FILE, protocolJsonSchema } from '../server/src/protocol.ts';
 

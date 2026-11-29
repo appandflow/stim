@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stimBuildId } from '@stim-cli/core/state';
-import { copyShippedPlugins, shippedPluginSources } from '../shipped-plugins.ts';
+import { copyShippedPlugins } from '../../build-plugins.ts';
+import { shippedPluginSources } from '../shipped-plugins.ts';
 
 let packages: string;
 
