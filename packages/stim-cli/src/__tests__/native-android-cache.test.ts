@@ -98,7 +98,7 @@ beforeEach(() => {
   write(join(directory, 'jdk', 'release'), 'JAVA_VERSION="17.0.15"');
   write(join(directory, 'signing', 'key'), 'private-key-one');
   write(join(sdk, 'build-tools', '36.0.0', 'source.properties'), 'Pkg.Revision=36.0.0');
-  for (const tool of ['aapt', 'apksigner'])
+  for (const tool of ['aapt2', 'apksigner'])
     write(join(sdk, 'build-tools', '36.0.0', androidBuildToolName(tool)), 'tool');
   visible = ['settings.gradle.kts', 'gradlew', 'gradlew.bat', 'app/src/Main.kt', '.stim.json'];
   for (const file of visible) write(join(root, file), 'source');
@@ -139,7 +139,7 @@ beforeEach(() => {
           if (!apk.signed) throw new Error('invalid signature');
           return `Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}\n`;
         }
-        if (file.endsWith(androidBuildToolName('aapt')))
+        if (file.endsWith(androidBuildToolName('aapt2')))
           return `package: name='${apk.package}' versionCode='1'\nnative-code: '${apk.abi}'\n`;
         throw new Error(`Unexpected async command ${file}`);
       },

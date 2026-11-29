@@ -54,7 +54,7 @@ beforeEach(() => {
     STIM_BUILD_CACHE: join(directory, 'cache'),
   }))
     vi.stubEnv(key, value);
-  for (const tool of ['aapt', 'apksigner']) write(join(sdk, 'build-tools', '36.0.0', androidBuildToolName(tool)));
+  for (const tool of ['aapt2', 'apksigner']) write(join(sdk, 'build-tools', '36.0.0', androidBuildToolName(tool)));
   write(join(root, 'game.project'));
   plugin({
     debug: ['export-tool', '--path', '{root}', '--debug', '{output}'],
@@ -82,7 +82,7 @@ function useExecutor(findExecutable: Executor['findExecutable']) {
       runFileAsync: async (file) => {
         if (file.endsWith(androidBuildToolName('apksigner')))
           return `Signer #1 certificate SHA-256 digest: ${'a'.repeat(64)}\n`;
-        if (file.endsWith(androidBuildToolName('aapt')))
+        if (file.endsWith(androidBuildToolName('aapt2')))
           return "package: name='dev.example.game' versionCode='1'\nnative-code: 'arm64-v8a'\n";
         return '';
       },
