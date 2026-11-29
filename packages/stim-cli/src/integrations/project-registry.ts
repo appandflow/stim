@@ -331,8 +331,19 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     );
   }
 
-  function platformsOf(matches: readonly ProjectMatch[], resolved: ResolvedProjectSettings): ProjectPlatform[] {
-    const platforms = new Set(matches.flatMap((match) => match.platforms(resolved)));
+  function platformsOf(
+    root: string,
+    matches: readonly ProjectMatch[],
+    resolved: ResolvedProjectSettings,
+  ): ProjectPlatform[] {
+    const platforms = new Set(
+      matches.flatMap((match) => {
+        const detected = match.platforms(resolved);
+        return match.iosModulePackage && detected.includes('ios') && moduleIosProblem(root, match.iosModulePackage)
+          ? detected.filter((platform) => platform !== 'ios')
+          : detected;
+      }),
+    );
     const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'web'];
     return ordered.filter((platform) => platforms.has(platform));
   }
@@ -345,7 +356,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     const matches = inspect(root);
     const devServer =
       (ownedRootProblem(root, matches) ?? operationProblem(root, matches, 'dev-server'))?.kind !== 'not-an-app';
-    return { platforms: platformsOf(matches, resolved), devServer };
+    return { platforms: platformsOf(root, matches, resolved), devServer };
   }
 
   return {

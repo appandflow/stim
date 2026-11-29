@@ -18,6 +18,7 @@ export interface ProjectPluginEntry {
   reference: string;
   dir: string;
   package: string;
+  version: string;
   kinds: Record<string, unknown>;
   project: ProjectPluginManifest | null;
   problem: string | null;
@@ -84,6 +85,7 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       reference,
       dir,
       package: shipped === null ? reference : `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`,
+      version: '',
       kinds: {},
       project: null,
       problem,
@@ -111,6 +113,7 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       reference,
       dir,
       package: read.package,
+      version: read.version,
       kinds: read.kinds,
       project: read.project,
       problem: read.checks.find((check) => check.error !== null)?.error ?? null,
@@ -145,8 +148,10 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
 export function pluginProjectAt(
   root: string,
   bundled: ReadonlyMap<string, string>,
+  { fresh = false }: { fresh?: boolean } = {},
 ): (ProjectPluginEntry & { project: ProjectPluginManifest }) | null {
-  for (const entry of projectPlugins(bundled)) {
+  const entries = fresh ? readProjectPlugins(configuredReferences(), bundled) : projectPlugins(bundled);
+  for (const entry of entries) {
     const { project } = entry;
     if (project && holdsMarkers(root, project)) return { ...entry, project };
   }
@@ -195,7 +200,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                   import('./plugin-module.ts'),
                   import('./plugin-ios.ts'),
                 ]);
-                return pluginIosProject(root, await loadPluginIos(plugin, root, scope));
+                return pluginIosProject(root, await loadPluginIos(plugin, root, scope), scope);
               },
               doctor: async (operations) => {
                 if (!operations?.includes('ios')) return { inspect: () => [] };

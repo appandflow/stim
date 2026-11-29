@@ -1,7 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { kindError } from '@stim-cli/core/plugin-loader';
 import { isJsonObject, SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
@@ -14,19 +12,15 @@ import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginIosDoctor } from './plugin-ios.ts';
 import { moduleIosProblem } from './project-registry.ts';
-import {
-  containedModule,
-  PROJECT_API_VERSION,
-  type ProjectPluginHost,
-  type ProjectPluginManifest,
-} from '../project-plugin.ts';
+import { containedModule, type ProjectPluginHost, type ProjectPluginManifest } from '../project-plugin.ts';
+import { pluginProjectAt, type ProjectPluginEntry } from './plugin-projects.ts';
+import { bundledProjectIds } from './projects.ts';
 import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
-import type { ProjectPluginEntry } from './plugin-projects.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
 
-type PluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
+type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package'> & { project: ProjectPluginManifest };
 
 function reason(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
@@ -122,7 +116,9 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
         cwd: root,
         env: childEnv,
         untrimmed: true,
-        onSpawn: (child) => child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8'))),
+        onStderr: (captured) => {
+          stderr = captured;
+        },
       });
       return { code: 0, stdout, stderr };
     } catch (error) {
@@ -312,38 +308,18 @@ export async function loadPluginIos(
   const fail = (why: string) => failure(plugin, root, why);
   if (!scope) throw fail('an iOS operation is required to run its module');
 
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(join(plugin.dir, 'package.json'), 'utf8'));
-  } catch (error) {
-    throw fail(reason(error));
-  }
   const shipped = shippedPluginName(plugin.reference);
   if (shipped !== null) {
     const expected = `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
     if (plugin.package !== expected) throw fail(`its package.json is named ${plugin.package}, not ${expected}`);
-    const name = isJsonObject(manifest) ? manifest.name : undefined;
-    if (name !== expected) throw fail(`its package.json is named ${String(name)}, not ${expected}`);
   }
-  const mismatch = await kindError(
-    { manifest: () => manifest, load: async () => undefined },
-    plugin.dir,
-    'project',
-    PROJECT_API_VERSION,
-  );
-  if (mismatch) throw fail(mismatch);
-
-  const { module } = plugin.project;
-  if (module === undefined) throw fail('its package.json names no module');
-  const found = containedModule(plugin.dir, module);
-  if ('error' in found) throw fail(found.error);
 
   const { context } = scope;
   const runSignal = runCancellationSignal(context);
   const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
   const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
   let started: ReturnType<typeof startKitWorker> | undefined;
-  const opening = invoke(() => {
+  const opening = invoke(async () => {
     const problem = moduleIosProblem(root, plugin.package);
     if (problem)
       throw Object.assign(new Error(problem.message), {
@@ -352,29 +328,46 @@ export async function loadPluginIos(
         remedy: problem.remedy,
       });
 
+    const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true });
+    const module = current?.project.module;
+    if (
+      !current ||
+      current.reference !== plugin.reference ||
+      current.dir !== plugin.dir ||
+      current.package !== plugin.package ||
+      current.project.id !== plugin.project.id ||
+      current.project.targets?.ios === undefined ||
+      module === undefined ||
+      module !== plugin.project.module
+    )
+      throw fail('the iOS project selection changed; select the project again');
+
+    const found = containedModule(current.dir, module);
+    if ('error' in found) throw fail(found.error);
+
     started = startKitWorker({
       href: pathToFileURL(found.file).href,
       factory: 'createProjectPlugin',
       env: context.env,
-      project: { id: plugin.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
+      project: { id: current.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
       host: { exec },
       disposeHost: dispose,
       timeoutMs: LOAD_TIMEOUT_MS,
     });
-    return started;
+    return { worker: await started, module, version: current.version, name: current.project.name };
   });
   scope.own(async () => {
     const worker = await started;
     if (worker && !('unavailable' in worker)) await worker.terminate();
     checkCleanup();
   });
-  const worker = await opening;
+  const { worker, module, version, name } = await opening;
   if ('unavailable' in worker) throw fail(worker.unavailable);
   if (!worker.project) throw fail('the worker returned no iOS project metadata');
   return {
     id: plugin.project.id,
-    name: plugin.project.name,
-    version: isJsonObject(manifest) && isString(manifest.version) ? manifest.version : '',
+    name,
+    version,
     buildTool: module,
     ios: checkedIos(worker, worker.project.cacheIneligible, fail, invoke),
     offload: LOCAL_ONLY,

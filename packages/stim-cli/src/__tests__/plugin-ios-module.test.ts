@@ -187,6 +187,7 @@ test('no module is imported in a root of another project type, by any registry m
   }
 
   const own = root('fixture', { [MARKER]: '', 'package.json': '{"name":"fixture"}', 'index.html': '' });
+  expect(projectRegistry.detectProject(own, resolved(own)).platforms).toContain('ios');
   expect(projectRegistry.selectIos(own)).toMatchObject({
     id: 'plugin-project',
   });
@@ -230,6 +231,63 @@ test('retained iOS loaders refuse to import after the root becomes a built-in pr
       fix: 'Run the plugin from its own project folder.',
     }),
   ]);
+  expect(existsSync(sentinel)).toBe(false);
+});
+
+test.each(['marker removed', 'iOS target removed', 'module changed', 'plugin disabled'] as const)(
+  'retained iOS loaders refuse to import after the %s',
+  async (change) => {
+    const sentinel = join(home, 'imported');
+    const source = sentinelSource(sentinel);
+    const fixture = plugin('sentinel', source);
+    setPlugins(fixture);
+    const at = root('fixture', { [MARKER]: '' });
+    const selected = projectRegistry.selectIos(at);
+    if (!('load' in selected)) throw new Error(selected.problem.message);
+    const [doctor] = await projectRegistry.selectDoctor(at, 'ios').load();
+    if (!doctor) throw new Error('expected an iOS doctor');
+
+    switch (change) {
+      case 'marker removed':
+        rmSync(join(at, MARKER));
+        break;
+      case 'iOS target removed':
+        plugin('sentinel', source, { module: undefined, targets: {} });
+        break;
+      case 'module changed':
+        plugin('sentinel', source, { module: 'other.mjs' });
+        write(join(fixture, 'other.mjs'), source);
+        break;
+      case 'plugin disabled':
+        setPlugins();
+        break;
+    }
+
+    await expect(withIosOperationScope(processContext(at), (scope) => selected.load({}, scope))).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+      message: expect.stringContaining('the iOS project selection changed'),
+    });
+    expect(await doctor.inspect(doctorContext(at, 'ios'))).toEqual([
+      expect.objectContaining({
+        level: 'cost',
+        detail: expect.stringContaining('the iOS project selection changed'),
+      }),
+    ]);
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test('discovery omits refused plugin iOS but retains built-in Android and macOS in a Gradle and Swift folder', () => {
+  const sentinel = join(home, 'imported');
+  setPlugins(plugin('sentinel', sentinelSource(sentinel)));
+  const at = root('mixed', { [MARKER]: '', 'settings.gradle.kts': '', gradlew: '', 'Package.swift': '' });
+  expect(
+    projectRegistry.detectProject(at, {
+      ...resolved(at),
+      settings: { macos: { product: 'App', infoPlist: 'Info.plist' } },
+    }).platforms,
+  ).toEqual(['android', 'macos']);
+  expect(projectRegistry.selectIos(at)).toMatchObject({ problem: { kind: 'not-an-app' } });
   expect(existsSync(sentinel)).toBe(false);
 });
 
@@ -308,7 +366,9 @@ test.skipIf(process.platform === 'win32')(
         'fixture',
         `export async function createProjectPlugin(host) {
   const { code, stdout, stderr } = await host.exec('/bin/sh', ['-c', 'pwd; echo id >&2; exit 3'], { timeoutMs: 10_000 });
-  const BUNDLE_ID = stdout.trim() === host.root && stderr === 'id\\n' && code === 3 ? 'dev.stim.fixture' : 'wrong';
+  const success = await host.exec('/bin/sh', ['-c', 'echo ready >&2'], { timeoutMs: 10_000 });
+  const BUNDLE_ID = stdout.trim() === host.root && stderr === 'id\\n' && code === 3
+    && success.code === 0 && success.stdout === '' && success.stderr === 'ready\\n' ? 'dev.stim.fixture' : 'wrong';
   return { ios: ${IOS} };
 }\n`,
       ),
@@ -437,9 +497,7 @@ test('a shipped plugin whose package name is not the one its entry names is refu
           reference: 'fixture',
           dir: at,
           package: '@stim-cli/plugin-other',
-          kinds: {},
           project,
-          problem: null,
         },
         dir,
         scope,

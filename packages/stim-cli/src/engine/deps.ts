@@ -1,15 +1,15 @@
-import type { ChildProcess } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { clearTimeout as clearDrainTimeout, setTimeout as setDrainTimeout } from 'node:timers';
-import { getExecutor } from '../exec.ts';
+import { getExecutor, spawnManagedCapture } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { createLineReader, stripAnsi, waitForChild } from '../process-output.ts';
 import { spawnDeclared } from './spawn-claims.ts';
 import { bundlerPin } from './bundler.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
-import { ambientContext, ambientEnv } from '@stim-cli/core';
+import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
 import { killOnAbort } from '../workspace/git-read.ts';
 
 type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildProcess;
@@ -448,6 +448,7 @@ export async function runCaptured(
     event: string;
     label?: string | null;
     estimateMs?: number | null;
+    managedContext?: StimContext;
   },
 ): Promise<CapturedRun> {
   const startedAt = ctx.now();
@@ -461,15 +462,22 @@ export async function runCaptured(
   };
 
   let child: ChildProcess;
+  let finish: (() => Promise<void>) | undefined;
+  let managedResult: ReturnType<typeof waitForChild> | undefined;
+  const stdio: SpawnOptions['stdio'] = ['ignore', 'pipe', 'pipe'];
+  const options = { cwd: ctx.cwd, stdio, env: ctx.env };
   try {
-    child = spawnDeclared(ambientContext(), () =>
-      ctx.spawn(ctx.cmd, ctx.args, {
-        cwd: ctx.cwd,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: ctx.env,
-      }),
-    );
+    if (ctx.managedContext) {
+      ({
+        child,
+        finish,
+        result: managedResult,
+      } = await spawnManagedCapture(ctx.managedContext, ctx.cmd, ctx.args, options));
+    } else {
+      child = spawnDeclared(ambientContext(), () => ctx.spawn(ctx.cmd, ctx.args, options));
+    }
   } catch (error) {
+    if (ctx.managedContext && error instanceof Error && 'reportCleanup' in error) throw error;
     return { transcript, code: null, signal: null, error, durationMs: ctx.now() - startedAt };
   }
 
@@ -499,7 +507,7 @@ export async function runCaptured(
     child.once('close', done);
   });
   try {
-    result = await waitForChild(child);
+    result = await (managedResult ?? waitForChild(child));
     if (!result.error && [child.stdout, child.stderr].some((stream) => stream?.readableEnded === false)) {
       // Node reports exit before stdio closes, and a descendant can keep the inherited pipes open.
       await Promise.race([
@@ -515,6 +523,7 @@ export async function runCaptured(
     child.stdout?.off('data', readOut);
     child.stderr?.off('data', readErr);
     stopHeartbeat();
+    await finish?.();
   }
   reader.out.flush();
   reader.err.flush();

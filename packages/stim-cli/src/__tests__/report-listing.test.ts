@@ -7,7 +7,7 @@ import type { ClaimHandle } from '../ownership-claim.ts';
 import { setReportChildLog } from '../report-child-log.ts';
 import { runReport } from '../report-runtime.ts';
 
-const spawned = vi.hoisted((): { file: string; child: EventEmitter }[] => []);
+const spawned = vi.hoisted((): { file: string; child: EventEmitter & { stderr: PassThrough } }[] => []);
 vi.mock('../process-identity.ts', () => ({
   captureProcessIdentity: () => ({ ok: true, token: 'fixture' }),
   inspectProcessIdentity: () => 'unknown',
@@ -56,7 +56,10 @@ const claim: ClaimHandle = {
 };
 
 /** Runs `file` in a report, cancels the report, and returns what the report threw. */
-async function cancelled(file: string, { claimed = false, via = 'runFileAsync' } = {}): Promise<unknown> {
+async function cancelled(
+  file: string,
+  { claimed = false, via = 'runFileAsync', cleanupOnExit = false } = {},
+): Promise<unknown> {
   const controller = new AbortController();
   const context: StimContext = {
     home: process.env.STIM_HOME ?? '',
@@ -75,7 +78,11 @@ async function cancelled(file: string, { claimed = false, via = 'runFileAsync' }
         getExecutor().spawn(file, ['-axo', 'pid=']);
         return 'started';
       }
-      call = getExecutor().runFileAsync(file, ['-axo', 'pid='], { timeoutMs: 10_000, declareFor: operation });
+      call = getExecutor().runFileAsync(file, ['-axo', 'pid='], {
+        timeoutMs: 10_000,
+        declareFor: operation,
+        cleanupOnExit,
+      });
       return call;
     }),
   ).catch((error: unknown) => error);
@@ -83,6 +90,18 @@ async function cancelled(file: string, { claimed = false, via = 'runFileAsync' }
   await vi.advanceTimersByTimeAsync(1100);
   return failure;
 }
+
+test('successful stderr preserves a UTF-8 character split across chunks', async () => {
+  const onStderr = vi.fn<(stderr: string) => void>();
+  const result = getExecutor().runFileAsync('fixture', [], { timeoutMs: 10_000, onStderr });
+  const child = spawned[0]?.child;
+  const bytes = Buffer.from('€');
+  child?.stderr.write(bytes.subarray(0, 1));
+  child?.stderr.write(bytes.subarray(1));
+  child?.emit('close', 0, null);
+  await expect(result).resolves.toBe('');
+  expect(onStderr).toHaveBeenCalledExactlyOnceWith('€');
+});
 
 describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup cannot be verified', () => {
   test('a call outside a report runs the ps on PATH', async () => {
@@ -110,6 +129,15 @@ describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup
     expect(await cancelled('ps')).toMatchObject({ code: 'STIM_CLAIM_UNAVAILABLE', reportCleanup: true });
     spawned[0]?.child.emit('exit', null, 'SIGKILL');
     expect(await cancelled('ps')).not.toHaveProperty('reportCleanup');
+  });
+
+  test('a claimless ps requiring exit cleanup is refused if cleanup cannot be verified', async () => {
+    expect(await cancelled('ps', { cleanupOnExit: true })).toMatchObject({
+      code: 'STIM_CLAIM_UNAVAILABLE',
+      reportCleanup: true,
+    });
+    expect(spawned.map(({ file }) => file)).toEqual(['ps']);
+    expect(events.some(({ event }) => event === 'report_child_left')).toBe(false);
   });
 
   test.each([

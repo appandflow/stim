@@ -156,6 +156,7 @@ interface ManifestCheck {
 }
 
 interface ProjectPluginRead {
+  version: string;
   package: string;
   declaredPackageName: string | null;
   kinds: Record<string, unknown>;
@@ -333,6 +334,7 @@ export function containedModule(dir: string, module: string): { file: string } |
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the manifest is read, no module is resolved or imported
 export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, string>): ProjectPluginRead {
   const failed = (error: string): ProjectPluginRead => ({
+    version: '',
     package: basename(dir),
     declaredPackageName: null,
     kinds: {},
@@ -411,6 +413,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
     isStrings(markers);
   const declaredPackageName = (typeof manifest.name === 'string' && manifest.name.trim()) || null;
   return {
+    version: typeof manifest.version === 'string' ? manifest.version : '',
     package: declaredPackageName ?? basename(dir),
     declaredPackageName,
     kinds: isJsonObject(plugin.kinds) ? plugin.kinds : {},
