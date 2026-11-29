@@ -255,9 +255,10 @@ function pluginRecipe(root: string, source: IosPluginSource, context: IosArtifac
     return planned;
   };
   return {
-    buildTool: Promise.resolve(
-      ios.build({ root, configuration: context.configuration, simulator: null, env: {} }),
-    ).then(({ argv }) => basename(argv[0])),
+    async buildTool() {
+      const { argv } = await ios.build({ root, configuration: context.configuration, simulator: null, env: {} });
+      return basename(argv[0]);
+    },
     identity: async () => {
       const incremental = await ios.incremental(root, context.configuration, context.operation?.env ?? {});
       return { cacheIneligible: ios.cacheIneligible, ...(incremental === undefined ? {} : { incremental }) };
@@ -525,9 +526,7 @@ export function pluginIosDoctor(
   return {
     inspect: async (context) => {
       if (context.options.platform && context.options.platform !== 'ios') return [];
-      const own = source.ios.doctor();
-      const host = hostFindings(context);
-      return [...(await own), ...host];
+      return [...(await source.ios.doctor()), ...hostFindings(context)];
     },
     offloadTargets: ({ root, options: { platform, operation, remoteEnv } }) => {
       if (platform && platform !== 'ios') return null;

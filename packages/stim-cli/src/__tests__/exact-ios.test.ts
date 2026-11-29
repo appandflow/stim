@@ -18,6 +18,8 @@ import { buildIosOperation } from '../commands/ios/build.ts';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
 import { getExecutor } from '../exec.ts';
 import { exactIosProject } from '../integrations/exact-ios.ts';
+import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
+import { pluginIosDoctor, pluginIosProject } from '../integrations/plugin-ios.ts';
 import { BuildConnection } from '../offload/client.ts';
 import * as tailnet from '../offload/tailnet.ts';
 import * as volumeBudget from '../stimd/passes/budget.ts';
@@ -88,6 +90,35 @@ function context(
 
 const compile = async (ctx: IosArtifactContext) => (await exactIosProject(root)).artifact(ctx).compile();
 
+test('only asks the plugin for the build tool when the recipe needs its name', async () => {
+  const failure = new Error('build tool lookup failed');
+  const build = vi.fn<typeof EXACT_PLUGIN.ios.build>(EXACT_PLUGIN.ios.build);
+  const project = await pluginIosProject(root, { ...EXACT_PLUGIN, ios: { ...EXACT_PLUGIN.ios, build } });
+  const recipe = project.artifact(context(null));
+  expect(build).not.toHaveBeenCalled();
+
+  build.mockRejectedValueOnce(failure);
+  await expect(recipe.buildTool?.()).rejects.toBe(failure);
+});
+
+test('does not run host checks when the iOS plugin doctor rejects', async () => {
+  const failure = new Error('plugin doctor failed');
+  const doctor = vi.fn<typeof EXACT_PLUGIN.ios.doctor>(EXACT_PLUGIN.ios.doctor).mockRejectedValueOnce(failure);
+  const hostFindings = vi.fn<() => []>(() => []);
+  const inspector = pluginIosDoctor({ ...EXACT_PLUGIN, ios: { ...EXACT_PLUGIN.ios, doctor } }, hostFindings);
+  await expect(
+    inspector.inspect({
+      root,
+      options: { platform: 'ios' },
+      settings: {},
+      optimizations: null,
+      platforms: ['ios'],
+      repoRoot: null,
+    }),
+  ).rejects.toBe(failure);
+  expect(hostFindings).not.toHaveBeenCalled();
+});
+
 test.skipIf(process.platform !== 'darwin')(
   'installs the app Exact reports, building on the booted simulator',
   async () => {
@@ -150,7 +181,7 @@ test.skipIf(process.platform === 'win32')(
       logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
     });
 
-    expect(await recipe.buildTool).toBe('exact.mjs');
+    expect(await recipe.buildTool?.()).toBe('exact.mjs');
     expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
       'The Exact integration does not use external builds.',
     );
