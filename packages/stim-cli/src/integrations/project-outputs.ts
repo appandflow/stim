@@ -37,6 +37,8 @@ interface ProjectOutput {
   unenteredDirs: readonly string[];
   /** Folders in the folder that are not Cargo profiles. */
   notProfiles: readonly string[];
+  /** The entry in the folder holding the records `outputUse` reads, or null when it has none. */
+  useRecord: string | null;
 }
 
 interface ProjectCache {
@@ -48,19 +50,19 @@ interface ProjectCache {
   note: string;
 }
 
-export const PROJECT_OUTPUTS: readonly ProjectOutputs[] = [exactOutputs];
+const DECLARED_MEMBERS: readonly DeclaredMembers[] = [{ project: exactOutputs, members: exactOutputMembers }];
+
+export const PROJECT_OUTPUTS: readonly ProjectOutputs[] = DECLARED_MEMBERS.map(({ project }) => project);
 
 /** The last use a project type's own records give the parts of an output folder, or why it cannot tell. */
 export type OutputUse =
   | {
-      /** The top-level entry of the folder that holds the records. */
-      entry: string;
       /** The newest recorded use of each Cargo profile, in ms, by its path relative to the folder. */
       lastUse: ReadonlyMap<string, number>;
       /** The kept reason when a recorded use falls inside the idle window. */
       recent: string;
     }
-  | { entry: string; unknown: string };
+  | { unknown: string };
 
 /** What a project type's own cleaner reports for an output folder. */
 interface OutputCleanReport {
@@ -94,5 +96,5 @@ export interface DeclaredMembers {
 
 /** The code members of each project type that declares outputs. */
 export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]> {
-  return [{ project: exactOutputs, members: exactOutputMembers }];
+  return DECLARED_MEMBERS;
 }

@@ -40,17 +40,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** The newest stamp per profile in the ledger of the Cargo `target/` `dir`; none when it has no ledger. */
 function ledgerUse(dir: string): OutputUse {
   const ledgerPath = join(dir, LEDGER);
-  if (!lstatSync(ledgerPath, { throwIfNoEntry: false })) return { entry: LEDGER, lastUse: new Map(), recent: RECENT };
+  if (!lstatSync(ledgerPath, { throwIfNoEntry: false })) return { lastUse: new Map(), recent: RECENT };
   let text: string;
   try {
     text = readFileSync(ledgerPath, 'utf8');
   } catch {
-    return { entry: LEDGER, unknown: `Exact's ${ledgerPath} cannot be read` };
+    return { unknown: `Exact's ${ledgerPath} cannot be read` };
   }
   const ledger = parseSweepLedger(text);
   return ledger
-    ? { entry: LEDGER, lastUse: ledger.newest, recent: RECENT }
-    : { entry: LEDGER, unknown: `Exact's ${ledgerPath} is not a unit ledger` };
+    ? { lastUse: ledger.newest, recent: RECENT }
+    : { unknown: `Exact's ${ledgerPath} is not a unit ledger` };
 }
 
 export const exactOutputMembers: ProjectOutputMembers = {

@@ -9,7 +9,6 @@ import {
   projectOutputMembers,
   type DeclaredMembers,
   type OutputClean,
-  type OutputUse,
 } from '../integrations/project-outputs.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
@@ -624,9 +623,8 @@ export function recentTargetUse(
   if (!entries) return `${target} cannot be listed`;
   const root = recentWrite([target], now, idleMs);
   if (root) return root;
-  const uses = members.map(({ members: code }) => code.outputUse(target));
   for (const { name } of entries) {
-    const why = recentEntryUse(join(target, name), name, uses, now, idleMs);
+    const why = recentEntryUse(target, name, members, now, idleMs);
     if (why) return why;
   }
   return null;
@@ -646,23 +644,25 @@ function recentWrite(paths: readonly string[], now: number, idleMs: number): str
 }
 
 /**
- * Why the top-level entry `name` of a target, at `path`, shows use within `idleMs`: its own modification time, each of
- * its direct children's, a profile in it or directly inside it with its `.fingerprint`, `deps`, `build` and
- * `incremental`, or, for the entry holding a project type's records (`uses`), a recorded use that recent.
+ * Why the top-level entry `name` of `target` shows use within `idleMs`: its own modification time, each of its direct
+ * children's, a profile in it or directly inside it with its `.fingerprint`, `deps`, `build` and `incremental`, or, for
+ * the entry a project type declares holds its records (`useRecord`), a use those records date that recently.
  */
 function recentEntryUse(
-  path: string,
+  target: string,
   name: string,
-  uses: readonly OutputUse[],
+  members: readonly DeclaredMembers[],
   now: number,
   idleMs: number,
 ): string | null {
+  const path = join(target, name);
   const inner = lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? entriesOf(path) : [];
   if (!inner) return `${path} cannot be listed`;
   const written = recentWrite([path, ...inner.map((entry) => join(path, entry.name))], now, idleMs);
   if (written) return written;
-  for (const use of uses) {
-    if (use.entry !== name) continue;
+  for (const { project, members: code } of members) {
+    if (!project.outputs.some(({ useRecord }) => useRecord === name)) continue;
+    const use = code.outputUse(target);
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= idleMs)) return use.recent;
   }

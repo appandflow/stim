@@ -27,6 +27,7 @@ const fsHooks = vi.hoisted(
     afterLstat?: (path: string) => void;
     beforeReaddir?: (path: string) => void;
     beforeReaddirSync?: (path: string) => void;
+    beforeReadFileSync?: (path: string) => void;
     afterRecognise?: () => void;
   } => ({}),
 );
@@ -49,6 +50,12 @@ vi.mock('node:fs', async (importOriginal) => {
       apply: (readdir, self, args: unknown[]) => {
         fsHooks.beforeReaddirSync?.(String(args[0]));
         return Reflect.apply(readdir, self, args);
+      },
+    }),
+    readFileSync: new Proxy(fs.readFileSync, {
+      apply: (read, self, args: unknown[]) => {
+        fsHooks.beforeReadFileSync?.(String(args[0]));
+        return Reflect.apply(read, self, args);
       },
     }),
   };
@@ -76,6 +83,7 @@ afterEach(() => {
   delete fsHooks.afterLstat;
   delete fsHooks.beforeReaddir;
   delete fsHooks.beforeReaddirSync;
+  delete fsHooks.beforeReadFileSync;
   delete fsHooks.afterRecognise;
   resetExecutor();
 });
@@ -505,6 +513,22 @@ describe.skipIf(process.platform === 'win32')('deleting an idle Cargo target who
     expect(readdirSync(join(dir, 'debug'))).toEqual(['.cargo-lock']);
     expect(readdirSync(join(dir, 'deploy')).toSorted()).toEqual(['app-keypair.json', 'app.so']);
     expect(await removablePaths(dir)).toEqual({ paths: [] });
+  });
+
+  test('a recently written Exact ledger keeps the target by its write time, and its contents are never read', async () => {
+    writeFileSync(join(dir, '.exact-sweep.json'), JSON.stringify({ at: 0, units: {} }));
+    ageTree(dir);
+    utimesSync(join(dir, '.exact-sweep.json'), new Date(), new Date());
+    const reads: string[] = [];
+    fsHooks.beforeReadFileSync = (path) => {
+      if (path.endsWith('.exact-sweep.json')) reads.push(path);
+    };
+
+    const result = await remove();
+
+    expect(result.removed).toEqual([]);
+    expect(result.kept).toEqual([`${join(real, '.exact-sweep.json')} was written in that time`]);
+    expect(reads).toEqual([]);
   });
 
   test("Cargo's CACHEDIR.TAG stays, so a tagged target with no Cargo.toml is still recognised after the delete", async () => {
