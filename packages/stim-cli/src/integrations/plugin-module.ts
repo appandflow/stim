@@ -18,7 +18,6 @@ import type { ProjectPluginEntry } from './plugin-projects.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
-const UNSTAMPED = new Set(['node_modules', '.git']);
 const loaded = new Map<string, string>();
 
 type PluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
@@ -42,12 +41,12 @@ function failure(plugin: PluginMatch, root: string, why: string, remedy?: string
   );
 }
 
-/** The plugin directory's files outside node_modules and .git, by path, size and modification time. */
+/** The plugin directory's files outside node_modules and dot-entries, by path, size and modification time. */
 function treeStamp(dir: string): string {
   const hash = createHash('sha256');
   const walk = (at: string, prefix: string) => {
     for (const entry of readdirSync(at, { withFileTypes: true }).toSorted((a, b) => (a.name < b.name ? -1 : 1))) {
-      if (UNSTAMPED.has(entry.name)) continue;
+      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
       const path = join(at, entry.name);
       if (entry.isDirectory()) walk(path, `${prefix}${entry.name}/`);
       else {
