@@ -13,7 +13,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  chmodSync,
   linkSync,
   readFileSync,
   readdirSync,
