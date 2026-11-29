@@ -2206,11 +2206,17 @@ export async function runGcThroughStimd(
       else if (reply) resolve(reply);
     };
     const socket = openStimd(
-      [{ op: 'gc.run', params: { ...request, cwd: operation?.cwd ?? process.cwd() } }],
+      // @ref LLP 0030#an-acting-gc-streams-the-stimd-passs-lines-to-every-request -- stimd sends progress only to a client that asks
+      [
+        {
+          op: 'gc.run',
+          params: { ...request, ...(headroom ? {} : { progress: true }), cwd: operation?.cwd ?? process.cwd() },
+        },
+      ],
       (message) => {
         if (
           message.op === 'gc.output' &&
-          'item' in request &&
+          !headroom &&
           (message.stream === 'stdout' || message.stream === 'stderr') &&
           typeof message.text === 'string'
         ) {

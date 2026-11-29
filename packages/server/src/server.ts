@@ -1,5 +1,5 @@
 import { hkdfSync } from 'node:crypto';
-import { existsSync, mkdirSync, watch, type FSWatcher } from 'node:fs';
+import { existsSync, mkdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import {
   createServer,
   type IncomingHttpHeaders,
@@ -34,6 +34,8 @@ import {
   shareLinkKey,
   shareRouteClaimRoot,
   readGcReportCache,
+  gcReportCacheFile,
+  type GcReportPartial,
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
 import { loadAudit } from './actions.ts';
@@ -76,7 +78,7 @@ import {
   type DoctorTarget,
 } from './machine-details.ts';
 import { UsageRecorder } from './usage-history.ts';
-import { DesktopReports, GC_REPORT_BUDGET_MS } from './desktop-reports.ts';
+import { DesktopReports, GC_REPORT_BUDGET_MS, type CachedReport } from './desktop-reports.ts';
 import {
   DEVICE_HOST_METHODS,
   MAX_INPUT_TEXT,
@@ -650,6 +652,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     cwd = homedir(),
     platform?: 'ios' | 'android',
     signal?: AbortSignal,
+    onPart?: (part: GcReportPartial) => void,
   ): Promise<DetailsRead> => {
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
@@ -675,7 +678,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         if (method === 'doctor') return await stim.doctor({ signal: abort.signal, platform });
         if (method === 'remote') return await stim.remoteMachines({ signal: abort.signal });
         return method === 'gc'
-          ? await stim.gc({ signal: abort.signal, measureBuildState: false, budgetMs: timeoutMs, record: true })
+          ? await stim.gc({ signal: abort.signal, measureBuildState: false, budgetMs: timeoutMs, record: true, onPart })
           : await stim.stats({ signal: abort.signal });
       })
       .then(
@@ -699,19 +702,30 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     running.add(cancel);
     return task;
   };
+  let seededGc: { mtimeMs: number; report: CachedReport | null } | undefined;
   const desktopReports = new DesktopReports(
-    (target, signal) =>
+    (target, signal, onPart) =>
       readDetailsReport(
         target.report,
         target.report === 'doctor' ? target.cwd : undefined,
         target.report === 'doctor' ? target.platform : undefined,
         signal,
+        onPart,
       ),
     undefined,
     undefined,
     () => {
-      const cache = readGcReportCache();
-      return cache && { value: cache.report, at: Date.parse(cache.measuredAt) };
+      let mtimeMs: number;
+      try {
+        mtimeMs = statSync(gcReportCacheFile()).mtimeMs;
+      } catch {
+        return null;
+      }
+      if (seededGc?.mtimeMs !== mtimeMs) {
+        const cache = readGcReportCache();
+        seededGc = { mtimeMs, report: cache && { value: cache.report, at: Date.parse(cache.measuredAt) } };
+      }
+      return seededGc.report;
     },
   );
   const machineDetails = new MachineDetailsCache(() =>

@@ -9,11 +9,7 @@ import {
   validRunId,
   userHome,
   easMachineStateRoot,
-  gcReportCacheFile,
-  GC_REPORT_CACHE_VERSION,
-  type GcReportCache,
 } from '@stim-cli/core/state';
-import { writeCacheFile } from '../cache-file.ts';
 import { phaseLine } from '../command-output.ts';
 import { stopWorkspaceNow } from '../commands/stop.ts';
 import { runReload } from '../commands/reload.ts';
@@ -39,7 +35,7 @@ import {
   runDeviceTool,
 } from '../commands/device-tools.ts';
 import { recordDoctorCheck } from '../guide-status.ts';
-import { executeGc, readGcReport } from '../commands/gc.ts';
+import { executeGc, readGcReport, saveGcReportCache, sweepGcReport } from '../commands/gc.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { validGcItem } from '../commands/gc/item.ts';
 import { addWorktreeTarget, removeWorktreeTarget, warmWorktreeTarget } from '../commands/worktree.ts';
@@ -362,7 +358,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
         );
         return task;
       }),
-    gc: ({ signal, pressure, measureBuildState, budgetMs, record }: EngineGcOptions = {}) => {
+    gc: ({ signal, pressure, measureBuildState, budgetMs, record, onPart }: EngineGcOptions = {}) => {
       if (pressure !== undefined && !GC_LEVELS.includes(pressure))
         return Promise.reject(
           new StimError({
@@ -375,21 +371,14 @@ export function createLocalStim(options: EngineOptions): EngineClient {
         'gc',
         signal,
         async (context) => {
-          const measuredAt = new Date().toISOString();
-          const result = await readGcReport(
-            { pressure, measureBuildState },
-            {
-              operation: context,
-              easLedgerRoot: easMachineStateRoot(context.env),
-            },
-          );
+          const deps = { operation: context, easLedgerRoot: easMachineStateRoot(context.env) };
+          if (record) {
+            const { cache, payload } = await sweepGcReport(deps, onPart);
+            saveGcReportCache(cache);
+            return payload;
+          }
+          const result = await readGcReport({ pressure, measureBuildState }, deps);
           if ('code' in result) throw new StimError(result);
-          if (record)
-            writeCacheFile(gcReportCacheFile(), {
-              version: GC_REPORT_CACHE_VERSION,
-              measuredAt,
-              report: { ...result },
-            } satisfies GcReportCache);
           return result;
         },
         budgetMs,

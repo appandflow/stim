@@ -7,18 +7,32 @@ import { realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { StimContext } from '@stim-cli/core';
 import { dirname, sep } from 'node:path';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
-import { gcReportFile, type DaemonPressure, type PressureLevel, type RescuedCopy } from '@stim-cli/core/state';
+import {
+  GC_REPORT_CACHE_VERSION,
+  GC_REPORT_IDLE_REFRESH_MS,
+  gcReportCacheFile,
+  gcReportFile,
+  readGcReportCache,
+  type DaemonPressure,
+  type GcReportCache,
+  type GcReportPart,
+  type GcReportPartial,
+  type PressureLevel,
+  type RescuedCopy,
+} from '@stim-cli/core/state';
 import { getSwiftpmCacheUsage } from '../devices/swiftpm-cache-usage.ts';
 import { getAgentDeviceUsage } from '../devices/agent-device-usage.ts';
 import { getMachineCacheReport } from '../devices/machine-cache-usage.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { loadConfig } from '../workspace/config.ts';
-import { listMountedVolumes } from '../fs-util.ts';
+import { formatBytes, listMountedVolumes } from '../fs-util.ts';
+import { formatElapsed, formatLongDuration, plural } from '../command-output.ts';
 import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
-import { runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
+import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
+import { writeCacheFile } from '../cache-file.ts';
 import { discoverCaches, sizeCaches } from '../cache/caches.ts';
 import { openGcLog, type GcLog } from './gc/log.ts';
 import type { GcResult } from './gc/results.ts';
@@ -46,7 +60,6 @@ import { openGitReads } from '../workspace/git-reads.ts';
 import { expireRescued, rescuedSince } from '../workspace/rescue.ts';
 import {
   collectDeviceRecords,
-  collectProjectEasSessions,
   collectProjectRecords,
   collectStaleClaims,
   findStaleEasLedgerEntries,
@@ -67,6 +80,8 @@ const LEVELS: readonly PressureLevel[] = ['normal', 'high', 'critical'];
 
 interface GcOptions {
   dryRun?: boolean;
+  /** With `dryRun`, a sweep that starts now instead of the cached report. */
+  refresh?: boolean;
   /** The level to run at instead of the measured one. */
   pressure?: PressureLevel;
   json?: boolean;
@@ -106,6 +121,11 @@ export interface GcRunPayload {
   rescued?: RescuedCopy[];
   /** The pass already under way that this acting run joined instead of starting its own, and whose actions it lists. */
   joined?: GcPassReply['joined'];
+  /**
+   * On a dry run, where its answer comes from: the cached report or a scan in this process; `at` is when the reading
+   * started, and `parts` when each part of a cached report started.
+   */
+  measured?: { from: 'cache' | 'scan'; at: string; parts?: Record<GcReportPart, string> };
 }
 
 export type GcPayload = GcRunPayload | GcRefusal;
@@ -163,12 +183,7 @@ async function collectGcReport(
     measureBuildState,
   );
   const gone = [...workspaceDirs.orphaned.map((entry) => entry.dir), ...deadProjects.map(workspaceDir)];
-  const easSessionSweep = (await collectProjectEasSessions(deps)) ?? {
-    projectScope: null,
-    orphaned: [],
-    notices: [],
-    deletionSafe: true,
-  };
+  const easSessionSweep = { projectScope: null, orphaned: [], notices: [], deletionSafe: true };
   return {
     skipped,
     deadProjects,
@@ -290,24 +305,72 @@ function resultOf(action: LevelRunAction): GcResult {
 
 /** `stim gc --dry-run --json` as the API's read-only `gc()` returns it: the plan and the storage sections. */
 export async function readGcReport(options: GcReadOptions = {}, deps: GcDependencies = {}): Promise<GcPayload> {
+  return (await readGcParts(options, deps)).payload;
+}
+
+/**
+ * The shared gc report: the dry-run payload as `readGcReport` reads it without measuring build state, with when each
+ * part started and the plan fields the plain summary reads, for `$STIM_HOME/gc/report-cache.json`. Each part goes to
+ * `onPart` as soon as it is read.
+ */
+export async function sweepGcReport(
+  deps: GcDependencies,
+  onPart: (part: GcReportPartial) => void = () => {},
+): Promise<{ cache: GcReportCache; payload: GcRunPayload }> {
+  const { payload, run, parts } = await readGcParts({ measureBuildState: false }, deps, onPart);
+  return {
+    payload,
+    cache: {
+      version: GC_REPORT_CACHE_VERSION,
+      measuredAt: parts.plan,
+      parts,
+      report: { ...payload },
+      run: { usage: run.usage, cachePaths: run.cachePaths, sweptCachePaths: run.sweptCachePaths },
+    },
+  };
+}
+
+/** Writes `cache` to `$STIM_HOME/gc/report-cache.json` unless the file holds a report measured later; false when it did not. */
+export function saveGcReportCache(cache: GcReportCache): boolean {
+  const current = readGcReportCache();
+  // Two writers that both read before either renames can leave the older report; it is rebuildable and the next refresh replaces it.
+  if (current && Date.parse(current.measuredAt) > Date.parse(cache.measuredAt)) return false;
+  writeCacheFile(gcReportCacheFile(), cache);
+  return true;
+}
+
+async function readGcParts(
+  options: GcReadOptions,
+  deps: GcDependencies,
+  onPart: (part: GcReportPartial) => void = () => {},
+): Promise<{ payload: GcRunPayload; run: LevelRun; parts: Record<GcReportPart, string> }> {
   const closeGitReads = openGitReads(deps.operation);
   try {
+    const plan = new Date().toISOString();
     const run = await runMaintenanceAtLevel({
       level: options.pressure,
       act: false,
       operation: deps.operation,
       walkUnknown: false,
     });
+    const planned = runPayload(run, false);
+    onPart({ measuredAt: plan, part: 'plan', at: plan, value: { ...planned } });
+    const sections = new Date().toISOString();
     const report = await collectGcReport({ measureBuildState: options.measureBuildState }, deps);
+    const sectioned = gcReportSections(report);
+    onPart({ measuredAt: plan, part: 'sections', at: sections, value: { sections: sectioned } });
+    const inventoryAt = new Date().toISOString();
+    const inventory = await collectInventory(
+      loadConfig(),
+      report.deadProjects,
+      deps.operation?.env ?? process.env,
+      deps.operation,
+    );
+    onPart({ measuredAt: plan, part: 'inventory', at: inventoryAt, value: { inventory } });
     return {
-      ...runPayload(run, false),
-      sections: gcReportSections(report),
-      inventory: await collectInventory(
-        loadConfig(),
-        report.deadProjects,
-        deps.operation?.env ?? process.env,
-        deps.operation,
-      ),
+      payload: { ...planned, sections: sectioned, inventory },
+      run,
+      parts: { plan, sections, inventory: inventoryAt },
     };
   } finally {
     closeGitReads();
@@ -362,6 +425,7 @@ export async function runGcPass(
       ...(between ? { between } : {}),
       ...(request.walkUnknown === false ? { walkUnknown: request.walkUnknown } : {}),
       ...(onLevel ? { onLevel } : {}),
+      onPhase: (label, text) => phase(label, text, operation),
       onAction: (action) => {
         if (action.outcome === 'would') return;
         onAction(action);
@@ -376,11 +440,19 @@ export async function runGcPass(
       },
     });
     await expireRescued(Date.now());
+    phase('gc', passSummary(run.actions, Date.now() - since), operation);
     return { run, rescued: rescuedSince(since) };
   } finally {
     closeGitReads();
     keepReserve();
   }
+}
+
+function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): string {
+  const done = actions.filter((action) => action.outcome === 'done');
+  const failed = actions.filter((action) => action.outcome === 'failed').length;
+  const freed = formatBytes(done.reduce((sum, action) => sum + action.bytes, 0));
+  return `finished: ${plural(done.length, 'action')} taken, ${freed} freed${failed ? `, ${failed} failed` : ''} in ${formatElapsed(elapsedMs)}`;
 }
 
 const gcClient = (env: NodeJS.ProcessEnv = process.env): GcPassRequest['client'] =>
@@ -406,9 +478,11 @@ export async function executeGc(
   const chosen = opts.pressure !== undefined;
   const walk = opts.walkUnknown === false ? { walkUnknown: opts.walkUnknown } : {};
   let closeGitReads: (() => void) | undefined;
+  let scannedAt = '';
   try {
     let reply: GcPassReply;
     if (act) {
+      phase('gc', "asking this home's stimd to run an acting pass", deps.operation);
       reply = await pass(
         { ...(chosen ? { level: opts.pressure } : {}), client: gcClient(deps.operation?.env), ...walk },
         deps.operation,
@@ -416,6 +490,7 @@ export async function executeGc(
       );
     } else {
       closeGitReads = openGitReads(deps.operation);
+      scannedAt = new Date().toISOString();
       reply = {
         run: await runMaintenanceAtLevel({ level: opts.pressure, act, operation: deps.operation, ...walk }),
       };
@@ -431,6 +506,7 @@ export async function executeGc(
       const report = await collectGcReport({ measureBuildState: opts.measureBuildState }, deps);
       payload = {
         ...payload,
+        measured: { from: 'scan', at: scannedAt },
         sections: gcReportSections(report),
         inventory: await collectInventory(
           loadConfig(),
@@ -471,8 +547,79 @@ function saveGcDetail(lines: readonly string[]): string {
   }
 }
 
+/**
+ * A dry run's answer from the shared report: the cached one while the machine measures the level it was read at, or,
+ * when `--refresh` asks, none is cached or the level changed, one this process sweeps and caches; null for
+ * `--pressure`, which scans in this process since the report holds only the measured level's plan.
+ */
+async function sharedDryRun(
+  opts: GcOptions,
+  deps: GcDependencies,
+): Promise<{ cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean } | null> {
+  // @ref LLP 0001#stim-gc-deletes-by-default -- a dry run answers from the cached report unless --refresh
+  if (opts.pressure) return null;
+  const cached = opts.refresh ? null : readGcReportCache();
+  if (cached) {
+    const { level } = await measureLevel(deps.operation);
+    if (level === cached.report.level) return { cache: cached, from: 'cache', saved: false };
+    console.error(
+      `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
+    );
+  } else
+    console.error(
+      opts.refresh
+        ? 'Stim: measuring the gc report again in this process, which can take minutes.'
+        : 'Stim: no gc report is cached yet; measuring one in this process, which can take minutes.',
+    );
+  const { cache } = await sweepGcReport(deps, (part) =>
+    console.error(`Stim: measured the ${PART_NAMES[part.part]} (started ${part.at}).`),
+  );
+  return { cache, from: 'scan', saved: saveGcReportCache(cache) };
+}
+
+const PART_NAMES: Record<GcReportPart, string> = {
+  plan: 'maintenance plan',
+  sections: 'storage sections',
+  inventory: 'device inventory',
+};
+
+function cachedPayload(cache: GcReportCache): GcRunPayload {
+  return cache.report as unknown as GcRunPayload;
+}
+
+function printSharedDryRun(
+  { cache, from, saved }: { cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean },
+  opts: GcOptions,
+): GcExecutionResult {
+  const payload: GcRunPayload = {
+    ...cachedPayload(cache),
+    measured: { from, at: cache.measuredAt, parts: cache.parts },
+  };
+  const age = Date.now() - Date.parse(cache.measuredAt);
+  if (from === 'cache' && age > GC_REPORT_IDLE_REFRESH_MS)
+    console.error(
+      `Stim: the cached gc report is ${formatLongDuration(age)} old; stimd refreshes it while daemon.mode is on and pressure is normal. Run stim gc --dry-run --refresh to measure it now.`,
+    );
+  if (opts.json) return { payload, exitCode: 0 };
+  const run = { ...payload, ...cache.run } as unknown as LevelRun;
+  console.log(
+    from === 'cache'
+      ? `Cached report measured ${formatLongDuration(age)} ago, at ${cache.measuredAt}; stim gc --dry-run --refresh measures again.`
+      : `Measured at ${cache.measuredAt}; ${saved ? 'the cached report is updated' : 'the cached report, measured later, is kept'}.`,
+  );
+  const detail = saveGcDetail(gcDetailLines(run));
+  for (const line of formatGcSummary(run, { act: false, chosen: false, detail })) console.log(line);
+  return { payload, exitCode: 0, run };
+}
+
 function gcRetryCommand(opts: GcOptions): string {
-  return ['stim gc', opts.dryRun && '--dry-run', opts.pressure && `--pressure ${opts.pressure}`, opts.json && '--json']
+  return [
+    'stim gc',
+    opts.dryRun && '--dry-run',
+    opts.refresh && '--refresh',
+    opts.pressure && `--pressure ${opts.pressure}`,
+    opts.json && '--json',
+  ]
     .filter(Boolean)
     .join(' ');
 }
@@ -488,15 +635,23 @@ export async function runGc(
 ): Promise<void> {
   let result: GcExecutionResult;
   try {
-    result = await executeGc(
-      opts,
-      deps,
-      (stream, line) => {
-        if (stream === 'stderr' || opts.json) console.error(line);
-        else console.log(line);
-      },
-      pass,
-    );
+    if (opts.refresh && !opts.dryRun)
+      throw Object.assign(new Error('--refresh applies to --dry-run; an acting gc reads every candidate fresh.'), {
+        code: 'STIM_BAD_ARG',
+        remedy: 'Run stim gc --dry-run --refresh, or stim gc without --refresh.',
+      });
+    const shared = opts.dryRun ? await sharedDryRun(opts, deps) : null;
+    if (shared) result = printSharedDryRun(shared, opts);
+    else
+      result = await executeGc(
+        opts,
+        deps,
+        (stream, line) => {
+          if (stream === 'stderr' || opts.json) console.error(line);
+          else console.log(line);
+        },
+        pass,
+      );
   } catch (error) {
     const failure =
       claimFailure(error, gcRetryCommand(opts)) ??
@@ -547,7 +702,15 @@ const gc: Op = defineOp({
   description:
     "Run one automatic maintenance pass now at the measured pressure level, or the level --pressure names, and delete what it takes. At every level: workspace build outputs and shared caches over their caps, what the age sweep removes (on macOS and Linux, Jest's default cache directory in the temp directory included), unused iOS simulator runtimes, registry entries and owned devices of removed projects, stale records, workspace logs over their cap, finished linked worktrees past their grace period, and every workspace idle for idle.dormantDays reduced to its minimal size: build outputs, owned devices, and a linked worktree's node_modules and Pods; a source (main) checkout's node_modules and Pods go after those, once it is idle for idle.sourceDormantDays (7 days). At high, the pressure ladder to its end as well: parked devices, shared caches trimmed to half their caps, Cargo targets trimmed, idle dev servers and their build outputs, idle workspaces made dormant, idle Gradle daemons, unpinned Gradle versions and temporary leftovers. At critical, every shared cache Stim registered emptied, every device recording and archived content, then the caches of other tools (npm, Yarn, pnpm, CocoaPods, Gradle, SwiftPM) through their own commands where they have one, when --pressure critical names the level, or when a measured critical still leaves the disk under the critical level after the earlier rungs. The ladder only reports the node_modules and Pods of idle worktrees and source checkouts and the finished worktrees it would have removed, as kept. Finished worktrees go only while maintenance.removeFinishedWorktrees is true, and clean pushed idle ones only while maintenance.removeIdleWorktrees is true. It never touches a workspace that is building, driven, leased, hosted or pinned by maintenance.keep.",
   options: {
-    dryRun: { flags: '--dry-run', description: 'report what the run would delete, and delete nothing' },
+    dryRun: {
+      flags: '--dry-run',
+      description:
+        'report what the run would delete, and delete nothing; answers from the cached report stimd keeps, with its age, when one exists',
+    },
+    refresh: {
+      flags: '--refresh',
+      description: 'with --dry-run, measure again now in this process and update the cached report',
+    },
     pressure: {
       flags: '--pressure <level>',
       description: 'run at this level, normal, high or critical, instead of the measured one',

@@ -133,7 +133,7 @@ async function gcDryRun(operation?: ReturnType<typeof testContext>): Promise<{ a
   const log = vi.spyOn(console, 'log').mockImplementation((...args) => void stdout.push(args.join(' ')));
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    await runGc({ dryRun: true, json: true }, operation ? { operation } : {});
+    await runGc({ dryRun: true, refresh: true, json: true }, operation ? { operation } : {});
   } finally {
     log.mockRestore();
     error.mockRestore();

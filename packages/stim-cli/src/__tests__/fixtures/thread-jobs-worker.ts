@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parentPort } from 'node:worker_threads';
 import type { StimContext } from '@stim-cli/core';
@@ -10,7 +10,6 @@ import { declareSpawnsOn, spawnDeclared } from '../../engine/spawn-claims.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-error.ts';
 import { captureProcessIdentity } from '../../process-identity.ts';
 import { serveThreadJobs } from '../../stimd/thread-jobs.ts';
-import { triggeringRoot } from '../../stimd/passes/preview.ts';
 
 function refuse(cwd: string, children: number, operation: StimContext): never {
   const claim = tryAcquireClaim({ root: join(cwd, 'work.lock'), mode: 'exclusive' }).acquired;
@@ -45,7 +44,7 @@ if (parentPort)
     DiskPassInput,
     DiskPassResult,
     { settled?: string; item?: { kind: string } },
-    { protectedRoot: string }
+    { ranIn: string }
   >(
     parentPort,
     processContext,
@@ -61,7 +60,7 @@ if (parentPort)
       if (item?.kind === 'watchman') {
         const controller = new AbortController();
         const operation = open(controller.signal);
-        const result = new Promise<{ protectedRoot: string }>((_resolve, reject) => {
+        const result = new Promise<{ ranIn: string }>((_resolve, reject) => {
           controller.signal.addEventListener(
             'abort',
             () => {
@@ -78,14 +77,14 @@ if (parentPort)
         return { result, leave: () => controller.abort() };
       }
 
-      const protectedRoot = triggeringRoot(open(new AbortController().signal));
-      if (!settled) return { result: Promise.resolve({ protectedRoot }), leave: () => {} };
+      const ranIn = realpathSync(open(new AbortController().signal).cwd);
+      if (!settled) return { result: Promise.resolve({ ranIn }), leave: () => {} };
       let leave: (() => void) | undefined;
-      const result = new Promise<{ protectedRoot: string }>((resolve) => {
+      const result = new Promise<{ ranIn: string }>((resolve) => {
         leave = () =>
           void setTimeout(() => {
             writeFileSync(settled, 'settled');
-            resolve({ protectedRoot });
+            resolve({ ranIn });
           }, 200);
       });
       return { result, leave: () => leave?.() };

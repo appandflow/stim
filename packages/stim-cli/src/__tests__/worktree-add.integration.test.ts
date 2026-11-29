@@ -413,6 +413,39 @@ test.skipIf(!clones)(
   60_000,
 );
 
+test('an Exact app target/ is neither cloned nor copied into the new worktree, and its other ignored files are', async () => {
+  write(
+    root,
+    '.gitignore',
+    `${readFileSync(join(root, '.gitignore'), 'utf-8')}apps/exact/target/\napps/exact/.exact/\n`,
+  );
+  write(root, 'apps/exact/exact.mjs', '');
+  write(root, 'apps/exact/app.json', '{}\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'exact app');
+  write(root, 'apps/exact/target/host-dev/deps/unit.d', 'built in main\n');
+  write(root, 'apps/exact/.exact/shells/Cargo.toml', 'generated\n');
+  const real = getExecutor();
+  const cloned: string[] = [];
+  setExecutor({
+    ...real,
+    async runFileAsync(file, args, opts) {
+      cloned.push(...clonesInto(join(base, 'added'), file, opts).map(([from]) => from));
+      return real.runFileAsync(file, args, opts);
+    },
+  });
+
+  const added = await run(addOp, root, ['-b', 'added', '../added']);
+  resetExecutor();
+
+  expect(added.code).toBe(0);
+  expect(added.stderr).toContain(clones ? 'as a clone of' : 'with git worktree add');
+  const target = join(root, 'apps/exact/target');
+  expect(cloned.filter((path) => target === path || target.startsWith(`${path}${sep}`))).toEqual([]);
+  expect(existsSync(join(base, 'added/apps/exact/target'))).toBe(false);
+  expect(readFileSync(join(base, 'added/apps/exact/.exact/shells/Cargo.toml'), 'utf-8')).toBe('generated\n');
+}, 60_000);
+
 test('an edit that kept its file size and modification time does not reach a worktree at the same commit', async () => {
   const longAgo = new Date('2020-01-01');
   utimesSync(join(root, 'src/kept.txt'), longAgo, longAgo);

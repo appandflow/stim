@@ -36,7 +36,7 @@ import { measurePressure, measureSizes, pressureFromMeasurement, sizeScanDeferre
 import { executeAction, type ActionOutcome } from './act.ts';
 import { fromOutcome } from './ladder-run.ts';
 import type { LevelRunAction } from './level-run.ts';
-import { plannedMaintenance, triggeringRoot, type PlannedMaintenance } from './preview.ts';
+import { plannedMaintenance, type PlannedMaintenance } from './preview.ts';
 import { maintenanceLogger } from './log.ts';
 import { executedActionName } from '../../maintenance-kind.ts';
 import { isUnverifiedCleanup, runDiscoveryCensusIfDue } from '../../workspace/discovery-census.ts';
@@ -574,7 +574,7 @@ export async function runMaintenance(
       const context = {
         settings,
         background,
-        protectedRoot: triggeringRoot(),
+        protectedRoot: '',
         worktreeSweep: result.worktreeSweep,
         ...(!report && plannedWorktrees ? { normalWorktreeMarks: true as const } : {}),
         lowPriority: cap.ran,

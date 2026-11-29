@@ -10,16 +10,23 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { once } from 'node:events';
-import { Socket } from 'node:net';
+import { connect, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { withAmbientContext } from '@stim-cli/core';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
-import { daemonSnapshotFile, maintenanceDir, readGcLog, stimdClaimRoot } from '@stim-cli/core/state';
+import {
+  daemonSnapshotFile,
+  isJsonObject,
+  maintenanceDir,
+  readGcLog,
+  stimdClaimRoot,
+  stimdSocket,
+} from '@stim-cli/core/state';
 import { createStim } from '../api.ts';
 import { maintenanceStatus } from '../stimd/passes/status.ts';
 import { runGc } from '../commands/gc.ts';
-import { runGcThroughStimd } from '../daemon/client.ts';
+import { runGcThroughStimd, stimdBuildId } from '../daemon/client.ts';
 import { inspectProcessIdentity } from '../process-identity.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 import { testContext } from './_context.ts';
@@ -420,6 +427,64 @@ describe.skipIf(process.platform === 'win32')('gc on stimd', () => {
       },
       { timeout: 20_000, interval: 200 },
     );
+  }, 45_000);
+
+  test("an acting gc --json prints one payload on stdout and the stimd pass's progress on stderr", async () => {
+    const item = fixture();
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const operation = testContext({
+      home: item.home,
+      projectRoot: item.root,
+      cwd: item.root,
+      env: item.env,
+      output: (stream, text) => void (stream === 'stdout' ? stdout : stderr).push(text),
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation((...args) => void stdout.push(args.join(' ')));
+    const error = vi.spyOn(console, 'error').mockImplementation((...args) => void stderr.push(args.join(' ')));
+    try {
+      await withAmbientContext(operation, () => runGc({ pressure: 'critical', json: true }, { operation }));
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+    expect(stdout).toHaveLength(1);
+    expect(JSON.parse(stdout[0]!)).toMatchObject({ mode: 'delete', level: 'critical' });
+    expect(stderr.join('')).toMatch(/^ {2}measure /m);
+  }, 45_000);
+
+  test('stimd sends a pass no progress lines when the client did not ask for them', async () => {
+    const item = fixture();
+    writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'on' } }));
+    const env = { ...item.env, CI: undefined, STIM_DAEMON: 'on' };
+    await createStim({ projectRoot: item.root, home: item.home, env }).collectGarbage({ pressure: 'normal' });
+    const ops: unknown[] = [];
+    await vi.waitFor(
+      async () => {
+        const socket = connect(stimdSocket(item.home));
+        let buffer = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk: string) => void (buffer += chunk));
+        socket.on('error', () => {});
+        socket.write(
+          [
+            { kind: 'cli', build: stimdBuildId() },
+            { op: 'gc.run', params: { level: 'critical', client: 'manual', cwd: item.root } },
+          ]
+            .map((line) => `${JSON.stringify(line)}\n`)
+            .join(''),
+        );
+        await once(socket, 'close');
+        ops.length = 0;
+        for (const line of buffer.split('\n').filter(Boolean)) {
+          const message: unknown = JSON.parse(line);
+          ops.push(isJsonObject(message) ? message.op : undefined);
+        }
+        if (!ops.includes('gc.done')) throw new Error(`stimd answered ${JSON.stringify(ops)}`);
+      },
+      { timeout: 20_000, interval: 250 },
+    );
+    expect(ops).not.toContain('gc.output');
   }, 45_000);
 
   test('a refused GC connection after hello restores the reserve before any pass starts', async () => {

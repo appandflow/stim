@@ -252,8 +252,9 @@ test('due output marks refresh on quiet ticks before the next hourly walk', asyn
   const actualRefresh = markRefresh.refreshKnownMarks;
   let settled = 0;
   vi.spyOn(markRefresh, 'refreshKnownMarks').mockImplementation(async (...args) => {
-    await actualRefresh(...args);
+    const complete = await actualRefresh(...args);
     settled++;
+    return complete;
   });
   const read = vi.spyOn(stages, 'readCheckout').mockImplementation(async (path) => ({
     path,

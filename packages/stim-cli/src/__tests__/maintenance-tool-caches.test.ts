@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import * as buildLocks from '../engine/build-lock.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import {
@@ -217,4 +217,42 @@ describe('removing a cache directory Stim deletes itself', () => {
       detail: expect.stringContaining('outside its temporary directory'),
     });
   });
+});
+
+test("the survey never lists Exact's shared cache, with every tool present", async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-tool-survey-')));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  const exact = join(home, '.cache', 'exact');
+  mkdirSync(exact, { recursive: true });
+  writeFileSync(join(exact, 'toolchain'), 'x');
+  mkdirSync(join(home, '.npm'));
+  for (const [name, value] of Object.entries({
+    HOME: home,
+    USERPROFILE: home,
+    XDG_CACHE_HOME: join(home, '.cache'),
+    XDG_DATA_HOME: join(home, '.local', 'share'),
+    GRADLE_USER_HOME: join(home, '.gradle'),
+    npm_config_cache: join(home, '.npm'),
+    NPM_CONFIG_CACHE: join(home, '.npm'),
+    YARN_CACHE_FOLDER: join(home, '.cache', 'yarn'),
+    PNPM_HOME: join(home, '.local', 'share', 'pnpm'),
+  }))
+    vi.stubEnv(name, value);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  setExecutor({
+    ...getExecutor(),
+    findExecutable: (name) => join('/usr/local/bin', name),
+    runFileAsync: async () => '',
+    runFileQuietAsync: async (file) => (file === 'ps' ? `${process.pid} node vitest\n` : null),
+  });
+  onTestFinished(resetExecutor);
+
+  const plans = await surveyToolCaches();
+
+  expect(plans.map(({ cache }) => cache.tool)).toContain('npm');
+  expect(
+    plans.flatMap(({ cache }) => cache.paths).filter((path) => path === exact || path.startsWith(`${exact}${sep}`)),
+  ).toEqual([]);
 });

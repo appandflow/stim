@@ -16,10 +16,11 @@ import { maintenancePinnedReader } from './protect.ts';
 import { measureSizes } from './measure.ts';
 import { discoverCachesAsync } from '../../cache/caches.ts';
 import { measureOwnedDevices } from './devices.ts';
-import { plannedMaintenance, triggeringRoot } from './preview.ts';
+import { plannedMaintenance } from './preview.ts';
 import { executionRank } from './run.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
 import { existsSync } from 'node:fs';
+import { plural } from '../../command-output.ts';
 import {
   broadDiscoverRoots,
   discoverCheckouts,
@@ -66,7 +67,7 @@ export interface LevelRun {
 }
 
 /** Measures disk and memory once and classifies them as the daemon would. */
-async function measureLevel(operation?: StimContext): Promise<DaemonPressure> {
+export async function measureLevel(operation?: StimContext): Promise<DaemonPressure> {
   const config = loadConfig();
   const { thresholds } = diskThresholds(config, operation?.env);
   const [disk, memory] = await Promise.all([
@@ -82,12 +83,21 @@ async function measureLevel(operation?: StimContext): Promise<DaemonPressure> {
   });
 }
 
+const NO_PHASE = (_label: string, _text: string): void => {};
+
+const broadRootsBlocked = (env: NodeJS.ProcessEnv): string[] =>
+  broadDiscoverRoots(loadConfig(), env).map(
+    (root) =>
+      `maintenance.managedFolders entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
+  );
+
 /**
  * One maintenance run at `level`, the measured one by default: at every level the plan of automatic maintenance (cap
  * trims, the age sweep with unused simulator runtimes, the prune of stale records and the finished-worktree check) and
  * the dormant reduction of workspaces idle `idle.dormantDays`, then above normal the pressure ladder forced to that
  * level, every rung to its end. Without `act` it plans and measures and deletes nothing.
- * `onAction` sees each action once it is decided, and `onLevel` the level once it is known.
+ * `onAction` sees each action once it is decided, `onLevel` the level once it is known, and `onPhase` each phase as it
+ * starts, as a label and a line of text.
  */
 export async function runMaintenanceAtLevel({
   level: chosen,
@@ -95,6 +105,7 @@ export async function runMaintenanceAtLevel({
   operation,
   onAction,
   onLevel,
+  onPhase: phaseOf,
   walkUnknown,
   between,
 }: {
@@ -103,13 +114,17 @@ export async function runMaintenanceAtLevel({
   operation?: StimContext;
   onAction?: (action: LevelRunAction) => void;
   onLevel?: (level: PressureLevel) => void;
+  onPhase?: (label: string, text: string) => void;
   walkUnknown?: false;
   between?: () => Promise<void>;
 }): Promise<LevelRun> {
   const env = operation?.env ?? process.env;
+  const onPhase = phaseOf ?? NO_PHASE;
+  onPhase('level', 'measuring disk and memory pressure');
   const pressure = await measureLevel(operation);
   const level = chosen ?? pressure.level;
   onLevel?.(level);
+  onPhase('level', `running at ${level}`);
   const settings = resolveMaintenanceSettings(loadConfig(), env);
   const actions: LevelRunAction[] = [];
   const blocked: string[] = [];
@@ -118,11 +133,9 @@ export async function runMaintenanceAtLevel({
     if (action.outcome === 'done' || action.outcome === 'failed') forgetGitReads(operation);
     onAction?.(action);
   };
+  onPhase('discover', 'finding checkouts under the managed folders');
   const found = await discoverCheckouts(loadConfig(), listedRoots(), operation);
-  for (const root of broadDiscoverRoots(loadConfig(), env))
-    blocked.push(
-      `maintenance.managedFolders entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
-    );
+  blocked.push(...broadRootsBlocked(env));
   const outside = await discoveredOutside(loadConfig(), listedRoots(), operation);
   const now = Date.now();
   if (act && level !== 'normal') {
@@ -161,7 +174,7 @@ export async function runMaintenanceAtLevel({
           background: false,
           critical: level === 'critical',
           throttleOutputs: false,
-          protectedRoot: triggeringRoot(operation),
+          protectedRoot: '',
           ...(operation ? { operation } : {}),
         });
       } catch (error) {
@@ -173,6 +186,7 @@ export async function runMaintenanceAtLevel({
     }
   }
   const measureFailed = (target: string) => blocked.push(`Could not measure ${target}`);
+  onPhase('measure', 'measuring caches, build outputs and owned devices');
   const caches = await discoverCachesAsync();
   const sizes = [
     ...(await measureSizes(now, measureFailed, operation, caches)),
@@ -188,6 +202,7 @@ export async function runMaintenanceAtLevel({
     ...(act ? { cargoLevel: 'normal' as const } : chosen ? { cargoLevel: chosen } : {}),
   });
   blocked.push(...plan.blocked);
+  onPhase('plan', `${plural(plan.actions.length, 'action')} planned`);
   for (const skip of plan.skips)
     take({ rung: null, kind: 'keep', target: skip.target, outcome: 'kept', bytes: 0, reason: '', detail: skip.reason });
   const context = {
@@ -195,7 +210,7 @@ export async function runMaintenanceAtLevel({
     background: false,
     critical: level === 'critical',
     throttleOutputs: level === 'normal',
-    protectedRoot: triggeringRoot(operation),
+    protectedRoot: '',
     ...(plan.worktreeSweep ? { worktreeSweep: plan.worktreeSweep } : {}),
     ...(operation ? { operation } : {}),
   };
@@ -233,6 +248,7 @@ export async function runMaintenanceAtLevel({
     }
     take(fromOutcome(action, outcome));
   }
+  onPhase('dormant', 'reducing workspaces idle past their dormant period');
   for (const action of await runDormantReduction({
     act,
     trigger: 'gc',
@@ -244,6 +260,7 @@ export async function runMaintenanceAtLevel({
   }))
     take(fromLadder(action, true));
   if (level !== 'normal') {
+    onPhase('ladder', `running the pressure ladder to ${level}`);
     const ladder = await runForcedLadder({
       levels: [level],
       act,

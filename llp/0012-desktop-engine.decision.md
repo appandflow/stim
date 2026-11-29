@@ -147,16 +147,22 @@ Desktop's cleanup report is a gc dry run that takes minutes on a machine with
 many checkouts, so stim-server never makes Desktop wait for one.
 `desktop.reports.get {report: "gc"}` answers at once with the last good
 report and `measuredAt`, the time its sweep started. While no report exists it
-answers `pending: true` with no value, never zeros. At most one sweep runs. A
-read starts one when the report is missing or older than 15 minutes, or after
-`desktop.reports.invalidate` asked for fresh; an invalidation starts a sweep at
-once only for a subscriber, and one that arrives during a sweep never aborts
-it but makes one more sweep follow. `refreshing` is set while a sweep runs, and
-`error` carries the last failed sweep's reason while none does; a failure keeps
-the last good report, and the next sweep waits 5 minutes unless fresh is asked
-for. The sweep has a 15 minute budget instead of the API's 60
-seconds, and it saves its result to `$STIM_HOME/gc/report-cache.json` (written
-by the CLI's gc read, read by core), so a restarted stimd answers from it.
+answers `pending: true` with no value, never zeros. stimd keeps the report
+fresh (LLP 0001, "stimd keeps the gc report fresh"), and stim-server reads the
+file it writes: on each read, when the file changed (its modification time)
+and holds a report measured after the one it has, stim-server takes it, so a
+sweep stimd or `stim gc --dry-run --refresh` ran reaches Desktop. stim-server
+runs at most one sweep of its own, in process, and never on the report's age:
+it starts one when the report is missing, or after `desktop.reports.invalidate`
+asked for fresh. stimd's refresh and a CLI `--refresh` may scan beside it. An
+invalidation starts a sweep at once only for a subscriber, and one that
+arrives during a sweep never aborts it but makes one more sweep follow.
+`refreshing` is set while a sweep runs, and `error` carries the last failed
+sweep's reason while none does; a failure keeps the last good report, and
+with none the next sweep waits 5 minutes unless fresh is asked for. The sweep
+has a 15 minute budget instead of the API's 60 seconds, and it saves its
+result to `$STIM_HOME/gc/report-cache.json` unless the file already holds a
+report measured later. The CLI's gc read writes the file and core reads it.
 Phone machine details read the same entry. Desktop reads without invalidating
 on its polls, every 15 seconds while a sweep runs or no report exists (backing
 off to 5 minutes after failures) and every 5 minutes otherwise, and asks for
@@ -164,13 +170,33 @@ fresh only from its Refresh button and after an action that changes storage.
 Nothing deletes from this report: a gc pass and `deleteGarbageItem` read their
 candidates again before they act.
 
+A sweep stim-server runs streams its parts as it reads them: the maintenance
+plan, the storage sections, then the device inventory. While it runs, the
+snapshot's `partial` holds the payload keys read so far, when the sweep
+started and when each finished part started; `value` stays the last complete
+report, so an older Desktop and phone details read only whole reports, and
+`partial` is left out of a snapshot it would carry past Desktop's 16 MiB
+message limit. Desktop's reads during a sweep lay `partial.value` over that report and keep
+each part's time; a first sweep shows nothing until it finishes, since the
+page reads a report without an inventory as one from an old stim. stimd's
+background sweeps do not stream: their report reaches Desktop when the file
+lands. `stim gc --dry-run --refresh` names each part on stderr as it lands.
+
+Maintainer decision: "can scan like stream in, and is it possible to further reduce git calls", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
+
+Chosen by the implementing agent, not the maintainer: three parts rather than
+one per section or checkout, and Desktop reading partial parts on its existing
+15 second polls during a sweep rather than through a subscription.
+
 Maintainer decision: "also could stim mostly return its cached values, unless maybe deskt ask for fresh", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
 
 Maintainer decision: "how reliable is stimd cache tho? If it is we might want to return cached values always?", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
 
-Chosen by the implementing agent, not the maintainer: the 15 minute staleness
-bound (about three of the slowest sweeps seen), the 15 minute sweep budget, the
-5 minute retry after a failed sweep, and Desktop's poll intervals.
+Maintainer decision: "Ideally we really need everything to use the same caches, and unless only server needs it stimd should keep it fresh", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7249309926). Asked "Should I rework #6623 and #6625 that way, with the report built from stimd's gc marks and no new stimd job, before the release?", the maintainer answered "Yes", 2026-11-29, quoted there too.
+
+Chosen by the implementing agent, not the maintainer: the 15 minute sweep
+budget, the 5 minute retry after a failed first sweep, Desktop's poll
+intervals, and stim-server taking a newer file on reads rather than watching it.
 
 ## Code
 
