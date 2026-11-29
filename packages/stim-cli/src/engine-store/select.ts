@@ -1,6 +1,11 @@
 import { compareVersions } from '../../bin/route.mjs';
 import type { Current, StoreState } from './store.ts';
 
+export const majorOf = (version: string): string => version.split('.')[0] ?? '';
+
+export const badInMajor = (bad: StoreState['bad'], version: string): StoreState['bad'] =>
+  bad.filter((each) => majorOf(each.version) === majorOf(version));
+
 /** The newest version a crash loop marked bad, or undefined. */
 export const newestBad = (bad: StoreState['bad']): string | undefined =>
   bad

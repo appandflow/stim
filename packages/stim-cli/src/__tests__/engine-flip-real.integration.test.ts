@@ -104,6 +104,33 @@ test.skipIf(process.platform === 'win32')(
         writeFileSync(currentFile, JSON.stringify(current));
         expect(read(join(root, 'current.json')).dir).toBe(a);
         expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        expect(select('c', ['--set-by', 'update:desktop'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        writeFileSync(
+          stateFile,
+          JSON.stringify({
+            ...state,
+            bad: [
+              { version: manifest.version, build: 'bbbbbbbbbbbb', at: new Date().toISOString() },
+              { version: older.version, build: 'cccccccccccc', at: new Date().toISOString() },
+            ],
+          }),
+        );
+        expect(select('c', ['--set-by', 'auto-update'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        writeFileSync(
+          stateFile,
+          JSON.stringify({
+            ...state,
+            bad: [{ version: manifest.version, build: 'bbbbbbbbbbbb', at: new Date().toISOString() }],
+          }),
+        );
+        expect(select('c', ['--set-by', 'auto-update'])).toHaveProperty('staged');
+        expect(read(join(root, 'staged.json')).version).toBe(older.version);
+        rmSync(join(root, 'staged.json'));
         writeFileSync(stateFile, JSON.stringify(state));
 
         expect(

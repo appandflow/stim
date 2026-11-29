@@ -11,7 +11,7 @@ import { claimsHeld, readBuildClaims } from './claims.ts';
 import { collectStore } from './gc.ts';
 import { takeLock } from './locks.ts';
 import { machineRoot, migrateSchema, readSchema, restoreSchema, schemaRefusal } from './schema.ts';
-import { promotionRefusal } from './select.ts';
+import { badInMajor, promotionRefusal } from './select.ts';
 import { BUILD_DIR, FORMAT, readManifest, readRecords, removeRecord, writeRecord, writeState } from './store.ts';
 import type { Current, Manifest, Staged } from './store.ts';
 import { cloneTree, fetchTree, scratchName, seal, selfTest } from './tree.ts';
@@ -95,7 +95,7 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
       const refusal = promotionRefusal(
         manifest,
         current,
-        state.bad,
+        background ? badInMajor(state.bad, manifest.version) : state.bad,
         explicit && !desktop,
         promotion.setBy === 'engine.update' || (desktop && explicit && promotion.channel === 'next'),
         desktop && explicit,

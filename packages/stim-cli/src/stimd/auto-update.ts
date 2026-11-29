@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareVersions } from '../../bin/route.mjs';
 import { npmEnv } from '../engine-store/npm.ts';
-import { newestBad } from '../engine-store/select.ts';
+import { badInMajor, majorOf, newestBad } from '../engine-store/select.ts';
 import { FORMAT, readRecords, writeRecord } from '../engine-store/store.ts';
 import type { StoreEngine } from '../daemon/engine-switch.ts';
 import { getExecutor } from '../exec.ts';
@@ -24,8 +24,6 @@ export function autoUpdateOn(setting: unknown, installedBy: string | undefined, 
   if (setting === 'auto') return installedBy === 'install:desktop' || service;
   return false;
 }
-
-const majorOf = (version: string): string => version.split('.')[0] ?? '';
 
 /**
  * The version an automatic update moves `current` to: the channel's tip when it is in `current`'s major, otherwise the
@@ -84,7 +82,7 @@ export function lastUpdateCheck(root: string): number {
 
 /**
  * Looks up the newest version on the engine's channel within its major (`autoUpdateTarget`) and, when it is newer than
- * the engine and above every build marked bad, has this build's `engine-select` install it as an unattended promotion,
+ * the engine and above every build marked bad in that major, has this build's `engine-select` install it as an unattended promotion,
  * which a person's pin refuses and which is staged while work runs. Records a later major it leaves for a person.
  * Returns one line for the log.
  */
@@ -109,7 +107,7 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
   writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, channel, newerMajor });
   const held = newerMajor ? `; ${newerMajor} is a new major, which stim engine update moves to` : '';
   if (!view) return `${current.channel} has nothing newer than ${current.version} in its major${held}`;
-  const bad = newestBad(state.bad);
+  const bad = newestBad(badInMajor(state.bad, view));
   if (bad && (compareVersions(view, bad) ?? 1) <= 0) return `${view} is at or below ${bad}, which crash-looped`;
   const have = state.installed.find((each) => each.version === view);
   const source = have ? ['--source', join(root, have.dir)] : ['--release', view];

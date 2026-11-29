@@ -1,9 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { autoUpdateOn, autoUpdateTarget } from '../stimd/auto-update.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { autoUpdateOn, autoUpdateTarget, checkForUpdate } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
+import { resetExecutor, setExecutor } from '../exec.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { classifyFailure, crashLoopAction } from '../stimd/crash-hold.ts';
 
@@ -125,6 +126,45 @@ describe('automatic update target', () => {
     ['reports the new major with nothing newer in its own', 'latest', { latest: '3.1.0' }, '2.5.0', null, '3.1.0'],
   ])('%s', (_name, channel, tags, current, target, newerMajor) => {
     expect(autoUpdateTarget(packument(tags, published), channel, current)).toEqual({ target, newerMajor });
+  });
+
+  it.each([
+    [false, '2.5.0: staged; 3.1.0 is a new major, which stim engine update moves to'],
+    [true, '2.5.0 is at or below 2.5.0, which crash-looped'],
+  ])('checks the rollback major for bad builds (same-major crash: %s)', async (sameMajor, message) => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const runFileAsync = vi.fn<(command: string, args: string[], options?: unknown) => Promise<string>>(
+      async (command) =>
+        command === 'npm' ? JSON.stringify({ 'dist-tags': { latest: '3.1.0' }, versions: published }) : 'staged',
+    );
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.4.0', channel: 'latest', pinned: false }),
+      );
+      writeFileSync(
+        join(root, 'state.json'),
+        JSON.stringify({
+          format: 1,
+          installed: [],
+          bad: ['3.0.0', ...(sameMajor ? ['2.5.0'] : [])].map((version) => ({ version })),
+        }),
+      );
+      expect(await checkForUpdate({ root, build }, 'fixture', {})).toBe(message);
+      const selectorCalls = runFileAsync.mock.calls
+        .filter(([command]) => command === process.execPath)
+        .map(([, args]) => args);
+      expect(selectorCalls).toEqual(
+        sameMajor
+          ? []
+          : [[join(root, build, 'dist', 'engine-select.mjs'), '--release', '2.5.0', '--set-by', 'auto-update']],
+      );
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
