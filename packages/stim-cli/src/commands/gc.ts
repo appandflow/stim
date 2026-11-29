@@ -13,7 +13,8 @@ import { getAgentDeviceUsage } from '../devices/agent-device-usage.ts';
 import { getMachineCacheReport } from '../devices/machine-cache-usage.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { loadConfig } from '../workspace/config.ts';
-import { listMountedVolumes } from '../fs-util.ts';
+import { formatBytes, listMountedVolumes } from '../fs-util.ts';
+import { formatElapsed, plural } from '../command-output.ts';
 import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
@@ -362,6 +363,7 @@ export async function runGcPass(
       ...(between ? { between } : {}),
       ...(request.walkUnknown === false ? { walkUnknown: request.walkUnknown } : {}),
       ...(onLevel ? { onLevel } : {}),
+      onPhase: (label, text) => phase(label, text, operation),
       onAction: (action) => {
         if (action.outcome === 'would') return;
         onAction(action);
@@ -376,11 +378,19 @@ export async function runGcPass(
       },
     });
     await expireRescued(Date.now());
+    phase('gc', passSummary(run.actions, Date.now() - since), operation);
     return { run, rescued: rescuedSince(since) };
   } finally {
     closeGitReads();
     keepReserve();
   }
+}
+
+function passSummary(actions: readonly LevelRunAction[], elapsedMs: number): string {
+  const done = actions.filter((action) => action.outcome === 'done');
+  const failed = actions.filter((action) => action.outcome === 'failed').length;
+  const freed = formatBytes(done.reduce((sum, action) => sum + action.bytes, 0));
+  return `finished: ${plural(done.length, 'action')} taken, ${freed} freed${failed ? `, ${failed} failed` : ''} in ${formatElapsed(elapsedMs)}`;
 }
 
 const gcClient = (env: NodeJS.ProcessEnv = process.env): GcPassRequest['client'] =>
@@ -409,6 +419,7 @@ export async function executeGc(
   try {
     let reply: GcPassReply;
     if (act) {
+      phase('gc', "asking this home's stimd to run an acting pass", deps.operation);
       reply = await pass(
         { ...(chosen ? { level: opts.pressure } : {}), client: gcClient(deps.operation?.env), ...walk },
         deps.operation,

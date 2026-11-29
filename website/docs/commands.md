@@ -604,6 +604,8 @@ Lists the plugins Stim loads and tests one against the plugin contract. See
 
 Plain output is for agents and people. Use `--json` when a script parses the
 result: it prints one payload on stdout and sends progress to stderr.
+Native builds, an acting `gc` and `engine install|use|update` print one
+progress line per phase on stderr, with `--json` too.
 `logs --json` writes NDJSON, one record per line, and nothing when no record
 matches. `status --watch --json` prints one payload per line.
 

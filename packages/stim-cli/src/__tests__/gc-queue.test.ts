@@ -57,6 +57,8 @@ function heldPass(finish: Promise<void>, measured: PressureLevel = 'normal') {
     signal: AbortSignal,
     onAction: (action: LevelRunAction) => void,
     onLevel: (level: PressureLevel) => void,
+    _turn: DiskTurn,
+    onOutput: (text: string) => void,
   ): Promise<Omit<GcPassReply, 'joined'>> => {
     runs.push(level);
     onLevel(level ?? measured);
@@ -65,6 +67,7 @@ function heldPass(finish: Promise<void>, measured: PressureLevel = 'normal') {
       finish,
       new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
     ]);
+    onOutput('progress\n');
     onAction(action);
     return { run: runAt(level ?? measured, [action]) };
   };
@@ -79,8 +82,15 @@ test('a gc with no level, the same level or a lower one joins the pass under way
   const first = requestGcPass('high', 'manual', pass.run, ignore);
   await pass.started;
   const seen: LevelRunAction[] = [];
+  const heard: string[] = [];
   const joiners = [
-    requestGcPass(undefined, 'desktop', pass.run, (landed) => seen.push(landed)),
+    requestGcPass(
+      undefined,
+      'desktop',
+      pass.run,
+      (landed) => seen.push(landed),
+      (text) => heard.push(text),
+    ),
     requestGcPass('high', 'desktop', pass.run, ignore),
     requestGcPass('normal', 'desktop', pass.run, ignore),
   ];
@@ -93,6 +103,8 @@ test('a gc with no level, the same level or a lower one joins the pass under way
     });
   expect(pass.runs).toEqual(['high']);
   expect(seen).toEqual([action]);
+  expect(heard).toHaveLength(2);
+  expect(heard[1]).toBe('progress\n');
 });
 
 test("a forced level joins the tick's disk pass at that level", async () => {
