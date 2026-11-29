@@ -104,21 +104,40 @@ import Testing
           #"{"version":"2.1.0","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[{"path":"/gone/node","version":"22.0.0"},{"path":"/bin/sh","version":"24.0.0"}],"channel":"latest","pinned":\#(pinned),"setBy":"install:desktop"}"#
             .utf8))
     }
-    func arguments(_ pointer: EnginePointer, _ wanted: String) -> [[String]] {
-      EngineInstall.updateRequests(
-        root, engine: pointer, wanted: SemanticVersion(wanted), fallbackNode: "/probed/node", environment: [:], home: "/h"
+    func arguments(_ pointer: EnginePointer, _ wanted: String, guarded: Bool = true) -> [String]? {
+      EngineInstall.updateRequest(
+        root, engine: pointer, wanted: SemanticVersion(wanted), supportsGuardedPromotion: guarded,
+        fallbackNode: "/probed/node", environment: [:], home: "/h"
       ).map { [$0.executable] + $0.arguments }
     }
     let select = ["/bin/sh", "/s/engine/3f9a1c0d22e8/dist/engine-select.mjs", "--release"]
-    #expect(arguments(try engine(pinned: false), "2.3.0") == [select + ["2.3.0", "--set-by", "update:desktop"]])
+    #expect(arguments(try engine(pinned: false), "2.3.0") == select + ["2.3.0", "--set-by", "update:desktop"])
     #expect(
-      arguments(try engine(pinned: true), "2.3.0") == [select + ["2.3.0", "--set-by", "update:desktop", "--explicit"]])
+      arguments(try engine(pinned: true), "2.3.0") == select + ["2.3.0", "--set-by", "update:desktop", "--explicit"])
     #expect(
       arguments(try engine(pinned: false), "2.3.0-next.1")
-        == [select + ["2.3.0-next.1", "--set-by", "update:desktop", "--explicit", "--channel", "next"]])
+        == select + ["2.3.0-next.1", "--set-by", "update:desktop", "--explicit", "--channel", "next"])
+    #expect(arguments(try engine(pinned: true), "2.3.0", guarded: false) == nil)
     var upgraded = try engine(pinned: false)
     upgraded.node.removeLast()
-    #expect(arguments(upgraded, "2.3.0").first?.first == "/probed/node")
+    #expect(arguments(upgraded, "2.3.0")?.first == "/probed/node")
+  }
+
+  @Test(arguments: [
+    (#"{"flipped":"deadbeefcafe"}"#, EnginePromotionResult.flipped),
+    (#"{"staged":"deadbeefcafe"}"#, .staged),
+    (#"{"refused":"marked bad"}"#, .refused("marked bad")),
+    (#"{"busy":true}"#, .busy),
+  ])
+  func readsSelectorStdout(_ json: String, _ expected: EnginePromotionResult) throws {
+    #expect(try JSONDecoder().decode(EnginePromotionResult.self, from: Data(json.utf8)) == expected)
+  }
+
+  @Test func rejectsAmbiguousSelectorStdout() {
+    let json = #"{"flipped":"deadbeefcafe","busy":true}"#
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(EnginePromotionResult.self, from: Data(json.utf8))
+    }
   }
 
   @Test func theManagedNodeArchiveMustMatchBothThePinAndTheReleaseChecksums() throws {

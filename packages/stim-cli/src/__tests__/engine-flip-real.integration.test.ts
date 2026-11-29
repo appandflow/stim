@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { buildClaimRoot } from '../engine-store/claims.ts';
 import { collectStore } from '../engine-store/gc.ts';
+import { takeLock } from '../engine-store/locks.ts';
 import { goneClaimOwner, plantClaim } from './_factories.ts';
 import { machineCopy } from './fixtures/machine-copy.ts';
 
@@ -24,7 +25,7 @@ const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
 
 test.skipIf(process.platform === 'win32')(
   'the built flip wrapper runs the staged engine selector with its staged settings',
-  () => {
+  async () => {
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'stim-real-flip-')));
     const home = join(tmp, 'home');
     const root = join(tmp, 'engine');
@@ -64,6 +65,15 @@ test.skipIf(process.platform === 'win32')(
       });
       expect(install.status).toBe(0);
       const a: string = read(join(root, 'current.json')).dir;
+      const lock = await takeLock(root, '.lock.sock');
+      if (!lock) throw new Error('fixture promotion lock unavailable');
+      try {
+        expect(select('b', ['--set-by', 'update:desktop', '--explicit', '--channel', 'next'])).toEqual({ busy: true });
+        expect(read(join(root, 'current.json')).dir).toBe(a);
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+      } finally {
+        await lock.release();
+      }
       const claim = tryAcquireClaim({
         root: buildClaimRoot(root, a),
         mode: 'shared',

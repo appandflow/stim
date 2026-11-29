@@ -211,10 +211,47 @@ public enum NodeChoice: Equatable, Sendable {
   }
 }
 
+public enum EnginePromotionResult: Decodable, Equatable, Sendable {
+  case flipped
+  case staged
+  case refused(String)
+  case busy
+
+  private enum CodingKeys: String, CodingKey {
+    case flipped, staged, refused, busy
+  }
+
+  public init(from decoder: Decoder) throws {
+    let result = try decoder.container(keyedBy: CodingKeys.self)
+    if result.allKeys.count == 1, let key = result.allKeys.first {
+      switch key {
+      case .flipped where try !result.decode(String.self, forKey: key).isEmpty:
+        self = .flipped
+        return
+      case .staged where try !result.decode(String.self, forKey: key).isEmpty:
+        self = .staged
+        return
+      case .refused:
+        self = .refused(try result.decode(String.self, forKey: key))
+        return
+      case .busy where try result.decode(Bool.self, forKey: key):
+        self = .busy
+        return
+      default: break
+      }
+    }
+    throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid engine promotion result"))
+  }
+}
+
 public enum EngineInstall {
   /// The engine version this Desktop build names in `StimEngineVersion`, or nil in a development build.
   public static var wanted: SemanticVersion? {
     (Bundle.main.object(forInfoDictionaryKey: "StimEngineVersion") as? String).flatMap(SemanticVersion.init)
+  }
+
+  public static var supportsGuardedPromotion: Bool {
+    Bundle.main.object(forInfoDictionaryKey: "StimDesktopPromotionProtocol") as? Int == 1
   }
 
   /// `npx --yes stim@<version> engine install` with `node`'s directory first on `PATH`, which makes that copy the
@@ -236,21 +273,21 @@ public enum EngineInstall {
   /// build marked bad and stages the move while work runs. `--explicit` authorizes clearing a pin behind Update
   /// Engine or switching an engine on `latest` to `next` for a prerelease. It runs the first Node
   /// `current.json` records that still exists, else `fallbackNode`: a recorded Homebrew keg path is gone after `brew
-  /// upgrade`. Empty without an engine, a Node or `wanted`.
+  /// upgrade`. Requires a packaged target that can enforce the guards even when the installed selector is older.
   // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
-  public static func updateRequests(
-    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, fallbackNode: String?,
-    environment: [String: String], home: String
-  ) -> [ProcessRequest] {
-    guard let engine, let wanted,
+  public static func updateRequest(
+    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, supportsGuardedPromotion: Bool,
+    fallbackNode: String?, environment: [String: String], home: String
+  ) -> ProcessRequest? {
+    guard supportsGuardedPromotion, let engine, let wanted,
       let node = engine.node.map(\.path).first(where: FileManager.default.isExecutableFile(atPath:)) ?? fallbackNode
-    else { return [] }
+    else { return nil }
     let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
     let arguments =
       ["\(root.path)/\(engine.dir)/dist/engine-select.mjs", "--release", wanted.description, "--set-by", "update:desktop"]
       + (engine.pinned || toNext ? ["--explicit"] : []) + (toNext ? ["--channel", "next"] : [])
     var request = ProcessRequest(node, arguments, cwd: home, environment: environment, timeout: 600)
     request.captureStderr = true
-    return [request]
+    return request
   }
 }

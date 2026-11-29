@@ -249,9 +249,14 @@ with. It runs the installed engine's `engine-select --release <version>
 engine is older than Desktop and its `stim engine` commands can only follow the
 channel tip or pin (`use`). The promotion leaves no pin. Desktop passes `--explicit` to clear a pin
 behind Update Engine or move a `latest` engine to `next` for a prerelease. The
-selector checks crash history for both paths under the promotion lock. While
-work runs the move is staged. Desktop and stimd automatic updates preserve an
-equal or newer staged release under the same lock.
+selector checks crash history for both paths under the promotion lock. The
+Desktop release build checks the exact published npm tarball for
+`stimDesktopPromotionProtocol: 1` before recording that capability in the app
+bundle. Desktop refuses exact promotion without it, since the installed
+selector can predate the checks and relies on the target selector at handover.
+Desktop shows the selector's refusal, busy response or staged update in its
+server status. Desktop and stimd automatic updates preserve an equal or newer
+staged release under the same lock.
 
 Maintainer decision: "desktop has its own auto update feature and can update stim to the engine it needs yes", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
 

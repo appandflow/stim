@@ -88,6 +88,23 @@ runs:
         node-version: 22
         package-manager-cache: false
 
+    - name: Check the published engine's Desktop promotion protocol
+      shell: bash
+      env:
+        STIM_ENGINE_VERSION: ${{ inputs.engine-version }}
+      run: |
+        set -o pipefail
+        scratch=$(mktemp -d)
+        trap 'rm -rf "$scratch"' EXIT
+        archive=$(npm pack "stim@$STIM_ENGINE_VERSION" --registry=https://registry.npmjs.org/ \
+          --ignore-scripts --silent --pack-destination "$scratch")
+        tar -xOzf "$scratch/$archive" package/package.json |
+          node -e '
+            const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (pkg.name !== "stim" || pkg.version !== process.env.STIM_ENGINE_VERSION) process.exit(1);
+            console.log("STIM_DESKTOP_PROMOTION_PROTOCOL=" + (pkg.stimDesktopPromotionProtocol === 1 ? 1 : 0));
+          ' >> "$GITHUB_ENV"
+
     - name: Build before any secret is loaded
       shell: bash
       working-directory: apps/desktop
