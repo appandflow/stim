@@ -42,5 +42,5 @@
     "packages/stim-cli/src/optimizations.ts",
     "packages/stim-cli/src/stimd/metro/project-node.ts"
   ],
-  "digest": "f799fb0e95fd512be9598010ca56478d16d48926202d608de9c658c67bafc558"
+  "digest": "7d22919509d9c8d28056a35ced01609321791adcea0a7f88c09970d9c3c09f20"
 }

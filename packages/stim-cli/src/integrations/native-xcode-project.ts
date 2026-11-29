@@ -1,8 +1,9 @@
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DOMParser, type Element } from '@xmldom/xmldom';
 import { parseNativeXcodeSyntax } from './native-xcode-syntax.ts';
 import type { XcodeProject } from '../engine/xcode.ts';
+import { hasXcodeContainer } from './project-folder.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 import { declaresAppDependency, readPackageJson } from '../workspace/project-files.ts';
 
@@ -402,16 +403,9 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
     } catch {
       return null;
     }
-    if (
-      !entries.some(
-        (entry) =>
-          (entry.endsWith('.xcodeproj') || entry.endsWith('.xcworkspace')) &&
-          statSync(join(root, entry), { throwIfNoEntry: false })?.isDirectory(),
-      )
-    )
-      return null;
     let problem: { kind: 'not-an-app' | 'unreadable'; message: string; remedy: string } | null = null;
     try {
+      if (!hasXcodeContainer(root, entries)) return null;
       if (!containers(root).some((container) => container.schemes.length))
         problem = {
           kind: 'not-an-app',

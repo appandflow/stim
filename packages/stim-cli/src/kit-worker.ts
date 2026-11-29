@@ -1,11 +1,22 @@
 import nodeModule, { register } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 import { BUILTIN_PREFIX } from './plugin-builtins.ts';
+import type { ProjectPluginIos } from './project-plugin.ts';
 
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
   local: () => import('@stim-cli/transport-local'),
   'agent-device': () => import('@stim-cli/agent-driver-agent-device'),
 };
+
+const PROJECT_MEMBERS = [
+  'configurationProblem',
+  'bundleId',
+  'simulator',
+  'incremental',
+  'build',
+  'result',
+  'doctor',
+] as const satisfies readonly (keyof ProjectPluginIos)[];
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
@@ -25,7 +36,14 @@ export type KitRequest =
   | { type: 'host-error'; seq: number; message: string; code?: string };
 
 export type KitReply =
-  | { type: 'ready'; id: string; moduleId: string | null; members: string[]; moduleMembers: string[] }
+  | {
+      type: 'ready';
+      id: string;
+      moduleId: string | null;
+      members: string[];
+      moduleMembers: string[];
+      project?: { cacheIneligible: string };
+    }
   | { type: 'failed'; message: string }
   | { type: 'result'; seq: number; value: unknown }
   | { type: 'error'; seq: number; message: string; code?: string }
@@ -33,6 +51,10 @@ export type KitReply =
   | { type: 'host'; seq: number; member: string; args: unknown[] };
 
 type Member = (...args: unknown[]) => unknown;
+
+function isMember(value: unknown): value is Member {
+  return typeof value === 'function';
+}
 
 function reason(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
@@ -111,7 +133,7 @@ function hostProxy(port: NonNullable<typeof parentPort>, members: string[]): Rec
 }
 
 async function run(port: NonNullable<typeof parentPort>): Promise<void> {
-  const { href, factory, input, capabilities, moduleCapabilities, idMember, hostMembers } = workerData as {
+  const { href, factory, input, capabilities, moduleCapabilities, idMember, hostMembers, project } = workerData as {
     href: string;
     factory: string;
     input: unknown;
@@ -119,6 +141,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     moduleCapabilities: string[];
     idMember: string;
     hostMembers: string[];
+    project?: { id: string; root: string; signal: AbortSignal };
   };
   const post = (reply: KitReply) => port.postMessage(reply);
   const host = hostMembers.length > 0 ? hostProxy(port, hostMembers) : null;
@@ -145,24 +168,48 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     return post({ type: 'failed', message: `the module did not load: ${reason(error)}` });
   }
   let instance: Record<string, unknown>;
+  let projectMetadata: { cacheIneligible: string } | undefined;
+  const projectMethods = new Map<string, Member>();
   try {
-    const made: unknown = await (module[factory] as Member)(host && isRecord(input) ? { ...input, host } : input);
-    if (!isRecord(made) || typeof made[idMember] !== 'string')
-      return post({ type: 'failed', message: `${factory}() did not return an object with a string ${idMember}` });
-    instance = made;
+    const factoryInput = project
+      ? { ...host, root: project.root, signal: project.signal }
+      : host && isRecord(input)
+        ? { ...input, host }
+        : input;
+    const made: unknown = await (module[factory] as Member)(factoryInput);
+    if (project) {
+      const ios = isRecord(made) ? made.ios : undefined;
+      if (!isRecord(ios)) throw new Error('returned no ios object');
+      for (const name of PROJECT_MEMBERS) {
+        const method = ios[name];
+        if (!isMember(method)) throw new Error(`ios has no ${name}() function`);
+        projectMethods.set(name, method);
+      }
+      const { cacheIneligible } = ios;
+      if (typeof cacheIneligible !== 'string') throw new Error('ios.cacheIneligible is not a string');
+      projectMetadata = { cacheIneligible };
+      instance = ios;
+    } else {
+      if (!isRecord(made) || typeof made[idMember] !== 'string')
+        return post({ type: 'failed', message: `${factory}() did not return an object with a string ${idMember}` });
+      instance = made;
+      const malformed = capabilities.find(
+        (name) => instance[name] !== undefined && typeof instance[name] !== 'function',
+      );
+      if (malformed)
+        return post({ type: 'failed', message: `${factory}() returned a ${malformed} that is not a function` });
+    }
+    post({
+      type: 'ready',
+      id: project ? project.id : (instance[idMember] as string),
+      moduleId: typeof module.id === 'string' ? module.id : null,
+      members: project ? [...PROJECT_MEMBERS] : capabilities.filter((name) => typeof instance[name] === 'function'),
+      moduleMembers: moduleCapabilities.filter((name) => typeof lookup(module, name).value === 'function'),
+      ...(projectMetadata === undefined ? {} : { project: projectMetadata }),
+    });
   } catch (error) {
     return post({ type: 'failed', message: `${factory}() failed: ${reason(error)}` });
   }
-  const malformed = capabilities.find((name) => instance[name] !== undefined && typeof instance[name] !== 'function');
-  if (malformed)
-    return post({ type: 'failed', message: `${factory}() returned a ${malformed} that is not a function` });
-  post({
-    type: 'ready',
-    id: instance[idMember] as string,
-    moduleId: typeof module.id === 'string' ? module.id : null,
-    members: capabilities.filter((name) => typeof instance[name] === 'function'),
-    moduleMembers: moduleCapabilities.filter((name) => typeof lookup(module, name).value === 'function'),
-  });
 
   const stops = new Map<number, () => void>();
   port.on('message', async (request: KitRequest) => {
@@ -179,7 +226,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         throw new Error(`${request.member} is not a module capability of this kind`);
       const { owner, value: member } = onModule
         ? lookup(module, request.member)
-        : { owner: instance, value: instance[request.member] };
+        : { owner: instance, value: project ? projectMethods.get(request.member) : instance[request.member] };
       if (typeof member !== 'function') throw new Error(`the plugin has no ${request.member}()`);
       if (request.type === 'subscribe') {
         const stop: unknown = member.call(instance, (value: unknown) => {
@@ -194,7 +241,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         return post({ type: 'result', seq, value: null });
       }
       const value: unknown = await member.apply(owner, request.args);
-      post({ type: 'result', seq, value: value === undefined ? null : value });
+      post({ type: 'result', seq, value: !project && value === undefined ? null : value });
     } catch (error) {
       post({ type: 'error', seq, message: fullMessage(error), ...errorCode(error) });
     }

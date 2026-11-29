@@ -43,7 +43,10 @@ function stamp(path: string): string {
 
 function configuredReferences(): unknown[] {
   try {
-    const { value } = machineSettingValue(PLUGINS_SETTING, { config: loadConfig(), env: {} });
+    const { value } = machineSettingValue(PLUGINS_SETTING, {
+      config: loadConfig(),
+      env: {},
+    });
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
@@ -161,12 +164,15 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       if (!plugin) return null;
       const { name, targets } = plugin.project;
       const android = targets?.android;
+      const ios = targets?.ios !== undefined;
+      const served = [...(ios ? (['ios'] as const) : []), ...(android ? (['android'] as const) : [])];
+      const only = served.map((platform) => (platform === 'ios' ? 'iOS' : 'Android')).join(' and ');
       const problem = {
         kind: 'not-an-app' as const,
-        ...(android
+        ...(served.length
           ? {
-              message: `The plugin ${plugin.package} builds the ${name} project at ${root} for Android only.`,
-              remedy: `Run stim android to build and run it on this workspace's emulator. Use ${name}'s own tools for anything else.`,
+              message: `The plugin ${plugin.package} builds the ${name} project at ${root} for ${only} only.`,
+              remedy: `Run ${served.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on this workspace's ${served.map((platform) => (platform === 'ios' ? 'simulator' : 'emulator')).join(' or ')}. Use ${name}'s own tools for anything else.`,
             }
           : {
               message: `The plugin ${plugin.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
@@ -177,8 +183,26 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         root: 'explicit',
         application: true,
         yields: true,
-        platforms: () => (android ? ['android'] : []),
-        validate: (operation) => (android && operation === 'android' ? null : problem),
+        platforms: () => [...served],
+        validate: (operation) =>
+          (operation === 'ios' || operation === 'android') && served.includes(operation) ? null : problem,
+        // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
+        ...(ios
+          ? {
+              iosModulePackage: plugin.package,
+              ios: async (_settings, scope) => {
+                const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
+                  import('./plugin-module.ts'),
+                  import('./plugin-ios.ts'),
+                ]);
+                return pluginIosProject(root, await loadPluginIos(plugin, root, scope));
+              },
+              doctor: async (operations) => {
+                if (!operations?.includes('ios')) return { inspect: () => [] };
+                return (await import('./plugin-module.ts')).pluginIosDoctorFor(plugin, root);
+              },
+            }
+          : {}),
         ...(android
           ? {
               android: async () =>

@@ -3,12 +3,14 @@ import type { PluginKind } from '@stim-cli/core/state';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { transferableAbortController } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import type { KitReply, KitRequest } from './kit-worker.ts';
 import { BUILTIN_PREFIX, builtinPlugin } from './plugin-builtins.ts';
 import { spawnEntry } from './spawn-entry.ts';
 
 const LOAD_TIMEOUT_MS = 10_000;
+const PROJECT_TIMEOUT_MS = 30_000;
 
 /** A plugin module's instance in a worker thread; every argument and result crosses a `MessagePort`. */
 export interface KitWorker {
@@ -19,6 +21,7 @@ export interface KitWorker {
   members: string[];
   /** The module-level capabilities the module has, of those asked for, as dotted paths such as `client.access`. */
   moduleMembers: string[];
+  project?: { cacheIneligible: string };
   /** Calls an instance member. A rejection keeps the thrown error's message and its string `code`. */
   call(member: string, ...args: unknown[]): Promise<unknown>;
   /** Calls a module-level member by its dotted path. */
@@ -79,36 +82,54 @@ export async function startKitWorker({
   factory,
   input,
   env,
-  capabilities,
+  capabilities = [],
   moduleCapabilities = [],
   idMember = 'id',
   host,
   disposeHost,
-  timeoutMs = LOAD_TIMEOUT_MS,
+  project,
+  timeoutMs = project ? PROJECT_TIMEOUT_MS : LOAD_TIMEOUT_MS,
 }: {
   href: string;
   factory: string;
-  input: unknown;
+  input?: unknown;
   /** The worker's whole `process.env`; nothing of this process's environment reaches the module otherwise. */
   env: NodeJS.ProcessEnv;
   /** The optional members of the kind's contract; one that is present and not a function fails the load. */
-  capabilities: readonly string[];
+  capabilities?: readonly string[];
   /** The module-level members the kit may call, as dotted paths. */
   moduleCapabilities?: readonly string[];
   /** The instance member that holds its string id. */
   idMember?: string;
   /** Engine members the module calls; the factory finds them as `input.host`, and each call crosses the port. */
   host?: Record<string, unknown>;
-  /** Runs once the worker is gone; what it reports it could not resolve joins `failures`. */
-  disposeHost?: () => Promise<string[]>;
+  /** Aborts and drains project host work on shutdown. For other kits, runs after the worker exits. */
+  disposeHost?: () => Promise<string[] | void>;
+  project?: { id: string; root: string; signal?: AbortSignal; memberTimeoutMs?: number };
   timeoutMs?: number;
 }): Promise<KitWorker | { unavailable: string }> {
+  const failures: string[] = [];
+  let closingHost: Promise<void> | undefined;
+  function closeHost(): Promise<void> {
+    return (closingHost ??= Promise.resolve()
+      .then(disposeHost)
+      .then(
+        (kept) => void failures.push(...(kept ?? [])),
+        (error: unknown) => void failures.push(error instanceof Error ? error.message : String(error)),
+      ));
+  }
+  const controller = project ? transferableAbortController() : undefined;
+  if (project?.signal?.aborted) {
+    await closeHost();
+    return { unavailable: 'the project operation was aborted' };
+  }
   let worker: Worker;
   try {
     worker = new Worker(spawnEntry('kit-worker'), {
       env: { ...env },
       stdout: true,
       stderr: true,
+      transferList: controller ? [controller.signal] : [],
       workerData: {
         stimKit: true,
         href,
@@ -118,31 +139,76 @@ export async function startKitWorker({
         moduleCapabilities,
         idMember,
         hostMembers: host ? hostMembers(host) : [],
+        project: project && { id: project.id, root: project.root, signal: controller?.signal },
       },
     });
   } catch (error) {
+    if (project) await closeHost();
     return { unavailable: `the input could not be cloned: ${error instanceof Error ? error.message : String(error)}` };
   }
   worker.stdout.pipe(process.stderr, { end: false });
   worker.stderr.pipe(process.stderr, { end: false });
   const pending = new Map<number, Pending>();
   const listeners = new Map<number, (value: unknown) => void>();
-  const failures: string[] = [];
   let seq = 0;
   let died: Error | null = null;
-  const fail = (error: Error) => {
-    died ??= error;
-    for (const each of pending.values()) each.reject(error);
-    pending.clear();
-  };
+  let closing: Promise<void> | undefined;
+  const abort = () => void stop(new Error('the project operation was aborted'));
+
+  function stop(error: Error): Promise<void> {
+    if (closing) return closing;
+    died = error;
+    project?.signal?.removeEventListener('abort', abort);
+    const rejectPending = () => {
+      for (const each of pending.values()) each.reject(error);
+      pending.clear();
+      listeners.clear();
+    };
+    if (!project) rejectPending();
+    controller?.abort();
+    const draining = project ? closeHost() : undefined;
+    closing = (async () => {
+      try {
+        await worker.terminate();
+      } catch (terminationError) {
+        failures.push(terminationError instanceof Error ? terminationError.message : String(terminationError));
+      } finally {
+        await (draining ?? closeHost());
+        rejectPending();
+      }
+    })();
+    return closing;
+  }
+
   const request = (build: (seq: number) => KitRequest) =>
     new Promise<unknown>((resolve, reject) => {
-      if (died) return reject(died);
+      if (died) {
+        const error = died;
+        if (project) void Promise.resolve(closing).then(() => reject(error));
+        else reject(error);
+        return;
+      }
       const next = ++seq;
-      pending.set(next, { resolve, reject });
+      let timer: NodeJS.Timeout | undefined;
+      const message = build(next);
+      pending.set(next, {
+        resolve(value) {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject(error) {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      if (project && message.type === 'call') {
+        const ms = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
+        timer = setTimeout(() => void stop(new Error(`${message.member}() did not finish within ${ms}ms`)), ms);
+      }
       try {
-        worker.postMessage(build(next));
+        worker.postMessage(message);
       } catch (error) {
+        clearTimeout(timer);
         pending.delete(next);
         reject(error instanceof Error ? error : new Error(String(error)));
       }
@@ -150,6 +216,7 @@ export async function startKitWorker({
 
   const ready = new Promise<Extract<KitReply, { type: 'ready' | 'failed' }>>((resolve) => {
     worker.on('message', (reply: KitReply) => {
+      if (died) return;
       if (reply.type === 'ready' || reply.type === 'failed') return resolve(reply);
       if (reply.type === 'host') {
         void answerHost(reply);
@@ -167,29 +234,20 @@ export async function startKitWorker({
         failures.push(reply.message);
       }
     });
-    worker.on('error', (error: Error) => {
-      fail(error);
-      resolve({ type: 'failed', message: error.message });
-    });
-    worker.on('exit', (code) => {
-      void closeHost();
-      fail(new Error(`the worker exited with code ${code}`));
-      resolve({ type: 'failed', message: `the worker exited with code ${code}` });
-    });
+    const exited = (error: Error) => {
+      void stop(error);
+      resolve({ type: 'failed', message: died?.message ?? error.message });
+    };
+    worker.on('error', exited);
+    worker.on('exit', (code) => exited(new Error(`the worker exited with code ${code}`)));
   });
-  let closing: Promise<void> | null = null;
-  function closeHost(): Promise<void> {
-    closing ??= (disposeHost?.() ?? Promise.resolve([])).then(
-      (kept) => void failures.push(...kept),
-      (error: unknown) => void failures.push(error instanceof Error ? error.message : String(error)),
-    );
-    return closing;
-  }
+  project?.signal?.addEventListener('abort', abort, { once: true });
+
   async function answerHost({ seq: call, member, args }: Extract<KitReply, { type: 'host' }>): Promise<void> {
     let answer: KitRequest;
     try {
       const value: unknown = await callHost(host, member, args);
-      answer = { type: 'host-result', seq: call, value: value === undefined ? null : value };
+      answer = { type: 'host-result', seq: call, value: !project && value === undefined ? null : value };
     } catch (error) {
       const code = isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
       answer = {
@@ -211,16 +269,25 @@ export async function startKitWorker({
     }),
   ]);
   clearTimeout(timer);
-  if (first === 'timeout' || first.type === 'failed') {
-    await worker.terminate();
-    await closeHost();
-    return { unavailable: first === 'timeout' ? `the module did not load within ${timeoutMs}ms` : first.message };
+  if (first === 'timeout' || first.type === 'failed' || died) {
+    const error =
+      died ??
+      new Error(
+        first === 'timeout'
+          ? `the module did not load within ${timeoutMs}ms`
+          : first.type === 'failed'
+            ? first.message
+            : 'the worker stopped during startup',
+      );
+    await stop(error);
+    return { unavailable: error.message };
   }
   return {
     id: first.id,
     moduleId: first.moduleId,
     members: first.members,
     moduleMembers: first.moduleMembers,
+    ...(first.project === undefined ? {} : { project: first.project }),
     failures,
     call: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args })),
     callModule: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args, module: true })),
@@ -239,6 +306,7 @@ export async function startKitWorker({
       };
     },
     async terminate() {
+      if (project) return stop(new Error('the worker was terminated'));
       await worker.terminate();
       await closeHost();
     },

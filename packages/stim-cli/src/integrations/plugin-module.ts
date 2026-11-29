@@ -1,0 +1,321 @@
+import { readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { kindError } from '@stim-cli/core/plugin-loader';
+import { isJsonObject, SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
+import { processContext } from '../cli-operation.ts';
+import type { Finding } from '../diagnostics/doctor.ts';
+import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
+import { runCancellationSignal } from '../engine/native-run.ts';
+import { getExecutor } from '../exec.ts';
+import { startKitWorker, type KitWorker } from '../kit-host.ts';
+import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
+import { pluginIosDoctor } from './plugin-ios.ts';
+import {
+  containedModule,
+  PROJECT_API_VERSION,
+  type ProjectPluginHost,
+  type ProjectPluginManifest,
+} from '../project-plugin.ts';
+import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
+import type { ProjectPluginEntry } from './plugin-projects.ts';
+import type { ProjectDoctor } from './project-doctor.ts';
+
+const LOAD_TIMEOUT_MS = 30_000;
+
+type PluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
+
+function reason(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
+}
+
+function failure(plugin: PluginMatch, root: string, why: string): Error {
+  const shipped = shippedPluginName(plugin.reference) !== null;
+  return Object.assign(
+    new Error(`The plugin ${plugin.package} cannot serve the ${plugin.project.name} project at ${root}: ${why}.`),
+    {
+      code: 'STIM_NO_PROJECT',
+      projectPluginFailure: true,
+      remedy: shipped
+        ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
+        : `Fix the plugin at ${plugin.dir} (stim plugin test ${plugin.dir} checks its package.json), then retry.`,
+    },
+  );
+}
+
+function execHost(root: string, { context }: IosOperationScope, signal: AbortSignal) {
+  const pending = new Set<Promise<unknown>>();
+  let cleanupFailure: unknown;
+  const controller = new AbortController();
+  const childSignal = AbortSignal.any([signal, controller.signal]);
+
+  const run: ProjectPluginHost['exec'] = async (file, args, options) => {
+    childSignal.throwIfAborted();
+    if (!isString(file) || !Array.isArray(args) || !args.every(isString))
+      throw new TypeError('host.exec needs a program and an array of string arguments');
+    const timeoutMs = options?.timeoutMs;
+    if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0)
+      throw new TypeError(`host.exec needs timeoutMs, a positive number of milliseconds, not ${describe(timeoutMs)}`);
+    const env = options?.env ?? {};
+    if (!isEnv(env)) throw new TypeError('host.exec needs an environment of string values');
+    let stderr = '';
+    const childEnv = Object.fromEntries(
+      Object.entries({ ...context.env, ...env }).filter((pair): pair is [string, string] => pair[1] !== undefined),
+    );
+    try {
+      const stdout = await getExecutor().runFileAsync(file, [...args], {
+        timeoutMs,
+        signal: childSignal,
+        context,
+        declareFor: context,
+        cwd: root,
+        env: childEnv,
+        untrimmed: true,
+        onSpawn: (child) => child.stderr?.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8'))),
+      });
+      return { code: 0, stdout, stderr };
+    } catch (error) {
+      const code: unknown = error instanceof Error ? Reflect.get(error, 'code') : undefined;
+      if (
+        childSignal.aborted ||
+        !(error instanceof Error) ||
+        !('status' in error) ||
+        code === 'ETIMEDOUT' ||
+        code === 'ENOBUFS'
+      )
+        throw error;
+      return {
+        code: typeof error.status === 'number' ? error.status : null,
+        stdout: String(Reflect.get(error, 'stdout') ?? ''),
+        stderr: String(Reflect.get(error, 'stderr') ?? ''),
+      };
+    }
+  };
+  return {
+    exec(...args: Parameters<ProjectPluginHost['exec']>) {
+      const child = run(...args);
+      pending.add(child);
+      const settled = () => pending.delete(child);
+      void child.then(settled, (error: unknown) => {
+        if (unresolvedCleanup(error)) cleanupFailure ??= error;
+        settled();
+      });
+      return child;
+    },
+    async dispose() {
+      controller.abort();
+      await Promise.allSettled(pending);
+    },
+    checkCleanup() {
+      if (cleanupFailure) throw cleanupFailure;
+    },
+  };
+}
+
+const isString = (value: unknown): value is string => typeof value === 'string';
+const isProblem = (value: unknown): value is { message: string; remedy: string } =>
+  isJsonObject(value) && isString(value.message) && isString(value.remedy);
+const isEnv = (value: unknown): value is NodeJS.ProcessEnv =>
+  isJsonObject(value) && Object.values(value).every((each) => each === undefined || isString(each));
+
+function describe(value: unknown): string {
+  try {
+    return (JSON.stringify(value) ?? String(value)).slice(0, 120);
+  } catch {
+    return typeof value;
+  }
+}
+
+function checkedIos(worker: KitWorker, cacheIneligible: string, fail: (why: string) => Error): IosPlugin {
+  const call = async <T>(
+    member: keyof Omit<IosPlugin, 'cacheIneligible'>,
+    args: unknown[],
+    valid: (value: unknown) => value is T,
+  ): Promise<T> => {
+    let value: unknown;
+    try {
+      value = await worker.call(member, ...args);
+    } catch (error) {
+      throw fail(`its ios.${member}() failed: ${reason(error)}`);
+    }
+    if (!valid(value)) throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`);
+    return value;
+  };
+  return {
+    cacheIneligible,
+    configurationProblem: (scheme, configuration) =>
+      call('configurationProblem', [scheme, configuration], (value) => value === null || isProblem(value)),
+    bundleId: (root) => call('bundleId', [root], (value) => value === null || isString(value)),
+    simulator: (root) =>
+      call(
+        'simulator',
+        [root],
+        (value): value is Awaited<ReturnType<IosPlugin['simulator']>> =>
+          value === null || (isJsonObject(value) && isString(value.reason) && isProblem(value.buildOnly)),
+      ),
+    incremental: (root, configuration, env) =>
+      call('incremental', [root, configuration, env], (value) => value === undefined || typeof value === 'boolean'),
+    build: async (input) => {
+      const built = await call(
+        'build',
+        [input],
+        (value): value is Awaited<ReturnType<IosPlugin['build']>> =>
+          isJsonObject(value) &&
+          Array.isArray(value.argv) &&
+          value.argv.length > 0 &&
+          value.argv.every(isString) &&
+          isEnv(value.env),
+      );
+      if (!isAbsolute(built.argv[0]))
+        throw fail(`its ios.build() returned the program ${JSON.stringify(built.argv[0])}, not an absolute path`);
+      return built;
+    },
+    result: (run) =>
+      call(
+        'result',
+        [run],
+        (value): value is Awaited<ReturnType<IosPlugin['result']>> =>
+          isJsonObject(value) &&
+          (value.app === null || isString(value.app)) &&
+          Array.isArray(value.diagnostics) &&
+          value.diagnostics.every(isString),
+      ),
+    doctor: async () => {
+      try {
+        return (
+          await call(
+            'doctor',
+            [],
+            (value): value is Finding[] =>
+              Array.isArray(value) &&
+              value.every(
+                (finding) =>
+                  isJsonObject(finding) &&
+                  (finding.level === 'note' || finding.level === 'cost') &&
+                  isString(finding.title) &&
+                  isString(finding.detail) &&
+                  (finding.fix === null || isString(finding.fix)),
+              ),
+          )
+        ).map(({ level, title, detail, fix }) => ({
+          level,
+          title,
+          detail,
+          fix,
+        }));
+      } catch (error) {
+        return [
+          {
+            level: 'cost',
+            title: 'A project plugin failed its doctor check',
+            detail: reason(error),
+            fix: null,
+          },
+        ];
+      }
+    },
+  };
+}
+
+const LOCAL_ONLY: IosPluginOffload = {
+  plan: () => ({
+    unsupported: 'a plugin build does not run on a build machine',
+  }),
+  pins: () => null,
+  payload: () => null,
+  malformed: {
+    offer: 'This Stim offloads no plugin build.',
+    start: 'This Stim offloads no plugin build.',
+  },
+  tools: () => [],
+  source: () => {
+    throw new Error('This Stim offloads no plugin build.');
+  },
+  project: () => null,
+  env: ({ env }) => env,
+};
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds
+export async function loadPluginIos(
+  plugin: PluginMatch,
+  root: string,
+  scope?: IosOperationScope,
+): Promise<IosPluginSource> {
+  const fail = (why: string) => failure(plugin, root, why);
+  if (!scope) throw fail('an iOS operation is required to run its module');
+
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(join(plugin.dir, 'package.json'), 'utf8'));
+  } catch (error) {
+    throw fail(reason(error));
+  }
+  const shipped = shippedPluginName(plugin.reference);
+  if (shipped !== null) {
+    const expected = `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
+    if (plugin.package !== expected) throw fail(`its package.json is named ${plugin.package}, not ${expected}`);
+    const name = isJsonObject(manifest) ? manifest.name : undefined;
+    if (name !== expected) throw fail(`its package.json is named ${String(name)}, not ${expected}`);
+  }
+  const mismatch = await kindError(
+    { manifest: () => manifest, load: async () => undefined },
+    plugin.dir,
+    'project',
+    PROJECT_API_VERSION,
+  );
+  if (mismatch) throw fail(mismatch);
+
+  const { module } = plugin.project;
+  if (module === undefined) throw fail('its package.json names no module');
+  const found = containedModule(plugin.dir, module);
+  if ('error' in found) throw fail(found.error);
+
+  const { context } = scope;
+  const runSignal = runCancellationSignal(context);
+  const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
+  const { exec, dispose, checkCleanup } = execHost(root, scope, signal);
+  const opening = startKitWorker({
+    href: pathToFileURL(found.file).href,
+    factory: 'createProjectPlugin',
+    env: context.env,
+    project: { id: plugin.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
+    host: { exec },
+    disposeHost: dispose,
+    timeoutMs: LOAD_TIMEOUT_MS,
+  });
+  scope.own(async () => {
+    const worker = await opening;
+    if (!('unavailable' in worker)) await worker.terminate();
+    checkCleanup();
+  });
+  const worker = await opening;
+  if ('unavailable' in worker) throw fail(worker.unavailable);
+  if (!worker.project) throw fail('the worker returned no iOS project metadata');
+  return {
+    id: plugin.project.id,
+    name: plugin.project.name,
+    version: isJsonObject(manifest) && isString(manifest.version) ? manifest.version : '',
+    buildTool: module,
+    ios: checkedIos(worker, worker.project.cacheIneligible, fail),
+    offload: LOCAL_ONLY,
+  };
+}
+
+export function pluginIosDoctorFor(plugin: PluginMatch, root: string): ProjectDoctor {
+  return {
+    inspect(context) {
+      if (context.options.platform === 'android') return [];
+      return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
+        try {
+          const source = await loadPluginIos(plugin, root, scope);
+          return await pluginIosDoctor(source, () => []).inspect(context);
+        } catch (error) {
+          const remedy = error instanceof Error && 'remedy' in error && isString(error.remedy) ? error.remedy : null;
+          return [
+            { level: 'cost', title: `The plugin ${plugin.package} cannot load`, detail: reason(error), fix: remedy },
+          ];
+        }
+      });
+    },
+  };
+}

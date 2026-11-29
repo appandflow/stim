@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -272,6 +272,103 @@ try {
     /^export default '[0-9a-f]{64}';\n$/,
     'the built package holds the digest of its shipped plugins, which its build id hashes',
   );
+  const sentinel = join(pluginHome, 'imported');
+  const sentinelPlugin = join(pluginHome, 'sentinel-plugin');
+  mkdirSync(sentinelPlugin);
+  writeFileSync(
+    join(sentinelPlugin, 'package.json'),
+    JSON.stringify({
+      name: 'stim-plugin-sentinel',
+      type: 'module',
+      stimPlugin: {
+        kinds: { project: 2 },
+        project: {
+          id: 'sentinel',
+          name: 'Sentinel',
+          markers: ['sentinel.marker'],
+          module: 'plugin.mjs',
+          targets: { ios: {} },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(sentinelPlugin, 'plugin.mjs'),
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, '');\nthrow new Error('the sentinel module ran');\n`,
+  );
+  writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [sentinelPlugin] }));
+  const stimIn = (cwd, ...args) =>
+    spawnSync(process.execPath, [join(repositoryRoot, 'packages/stim-cli/dist/cli.mjs'), ...args], {
+      cwd,
+      env: { ...process.env, STIM_HOME: pluginHome, STIM_DAEMON: 'off', HOME: pluginHome, USERPROFILE: pluginHome },
+      encoding: 'utf8',
+    });
+  const app = join(pluginHome, 'app');
+  mkdirSync(app);
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
+  writeFileSync(join(app, 'sentinel.marker'), '');
+  for (const args of [['status', '--json'], ['ios', '--plan', '--json'], ['android', '--plan', '--json'], ['stop']]) {
+    stimIn(app, ...args);
+    assert.equal(existsSync(sentinel), false, `stim ${args.join(' ')} in a React Native app imports no plugin module`);
+  }
+  const own = join(pluginHome, 'sentinel-project');
+  mkdirSync(own);
+  writeFileSync(join(own, 'sentinel.marker'), '');
+  const refused = stimIn(own, 'ios', '--plan', '--json');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stdout, /"code":"STIM_NO_PROJECT".*the sentinel module ran/);
+  assert.equal(existsSync(sentinel), true, "the plugin's own root imports its module");
+  const lingering = join(pluginHome, 'lingering-plugin');
+  mkdirSync(lingering);
+  writeFileSync(
+    join(lingering, 'package.json'),
+    JSON.stringify({
+      name: 'stim-plugin-lingering',
+      type: 'module',
+      stimPlugin: {
+        kinds: { project: 2 },
+        project: {
+          id: 'lingering',
+          name: 'Lingering',
+          markers: ['lingering.marker'],
+          module: 'plugin.mjs',
+          targets: { ios: {} },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(lingering, 'plugin.mjs'),
+    `setInterval(() => {}, 1000);
+const ios = {
+  cacheIneligible: 'fixture',
+  configurationProblem: () => null,
+  bundleId: () => 'dev.stim.lingering',
+  simulator: () => null,
+  incremental: () => undefined,
+  build: ({ env }) => ({ argv: ['/usr/bin/true'], env }),
+  result: () => ({ app: null, diagnostics: [] }),
+  doctor: () => [],
+};
+export const createProjectPlugin = () => ({ ios });
+`,
+  );
+  writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [lingering] }));
+  const lingeringRoot = join(pluginHome, 'lingering-project');
+  mkdirSync(lingeringRoot);
+  writeFileSync(join(lingeringRoot, 'lingering.marker'), '');
+  const ended = spawnSync(
+    process.execPath,
+    [join(repositoryRoot, 'packages/stim-cli/dist/cli.mjs'), 'ios', '--plan', '--json'],
+    {
+      cwd: lingeringRoot,
+      env: { ...process.env, STIM_HOME: pluginHome, STIM_DAEMON: 'off', HOME: pluginHome, USERPROFILE: pluginHome },
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  );
+  assert.equal(ended.signal, null, 'a command whose plugin module keeps a timer ends once its result is written');
+  assert.match(ended.stdout, /dev\.stim\.lingering|"code"/);
 } finally {
   rmSync(pluginHome, { recursive: true, force: true });
 }

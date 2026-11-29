@@ -1,4 +1,6 @@
 import chalk from 'chalk';
+import { scopedIosOperation } from '../../integrations/ios-operation-scope.ts';
+import type { ClaimHandle } from '../../ownership-claim.ts';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import type { PlatformBuildOptions } from '@stim-cli/core/protocol';
 import { constants, promises as fs } from 'node:fs';
@@ -87,7 +89,6 @@ export async function buildIosOperation(
   const projectPathError = iosProjectPathError(settings, root, () => detectIsExpo(root));
   if (projectPathError)
     throw Object.assign(new Error(projectPathError), { code: 'STIM_BAD_ARG', remedy: SETTING_SHAPE_REMEDY });
-  const integration = await selected.load(settings);
   const setup = resolveIosBuildSetup(
     options.remoteBuild,
     settings,
@@ -101,19 +102,12 @@ export async function buildIosOperation(
   const { buildMachine, optimizations } = setup;
   const configuration = options.easProfile !== undefined ? null : resolveConfiguration(options.configuration, settings);
   const buildScheme = resolveSchemeSelection(options, settings);
-  const problem = await integration.schemeProblem(buildScheme, configuration);
-  if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
   if (options.arch !== undefined && !['arm64', 'x86_64', 'all'].includes(options.arch))
     throw Object.assign(new Error('iOS build arch must be arm64, x86_64 or all.'), { code: 'STIM_BAD_ARG' });
   const arch =
     options.arch === 'all'
       ? null
       : (options.arch ?? simulatorBuildArch({ physical: false, remoteArch: null, hostArch: hostSimulatorArch() }));
-  const cache = artifactCachePolicy(
-    optimizations,
-    options.buildCache !== false,
-    integration.runtimeKind(configuration) === 'embedded-js',
-  );
   const phase = (label: unknown, line: string) => note(phaseLine(label, line));
   await ensureWorkspaceStorageSafely(root, { note });
   return withDrainingCancellation(context, context.signal, () =>
@@ -121,7 +115,15 @@ export async function buildIosOperation(
       context,
       root,
       { command: 'build', platform: 'ios' },
-      async (claim) => {
+      scopedIosOperation(context, async (scope, claim: ClaimHandle) => {
+        const integration = await selected.load(settings, scope);
+        const problem = await integration.schemeProblem(buildScheme, configuration);
+        if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
+        const cache = artifactCachePolicy(
+          optimizations,
+          options.buildCache !== false,
+          integration.runtimeKind(configuration) === 'embedded-js',
+        );
         await withConfigLockAsync(() => {
           if (!getProject(root)) upsertProject(root, {});
         });
@@ -380,7 +382,7 @@ export async function buildIosOperation(
         }
         if (failureAfterCleanup) throw failureAfterCleanup;
         return built;
-      },
+      }),
       { write: (line) => phase('lock', line) },
     ),
   );

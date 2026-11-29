@@ -17,6 +17,11 @@ import { artifactErrorCode, settleArtifactCleanup, unresolvedCleanup } from '../
 import { lookupRecordedBuild, type RecordedBuildRefusal } from '../engine/recorded-build.ts';
 import { isEasBuildFailure } from '../engine/eas-build.ts';
 import { deviceSlotFileKey, parseDeviceSlotOption, validateDeviceSlot } from '../devices/device-slots.ts';
+import {
+  isProjectPluginFailure,
+  scopedIosOperation,
+  type IosOperationScope,
+} from '../integrations/ios-operation-scope.ts';
 import { cancelledFailure, runCancellation, runCancellationSignal, withNativeBuildRun } from '../engine/native-run.ts';
 import {
   NO_BUILD_PROGRESS,
@@ -247,9 +252,14 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
         return;
       }
       const root = (deps.findProjectRoot ?? DEFAULT_DEPS.findProjectRoot)(process.cwd());
-      const { value: completion, interrupted } = await runProcessOperation(root ?? process.cwd(), (context) =>
-        runIosOperation(context, root, { ...opts, waitConflict: waitFlagConflict(process.argv) }, deps),
-      );
+      const { value: completion, interrupted } = await runProcessOperation(root ?? process.cwd(), async (context) => {
+        try {
+          return await runIosOperation(context, root, { ...opts, waitConflict: waitFlagConflict(process.argv) }, deps);
+        } catch (error) {
+          if (!context.signal.aborted || !isProjectPluginFailure(error)) throw error;
+          return null;
+        }
+      });
       if (!completion) exitCli(interrupted ?? 1);
       else if (completion.uploadsAbandoned) exitCli(0);
     },
@@ -267,7 +277,9 @@ export function runIosOperation(
   deps: Partial<IosDeps> = {},
   onFailure: (error: FailArgs) => void = () => {},
 ): Promise<IosRunCompletion | null> {
-  const run = (progress?: BuildProgress) => runIos(context, root, opts, deps, progress, onFailure);
+  const run = scopedIosOperation(context, (scope, progress?: BuildProgress) =>
+    runIos(context, root, opts, deps, progress, onFailure, scope),
+  );
   return root
     ? withNativeBuildRun(
         context,
@@ -497,6 +509,7 @@ async function runIos(
   overrides: Partial<IosDeps> = {},
   progress: BuildProgress = NO_BUILD_PROGRESS,
   onFailure: (error: FailArgs) => void,
+  scope: IosOperationScope,
 ): Promise<IosRunCompletion | null> {
   const slot = validateDeviceSlot(opts.slot);
   let d = iosRunDeps(overrides, slot, opts.installedApp);
@@ -710,7 +723,7 @@ async function runIos(
       });
     }
   }
-  const integration = await selectedProject.load(settings);
+  const integration = await selectedProject.load(settings, scope);
 
   const { configuration, release, appMode } = iosRunMode(opts, settings, integration);
   builtConfiguration = configuration ?? 'Debug';

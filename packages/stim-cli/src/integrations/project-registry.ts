@@ -1,7 +1,9 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { projectRootDirectories } from '@stim-cli/core/state';
+import { builtInProjectFolder } from './project-folder.ts';
 import type { AndroidProject } from './android-project.ts';
+import type { IosOperationScope } from './ios-operation-scope.ts';
 import type { IosProject } from './ios-project.ts';
 import type { MacosProject } from './macos-project.ts';
 import type { WebProject } from './web-project.ts';
@@ -22,13 +24,15 @@ interface ProjectMatch {
   application: boolean;
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
+  iosModulePackage?: string;
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
   android?(resolved: ResolvedProjectSettings): Promise<AndroidProject>;
-  ios?(settings: SettingsObject): Promise<IosProject>;
+  ios?(settings: SettingsObject, scope?: IosOperationScope): Promise<IosProject>;
   macos?(): Promise<MacosProject>;
   web?(): Promise<WebProject>;
-  doctor?(): Promise<ProjectDoctor>;
+  /** `operations` are the operations this match was selected for at the root. */
+  doctor?(operations?: readonly ProjectOperation[]): Promise<ProjectDoctor>;
   validate?(operation: ProjectOperation): ProjectProblem | null | undefined;
 }
 
@@ -45,7 +49,9 @@ export interface ProjectRegistry {
   ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
   selectIos(
     root: string,
-  ): { id: string; load: (settings: SettingsObject) => Promise<IosProject> } | { problem: ProjectProblem };
+  ):
+    | { id: string; load: (settings: SettingsObject, scope?: IosOperationScope) => Promise<IosProject> }
+    | { problem: ProjectProblem };
   selectMacos(root: string): { load: () => Promise<MacosProject> } | { problem: ProjectProblem };
   selectWeb(root: string): { load: () => Promise<WebProject> } | { problem: ProjectProblem };
   selectDoctor(
@@ -92,7 +98,15 @@ function operationSelection(
         remedy: 'Run this from the directory of the app you intend to use, with one integration for this operation.',
       },
     };
-  if (providers.length === 1) return { match: providers[0]!.match };
+  if (providers.length === 1) {
+    const { match } = providers[0]!;
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module iOS is admitted only outside built-in project folders
+    if (operation === 'ios' && match.iosModulePackage) {
+      const problem = moduleIosProblem(root, match.iosModulePackage);
+      if (problem) return { problem };
+    }
+    return { match };
+  }
   return {
     problem: (results.find(({ match }) => match.application) ?? results[0])?.problem ?? {
       kind: 'not-an-app',
@@ -100,6 +114,25 @@ function operationSelection(
       remedy: 'Run this from the directory of a supported app.',
     },
   };
+}
+
+function moduleIosProblem(root: string, plugin: string): ProjectProblem | null {
+  try {
+    const project = builtInProjectFolder(root);
+    return project === null
+      ? null
+      : {
+          kind: 'not-an-app',
+          message: `The plugin ${plugin} cannot serve iOS at ${root}. Stim recognises this as ${project}.`,
+          remedy: 'Run the plugin from its own project folder.',
+        };
+  } catch (error) {
+    return {
+      kind: 'unreadable',
+      message: `Stim cannot determine the project type at ${root}: ${error instanceof Error ? error.message : String(error)}`,
+      remedy: 'Fix access to the project files and try again.',
+    };
+  }
 }
 
 function operationProblem(
@@ -136,14 +169,25 @@ function doctorSelection(
           message: `No project integration recognizes an application at ${root}.`,
           remedy: 'Run this from the directory of a supported app.',
         }));
-  const providers = [...new Map(accepted.map(({ match }) => [match.id, match])).values()];
+  const providers = new Map<string, { match: ProjectMatch & { id: string }; operations: ProjectOperation[] }>();
+  for (const { operation, match } of accepted) {
+    const provider = providers.get(match.id) ?? { match, operations: [] };
+    provider.operations.push(operation);
+    providers.set(match.id, provider);
+  }
   return {
     problem,
     platforms: problem
       ? []
       : accepted.flatMap(({ operation }) => (operation === 'ios' || operation === 'android' ? [operation] : [])),
     load: async () =>
-      problem ? [] : Promise.all(providers.flatMap((match) => (match.doctor ? [match.doctor()] : []))),
+      problem
+        ? []
+        : Promise.all(
+            [...providers.values()].flatMap(({ match, operations: served }) =>
+              match.doctor ? [match.doctor(served)] : [],
+            ),
+          ),
   };
 }
 

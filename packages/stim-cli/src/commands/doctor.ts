@@ -655,6 +655,7 @@ async function assembleDoctorReport(
   inspectVersions: (version: string) => StimVersionReport | Promise<StimVersionReport>,
   host: NodeJS.Platform,
   operation?: StimContext,
+  interactive = false,
 ): Promise<DoctorReport> {
   const { settingsContext, machineSettings, settings, selected, doctors } = prepared;
   const env = operation?.env ?? process.env;
@@ -721,8 +722,6 @@ async function assembleDoctorReport(
   findings.push(...pressure.findings);
   const watchmanMemory = withoutUnhandledRejection(inspectWatchmanMemory(env, operation));
   const tickets: GeneratedTickets = new Map();
-  const interactive =
-    !operation && opts.fix === true && !opts.json && process.stdin.isTTY === true && process.stderr.isTTY === true;
   const confirmKey = keyConfirmer(interactive ? confirmInTerminal : null);
   const deviceHosts = withoutUnhandledRejection(
     inspectDeviceHostMachines({ fix: opts.fix === true, version, tickets, operation, confirmKey }, io),
@@ -907,7 +906,15 @@ export function doctorOp(
         if (failed) process.exitCode = 1;
       }
 
-      const report = await assembleDoctorReport(root, opts, version, prepared, inspectVersions, host);
+      const interactive =
+        opts.fix === true && !opts.json && process.stdin.isTTY === true && process.stderr.isTTY === true;
+      const { value: report, interrupted } = await runProcessOperation(root, (operation) =>
+        assembleDoctorReport(root, opts, version, prepared, inspectVersions, host, operation, interactive),
+      );
+      if (interrupted !== null) {
+        process.exitCode = interrupted;
+        return;
+      }
       if (opts.fix && clearCrashHold()) console.error('stimd crash hold cleared; the next command starts stimd again.');
       const { findings, stim, toolchain, maintenance, daemon } = report;
       const order = (configuredMachines() ?? []).map((machine, at) => `${at + 1} ${machine}`);

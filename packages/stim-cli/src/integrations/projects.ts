@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { hasExactMarkers } from './project-folder.ts';
 import { nativeAndroidIntegration } from './native-android-discovery.ts';
 import {
   appProjectProblem,
@@ -127,7 +128,7 @@ const swiftPackage: ProjectIntegration = {
 const exactApp: ProjectIntegration = {
   id: 'exact',
   inspect(root) {
-    if (!existsSync(join(root, 'exact.mjs')) || !existsSync(join(root, 'app.json'))) return null;
+    if (!hasExactMarkers(root)) return null;
     return {
       root: 'explicit',
       application: true,
