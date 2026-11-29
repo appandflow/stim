@@ -348,7 +348,8 @@ export function requestGcPass(
   const asked = pass;
   const listen: PassListener = (event) => (typeof event === 'string' ? onOutput?.(event) : onAction(event));
   asked.listeners.set(listen, level);
-  if (joined) onOutput?.(`${phaseLine('gc', `joining the ${asked.trigger} pass already under way or queued`)}\n`);
+  if (joined)
+    onOutput?.(`${phaseLine('gc', `joining a pass already under way or queued, started by ${asked.trigger}`)}\n`);
   return {
     result: asked.result
       .then((reply) => {

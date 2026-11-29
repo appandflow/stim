@@ -10,16 +10,16 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { once } from 'node:events';
-import { Socket } from 'node:net';
+import { connect, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { withAmbientContext } from '@stim-cli/core';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
-import { daemonSnapshotFile, maintenanceDir, readGcLog, stimdClaimRoot } from '@stim-cli/core/state';
+import { daemonSnapshotFile, maintenanceDir, readGcLog, stimdClaimRoot, stimdSocket } from '@stim-cli/core/state';
 import { createStim } from '../api.ts';
 import { maintenanceStatus } from '../stimd/passes/status.ts';
 import { runGc } from '../commands/gc.ts';
-import { runGcThroughStimd } from '../daemon/client.ts';
+import { runGcThroughStimd, stimdBuildId } from '../daemon/client.ts';
 import { inspectProcessIdentity } from '../process-identity.ts';
 import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 import { testContext } from './_context.ts';
@@ -444,6 +444,31 @@ describe.skipIf(process.platform === 'win32')('gc on stimd', () => {
     expect(stdout).toHaveLength(1);
     expect(JSON.parse(stdout[0]!)).toMatchObject({ mode: 'delete', level: 'critical' });
     expect(stderr.join('')).toMatch(/^ {2}measure /m);
+  }, 45_000);
+
+  test('stimd sends a pass no progress lines when the client did not ask for them', async () => {
+    const item = fixture();
+    writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'on' } }));
+    await createStim({ projectRoot: item.root, home: item.home, env: item.env }).collectGarbage({ pressure: 'normal' });
+    const socket = connect(stimdSocket(item.home));
+    let buffer = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => void (buffer += chunk));
+    socket.write(
+      [
+        { kind: 'cli', build: stimdBuildId() },
+        { op: 'gc.run', params: { level: 'critical', client: 'manual', cwd: item.root } },
+      ]
+        .map((line) => `${JSON.stringify(line)}\n`)
+        .join(''),
+    );
+    await once(socket, 'close');
+    const ops = buffer
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => (JSON.parse(line) as { op?: string }).op);
+    expect(ops).toContain('gc.done');
+    expect(ops).not.toContain('gc.output');
   }, 45_000);
 
   test('a refused GC connection after hello restores the reserve before any pass starts', async () => {
