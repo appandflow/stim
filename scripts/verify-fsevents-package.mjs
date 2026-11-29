@@ -10,6 +10,7 @@ const pin = JSON.parse(
 const entry = 'package/native/darwin/stim-fsevents';
 const routerEntry = 'package/bin/stim.mjs';
 const shippedPluginEntry = 'package/dist/plugins/godot/package.json';
+const shippedPluginDigest = 'package/dist/shipped-plugins-digest.mjs';
 const scratch = mkdtempSync(join(tmpdir(), 'stim-fsevents-package-'));
 try {
   execFileSync('tar', [
@@ -21,6 +22,7 @@ try {
     routerEntry,
     'package/package.json',
     shippedPluginEntry,
+    shippedPluginDigest,
   ]);
   const helper = join(scratch, entry);
   const mode = statSync(helper).mode & 0o777;
@@ -35,8 +37,10 @@ try {
   const shipped = JSON.parse(readFileSync(join(scratch, shippedPluginEntry), 'utf8'));
   if (shipped.stimPlugin?.project?.id !== 'godot')
     throw new Error(`Packed ${shippedPluginEntry} must declare the godot project plugin`);
+  if (!/^export default '[0-9a-f]{64}';\n$/.test(readFileSync(join(scratch, shippedPluginDigest), 'utf8')))
+    throw new Error(`Packed ${shippedPluginDigest} must hold the digest of the shipped plugins`);
   console.log('Packed stim bin: bin/stim.mjs, mode 755');
-  console.log(`Packed shipped plugin: ${shippedPluginEntry}`);
+  console.log(`Packed shipped plugin: ${shippedPluginEntry}, digest ${shippedPluginDigest}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }
