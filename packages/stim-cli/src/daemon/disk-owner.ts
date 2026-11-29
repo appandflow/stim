@@ -1,5 +1,6 @@
 import type { CleanupQueueStatus, PressureLevel, RescuedCopy } from '@stim-cli/core/state';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
+import { phaseLine } from '../command-output.ts';
 import type { LevelRun, LevelRunAction } from '../stimd/passes/level-run.ts';
 
 /** Disk turns rank hard floor, critical, high/headroom, explicit item, trash, then normal lane/gc work and read-only marks. Equal ranks are FIFO. */
@@ -234,7 +235,8 @@ interface Pass {
   trigger: string;
   startedAt: string | null;
   result: Promise<GcPassReply>;
-  listeners: Map<(action: LevelRunAction) => void, PressureLevel | undefined>;
+  /** Each request waiting on the pass; it hears the pass's actions, and its progress lines as strings. */
+  listeners: Map<PassListener, PressureLevel | undefined>;
   /** Stops a gc pass once no request waits for it; a pass of the tick or the lane has none. */
   stop?: AbortController;
   ticket?: Ticket;
@@ -244,6 +246,8 @@ interface Pass {
   /** The pass that took over this queued one, whose waiters it now counts. */
   adoptedBy?: Pass;
 }
+
+type PassListener = (event: LevelRunAction | string) => void;
 
 let lane: Pass | null = null;
 let queued: Pass | null = null;
@@ -259,7 +263,7 @@ export async function joinablePass<T>(
   toRun: (value: T) => LevelRun,
   slot: 'pass' | 'lane' = 'pass',
 ): Promise<T> {
-  const listeners = new Map<(action: LevelRunAction) => void, PressureLevel | undefined>();
+  const listeners = new Map<PassListener, PressureLevel | undefined>();
   const turn = holder;
   const done = work((action) => listeners.forEach((_level, listen) => listen(action)));
   const pass: Pass = {
@@ -288,6 +292,7 @@ type RunGcPass = (
   onAction: (action: LevelRunAction) => void,
   onLevel: (level: PressureLevel) => void,
   turn: DiskTurn,
+  onOutput: (text: string) => void,
 ) => Promise<Omit<GcPassReply, 'joined'>>;
 
 const joinedOf = (pass: Pass, level: PressureLevel): NonNullable<GcPassReply['joined']> => ({
@@ -318,13 +323,15 @@ function adoptQueued(cover: Pass): void {
  * One gc request on the disk owner: it joins the running pass, else the lane's maintenance pass, else the queued one,
  * when that pass's level is at least `level` or no level is asked for; a higher level raises the queued pass, and with
  * none queued it queues a pass of its own, which `run` runs once the pass takes the turn unless a pass that covers it
- * starts or measures its level first. `leave` stops a gc pass no other request waits for.
+ * starts or measures its level first. `leave` stops a gc pass no other request waits for. `onOutput` hears the
+ * progress lines of the gc pass the request starts or joins; a pass of the tick or the lane prints none.
  */
 export function requestGcPass(
   level: PressureLevel | undefined,
   trigger: string,
   run: RunGcPass,
   onAction: (action: LevelRunAction) => void,
+  onOutput?: (text: string) => void,
 ): { result: Promise<GcPassReply>; leave(): void } {
   // @ref LLP 0001#every-gc-joins-a-pass-under-way -- no level, or a level at or below the pass's, joins it
   const covers = (pass: Pass | null): pass is Pass =>
@@ -339,8 +346,9 @@ export function requestGcPass(
   }
   pass ??= queuePass(level, trigger, run);
   const asked = pass;
-  const listen = (action: LevelRunAction) => onAction(action);
+  const listen: PassListener = (event) => (typeof event === 'string' ? onOutput?.(event) : onAction(event));
   asked.listeners.set(listen, level);
+  if (joined) onOutput?.(`${phaseLine('gc', `joining the ${asked.trigger} pass already under way or queued`)}\n`);
   return {
     result: asked.result
       .then((reply) => {
@@ -404,6 +412,7 @@ function queuePass(level: PressureLevel | undefined, trigger: string, run: RunGc
           adoptQueued(pass);
         },
         ticket,
+        (text) => pass.listeners.forEach((_level, listen) => listen(text)),
       );
     } finally {
       stop.signal.removeEventListener('abort', cancelWait);

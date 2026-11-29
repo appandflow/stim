@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { StimContext } from '@stim-cli/core';
+import { phaseLine } from '../command-output.ts';
 import { stimBuildId } from '@stim-cli/core/state';
 import { installKind } from '../../bin/route.mjs';
 import { STIMD_THREADPOOL_SIZE } from '../daemon/client.ts';
@@ -61,6 +62,16 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
     if (!build) {
       const scratch = join(root, scratchName());
       const log = (line: string) => ctx.output('stderr', `${line}\n`);
+      log(
+        phaseLine(
+          'engine',
+          'version' in source
+            ? `fetching stim ${source.version} from npm`
+            : 'packages' in source
+              ? `installing stim from ${source.packages}`
+              : `adding ${source.dir} to the store`,
+        ),
+      );
       if ('version' in source) await fetchTree(root, { release: source.version }, scratch, log);
       else if ('packages' in source) await fetchTree(root, { from: source.packages }, scratch, log);
       else if (installKind(realpathSync(source.dir), realpathSync(root)) === 'development')
@@ -86,6 +97,7 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
           promotion.setBy === 'engine.update',
         ) ?? (promotion.restoreState ? null : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean));
       if (refusal) return refuse(refusal);
+      ctx.output('stderr', `${phaseLine('engine', `self-testing stim ${manifest.version}`)}\n`);
       await selfTest(root, build).catch((error: unknown) => {
         collectStore(root);
         throw error;

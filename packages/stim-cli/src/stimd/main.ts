@@ -1611,6 +1611,7 @@ async function runStimdInner(
               cwd,
             },
             (action) => reply({ op: 'gc.action', action }),
+            params.progress === true ? (stream, text) => reply({ op: 'gc.output', stream, text }) : undefined,
           );
     if (item || headroom) itemCancels.set(socket, asked.leave);
     // @ref LLP 0001#every-gc-joins-a-pass-under-way -- a detached request leaves its pass running

@@ -157,11 +157,12 @@ export interface ThreadTable {
   ladder?(input: DiskPassInput): Promise<DiskPassResult>;
   /**
    * Sends one gc request to the passes thread, which joins a pass under way or queues one (`requestGcPass`); `leave`
-   * withdraws it.
+   * withdraws it. `output`, when given, hears the pass's progress lines.
    */
   gc(
     input: GcPassRequest & { cwd: string },
     onAction: (action: LevelRunAction) => void,
+    output?: StimContext['output'],
   ): { result: Promise<GcPassReply>; leave(): void };
   /** Persists dirty marks on their writer's isolate before resolving. */
   dirty(roots: readonly string[], at: number): Promise<void>;
@@ -372,8 +373,8 @@ export function createThreadTable(
       return ask<TrashDrainReply>('gc', { trash: true, critical, cwd: process.cwd() }).result.then(() => undefined);
     },
     ladder: (input) => ask<DiskPassResult>('ladder', { ...input, cwd: process.cwd() }).result,
-    gc(input, onAction) {
-      const { thread, id, result } = ask<GcPassReply>('gc', input, onAction);
+    gc(input, onAction, output) {
+      const { thread, id, result } = ask<GcPassReply>('gc', input, onAction, output);
       return {
         result,
         leave: () => {
@@ -630,16 +631,23 @@ else if (thread && parentPort) {
       return requestGcPass(
         level,
         client,
-        async (asked, signal, onAction, onLevel, turn) => {
+        async (asked, signal, onAction, onLevel, turn, onOutput) => {
           const { runGcPass } = await import('../commands/gc.ts');
           const request = {
             ...(asked ? { level: asked } : {}),
             client,
             ...(walkUnknown === false ? { walkUnknown } : {}),
           };
-          return runGcPass(request, open(signal), onAction, onLevel, turn.boundary);
+          const operation = open(signal);
+          const own = operation.output;
+          operation.output = (stream, text) => {
+            own(stream, text);
+            onOutput(text);
+          };
+          return runGcPass(request, operation, onAction, onLevel, turn.boundary);
         },
         emit,
+        (text) => output('stderr', text),
       );
     },
   );

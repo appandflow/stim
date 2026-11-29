@@ -17,6 +17,9 @@ FACTS CONTRACT
 stdout for \`--json\`. Every other line goes to stderr, so it is always safe
 to pipe. \`logs --json\` is the one exception: it is NDJSON, one record per
 line by design (see \`guide logs\`), not this single-payload contract.
+A command that can run long prints its progress there, in JSON mode too: one
+line per phase, a label then the step, as native builds do. \`gc\` prints the
+phases of the stimd pass it runs or joins and ends with a summary line.
 
 status adds archived (newest first, bounded by archive.maxCount) and
 archivedUsage { count, bytes, byKind: { logs, recordings, agentActions, record } }.

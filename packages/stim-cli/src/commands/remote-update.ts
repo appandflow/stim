@@ -5,6 +5,7 @@ import { PEER } from '@stim-cli/core/protocol';
 import { isJsonObject, readBuildMachines, readDeviceHostMachines } from '@stim-cli/core/state';
 import { FatalHostError, Upstream } from '@stim-cli/server/hosted-relay';
 import { engineRoot } from '../engine-store/store.ts';
+import { phaseLine } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
 import { resolveEndpoint, type TailnetMachineIo } from '../offload/tailnet.ts';
 import { pickUpdateVersion, type Packument } from '../offload/update-version.ts';
@@ -83,6 +84,10 @@ export async function updateRemoteMachine(
     }
     const started = await connection.request('engine.update', { version });
     if ('error' in started) throw new Error(started.error.message);
+    ctx.output(
+      'stderr',
+      `${phaseLine('remote', `${machine} is updating to stim ${version}; waiting for its result`)}\n`,
+    );
     const deadline = Date.now() + 10 * 60_000;
     while (Date.now() < deadline) {
       ctx.signal.throwIfAborted();

@@ -127,3 +127,4 @@ govern the workflow.
 - [LLP 0026](./0026-printed-remedies.decision.md) covers where the guidance for a refusal lives: the remedy a command prints, and the few procedures `stim guide errors` keeps.
 - [LLP 0027](./0027-workspace-services.decision.md) covers workspace services: how Stim starts, idles, revives and tears them down.
 - [LLP 0028](./0028-stim-home-layout.decision.md) covers folder names in the Stim home: the `*.noindex` churn folders and how an existing home renames them.
+- [LLP 0030](./0030-command-progress.decision.md) covers the progress lines a long-running command prints on stderr, and how an acting gc streams them from stimd.

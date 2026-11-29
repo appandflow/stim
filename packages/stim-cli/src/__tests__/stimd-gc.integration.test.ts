@@ -422,6 +422,30 @@ describe.skipIf(process.platform === 'win32')('gc on stimd', () => {
     );
   }, 45_000);
 
+  test("an acting gc --json prints one payload on stdout and the stimd pass's progress on stderr", async () => {
+    const item = fixture();
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const operation = testContext({
+      home: item.home,
+      projectRoot: item.root,
+      cwd: item.root,
+      env: item.env,
+      output: (stream, text) => void (stream === 'stdout' ? stdout : stderr).push(text),
+    });
+    const log = vi.spyOn(console, 'log').mockImplementation((...args) => void stdout.push(args.join(' ')));
+    const error = vi.spyOn(console, 'error').mockImplementation((...args) => void stderr.push(args.join(' ')));
+    try {
+      await withAmbientContext(operation, () => runGc({ pressure: 'critical', json: true }, { operation }));
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+    expect(stdout).toHaveLength(1);
+    expect(JSON.parse(stdout[0]!)).toMatchObject({ mode: 'delete', level: 'critical' });
+    expect(stderr.join('')).toMatch(/^ {2}measure /m);
+  }, 45_000);
+
   test('a refused GC connection after hello restores the reserve before any pass starts', async () => {
     const item = fixture();
     writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'on' } }));
