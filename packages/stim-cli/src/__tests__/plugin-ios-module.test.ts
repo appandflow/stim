@@ -164,49 +164,43 @@ test('no module is imported in a root of another project type, by any registry m
   ]);
 });
 
-test('a loaded module serves the iOS project: the host runs its program in the root, and Stim runs the build it returns', async () => {
-  setPlugins(
-    plugin(
-      'fixture',
-      `export async function createProjectPlugin(host) {
+test.skipIf(process.platform === 'win32')(
+  'a loaded module serves the iOS project: the host runs its program in the root, and Stim runs the build it returns',
+  async () => {
+    setPlugins(
+      plugin(
+        'fixture',
+        `export async function createProjectPlugin(host) {
   const { code, stdout, stderr } = await host.exec('/bin/sh', ['-c', 'pwd; echo id >&2; exit 3'], { timeoutMs: 10_000 });
   const BUNDLE_ID = stdout.trim() === host.root && stderr === 'id\\n' && code === 3 ? 'dev.stim.fixture' : 'wrong';
   return { ios: ${IOS} };
 }\n`,
-    ),
-  );
-  const own = root('fixture', { [MARKER]: '' });
-  expect(projectRegistry.detectProject(own, resolved(own))).toEqual({
-    platforms: ['ios'],
-    devServer: false,
-  });
-  expect(projectRegistry.projectProblem(own, 'android')?.message).toBe(
-    `The plugin fixture builds the Fixture project at ${own} for iOS only.`,
-  );
-  const selected = projectRegistry.selectIos(own);
-  if (!('load' in selected)) throw new Error(selected.problem.message);
-  const project = await selected.load({});
-  expect(project.bundleId()).toBe('dev.stim.fixture');
-  expect(project.schemeProblem('App', null)).toMatchObject({
-    code: 'STIM_BAD_ARG',
-    message: 'no schemes',
-  });
-});
+      ),
+    );
+    const own = root('fixture', { [MARKER]: '' });
+    expect(projectRegistry.detectProject(own, resolved(own))).toEqual({
+      platforms: ['ios'],
+      devServer: false,
+    });
+    expect(projectRegistry.projectProblem(own, 'android')?.message).toBe(
+      `The plugin fixture builds the Fixture project at ${own} for iOS only.`,
+    );
+    const selected = projectRegistry.selectIos(own);
+    if (!('load' in selected)) throw new Error(selected.problem.message);
+    const project = await selected.load({});
+    expect(project.bundleId()).toBe('dev.stim.fixture');
+    expect(project.schemeProblem('App', null)).toMatchObject({
+      code: 'STIM_BAD_ARG',
+      message: 'no schemes',
+    });
+  },
+);
 
 test.each([
   [
     'a module file that is missing',
     (at: string) => rmSync(join(at, 'plugin.mjs')),
     /its module plugin\.mjs cannot be read: ENOENT/,
-  ],
-  [
-    'a module that is a link out of the plugin directory',
-    (at: string) => {
-      write(join(dir, 'outside.mjs'), 'export const createProjectPlugin = () => ({});\n');
-      rmSync(join(at, 'plugin.mjs'));
-      symlinkSync(join(dir, 'outside.mjs'), join(at, 'plugin.mjs'));
-    },
-    /its module plugin\.mjs resolves to .*outside\.mjs, outside the plugin directory/,
   ],
   [
     'a module with no factory',
@@ -251,8 +245,21 @@ test.each([
   if (!('load' in selected)) throw new Error(selected.problem.message);
   const failure = await refusal(selected.load({}).then((project) => project.bundleId()));
   expect(failure).toMatchObject({ code: 'STIM_NO_PROJECT' });
-  expect(failure.message).toMatch(new RegExp(`^The plugin fixture cannot serve the Fixture project at ${own}: `));
+  expect(failure.message.startsWith(`The plugin fixture cannot serve the Fixture project at ${own}: `)).toBe(true);
   expect(failure.message).toMatch(reason);
+});
+
+test.skipIf(process.platform === 'win32')('a module linked out of the plugin directory is refused', async () => {
+  const at = plugin('fixture', '');
+  write(join(dir, 'outside.mjs'), 'export const createProjectPlugin = () => ({});\n');
+  rmSync(join(at, 'plugin.mjs'));
+  symlinkSync(join(dir, 'outside.mjs'), join(at, 'plugin.mjs'));
+  setPlugins(at);
+  const selected = projectRegistry.selectIos(root('fixture', { [MARKER]: '' }));
+  if (!('load' in selected)) throw new Error(selected.problem.message);
+  expect((await refusal(selected.load({}))).message).toMatch(
+    /its module plugin\.mjs resolves to .*outside\.mjs, outside the plugin directory/,
+  );
 });
 
 test('a build program that is not an absolute path refuses the build', async () => {
