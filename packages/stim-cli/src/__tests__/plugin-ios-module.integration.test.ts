@@ -31,6 +31,11 @@ afterEach(() => {
   delete process.env.STIM_HOME;
 });
 
+function mockDarwinCompilerHost(): void {
+  const host = vi.spyOn(DEFAULT_DEPS, 'hostPlatform').mockReturnValue('darwin');
+  onTestFinished(() => host.mockRestore());
+}
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -206,6 +211,7 @@ test.each([
 ] as const)(
   'build-only reports $reported and the plugin tool builds $compiled',
   async ({ requested, reported, compiled }) => {
+    mockDarwinCompilerHost();
     const root = fixture(`export const createProjectPlugin = ${architecturePlugin.toString()};`);
     const app = join(root, 'Fixture.app');
     mkdirSync(app);
@@ -228,6 +234,7 @@ test.each([
   ['signal', `[process.execPath, "-e", "process.kill(process.pid, 'SIGINT')"]`, 'compiler exit:'],
   ['spawn failure', '[root + "/missing-compiler"]', 'compiler did not start'],
 ])('build-only rejects an existing app after compiler %s and reads diagnostics', async (_case, argv, message) => {
+  mockDarwinCompilerHost();
   const root = fixture(`export const createProjectPlugin = () => ({ ios: {
     ...${ios},
     build: ({ root }) => ({ argv: ${argv}, env: process.env }),
@@ -401,6 +408,7 @@ test.skipIf(process.platform === 'win32')(
        setTimeout(() => clearInterval(timer), 3000).unref();`,
     );
 
+    mockDarwinCompilerHost();
     const build = buildIosOperation(processContext(root), root, { remoteBuild: 'local' });
     async function checkClaim() {
       try {
