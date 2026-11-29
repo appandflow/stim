@@ -707,7 +707,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: [],
     description:
-      'Project plugins to turn on: a plugin shipped with Stim by its package name, such as @stim-cli/plugin-godot, or its short name, godot, or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest, never imports its code, and recognises a folder holding every marker file as a project of that type, and runs only a build command the manifest declares',
+      'Project plugins to turn on: a plugin shipped with Stim by its package name, such as @stim-cli/plugin-godot, or its short name, godot, or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only to build and run an iOS app in such a folder',
   },
   {
     key: 'iosSimulatorApp',
