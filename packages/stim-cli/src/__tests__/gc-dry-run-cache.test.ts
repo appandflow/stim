@@ -145,6 +145,17 @@ test('a cached report read at another pressure level is measured again at the le
   expect(runMaintenanceAtLevel).toHaveBeenCalledOnce();
 });
 
+test('a refreshing dry run names each part it has read on stderr and keeps stdout to one payload', async () => {
+  await runGc({ dryRun: true, refresh: true, json: true });
+  expect(out).toHaveLength(1);
+  const { parts } = JSON.parse(out[0] ?? '').measured;
+  expect(err.filter((line) => line.startsWith('Stim: measured the'))).toEqual([
+    `Stim: measured the maintenance plan (started ${parts.plan}).`,
+    `Stim: measured the storage sections (started ${parts.sections}).`,
+    `Stim: measured the device inventory (started ${parts.inventory}).`,
+  ]);
+});
+
 test('a --refresh scan leaves a report another writer measured later', async () => {
   const later = cache(new Date(Date.now() + 60_000).toISOString());
   await runGc({ dryRun: true, json: true, refresh: true });

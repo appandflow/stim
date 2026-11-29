@@ -799,7 +799,16 @@ describe.skipIf(process.platform === 'win32')('Desktop reports', () => {
       event: 'desktop-report',
       snapshot: { pending: false, value: { mode: 'dry-run' }, refreshing: true },
     });
-    const refreshed = await client.next();
+    let refreshed = await client.next();
+    const parts: string[] = [];
+    const refreshing = (message: typeof refreshed) =>
+      'event' in message && message.event === 'desktop-report' && message.snapshot.refreshing ? message.snapshot : null;
+    for (let events = 0, snapshot = refreshing(refreshed); snapshot && events < 4; events++) {
+      parts.push(...Object.keys(snapshot.partial?.parts ?? {}));
+      refreshed = await client.next();
+      snapshot = refreshing(refreshed);
+    }
+    expect([...new Set(parts)]).toEqual(['plan', 'sections', 'inventory']);
     expect(refreshed).toMatchObject({
       event: 'desktop-report',
       snapshot: { pending: false, value: { mode: 'dry-run' } },

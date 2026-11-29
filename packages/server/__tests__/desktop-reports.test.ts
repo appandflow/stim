@@ -1,5 +1,5 @@
 import { DesktopReports } from '../src/desktop-reports.ts';
-import { GC_REPORT_STALE_MS } from '@stim-cli/core/state';
+import { GC_REPORT_STALE_MS, type GcReportPartial } from '@stim-cli/core/state';
 import type { DetailsRead } from '../src/machine-details.ts';
 import type { DesktopReportSnapshot, DesktopReportTarget } from '../src/protocol.ts';
 
@@ -145,10 +145,14 @@ test('invalidation aborts the stale load so a waiting get takes only the fresh o
 });
 
 function gcLoads() {
-  const loads: { load: ReturnType<typeof deferred<DetailsRead>>; signal: AbortSignal }[] = [];
-  const load = (_target: DesktopReportTarget, signal: AbortSignal) => {
+  const loads: {
+    load: ReturnType<typeof deferred<DetailsRead>>;
+    signal: AbortSignal;
+    part: (part: GcReportPartial) => void;
+  }[] = [];
+  const load = (_target: DesktopReportTarget, signal: AbortSignal, part: (part: GcReportPartial) => void) => {
     const next = deferred<DetailsRead>();
-    loads.push({ load: next, signal });
+    loads.push({ load: next, signal, part });
     return next.promise;
   };
   return { loads, load };
@@ -237,6 +241,50 @@ test('a seeded gc report never sweeps on its age and takes a newer report anothe
   seeded = { value: { version: 0 }, at: Date.now() - 1 };
   expect((await cache.get(GC)).value).toEqual({ version: 2 });
   expect(loads).toHaveLength(0);
+});
+
+test('a gc sweep publishes each part it has read beside the last report, and drops them once it settles', async () => {
+  vi.useFakeTimers({ now: 10 * GC_REPORT_STALE_MS });
+  const { loads, load } = gcLoads();
+  const cache = new DesktopReports(load);
+  caches.push(cache);
+  const pushed: DesktopReportSnapshot[] = [];
+  cache.subscribe(GC, (snapshot) => pushed.push(snapshot));
+  await vi.waitFor(() => expect(loads).toHaveLength(1));
+  const measuredAt = new Date(Date.now()).toISOString();
+  const sectionsAt = new Date(Date.now() + 1000).toISOString();
+  loads[0]?.part({ measuredAt, part: 'plan', at: measuredAt, value: { mode: 'dry-run' } });
+  loads[0]?.part({ measuredAt, part: 'sections', at: sectionsAt, value: { sections: { caches: [] } } });
+  expect(pushed.at(-1)).toEqual({
+    pending: true,
+    value: null,
+    refreshing: true,
+    partial: {
+      measuredAt,
+      parts: { plan: measuredAt, sections: sectionsAt },
+      value: { mode: 'dry-run', sections: { caches: [] } },
+    },
+  });
+  loads[0]?.load.resolve({ ok: true, report: { mode: 'dry-run', sections: {}, inventory: null } });
+  await vi.waitFor(() => expect(pushed.at(-1)).not.toHaveProperty('partial'));
+  expect(pushed.at(-1)).toMatchObject({ pending: false, value: { inventory: null } });
+});
+
+test("a gc snapshot leaves out the parts a sweep read when they would carry it past Desktop's message limit", async () => {
+  vi.useFakeTimers({ now: 10 * GC_REPORT_STALE_MS });
+  const { loads, load } = gcLoads();
+  const big = 'x'.repeat(9 * 1024 * 1024);
+  const cache = new DesktopReports(load, undefined, undefined, () => ({ value: { sections: big }, at: Date.now() }));
+  caches.push(cache);
+  cache.invalidate(GC);
+  await cache.get(GC);
+  const measuredAt = new Date().toISOString();
+  loads[0]?.part({ measuredAt, part: 'plan', at: measuredAt, value: { mode: 'dry-run' } });
+  expect((await cache.get(GC)).partial?.parts).toEqual({ plan: measuredAt });
+  loads[0]?.part({ measuredAt, part: 'sections', at: measuredAt, value: { sections: big } });
+  const snapshot = await cache.get(GC);
+  expect(snapshot).toMatchObject({ value: { sections: big }, refreshing: true });
+  expect(snapshot).not.toHaveProperty('partial');
 });
 
 test.each([GC, undefined])(

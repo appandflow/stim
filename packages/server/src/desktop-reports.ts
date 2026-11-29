@@ -1,7 +1,12 @@
 import type { DesktopReportSnapshot, DesktopReportTarget } from './protocol.ts';
 import type { DetailsRead } from './machine-details.ts';
+import type { GcReportPartial } from '@stim-cli/core/state';
 
 const MAX_REPORT_READS = 4;
+/** Desktop's `ServerClient.maximumMessageSize`: a larger message closes its connection. */
+const DESKTOP_MESSAGE_MAX_BYTES = 16 * 1024 * 1024;
+/** Room left under that limit for the envelope around a snapshot. */
+const PARTIAL_MAX_BYTES = DESKTOP_MESSAGE_MAX_BYTES - 64 * 1024;
 /** The gc report's read budget in the background, instead of the API's 60 seconds that a large machine exceeds. */
 export const GC_REPORT_BUDGET_MS: number = 15 * 60_000;
 /** How long a failed gc refresh with no earlier report waits before a read starts another. */
@@ -33,6 +38,8 @@ interface Entry {
     failure?: { message: string; at: number };
     /** A reader asked for fresh: the next read starts a sweep, or one starts after the sweep under way. */
     stale?: true;
+    /** What the sweep under way has read so far. */
+    partial?: NonNullable<DesktopReportSnapshot['partial']>;
   };
 }
 
@@ -42,13 +49,21 @@ export class DesktopReports {
   private activeLoads = 0;
   /** An invalidation reached the gc report before its entry existed, so the seeded report is stale. */
   private gcInvalidated = false;
-  private readonly load: (target: DesktopReportTarget, signal: AbortSignal) => Promise<DetailsRead>;
+  private readonly load: (
+    target: DesktopReportTarget,
+    signal: AbortSignal,
+    onPartial: (part: GcReportPartial) => void,
+  ) => Promise<DetailsRead>;
   private readonly ttlMs: number;
   private readonly now: () => number;
   private readonly seed: (target: DesktopReportTarget) => CachedReport | null;
 
   constructor(
-    load: (target: DesktopReportTarget, signal: AbortSignal) => Promise<DetailsRead>,
+    load: (
+      target: DesktopReportTarget,
+      signal: AbortSignal,
+      onPartial: (part: GcReportPartial) => void,
+    ) => Promise<DetailsRead>,
     ttlMs = 60_000,
     now: () => number = Date.now,
     seed: (target: DesktopReportTarget) => CachedReport | null = () => null,
@@ -226,7 +241,17 @@ export class DesktopReports {
             ok: false,
             message: `The server is already running ${MAX_REPORT_READS} shared reports. Try again after a report finishes.`,
           };
-        return this.load(entry.target, abort.signal);
+        return this.load(entry.target, abort.signal, (part) => {
+          const cached = entry.cached;
+          if (!cached || entry.pending !== pending || this.closed) return;
+          const partial = cached.partial?.measuredAt === part.measuredAt ? cached.partial : undefined;
+          cached.partial = {
+            measuredAt: part.measuredAt,
+            parts: { ...partial?.parts, [part.part]: part.at },
+            value: { ...partial?.value, ...part.value },
+          };
+          this.publish(entry);
+        });
       })
       .catch((cause: unknown): DetailsRead => ({
         ok: false,
@@ -238,6 +263,7 @@ export class DesktopReports {
         entry.pending = undefined;
         if (this.closed) return undefined;
         if (entry.cached) {
+          delete entry.cached.partial;
           const { stale } = entry.cached;
           entry.cached = result.ok
             ? { good: { value: result.report, at: startedAt } }
@@ -272,6 +298,9 @@ export class DesktopReports {
         value: good?.value ?? null,
         ...(good ? { measuredAt: new Date(good.at).toISOString() } : {}),
         ...(entry.pending ? { refreshing: true } : failure ? { error: failure.message } : {}),
+        ...(entry.pending && entry.cached.partial && this.fits(good?.value, entry.cached.partial)
+          ? { partial: entry.cached.partial }
+          : {}),
       };
     }
     const result = entry.settled?.result;
@@ -281,6 +310,11 @@ export class DesktopReports {
       ...(result && !result.ok ? { error: result.message } : {}),
       ...(entry.settled ? { measuredAt: new Date(entry.settled.at).toISOString() } : {}),
     };
+  }
+
+  /** Whether a snapshot holding `value` and `partial` stays under Desktop's message limit; one past it drops `partial`. */
+  private fits(value: Record<string, unknown> | undefined, partial: object): boolean {
+    return Buffer.byteLength(JSON.stringify({ value, partial })) <= PARTIAL_MAX_BYTES;
   }
 
   private publish(entry: Entry): void {
