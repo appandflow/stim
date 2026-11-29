@@ -1,6 +1,6 @@
 import type { ProjectOutputs } from './project-outputs.ts';
 
-const LEDGER = '.exact-sweep.json';
+export const LEDGER = '.exact-sweep.json';
 
 export const exactOutputs: ProjectOutputs = {
   id: 'exact',
@@ -18,6 +18,7 @@ export const exactOutputs: ProjectOutputs = {
       keptFiles: [`${LEDGER}.lock`],
       unenteredDirs: ['.apple-cargo-locks'],
       notProfiles: ['.exact-swept'],
+      useRecord: LEDGER,
     },
   ],
   caches: [{ inHome: ['.cache', 'exact'], label: "Exact's shared cache", note: '(when no Exact build runs)' }],

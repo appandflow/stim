@@ -378,6 +378,36 @@ test('an Exact app root needs no ownership evidence for a Gradle folder inside i
   ).toBe('valid');
 });
 
+test('an exact.mjs without app.json beside it is not an explicit root, so a Gradle folder inside it needs evidence', async () => {
+  const root = join(home, 'Developer', 'shop');
+  const native = join(root, 'apps', 'native');
+  mkdirSync(native, { recursive: true });
+  writeFileSync(join(root, 'exact.mjs'), '');
+  writeFileSync(join(native, 'settings.gradle'), 'rootProject.name = "fixture"');
+  writeFileSync(join(native, 'gradlew'), '#!/bin/sh\n');
+  const scan = await refresh();
+  expect(scan.found).toContain(root);
+  const actual = REAL_RECOGNITION_IO.lstat;
+  const io = {
+    ...REAL_RECOGNITION_IO,
+    lstat: (path: string) =>
+      path === join(native, 'package.json')
+        ? Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }))
+        : actual(path),
+  };
+
+  expect(
+    await scanEntryValid(root, {
+      home,
+      isCheckout: recognition,
+      skip: () => false,
+      proofs: scan.safety,
+      identity: scan.safety?.[root]?.native,
+      io,
+    }),
+  ).toBe('pending');
+});
+
 test('cancellation interrupts a pending named ownership read and contains its read slot', async () => {
   const root = join(home, 'Developer', 'native');
   mkdirSync(root, { recursive: true });
