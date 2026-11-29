@@ -132,7 +132,8 @@ release like the other two.
   is never cached or offloaded.
 - Node cannot import a module twice in one process, so a process that
   imported a plugin's module refuses that plugin once a file of its directory,
-  outside `node_modules` and `.git`, changes, rather than run the old code. A
+  outside `node_modules` and entries whose name starts with a dot, changes,
+  rather than run the old code. A
   command imports in a process of its own; stimd keeps the code it imported
   until it restarts. The build copies each shipped plugin's files, without
   `node_modules`, to `dist/plugins/<name>` and writes
