@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
-import { engineRoot, readRecords } from './engine-store/store.ts';
+import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
 import { loadServerCli } from './server-cli.ts';
 import { projectRegistry } from './integrations/projects.ts';
 import type { DoctorPlatform } from './diagnostics/doctor.ts';
@@ -145,37 +145,48 @@ interface GuideStatusFacts {
   updates: string[];
 }
 
+type UpdateRelease = { version: string; channel: Current['channel'] };
+
 const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
 /**
- * One line for a newer stim than `running` (`latest`), naming `stim engine update` when an engine is installed and,
+ * One line for a newer stim than `running` (`release`), naming its channel switch if needed and,
  * unless `engine.autoUpdate` is `on`, the setting. With `host`, on macOS, one more for a Stim Host in
  * `~/Applications` older than the one this build pins, which loads the server bundle to read the pin.
  */
 // @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
 export async function updateSuggestions(
   running: string,
-  latest: string | null,
+  release: UpdateRelease | null,
   { env = process.env, host = false }: { env?: NodeJS.ProcessEnv; host?: boolean } = {},
 ): Promise<string[]> {
   let setting: unknown;
-  let engine = false;
+  let engine: Current | null = null;
   try {
-    engine = readRecords(engineRoot(env)).current !== null;
+    engine = readRecords(engineRoot(env)).current;
   } catch {}
   try {
     setting = loadConfig()?.engine?.autoUpdate;
   } catch {}
   const lines: string[] = [];
-  if (latest && !engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@latest`);
-  else if (latest && majorOf(latest) !== majorOf(running))
-    lines.push(
-      `stim ${latest} is a new major (running ${running}), which automatic updates do not take:  stim engine update`,
-    );
-  else if (latest)
-    lines.push(
-      `stim ${latest} is available (running ${running}):  stim engine update${setting === 'on' ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
-    );
+  if (release) {
+    const { version: latest, channel } = release;
+    if (!engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@${channel}`);
+    else {
+      const switchChannel = channel !== (engine.channel ?? 'latest');
+      const command = switchChannel
+        ? `stim engine use --channel ${channel} && stim engine update`
+        : 'stim engine update';
+      if (majorOf(latest) !== majorOf(running))
+        lines.push(
+          `stim ${latest} is a new major (running ${running}), which automatic updates do not take:  ${command}`,
+        );
+      else
+        lines.push(
+          `stim ${latest} is available (running ${running}):  ${command}${switchChannel || setting === 'on' ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
+        );
+    }
+  }
   if (host && process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
     try {
       const older = (await loadServerCli()).olderHostApp();
@@ -414,5 +425,10 @@ export async function guideStatus({
   }
   const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
   const latest = await checkForUpdate(running, { now, fetch: fetchImpl });
-  return renderGuideStatus({ running, leftovers, doctor, updates: await updateSuggestions(running, latest, { env }) });
+  return renderGuideStatus({
+    running,
+    leftovers,
+    doctor,
+    updates: await updateSuggestions(running, latest ? { version: latest, channel: 'latest' } : null, { env }),
+  });
 }

@@ -211,7 +211,9 @@ With updates off, Stim still says when one exists. The `stim guide` STATUS
 block, from the registry check it already caches for a day with a two second
 timeout, prints one line for a newer stim: `stim engine update` when an engine
 is installed, followed by `stim settings set engine.autoUpdate on --scope
-machine` unless the setting is `on`. `stim engine status` prints the
+machine` unless the setting is `on`. When the named release is on a different
+channel, the suggestion names the channel change before the update and omits
+the automatic update setting. `stim engine status` prints the
 same line from that cached answer, or from a later major stimd's last check
 recorded, with no network call, and one more for a Stim Host older than the
 running build pins, naming the setting under which stimd installs it at its
@@ -245,11 +247,11 @@ so it never crosses that version's major and lands on the build it was released
 with. It runs the installed engine's `engine-select --release <version>
 --set-by update:desktop` rather than a CLI command, because the installed
 engine is older than Desktop and its `stim engine` commands can only follow the
-channel tip or pin (`use`). The promotion leaves no pin. It is unattended, so a
-build marked bad is refused and the move is staged while work runs, except
-behind Update Engine on a pinned engine and when an engine on `latest` must move
-to `next` for a prerelease; those pass `--explicit`, as `stim engine update`
-did.
+channel tip or pin (`use`). The promotion leaves no pin. Desktop passes `--explicit` to clear a pin
+behind Update Engine or move a `latest` engine to `next` for a prerelease. The
+selector checks crash history for both paths under the promotion lock. While
+work runs the move is staged. Desktop and stimd automatic updates preserve an
+equal or newer staged release under the same lock.
 
 Maintainer decision: "desktop has its own auto update feature and can update stim to the engine it needs yes", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
 

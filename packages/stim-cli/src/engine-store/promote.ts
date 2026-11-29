@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { StimContext } from '@stim-cli/core';
 import { phaseLine } from '../command-output.ts';
 import { stimBuildId } from '@stim-cli/core/state';
-import { installKind } from '../../bin/route.mjs';
+import { compareVersions, installKind } from '../../bin/route.mjs';
 import { STIMD_THREADPOOL_SIZE } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
 import { claimsHeld, readBuildClaims } from './claims.ts';
@@ -83,20 +83,32 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
     const refuse = (refused: string) => (collectStore(root), { refused });
     if (!existsSync(join(root, build, 'dist', 'engine-select.mjs')))
       return refuse(`stim ${manifest.version} predates the engine store; choose a later version`);
+    const { current, staged: pending, state } = readRecords(root);
+    const desktop = promotion.setBy === 'update:desktop';
+    const background = promotion.setBy === 'auto-update';
+    const explicit = promotion.explicit === true;
     const own = stimBuildId(dirname(fileURLToPath(import.meta.url)));
+    if ((desktop || background) && pending && (compareVersions(manifest.version, pending.version) ?? 1) <= 0)
+      return refuse(`stim ${pending.version} is already staged; keeping it for the next engine switch`);
+    // Check both sides of handover for these updates: the other build may still use the old selector.
+    if (own === build || desktop || background) {
+      const refusal = promotionRefusal(
+        manifest,
+        current,
+        state.bad,
+        explicit && !desktop,
+        promotion.setBy === 'engine.update' || (desktop && explicit && promotion.channel === 'next'),
+        desktop && explicit,
+      );
+      if (refusal) return refuse(refusal);
+    }
     ctx.output('stderr', `${phaseLine('engine', `checking and self-testing stim ${manifest.version}`)}\n`);
     if (own !== build) return await handOver(promotion, build);
     else {
-      const { current, state } = readRecords(root);
       const homes = [ctx.home, machineRoot()].filter((home) => readSchema(home));
-      const refusal =
-        promotionRefusal(
-          manifest,
-          current,
-          state.bad,
-          promotion.explicit === true,
-          promotion.setBy === 'engine.update',
-        ) ?? (promotion.restoreState ? null : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean));
+      const refusal = promotion.restoreState
+        ? null
+        : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean);
       if (refusal) return refuse(refusal);
       await selfTest(root, build).catch((error: unknown) => {
         collectStore(root);

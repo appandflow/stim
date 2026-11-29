@@ -232,9 +232,9 @@ public enum EngineInstall {
   }
 
   /// Moves the engine to `wanted`, the version this Desktop names, through the installed engine's `engine-select`,
-  /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. An unattended promotion
-  /// refuses a build marked bad and is staged while work runs; it is a person's (`--explicit`) only to clear a pin
-  /// behind Update Engine, or to switch an engine on `latest` to `next` for a prerelease. It runs the first Node
+  /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. The selector refuses a
+  /// build marked bad and stages the move while work runs. `--explicit` authorizes clearing a pin behind Update
+  /// Engine or switching an engine on `latest` to `next` for a prerelease. It runs the first Node
   /// `current.json` records that still exists, else `fallbackNode`: a recorded Homebrew keg path is gone after `brew
   /// upgrade`. Empty without an engine, a Node or `wanted`.
   // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip

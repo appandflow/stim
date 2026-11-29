@@ -160,6 +160,22 @@ test.each<[string, string, unknown, RegExp, boolean]>([
   },
 );
 
+test('guideStatus names the channel change required for the stable tip from a next engine', async () => {
+  mkdirSync(join(home, 'engine'));
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({ format: 1, version: '2.2.0-rc.1', dir: 'aaaaaaaaaaaa', channel: 'next' }),
+  );
+  const status = await guideStatus({
+    projectRoot: null,
+    running: '2.2.0-rc.1',
+    now: NOW,
+    fetch: fakeFetch('2.2.0').fetch,
+  });
+  expect(status).toContain('stim engine use --channel latest && stim engine update');
+  expect(status).not.toContain('stim settings set engine.autoUpdate on');
+});
+
 test('guideStatus sends a home and project an earlier Stim left to the migration guide until they are migrated', async () => {
   const root = appRoot();
   const manifest = (stim: string, extra: Record<string, string> = {}) =>
