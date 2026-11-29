@@ -1,11 +1,14 @@
 import { throwIfCancelled } from '../cancellation.ts';
 import { runProcessOperation } from '../cli-operation.ts';
-import { withDrainingCancellation } from '../engine/operation-state.ts';
+import { inheritDeclaredSpawns, withDrainingCancellation } from '../engine/operation-state.ts';
+import { findProjectRoot } from '../workspace/project.ts';
+import { canonicalPath } from './gc/paths.ts';
 import { configDir, ensurePrivateDir, isScopedHome } from '@stim-cli/core';
 import { randomBytes } from 'node:crypto';
-import { realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import type { StimContext } from '@stim-cli/core';
-import { dirname, sep } from 'node:path';
+import { dirname, join, parse, sep } from 'node:path';
+import { homedir } from 'node:os';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import {
   GC_REPORT_CACHE_VERSION,
@@ -29,7 +32,6 @@ import { formatElapsed, formatLongDuration, plural } from '../command-output.ts'
 import { claimFailure } from '../ownership-claim.ts';
 import { keepReserve, releaseReserve } from '../disk-reserve.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun, type LevelRunAction } from '../stimd/passes/level-run.ts';
-import { triggeringRoot } from '../stimd/passes/preview.ts';
 import type { GcPassReply } from '../daemon/disk-owner.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { writeCacheFile } from '../cache-file.ts';
@@ -314,9 +316,13 @@ export async function readGcReport(options: GcReadOptions = {}, deps: GcDependen
   return (await readGcParts(options, deps)).payload;
 }
 
+/** Where every writer of the shared gc report sweeps from, so its plan protects no workspace (`triggeringRoot`). */
+export const GC_REPORT_CWD: string = parse(homedir()).root;
+
 /**
  * The shared gc report: the dry-run payload as `readGcReport` reads it without measuring build state, with when each
- * part started and the plan fields the plain summary reads, for `$STIM_HOME/gc/report-cache.json`.
+ * part started and the plan fields the plain summary reads, for `$STIM_HOME/gc/report-cache.json`. Its operation runs
+ * from `GC_REPORT_CWD`.
  */
 export async function sweepGcReport(deps: GcDependencies): Promise<{ cache: GcReportCache; payload: GcRunPayload }> {
   const { payload, run, parts } = await readGcParts({ measureBuildState: false }, deps);
@@ -326,7 +332,6 @@ export async function sweepGcReport(deps: GcDependencies): Promise<{ cache: GcRe
       version: GC_REPORT_CACHE_VERSION,
       measuredAt: parts.plan,
       parts,
-      protectedRoot: triggeringRoot(deps.operation),
       report: { ...payload },
       run: { usage: run.usage, cachePaths: run.cachePaths, sweptCachePaths: run.sweptCachePaths },
     },
@@ -558,38 +563,51 @@ async function sharedDryRun(
   const cached = opts.refresh ? null : readGcReportCache();
   if (cached) {
     const { level } = await measureLevel(deps.operation);
-    const root = triggeringRoot(deps.operation);
-    if (level !== cached.report.level)
-      console.error(
-        `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
-      );
-    else if (
-      cached.protectedRoot !== root &&
-      (planNames(cached, root, true) || planNames(cached, cached.protectedRoot))
-    )
-      console.error(
-        `Stim: the cached gc report protects ${cached.protectedRoot}, not the workspace this dry run protects, and its plan names one of them; measuring again in this process, which can take minutes.`,
-      );
-    else return { cache: cached, from: 'cache', saved: false };
+    if (level === cached.report.level) return { cache: cached, from: 'cache', saved: false };
+    console.error(
+      `Stim: the cached gc report was measured at ${String(cached.report.level)} pressure and the machine measures ${level} now; measuring again in this process, which can take minutes.`,
+    );
   } else
     console.error(
       opts.refresh
         ? 'Stim: measuring the gc report again in this process, which can take minutes.'
         : 'Stim: no gc report is cached yet; measuring one in this process, which can take minutes.',
     );
-  const { cache } = await sweepGcReport(deps);
+  const operation = deps.operation && { ...deps.operation, cwd: GC_REPORT_CWD };
+  if (deps.operation && operation) inheritDeclaredSpawns(deps.operation, operation);
+  const { cache } = await sweepGcReport({ ...deps, ...(operation ? { operation } : {}) });
   return { cache, from: 'scan', saved: saveGcReportCache(cache) };
 }
 
 /**
- * Whether the cached plan has a row naming `root` (only rows it would act on, with `acting`), so the workspace a dry
- * run protects changes what it shows.
+ * The shared plan as a pass started from `cwd` shows it: a row it would act on inside the caller's project or its
+ * worktree, or on a folder holding them, is kept, as `stim gc` keeps the workspace it runs from.
  */
-function planNames(cache: GcReportCache, root: string, acting = false): boolean {
-  const { actions, discovered } = cachedPayload(cache);
-  const rows = [...(actions ?? []), ...(discovered ?? []).flatMap((checkout) => checkout.actions)];
-  const named = JSON.stringify(root).slice(1, -1);
-  return rows.some((row) => (!acting || row.outcome === 'would') && JSON.stringify(row).includes(named));
+function protectCaller(payload: GcRunPayload, cwd: string): GcRunPayload {
+  // @ref LLP 0001#stim-gc-deletes-by-default -- the cached plan protects the caller's own workspace when printed
+  const project = findProjectRoot(cwd);
+  if (!project) return payload;
+  const root = canonicalPath(project);
+  let worktree = root;
+  while (!existsSync(join(worktree, '.git')) && dirname(worktree) !== worktree) worktree = dirname(worktree);
+  const roots = existsSync(join(worktree, '.git')) ? [root, worktree] : [root];
+  const touches = (path: string | undefined) =>
+    path !== undefined &&
+    roots.some((held) => path === held || path.startsWith(`${held}${sep}`) || held.startsWith(`${path}${sep}`));
+  const keep = (row: LevelRunAction): LevelRunAction =>
+    row.outcome === 'would' && (touches(row.target) || touches(row.workspace))
+      ? { ...row, outcome: 'kept', reason: '', detail: 'the command that started this pass runs inside it' }
+      : row;
+  const actions = payload.actions.map(keep);
+  const discovered = payload.discovered.map((checkout) => ({ ...checkout, actions: checkout.actions.map(keep) }));
+  return {
+    ...payload,
+    actions,
+    discovered,
+    actionable: [...actions, ...discovered.flatMap((checkout) => checkout.actions)].some(
+      (row) => row.outcome === 'would',
+    ),
+  };
 }
 
 function cachedPayload(cache: GcReportCache): GcRunPayload {
@@ -599,9 +617,10 @@ function cachedPayload(cache: GcReportCache): GcRunPayload {
 function printSharedDryRun(
   { cache, from, saved }: { cache: GcReportCache; from: 'cache' | 'scan'; saved: boolean },
   opts: GcOptions,
+  cwd: string,
 ): GcExecutionResult {
   const payload: GcRunPayload = {
-    ...cachedPayload(cache),
+    ...protectCaller(cachedPayload(cache), cwd),
     measured: { from, at: cache.measuredAt, parts: cache.parts },
   };
   const age = Date.now() - Date.parse(cache.measuredAt);
@@ -610,7 +629,7 @@ function printSharedDryRun(
       `Stim: the cached gc report is ${formatLongDuration(age)} old; stimd refreshes it while daemon.mode is on and pressure is normal. Run stim gc --dry-run --refresh to measure it now.`,
     );
   if (opts.json) return { payload, exitCode: 0 };
-  const run = { ...cache.report, ...cache.run } as unknown as LevelRun;
+  const run = { ...payload, ...cache.run } as unknown as LevelRun;
   console.log(
     from === 'cache'
       ? `Cached report measured ${formatLongDuration(age)} ago, at ${cache.measuredAt}; stim gc --dry-run --refresh measures again.`
@@ -650,7 +669,7 @@ export async function runGc(
         remedy: 'Run stim gc --dry-run --refresh, or stim gc without --refresh.',
       });
     const shared = opts.dryRun ? await sharedDryRun(opts, deps) : null;
-    if (shared) result = printSharedDryRun(shared, opts);
+    if (shared) result = printSharedDryRun(shared, opts, deps.operation?.cwd ?? process.cwd());
     else
       result = await executeGc(
         opts,

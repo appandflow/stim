@@ -399,7 +399,6 @@ function report(measuredAt: string): GcReportCache {
     version: GC_REPORT_CACHE_VERSION,
     measuredAt,
     parts,
-    protectedRoot: '/',
     report: { level: 'normal' },
     run: {},
   };

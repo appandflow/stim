@@ -33,11 +33,13 @@ details read (LLP 0012, "The gc report answers from its cache"), and prints
 when it was measured; `--json` adds `measured` with the report's time and each
 part's (plan, sections, inventory). A report older than an hour still answers
 and says so on stderr, with the `--refresh` command. With no cached report,
-with `--refresh`, when the machine measures another pressure level than the
-one the report was read at, or when the report protects another workspace than
-the caller's (a plan protects the workspace it runs from, as `stim gc` does)
-and its plan acts on the caller's workspace or names the writer's, the dry run
-sweeps the same report in its own process, prints it and caches it. Like the report stimd writes, that sweep
+with `--refresh`, or when the machine measures another pressure level than the
+one the report was read at, the dry run sweeps the same report in its own
+process, prints it and caches it. Every writer sweeps from the file system
+root, so the cached plan protects no workspace; a dry run prints each row it
+would act on inside the project it runs from or that project's worktree, or
+on a folder holding them, as kept, as a `stim gc` started there keeps the
+workspace it runs from. Like the report stimd writes, that sweep
 reads build-state sizes only from the disk-usage cache and walks no unknown
 dependency size. `--pressure` scans in its own process and
 leaves the cache as it is, since the cached plan holds only the measured
@@ -51,8 +53,8 @@ Maintainer decision: "same way automatic maintenance and desktop will work?", 20
 
 Chosen by the implementing agent, not the maintainer: the `measured` field,
 answering from a cached report of any age with a note past an hour, sweeping
-again when the measured level or the protected workspace changes what the
-plan shows, the sweep's report-mode reads,
+again when the measured level changed, applying the caller's protection when
+printing, the sweep's report-mode reads,
 `--pressure` scanning in process, and refusing `--refresh` without
 `--dry-run`.
 
@@ -62,11 +64,12 @@ The gc marks (below, "The lane marks what each checkout could free") and the
 cached gc report are the one set of gc caches. stimd keeps both fresh, and
 every reader (`stim gc --dry-run`, stim-server for Desktop and phone details)
 only reads them and shows their age. The report is the dry-run payload with
-when its sweep and each part started. Its plan runs in report mode, so its
-per-checkout output rows come from the saved marks and disk-usage sizes, and
-it starts no size walk; the storage sections and the device inventory read
-their own sources, the machine-wide ones (simulators, caches, temporary
-leftovers) included.
+when its sweep and each part started. Its plan runs in report mode, so the
+dormant reduction's checkout output rows come from the saved marks and
+disk-usage sizes and walk no unknown dependency size; the plan's size
+measurement of Stim's workspace outputs and caches, the storage sections and
+the device inventory read their own sources, the machine-wide ones
+(simulators, caches, temporary leftovers) included.
 
 The refresh is part of the passes thread's mark refresh request, under its
 lifetime: it runs only at normal pressure with `daemon.mode` on, a tick that
@@ -76,9 +79,7 @@ every known root, stimd sweeps the report when the cached one is 15 minutes
 old and a mark was written after it, an hour old, or read at a level other
 than normal, and not within 15 minutes of a failed sweep or while a timed-out
 read of the passes thread is pending; the sweep runs as a report with a 15
-minute budget, so a child's cleanup failure reaches stimd's cleanup check, and
-from the home folder, as stim-server's sweep does, so its plan protects no
-workspace. It writes the file unless it
+minute budget, so a child's cleanup failure reaches stimd's cleanup check. It writes the file unless it
 already holds a report measured later. Under `off` or `report`, at high or
 critical pressure, or with no stimd, the report ages; readers show its age and
 the `--refresh` command, and a dry run at another level sweeps again. An

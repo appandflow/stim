@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   gcReportCacheFile,
   GC_REPORT_CACHE_VERSION,
@@ -10,7 +10,6 @@ import {
 } from '@stim-cli/core/state';
 import { writeCacheFile } from '../cache-file.ts';
 import { runGc } from '../commands/gc.ts';
-import { triggeringRoot } from '../stimd/passes/preview.ts';
 import { measureLevel, runMaintenanceAtLevel, type LevelRun } from '../stimd/passes/level-run.ts';
 
 vi.mock('../stimd/passes/level-run.ts', () => ({
@@ -68,12 +67,11 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function cache(measuredAt: string, protectedRoot = triggeringRoot()): GcReportCache {
+function cache(measuredAt: string): GcReportCache {
   const cached: GcReportCache = {
     version: GC_REPORT_CACHE_VERSION,
     measuredAt,
     parts: { plan: measuredAt, sections: measuredAt, inventory: measuredAt },
-    protectedRoot,
     report: {
       mode: 'dry-run',
       level: 'normal',
@@ -148,23 +146,32 @@ test('a cached report read at another pressure level is measured again at the le
 });
 
 test.each([
-  ['names the workspace the writer protected', '/cached', 1],
-  ['would act on the workspace this dry run protects', '/elsewhere/app', 1, triggeringRoot()],
-  ['names neither workspace', '/elsewhere/app', 0],
-])(
-  'a cached report written from another workspace whose plan %s is read again only when it matters',
-  async (_case, writer, scans, target?: string) => {
-    const written = cache(new Date().toISOString(), writer);
-    if (target)
-      writeCacheFile(gcReportCacheFile(), {
-        ...written,
-        report: { ...written.report, actions: [{ ...action, target }] },
-      });
+  ['inside the project it runs from', (root: string) => join(root, 'build'), 'kept'],
+  ['on the worktree holding it', (root: string) => dirname(dirname(root)), 'kept'],
+  ['elsewhere', () => '/elsewhere/app/build', 'would'],
+])('a cached row %s prints as a pass started there would show it', async (_case, target, outcome) => {
+  const repo = join(home, 'repo');
+  const root = join(repo, 'apps', 'mobile');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(repo, 'package.json'), '{}');
+  writeFileSync(join(root, 'package.json'), '{}');
+  const written = cache(new Date().toISOString());
+  const row = { ...action, target: target(realpathSync(root)) };
+  writeCacheFile(gcReportCacheFile(), { ...written, report: { ...written.report, actions: [row] } });
+  const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+  try {
     await runGc({ dryRun: true, json: true });
-    expect(JSON.parse(out[0] ?? '')).toMatchObject({ measured: { from: scans ? 'scan' : 'cache' } });
-    expect(vi.mocked(runMaintenanceAtLevel).mock.calls).toHaveLength(scans);
-  },
-);
+  } finally {
+    cwd.mockRestore();
+  }
+  expect(JSON.parse(out[0] ?? '')).toMatchObject({
+    actions: [{ target: row.target, outcome }],
+    actionable: outcome === 'would',
+    measured: { from: 'cache' },
+  });
+  expect(runMaintenanceAtLevel).not.toHaveBeenCalled();
+});
 
 test('a --refresh scan leaves a report another writer measured later', async () => {
   const later = cache(new Date(Date.now() + 60_000).toISOString());

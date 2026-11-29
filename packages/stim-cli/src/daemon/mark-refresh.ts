@@ -10,7 +10,6 @@ import {
   GC_REPORT_IDLE_REFRESH_MS,
 } from '@stim-cli/core/state';
 import { stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
@@ -151,8 +150,7 @@ let reportFailedAt = -Infinity;
  * Sweeps the shared gc report into `$STIM_HOME/gc/report-cache.json` right after a complete mark refresh, so its plan
  * reads fresh marks: once the cached report is `GC_REPORT_STALE_MS` old and a mark was written after it, or
  * `GC_REPORT_IDLE_REFRESH_MS` old, or read at another level than normal; not within `GC_REPORT_STALE_MS` of a failed
- * sweep or while a timed-out read of this isolate is pending. The sweep runs as a report with a 15 minute budget, from
- * the home folder as stim-server's does, so its plan protects no workspace.
+ * sweep or while a timed-out read of this isolate is pending. The sweep runs as a report with a 15 minute budget.
  */
 export async function refreshGcReport(operation: StimContext, log?: DeviceReading['log']): Promise<void> {
   // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- swept after a complete mark refresh
@@ -165,12 +163,12 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
     if (age < GC_REPORT_IDLE_REFRESH_MS && !readGcMarks().some(({ markedAt }) => Date.parse(markedAt) > measuredAt))
       return;
   }
-  const { sweepGcReport, saveGcReportCache } = await import('../commands/gc.ts');
-  const fromHome = { ...operation, cwd: homedir() };
-  inheritDeclaredSpawns(operation, fromHome);
+  const { sweepGcReport, saveGcReportCache, GC_REPORT_CWD } = await import('../commands/gc.ts');
+  const neutral = { ...operation, cwd: GC_REPORT_CWD };
+  inheritDeclaredSpawns(operation, neutral);
   try {
     const { cache } = await runReport(
-      fromHome,
+      neutral,
       (bounded) => sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(bounded.env) }),
       REPORT_BUDGET_MS,
     );
