@@ -150,7 +150,8 @@ test('doctor names the shipped plugins for an unknown name instead of a package.
   const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
   expect(rest).toEqual([]);
   expect(finding).toMatchObject({ code: 'plugin-ref', title: 'plugins names godt, which this Stim cannot load' });
-  expect(finding?.fix).toContain('The plugins this Stim ships are godot');
+  expect(finding?.detail).toContain('the plugins it ships are godot');
+  expect(finding?.fix).toContain('take godt out of the list');
   expect(finding?.fix).not.toContain('package.json');
 });
 
