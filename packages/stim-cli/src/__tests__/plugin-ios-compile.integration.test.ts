@@ -62,6 +62,7 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
     ['SIGTERM', 'verified', 143],
     ['SIGTERM', 'unverified', 2],
     ['SIGINT', 'verified', 130],
+    ['two interrupts', 'verified', 130],
     ['stop', 'verified', 1],
   ] as const)(
     '%s stops the compiler group and handles %s cleanup',
@@ -73,8 +74,10 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
       const compiler = `
     const fs = require('node:fs');
     const { spawn } = require('node:child_process');
-    const descendant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 1, 2] });
-    fs.writeFileSync(process.argv[3], String(descendant.pid));
+    spawn(process.execPath, ['-e',
+      "process.on('SIGINT', () => {}); require('node:fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 60000)",
+      process.argv[3],
+    ], { stdio: ['ignore', 1, 2] });
     for (const signal of ['SIGINT', 'SIGTERM'])
       process.on(signal, () => fs.appendFileSync(process.argv[2], signal));
     process.stdout.write('compiler stdout\\n');
@@ -171,7 +174,8 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
       try {
         await vi.waitFor(
           () => {
-            if (!existsSync(ready)) throw new Error(stderr || 'Compiler has not started');
+            if (!existsSync(ready) || !existsSync(descendant))
+              throw new Error(stderr || 'Compiler group has not started');
           },
           { timeout: 5000 },
         );
@@ -180,17 +184,28 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
         const descendantPid = Number(readFileSync(descendant, 'utf8'));
         const slotPath = readFileSync(slotMarker, 'utf8');
         expect(process.kill(descendantPid, 0)).toBe(true);
-        if (trigger === 'stop') {
+        const interrupt = trigger === 'two interrupts' ? 'SIGINT' : trigger;
+        if (interrupt === 'stop') {
           const [holder] = readClaimSet(claim).live;
           if (!holder) throw new Error('Native-run holder is missing');
           requestNativeRunCancel(root, holder.claimId);
         } else {
-          strictEqual(runner.kill(trigger), true);
+          strictEqual(runner.kill(interrupt), true);
         }
         await vi.waitFor(() => expect(existsSync(terminated)).toBe(true), { timeout: 3000 });
         if (trigger === 'SIGTERM') strictEqual(process.kill(descendantPid, 0), true);
         expect(existsSync(claim)).toBe(true);
         expect(existsSync(slotPath)).toBe(true);
+        if (trigger === 'two interrupts') {
+          strictEqual(runner.kill('SIGINT'), true);
+          await vi.waitFor(
+            () => {
+              throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+              throws(() => process.kill(descendantPid, 0), { code: 'ESRCH' });
+            },
+            { timeout: 1500 },
+          );
+        }
         const exit = await Promise.race([
           closed,
           new Promise((resolve) => {
@@ -200,7 +215,7 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
         ]);
         deepStrictEqual(exit, [expectedExit, null], stderr || `Expected the CLI to exit after ${trigger}`);
         expect(stderr.includes('STIM_CLAIM_UNAVAILABLE')).toBe(cleanup === 'unverified');
-        expect(readFileSync(terminated, 'utf8')).toBe(trigger === 'stop' ? 'SIGINT' : trigger);
+        expect(readFileSync(terminated, 'utf8')).toBe(interrupt === 'stop' ? 'SIGINT' : interrupt);
         expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
         if (cleanup === 'verified') throws(() => process.kill(descendantPid, 0), { code: 'ESRCH' });
         else strictEqual(process.kill(descendantPid, 0), true);

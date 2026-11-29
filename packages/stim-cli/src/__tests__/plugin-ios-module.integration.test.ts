@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { hostSimulatorArch } from '@stim-cli/core';
 import { vi } from 'vitest';
+import { createLocalStim } from '../api/client.ts';
 import { processContext } from '../cli-operation.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
@@ -291,6 +292,23 @@ test('a non-Mac module plan refuses compilation even with a hosted simulator and
   } finally {
     candidates.mockRestore();
     vi.mocked(planPlacement.planHostedDevice).mockRestore();
+  }
+});
+
+test('client.build refuses fresh module compilation on a non-Mac host', async () => {
+  const root = fixture(`export const createProjectPlugin = () => ({ ios: {
+    ...${ios},
+    build: () => { throw new Error('Compiler preparation must not run'); },
+  } });`);
+  const host = vi.spyOn(DEFAULT_DEPS, 'hostPlatform').mockReturnValue('linux');
+  try {
+    const client = createLocalStim({ projectRoot: root, admission: 'none' });
+    await expect(client.build({ platform: 'ios', remoteBuild: 'local' })).rejects.toMatchObject({
+      code: 'STIM_BUILD_FAILED',
+      message: expect.stringContaining('cannot offload compilation'),
+    });
+  } finally {
+    host.mockRestore();
   }
 });
 

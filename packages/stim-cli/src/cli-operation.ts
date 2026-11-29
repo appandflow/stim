@@ -33,9 +33,8 @@ export function processContext(
 export interface ProcessOperation {
   context: StimContext;
   /**
-   * Cancel the operation as `interrupt` would. A second cancel, or a first one no part of the operation drains,
-   * ends the process at once: with 130 or 143 when the operation acted on it, otherwise with the signal's default
-   * disposition.
+   * Cancel the operation as `interrupt` would. A second cancel skips an active managed compiler's grace period
+   * and lets its cleanup finish. Otherwise a second cancel or an undrained first cancel ends the process at once.
    */
   cancel(interrupt: Interrupt): void;
   /** The exit code a received interrupt asks for, or null. */
@@ -77,7 +76,10 @@ export function processOperation(
   const operation: ProcessOperation = {
     context,
     cancel(interrupt) {
-      if (received) return exitNow(EXIT_CODES[received]);
+      if (received) {
+        if (state.compilerEscalation) return state.compilerEscalation.abort();
+        return exitNow(EXIT_CODES[received]);
+      }
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());

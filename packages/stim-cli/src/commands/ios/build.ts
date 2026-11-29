@@ -34,10 +34,12 @@ import { recordWorkspaceUseAsync } from '../../workspace/workspace-state.ts';
 import { ensureWorkspaceStorageSafely } from '../native-runtime.ts';
 import { isEasBuildFailure, resolveEasDevelopmentBuild } from '../../engine/eas-build.ts';
 import { acquireIosArtifact, type PreparedIosArtifact } from './artifact.ts';
+import { DEFAULT_DEPS } from './dependencies.ts';
 import { pruneArtifactCopies, recordBuild, recordedBuildKey } from '../../engine/recorded-build.ts';
 import { lastBuildRecord } from './result.ts';
 import {
   iosProjectPathError,
+  moduleIosBuildHostRefusal,
   resolveConfiguration,
   resolveDeviceType,
   resolveIosBuildSetup,
@@ -279,6 +281,9 @@ export async function buildIosOperation(
             },
             {
               loadCacheProvider: async (input) => (await import('@stim-cli/cache')).loadCacheProvider(input),
+              localBuildHostRefusal: selected.iosModulePackage
+                ? moduleIosBuildHostRefusal(DEFAULT_DEPS.hostPlatform())
+                : null,
               checkEasAuth,
               resolveRemote,
               uploadRemote,

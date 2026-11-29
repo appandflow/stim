@@ -80,6 +80,7 @@ are outside the host's exec cleanup.
 Stim calls the module's compiler result member for diagnostics and accepts an
 app only after a successful compiler exit. On POSIX, Ctrl-C and `stim stop`
 give the managed compiler group up to two seconds after SIGINT before SIGKILL.
+A second Ctrl-C skips the grace period and waits for bounded compiler cleanup.
 SIGTERM gives the compiler leader the same grace period. Stim holds the build
 and workspace claims until the group drains and retains them if cleanup cannot
 be verified. Module iOS compilation runs locally on macOS, and a plan that

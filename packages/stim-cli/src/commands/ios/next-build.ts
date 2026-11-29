@@ -1,5 +1,5 @@
 import { isProjectPluginFailure, withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
-import { iosHostRefusal, iosLocalBuildHostRefusal } from './support.ts';
+import { iosHostRefusal, iosLocalBuildHostRefusal, moduleIosBuildHostRefusal } from './support.ts';
 import { automaticBuild } from '../../build-placement.ts';
 import type { StimContext } from '@stim-cli/core';
 import { readBuildPlan, planBuild } from '../android/next-build.ts';
@@ -50,14 +50,7 @@ export async function readIosBuildPlan(
   const needsBuild = !easProfile && !plan.cacheHit;
   const offloads = needsBuild && !moduleBuild && automaticBuild(preference);
   const { buildPlacementCandidates } = await import('../../offload/client.ts');
-  const moduleRefusal =
-    moduleBuild && needsBuild
-      ? (plan.refusal ?? {
-          code: 'STIM_BUILD_FAILED',
-          message: `This iOS plugin builds on macOS and cannot offload compilation. This machine runs ${host}.`,
-          remedy: 'Run Stim from the project on a Mac with the plugin enabled.',
-        })
-      : null;
+  const moduleRefusal = moduleBuild && needsBuild ? (plan.refusal ?? moduleIosBuildHostRefusal(host)) : null;
   const refusal =
     moduleRefusal ??
     ((plan.placement ?? '').startsWith('this machine')

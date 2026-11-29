@@ -300,7 +300,7 @@ function reportChild(
   command?: string,
   timeoutMs?: number,
   listing = false,
-  compilerGraceMs = 0,
+  compilerGrace?: { ms: number; escalation?: AbortSignal },
 ): { cancel: (reason?: CancelReason) => Promise<void>; closed: Promise<void>; left: () => boolean } | undefined {
   const context = selectedContext ?? ambientContext();
   const report = reportSignal(context);
@@ -462,7 +462,8 @@ function reportChild(
       }
       let groupExited = false;
       if (
-        compilerGraceMs &&
+        compilerGrace &&
+        !compilerGrace.escalation?.aborted &&
         signal.aborted &&
         pid !== undefined &&
         identity === 'same' &&
@@ -477,7 +478,7 @@ function reportChild(
             if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
           }
         }
-        groupExited = await waitForGroupExit(pid, compilerGraceMs);
+        groupExited = await waitForGroupExit(pid, compilerGrace.ms, compilerGrace.escalation);
         identity = observe();
       }
       if (
@@ -539,7 +540,7 @@ function reportChild(
         refuse(`Report child ${named} still has descendants after cleanup.`, 'descendants');
       if (killedUncaptured) recordExit();
     })().catch((error: unknown) => {
-      if (!compilerGraceMs || (error instanceof Error && 'reportCleanup' in error)) throw error;
+      if (!compilerGrace || (error instanceof Error && 'reportCleanup' in error)) throw error;
       refuse(`Could not settle the compiler group for ${named}: ${String(error)}.`, 'unverified');
     }));
   if (report) trackReportResource(context, closed, cancel, signal, undefined, cleanupSettled);
@@ -597,6 +598,7 @@ export async function spawnManagedCapture(
     throw error;
   }
   const exited = waitForChild(child);
+  const escalation = process.platform === 'win32' ? undefined : new AbortController();
   const lifetime = reportChild(
     child,
     signal,
@@ -606,9 +608,10 @@ export async function spawnManagedCapture(
     describeReportCommand(file, args),
     undefined,
     false,
-    2000,
+    { ms: 2000, escalation: escalation?.signal },
   );
   assert(lifetime, 'Managed capture requires signal-backed process cleanup');
+  state.compilerEscalation = escalation;
   void lifetime.closed.then(settle, refuse);
   const result = Promise.race([exited, lifetime.closed.then(() => exited)]);
   void result.catch(() => {});
@@ -617,13 +620,17 @@ export async function spawnManagedCapture(
     result,
     async finish() {
       try {
-        await lifetime.cancel('exit');
-        await lifetime.closed;
-      } catch (error) {
-        await fence?.finish(error);
-        throw error;
+        try {
+          await lifetime.cancel('exit');
+          await lifetime.closed;
+        } catch (error) {
+          await fence?.finish(error);
+          throw error;
+        }
+        await fence?.finish();
+      } finally {
+        if (state.compilerEscalation === escalation) state.compilerEscalation = undefined;
       }
-      await fence?.finish();
     },
   };
 }

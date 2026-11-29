@@ -14,11 +14,16 @@ export function groupExitBudgetMs(capMs = 60_000): number {
   return loadScaledBudgetMs(BASE_MS, capMs);
 }
 
-export async function waitForGroupExit(pid: number, budgetMs: number): Promise<boolean> {
+export async function waitForGroupExit(pid: number, budgetMs: number, signal?: AbortSignal): Promise<boolean> {
   const deadline = performance.now() + budgetMs;
   while (processGroupAlive(pid)) {
-    if (performance.now() >= deadline) return false;
-    await cancellableSleep(25);
+    if (signal?.aborted || performance.now() >= deadline) return false;
+    try {
+      await cancellableSleep(25, { signal });
+    } catch (error) {
+      if (signal?.aborted) return false;
+      throw error;
+    }
   }
   return true;
 }
