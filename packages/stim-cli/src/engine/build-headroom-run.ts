@@ -5,6 +5,7 @@ import { phaseLine } from '../command-output.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { diskThresholds } from '../daemon/pressure.ts';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
+import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { formatSpace } from '../status.ts';
 import { loadConfig } from '../workspace/config.ts';
@@ -22,7 +23,8 @@ function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildPro
   if (platform === 'macos') return 'native';
   const selected = platform === 'ios' ? projectRegistry.selectIos(root) : projectRegistry.selectAndroid(root);
   const id = 'id' in selected ? selected.id : null;
-  if (id === 'exact') return 'exact';
+  const declared = PROJECT_OUTPUTS.find((project) => project.id === id);
+  if (declared) return declared.headroomGb;
   if (id === 'react-native') return detectIsExpo(root) ? 'expo' : 'react-native';
   return 'native';
 }
