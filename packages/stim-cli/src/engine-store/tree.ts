@@ -14,7 +14,7 @@ import type { StimContext } from '@stim-cli/core';
 import { stimBuildId } from '@stim-cli/core/state';
 import { clonePairs } from '../clone.ts';
 import { getExecutor } from '../exec.ts';
-import { shippedPluginDigestModule } from '../shipped-plugin-digest.ts';
+import { verifyShippedPluginDigest } from '../shipped-plugin-digest.ts';
 import { SCHEMA } from './schema.ts';
 import { FORMAT, MANIFEST, readManifest, writeRecord } from './store.ts';
 
@@ -47,9 +47,7 @@ export function seal(root: string, scratch: string): string {
   const dist = join(scratch, 'dist');
   const build = stimBuildId(dist);
   if (!build) throw new Error(`${scratch} has no built Stim in dist/.`);
-  const digest = join(dist, 'shipped-plugins-digest.mjs');
-  if (existsSync(digest) && readFileSync(digest, 'utf8') !== shippedPluginDigestModule(join(dist, 'plugins')))
-    throw new Error('Shipped plugin digest does not match the installed files.');
+  if (existsSync(join(dist, 'shipped-plugins-digest.mjs'))) verifyShippedPluginDigest(dist);
   const { version, engines } = JSON.parse(readFileSync(join(scratch, 'package.json'), 'utf8'));
   writeRecord(join(scratch, MANIFEST), {
     format: FORMAT,

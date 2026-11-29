@@ -22,3 +22,10 @@ export function shippedPluginDigestModule(plugins: string): string {
   }
   return `export default '${digest.digest('hex')}';\n`;
 }
+
+export function verifyShippedPluginDigest(dist: string): void {
+  if (
+    readFileSync(join(dist, 'shipped-plugins-digest.mjs'), 'utf8') !== shippedPluginDigestModule(join(dist, 'plugins'))
+  )
+    throw new Error('Shipped plugin digest does not match the installed files.');
+}

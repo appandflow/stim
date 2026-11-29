@@ -1,10 +1,12 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stimBuildId } from '@stim-cli/core/state';
 import { copyShippedPlugins } from '../../build-plugins.ts';
-import { removeTree, seal } from '../engine-store/tree.ts';
+import { removeTree, seal, selfTest } from '../engine-store/tree.ts';
 import { getExecutor } from '../exec.ts';
+import { machineCopy } from './fixtures/machine-copy.ts';
 
 const PACKAGE_COMMAND_TIMEOUT_MS = 60_000;
 const ROUND_TRIP_TIMEOUT_MS = 2 * PACKAGE_COMMAND_TIMEOUT_MS + 5_000;
@@ -80,3 +82,24 @@ test.skipIf(process.platform === 'win32')(
   },
   60_000,
 );
+
+test('the incoming self-test rejects a staged package that an older worker can seal by build ID', async () => {
+  const temp = mkdtempSync(join(tmpdir(), 'stim-shipped-self-test-'));
+  vi.stubEnv('STIM_HOME', join(temp, 'home'));
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    rmSync(temp, { recursive: true, force: true });
+  });
+  const installed = machineCopy(fileURLToPath(new URL('../..', import.meta.url)), join(temp, 'prefix'));
+  const build = stimBuildId(join(installed, 'dist'));
+  if (!build) throw new Error('The incoming Stim package must be built before testing');
+  const root = join(temp, 'staging');
+  mkdirSync(root);
+  renameSync(installed, join(root, build));
+  const dist = join(root, build, 'dist');
+
+  await selfTest(root, build);
+  rmSync(join(dist, 'plugins', 'godot', 'package.json'));
+  expect(stimBuildId(dist)).toBe(build);
+  await expect(selfTest(root, build)).rejects.toThrow(/Shipped plugin digest does not match/);
+}, 60_000);
