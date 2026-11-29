@@ -35,11 +35,7 @@ part's (plan, sections, inventory). A report older than an hour still answers
 and says so on stderr, with the `--refresh` command. With no cached report,
 with `--refresh`, or when the machine measures another pressure level than the
 one the report was read at, the dry run sweeps the same report in its own
-process, prints it and caches it. Every writer sweeps from the file system
-root, so the cached plan protects no workspace; a dry run prints each row it
-would act on inside the project it runs from or that project's worktree, or
-on a folder holding them, as kept, as a `stim gc` started there keeps the
-workspace it runs from. Like the report stimd writes, that sweep
+process, prints it and caches it. Like the report stimd writes, that sweep
 reads build-state sizes only from the disk-usage cache and walks no unknown
 dependency size. `--pressure` scans in its own process and
 leaves the cache as it is, since the cached plan holds only the measured
@@ -53,10 +49,35 @@ Maintainer decision: "same way automatic maintenance and desktop will work?", 20
 
 Chosen by the implementing agent, not the maintainer: the `measured` field,
 answering from a cached report of any age with a note past an hour, sweeping
-again when the measured level changed, applying the caller's protection when
-printing, the sweep's report-mode reads,
+again when the measured level changed, the sweep's report-mode reads,
 `--pressure` scanning in process, and refusing `--refresh` without
 `--dry-run`.
+
+## A gc pass does not depend on the directory it runs from
+
+`stim gc` (acting and dry run), the passes stimd runs and the shared gc report
+plan the same work whichever directory they start from. No pass keeps a
+workspace because the command that started it runs there; the guards that keep
+a workspace in use stay (running dev servers and devices, live claims, the
+agent sessions and Stim commands that keep a worktree from removal, idle and dormant periods,
+recent use, pins, the pnpm patch copy-aside, and every fail-closed rule). The
+caller's directory is only where child processes run. The orphaned EAS
+session stop, which listed only the current Expo project's sessions through
+eas-cli, is no longer part of gc: listing every project's would take a
+per-project network scan. Only `--pressure` and the other explicit flags
+change the plan. The command ladder that start, ios and android run before a
+build still keeps the workspace it builds.
+
+Asked after the coordinator explained that `stim gc` keeps the workspace it
+runs from, and that this is what makes a shared cache disagree with each
+caller's preview:
+
+Maintainer decision: "lets just drop this rule", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7250891950).
+
+Maintainer decision: "can we make it so gc doesnt depend on workspace", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7250891950).
+
+Dropping the EAS session stop rather than scanning every Expo project is the
+implementing agent's choice.
 
 ## stimd keeps the gc report fresh
 
@@ -578,8 +599,8 @@ whatever `daemon.mode` says, as Metro does; under `off` that stimd serves the
 request as a command it runs and exits after it. With no stimd the request
 fails with `STIM_DAEMON_UNAVAILABLE`. stimd's config and environment apply to
 the pass, not the caller's `STIM_*` overrides; the caller's working directory
-travels, so the pass never takes the caller's own workspace. A request that
-joins a pass is protected by that pass's working directory, not its own.
+travels only as the directory child processes run from (below, "A gc pass
+does not depend on the directory it runs from").
 
 - A request with no level, or a level at or below that of the pass running or
   queued on the passes thread, joins it: the running pass first, then the

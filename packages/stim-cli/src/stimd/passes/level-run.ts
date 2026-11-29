@@ -16,7 +16,7 @@ import { maintenancePinnedReader } from './protect.ts';
 import { measureSizes } from './measure.ts';
 import { discoverCachesAsync } from '../../cache/caches.ts';
 import { measureOwnedDevices } from './devices.ts';
-import { plannedMaintenance, triggeringRoot } from './preview.ts';
+import { plannedMaintenance } from './preview.ts';
 import { executionRank } from './run.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
 import { existsSync } from 'node:fs';
@@ -174,7 +174,7 @@ export async function runMaintenanceAtLevel({
           background: false,
           critical: level === 'critical',
           throttleOutputs: false,
-          protectedRoot: triggeringRoot(operation),
+          protectedRoot: '',
           ...(operation ? { operation } : {}),
         });
       } catch (error) {
@@ -210,7 +210,7 @@ export async function runMaintenanceAtLevel({
     background: false,
     critical: level === 'critical',
     throttleOutputs: level === 'normal',
-    protectedRoot: triggeringRoot(operation),
+    protectedRoot: '',
     ...(plan.worktreeSweep ? { worktreeSweep: plan.worktreeSweep } : {}),
     ...(operation ? { operation } : {}),
   };

@@ -259,7 +259,7 @@ describe.skipIf(process.platform === 'win32')('a disk pass on the passes worker'
     }
   }, 10_000);
 
-  test("a gc request's operation protects the caller's project, not stimd's working directory", async () => {
+  test("a gc request's operation runs from the caller's directory, not stimd's working directory", async () => {
     const root = mkdtempSync(join(tmpdir(), 'stim-worker-gc-'));
     writeFileSync(join(root, 'package.json'), '{}');
     const entry = vi
@@ -268,7 +268,7 @@ describe.skipIf(process.platform === 'win32')('a disk pass on the passes worker'
     const threads = createThreadTable(() => {});
     try {
       const asked = threads.gc({ client: 'manual', cwd: root }, () => {});
-      expect(await asked.result).toMatchObject({ protectedRoot: realpathSync(root) });
+      expect(await asked.result).toMatchObject({ ranIn: realpathSync(root) });
     } finally {
       entry.mockRestore();
       await threads.close();
@@ -296,7 +296,7 @@ describe.skipIf(process.platform === 'win32')('a disk pass on the passes worker'
       expect(refused).toMatchObject({ code: 'STIM_CLAIM_UNAVAILABLE', reportCleanup: true, reportChild: { pid } });
       expect(readClaimSet(join(root, 'work.lock')).live).toMatchObject([{ child: { pid } }]);
       const next = threads.item({ item: { kind: 'gradle-daemons' }, client: 'desktop', cwd: root }, () => {});
-      await expect(next.result).resolves.toMatchObject({ protectedRoot: realpathSync(root) });
+      await expect(next.result).resolves.toMatchObject({ ranIn: realpathSync(root) });
       await stopFixture(pid, sleeper.token);
       await vi.waitFor(
         () => {

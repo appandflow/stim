@@ -90,7 +90,7 @@ import {
   type VideoCodec,
 } from './protocol.ts';
 import { StimError } from 'stim';
-import { createLocalStim, GC_REPORT_CWD } from 'stim/internal/api-self';
+import { createLocalStim } from 'stim/internal/api-self';
 import { worktreePullRequests } from 'stim/internal/pull-requests';
 import { pauseShareLinkAsync } from 'stim/internal/share-links';
 import { holdNativeRun, SHARE_CLAIM_WAIT_MS } from './share-claim.ts';
@@ -664,11 +664,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     const deadline = setTimeout(() => abort.abort(), timeoutMs);
     task = Promise.resolve()
       .then(async () => {
-        const stim = createLocalStim({
-          projectRoot: method === 'gc' ? GC_REPORT_CWD : cwd,
-          env: options.env,
-          admission: 'none',
-        });
+        const stim = createLocalStim({ projectRoot: cwd, env: options.env, admission: 'none' });
         if (method === 'gc-history' || method === 'builds')
           return {
             records: queryMachineLogs({

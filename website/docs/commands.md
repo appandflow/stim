@@ -415,7 +415,7 @@ patches. Preview with `--dry-run` first. A dry run answers from the report
 `--refresh` measures again now in its own process, which can take minutes on
 a machine with many checkouts. `stim gc` itself always reads what it deletes
 fresh.
-It also stops orphaned EAS sessions of the current Expo project. A pnpm patch
+It plans the same work whichever directory you run it from. A pnpm patch
 edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`
 deletes more; `critical` empties every shared cache Stim registered and cleans

@@ -163,12 +163,10 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
     if (age < GC_REPORT_IDLE_REFRESH_MS && !readGcMarks().some(({ markedAt }) => Date.parse(markedAt) > measuredAt))
       return;
   }
-  const { sweepGcReport, saveGcReportCache, GC_REPORT_CWD } = await import('../commands/gc.ts');
-  const neutral = { ...operation, cwd: GC_REPORT_CWD };
-  inheritDeclaredSpawns(operation, neutral);
+  const { sweepGcReport, saveGcReportCache } = await import('../commands/gc.ts');
   try {
     const { cache } = await runReport(
-      neutral,
+      operation,
       (bounded) => sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(bounded.env) }),
       REPORT_BUDGET_MS,
     );

@@ -161,20 +161,6 @@ export async function planRecords({
       for (const notice of hosted.notices) skips.push({ target: 'hosted devices', reason: notice });
     });
 
-  if (!background)
-    await attempt('orphaned EAS sessions', async () => {
-      const sweep = await collectProjectEasSessions({ operation, easLedgerRoot: easMachineStateRoot(operation?.env) });
-      if (!sweep) return;
-      if (sweep.orphaned.length && sweep.projectScope)
-        actions.push({
-          kind: 'would-delete-eas-sessions',
-          target: sweep.projectScope,
-          bytes: 0,
-          reason: `${plural(sweep.orphaned.length, 'EAS session')} no workspace holds`,
-        });
-      for (const notice of sweep.notices) skips.push({ target: 'EAS sessions', reason: notice });
-    });
-
   return { actions, blocked, skips };
 }
 

@@ -630,8 +630,7 @@ After updating Stim Host, unregister and register the helper again.`,
     maintenance prune, N. Kept: path absence cannot be proven (invariant 8),
     holder alive.
   Workspace logs over their cap; recordings and archives past retention;
-  parked hosted devices; orphaned EAS sessions of the current project when it
-  has an Expo config file
+  parked hosted devices
     maintenance prune, N. Kept: live session, live recording.
   Finished linked worktrees (branch merged, pull request merged or closed, or
   no commits of their own), after gc.worktreeGraceMinutes
@@ -1188,8 +1187,7 @@ THE PRESSURE LADDER
   shared caches over their caps, the age sweep, orphaned workspace
   directories, registry entries and owned devices of removed projects, stale
   records, archives past retention, workspace logs over 8 MiB, parked hosted
-  devices, orphaned EAS sessions of the current project when it has an Expo
-  config file, unused iOS
+  devices, unused iOS
   simulator runtimes, and finished linked worktrees past
   gc.worktreeGraceMinutes; and it reduces every workspace idle for
   idle.dormantDays (1) to its minimal size (the table under RUNNING GC).
@@ -1590,22 +1588,13 @@ With --json, cancellation prints one STIM_CANCELLED payload, or the cleanup
 refusal when cleanup cannot be verified.
 
 REMOTE EAS SESSIONS
-  \`stim gc --dry-run\` stops nothing. \`gc\` can stop active stim-* EAS
-  sessions of the current Expo project after workspace state is missing. The stop needs verified
-  project, name, platform, and status ownership. The same run also cleans the
-  local state that it can prove is stale.
+  \`stim gc\` does not list or stop remote EAS sessions: a gc pass plans the
+  same work from any directory, and listing every Expo project's sessions
+  would take a network scan per project. It still cleans the local state it
+  can prove is stale.
 
   A fixed ownership record and lock live under ~/.stim/machine/eas,
-  independent of STIM_HOME. Unclaimed sessions are never stopped.
-  Missing config.json does not authorize cleanup.
-  The exact recorded workspace state path must prove that the session ID is
-  absent.
-  If claim removal fails after a verified stop, the session is stopped, but the
-  workspace record is kept for reconciliation.
-
-  If a registered root is missing or unreadable, the EAS sweep fails closed and
-  leaves the remote EAS session running. Independent local cleanup continues
-  for entries it proves stale.
+  independent of STIM_HOME.
 
 THE MIRROR IMAGE: A STALE DEVICE RECORD
   A device deleted out from under a LIVE project (by hand, or by Xcode) leaves
