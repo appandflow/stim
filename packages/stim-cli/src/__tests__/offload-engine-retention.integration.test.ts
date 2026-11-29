@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BuildJobOutcome } from '@stim-cli/core/protocol';
+import type { BuildJobOutcome, BuildStartParams } from '@stim-cli/core/protocol';
 import { buildSlotPath } from '@stim-cli/core/state';
 import { BuildHost } from '../job/offload/host.ts';
 import { buildClaimRoot, keptEntries, readBuildClaims } from '../engine-store/claims.ts';
@@ -66,7 +66,7 @@ test('a worker that exits without an acknowledgement retains its selected engine
   }
 });
 
-function mirrorFixture() {
+function mirrorFixture(extraFiles: Record<string, string> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'stim-offload-engine-'));
   fixture.root = join(root, 'engine');
   const tree = join(fixture.root, '0123456789ab');
@@ -108,17 +108,27 @@ function mirrorFixture() {
   const claimsReleased = () => {
     for (const path of claimRoots) expect(readClaimSet(path)).toMatchObject({ live: [], unresolved: [] });
   };
-  const source = Buffer.from('// build mirror fixture\n');
-  const hash = createHash('sha256').update(source).digest('hex');
+  const source = '// build mirror fixture\n';
+  const files = Object.entries({ 'Package.swift': source, ...extraFiles }).map(([path, text]) => {
+    const data = Buffer.from(text);
+    return {
+      path,
+      kind: 'file' as const,
+      size: data.length,
+      sha256: createHash('sha256').update(data).digest('hex'),
+      data,
+    };
+  });
   expect(
     session.sync({
       repo: 'repo',
-      files: [{ path: 'Package.swift', kind: 'file', size: source.length, sha256: hash }],
+      files: files.map(({ data: _data, ...file }) => file),
       done: true,
     }),
-  ).toMatchObject({ result: { missing: [hash] } });
-  expect(session.blob(Buffer.concat([Buffer.from(hash, 'hex'), source]))).toBeNull();
-  const start = async (nextEnv: NodeJS.ProcessEnv = {}) => {
+  ).toMatchObject({ result: { missing: files.map(({ sha256 }) => sha256) } });
+  for (const { data, sha256 } of files)
+    expect(session.blob(Buffer.concat([Buffer.from(sha256, 'hex'), data]))).toBeNull();
+  const start = async (nextEnv: NodeJS.ProcessEnv = {}, options: Partial<BuildStartParams> = {}) => {
     gitEnv = nextEnv;
     const outcome = new Promise<BuildJobOutcome>((resolve) => {
       finish = resolve;
@@ -131,11 +141,12 @@ function mirrorFixture() {
       compat: 6,
       fingerprint: 'a'.repeat(64),
       macos: { product: 'Fixture', infoPlist: 'Info.plist', bundleId: 'dev.stim.fixture' },
+      ...options,
     });
     if ('error' in started) throw new Error(started.error.message);
     return outcome;
   };
-  return { root, area, src, gitDir, claimsReleased, start, source };
+  return { root, area, src, gitDir, claimRoots, claimsReleased, start, source: Buffer.from(source) };
 }
 
 describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
@@ -211,6 +222,44 @@ describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
     }
     expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
     expect(statSync(record).isFile()).toBe(true);
+    claimsReleased();
+  });
+
+  test('a native Git index filter failure retains the build claims', async () => {
+    const { area, src, claimRoots, start } = mirrorFixture({ '.gitattributes': 'Package.swift filter=lfs\n' });
+    execFileSync('git', ['init', '--quiet', src]);
+    execFileSync('git', ['-C', src, 'config', '--local', 'filter.lfs.clean', 'printf invoked > ../filter-ran; exit 1']);
+    execFileSync('git', ['-C', src, 'config', '--local', 'filter.lfs.required', 'true']);
+    const outcome = await start(
+      {},
+      {
+        platform: 'ios',
+        runtime: 'iOS-27-0',
+        native: { provider: 'xcode', sourceDigest: 'b'.repeat(64), cacheKey: 'fixture', arch: null, parameters: {} },
+        optimizations: { compilationCache: false, prefixMapping: false, swiftCompilationCache: null },
+      },
+    );
+    expect(readFileSync(join(area, 'filter-ran'), 'utf8')).toBe('invoked');
+    expect(outcome).toMatchObject({ ok: false, code: 'cleanup-unresolved' });
+    for (const path of claimRoots)
+      expect(readClaimSet(path).live).toEqual([expect.objectContaining({ childDeclared: true })]);
+  });
+
+  test('the worker respects Git ownership checks before changing an existing mirror', async () => {
+    const { src, gitDir, claimsReleased, start } = mirrorFixture();
+    execFileSync('git', ['init', '--quiet', src]);
+    writeFileSync(join(src, 'staged'), 'work in progress');
+    execFileSync('git', ['-C', src, 'add', 'staged']);
+    const index = join(gitDir, 'index');
+    const staged = readFileSync(index);
+
+    expect(await start({ GIT_TEST_ASSUME_DIFFERENT_OWNER: 'true' })).toMatchObject({
+      ok: false,
+      code: 'mirror-prepare',
+      message: expect.stringContaining('dubious ownership'),
+    });
+    expect(readFileSync(index)).toEqual(staged);
+    expect(existsSync(join(src, 'Package.swift'))).toBe(false);
     claimsReleased();
   });
 

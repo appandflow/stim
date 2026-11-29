@@ -432,40 +432,37 @@ const REPOSITORY_GIT_ENV = new Set([
 ]);
 
 function mirrorGit(src: string) {
-  const location = [
-    '--git-dir',
-    join(src, '.git'),
-    '--work-tree',
-    src,
-    '-c',
-    'core.hooksPath=/dev/null',
-    '-c',
-    'maintenance.auto=false',
-    '-c',
-    'gc.auto=0',
-  ];
+  const config = ['-c', 'core.hooksPath=/dev/null', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0'];
+  const gitDir = join(src, '.git');
   const omitEnv = Object.keys(process.env).filter((name) => REPOSITORY_GIT_ENV.has(name.toUpperCase()));
   const env = { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
   return {
     run(args: readonly string[], options: Parameters<typeof git>[2] = {}) {
-      return git(src, [...location, ...args], { ...options, omitEnv, env: { ...env, ...options.env } });
+      return git(src, [...config, ...args], { ...options, omitEnv, env: { ...env, ...options.env } });
     },
-    head: () => gitQuiet(src, [...location, 'rev-parse', '--verify', 'HEAD'], { omitEnv, env }),
+    hasGitDir: () =>
+      gitQuiet(src, ['--git-dir', gitDir, 'rev-parse', '--resolve-git-dir', gitDir], { omitEnv, env }) !== null,
+    head: () => gitQuiet(src, ['rev-parse', '--verify', 'HEAD'], { omitEnv, env }),
   };
 }
 
-function initializeMirror(src: string, { run, head }: ReturnType<typeof mirrorGit>): void {
+function initializeMirror(src: string, { run, hasGitDir, head }: ReturnType<typeof mirrorGit>): void {
   const gitDir = join(src, '.git');
   const metadata = lstatSync(gitDir, { throwIfNoEntry: false });
   if (metadata && !metadata.isDirectory()) throw new Error(`${gitDir} is not a real directory.`);
   const common = join(gitDir, 'commondir');
   if (lstatSync(common, { throwIfNoEntry: false })) throw new Error(`${common} can redirect the Git mirror.`);
-  const needsInitialCommit = !metadata || head() === null;
   const options = { write: true, timeoutMs: 30_000 };
-  if (needsInitialCommit) {
+  if (!metadata || !hasGitDir()) {
+    const uid = process.getuid?.();
+    if (uid !== undefined && (lstatSync(src).uid !== uid || (metadata && metadata.uid !== uid)))
+      throw new Error(`${src} or its Git directory is owned by another user.`);
     run(['init', '--quiet', '--template='], options);
-    run(['config', '--local', 'core.excludesFile', '/dev/null'], options);
   }
+  const top = run(['rev-parse', '--show-toplevel']);
+  if (realpathSync(top) !== src) throw new Error(`Git resolved ${top} instead of the mirror at ${src}.`);
+  const needsInitialCommit = head() === null;
+  if (needsInitialCommit) run(['config', '--local', 'core.excludesFile', '/dev/null'], options);
   run(['read-tree', '--empty'], options);
   if (needsInitialCommit) {
     // React Native development podspecs resolve HEAD even for local path pods.
@@ -578,15 +575,6 @@ async function materialize(
     next[entry.path] = { sha256: entry.sha256, kind: entry.kind, mtimeMs: after.mtimeMs, size: after.size };
     written += 1;
   }
-  if (job.native) {
-    const indexed = job.manifest.filter((entry) => entry.kind !== 'directory').map((entry) => `${entry.path}\0`);
-    if (indexed.length)
-      runGit(['update-index', '--add', '--info-only', '-z', '--stdin'], {
-        write: true,
-        input: indexed.join(''),
-        timeoutMs: 120_000,
-      });
-  }
   const untracked = job.native
     ? []
     : runGit(['ls-files', '-z', '-o', '--exclude-standard'], {
@@ -643,6 +631,18 @@ async function prepareMirror(job: WorkerJob, checkout: string) {
     const reason = error instanceof Error ? error.message : String(error);
     return { problem: { code: 'mirror-prepare', message: `Cannot prepare the worker's Git mirror: ${reason}` } };
   }
+}
+
+// Git update-index can run the mirror's configured clean filters, so failures here cannot acknowledge cleanup.
+function indexNativeMirror(job: WorkerJob, src: string): void {
+  if (!job.native) return;
+  const indexed = job.manifest.filter((entry) => entry.kind !== 'directory').map((entry) => `${entry.path}\0`);
+  if (indexed.length)
+    mirrorGit(src).run(['update-index', '--add', '--info-only', '-z', '--stdin'], {
+      write: true,
+      input: indexed.join(''),
+      timeoutMs: 120_000,
+    });
 }
 
 /** The synced files whose content no longer matches the manifest, such as a lockfile pod install rewrote. */
@@ -1018,6 +1018,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   const prepared = await time('syncMs', () => prepareMirror(job, checkout));
   if (prepared.problem) return failed(prepared.problem.code, prepared.problem.message);
   const { src, root, realSrc, realRoot, mirrored } = prepared;
+  await time('syncMs', () => indexNativeMirror(job, src));
   await deleteLeftoverSimulators();
   const log = relayWriter(join(job.area, 'build.ndjson'));
 
