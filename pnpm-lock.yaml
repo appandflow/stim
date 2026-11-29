@@ -437,7 +437,7 @@ importers:
   packages/ci:
     dependencies:
       cross-spawn:
-        specifier: ^7.0.6
+        specifier: 7.0.6
         version: 7.0.6
       stim:
         specifier: workspace:*
@@ -496,7 +496,7 @@ importers:
         specifier: 0.1.1
         version: 0.1.1
       cross-spawn:
-        specifier: ^7.0.6
+        specifier: 7.0.6
         version: 7.0.6
       real-size:
         specifier: 0.3.0
