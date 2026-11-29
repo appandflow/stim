@@ -84,6 +84,7 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
     if (!existsSync(join(root, build, 'dist', 'engine-select.mjs')))
       return refuse(`stim ${manifest.version} predates the engine store; choose a later version`);
     const own = stimBuildId(dirname(fileURLToPath(import.meta.url)));
+    ctx.output('stderr', `${phaseLine('engine', `checking and self-testing stim ${manifest.version}`)}\n`);
     if (own !== build) return await handOver(promotion, build);
     else {
       const { current, state } = readRecords(root);
@@ -97,7 +98,6 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
           promotion.setBy === 'engine.update',
         ) ?? (promotion.restoreState ? null : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean));
       if (refusal) return refuse(refusal);
-      ctx.output('stderr', `${phaseLine('engine', `self-testing stim ${manifest.version}`)}\n`);
       await selfTest(root, build).catch((error: unknown) => {
         collectStore(root);
         throw error;

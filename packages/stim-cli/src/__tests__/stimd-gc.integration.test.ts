@@ -15,7 +15,14 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { withAmbientContext } from '@stim-cli/core';
 import { readClaimSet } from '@stim-cli/core/ownership-claim';
-import { daemonSnapshotFile, maintenanceDir, readGcLog, stimdClaimRoot, stimdSocket } from '@stim-cli/core/state';
+import {
+  daemonSnapshotFile,
+  isJsonObject,
+  maintenanceDir,
+  readGcLog,
+  stimdClaimRoot,
+  stimdSocket,
+} from '@stim-cli/core/state';
 import { createStim } from '../api.ts';
 import { maintenanceStatus } from '../stimd/passes/status.ts';
 import { runGc } from '../commands/gc.ts';
@@ -449,25 +456,34 @@ describe.skipIf(process.platform === 'win32')('gc on stimd', () => {
   test('stimd sends a pass no progress lines when the client did not ask for them', async () => {
     const item = fixture();
     writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'on' } }));
-    await createStim({ projectRoot: item.root, home: item.home, env: item.env }).collectGarbage({ pressure: 'normal' });
-    const socket = connect(stimdSocket(item.home));
-    let buffer = '';
-    socket.setEncoding('utf8');
-    socket.on('data', (chunk: string) => void (buffer += chunk));
-    socket.write(
-      [
-        { kind: 'cli', build: stimdBuildId() },
-        { op: 'gc.run', params: { level: 'critical', client: 'manual', cwd: item.root } },
-      ]
-        .map((line) => `${JSON.stringify(line)}\n`)
-        .join(''),
+    const env = { ...item.env, CI: undefined, STIM_DAEMON: 'on' };
+    await createStim({ projectRoot: item.root, home: item.home, env }).collectGarbage({ pressure: 'normal' });
+    const ops: unknown[] = [];
+    await vi.waitFor(
+      async () => {
+        const socket = connect(stimdSocket(item.home));
+        let buffer = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk: string) => void (buffer += chunk));
+        socket.on('error', () => {});
+        socket.write(
+          [
+            { kind: 'cli', build: stimdBuildId() },
+            { op: 'gc.run', params: { level: 'critical', client: 'manual', cwd: item.root } },
+          ]
+            .map((line) => `${JSON.stringify(line)}\n`)
+            .join(''),
+        );
+        await once(socket, 'close');
+        ops.length = 0;
+        for (const line of buffer.split('\n').filter(Boolean)) {
+          const message: unknown = JSON.parse(line);
+          ops.push(isJsonObject(message) ? message.op : undefined);
+        }
+        if (!ops.includes('gc.done')) throw new Error(`stimd answered ${JSON.stringify(ops)}`);
+      },
+      { timeout: 20_000, interval: 250 },
     );
-    await once(socket, 'close');
-    const ops = buffer
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => (JSON.parse(line) as { op?: string }).op);
-    expect(ops).toContain('gc.done');
     expect(ops).not.toContain('gc.output');
   }, 45_000);
 

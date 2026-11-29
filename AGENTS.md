@@ -509,7 +509,7 @@ identical one. In JSON mode, send status,
 warnings, and progress to stderr. Preserve existing plain-command streams:
 native build progress goes to stderr, while plain `start` also prints progress
 on stdout. A command whose normal run can take more than a few seconds prints
-one `phaseLine` on stderr as each phase starts and a summary line at the end, in
+one `phaseLine` on stderr as each phase starts, then its result or a summary, in
 JSON mode too; a new long loop prints its count with the phase rather than a
 line per item.
 [LLP 0030](./llp/0030-command-progress.decision.md) owns the rule.

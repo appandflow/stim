@@ -13,7 +13,7 @@ Maintainer decision: "Brief and agent friendly like build", 2026-11-29.
 ## A long command prints phase lines on stderr
 
 A command whose normal run can take more than a few seconds prints a line on
-stderr when each phase starts, and a summary line when it ends. The line is the
+stderr when each phase starts, then its result or a summary line when it ends. The line is the
 one native builds print: `phaseLine(label, text)` from
 [`command-output.ts`](../packages/stim-cli/src/command-output.ts), a short
 label padded to a column, then the step. A new long loop prints its count with
