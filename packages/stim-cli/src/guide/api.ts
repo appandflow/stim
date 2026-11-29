@@ -344,12 +344,18 @@ contracts and integers may change in a minor release. runContract(kind,
 options) from 'stim/plugin' runs a kind's contract kit.
 
 A project plugin has no module. Its package.json declares one project type
-(ProjectPluginManifest), and the machine setting plugins lists such plugin
-directories by absolute path (a leading ~ is the home folder):
+(ProjectPluginManifest). The machine setting plugins turns plugins on: one
+Stim ships, by package name or short name, or a plugin directory by absolute
+path (a leading ~ is the home folder). A shipped plugin's package name,
+@stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
+the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
+projects for Android. A shipped plugin that is not named stays off, an unknown
+name is a rejected entry, and any other package name is refused.
 
+  stim settings set plugins '["godot"]' --scope machine
   "stimPlugin": { "kinds": { "project": 1 },
-    "project": { "id": "godot", "name": "Godot", "markers": ["project.godot"] } }
-  stim settings set plugins '["~/src/stim-plugin-godot"]' --scope machine
+    "project": { "id": "my-engine", "name": "My Engine", "markers": ["engine.cfg"] } }
+  stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine
 
 A folder holding every marker as a file is a project root of that type:
 worktree add and warm register it and status names it. Without targets it has
@@ -373,6 +379,15 @@ and a .exe on Windows. {root} and {output} are whole arguments and the only
 placeholders; {output} appears once. An optional release list serves
 --variant release. No cache, no offload, and no physical or hosted device.
 An unknown target key or field rejects the manifest.
+
+godot runs that command with --export-debug, or --export-release for
+--variant release. The project needs an export preset named Android in a
+committed export_presets.cfg, with package/unique_name set and arm64-v8a on,
+and rendering/textures/vram_compression/import_etc2_astc=true in
+project.godot. The machine needs Godot 4 on PATH with the export template of
+its version, and the Android SDK, JDK and a debug keystore in Godot's editor
+settings; release needs a keystore in the preset. Run Stim from the folder
+that holds project.godot.
 
   stim plugin list [--json]
   stim plugin test <plugin> [--json]

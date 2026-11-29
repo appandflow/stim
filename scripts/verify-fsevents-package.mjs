@@ -9,9 +9,19 @@ const pin = JSON.parse(
 );
 const entry = 'package/native/darwin/stim-fsevents';
 const routerEntry = 'package/bin/stim.mjs';
+const shippedPluginEntry = 'package/dist/plugins/godot/package.json';
 const scratch = mkdtempSync(join(tmpdir(), 'stim-fsevents-package-'));
 try {
-  execFileSync('tar', ['-xzpf', resolve(process.argv[2]), '-C', scratch, entry, routerEntry, 'package/package.json']);
+  execFileSync('tar', [
+    '-xzpf',
+    resolve(process.argv[2]),
+    '-C',
+    scratch,
+    entry,
+    routerEntry,
+    'package/package.json',
+    shippedPluginEntry,
+  ]);
   const helper = join(scratch, entry);
   const mode = statSync(helper).mode & 0o777;
   if (mode !== 0o755) throw new Error(`Packed FSEvents helper mode is ${mode.toString(8)}, expected 755`);
@@ -22,7 +32,11 @@ try {
   const routerMode = statSync(join(scratch, routerEntry)).mode & 0o777;
   if (routerMode !== 0o755) throw new Error(`Packed stim router mode is ${routerMode.toString(8)}, expected 755`);
   console.log(`Packed FSEvents helper ${pin.version}: mode 755, verified ${digest}`);
+  const shipped = JSON.parse(readFileSync(join(scratch, shippedPluginEntry), 'utf8'));
+  if (shipped.stimPlugin?.project?.id !== 'godot')
+    throw new Error(`Packed ${shippedPluginEntry} must declare the godot project plugin`);
   console.log('Packed stim bin: bin/stim.mjs, mode 755');
+  console.log(`Packed shipped plugin: ${shippedPluginEntry}`);
 } finally {
   rmSync(scratch, { recursive: true, force: true });
 }

@@ -2,6 +2,7 @@ import { copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, wri
 import { basename, resolve } from 'node:path';
 import { defineConfig } from 'tsdown';
 import { buildEntries } from './build-entries.ts';
+import { shippedPluginSources } from './src/shipped-plugins.ts';
 import { SETTINGS_SCHEMA_FILE, settingsJsonSchema } from '@stim-cli/core/state';
 import { PROTOCOL_SCHEMA_FILE, protocolJsonSchema } from '../server/src/protocol.ts';
 
@@ -91,6 +92,11 @@ export default defineConfig({
       copyFileSync('../../apps/desktop/Support/Siniulator-LICENSE.txt', 'dist/stim-frames/Siniulator-LICENSE.txt');
       copyFileSync('../../apps/desktop/Support/SimFold/main.m', 'dist/stim-frames/sim-fold.m');
       copyFileSync('../../apps/desktop/Support/SimFold/entitlements.plist', 'dist/stim-frames/sim-fold.entitlements');
+      rmSync('dist/plugins', { recursive: true, force: true });
+      for (const [name, source] of shippedPluginSources(resolve('..'))) {
+        mkdirSync(`dist/plugins/${name}`, { recursive: true });
+        copyFileSync(`${source}/package.json`, `dist/plugins/${name}/package.json`);
+      }
       rmSync('dist/scrcpy', { recursive: true, force: true });
       mkdirSync('dist/scrcpy');
       for (const name of ['scrcpy-server', 'LICENSE', 'NOTICE'])

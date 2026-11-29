@@ -20,7 +20,7 @@ export const SETTING_SCOPES: readonly SettingScope[] = ['machine', 'workspace', 
 export type SettingType =
   | { kind: 'string'; pattern?: string; patternHelp?: string }
   | { kind: 'path'; absolute?: boolean; relative?: boolean; patternHelp?: string }
-  | { kind: 'strings'; absolutePaths?: boolean }
+  | { kind: 'strings'; absolutePaths?: boolean; shippedPluginNames?: boolean }
   | { kind: 'number'; integer?: boolean; minimum?: number; exclusiveMinimum?: number; maximum?: number }
   | { kind: 'boolean' }
   | { kind: 'choice'; choices: readonly string[] }
@@ -29,6 +29,20 @@ export type SettingType =
   | PluginRefType;
 
 export type PluginKind = 'cache-provider' | 'transport' | 'agent-driver' | 'project';
+
+/** The short name of a plugin shipped inside the `stim` package: its package name without `@stim-cli/plugin-`. */
+export const SHIPPED_PLUGIN_NAME: RegExp = /^[a-z][a-z0-9-]{0,39}$/;
+
+/** The package name of a plugin shipped inside the `stim` package is this prefix and its short name. */
+export const SHIPPED_PLUGIN_PACKAGE_PREFIX = '@stim-cli/plugin-';
+
+/** The short name a `plugins` entry gives a shipped plugin, as `<name>` or `@stim-cli/plugin-<name>`; null for anything else. */
+export function shippedPluginName(entry: string): string | null {
+  const name = entry.startsWith(SHIPPED_PLUGIN_PACKAGE_PREFIX)
+    ? entry.slice(SHIPPED_PLUGIN_PACKAGE_PREFIX.length)
+    : entry;
+  return SHIPPED_PLUGIN_NAME.test(name) ? name : null;
+}
 
 /**
  * A setting that names a plugin of one kind. With `choices` it is closed and names only those built-ins; without, it
@@ -689,11 +703,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'cache.options', type: OBJECT, scopes: PROJECT, description: 'Options passed to the cache provider' },
   {
     key: 'plugins',
-    type: { kind: 'strings', absolutePaths: true },
+    type: { kind: 'strings', absolutePaths: true, shippedPluginNames: true },
     scopes: MACHINE,
     default: [],
     description:
-      'Absolute plugin directories (a leading ~ is the home folder) whose package.json declares the project kind: Stim reads each manifest, never imports its code, and recognises a folder holding every marker file as a project of that type, and runs only a build command the manifest declares',
+      'Project plugins to turn on: a plugin shipped with Stim by its package name, such as @stim-cli/plugin-godot, or its short name, godot, or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest, never imports its code, and recognises a folder holding every marker file as a project of that type, and runs only a build command the manifest declares',
   },
   {
     key: 'iosSimulatorApp',
@@ -1360,10 +1374,15 @@ export function settingValueError(definition: SettingDefinition | string, value:
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];
-    const relative = entries.find((entry) => !isAbsolute(entry) && !/^~(?:[\\/]|$)/.test(entry));
+    const named = (entry: string) =>
+      type.shippedPluginNames === true && !entry.startsWith('stim-plugin-') && shippedPluginName(entry) !== null;
+    const relative = entries.find((entry) => !isAbsolute(entry) && !/^~(?:[\\/]|$)/.test(entry) && !named(entry));
     if (relative !== undefined)
-      return `an array of absolute paths (a leading ~ is the home folder), not ${JSON.stringify(relative)}`;
+      return type.shippedPluginNames
+        ? `an array of absolute paths (a leading ~ is the home folder) or plugins shipped with Stim, as <name> or @stim-cli/plugin-<name>, not ${JSON.stringify(relative)}; another package is named by its directory, because no install location for packages is decided`
+        : `an array of absolute paths (a leading ~ is the home folder), not ${JSON.stringify(relative)}`;
     const broad = entries.find((entry) => {
+      if (named(entry)) return false;
       const path = entry === '~' || entry.startsWith('~/') ? resolve(homedir(), entry.slice(2)) : resolve(entry);
       return path === resolve(homedir()) || path === parse(path).root;
     });

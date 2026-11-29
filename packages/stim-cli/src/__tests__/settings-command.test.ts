@@ -750,6 +750,29 @@ test('settings set plugins writes the list and warns about a directory Stim woul
 });
 
 test.each([
+  ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
+  ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
+])('settings set plugins warns about %s without a package.json to correct', async (_, name, clone, reason) => {
+  const dir = join(app, 'clone');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'stim-plugin-godot',
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+    }),
+  );
+  const list = clone ? [dir, name] : [name];
+  const { note, exitCode } = await settings(['set', 'plugins', JSON.stringify(list), '--scope', 'machine']);
+  expect(exitCode).toBe(0);
+  expect(loadConfig()).toMatchObject({ plugins: list });
+  const warnings = note.filter((line) => line.startsWith('Warning:'));
+  expect(warnings).toEqual([expect.stringContaining(reason)]);
+  expect(warnings[0]).toContain(`without this ${name} entry`);
+  expect(warnings[0]).not.toMatch(/package\.json|name a plugin this Stim ships/i);
+});
+
+test.each([
   ['a module that is not installed', null, [expect.stringMatching(/^Warning: \.\/provider does not resolve from /)]],
   [
     'a module that speaks another integer',

@@ -144,6 +144,29 @@ test('a project plugin with no entry module is listed, tested and reported from 
   });
 });
 
+test.each([
+  ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
+  ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
+])('doctor advises a rejected name entry, %s, without a package.json to correct', async (_, name, clone, reason) => {
+  const dir = join(base, 'clone');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'stim-plugin-godot',
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+    }),
+  );
+  writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: clone ? [dir, name] : [name] }));
+  const settings = await readSettingsContext(base, process.env);
+  const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
+  expect(rest).toEqual([]);
+  expect(finding).toMatchObject({ code: 'plugin-ref', title: `plugins names ${name}, which this Stim cannot load` });
+  expect(finding?.detail).toContain(reason);
+  expect(finding?.fix).toContain(`take this ${name} entry out of the list`);
+  expect(finding?.fix).not.toMatch(/package\.json|name a plugin this Stim ships/i);
+});
+
 test('a directory with no entry module is read directly only when it declares the project kind', async () => {
   const transport = join(base, 'transport');
   mkdirSync(transport);

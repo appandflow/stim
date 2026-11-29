@@ -910,13 +910,14 @@ to its app path for every command it starts.
 \`"xcode"\` or \`"emulator"\` to keep the device windows.
 
 PROJECT PLUGINS ARE MACHINE-LEVEL
-Top-level \`plugins\` in ~/.stim/config.json lists project plugin directories
-by absolute path (a leading ~ is the home folder). Each one's package.json
+Top-level \`plugins\` in ~/.stim/config.json turns project plugins on: one
+Stim ships, by package name (@stim-cli/plugin-godot) or short name (godot),
+or a plugin directory by absolute path (a leading ~ is the home folder). Each one's package.json
 declares a project type Stim does not bundle; a folder holding its marker
 files is then a project root that worktree and status handle; android runs
 a build the manifest declares. \`stim guide api\` has the manifest and the rules.
 
-  stim settings set plugins '["~/src/stim-plugin-godot"]' --scope machine
+  stim settings set plugins '["godot"]' --scope machine
 
 THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL TOO
 \`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may

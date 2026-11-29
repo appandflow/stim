@@ -191,8 +191,10 @@ export function configuredProjectPlugins(): readonly ProjectPluginEntry[] {
   return projectPlugins(bundledProjectIds());
 }
 
-export function projectPluginProblems(references: readonly unknown[]): string[] {
-  return readProjectPlugins(references, bundledProjectIds()).flatMap(({ problem }) => (problem ? [problem] : []));
+export function projectPluginProblems(references: readonly unknown[]): { reference: string; problem: string }[] {
+  return readProjectPlugins(references, bundledProjectIds()).flatMap(({ reference, problem }) =>
+    problem ? [{ reference, problem }] : [],
+  );
 }
 
 export function projectPluginAt(root: string): { name: string; package: string } | null {
