@@ -144,16 +144,20 @@ builds the project for Android.
 }
 ```
 
-The machine setting `plugins` turns project plugins on. An entry is the name
-of a plugin Stim ships, or a plugin directory by absolute path:
+The machine setting `plugins` turns project plugins on. An entry is a plugin
+Stim ships, or a plugin directory by absolute path. A shipped plugin's
+package name, such as `@stim-cli/plugin-godot`, is its id, and the name after
+`@stim-cli/plugin-`, `godot`, is its short form; either names the plugin. Any
+other package is named by its directory for now:
 
 <StimTabs code={`stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine`} />
 
 The setting is a list: read it first with `stim settings get plugins` and
 write the whole list back to keep the entries already there. A shipped plugin
-that is not named stays off. A name Stim does not ship is written anyway and
-reported as rejected by `stim plugin list` and `stim doctor`, as is a
-directory whose manifest Stim does not accept.
+that is not named stays off, and naming one twice, in either form, rejects
+the second entry. A name Stim does not ship is written anyway and reported as
+rejected by `stim plugin list` and `stim doctor`, as is a directory whose
+manifest Stim does not accept.
 
 A folder that holds every marker as a file is then a project root of that
 type:

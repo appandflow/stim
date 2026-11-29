@@ -344,11 +344,13 @@ contracts and integers may change in a minor release. runContract(kind,
 options) from 'stim/plugin' runs a kind's contract kit.
 
 A project plugin has no module. Its package.json declares one project type
-(ProjectPluginManifest). The machine setting plugins turns plugins on: the
-name of one Stim ships, or a plugin directory by absolute path (a leading ~ is
-the home folder). Stim ships godot, which builds Godot projects for Android;
-a shipped plugin that is not named stays off, and an unknown name is a
-rejected entry.
+(ProjectPluginManifest). The machine setting plugins turns plugins on: one
+Stim ships, by package name or short name, or a plugin directory by absolute
+path (a leading ~ is the home folder). A shipped plugin's package name,
+@stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
+the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
+projects for Android. A shipped plugin that is not named stays off, an unknown
+name is a rejected entry, and any other package name is refused.
 
   stim settings set plugins '["godot"]' --scope machine
   "stimPlugin": { "kinds": { "project": 1 },

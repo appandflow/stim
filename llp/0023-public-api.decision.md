@@ -97,27 +97,44 @@ internals, and its integer may change in a minor release like the other two.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
-  directory or the name of a plugin shipped with Stim; any other package name
-  is not accepted, because no install location for one is decided.
+  directory or a plugin shipped with Stim, by package name or short name; any
+  other package name is not accepted, because no install location for one is
+  decided.
 - A plugin shipped with Stim is a directory inside the published `stim`
   package, `dist/plugins/<name>`, that holds the same `package.json` manifest
   a third-party plugin has, read by the same reader. Its source is the
   workspace package `packages/plugin-<name>`, which the build copies there.
-  The Godot plugin is the first, named `godot`. A shipped plugin that is not
-  named is off, so it reserves no id; one that is named takes its id like any
-  entry, in list order. A name the package does not ship is an entry
-  `stim plugin list` reports as rejected.
+  A shipped plugin's package name, `@stim-cli/plugin-<name>`, is its unique
+  id, and `<name>` is its short form, derived from the package name and not
+  from a folder; the build fails when a `plugin-<name>` folder holds another
+  package name. `plugins` accepts both forms, and both name the same plugin,
+  so a second entry for a plugin an earlier entry turned on is rejected.
+  `stimPlugin.project.id` stays separate: it is the project type the plugin
+  provides. The Godot plugin is the first, `@stim-cli/plugin-godot` or
+  `godot`. A shipped plugin that is not named is off, so it reserves no id;
+  one that is named takes its project id like any entry, in list order. A
+  name the package does not ship is an entry `stim plugin list` reports as
+  rejected. Third-party packages stay directory-only until an install
+  location for them is decided.
   Maintainer decision: "Lets use our monorepo for opt in plugins godot and
   exact", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247760019)).
   Maintainer decision: "Accept all", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
   which accepted D8 as shown: "Monorepo plugins ship inside the `stim`
-  package, enabled by name". The directory layout, the package name
-  `@stim-cli/plugin-godot`, the handling of an unknown name, and list order
-  deciding the id, so that an earlier directory entry keeps it over the
-  shipped plugin, are choices of the pull request that added them, not the
-  maintainer's words.
+  package, enabled by name".
+  Maintainer decision: "Yes", 2026-11-29
+  ([comment](https://github.com/appandflow/stim/issues/6663#issuecomment-7256147271)).
+  It answered whether the package name is the plugin's unique id, `plugins`
+  accepts `@stim-cli/plugin-godot` and `godot` is its short form derived by
+  stripping `@stim-cli/plugin-` from the package name, `stimPlugin.project.id`
+  stays separate, and third-party packages stay directory-only until an
+  install location is decided. The directory layout, the handling of an
+  unknown name, list order deciding the project id so that an earlier
+  directory entry keeps it over the shipped plugin, the wording of the advice
+  for a rejected name, `stim plugin list` printing an entry as the setting
+  holds it, and never rewriting a stored entry to the other form are choices
+  of the pull request that added them, not the maintainer's words.
 - A match with no `targets` has no platform and answers every operation with
   a problem. A plugin cannot declare a bundled integration's id or one an
   earlier entry holds.
@@ -232,5 +249,6 @@ from outside the package.
 [Project kind decision](https://github.com/appandflow/stim/issues/6599#issuecomment-7231963979).
 The setting's name, `plugins`, and the absolute directory reference are the
 implementing agent's choices; the maintainer has not stated them. The
-reference by name follows D8, quoted in
+reference by name follows D8 and the package-name decision of 2026-11-29,
+both quoted in
 [Frozen and experimental plugin kinds](#frozen-and-experimental-plugin-kinds).
