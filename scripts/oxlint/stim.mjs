@@ -85,7 +85,7 @@ const computedImport = {
         context.report({
           node,
           message:
-            "An import of a computed path loads code no static import names; add the file to the stim/computed-import exceptions in .oxlintrc.json only with a reason.",
+            'An import of a computed path loads code no static import names; add the file to the stim/computed-import exceptions in .oxlintrc.json only with a reason.',
         });
       },
     };
