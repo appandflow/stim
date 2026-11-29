@@ -87,6 +87,27 @@ describe('the Cargo target trim under disk pressure', () => {
     expect(normal.actions).toEqual([]);
   });
 
+  it('a target whose Exact ledger is not a unit ledger is skipped with the reason, not planned', async () => {
+    const dir = target('ledger');
+    writeFileSync(join(dir, '.exact-sweep.json'), '{"units":');
+
+    const plan = await planCargoTargets({
+      sizes: [size(dir)],
+      settings,
+      pinned: () => false,
+      now: Date.now(),
+      diskLevel: async () => 'critical',
+    });
+
+    expect(plan.actions).toEqual([]);
+    expect(plan.skips).toEqual([
+      expect.objectContaining({
+        target: dir,
+        reason: expect.stringContaining('.exact-sweep.json is not a unit ledger'),
+      }),
+    ]);
+  });
+
   describe('a low-priority walk of the trim plan', () => {
     const platform = process.platform;
     afterEach(() => {

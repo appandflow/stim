@@ -122,6 +122,18 @@ test('a discovered nested app authorizes only its exact holder Cargo candidates 
   expect(readFileSync(join(holder, 'android', 'app', 'build', 'unrelated'), 'utf8')).toBe('keep');
 });
 
+test('a discovered target whose Exact ledger is not a unit ledger is refused at pressure, not planned', async () => {
+  await refresh();
+  writeFileSync(join(target, '.exact-sweep.json'), '{"units":');
+
+  const planned = await plan();
+
+  expect(planned.actions).toEqual([]);
+  expect(planned.skips).toEqual([
+    expect.objectContaining({ target, reason: expect.stringContaining('.exact-sweep.json is not a unit ledger') }),
+  ]);
+});
+
 test.each(['route', 'recognition'] as const)('removed %s after marking keeps the saved holder', async (change) => {
   await refresh();
   if (change === 'route') {

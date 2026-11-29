@@ -869,6 +869,24 @@ describe.skipIf(process.platform === 'win32')(
       ]);
     });
 
+    test("an idle Exact app's target/ whose ledger stamps a unit in that time is kept, and gc says why", async () => {
+      const root = onlyTarget(cargo('app', 'exact'));
+      writeFileSync(
+        join(root, 'target', '.exact-sweep.json'),
+        JSON.stringify({ at: Date.now(), units: { 'debug#0123456789abcdef': Date.now() } }),
+      );
+      idleFor(3, root);
+
+      expect(await gc(false)).toEqual([
+        expect.objectContaining({
+          target: root,
+          outcome: 'kept',
+          detail: expect.stringContaining("Exact's ledger stamps a unit in that time"),
+        }),
+      ]);
+      expect(existsSync(join(root, 'target', 'debug', '.fingerprint', 'unit'))).toBe(true);
+    });
+
     test('a dry run leaves out a folder holding a Solana keypair deeper inside', async () => {
       const root = onlyTarget(cargo('app', 'untagged'));
       mkdirSync(join(root, 'target', 'deploy', 'debug'), { recursive: true });
