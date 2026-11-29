@@ -75,6 +75,23 @@ const staticImports = {
   },
 };
 
+const computedImport = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    return {
+      ImportExpression(node) {
+        const { source } = node;
+        if (source.type === 'Literal' || (source.type === 'TemplateLiteral' && source.expressions.length === 0)) return;
+        context.report({
+          node,
+          message:
+            "Import a project plugin's module only through loadPluginIos in integrations/plugin-module.ts; another import of a computed path needs an entry in .oxlintrc.json.",
+        });
+      },
+    };
+  },
+};
+
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)(.*)$/s;
 const reasoned = /^\s+[^\s-].*?\s-{2,}\s+\S/s;
 
@@ -152,6 +169,7 @@ export default {
   rules: {
     'package-fence': packageFence,
     'static-imports': staticImports,
+    'computed-import': computedImport,
     'directive-reason': directiveReason,
     'no-snapshot': noSnapshot,
     'refusal-remedy': refusalRemedy,
