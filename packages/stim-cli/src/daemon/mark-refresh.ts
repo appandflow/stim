@@ -16,7 +16,7 @@ import { targetedCheckouts } from '../workspace/discovery.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { MarkInterrupted, requestMark } from './disk-owner.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
-import { answered, Unanswered } from '../workspace/bounded-read.ts';
+import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
 import { markDue, markWriter, type HolderMarkScope } from './marks.ts';
 import { inheritDeclaredSpawns, operationState } from '../engine/operation-state.ts';
 import { dormantAfterMs, readCheckout, type DeviceReading } from './stages.ts';
@@ -148,13 +148,15 @@ let reportFailedAt = -Infinity;
 /**
  * Sweeps the shared gc report into `$STIM_HOME/gc/report-cache.json` right after a complete mark refresh, so its plan
  * reads fresh marks: once the cached report is `GC_REPORT_STALE_MS` old and a mark was written after it, or
- * `GC_REPORT_IDLE_REFRESH_MS` old, and not within `GC_REPORT_STALE_MS` of a failed sweep. A sweep past 15 minutes fails.
+ * `GC_REPORT_IDLE_REFRESH_MS` old, or read at another level than normal; not within `GC_REPORT_STALE_MS` of a failed
+ * sweep or while a timed-out read of this isolate is pending. A sweep past 15 minutes fails, even one whose reads ignore
+ * the abort.
  */
 export async function refreshGcReport(operation: StimContext, log?: DeviceReading['log']): Promise<void> {
   // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- swept after a complete mark refresh
-  if (Date.now() - reportFailedAt < GC_REPORT_STALE_MS) return;
+  if (Date.now() - reportFailedAt < GC_REPORT_STALE_MS || hungRead() !== null) return;
   const cached = readGcReportCache();
-  if (cached) {
+  if (cached && cached.report.level === 'normal') {
     const measuredAt = Date.parse(cached.measuredAt);
     const age = Date.now() - measuredAt;
     if (age < GC_REPORT_STALE_MS) return;
@@ -172,7 +174,16 @@ export async function refreshGcReport(operation: StimContext, log?: DeviceReadin
   inheritDeclaredSpawns(operation, bounded);
   operationState(bounded).runSignal = signal;
   try {
-    const { cache } = await sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(operation.env) });
+    const swept = sweepGcReport({ operation: bounded, easLedgerRoot: easMachineStateRoot(operation.env) });
+    swept.catch(() => {});
+    const { cache } = await Promise.race([
+      swept,
+      new Promise<never>((_resolve, reject) => {
+        const stop = () => reject(signal.reason);
+        if (signal.aborted) stop();
+        else signal.addEventListener('abort', stop, { once: true });
+      }),
+    ]);
     signal.throwIfAborted();
     saveGcReportCache(cache);
   } catch (error) {

@@ -67,11 +67,13 @@ leftovers) included.
 
 The refresh is part of the passes thread's mark refresh request, under its
 lifetime: it runs only at normal pressure with `daemon.mode` on, a tick that
-measures high or critical pressure and `off` cancel it, and shutdown waits for
-it. After a refresh that tried
+measures high or critical pressure, `off` and a pending restart or engine
+switch cancel it, and shutdown waits for it. After a refresh that tried
 every known root, stimd sweeps the report when the cached one is 15 minutes
-old and a mark was written after it, or an hour old, and not within 15 minutes
-of a failed sweep; a sweep past 15 minutes fails. It writes the file unless it
+old and a mark was written after it, an hour old, or read at a level other
+than normal, and not within 15 minutes of a failed sweep or while a timed-out
+read of the passes thread is pending; a sweep past 15 minutes fails, even when
+a read in it ignores the abort. It writes the file unless it
 already holds a report measured later. Under `off` or `report`, at high or
 critical pressure, or with no stimd, the report ages; readers show its age and
 the `--refresh` command, and a dry run at another level sweeps again. An

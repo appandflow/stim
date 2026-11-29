@@ -1300,7 +1300,7 @@ async function runStimdInner(
   let markRequest: ReturnType<typeof threads.marks> | null = null;
   const cancelMarks = () => markRequest?.leave();
   const refreshMarks = ({ config, pressure, measured }: HomePasses) => {
-    if (pressure.level !== 'normal' || effectiveMode() !== 'on') {
+    if (pressure.level !== 'normal' || effectiveMode() !== 'on' || handoverWaiting()) {
       cancelMarks();
       return;
     }
@@ -1461,7 +1461,10 @@ async function runStimdInner(
     );
     void checkEngine();
   };
+  // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- a pending restart or engine switch cancels the mark refresh
+  const handoverWaiting = () => Boolean(restartWhy || updatedInPlace || heldSwitch);
   const checkEngine = async (): Promise<void> => {
+    if (handoverWaiting()) cancelMarks();
     if (
       restartWhy &&
       !closing &&
@@ -1504,6 +1507,7 @@ async function runStimdInner(
       relaunchDone = relaunch(next, join(follower.engine.root, next.build, 'dist', 'cli.mjs')).catch(relaunchFailed);
     } else if (!heldSwitch) {
       heldSwitch = true;
+      cancelMarks();
       log(
         'warn',
         'engine_switch_pinned',

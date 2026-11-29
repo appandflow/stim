@@ -28,7 +28,7 @@ import * as discovery from '../workspace/discovery.ts';
 import * as paths from '../commands/gc/paths.ts';
 import { refreshGcReport, refreshKnownMarks, refreshKnownOutputMark } from '../daemon/mark-refresh.ts';
 import { saveGcReportCache, sweepGcReport, type GcRunPayload } from '../commands/gc.ts';
-import { hungRead, pendingRead } from '../workspace/bounded-read.ts';
+import { answered, hungRead, pendingRead } from '../workspace/bounded-read.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
 
@@ -394,8 +394,26 @@ const PAYLOAD: GcRunPayload = {
 
 function report(measuredAt: string): GcReportCache {
   const parts = { plan: measuredAt, sections: measuredAt, inventory: measuredAt };
-  return { version: GC_REPORT_CACHE_VERSION, measuredAt, parts, report: {}, run: {} };
+  return { version: GC_REPORT_CACHE_VERSION, measuredAt, parts, report: { level: 'normal' }, run: {} };
 }
+
+test('stimd sweeps no gc report while a timed-out read of its isolate is still pending', async () => {
+  let settle = () => {};
+  const read = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+  const stuck = answered('/stalled-mount', () => read, 3_000, new AbortController().signal).then(
+    () => 'answered',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(await stuck).toBe('timed out');
+  expect(hungRead()).not.toBeNull();
+  await refreshGcReport(testContext());
+  expect(sweepGcReport).not.toHaveBeenCalled();
+  settle();
+  await pendingRead();
+});
 
 test.each([
   ['no cached report', null, null, 1],
@@ -403,15 +421,19 @@ test.each([
   ['a 20 minute old report with a mark written after it', 20 * minute, 1, 1],
   ['a 20 minute old report and no newer mark', 20 * minute, 30 * minute, 0],
   ['a report over an hour old', 61 * minute, 2 * 60 * minute, 1],
-])('after a mark refresh, stimd sweeps the gc report with %s', async (_case, age, markAge, sweeps) => {
-  if (age !== null) saveGcReportCache(report(new Date(Date.now() - age).toISOString()));
-  if (markAge !== null) save(markAge, null);
-  const fresh = report(new Date().toISOString());
-  vi.mocked(sweepGcReport).mockResolvedValue({ cache: fresh, payload: PAYLOAD });
-  await refreshGcReport(testContext());
-  expect(vi.mocked(sweepGcReport).mock.calls).toHaveLength(sweeps);
-  expect(readGcReportCache()?.measuredAt === fresh.measuredAt).toBe(sweeps === 1);
-});
+  ['a recent report a dry run read at high pressure', 5 * minute, 30 * minute, 1, 'high'],
+])(
+  'after a mark refresh, stimd sweeps the gc report with %s',
+  async (_case, age, markAge, sweeps, level = 'normal') => {
+    if (age !== null) saveGcReportCache({ ...report(new Date(Date.now() - age).toISOString()), report: { level } });
+    if (markAge !== null) save(markAge, null);
+    const fresh = report(new Date().toISOString());
+    vi.mocked(sweepGcReport).mockResolvedValue({ cache: fresh, payload: PAYLOAD });
+    await refreshGcReport(testContext());
+    expect(vi.mocked(sweepGcReport).mock.calls).toHaveLength(sweeps);
+    expect(readGcReportCache()?.measuredAt === fresh.measuredAt).toBe(sweeps === 1);
+  },
+);
 
 test('a gc report sweep that is aborted writes nothing, one that fails waits before stimd sweeps again, and one past its budget fails', async () => {
   const controller = new AbortController();
@@ -430,12 +452,7 @@ test('a gc report sweep that is aborted writes nothing, one that fails waits bef
   await refreshGcReport(testContext());
   expect(sweepGcReport).not.toHaveBeenCalled();
   vi.advanceTimersByTime(16 * minute);
-  vi.mocked(sweepGcReport).mockImplementation(
-    ({ operation }) =>
-      new Promise((_resolve, reject) =>
-        operation?.signal.addEventListener('abort', () => reject(operation.signal.reason), { once: true }),
-      ),
-  );
+  vi.mocked(sweepGcReport).mockImplementation(() => new Promise(() => {}));
   log.mockClear();
   const hung = refreshGcReport(testContext(), log);
   await vi.advanceTimersByTimeAsync(15 * minute);
