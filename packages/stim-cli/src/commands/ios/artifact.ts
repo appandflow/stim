@@ -516,6 +516,7 @@ export async function acquireIosArtifact(
 
   /** Whether this build should leave this machine, before any machine is asked; null builds here. */
   async function placeBuild(): Promise<Candidate | null> {
+    if (d.localBuildHostRefusal) fail({ ...d.localBuildHostRefusal, build: buildFailure });
     if (cacheIneligible && !recipe.offload?.uncached) {
       if (namedBuildMachine(buildMachine) || hostRefusal) throw new OffloadRefusal(buildMachine, cacheIneligible);
       hereReason = cacheIneligible;

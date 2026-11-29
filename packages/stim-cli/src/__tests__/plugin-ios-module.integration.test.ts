@@ -8,6 +8,7 @@ import { processContext } from '../cli-operation.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import * as planPlacement from '../device-host/plan-placement.ts';
+import * as iosDevices from '../devices/ios.ts';
 import * as offloadClient from '../offload/client.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { NATIVE_RUN_LOCK } from '../engine/native-run.ts';
@@ -295,22 +296,43 @@ test('a non-Mac module plan refuses compilation even with a hosted simulator and
   }
 });
 
-test('client.build refuses fresh module compilation on a non-Mac host', async () => {
-  const root = fixture(`export const createProjectPlugin = () => ({ ios: {
-    ...${ios},
-    build: () => { throw new Error('Compiler preparation must not run'); },
-  } });`);
-  const host = vi.spyOn(DEFAULT_DEPS, 'hostPlatform').mockReturnValue('linux');
-  try {
-    const client = createLocalStim({ projectRoot: root, admission: 'none' });
-    await expect(client.build({ platform: 'ios', remoteBuild: 'local' })).rejects.toMatchObject({
-      code: 'STIM_BUILD_FAILED',
-      message: expect.stringContaining('cannot offload compilation'),
+test.each(['local', undefined] as const)(
+  'client.build on a non-Mac host refuses fresh module compilation before probing Xcode (remoteBuild: %s)',
+  async (remoteBuild) => {
+    const root = fixture(`export const createProjectPlugin = () => ({ ios: {
+      ...${ios},
+      build: () => { throw new Error('Compiler preparation must not run'); },
+    } });`);
+    const host = vi.spyOn(DEFAULT_DEPS, 'hostPlatform').mockReturnValue('linux');
+    const candidates = vi.spyOn(offloadClient, 'buildPlacementCandidates').mockReturnValue({
+      machines: [
+        {
+          machine: 'mini',
+          transport: 'tailscale',
+          address: 'mini.example',
+          state: 'approved',
+          requestedAt: '2026-11-29T00:00:00Z',
+        },
+      ],
+      localEnabled: false,
     });
-  } finally {
-    host.mockRestore();
-  }
-});
+    const runtimeProbe = vi.spyOn(iosDevices, 'listIosRuntimes').mockImplementation(() => {
+      throw new Error('Unexpected xcrun runtime probe');
+    });
+    try {
+      const client = createLocalStim({ projectRoot: root, admission: 'none' });
+      await expect(client.build({ platform: 'ios', ...(remoteBuild && { remoteBuild }) })).rejects.toMatchObject({
+        code: 'STIM_BUILD_FAILED',
+        message: expect.stringContaining('cannot offload compilation'),
+      });
+      expect(runtimeProbe).not.toHaveBeenCalled();
+    } finally {
+      runtimeProbe.mockRestore();
+      candidates.mockRestore();
+      host.mockRestore();
+    }
+  },
+);
 
 test.skipIf(process.platform === 'win32')('build-only drains parent-owned exec on a scheme refusal', async () => {
   const pidFile = join(dir, 'child.pid');
