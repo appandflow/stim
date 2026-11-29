@@ -170,7 +170,7 @@ interface GuideStatusFacts {
   updates: string[];
 }
 
-type UpdateRelease = { version: string; channel: Current['channel'] };
+type UpdateRelease = { version: string; channel: Current['channel']; registryMismatch?: boolean };
 
 export function observedEngineRelease(root: string, engine: Current): UpdateRelease | null {
   const channel = engine.channel ?? 'latest';
@@ -181,7 +181,10 @@ export function observedEngineRelease(root: string, engine: Current): UpdateRele
   const guide = readUpdateCache(channel)?.observation;
   const daemon = observedUpdate(root, channel);
   const version = daemon?.publicRegistry ? newest(guide, daemon) : (newest(guide) ?? newest(daemon));
-  if (version && (compareStimVersions(version, engine.version) ?? 0) > 0) return { version, channel };
+  if (version && (compareStimVersions(version, engine.version) ?? 0) > 0) {
+    const registryMismatch = !!daemon && !daemon.publicRegistry && version !== daemon.version;
+    return { version, channel, registryMismatch };
+  }
   if (channel === 'next') {
     const latest = newest(readUpdateCache('latest')?.observation);
     if (latest && (compareStimVersions(latest, engine.version) ?? 0) > 0) return { version: latest, channel: 'latest' };
@@ -193,8 +196,8 @@ const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
 /**
  * One line for a newer stim than `running` (`release`), with an informational notice if its channel
- * differs from the engine's. With `host`, on macOS, one more for a Stim Host in
- * `~/Applications` older than the one this build pins, which loads the server bundle to read the pin.
+ * differs from the engine's or the daemon observes a different tip on another registry. With `host`, on macOS,
+ * also checks for an older Stim Host in `~/Applications`, loading the server bundle to read the pinned version.
  */
 // @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
 export async function updateSuggestions(
@@ -215,6 +218,10 @@ export async function updateSuggestions(
       if (channel !== configuredChannel)
         lines.push(
           `stim ${latest} is available on ${channel} (running ${running}); the engine follows ${configuredChannel}.`,
+        );
+      else if (release.registryMismatch)
+        lines.push(
+          `stim ${latest} is available on public npm (running ${running}); the engine registry reported a different version.`,
         );
       else if (majorOf(latest) !== majorOf(running))
         lines.push(

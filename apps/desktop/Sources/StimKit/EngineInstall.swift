@@ -271,17 +271,17 @@ public enum EngineInstall {
   /// Moves the engine to `wanted`, the version this Desktop names, through the installed engine's `engine-select`,
   /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. The selector refuses a
   /// build marked bad and stages the move while work runs. `--explicit` authorizes clearing a pin behind Update
-  /// Engine or switching an engine on `latest` to `next` for a prerelease. It runs the first Node
-  /// `current.json` records that still exists, then tries the stable Homebrew opt links used by the engine shim,
-  /// then `fallbackNode`. Requires a packaged target that can enforce the guards even when the installed selector is older.
+  /// Engine or switching an engine on `latest` to `next` for a prerelease. It tries each Node in
+  /// `current.json`, preferring its stable Homebrew opt link like the engine shim, then tries `fallbackNode`.
+  /// Requires a packaged target that can enforce the guards even when the installed selector is older.
   // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
   public static func updateRequest(
     _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, supportsGuardedPromotion: Bool,
     fallbackNode: String?, environment: [String: String], home: String
   ) -> ProcessRequest? {
     guard supportsGuardedPromotion, let engine, let wanted,
-      let node = engine.node.map(\.path).first(where: FileManager.default.isExecutableFile(atPath:))
-        ?? engine.node.lazy.compactMap({ homebrewOptNode($0.path) }).first ?? fallbackNode
+      let node = engine.node.lazy.map({ homebrewOptNode($0.path) ?? $0.path })
+        .first(where: FileManager.default.isExecutableFile(atPath:)) ?? fallbackNode
     else { return nil }
     let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
     let arguments =

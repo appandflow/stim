@@ -123,7 +123,8 @@ import Testing
     #expect(arguments(upgraded, "2.3.0")?.first == "/probed/node")
   }
 
-  @Test func desktopUsesHomebrewOptNodeAfterTheRecordedKegIsRemoved() throws {
+  @Test(arguments: [true, false])
+  func desktopUsesHomebrewOptNodeAfterAKegUpgrade(oldKegExists: Bool) throws {
     let prefix = try scratch()
     defer { try? FileManager.default.removeItem(at: prefix) }
     let files = FileManager.default
@@ -134,10 +135,15 @@ import Testing
     try files.createDirectory(at: opt, withIntermediateDirectories: true)
     try files.createSymbolicLink(at: bin.appendingPathComponent("node"), withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
     try files.createSymbolicLink(at: opt.appendingPathComponent("node@24"), withDestinationURL: keg)
-    let removedNode = prefix.appendingPathComponent("Cellar/node@24/24.1.0/bin/node").path
+    let oldBin = prefix.appendingPathComponent("Cellar/node@24/24.1.0/bin")
+    let oldNode = oldBin.appendingPathComponent("node")
+    if oldKegExists {
+      try files.createDirectory(at: oldBin, withIntermediateDirectories: true)
+      try files.createSymbolicLink(at: oldNode, withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+    }
     let engine = EnginePointer(
       version: "2.1.0", build: "3f9a1c0d22e8", dir: "3f9a1c0d22e8",
-      node: [.init(path: removedNode, version: "24.1.0")], channel: "latest", pinned: false, setBy: "install:machine")
+      node: [.init(path: oldNode.path, version: "24.1.0")], channel: "latest", pinned: false, setBy: "install:machine")
     let request = EngineInstall.updateRequest(
       EngineRoot(environment: ["STIM_ENGINE_ROOT": prefix.path]), engine: engine, wanted: SemanticVersion("2.2.0"),
       supportsGuardedPromotion: true, fallbackNode: nil, environment: [:], home: prefix.path)

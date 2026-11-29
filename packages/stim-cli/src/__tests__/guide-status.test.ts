@@ -196,9 +196,14 @@ test('a next engine discovers and caches a same-major release for offline engine
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test.each([true, false, undefined])(
-  'guide and engine status reconcile tip observations (stimd public: %s)',
-  async (publicRegistry) => {
+test.each([
+  [true, '2.3.0-next.1', 'stim 2.4.0 is available on latest', false],
+  [false, '2.3.0-next.1', 'stim 3.0.0-next.1 is available on public npm', false],
+  [undefined, '2.3.0-next.1', 'stim 3.0.0-next.1 is available on public npm', false],
+  [false, '3.0.0-next.1', 'stim 3.0.0-next.1 is a new major', true],
+])(
+  'guide and engine status reconcile tip observations (stimd public: %s, tip: %s)',
+  async (publicRegistry, daemonVersion, hint, actionable) => {
     const running = '2.4.0-next.1';
     const engineRoot = join(home, 'engine');
     mkdirSync(engineRoot);
@@ -214,7 +219,7 @@ test.each([true, false, undefined])(
       JSON.stringify({
         format: 1,
         channel: 'next',
-        version: '2.3.0-next.1',
+        version: daemonVersion,
         observedAt: NOW.toISOString(),
         publicRegistry,
       }),
@@ -222,16 +227,18 @@ test.each([true, false, undefined])(
     const registry = fakeFetch(null);
     const guide = await guideStatus({ projectRoot: null, running, now: NOW, fetch: registry.fetch });
     expect(registry.calls).toEqual([]);
-    const hint = publicRegistry ? 'stim 2.4.0 is available on latest' : 'stim 3.0.0-next.1 is a new major';
-    const stale = publicRegistry ? /3\.0\.0|stim engine update/ : /available on latest/;
+    const stale = publicRegistry ? /3\.0\.0/ : /available on latest/;
     expect(guide).toContain(hint);
     expect(guide).not.toMatch(stale);
+    expect(guide?.includes('stim engine update')).toBe(actionable);
+    expect(guide).not.toContain('stim settings set engine.autoUpdate');
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     onTestFinished(() => log.mockRestore());
     await runCli(engineOp, ['status'], { version: running });
     expect(log).toHaveBeenCalledWith(expect.stringContaining(hint));
     expect(log).not.toHaveBeenCalledWith(expect.stringMatching(stale));
+    expect(log.mock.calls.flat().some((line) => String(line).includes('stim engine update'))).toBe(actionable);
   },
 );
 
