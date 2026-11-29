@@ -88,7 +88,7 @@ export function lastUpdateCheck(root: string): number {
  */
 export async function checkForUpdate(engine: StoreEngine, why: string, env: NodeJS.ProcessEnv): Promise<string> {
   const { root, build } = engine;
-  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why });
+  writeRecord(checkFile(root), { format: FORMAT, at: new Date().toISOString(), why, newerMajor: heldMajor(root) });
   const { current, state } = readRecords(root);
   if (!current || current.dir !== build) return 'the engine points at another build';
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;

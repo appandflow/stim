@@ -211,10 +211,13 @@ With updates off, Stim still says when one exists. The `stim guide` STATUS
 block, from the registry check it already caches for a day with a two second
 timeout, prints one line for a newer stim: `stim engine update` when an engine
 is installed, followed by `stim settings set engine.autoUpdate on --scope
-machine` while the setting is unset or `off`. It prints one line for a Stim
-Host older than the running build pins, read from the bundle's Info.plist.
-`stim engine status` prints the same lines from the cached answer and from
-stimd's last check, with no network call. A phone that speaks a newer phone API
+machine` while the setting is unset or `off`. `stim engine status` prints the
+same line from that cached answer, or from a later major stimd's last check
+recorded, with no network call, and one more for a Stim Host older than the
+running build pins, naming the setting under which stimd installs it at its
+next start. Only `stim engine status` checks Stim Host, because reading the pin
+loads the server bundle, a cost `stim guide`, which agents run often, should
+not pay. A phone that speaks a newer phone API
 keeps its existing update card; stimd checks for a newer engine on its hello
 only under `on` or `auto`.
 
@@ -223,7 +226,8 @@ tag and published versions in one `npm view` and moves to the tag when it is in
 the same major, otherwise to the newest release of the engine's major on that
 channel, stable only on `latest`. It records a tag of a later major in
 `update-check.json`, and `stim engine status` names it with `stim engine
-update`. A person's `stim engine update` follows the channel's tag across a
+update`. Under `off` stimd makes no check, so a later major reaches a person
+through the `stim guide` check of the `latest` tag. A person's `stim engine update` follows the channel's tag across a
 major: they asked, and a major only changes a frozen surface (RELEASE.md, rule
 6), whose migration the release notes give.
 
@@ -236,7 +240,8 @@ Maintainer decision: "Also does it consider major versions? I think auto update 
 Chosen by the implementing agent, not the maintainer: keeping `auto` as a
 choice with its earlier meaning; reusing the `stim guide` STATUS check and
 `stim engine status` as the places that suggest the update rather than adding
-one; the Stim Host command chosen by the helper's heartbeat file; manual
+one; naming the setting rather than an install command for an older Stim
+Host; manual
 `stim engine update` crossing a major; and leaving Desktop's own engine moves
 alone: a Desktop that needs a newer engine than the installed one still runs
 `stim engine update` (at once for an engine it installed), and Desktop's

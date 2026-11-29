@@ -60,7 +60,7 @@ const status = defineOp({
     const latest = [readUpdateCache()?.latest, heldMajor(root)]
       .filter((each): each is string => !!each && (compareVersions(each, current.version) ?? 0) > 0)
       .toSorted((a, b) => compareVersions(b, a) ?? 0)[0];
-    for (const line of await updateSuggestions(current.version, latest ?? null)) console.log(line);
+    for (const line of await updateSuggestions(current.version, latest ?? null, { host: true })) console.log(line);
   },
 });
 

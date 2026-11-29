@@ -12,7 +12,6 @@ import { readSettingsContext, unknownEntries } from './workspace/settings-payloa
 import {
   isJsonObject,
   parseUnit,
-  readHelperHeartbeat,
   RETIRED_SETTING_KEYS,
   UPGRADE_GUIDE_URL,
   type DoctorRunRecord,
@@ -146,18 +145,18 @@ interface GuideStatusFacts {
   updates: string[];
 }
 
-const AUTO_UPDATE_ON = 'to take updates by itself:  stim settings set engine.autoUpdate on --scope machine';
+const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 
 /**
- * One line each for a newer stim than `running` (`latest`) and for a Stim Host in `~/Applications` older than the one
- * this build pins, naming the command that updates it and, while `engine.autoUpdate` is unset or `off`, the setting.
- * Reads only local files besides what the caller fetched.
+ * One line for a newer stim than `running` (`latest`), naming `stim engine update` when an engine is installed and,
+ * while `engine.autoUpdate` is unset or `off`, the setting. With `host`, on macOS, one more for a Stim Host in
+ * `~/Applications` older than the one this build pins, which loads the server bundle to read the pin.
  */
 // @ref LLP 0012#engine-updates-are-opt-in -- Stim suggests the update and the setting instead of applying it
 export async function updateSuggestions(
   running: string,
   latest: string | null,
-  env: NodeJS.ProcessEnv = process.env,
+  { env = process.env, host = false }: { env?: NodeJS.ProcessEnv; host?: boolean } = {},
 ): Promise<string[]> {
   let setting: unknown;
   let engine = false;
@@ -165,20 +164,24 @@ export async function updateSuggestions(
     setting = loadConfig()?.engine?.autoUpdate;
     engine = readRecords(engineRoot(env)).current !== null;
   } catch {}
-  const hint = setting === 'on' || setting === 'auto' ? '' : `; ${AUTO_UPDATE_ON}`;
+  const on = setting === 'on' || setting === 'auto';
   const lines: string[] = [];
   if (latest && !engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@latest`);
   else if (latest && majorOf(latest) !== majorOf(running))
     lines.push(
       `stim ${latest} is a new major (running ${running}), which automatic updates do not take:  stim engine update`,
     );
-  else if (latest) lines.push(`stim ${latest} is available (running ${running}):  stim engine update${hint}`);
-  if (process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
+  else if (latest)
+    lines.push(
+      `stim ${latest} is available (running ${running}):  stim engine update${on ? '' : `; to take updates by itself:  ${AUTO_UPDATE_ON}`}`,
+    );
+  if (host && process.platform === 'darwin' && existsSync(join(homedir(), 'Applications', 'Stim Host.app'))) {
     try {
-      const host = (await loadServerCli()).olderHostApp();
-      const command = readHelperHeartbeat() ? 'stim service install --helper' : 'stim service install';
-      if (host)
-        lines.push(`Stim Host ${host.installed} is older than the ${host.pinned} this stim pins:  ${command}${hint}`);
+      const older = (await loadServerCli()).olderHostApp();
+      if (older)
+        lines.push(
+          `Stim Host ${older.installed} is older than the ${older.pinned} this stim pins; stimd installs it at its next start${on ? '' : ` after  ${AUTO_UPDATE_ON}`}`,
+        );
     } catch {}
   }
   return lines;
@@ -410,5 +413,5 @@ export async function guideStatus({
   }
   const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
   const latest = await checkForUpdate(running, { now, fetch: fetchImpl });
-  return renderGuideStatus({ running, leftovers, doctor, updates: await updateSuggestions(running, latest, env) });
+  return renderGuideStatus({ running, leftovers, doctor, updates: await updateSuggestions(running, latest, { env }) });
 }

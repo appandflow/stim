@@ -1460,9 +1460,9 @@ has none there, never downgrades a newer one, and updates only when
 for an engine that does not update itself, such as a global npm install,
 because the Host should match whichever engine runs. Under the default `off`
 (LLP 0012, "Engine updates are opt-in") stimd leaves Host alone, and `stim
-guide` and `stim engine status` name the older Host with `stim service install
---helper` when the helper's heartbeat file exists, else `stim service install`;
-either installs the pinned release first. Replacing the bundle under running processes
+engine status` names the older Host and the setting under which stimd installs
+it at its next start. It names no install command: `stim service install`, with
+or without `--helper`, also installs or registers a service. Replacing the bundle under running processes
 is safe: on the maintainer's MacBook on 2026-11-27 the registered helper
 kept running when a notarized same-team build replaced the bundle, and the
 server launched by `stim-host` runs node, not the bundle's code.
