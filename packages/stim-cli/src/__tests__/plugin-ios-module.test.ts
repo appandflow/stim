@@ -71,13 +71,13 @@ const resolved = (at: string) => ({
   settings: {},
 });
 
-async function refusal(promise: Promise<unknown>): Promise<{ code?: string; message: string; remedy?: string }> {
+async function refusal(promise: Promise<unknown>): Promise<Error> {
   const error = await promise.then(
     () => null,
     (failure: unknown) => failure,
   );
   if (!(error instanceof Error)) throw new Error('expected the load to refuse');
-  return error as Error & { code?: string; remedy?: string };
+  return error;
 }
 
 beforeEach(() => {
@@ -126,11 +126,15 @@ test('no module is imported in a root of another project type, by any registry m
     });
     for (const operation of ['ios', 'android', 'macos', 'dev-server', 'web'] as const)
       projectRegistry.projectProblem(at, operation);
+    const ios = projectRegistry.selectIos(at);
+    const android = projectRegistry.selectAndroid(at);
+    const macos = projectRegistry.selectMacos(at);
+    const web = projectRegistry.selectWeb(at);
     const loads = [
-      ...['selectIos', 'selectAndroid', 'selectMacos', 'selectWeb'].map((method) => {
-        const selected = (projectRegistry[method as 'selectIos'] as (root: string) => object)(at);
-        return 'load' in selected ? () => (selected.load as (arg: unknown) => Promise<unknown>)(resolved(at)) : null;
-      }),
+      'load' in ios ? () => ios.load({}) : null,
+      'load' in android ? () => android.load(resolved(at)) : null,
+      'load' in macos ? () => macos.load() : null,
+      'load' in web ? () => web.load() : null,
       () => projectRegistry.selectDoctor(at).load(),
       () => projectRegistry.selectDoctor(at, 'ios').load(),
     ];
@@ -151,7 +155,8 @@ test('no module is imported in a root of another project type, by any registry m
   });
   expect(existsSync(sentinel)).toBe(true);
   const [doctor] = await projectRegistry.selectDoctor(own).load();
-  expect(await doctor?.inspect({ root: own, options: {} } as never)).toEqual([
+  const context = { root: own, options: {}, settings: {}, optimizations: null, platforms: [], repoRoot: null };
+  expect(await doctor?.inspect(context)).toEqual([
     expect.objectContaining({
       level: 'cost',
       title: 'The plugin sentinel cannot load',
@@ -245,7 +250,7 @@ test.each([
   const selected = projectRegistry.selectIos(own);
   if (!('load' in selected)) throw new Error(selected.problem.message);
   const failure = await refusal(selected.load({}).then((project) => project.bundleId()));
-  expect(failure.code).toBe('STIM_NO_PROJECT');
+  expect(failure).toMatchObject({ code: 'STIM_NO_PROJECT' });
   expect(failure.message).toMatch(new RegExp(`^The plugin fixture cannot serve the Fixture project at ${own}: `));
   expect(failure.message).toMatch(reason);
 });
@@ -258,10 +263,13 @@ test('a build program that is not an absolute path refuses the build', async () 
     ),
   );
   const own = root('fixture', { [MARKER]: '' });
-  const selected = projectRegistry.selectIos(own);
-  if (!('load' in selected)) throw new Error(selected.problem.message);
-  const project = await selected.load({});
-  expect(() => project.artifact({ configuration: null, operation: null } as never)).toThrow(
+  const { pluginProjectAt } = await import('../integrations/plugin-projects.ts');
+  const { bundledProjectIds } = await import('../integrations/projects.ts');
+  const { loadPluginIos } = await import('../integrations/plugin-module.ts');
+  const match = pluginProjectAt(own, bundledProjectIds());
+  if (!match) throw new Error('the fixture plugin does not match its root');
+  const { ios } = await loadPluginIos(match, own);
+  expect(() => ios.build({ root: own, configuration: null, simulator: null, env: {} })).toThrow(
     /its ios\.build\(\) returned the program "build\.sh", not an absolute path/,
   );
 });

@@ -83,18 +83,19 @@ function host(root: string): ProjectPluginHost {
         });
         return { code: 0, stdout, stderr };
       } catch (error) {
-        const ended = error as {
-          status?: unknown;
-          code?: unknown;
-          stdout?: unknown;
-          stderr?: unknown;
-        };
-        if (signal.aborted || !('status' in ended) || ended.code === 'ETIMEDOUT' || ended.code === 'ENOBUFS')
+        const code: unknown = error instanceof Error ? Reflect.get(error, 'code') : undefined;
+        if (
+          signal.aborted ||
+          !(error instanceof Error) ||
+          !('status' in error) ||
+          code === 'ETIMEDOUT' ||
+          code === 'ENOBUFS'
+        )
           throw error;
         return {
-          code: typeof ended.status === 'number' ? ended.status : null,
-          stdout: String(ended.stdout ?? ''),
-          stderr: String(ended.stderr ?? ''),
+          code: typeof error.status === 'number' ? error.status : null,
+          stdout: String(Reflect.get(error, 'stdout') ?? ''),
+          stderr: String(Reflect.get(error, 'stderr') ?? ''),
         };
       }
     },
@@ -118,11 +119,12 @@ function describe(value: unknown): string {
 const MEMBERS = ['configurationProblem', 'bundleId', 'simulator', 'incremental', 'build', 'result', 'doctor'] as const;
 
 /** The module's `ios` with every result checked, so a value of the wrong shape refuses the operation instead of breaking it. */
-function checkedIos(ios: Record<string, unknown>, fail: (why: string) => Error): IosPlugin {
+function checkedIos(ios: Record<string, unknown>, cacheIneligible: string, fail: (why: string) => Error): IosPlugin {
   const call = <T>(member: (typeof MEMBERS)[number], args: unknown[], valid: (value: unknown) => value is T): T => {
     let value: unknown;
     try {
-      value = (ios[member] as (...args: unknown[]) => unknown)(...args);
+      const method = ios[member];
+      value = typeof method === 'function' ? Reflect.apply(method, ios, args) : undefined;
     } catch (error) {
       throw fail(`its ios.${member}() threw: ${reason(error)}`);
     }
@@ -130,7 +132,7 @@ function checkedIos(ios: Record<string, unknown>, fail: (why: string) => Error):
     return value;
   };
   return {
-    cacheIneligible: ios.cacheIneligible as string,
+    cacheIneligible,
     configurationProblem: (scheme, configuration) =>
       call('configurationProblem', [scheme, configuration], (value) => value === null || isProblem(value)),
     bundleId: (root) => call('bundleId', [root], (value) => value === null || isString(value)),
@@ -264,12 +266,13 @@ export async function loadPluginIos(plugin: PluginMatch, root: string): Promise<
   if (!isJsonObject(ios)) throw fail('createProjectPlugin() returned no ios object');
   const missing = MEMBERS.find((member) => typeof ios[member] !== 'function');
   if (missing !== undefined) throw fail(`its ios object has no ${missing}() function`);
-  if (!isString(ios.cacheIneligible)) throw fail('its ios.cacheIneligible is not a string');
+  const { cacheIneligible } = ios;
+  if (!isString(cacheIneligible)) throw fail('its ios.cacheIneligible is not a string');
   return {
     id: plugin.project.id,
     name: plugin.project.name,
     version,
-    ios: checkedIos(ios, fail),
+    ios: checkedIos(ios, cacheIneligible, fail),
     offload: LOCAL_ONLY,
   };
 }
