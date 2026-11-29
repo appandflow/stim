@@ -48,6 +48,8 @@ relative path rejects the manifest. Stim spawns the absolute result, fills
   `android.variant` picks between the declared `debug` and `release` lists,
   and the program reads the project's files as its input.
 
+Stim owns port and device selection, build selectors, and lifecycle cleanup. Fixed calls keep those choices explicit. Exact needs the owned simulator only for a native-module roster read, so it can build without booting a device when the manifest declares no modules. [Exact iOS recipe](https://github.com/appandflow/stim/pull/5397), [Exact build-only support](https://github.com/appandflow/stim/pull/5451). The plugin passage is meant to keep the rule's purpose: the person who owns the machine chooses the program and its arguments, and neither the manifest rules nor Stim's lookup let a checkout replace them. The maintainer decided that the Android target is built ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7236966014)) and approved this passage ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7240810807)).
+
 A project plugin that declares `kinds.project` 2 builds its iOS target
 through its module
 ([LLP 0023](./0023-public-api.decision.md#frozen-and-experimental-plugin-kinds)),
@@ -61,14 +63,13 @@ module names from the build's output. The module may also run a program in
 the project root through the host's `exec`, under the operation's
 cancellation. The trust boundary here is which module the owner listed, not
 the shape of the command: the manifest rules above do not apply to a
-module's programs. Maintainer decision: "Accept all", 2026-11-28
+module's programs, and the purpose stated for them, that a checkout cannot
+replace the program, does not hold for a module's build. Maintainer decision: "Accept all", 2026-11-28
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
 which accepted D1 as shown: "A plugin's module may run a program inside its
 own checkout". The absolute-path rule for the program and the wording of this
 passage are choices of the pull request that added them, not the
 maintainer's words.
-
-Stim owns port and device selection, build selectors, and lifecycle cleanup. Fixed calls keep those choices explicit. Exact needs the owned simulator only for a native-module roster read, so it can build without booting a device when the manifest declares no modules. [Exact iOS recipe](https://github.com/appandflow/stim/pull/5397), [Exact build-only support](https://github.com/appandflow/stim/pull/5451). The plugin passage is meant to keep the rule's purpose: the person who owns the machine chooses the program and its arguments, and neither the manifest rules nor Stim's lookup let a checkout replace them. The maintainer decided that the Android target is built ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7236966014)) and approved this passage ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7240810807)).
 
 ## Consume an existing EAS build
 
