@@ -172,6 +172,16 @@ public enum EngineNeed: Equatable, Sendable {
   /// A newer engine wrote a store this Desktop cannot read.
   case unreadable(String)
 
+  private struct StagedPointer: Decodable, Equatable, Sendable {
+    let dir: String
+  }
+
+  /// Once staging clears, checks the current engine and offers a manual retry if it still needs the update.
+  public static func afterStagedUpdate(_ root: EngineRoot, wanted: SemanticVersion?) -> EngineNeed? {
+    guard case .missing = EngineFiles.read(StagedPointer.self, at: "\(root.path)/staged.json") else { return nil }
+    return decide(pointer: EngineFiles.pointer(root), wanted: wanted, installedByDesktop: false)
+  }
+
   /// `wanted` is the engine version this Desktop build names; a development build names none, accepts any engine and
   /// installs `next`.
   public static func decide(

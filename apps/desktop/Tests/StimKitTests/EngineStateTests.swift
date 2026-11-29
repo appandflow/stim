@@ -49,11 +49,13 @@ import Testing
   }
 
   private func pointer(_ version: String, pinned: Bool = false) throws -> EnginePointer {
-    try JSONDecoder().decode(
-      EnginePointer.self,
-      from: Data(
-        #"{"format":1,"version":"\#(version)","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[],"channel":"latest","pinned":\#(pinned),"pinReason":"rolled back from 1.44.0","setBy":"rollback"}"#
-          .utf8))
+    try JSONDecoder().decode(EnginePointer.self, from: pointerData(version, pinned: pinned))
+  }
+
+  private func pointerData(_ version: String, pinned: Bool = false) -> Data {
+    Data(
+      #"{"format":1,"version":"\#(version)","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[],"channel":"latest","pinned":\#(pinned),"pinReason":"rolled back from 1.44.0","setBy":"rollback"}"#
+        .utf8)
   }
 
   @Test func onboardingInstallsUpdatesOrShowsThePinFromTheStoreAndTheVersionThisBuildNames() throws {
@@ -93,6 +95,27 @@ import Testing
     #expect(NodeChoice.decide(system: old, managed: managed) == .use(managed))
     #expect(NodeChoice.decide(system: old, managed: nil) == .download)
     #expect(NodeChoice.decide(system: nil, managed: nil) == .download)
+  }
+
+  @Test func desktopOffersAnUpdateAgainWhenStagingIsCanceled() throws {
+    let directory = try scratch()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = EngineRoot(environment: ["STIM_ENGINE_ROOT": directory.path])
+    let wanted = SemanticVersion("1.44.0")
+    let current = URL(fileURLWithPath: root.pointer)
+    let staged = directory.appendingPathComponent("staged.json")
+    let older = try pointer("1.43.0")
+    try pointerData("1.43.0").write(to: current)
+    try Data(#"{"format":1,"version":"1.44.0","dir":"deadbeefcafe","stagedAt":"2026-11-29T00:00:00.000Z"}"#.utf8)
+      .write(to: staged)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == nil)
+
+    try FileManager.default.removeItem(at: staged)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == .moveForward(older, automatic: false))
+
+    let newer = try pointer("1.44.0")
+    try pointerData("1.44.0").write(to: current)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == .ready(newer))
   }
 
   @Test func desktopMovesTheEngineToTheVersionItNamesNotTheChannelTip() throws {

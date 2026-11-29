@@ -531,6 +531,12 @@ final class ServerController: ObservableObject {
     case .running(_, let value), .notReady(_, let value): owned = value
     case .off, .starting, .failed: return
     }
+    if engineUpdateResult == .staged,
+      let need = EngineNeed.afterStagedUpdate(engineRoot, wanted: EngineInstall.wanted)
+    {
+      engine = need
+      engineUpdateResult = nil
+    }
     let current = generation
     Task {
       guard case .found(let found) = EngineFiles.stimd(stimHome: stimHome), EngineFiles.isAlive(found), found == record else {
