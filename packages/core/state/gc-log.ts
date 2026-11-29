@@ -124,3 +124,11 @@ export function readGcReportCache(file: string = gcReportCacheFile()): GcReportC
     run: value.run,
   };
 }
+
+/** One part of a gc report sweep under way: when the sweep and the part started, and the payload keys the part read. */
+export interface GcReportPartial {
+  measuredAt: string;
+  part: GcReportPart;
+  at: string;
+  value: Record<string, unknown>;
+}

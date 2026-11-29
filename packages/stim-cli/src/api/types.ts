@@ -1,5 +1,6 @@
 import type {
   BuildPlanPayload,
+  GcReportPartial,
   MacosBuildPlanPayload,
   MacosBuild,
   NdjsonRecord,
@@ -363,9 +364,13 @@ export interface StimClient {
  */
 /**
  * stim-server's gc report: `budgetMs` replaces the 60 second report budget, and `record` reads the shared report that
- * stimd keeps, without build-state measurement, and saves it to the cache.
+ * stimd keeps, without build-state measurement, saves it to the cache and hands each part to `onPart` as it is read.
  */
-export type EngineGcOptions = StimGcOptions & { budgetMs?: number; record?: true };
+export type EngineGcOptions = StimGcOptions & {
+  budgetMs?: number;
+  record?: true;
+  onPart?: (part: GcReportPartial) => void;
+};
 
 export interface EngineClient extends Omit<StimClient, 'previewGarbage' | 'run' | 'diagnostics'> {
   gc(options?: EngineGcOptions): Promise<StimGcReport>;

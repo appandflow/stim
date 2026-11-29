@@ -35,6 +35,7 @@ import {
   shareRouteClaimRoot,
   readGcReportCache,
   gcReportCacheFile,
+  type GcReportPartial,
 } from '@stim-cli/core/state';
 import { createRequestLog } from './request-log.ts';
 import { loadAudit } from './actions.ts';
@@ -651,6 +652,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     cwd = homedir(),
     platform?: 'ios' | 'android',
     signal?: AbortSignal,
+    onPart?: (part: GcReportPartial) => void,
   ): Promise<DetailsRead> => {
     const abort = new AbortController();
     if (signal?.aborted) abort.abort();
@@ -676,7 +678,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         if (method === 'doctor') return await stim.doctor({ signal: abort.signal, platform });
         if (method === 'remote') return await stim.remoteMachines({ signal: abort.signal });
         return method === 'gc'
-          ? await stim.gc({ signal: abort.signal, measureBuildState: false, budgetMs: timeoutMs, record: true })
+          ? await stim.gc({ signal: abort.signal, measureBuildState: false, budgetMs: timeoutMs, record: true, onPart })
           : await stim.stats({ signal: abort.signal });
       })
       .then(
@@ -702,12 +704,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   };
   let seededGc: { mtimeMs: number; report: CachedReport | null } | undefined;
   const desktopReports = new DesktopReports(
-    (target, signal) =>
+    (target, signal, onPart) =>
       readDetailsReport(
         target.report,
         target.report === 'doctor' ? target.cwd : undefined,
         target.report === 'doctor' ? target.platform : undefined,
         signal,
+        onPart,
       ),
     undefined,
     undefined,

@@ -554,7 +554,8 @@ After updating Stim Host, unregister and register the helper again.`,
   pressure is normal; otherwise it ages, and a report older than an hour says
   so on stderr. With no cached report, with --refresh, or when the machine
   measures another pressure level than the report's, the dry run
-  scans in its own process (measured.from scan) and caches what it read;
+  scans in its own process (measured.from scan), names each part on stderr
+  as it lands, and caches what it read;
   --pressure scans and leaves the cache as it is. The cached sweep reads
   build-state sizes only from the disk-usage cache, so a stale one is
   unmeasured. An acting \`stim gc\` never reads the cache: it reads every

@@ -16,6 +16,7 @@ import {
   type DaemonPressure,
   type GcReportCache,
   type GcReportPart,
+  type GcReportPartial,
   type PressureLevel,
   type RescuedCopy,
 } from '@stim-cli/core/state';
@@ -309,10 +310,14 @@ export async function readGcReport(options: GcReadOptions = {}, deps: GcDependen
 
 /**
  * The shared gc report: the dry-run payload as `readGcReport` reads it without measuring build state, with when each
- * part started and the plan fields the plain summary reads, for `$STIM_HOME/gc/report-cache.json`.
+ * part started and the plan fields the plain summary reads, for `$STIM_HOME/gc/report-cache.json`. Each part goes to
+ * `onPart` as soon as it is read.
  */
-export async function sweepGcReport(deps: GcDependencies): Promise<{ cache: GcReportCache; payload: GcRunPayload }> {
-  const { payload, run, parts } = await readGcParts({ measureBuildState: false }, deps);
+export async function sweepGcReport(
+  deps: GcDependencies,
+  onPart: (part: GcReportPartial) => void = () => {},
+): Promise<{ cache: GcReportCache; payload: GcRunPayload }> {
+  const { payload, run, parts } = await readGcParts({ measureBuildState: false }, deps, onPart);
   return {
     payload,
     cache: {
@@ -337,6 +342,7 @@ export function saveGcReportCache(cache: GcReportCache): boolean {
 async function readGcParts(
   options: GcReadOptions,
   deps: GcDependencies,
+  onPart: (part: GcReportPartial) => void = () => {},
 ): Promise<{ payload: GcRunPayload; run: LevelRun; parts: Record<GcReportPart, string> }> {
   const closeGitReads = openGitReads(deps.operation);
   try {
@@ -347,8 +353,12 @@ async function readGcParts(
       operation: deps.operation,
       walkUnknown: false,
     });
+    const planned = runPayload(run, false);
+    onPart({ measuredAt: plan, part: 'plan', at: plan, value: { ...planned } });
     const sections = new Date().toISOString();
     const report = await collectGcReport({ measureBuildState: options.measureBuildState }, deps);
+    const sectioned = gcReportSections(report);
+    onPart({ measuredAt: plan, part: 'sections', at: sections, value: { sections: sectioned } });
     const inventoryAt = new Date().toISOString();
     const inventory = await collectInventory(
       loadConfig(),
@@ -356,8 +366,9 @@ async function readGcParts(
       deps.operation?.env ?? process.env,
       deps.operation,
     );
+    onPart({ measuredAt: plan, part: 'inventory', at: inventoryAt, value: { inventory } });
     return {
-      payload: { ...runPayload(run, false), sections: gcReportSections(report), inventory },
+      payload: { ...planned, sections: sectioned, inventory },
       run,
       parts: { plan, sections, inventory: inventoryAt },
     };
@@ -560,9 +571,17 @@ async function sharedDryRun(
         ? 'Stim: measuring the gc report again in this process, which can take minutes.'
         : 'Stim: no gc report is cached yet; measuring one in this process, which can take minutes.',
     );
-  const { cache } = await sweepGcReport(deps);
+  const { cache } = await sweepGcReport(deps, (part) =>
+    console.error(`Stim: measured the ${PART_NAMES[part.part]} (started ${part.at}).`),
+  );
   return { cache, from: 'scan', saved: saveGcReportCache(cache) };
 }
+
+const PART_NAMES: Record<GcReportPart, string> = {
+  plan: 'maintenance plan',
+  sections: 'storage sections',
+  inventory: 'device inventory',
+};
 
 function cachedPayload(cache: GcReportCache): GcRunPayload {
   return cache.report as unknown as GcRunPayload;

@@ -358,7 +358,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
         );
         return task;
       }),
-    gc: ({ signal, pressure, measureBuildState, budgetMs, record }: EngineGcOptions = {}) => {
+    gc: ({ signal, pressure, measureBuildState, budgetMs, record, onPart }: EngineGcOptions = {}) => {
       if (pressure !== undefined && !GC_LEVELS.includes(pressure))
         return Promise.reject(
           new StimError({
@@ -373,7 +373,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
         async (context) => {
           const deps = { operation: context, easLedgerRoot: easMachineStateRoot(context.env) };
           if (record) {
-            const { cache, payload } = await sweepGcReport(deps);
+            const { cache, payload } = await sweepGcReport(deps, onPart);
             saveGcReportCache(cache);
             return payload;
           }
