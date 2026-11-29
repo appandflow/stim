@@ -18,9 +18,9 @@ registered checkouts, and direct children of the folders in
 recognises it, itself or through a direct child of its `apps`, `examples` or
 `packages` folder, or as a plain Node checkout for one rule only (see "Plain Node
 checkouts"). Discovery registers nothing, writes nothing, recomputes each
-run and never runs `git fetch`. Two more sources, the common tool folders and the
-full scan (see "Tool folders and the full scan"), add checkouts that are only
-reduced.
+run and never runs `git fetch`. The full scan only reports what it finds, and
+worktrees in other tools' folders are outside (see "Tool folders and the full
+scan").
 
 Reason: checkouts no `stim` command ran in can hold most of a disk; an audit of
 one MacBook on 2026-11-11 found 119 of 151 checkouts, 248 GB, unknown to Stim,
@@ -42,9 +42,9 @@ review of #5519, not by the maintainer.
 and `stim gc` act only on registered workspaces (checkouts a `stim` command ran in)
 and on `maintenance.managedFolders`: its recognised direct children, and the linked
 worktrees of their repositories that lie inside a configured root. Nothing is read
-for the registered projects' repositories or the folders holding them, and the tool
-folders and the full scan's finds are not selected. On, discovery is everything the
-rest of this document describes. A scoped `STIM_HOME` behaves as before either
+for the registered projects' repositories or the folders holding them. On, discovery
+is everything the rest of this document describes. At either value no pass selects
+a full-scan find or a worktree in another tool's folder. A scoped `STIM_HOME` behaves as before either
 way: only its own roots, no repository read.
 
 Saved GC marks use these same route rules before a sweep or watch consumes
@@ -57,13 +57,6 @@ probes and use 3-second command deadlines. Filesystem reads use the bounded
 reader. Scoped homes read no repository, and registered-only mark lists skip
 route work. Mark writing and deletion rechecks share callback realpath
 spelling, because Node's promise API uses native spelling (nodejs/node#37737).
-
-Targeted validation does not call the full scan's ancestor-listing validator.
-A root proved only by a stored scan is checked against the sentinel evidence
-that scan saved, without listing its parents (#6109, #6115), and stays kept
-when that evidence is missing or changed. An ordinary current sibling, explicit-root or Git
-route can still prove that root independently. Normal discovery keeps its
-existing scan safety, enumeration and read policy.
 
 Reason: proving that a checkout Stim never ran in is unused needs process, launcher
 and lock reads from outside, where most of the recent cleanup edge cases came from,
@@ -79,7 +72,7 @@ The daemon keeps running the full scan and the census whatever the setting, so
 doctor has sizes to read. With the setting off, the census also computes what
 automatic discovery would select (one `computeDiscovered` with it forced on, in the
 census run only) and lists every
-checkout that adds, except the `~/.codex/worktrees` worktrees, as `untracked`, grouped by its parent folder like the other
+checkout that adds as `untracked`, grouped by its parent folder like the other
 kinds, with the command that adds the folder to `maintenance.managedFolders`. The
 census records the value it classified under (`autoDiscover`; a file without it was
 written with discovery on); a change makes the census due and the report treats the
@@ -93,12 +86,6 @@ setting is off its time counts toward the census run's 90 second budget, which i
 then fixed before it starts; the discovery itself is not cut short, and its reads are
 bounded as the passes' are. With the setting on, the budget starts after discovery,
 as before.
-
-While the setting is off, every path the last scan recorded (revalidated or not)
-still keeps a plain Node worktree that is or holds it reduce-only, as a pending scan
-find does with the setting on (see "Plain Node checkouts"), so a Node worktree reached
-through `maintenance.managedFolders` is never removed over a recorded app. The scan
-paths are only a veto; they are not candidates.
 
 A change to `maintenance.autoDiscover`, `maintenance.managedFolders` or
 `STIM_MAINTENANCE_AUTO_DISCOVER` applies from the next plan. A `stim gc` run or daemon
@@ -134,10 +121,8 @@ outside the findings.
 
 Chosen by the implementing lane, not by the maintainer: the setting's name and
 machine scope, the environment override `STIM_MAINTENANCE_AUTO_DISCOVER`, keeping
-the worktrees of root children inside the root when off, gating the tool folders and
-the scan finds with the rest, keeping the scan and census running when off,
-leaving the `~/.codex/worktrees` worktrees out of `untracked` (so their bytes never
-count toward the suggestion, and no command adopts another tool's folder), the
+the worktrees of root children inside the root when off, keeping the scan and
+census running when off, the
 10 GiB threshold (half the default `maintenance.workspaceOutputsMaxGb`, so the
 suggestion means more than one workspace's worth of output), and a note rather than
 a `costs time` finding.
@@ -150,17 +135,14 @@ checkout folder, a folder that holds a known project, or a
 `maintenance.managedFolders` folder. Nothing under the system temporary directory
 or a dot-folder directly inside the home directory is ever touched, unless it
 lies inside a `maintenance.managedFolders` folder: a path inside such a folder
-is never a protected location, matched after symlinks resolve. The one other
-exception is `~/.codex/worktrees`, whose worktrees are reduce-only (see "Tool
-folders and the full scan"). The home
+is never a protected location, matched after symlinks resolve. The home
 directory and `/` are never a folder that holds known projects. A scoped
 `STIM_HOME` discovers only from its own `maintenance.managedFolders`.
 
 Reason: `git worktree list` also returns worktrees other tools own, such as
 `~/.codex/worktrees`, pin checkouts under a home dot-folder and agent scratch
 folders under the temporary directory. Stim cannot tell what those tools still
-need, so it removes none of them; it reduces only the outputs of the
-`~/.codex/worktrees` ones. A scratch home must not reach the repositories of the real one.
+need, so it acts on none of them. A scratch home must not reach the repositories of the real one.
 
 Maintainer decision: "Def need to fix it if its the case, paths added to
 discover root need to always be considered", 2026-11-14 (#5757), about a folder
@@ -178,7 +160,7 @@ that `maintenance.managedFolders` does not reach (as a direct child of a root, o
 a linked worktree inside one whose main checkout is such a child), keeps its
 node_modules and Pods while it stays,
 unless the machine setting `maintenance.cleanAutoDiscoveredDependencies`
-(default false) is on. This applies to reduce-only finds too.
+(default false) is on.
 Build outputs and the removal of finished worktrees, which takes their
 dependencies with them, do not wait for the setting.
 
@@ -198,51 +180,46 @@ Maintainer decision: "Can setting be clear it is for auto discovery only and not
 
 ## Tool folders and the full scan
 
-With `maintenance.autoDiscover` on, discovery also reads two more sources, and what they find is reduce-only: Stim
-reduces its build outputs by the discovered-checkout rules, and its
-`node_modules` and Pods (a linked worktree's after `idle.dormantDays`, a source
-checkout's after `idle.sourceDormantDays`) only as the section above allows, and
-never removes the checkout or worktree.
+What the full scan finds, and the linked worktrees of known repositories in other
+tools' folders such as `~/.codex/worktrees`, are report-only at every
+`maintenance.autoDiscover` setting: no pass or `stim gc` selects a checkout
+because the scan found it or because it sits in such a folder; only another route
+(a registered workspace, a sibling, a `maintenance.managedFolders` child) brings
+one under the cleanup rules. `stim doctor` lists the scan's finds that no route
+reaches and the command that adds their folder to `maintenance.managedFolders`,
+which is how a folder gets managed. A worktree in another tool's folder is outside
+the folders Stim manages (see "Scope"); `stim gc --dry-run` lists it as such when
+discovery reads its repository.
 
-- Common tool folders: linked worktrees of known repositories in
-  `~/.codex/worktrees`. The list is one constant with that one path.
-- The full scan: a pruned walk of the home folder for checkouts that Stim's
-  project detection recognises and discovery does not reach. The daemon runs it
-  weekly and, while the disk level is above normal, when no scan has run for an
-  hour; a command never runs it. It skips `~/Desktop`, `~/Documents`, `~/Downloads`,
-  `~/Library`, other media folders, symlinks, other volumes, dependency, build
-  and cache folders, dot-folders below the first level and the named tool homes
-  among the home folder's dot-folders (see below), and the Stim home, stops at a recognised project and goes
-  seven levels deep. A folder the system refuses is skipped and recorded, never
-  an error. The result is stored in `maintenance/discovery-scan.json` under the
-  Stim home (when it ran, what it found, what it could not read) and discovery
-  reads that file, so a maintenance pass or `stim gc` never walks the disk.
-  The same cache optionally stores shared safety evidence for the ancestors of
-  found roots: directory device/inode and full-precision modification/change
-  times, the detection sentinel names, and the root's native path identity.
-  A normal scan records it only when the directory identities still match
-  those observed before listing. A targeted saved-mark check reads those named
-  sentinels and their current contents, with bounded reads, and checks identities
-  again; it lists only the selected root and the existing bounded nested project
-  folders, never its parents or siblings. Missing or changed evidence keeps the
-  mark until a normal scan refreshes it (hourly above normal disk pressure,
-  otherwise weekly). Legacy scan entries receive no inferred evidence.
-  Native-Android candidates also prove conventional app ownership through
-  bounded named ancestor manifest reads and canonical `ios`/`android` root
-  checks, up to the first explicit project boundary or the filesystem root.
-  This includes ancestors above home and aliases into the selected root.
-  Recognition then uses the ordinary selected-root operation and ambiguity
-  rules. An unreadable ownership input leaves that candidate unproved; another
-  independently recognized app can still authorize the checkout. No ancestor
-  is listed.
-- Every reduce-only checkout is evaluated on every pass, like a sibling-discovered
-  checkout, and classified from the complete discovery list. A window of 40 per
-  pass was built and removed: filtering by it before classification changed
-  what was protected, twice (a worktree grouped with a nested discover root lost
-  its reduce-only status). Bounding per-pass cost for many checkouts belongs to
-  #5531; the finished-worktree check (`collectWorktreeSweep`) inspects every
-  discovered worktree with git (status, activity, HEAD, unpushed), measured at about
-  0.14 seconds each on one MacBook.
+Reason: the reduce-only class these used to form reached every deleting path,
+needed a veto that kept a plain Node worktree holding a scan path whatever the
+setting, and needed scan-only proofs for saved GC marks. It cost #5764 (26
+commits), #5767 (17 commits), the fixes #5758, #5783 and #5807, and the mark
+proofs of #6087, #6106, #6109 and #6115, and since #6026 turned automatic discovery
+off by default it acted only on a leftover scan file.
+
+Maintainer decision: "Yes do all 4", 2026-11-29, in chat with the coordinator
+(recorded in #6684), answering an audit whose third candidate made what the scan and the tool folders find report-only. It
+replaces the reduce-only reading of the 2026-11-14 decision quoted below.
+
+Treating the tool-folder worktrees as outside, and keeping
+`maintenance.autoDiscover` for siblings and linked worktrees, were the audit's and
+the implementer's reading, not the maintainer's words.
+
+The full scan is a pruned walk of the home folder for checkouts that Stim's
+project detection recognises and discovery does not reach. The daemon runs it
+weekly and, while the disk level is above normal, when no scan has run for an
+hour; a command never runs it. It skips `~/Desktop`, `~/Documents`, `~/Downloads`,
+`~/Library`, other media folders, symlinks, other volumes, dependency, build
+and cache folders, dot-folders below the first level and the named tool homes
+among the home folder's dot-folders (see below), and the Stim home, stops at a recognised project and goes
+seven levels deep. A folder the system refuses is skipped and recorded, never
+an error. The result is stored in `maintenance/discovery-scan.json` under the
+Stim home (when it ran, what it found, what it could not read) and the census
+reads that file, so doctor never walks the disk. When an upgrade changes the census classification,
+commands wait for a fresh classification before giving cleanup advice. The daemon
+reclassifies on its next census tick and retains the old measurements as history.
+
 - An existing scan file that cannot be read (any error other than it not existing)
   stops the scan for that tick and writes nothing, as an unreadable config does;
   one that reads but does not parse, or is another version, is treated as no
@@ -254,13 +231,13 @@ never removes the checkout or worktree.
   denies during the project checks (a manifest, a nested listing) is not a
   structural fact: it lists the folder unreadable, runs no detection on it or
   below it, leaves the scan untruncated and keeps its finds; in revalidation it is
-  `pending`. Discovery
-  revalidates each find before using it: a real folder, not a symlink, on the
+  `pending`. The census
+  revalidates each find before listing it: a real folder, not a symlink, on the
   home volume, below no skipped folder, still recognised.
 - The scan runs after a maintenance pass has acted, so it never delays cleanup.
 
 A folder named in `maintenance.managedFolders` keeps the full rules. A scoped
-`STIM_HOME` discovers nothing from either source.
+`STIM_HOME` never scans.
 
 Reason for entering home dot-folders: checkouts live there too, for example
 about 18 checkouts and 80 GB of Cargo `target/` under `~/.exact/exact2` (#5757),
@@ -271,13 +248,12 @@ named prune list of tool homes, package and build caches and runtimes
 (`.git`, `.npm`, `.yarn`, `.bun`, `.gradle`, `.cargo`, `.rustup`, `.nvm`,
 `.rvm`, `.cache`, `.android`, `.vscode`, `.cursor`, `.agent-device`, `.claude`,
 `.codex` and others in `HOME_DOT_PRUNED`, and by prefix every `.stim*` folder: the Stim
-home and other Stim state, where the build worker's client checkouts must never become
-reduce-only) or named like a cache (`*-cache`).
+home and other Stim state, where the build worker's client checkouts must never be
+reported as the user's) or named like a cache (`*-cache`).
 The list comes from entry counts to depth four on one machine, led by `.gradle`
 (67 thousand), `.agent-device` (45 thousand), the two Metro cache folders
 (25 and 17 thousand), `.npm`, `.bun`, `.rvm` and `.yarn` (15 thousand each).
-`.codex` is reached through its worktrees folder, and the Stim home is never
-scanned. The version managers and package caches `.volta`, `.asdf`, `.mise`,
+The Stim home is never scanned. The version managers and package caches `.volta`, `.asdf`, `.mise`,
 `.fnm`, `.pyenv`, `.rbenv`, `.sdkman`, `.deno`, `.pub-cache` and `.fvm` are
 pruned too: their installs hold thousands of files and no checkouts, and one
 large one could truncate the walk on every run. Dot-folders deeper down
@@ -286,10 +262,8 @@ worktrees.
 
 The coordinator's decision following the review of #5764, not the maintainer's
 words: what the scan finds under a home dot-folder is recorded in the result
-(`dotFolderFound`) and never selected by discovery, so no pass acts on it. The
-protection rule for home dot-folders applies to scan finds in full; the only
-ways into a home dot-folder stay `maintenance.managedFolders` and the tool folder
-list. Reason: Stim cannot tell an installed tool from a checkout there, for
+(`dotFolderFound`) and listed apart from the other scan finds. The only way into
+a home dot-folder is `maintenance.managedFolders`. Reason: Stim cannot tell an installed tool from a checkout there, for
 example a Swift CLI cloned under `~/.mytool` whose launcher on PATH points into
 its ignored `.build/release`; clearing that output once idle would break the
 installed command. The record lets doctor report what the folder holds and the
@@ -322,7 +296,7 @@ once through the bounded reader first. An unsafe folder, or an unsafe result for
 anything detection inspects below it, makes its whole subtree unrecognisable: no
 detection runs on it or below it, and the walk does not descend. A read that does
 not answer ends the scan truncated with the folder unreadable (`truncation: read`),
-or leaves a cached find unselected and in the file. Revalidation applies the same
+or leaves a cached find unlisted and in the file. Revalidation applies the same
 functions to the chain from the home folder to the entry, memoised per discovery
 call, and reads the entry's own metadata (`lstat`, `stat`, `realpath`) through the
 bounded reader. Not bounded, and stated as such: the ancestor reads above the home
@@ -359,17 +333,15 @@ read is retried after an hour whatever the disk level; one that stopped at the f
 cap or the time budget follows the weekly schedule (hourly while the disk level is above
 normal), since a retry would hit the same limit.
 
-Every source (main) checkout, registered or discovered by any route (siblings,
-`maintenance.managedFolders` children, tool folders, the scan), follows the
-existing dormant rule and loses `node_modules` and Pods after
-`idle.sourceDormantDays` (7), a linked worktree's after `idle.dormantDays` (1)
-(`daemon/dependencies.ts` `takeIdleDependencies`, over `idleStageCandidates`'
-discovered list); the maintainer has not confirmed that consequence for the scan
-finds, and the guide wrongly said a main checkout keeps them before this change.
+Every source (main) checkout, registered or discovered (siblings and
+`maintenance.managedFolders` children), follows the existing dormant rule and
+loses `node_modules` and Pods after `idle.sourceDormantDays` (7), a linked
+worktree's after `idle.dormantDays` (1) (`daemon/dependencies.ts`
+`takeIdleDependencies`, over `idleStageCandidates`' discovered list), as
+"Dependencies of auto-found checkouts stay unless turned on" allows.
 
-Reason: on one MacBook `~/.codex/worktrees` held 53 worktrees and 12 GB that
-Stim listed once as outside the folders it manages, with no size and no way
-forward.
+The decisions the scan and the tool folders were built under follow; the
+2026-11-29 decision above makes their finds report-only.
 
 Maintainer decision, 2026-11-14 (#5762), verbatim:
 
@@ -382,34 +354,26 @@ Earlier the same evening, on including common tool folders by default: "Could
 these common paths just be included by default in Discovered checkout".
 
 The 2026-11-20 decision (#6023, quoted in "Automatic discovery is off by default"),
-"lets disable auto discovery by default", supersedes these two for the default:
-the tool folders and the full scan feed discovery only with `maintenance.autoDiscover`
-on. The scan itself still runs, so the census can size what turning it on would add.
+"lets disable auto discovery by default", stands. The 2026-11-29 decision
+replaces the coordinator's earlier reading of these two, under which the tool
+folders and the scan's finds were reduced and never removed.
 
 The coordinator's reading, not the maintainer's words, for the points the
-decision leaves open:
+decision leaves open that still apply:
 
-1. Checkouts found only through a common path or the full scan are reduced and
-   never removed by Stim: build outputs, tagged caches, and a linked worktree's
-   `node_modules` and Pods go by the discovered-checkout rules, and the checkout
-   or worktree itself stays. Removal is what
-   doctor suggests to the person. A folder named in `maintenance.managedFolders`
-   keeps the full discovered rules, removal of finished worktrees included.
-   (Added by the implementing lane, not part of the recorded reading: the rule
-   in force also removes a source checkout's `node_modules` and Pods after
-   `idle.sourceDormantDays`, as the section that states it describes.)
-2. Common paths start with `~/.codex/worktrees`. Other tools' folders are added
-   only with evidence that the tool uses that path.
-3. "Once in a while" is weekly. On low disk the scan runs when a volume's level
+1. Removal of a scan find is what doctor suggests to the person. A folder named
+   in `maintenance.managedFolders` keeps the full discovered rules, removal of
+   finished worktrees included.
+2. "Once in a while" is weekly. On low disk the scan runs when a volume's level
    rises above normal, at most once an hour.
-4. Doctor reads the last scan's result and does not run the scan, so it stays
+3. Doctor reads the last scan's result and does not run the scan, so it stays
    fast.
-5. The line Stim commands print on low disk also names what the scan found, its
+4. The line Stim commands print on low disk also names what the scan found, its
    size and the command that adds it.
-6. `~/Desktop`, `~/Documents` and `~/Downloads` are not scanned. Other volumes are not
+5. `~/Desktop`, `~/Documents` and `~/Downloads` are not scanned. Other volumes are not
    scanned. A folder of checkouts there is named in `maintenance.managedFolders`,
    which `stim doctor` says once the scan has run.
-7. "Idle for a long time" has no number yet.
+6. "Idle for a long time" has no number yet.
 
 Maintainer decision, 2026-11-15 (#5775), supersedes the part of the 2026-11-14
 decision that accepts scanning `~/Documents`. It answers a list of decisions
@@ -463,11 +427,11 @@ maintainer:
   A group whose folder is a root discovery uses, or the setting names now, is shown
   with no adopt command and words saying why its entries are listed. A group in a
   root discovery ignores (a broad one such as `~`) is an ordinary group.
-- Two kinds, worded differently because they are different facts: reduce-only
-  scan finds (Stim reduces their outputs and never removes them), and finds under
-  a home dot-folder (Stim does nothing with them). A third, `untracked`, exists
-  only while automatic discovery is off (see "Automatic discovery is off by
-  default"); the `~/.codex/worktrees` worktrees are never in it. Both are grouped by the
+- Two kinds of scan find, worded differently because they are different facts:
+  `scan` finds (Stim does nothing with them) and finds under a home dot-folder
+  (Stim does nothing with them, and cannot tell a checkout from an installed tool
+  there). A third, `untracked`, exists only while automatic discovery is off (see
+  "Automatic discovery is off by default"). Each is grouped by the
   folder that holds them, the only folder `maintenance.managedFolders` can name to
   adopt them, with a command built from the current value plus that folder and
   quoted for the shell. The home folder and a folder holding it cannot be named, so
@@ -545,8 +509,8 @@ maintainer:
   finished scan, a census made from it and no unchecked find. A project check
   that could not read what decides it (a manifest that does not parse, a listing
   that fails other than by absence) leaves the find unchecked in the same way,
-  while only proof that it is no longer a project drops it. The deleting passes
-  select only a find that is proven a project, as before.
+  while only proof that it is no longer a project drops it. No deleting pass
+  selects a find.
 - The measuring walk is told the directory exists (`knownToExist`), because the
   census established that through the bounded reader; `refreshMeasure` makes no
   other synchronous call on the measured path (its cache, failure and claim files
@@ -568,15 +532,15 @@ maintainer:
   any other census error is contained and logged once as `maintenance_failure`.
 - The low-disk line is a second stderr line after the existing one, at critical
   only, never on stdout or in JSON. It gives the total (with "at least" while some
-  is unmeasured) and the command for the largest reduce-only or untracked folder; a
+  is unmeasured) and the command for the largest scan or untracked folder; a
   dot-folder group counts in the total and is never the one named.
 - Doctor shows it as a section outside the findings, so it never changes a PASS or
   the count, and carries it in `--json` as `discovery`, an internal field. The
   suggestion to turn automatic discovery on is a finding (see "Automatic discovery
   is off by default"). Doctor
   runs only inside a project, so the section does too.
-- The worktrees in `~/.codex/worktrees` reach discovery through git as reduce-only
-  worktrees and are not scan finds, so they are not listed.
+- The worktrees in `~/.codex/worktrees` are not scan finds, so they are not
+  listed here; `stim gc --dry-run` lists them as outside the folders Stim manages.
 
 Open for the maintainer: whether the last git activity date is enough for "delete if
 idle for long time", or Stim should offer more (it states no number and does not
@@ -644,14 +608,16 @@ neither is the maintainer's.
 
 A discovered linked worktree follows the registered-workspace rules for build
 outputs, dependencies and removal: it goes once finished and clean, as a
-registered one does. Removal adds three reads, at every pressure level, critical
+registered one does. Removal adds two reads, at every pressure level, critical
 included, checked again under the removal locks:
 
 - no agent session in it, followed by a fresh check for processes running from it;
 - no tracked file marked `assume-unchanged`, or `skip-worktree` with the file
-  on disk;
-- its `pnpm patch` edit folders and Solana keypairs copied aside first (LLP 0002,
-  rescue copies). The same walk keeps a nested Git checkout outside node_modules.
+  on disk.
+
+Its `pnpm patch` edit folders and Solana keypairs are copied aside first, as for
+every removal (LLP 0002, rescue copies). The same walk keeps a nested Git
+checkout outside `node_modules`.
 
 A dirty discovered worktree is kept, never archived. Any change to a tracked
 file keeps it: a registered worktree may lose a `Podfile.lock` change proven to
@@ -659,11 +625,12 @@ be `pod install` output (LLP 0002), and a discovered one gets no such exclusion.
 
 Removal does not walk the worktree's files for recent writes, and a worktree
 inside a dot-folder of its repository, such as `.claude/worktrees`, is removed
-like any other. The worst case is a merged, clean, idle worktree another tool
-created, whose tool then lists a stale entry. `idle.dormantDays` no longer gates
-removal either: a clean worktree with no commits of its own goes once its git
-writes are older than the registered rules' grace, as a registered one does. The source walk still gates the
-dormant build outputs of a checkout with no Stim record (see "The source scan
+like any other, so another tool may list a stale entry. `idle.dormantDays` no
+longer gates removal either: a clean worktree with no commits of its own, merged
+or not, goes once its git writes are older than the registered rules' grace
+(about two hours by default) and no agent session is in it, as a registered one
+does. The worst case is recreating such a worktree and reinstalling its
+dependencies. The source walk still gates the dormant build outputs of a checkout with no Stim record (see "The source scan
 has a time budget").
 
 Reason: a non-ignored edit already makes a worktree dirty, so the walk added only
@@ -739,10 +706,8 @@ log, and their main checkouts are never acted on. `stim gc --dry-run` lists the
 worktrees with the removal verdict, not among the discovered checkouts. The full scan
 does not look for them (it still stops only at an app project), the census ignores
 them when deciding what another route covers, and their worktrees outside the
-managed folders are not listed as outside. A Node worktree the full scan also found
-as an app stays that scan find, reduce-only, as before; one that holds a scan find is
-kept by the finished-worktree check, which treats the worktree as reduce-only. So is a
-Node worktree that is or holds a scan find whose revalidation did not settle.
+managed folders are not listed as outside. What the full scan found plays no part
+in their removal.
 
 Dormant `node_modules` reduction, the other half of the request, is not done here:
 the review of #5969 found that the linked-worktree route skips the regenerable-folder
@@ -883,7 +848,7 @@ rather than ending at a release.
 
 ## Links
 
-- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683. Pull request: #5519.
+- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683, #6684. Pull request: #5519.
 - Code: `packages/stim-cli/src/workspace/discovery.ts`,
   `packages/stim-cli/src/workspace/discovery-scan.ts`,
   `packages/stim-cli/src/workspace/discovery-census.ts`,

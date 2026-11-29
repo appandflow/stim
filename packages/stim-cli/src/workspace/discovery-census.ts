@@ -477,7 +477,14 @@ export async function runDiscoveryCensusIfDue(
     const last = file.status === 'read' ? file.census : null;
     const automatic = autoDiscoverEnabled(config, operation.env);
     if (
-      !censusDue(last, scanFile.scan.ranAt, roots, now, canonicalPath(homedir()), automatic) ||
+      !censusDue(
+        last?.version === 1 ? null : last,
+        scanFile.scan.ranAt,
+        roots,
+        now,
+        canonicalPath(homedir()),
+        automatic,
+      ) ||
       (now >= attempted.at && now - attempted.at < HOUR_MS)
     )
       return;
@@ -485,7 +492,8 @@ export async function runDiscoveryCensusIfDue(
     // @ref LLP 0004#automatic-discovery-is-off-by-default -- the forced discovery runs at most daily, inside the budget
     const offDeadline = automatic ? null : Date.now() + budgetMs;
     const reuse =
-      last?.autoDiscover === false &&
+      last?.version === 2 &&
+      last.autoDiscover === false &&
       !last.finds.some(({ kind }) => kind === 'unchecked') &&
       last.untrackedAt !== undefined &&
       now >= last.untrackedAt &&
@@ -511,7 +519,7 @@ export async function runDiscoveryCensusIfDue(
       placement: Pick<CensusFind, 'path' | 'kind' | 'folder' | 'adoptable'>;
     }> = [];
     const groups: Array<[CensusFind['kind'], string[]]> = [
-      ['reduce-only', finds.reduceOnly],
+      ['scan', finds.scanFinds],
       ['dot-folder', finds.dotFolder],
       ['untracked', finds.untracked],
       ['unchecked', finds.unchecked],
@@ -562,7 +570,7 @@ export async function runDiscoveryCensusIfDue(
     }
     operation.signal.throwIfAborted();
     writeCensus({
-      version: 1,
+      version: 2,
       at: now,
       scanRanAt: finds.scanRanAt,
       roots,

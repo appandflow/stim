@@ -12,12 +12,16 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readRescuedCopies } from '@stim-cli/core/state';
+import { readDiscoveryCensusFile, readDiscoveryScanFile, readRescuedCopies } from '@stim-cli/core/state';
 import { saveConfig, upsertProject } from '../workspace/config.ts';
 import { collectWorktreeSweep, removeWorktrees } from '../commands/gc/worktrees.ts';
 import { discoveredRemovalHold } from '../workspace/discovered-removal.ts';
 import * as reads from '../workspace/discovered-reads.ts';
 import { worktreeInScope } from '../workspace/discovery.ts';
+import { runDiscoveryCensusIfDue } from '../workspace/discovery-census.ts';
+import { discoveryLines, discoveryReport } from '../workspace/discovery-report.ts';
+import { runDiscoveryScanIfDue } from '../workspace/discovery-scan.ts';
+import { testContext } from './_context.ts';
 
 vi.mock('../workspace/protected-locations.ts', () => ({
   isProtectedLocation: () => false,
@@ -143,7 +147,7 @@ describe('a discovered worktree on the removal path', () => {
   it('does not hold a worktree another tool keeps in a dot-folder of the main checkout', async () => {
     const task = worktree('task', false, join(main, '.claude', 'worktrees'));
     const quiet = { processes: async () => ({ commands: [], cwds: [] }), sessions: async () => [] };
-    expect(await discoveredRemovalHold(task, { main, reads: quiet, reduceOnly: false })).toBeNull();
+    expect(await discoveredRemovalHold(task, { main, reads: quiet })).toBeNull();
   });
 
   it('keeps a hand edit to a tracked project.pbxproj as dirty work', async () => {
@@ -287,6 +291,55 @@ describe('a worktree of a plain Node repository on the removal path', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(base, { recursive: true, force: true });
+  });
+
+  it('warns that a scan-reported nested Expo app can go with its managed Node worktree', async () => {
+    vi.spyOn(reads, 'discoveredReads').mockImplementation(() => ({
+      processes: async () => ({ commands: [], cwds: [] }),
+      sessions: async () => [],
+    }));
+    const demo = 'tools/demo';
+    mkdirSync(join(main, demo), { recursive: true });
+    writeFileSync(join(main, demo, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+    writeFileSync(join(main, '.gitignore'), 'node_modules/\n.env\n');
+    git(main, 'add', '-A');
+    git(main, 'commit', '-qm', 'add demo');
+    git(main, 'push', '-q');
+    const holder = worktree('done');
+    const app = join(holder, demo);
+    writeFileSync(join(app, '.env'), 'FIXTURE_ONLY=1');
+    age(holder);
+    vi.stubEnv('HOME', base);
+    vi.stubEnv('USERPROFILE', base);
+    vi.stubEnv('STIM_HOME', '');
+    const managedFolders = [join(base, 'roots')];
+    saveConfig({ version: 2, projects: {}, repos: {}, maintenance: { autoDiscover: false, managedFolders } });
+    const operation = testContext({ env: {} });
+    const now = Date.now();
+    await runDiscoveryScanIfDue(
+      { operation, measured: { measurement: { disk: [{ volume: '/', freeMb: 500_000 }] } } },
+      { home: base, now, attempted: { at: 0 } },
+    );
+    await runDiscoveryCensusIfDue({ operation }, { now, attempted: { at: 0 } });
+    const report = discoveryReport({
+      scan: readDiscoveryScanFile(),
+      census: readDiscoveryCensusFile(),
+      setting: { value: managedFolders, error: null },
+      autoDiscover: false,
+      home: base,
+      canonical: null,
+    });
+    expect(report.groups.find(({ members }) => members.some(({ path }) => path === app))?.kind).toBe('scan');
+    expect(discoveryLines(report, base).join('\n')).toContain(
+      'Cleanup can still remove them with an enclosing managed worktree.',
+    );
+
+    const planned = await collectWorktreeSweep({ idle: false, olderThan: null, now, refresh: false, operation });
+    expect(planned.worktrees.find(({ path }) => path === holder)).toMatchObject({ discovered: true, skipped: null });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await removeWorktrees(planned, { now, operation });
+    expect(existsSync(join(app, '.env'))).toBe(false);
   });
 
   it('removes a finished one with its node_modules, and one with an unfinished pnpm patch after copying it aside, and keeps a dirty one', async () => {

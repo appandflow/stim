@@ -12,11 +12,11 @@ export const REFRESH_MS: number = 24 * 60 * 60_000;
 interface UnmanagedGroup {
   folder: string;
   /**
-   * `reduce-only`: Stim reduces their build output and never removes them. `dot-folder`: Stim does nothing with them.
+   * `scan`: report-only full scan finds. `dot-folder`: the same, under a home dot-folder.
    * `untracked`: only automatic discovery would reach them, and it is off, so Stim does nothing with them.
    * `unchecked`: a read did not answer, so whether they are still checkouts, and managed, is not known this time.
    */
-  kind: 'reduce-only' | 'dot-folder' | 'untracked' | 'unchecked';
+  kind: 'scan' | 'dot-folder' | 'untracked' | 'unchecked';
   checkouts: number;
   /** The bytes of the build directories that were measured; a lower bound while `failed`, `partial` or `notMeasuredYet` is above 0, or the list is not `complete`. */
   bytes: number;
@@ -104,7 +104,7 @@ export function adoptCommand(setting: DiscoverRootsValue, ...folders: string[]):
   return `stim settings set ${DISCOVER_ROOTS_KEY} ${shellQuote(JSON.stringify([...setting.value, ...folders]))} --scope machine`;
 }
 
-const KIND_ORDER = { untracked: 0, 'reduce-only': 1, 'dot-folder': 2, unchecked: 3 };
+const KIND_ORDER = { untracked: 0, scan: 1, 'dot-folder': 2, unchecked: 3 };
 
 function groupOf(
   first: CensusFind,
@@ -202,7 +202,7 @@ export function discoveryReport({
   const base = { scan: summary, censusCurrent: false, rootsChangedSinceCensus: false, complete: false, groups: [] };
   if (summary.status !== 'read') return { ...base, census: 'none', censusAt: null };
   if (census.status !== 'read') return { ...base, census: census.status, censusAt: null };
-  if (!census.census) return { ...base, census: 'unusable', censusAt: null };
+  if (!census.census || census.census.version === 1) return { ...base, census: 'unusable', censusAt: null };
   const lexical = rootsOf(setting, home);
   const recorded = census.census.roots;
   const unchanged =
@@ -354,9 +354,9 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
       lines.push(
         group.kind === 'untracked'
           ? '  Automatic discovery (maintenance.autoDiscover) is off, so Stim does nothing with them. Adding the folder to maintenance.managedFolders applies the discovered-checkout rules, which include removing finished linked worktrees:'
-          : group.kind === 'reduce-only'
-            ? '  Stim reduces their build output when idle and never removes them. Adding the folder to maintenance.managedFolders applies the full discovered-checkout rules, which include removing finished linked worktrees:'
-            : '  Under a home dot-folder, where Stim cannot tell a checkout from an installed tool, so it does nothing with them. Adding the folder to maintenance.managedFolders lets Stim reduce their build output and, for linked worktrees, remove finished ones:',
+          : group.kind === 'scan'
+            ? '  The full scan only reports these checkouts. Cleanup can still remove them with an enclosing managed worktree. Adding the folder to maintenance.managedFolders applies the discovered-checkout rules, which include removing finished linked worktrees:'
+            : '  Under a home dot-folder, where Stim cannot tell a checkout from an installed tool. Cleanup can still remove them with an enclosing managed worktree. Adding the folder to maintenance.managedFolders lets Stim reduce their build output and, for linked worktrees, remove finished ones:',
       );
       lines.push(
         group.command
@@ -372,7 +372,7 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
       lines.push(
         `  ${shorten(path, home)}: last git activity ${gitActivityAt === null ? 'unknown' : gitActivityAt.slice(0, 10)}`,
       );
-    if ((group.kind === 'reduce-only' || group.kind === 'untracked') && !outdated)
+    if ((group.kind === 'scan' || group.kind === 'untracked') && !outdated)
       lines.push(
         '  Stim has not checked whether they are in use or hold uncommitted or unpushed work; last git activity is when git last wrote there and says nothing about edits made without it; delete a checkout you no longer need yourself, after checking that.',
       );
@@ -382,7 +382,7 @@ export function discoveryLines(report: DiscoveryReport, home: string): string[] 
 
 /**
  * The extra line of the low-disk warning: how much the unmanaged checkouts hold and the one command that adds the largest
- * reduce-only or untracked folder. Null when no checkout has a measured build directory. Dot-folder finds count toward the total but
+ * scan or untracked folder. Null when no checkout has a measured build directory. Dot-folder finds count toward the total but
  * are never the one named, since adopting them gives a tool home the full discovered rules.
  */
 export function lowDiskLine(report: DiscoveryReport, home: string): string | null {
@@ -390,7 +390,7 @@ export function lowDiskLine(report: DiscoveryReport, home: string): string | nul
   if (total === 0 || report.rootsChangedSinceCensus) return null;
   const qualifier = report.complete ? '' : 'at least ';
   const largest = report.groups
-    .filter((group) => (group.kind === 'reduce-only' || group.kind === 'untracked') && group.command && group.bytes > 0)
+    .filter((group) => (group.kind === 'scan' || group.kind === 'untracked') && group.command && group.bytes > 0)
     .toSorted((a, b) => b.bytes - a.bytes)[0];
   const holding = `Stim: checkouts it does not fully manage hold ${qualifier}${gb(total)} of build output`;
   if (!largest?.command) return `${holding}; stim doctor lists them.`;

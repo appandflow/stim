@@ -9,15 +9,8 @@ import { runningFromReason } from './running-from.ts';
  */
 export async function discoveredRemovalHold(
   path: string,
-  {
-    main,
-    reads,
-    reduceOnly,
-    signal,
-  }: { main: string | null; reads: DiscoveredReads; reduceOnly: boolean; signal?: AbortSignal },
+  { main, reads, signal }: { main: string | null; reads: DiscoveredReads; signal?: AbortSignal },
 ): Promise<string | null> {
-  if (reduceOnly)
-    return 'it was found in a tool folder or by the full scan, so Stim reduces its outputs and never removes it';
   if (!main) return 'its main checkout is unknown, so another tool may manage it';
   const sessions = await reads.sessions(path, Date.now());
   const running = runningFromReason(path, await reads.processes());

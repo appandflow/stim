@@ -6,6 +6,7 @@ import type { GcMark, GcMarkCandidate } from '@stim-cli/core/state';
 import { targetedCheckouts } from '../workspace/discovery.ts';
 import type { Config } from '../workspace/config.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
+import { absent } from '../workspace/scan-rules.ts';
 import { answered } from '../workspace/bounded-read.ts';
 import { resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 
@@ -82,11 +83,14 @@ export async function discoveredCargoHolders(
   config: Config,
   marks: readonly GcMark[],
   operation?: StimContext,
+  unanswered?: () => void,
 ): Promise<Set<string>> {
   const vias = [...new Set(marks.flatMap((mark) => mark.cargoVia ?? []))];
   const allowed = new Set<string>();
   if (!vias.length) return allowed;
-  const current = new Set((await targetedCheckouts(config, listedRoots(), vias, operation)).map(({ path }) => path));
+  const current = new Set(
+    (await targetedCheckouts(config, listedRoots(), vias, operation, { unanswered })).map(({ path }) => path),
+  );
   const holders = new Map<string, Promise<string | null>>();
   for (const mark of marks) {
     operation?.signal.throwIfAborted();
@@ -96,7 +100,7 @@ export async function discoveredCargoHolders(
       for (const via of mark.cargoVia) {
         if (!current.has(via)) continue;
         let holder = holders.get(via);
-        if (!holder) holders.set(via, (holder = currentCargoHolder(via, operation)));
+        if (!holder) holders.set(via, (holder = currentCargoHolder(via, operation, unanswered)));
         if ((await holder) === identity) {
           allowed.add(mark.root);
           break;
@@ -105,6 +109,7 @@ export async function discoveredCargoHolders(
     } catch (error) {
       if (isClaimUnavailable(error) && 'reportCleanup' in error) throw error;
       operation?.signal.throwIfAborted();
+      if (!absent(error)) unanswered?.();
     }
   }
   return allowed;

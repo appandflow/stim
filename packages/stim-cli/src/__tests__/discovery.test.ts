@@ -14,8 +14,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
-import { collectWorktreeSweep } from '../commands/gc/worktrees.ts';
-import { saveConfig } from '../workspace/config.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { answered, hungRead } from '../workspace/bounded-read.ts';
@@ -601,133 +599,12 @@ describe('discoverCheckouts', () => {
     expect(await discoveredOutside(config, [repo])).toEqual([]);
   });
 
-  it.each([true, false])(
-    'keeps a Node worktree that is or holds a full-scan find, checked or pending, reduce-only in discovery and in the removal check, with maintenance.autoDiscover %s',
-    async (autoDiscover) => {
-      vi.stubEnv('STIM_HOME', '');
-      vi.stubEnv('HOME', join(base, 'home'));
-      vi.stubEnv('USERPROFILE', join(base, 'home'));
-      const dev = join(base, 'home', 'dev');
-      const cli = join(dev, 'cli');
-      mkdirSync(cli, { recursive: true });
-      writeFileSync(join(cli, 'package.json'), JSON.stringify({ name: 'cli' }));
-      git(cli, 'init', '-q', '-b', 'main');
-      git(cli, 'add', '-A');
-      git(cli, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init');
-      mkdirSync(join(dev, 'wts'));
-      const mobile = join(dev, 'wts', 'mobile');
-      git(cli, 'worktree', 'add', '-q', '-b', 'mobile', mobile);
-      app(mobile);
-      const tool = join(dev, 'wts', 'tool');
-      git(cli, 'worktree', 'add', '-q', '-b', 'tool', tool);
-      app(join(tool, 'mobile'));
-      const broken = join(dev, 'wts', 'broken');
-      git(cli, 'worktree', 'add', '-q', '-b', 'broken', broken);
-      writeFileSync(join(broken, 'package.json'), '{ not json');
-      const holder = join(dev, 'wts', 'holder');
-      git(cli, 'worktree', 'add', '-q', '-b', 'holder', holder);
-      mkdirSync(join(holder, 'mobile'));
-      writeFileSync(join(holder, 'mobile', 'package.json'), '{ not json');
-      mkdirSync(join(base, 'home', '.stim', 'maintenance'), { recursive: true });
-      writeFileSync(
-        join(base, 'home', '.stim', 'maintenance', 'discovery-scan.json'),
-        JSON.stringify({
-          version: 2,
-          completedAt: 1,
-          lowScanAt: 0,
-          ranAt: 1,
-          durationMs: 1,
-          trigger: 'weekly',
-          visited: 1,
-          found: [mobile, join(tool, 'mobile'), broken, join(holder, 'mobile')],
-          dotFolderFound: [],
-          unreadable: [],
-          truncated: false,
-          truncation: 'none',
-        }),
-      );
-      const config: Config = { maintenance: { autoDiscover, managedFolders: [dev] }, projects: {}, repos: {} };
-
-      for (const select of autoDiscover ? [{}, { nodeWorktrees: true }] : [{ nodeWorktrees: true }])
-        expect((await discoverCheckouts(config, [], undefined, select)).filter(({ path }) => path === mobile)).toEqual([
-          expect.objectContaining({ origin: autoDiscover ? 'scan' : 'worktree', reduceOnly: true }),
-        ]);
-      expect(
-        (await targetedCheckouts(config, [], [mobile], undefined, { nodeWorktrees: true })).map(
-          ({ path, reduceOnly }) => ({ path, reduceOnly }),
-        ),
-      ).toEqual([{ path: mobile, reduceOnly: autoDiscover ? undefined : true }]);
-      saveConfig({ version: 2, ...config });
-      const sweep = await collectWorktreeSweep({ idle: false, olderThan: null, now: Date.now(), refresh: false });
-      expect(
-        (await discoverCheckouts(config, [], undefined, { nodeWorktrees: true }))
-          .filter(({ path }) => path === broken || path === holder)
-          .map(({ path, reduceOnly }) => [path, reduceOnly]),
-      ).toEqual([
-        [broken, true],
-        [holder, true],
-      ]);
-      for (const path of [mobile, tool, broken, holder])
-        expect(sweep.worktrees.find((entry) => entry.path === path)).toMatchObject({
-          discovered: true,
-          reduceOnly: true,
-        });
-    },
-  );
-
-  it('takes the checkouts of the last full scan as reduce-only in an unscoped home, and none in a scoped one', async () => {
+  it('never selects a checkout the last full scan found, with maintenance.autoDiscover on', async () => {
     vi.stubEnv('STIM_HOME', '');
     vi.stubEnv('HOME', join(base, 'home'));
     vi.stubEnv('USERPROFILE', join(base, 'home'));
-    const docs = join(base, 'home', 'projects', 'old-app');
-    app(docs);
-    mkdirSync(join(base, 'home', '.stim', 'maintenance'), { recursive: true });
-    const scan = {
-      version: 2,
-      completedAt: 1,
-      lowScanAt: 0,
-      ranAt: 1,
-      durationMs: 1,
-      trigger: 'weekly',
-      visited: 1,
-      found: [docs, join(base, 'gone')],
-      dotFolderFound: [],
-      unreadable: [],
-      truncated: false,
-      truncation: 'none',
-    };
-    writeFileSync(join(base, 'home', '.stim', 'maintenance', 'discovery-scan.json'), JSON.stringify(scan));
-    vi.mocked(lstat).mockClear();
-    vi.mocked(readdir).mockClear();
-    expect(
-      await targetedCheckouts({ projects: {}, repos: {}, maintenance: { autoDiscover: true } }, [], [docs]),
-    ).toEqual([]);
-    expect(vi.mocked(readdir).mock.calls.map(([path]) => String(path))).not.toContain(join(base, 'home'));
-    expect(vi.mocked(readdir).mock.calls.map(([path]) => String(path))).not.toContain(join(base, 'home', 'projects'));
-    expect(vi.mocked(lstat).mock.calls.map(([path]) => String(path))).not.toContain(join(base, 'gone'));
-    expect(
-      (await discoverCheckouts({ projects: {}, repos: {}, maintenance: { autoDiscover: true } }, [])).map(
-        ({ path, origin, reduceOnly }) => [path, origin, reduceOnly],
-      ),
-    ).toEqual([[docs, 'scan', true]]);
-    vi.stubEnv('STIM_HOME', join(base, 'scoped'));
-    expect(
-      await discoverCheckouts(
-        { projects: {}, repos: {}, maintenance: { autoDiscover: true } },
-        [],
-        testContext({ env: { STIM_HOME: join(base, 'scoped') } }),
-      ),
-    ).toEqual([]);
-  });
-
-  it('drops a find an earlier scan recorded under ~/Documents, but keeps a root named there', async () => {
-    vi.stubEnv('STIM_HOME', '');
-    vi.stubEnv('HOME', join(base, 'home'));
-    vi.stubEnv('USERPROFILE', join(base, 'home'));
-    const recorded = join(base, 'home', 'Documents', 'old-app');
-    const root = join(base, 'home', 'Documents', 'work');
-    app(recorded);
-    app(join(root, 'app'));
+    const found = join(base, 'home', 'projects', 'old-app');
+    app(found);
     mkdirSync(join(base, 'home', '.stim', 'maintenance'), { recursive: true });
     writeFileSync(
       join(base, 'home', '.stim', 'maintenance', 'discovery-scan.json'),
@@ -739,17 +616,16 @@ describe('discoverCheckouts', () => {
         durationMs: 1,
         trigger: 'weekly',
         visited: 1,
-        found: [recorded, join(root, 'app')],
+        found: [found],
         dotFolderFound: [],
         unreadable: [],
         truncated: false,
         truncation: 'none',
       }),
     );
-    const config: Config = { maintenance: { autoDiscover: true, managedFolders: [root] }, projects: {}, repos: {} };
-    expect((await discoverCheckouts(config, [])).map(({ path, origin }) => [path, origin])).toEqual([
-      [join(root, 'app'), 'root'],
-    ]);
+    const config: Config = { projects: {}, repos: {}, maintenance: { autoDiscover: true } };
+    expect(await discoverCheckouts(config, [], undefined, { nodeWorktrees: true })).toEqual([]);
+    expect(await targetedCheckouts(config, [], [found])).toEqual([]);
   });
 
   it('never takes the home directory as a folder that holds known projects', async () => {

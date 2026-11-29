@@ -1156,7 +1156,7 @@ describe('gc marks written by the lane', () => {
       const operation = testContext();
       const worktrees = await artifacts.artifactWorktreesFor(operation);
       const keys = worktrees.find(({ path }) => path === linked)?.keys ?? [];
-      const candidate = { worktree: linked, path: modules, keys, locked: false, reduceOnly: false };
+      const candidate = { worktree: linked, path: modules, keys, locked: false };
 
       const result = await clearDependency(
         { candidate, source: false, workspace: linked, bytes: null, privateBytes: null },
@@ -1333,10 +1333,10 @@ describe('gc marks written by the lane', () => {
     await write({ path: root, at: initial, lastActivityAt: null, kept: null });
     const observe = dependencyMarkObserver(config, { ...reading, operation: testContext() }, async () => {});
     const inventory = (at: number) => ({
-      worktree: { path: root, keys: [root], linked: false, locked: false, reduceOnly: false },
+      worktree: { path: root, keys: [root], linked: false, locked: false },
       at,
       complete: true,
-      candidates: [{ candidate: { worktree: root, path, keys: [root], locked: false, reduceOnly: false }, keep: null }],
+      candidates: [{ candidate: { worktree: root, path, keys: [root], locked: false }, keep: null }],
     });
     await observe(inventory(initial));
     const dirtyAt = new Date(initial + 1).toISOString();

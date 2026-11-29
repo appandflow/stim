@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as worktrees from '../workspace/worktree.ts';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import * as protectedLocations from '../workspace/protected-locations.ts';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -275,4 +276,238 @@ test('candidate coverage uses the same authorized file batch and cached subtype 
       .toSorted(),
   ).toEqual([gcMarkFile(root), gcMarkFile(excluded)].toSorted());
   expect(vi.mocked(readdir).mock.calls.map(([path]) => String(path))).toEqual([dirname(gcMarkFile(root))]);
+});
+
+test.each([
+  { automatic: false, git: false, nested: false, complete: true },
+  { automatic: false, git: false, nested: true, complete: true },
+  { automatic: true, git: true, nested: false, complete: true },
+  { automatic: true, git: false, nested: false, complete: false },
+])(
+  'retired scan mark coverage reflects discovery scope (autoDiscover=$automatic, git=$git, nested=$nested)',
+  async ({ automatic, git, nested, complete }) => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+    if (git) execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+    const valid = record();
+    const managed = join(base, 'managed');
+    const retired = join(nested ? managed : base, 'projects', 'scan-only');
+    mkdirSync(retired, { recursive: true });
+    if (!nested) mkdirSync(managed);
+    writeFileSync(join(retired, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+    const old: GcMark = {
+      ...valid,
+      root: retired,
+      candidates: [
+        {
+          kind: 'outputs',
+          path: join(retired, 'android', 'build'),
+          device: 1,
+          bytes: 4096,
+          measuredAt: valid.markedAt,
+        },
+      ],
+    };
+    writeFileSync(gcMarkFile(retired), JSON.stringify(old));
+    const alias = join(base, 'alias');
+    symlinkSync(join(base, 'offline'), alias, 'junction');
+    config.maintenance = { autoDiscover: automatic, managedFolders: [managed, alias] };
+    expect(await outputMarkBatch(config, testContext({ env: {} }))).toEqual({
+      marks: [valid],
+      complete,
+      listed: true,
+    });
+  },
+);
+
+test('an unreadable managed child keeps saved coverage partial', async () => {
+  const valid = record();
+  const managed = join(base, 'managed');
+  const child = join(managed, 'child');
+  mkdirSync(child, { recursive: true });
+  writeFileSync(join(child, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+  writeFileSync(gcMarkFile(child), JSON.stringify({ ...valid, root: child }));
+  config.maintenance = { autoDiscover: false, managedFolders: [managed] };
+  const { readdir: read } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  vi.mocked(readdir).mockImplementation((path, options) => {
+    if (path === child) return Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    return read(path, options);
+  });
+  expect(await outputMarkBatch(config, testContext())).toEqual({ marks: [valid], complete: false, listed: true });
+  vi.mocked(readdir).mockImplementation(read);
+  const retried = await outputMarkBatch(config, testContext());
+  expect(retried.complete).toBe(true);
+  expect(retried.marks.map((mark) => mark.root)).toContain(child);
+});
+
+const offlineSavedMarkLayouts = [
+  'direct',
+  'mountpoint remains',
+  'managed child mountpoint',
+  'symlink',
+  'symlink ancestor',
+  'automatic sibling',
+  'automatic sibling mountpoint',
+];
+
+test.each(offlineSavedMarkLayouts)(
+  'saved coverage is unavailable while a volume with saved marks is offline (%s)',
+  async (layout) => {
+    const mark = record();
+    rmSync(gcMarkFile(root));
+    config.projects = {};
+    const volume = join(base, 'external');
+    const projects = join(volume, 'projects');
+    const app = join(projects, 'demo');
+    mkdirSync(app, { recursive: true });
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+    writeFileSync(gcMarkFile(app), JSON.stringify({ ...mark, root: app }));
+    const childMountpoint = layout.endsWith(' mountpoint');
+    if (layout.startsWith('automatic sibling')) {
+      vi.spyOn(protectedLocations, 'isProtectedLocation').mockReturnValue(false);
+      const known = join(projects, 'known');
+      mkdirSync(known);
+      writeFileSync(join(known, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: known });
+      execFileSync(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'],
+        {
+          cwd: known,
+        },
+      );
+      config.projects[known] = {};
+      config.maintenance = { autoDiscover: true };
+    } else {
+      const alias = join(base, 'alias');
+      const direct = layout === 'direct' || layout === 'mountpoint remains' || childMountpoint;
+      if (!direct) symlinkSync(layout === 'symlink' ? projects : volume, alias, 'junction');
+      const managed = direct ? projects : layout === 'symlink' ? alias : join(alias, 'projects');
+      config.maintenance = { autoDiscover: false, managedFolders: [managed] };
+    }
+    const read = () => readMarkHealth(config, testContext({ env: {} }));
+    expect((await read()).marks).toMatchObject({ state: 'ready', checkedRoots: 1 });
+    const disconnected = childMountpoint ? app : volume;
+    const mountpoint = childMountpoint ? app : layout === 'mountpoint remains' ? projects : undefined;
+    renameSync(disconnected, join(base, 'offline'));
+    if (mountpoint) mkdirSync(mountpoint, { recursive: true });
+    const offline = (await read()).marks;
+    if (mountpoint) rmSync(mountpoint, { recursive: true });
+    renameSync(join(base, 'offline'), disconnected);
+    expect((await read()).marks).toMatchObject({ state: 'ready', checkedRoots: 1 });
+    expect(offline).toMatchObject({
+      state: 'unavailable',
+      candidates: { readState: 'partial', outputs: { state: 'unavailable' } },
+    });
+  },
+);
+
+test('saved coverage stays partial at an empty mountpoint for a nested managed worktree', async () => {
+  const valid = record();
+  const managed = join(base, 'managed');
+  const source = join(managed, 'source');
+  const linked = join(managed, 'worktrees', 'linked');
+  mkdirSync(source, { recursive: true });
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: source });
+  execFileSync('git', ['add', 'package.json'], { cwd: source });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: source });
+  execFileSync('git', ['worktree', 'add', '-qb', 'linked', linked], { cwd: source });
+  const linkedMark = { ...valid, root: linked };
+  writeFileSync(gcMarkFile(linked), JSON.stringify(linkedMark));
+  config.maintenance = { autoDiscover: false, managedFolders: [managed] };
+  const read = () => outputMarkBatch(config, testContext({ env: {} }));
+  expect(await read()).toEqual({ marks: expect.arrayContaining([valid, linkedMark]), complete: true, listed: true });
+
+  const offline = join(base, 'offline-linked');
+  renameSync(linked, offline);
+  mkdirSync(linked);
+  expect(worktrees.listWorktrees(source)).toContainEqual(expect.objectContaining({ path: linked, prunable: true }));
+  expect(await read()).toEqual({ marks: [valid], complete: false, listed: true });
+});
+
+test('saved coverage is unavailable when the registered or nested linked worktree goes offline', async () => {
+  const mark = record();
+  rmSync(gcMarkFile(root));
+  const registered = join(base, 'registered');
+  const linked = join(root, 'worktrees', 'linked');
+  vi.spyOn(protectedLocations, 'isProtectedLocation').mockReturnValue(false);
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init'], {
+    cwd: root,
+  });
+  execFileSync('git', ['worktree', 'add', '-qb', 'registered', registered], { cwd: root });
+  execFileSync('git', ['worktree', 'add', '-qb', 'linked', linked], { cwd: root });
+  writeFileSync(
+    gcMarkFile(linked),
+    JSON.stringify({
+      ...mark,
+      root: linked,
+      candidates: [{ kind: 'outputs', path: join(linked, 'build'), device: 1, bytes: 4096, measuredAt: mark.markedAt }],
+    }),
+  );
+  config.projects = { [registered]: {} };
+  config.maintenance = { autoDiscover: true };
+  const read = () => readMarkHealth(config, testContext({ env: {} }));
+  const ready = { readState: 'ready', outputs: { state: 'ready', count: 1, knownBytes: 4096 } };
+  expect((await read()).marks.candidates).toMatchObject(ready);
+
+  const offlineLinked = join(base, 'offline-linked');
+  renameSync(linked, offlineLinked);
+  mkdirSync(linked);
+  const entries = worktrees.listWorktrees(root);
+  expect(entries).toContainEqual(expect.objectContaining({ path: linked, prunable: true }));
+  const offlineLinkedCoverage = await read();
+  expect(offlineLinkedCoverage.roots).toEqual([]);
+  expect(offlineLinkedCoverage.marks.candidates).toMatchObject({
+    readState: 'partial',
+    outputs: { state: 'unavailable' },
+  });
+  rmSync(linked, { recursive: true });
+  renameSync(offlineLinked, linked);
+  expect((await read()).marks.candidates).toMatchObject(ready);
+
+  const offline = join(base, 'offline');
+  renameSync(registered, offline);
+  for (const emptyMountpoint of [false, true]) {
+    if (emptyMountpoint) mkdirSync(registered);
+    const coverage = await read();
+    expect(coverage.roots).toEqual([]);
+    expect(coverage.marks.candidates).toMatchObject({ readState: 'partial', outputs: { state: 'unavailable' } });
+  }
+  rmSync(registered, { recursive: true });
+  config.maintenance = { autoDiscover: false };
+  expect((await read()).marks.candidates).toMatchObject({
+    readState: 'ready',
+    outputs: { state: 'ready', count: 0 },
+  });
+
+  renameSync(offline, registered);
+  config.maintenance = { autoDiscover: true };
+  expect((await read()).marks.candidates).toMatchObject(ready);
+});
+
+test('saved coverage stays partial when an online nested worktree loses its Git metadata', async () => {
+  const mark = record();
+  rmSync(gcMarkFile(root));
+  config.projects = {};
+  const managed = join(base, 'managed');
+  const source = join(managed, 'external');
+  const linked = join(managed, 'online', 'linked');
+  const plain = join(base, 'outside', 'plain');
+  mkdirSync(source, { recursive: true });
+  mkdirSync(plain, { recursive: true });
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ dependencies: { expo: '*' } }));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: source });
+  execFileSync('git', ['add', 'package.json'], { cwd: source });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init'], { cwd: source });
+  execFileSync('git', ['worktree', 'add', '-qb', 'linked', linked], { cwd: source });
+  for (const path of [linked, plain]) writeFileSync(gcMarkFile(path), JSON.stringify({ ...mark, root: path }));
+  config.maintenance = { autoDiscover: false, managedFolders: [managed] };
+  const read = () => readMarkHealth(config, testContext({ env: {} }));
+  expect((await read()).marks).toMatchObject({ state: 'ready', checkedRoots: 1 });
+  renameSync(source, join(base, 'offline'));
+  const offline = (await read()).marks;
+  renameSync(join(base, 'offline'), source);
+  expect((await read()).marks).toMatchObject({ state: 'ready', checkedRoots: 1 });
+  expect(offline).toMatchObject({ state: 'unavailable', candidates: { readState: 'partial' } });
 });
