@@ -130,9 +130,10 @@ in `stim guide api`.
 ### Project types from a plugin
 
 A `project` plugin teaches Stim to recognise a project type it does not
-bundle, such as a Godot game. It has no code: its `package.json` names the
-type and the files that mark a project root, and can declare the command that
-builds the project for Android.
+bundle, such as a Godot game. Its `package.json` names the type and the files
+that mark a project root, and can declare the command that builds the project
+for Android. A plugin that also builds for iOS ships a module that Stim
+imports only in a project of that type.
 
 ```json
 {
@@ -234,6 +235,48 @@ An entry that declares an id an earlier entry holds is rejected, so with
 `["godot", "~/src/stim-plugin-godot"]` the directory is rejected, and with the
 order reversed the shipped plugin is.
 
+#### An iOS build
+
+A manifest that declares `kinds.project` 2 can add an iOS target, built by
+the plugin's own module:
+
+```json
+"stimPlugin": {
+  "kinds": { "project": 2 },
+  "project": {
+    "id": "my-engine",
+    "name": "My Engine",
+    "markers": ["engine.cfg"],
+    "module": "plugin.mjs",
+    "targets": { "ios": {} }
+  }
+}
+```
+
+- `module` is a path inside the plugin directory. A path that climbs out,
+  or a symbolic link to a file outside it, rejects the plugin.
+- Stim imports the module only to run, plan, build or diagnose an iOS app in
+  a folder that holds the markers. Detecting the type, listing its platforms
+  and every command in a project of another type read the `package.json`
+  alone, and a React Native or Expo app that holds a marker keeps its own
+  build.
+- The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
+  `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
+  the project root with no shell and resolves its exit code and output; the
+  call ends when the command is cancelled.
+- It returns `{ ios }` (`ProjectPluginIos`): plain functions that give the
+  app's bundle id, check `--scheme` and `--configuration`, return the build's
+  program (an absolute path, which may be inside the project), arguments and
+  environment, and read the built `.app` from the build's output.
+- `stim ios` boots the workspace's own simulator, runs that build, installs
+  the app and launches it as a native process with no Metro. The build is
+  never cached and never runs on a build machine.
+- A module that is missing, fails to load, throws or returns the wrong shape
+  stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
+  `stim doctor` reports the same.
+- Node loads a module once per process. After you edit a plugin, a process
+  that already loaded it refuses it; run the command again from a terminal.
+
 #### The Godot plugin
 
 Name `godot` in `plugins` and run Stim from the folder that holds
@@ -255,11 +298,11 @@ the machine need:
 
 A project in a subfolder is not found from the repository root.
 
-Stim never imports a project plugin's code. It reads the list again when the
-setting or a named `package.json` changes, so nothing needs a restart.
-`stim plugin list` shows each entry and why Stim rejects one, `stim doctor`
-reports a rejected entry, and `stim plugin test <directory>` checks the
-manifest.
+Stim imports a project plugin's code only for the iOS build above. It reads
+the list again when the setting or a named `package.json` changes, so nothing
+needs a restart. `stim plugin list` shows each entry and why Stim rejects one,
+`stim doctor` reports a rejected entry, and `stim plugin test <directory>`
+checks the manifest and the module's path without importing the module.
 
 <PromptBox
 title="Add a project type"
