@@ -20,7 +20,7 @@ export const SETTING_SCOPES: readonly SettingScope[] = ['machine', 'workspace', 
 export type SettingType =
   | { kind: 'string'; pattern?: string; patternHelp?: string }
   | { kind: 'path'; absolute?: boolean; relative?: boolean; patternHelp?: string }
-  | { kind: 'strings'; absolutePaths?: boolean }
+  | { kind: 'strings'; absolutePaths?: boolean; shippedPluginNames?: boolean }
   | { kind: 'number'; integer?: boolean; minimum?: number; exclusiveMinimum?: number; maximum?: number }
   | { kind: 'boolean' }
   | { kind: 'choice'; choices: readonly string[] }
@@ -29,6 +29,9 @@ export type SettingType =
   | PluginRefType;
 
 export type PluginKind = 'cache-provider' | 'transport' | 'agent-driver' | 'project';
+
+/** The form of a `plugins` entry that names a plugin shipped inside the `stim` package rather than a directory. */
+export const SHIPPED_PLUGIN_NAME: RegExp = /^[a-z][a-z0-9-]{0,39}$/;
 
 /**
  * A setting that names a plugin of one kind. With `choices` it is closed and names only those built-ins; without, it
@@ -689,11 +692,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'cache.options', type: OBJECT, scopes: PROJECT, description: 'Options passed to the cache provider' },
   {
     key: 'plugins',
-    type: { kind: 'strings', absolutePaths: true },
+    type: { kind: 'strings', absolutePaths: true, shippedPluginNames: true },
     scopes: MACHINE,
     default: [],
     description:
-      'Absolute plugin directories (a leading ~ is the home folder) whose package.json declares the project kind: Stim reads each manifest, never imports its code, and recognises a folder holding every marker file as a project of that type, and runs only a build command the manifest declares',
+      'Project plugins to turn on: the name of a plugin shipped with Stim, such as godot, or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest, never imports its code, and recognises a folder holding every marker file as a project of that type, and runs only a build command the manifest declares',
   },
   {
     key: 'iosSimulatorApp',
@@ -1360,10 +1363,14 @@ export function settingValueError(definition: SettingDefinition | string, value:
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];
-    const relative = entries.find((entry) => !isAbsolute(entry) && !/^~(?:[\\/]|$)/.test(entry));
+    const named = (entry: string) => type.shippedPluginNames === true && SHIPPED_PLUGIN_NAME.test(entry);
+    const relative = entries.find((entry) => !isAbsolute(entry) && !/^~(?:[\\/]|$)/.test(entry) && !named(entry));
     if (relative !== undefined)
-      return `an array of absolute paths (a leading ~ is the home folder), not ${JSON.stringify(relative)}`;
+      return type.shippedPluginNames
+        ? `an array of absolute paths (a leading ~ is the home folder) or names of plugins shipped with Stim, not ${JSON.stringify(relative)}`
+        : `an array of absolute paths (a leading ~ is the home folder), not ${JSON.stringify(relative)}`;
     const broad = entries.find((entry) => {
+      if (named(entry)) return false;
       const path = entry === '~' || entry.startsWith('~/') ? resolve(homedir(), entry.slice(2)) : resolve(entry);
       return path === resolve(homedir()) || path === parse(path).root;
     });

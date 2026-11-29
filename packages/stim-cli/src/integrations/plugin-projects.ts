@@ -1,8 +1,9 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { getConfigPath, loadConfig, machineSettingValue } from '@stim-cli/core/state';
+import { getConfigPath, loadConfig, machineSettingValue, SHIPPED_PLUGIN_NAME } from '@stim-cli/core/state';
 import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
+import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 
 export const PLUGINS_SETTING = 'plugins';
@@ -43,22 +44,36 @@ function configuredReferences(): unknown[] {
   }
 }
 
-function pluginDirs(references: readonly unknown[]): { reference: string; dir: string }[] {
-  return references.flatMap((reference) => {
+interface PluginDir {
+  reference: string;
+  dir: string;
+  shipped: boolean;
+}
+
+function pluginDirs(references: readonly unknown[]): PluginDir[] {
+  return references.flatMap((reference): PluginDir[] => {
     if (typeof reference !== 'string') return [];
+    if (SHIPPED_PLUGIN_NAME.test(reference)) return [{ reference, dir: shippedPluginDir(reference), shipped: true }];
     const expanded = reference === '~' || /^~[\\/]/.test(reference) ? join(homedir(), reference.slice(2)) : reference;
-    return isAbsolute(expanded) ? [{ reference, dir: resolve(expanded) }] : [];
+    return isAbsolute(expanded) ? [{ reference, dir: resolve(expanded), shipped: false }] : [];
   });
 }
 
-function readDirs(
-  dirs: readonly { reference: string; dir: string }[],
-  bundled: ReadonlyMap<string, string>,
-): ProjectPluginEntry[] {
+function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
   const taken = new Map(bundled);
-  return dirs.map(({ reference, dir }) => {
+  return dirs.map(({ reference, dir, shipped }) => {
+    if (shipped && !existsSync(join(dir, 'package.json')))
+      return {
+        reference,
+        dir,
+        package: reference,
+        kinds: {},
+        project: null,
+        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are ${shippedPluginNames().join(', ') || 'none'}`,
+      };
     const read = readProjectPlugin(dir, taken);
-    if (read.project) taken.set(read.project.id, `the plugin at ${dir}`);
+    if (read.project)
+      taken.set(read.project.id, shipped ? `the plugin ${reference} shipped with Stim` : `the plugin at ${dir}`);
     return {
       reference,
       dir,

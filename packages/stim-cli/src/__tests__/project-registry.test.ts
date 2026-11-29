@@ -374,6 +374,32 @@ test('a package.json edit is read without a settings change, and a second plugin
   });
 });
 
+test('a shipped plugin is active only when named, and holds its id against a later directory', () => {
+  const game = join(dir, 'game');
+  write(join(game, 'project.godot'));
+  const clone = projectPlugin('stim-plugin-godot', { ...androidTarget({}), markers: ['project.godot'] });
+  expect(projectRegistry.findProjectRoot(game)).toBeNull();
+
+  setPlugins('godot', 'godt', clone);
+  expect(projectRegistry.selectAndroid(game)).toMatchObject({ id: 'plugin-project' });
+  expect(projectRegistry.projectProblem(game, 'ios')?.message).toBe(
+    `The plugin @stim-cli/plugin-godot builds the Godot project at ${game} for Android only.`,
+  );
+  expect(configuredProjectPlugins()).toEqual([
+    expect.objectContaining({ reference: 'godot', problem: null, project: expect.objectContaining({ id: 'godot' }) }),
+    expect.objectContaining({
+      reference: 'godt',
+      project: null,
+      problem: 'This Stim ships no plugin named godt; the plugins it ships are godot',
+    }),
+    expect.objectContaining({
+      reference: clone,
+      project: null,
+      problem: 'stimPlugin.project.id "godot" is the id of the plugin godot shipped with Stim',
+    }),
+  ]);
+});
+
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'a plugins entry Stim cannot read is skipped with its reason, and detection goes on',
   () => {

@@ -266,7 +266,7 @@ export async function runProjectContract(options: ProjectContractOptions): Promi
       {
         name: 'the reference is a plugin directory',
         passed: false,
-        error: `${reference} is not a path: the plugins setting names a project plugin by its directory`,
+        error: `${reference} is not a path: the contract check reads a project plugin from its directory`,
       },
     ];
   const { bundledProjectIds } = await import('./integrations/projects.ts');
