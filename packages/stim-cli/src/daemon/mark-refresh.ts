@@ -3,7 +3,6 @@ import type { StimContext } from '@stim-cli/core';
 import {
   readGcMark,
   readGcMarks,
-  readDiscoveryCensusFile,
   readGcReportCache,
   GC_REPORT_STALE_MS,
   GC_REPORT_IDLE_REFRESH_MS,
@@ -82,14 +81,7 @@ export async function refreshKnownMarks(
   operation: StimContext,
   log?: DeviceReading['log'],
 ): Promise<boolean> {
-  const census = readDiscoveryCensusFile();
-  const known = new Set([
-    ...Object.keys(input.config.projects),
-    ...input.known,
-    ...(census.status === 'read'
-      ? (census.census?.finds ?? []).filter(({ kind }) => kind === 'reduce-only').map(({ path }) => path)
-      : []),
-  ]);
+  const known = new Set([...Object.keys(input.config.projects), ...input.known]);
   for (const path of missingRootRetryAt.keys()) {
     if (!known.has(path)) missingRootRetryAt.delete(path);
   }

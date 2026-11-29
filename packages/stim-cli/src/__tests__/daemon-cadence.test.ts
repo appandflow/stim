@@ -519,7 +519,7 @@ describe('the disk owner', () => {
       return { actions: [], pressure };
     });
     const tree = (worktree: string): RankedDependency => ({
-      candidate: { worktree, path: join(worktree, 'node_modules'), keys: [], locked: false, reduceOnly: false },
+      candidate: { worktree, path: join(worktree, 'node_modules'), keys: [], locked: false },
       source: true,
       workspace: worktree,
       bytes: 1,

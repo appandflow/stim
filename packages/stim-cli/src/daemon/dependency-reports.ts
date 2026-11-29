@@ -167,7 +167,6 @@ export async function savedDependencyReports(
               path: candidate.path,
               keys: currentKeys,
               locked: false,
-              reduceOnly: false,
               source,
             },
             source,

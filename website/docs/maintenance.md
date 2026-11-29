@@ -147,10 +147,15 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
   sharing the same Stim home does not read, so update every copy in that home.
 - **Automatic discovery** (`maintenance.autoDiscover`, off): also the folders
   next to registered checkouts and the linked worktrees of every known
-  repository. Checkouts in `~/.codex/worktrees` and a weekly home-folder scan
-  are never removed. The `node_modules` and Pods of every checkout only
-  automatic discovery found stay while the checkout does, unless
+  repository. The `node_modules` and Pods of every checkout only automatic
+  discovery found stay while the checkout does, unless
   `maintenance.cleanAutoDiscoveredDependencies` is also on.
+
+A weekly scan of the home folder only reports, whatever `maintenance.autoDiscover`
+says: being found by it, or sitting in another tool's folder such as
+`~/.codex/worktrees`, never brings a checkout under the rules above. `stim doctor` lists the checkouts no rule
+above reaches, with the command that adds their folder to
+`maintenance.managedFolders`.
 
 A discovered worktree is removed by the rules of a registered one, finished and
 clean, and only when nothing runs from it and no agent session is in it.

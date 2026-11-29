@@ -174,8 +174,6 @@ interface WorktreeCandidate {
   activity: WorktreeActivity | null;
   /** Discovery found it; see `WorktreeFacts.discovered`. */
   discovered?: boolean;
-  /** Discovered through a tool folder or the full scan: never removed, only reduced. */
-  reduceOnly?: boolean;
   /** The main checkout of its repository, for a discovered worktree. */
   source?: string;
   /** How many uncommitted or untracked entries removal archives first; absent or 0 for a clean worktree. */
@@ -602,7 +600,6 @@ async function removalUseHold(candidate: WorktreeCandidate, operation?: StimCont
   const hold = await discoveredRemovalHold(candidate.path, {
     main: candidate.source ?? null,
     reads: discoveredReads(operation?.signal),
-    reduceOnly: candidate.reduceOnly === true,
     signal: operation?.signal,
   });
   return hold ? [hold] : [];
@@ -975,7 +972,6 @@ export async function collectWorktreeSweep({
   const inside = (path: string) => !scope || scope.some((root) => path === root || path.startsWith(root + sep));
   const discovered = await discoverCheckouts(loadConfig(), listedRoots(), operation, { nodeWorktrees: true });
   const discoveredPaths = new Set(discovered.map(({ path }) => path));
-  const reduceOnlyPaths = new Set(discovered.filter((entry) => entry.reduceOnly).map(({ path }) => path));
   const candidates = scope
     ? [...new Set([...listedRoots(), ...discovered.map(({ path }) => path), ...scope].map(canonicalPath))]
         .filter((root) => inside(root) && existsSync(root))
@@ -1117,7 +1113,6 @@ export async function collectWorktreeSweep({
         ...(discoveredOnly
           ? {
               discovered: true,
-              ...(roots.some((root) => reduceOnlyPaths.has(root)) ? { reduceOnly: true } : {}),
               ...('refusal' in source ? {} : { source: source.path }),
             }
           : {}),
@@ -1182,11 +1177,10 @@ export async function collectWorktreeSweep({
     const reads = discoveredReads(operation?.signal);
     for (const candidate of handed) {
       const main = candidate.source ?? null;
-      const reduceOnly = candidate.reduceOnly === true;
       const hold = await sharedRead(
         operation,
-        `sweep\0discovered-hold\0${canonicalPath(candidate.path)}\0${main}\0${reduceOnly}`,
-        () => discoveredRemovalHold(candidate.path, { main, reads, reduceOnly, signal: operation?.signal }),
+        `sweep\0discovered-hold\0${canonicalPath(candidate.path)}\0${main}`,
+        () => discoveredRemovalHold(candidate.path, { main, reads, signal: operation?.signal }),
       );
       if (hold) Object.assign(candidate, { skipCode: 'recent-activity', skipped: `kept: ${hold}`, eligibleAt: null });
     }

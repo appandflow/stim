@@ -914,7 +914,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     env: 'STIM_MAINTENANCE_AUTO_DISCOVER',
     description:
-      'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.managedFolders: linked worktrees of repositories Stim knows, direct children of folders holding a known project, ~/.codex/worktrees and the home folder scan. Off, they act only on registered workspaces and maintenance.managedFolders',
+      'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.managedFolders: linked worktrees of repositories Stim knows and direct children of folders holding a known project. Off, they act only on registered workspaces and maintenance.managedFolders. Either way the home folder scan only reports',
   },
   {
     key: 'maintenance.cleanAutoDiscoveredDependencies',

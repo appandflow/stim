@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { inToolFolder, worktreeInScope } from '../workspace/discovery.ts';
+import { worktreeInScope } from '../workspace/discovery.ts';
 import { isProtectedLocation } from '../workspace/protected-locations.ts';
 
 describe('a protected location and maintenance.managedFolders, with the real protection rule', () => {
@@ -23,16 +23,12 @@ describe('a protected location and maintenance.managedFolders, with the real pro
     expect(worktreeInScope(join(base, 'other', 'wt'), { ...where, roots: [roots] })).toBe(false);
   });
 
-  it('protects every home dot-folder, yet names only ~/.codex/worktrees as a tool folder', () => {
+  it('protects every home dot-folder', () => {
     const home = join(base, 'home');
     for (const dir of ['.codex/worktrees/a/app', '.codex/sessions/a', '.claude/worktrees/a', 'dev/a'])
       mkdirSync(join(home, dir), { recursive: true });
     const roots = { home, temps: [] };
     expect(isProtectedLocation(join(home, '.codex', 'worktrees', 'a', 'app'), roots)).toBe(true);
     expect(isProtectedLocation(join(home, 'dev', 'a'), roots)).toBe(false);
-    expect(inToolFolder(join(home, '.codex', 'worktrees', 'a', 'app'), home)).toBe(true);
-    expect(inToolFolder(join(home, '.codex', 'sessions', 'a'), home)).toBe(false);
-    expect(inToolFolder(join(home, '.claude', 'worktrees', 'a'), home)).toBe(false);
-    expect(inToolFolder(join(home, 'dev', 'a'), home)).toBe(false);
   });
 });

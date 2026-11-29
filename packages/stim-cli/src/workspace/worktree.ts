@@ -30,7 +30,7 @@ import { answered, READ_TIMEOUT_MS, Unanswered } from './bounded-read.ts';
 
 const CARRY_SKIP_BASENAMES = new Set(['.DerivedData', '.DS_Store', '.idea', '.jj', '.pnpm-store']);
 
-export function isCarrySkipped(rel: string): boolean {
+function isCarrySkipped(rel: string): boolean {
   return (
     /(^|\/)android\/build\/generated\/autolinking(\/|$)/.test(rel) ||
     /(^|\/)\.expo\/types(\/|$)/.test(rel) ||
@@ -55,6 +55,7 @@ interface AsyncReadOptions extends ReadOptions {
   timeoutMs?: number;
   /** A timeout throws its `ETIMEDOUT` error instead of reading as null; `removal` implies it. */
   timeoutThrows?: boolean;
+  onReadFailure?: (error: unknown) => void;
   declareFor?: StimContext;
   env?: NodeJS.ProcessEnv;
   signal?: AbortSignal;
@@ -64,7 +65,7 @@ interface AsyncReadOptions extends ReadOptions {
 async function gitReadAsync(
   dir: string,
   args: string[],
-  { removal, timeoutThrows, env, signal, declareFor, untrimmed, timeoutMs }: AsyncReadOptions,
+  { removal, timeoutThrows, onReadFailure, env, signal, declareFor, untrimmed, timeoutMs }: AsyncReadOptions,
 ): Promise<string | null> {
   signal ??= getExecutor().reportSignal?.();
   try {
@@ -81,6 +82,7 @@ async function gitReadAsync(
       throw error;
     signal?.throwIfAborted();
     if ((removal || timeoutThrows) && isTimeoutError(error)) throw error;
+    onReadFailure?.(error);
     return null;
   }
 }
@@ -213,7 +215,7 @@ export async function warmWorktreePaths(
   return { root, target, common: realpathSync(targetCommon) };
 }
 
-export function matchesInclude(path: string, patterns: string[] | null | undefined): boolean {
+function matchesInclude(path: string, patterns: string[] | null | undefined): boolean {
   for (const pattern of patterns || []) {
     const rooted = pattern.startsWith('/');
     const body = rooted ? pattern.slice(1) : pattern;
@@ -1072,7 +1074,7 @@ export function matchWorktreeEntry(
 }
 
 export const LOCKED_REASON = 'locked with git worktree lock';
-export const LOCK_UNKNOWN_REASON = 'git could not tell whether its worktree is locked';
+const LOCK_UNKNOWN_REASON = 'git could not tell whether its worktree is locked';
 
 export type WorktreeLock = 'locked' | 'unknown';
 
