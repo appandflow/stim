@@ -90,15 +90,23 @@ function context(
 
 const compile = async (ctx: IosArtifactContext) => (await exactIosProject(root)).artifact(ctx).compile();
 
-test('only asks the plugin for the build tool when the recipe needs its name', async () => {
-  const failure = new Error('build tool lookup failed');
-  const build = vi.fn<typeof EXACT_PLUGIN.ios.build>(EXACT_PLUGIN.ios.build);
+test.skipIf(process.platform === 'win32')('labels and invokes an async build once with its real inputs', async () => {
+  exactScript('echo "error: test build failed"\nexit 7');
+  const build = vi.fn<typeof EXACT_PLUGIN.ios.build>(async (input) => {
+    if (input.simulator !== 'SIM-1' || input.env.REQUIRED_SETTING !== 'enabled') {
+      throw new Error('Missing build environment or booted simulator');
+    }
+    return EXACT_PLUGIN.ios.build(input);
+  });
   const project = await pluginIosProject(root, { ...EXACT_PLUGIN, ios: { ...EXACT_PLUGIN.ios, build } });
-  const recipe = project.artifact(context(null));
-  expect(build).not.toHaveBeenCalled();
+  const recipe = project.artifact({
+    ...context('Release'),
+    operation: testContext({ env: { REQUIRED_SETTING: 'enabled' } }),
+  });
 
-  build.mockRejectedValueOnce(failure);
-  await expect(recipe.buildTool?.()).rejects.toBe(failure);
+  expect(recipe.buildTool).toBe('exact.mjs');
+  expect(await recipe.compile()).toMatchObject({ ok: false, exitCode: 7 });
+  expect(build).toHaveBeenCalledOnce();
 });
 
 test('does not run host checks when the iOS plugin doctor rejects', async () => {
@@ -181,7 +189,7 @@ test.skipIf(process.platform === 'win32')(
       logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
     });
 
-    expect(await recipe.buildTool?.()).toBe('exact.mjs');
+    expect(recipe.buildTool).toBe('exact.mjs');
     expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
       'The Exact integration does not use external builds.',
     );
@@ -260,10 +268,12 @@ describe('a build-only run, as stim ci build runs it', () => {
     async () => {
       writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: [] }));
 
-      const built = await buildIosOperation(testContext({ projectRoot: root, cwd: root }), root, {
+      const output = vi.fn<ReturnType<typeof testContext>['output']>();
+      const built = await buildIosOperation(testContext({ projectRoot: root, cwd: root, output }), root, {
         remoteBuild: 'local',
       });
 
+      expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('compiling Debug with exact.mjs'));
       expect(readFileSync(join(root, 'ran.txt'), 'utf8')).toBe('sim= ios --no-install\n');
       expect(built).toMatchObject({ bundleId: 'com.example.shop', configuration: 'Debug', builtOn: 'here' });
       expect(readFileSync(join(built.appPath, 'Info.plist'), 'utf8')).toContain('com.example.shop');

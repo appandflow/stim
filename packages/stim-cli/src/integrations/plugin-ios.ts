@@ -1,5 +1,4 @@
 import { existsSync, realpathSync } from 'node:fs';
-import { basename } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { machineCapacity, placementWord } from '@stim-cli/core/state';
 import { OffloadRefusal } from '../build-placement.ts';
@@ -121,6 +120,7 @@ export interface IosPluginSource {
   id: string;
   name: string;
   version: string;
+  buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
 }
@@ -255,10 +255,7 @@ function pluginRecipe(root: string, source: IosPluginSource, context: IosArtifac
     return planned;
   };
   return {
-    async buildTool() {
-      const { argv } = await ios.build({ root, configuration: context.configuration, simulator: null, env: {} });
-      return basename(argv[0]);
-    },
+    buildTool: source.buildTool,
     identity: async () => {
       const incremental = await ios.incremental(root, context.configuration, context.operation?.env ?? {});
       return { cacheIneligible: ios.cacheIneligible, ...(incremental === undefined ? {} : { incremental }) };

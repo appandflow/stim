@@ -9,7 +9,7 @@ import {
   exactToolProblems,
   type ExactPins,
 } from './exact-offload.ts';
-import { exactIosPlugin } from './exact-plugin.ts';
+import { EXACT_CLI, exactIosPlugin } from './exact-plugin.ts';
 import type { IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
 
 const EXACT_OFFLOAD: IosPluginOffload<ExactPins, { env: Record<string, string> }> = {
@@ -35,6 +35,7 @@ export const EXACT_PLUGIN: IosPluginSource = {
   id: 'exact',
   name: 'Exact',
   version: STIM_VERSION,
+  buildTool: EXACT_CLI,
   ios: exactIosPlugin,
   offload: EXACT_OFFLOAD,
 };
