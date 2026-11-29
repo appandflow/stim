@@ -97,6 +97,11 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       );
     if (shipped !== null) named.set(shipped, reference);
     const read = readProjectPlugin(dir, taken);
+    const expected = shipped === null ? null : `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
+    if (expected !== null && read.package !== expected)
+      return rejected(
+        `The plugin Stim ships as ${reference} has a package.json named ${read.package}, not ${expected}`,
+      );
     if (read.project)
       taken.set(
         read.project.id,
@@ -150,8 +155,15 @@ export function pluginProjectAt(
 
 export const PLUGIN_PROJECT_ID = 'plugin-project';
 
+/**
+ * `bundledApplication` names the project type of a bundled integration that recognises `root` as an application or
+ * cannot read it, or returns null.
+ */
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a match serves only a declared target and yields it to a bundled integration
-export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, string>): ProjectIntegration {
+export function pluginProjectIntegration(
+  bundled: () => ReadonlyMap<string, string>,
+  bundledApplication: (root: string) => string | null,
+): ProjectIntegration {
   return {
     id: PLUGIN_PROJECT_ID,
     inspect(root) {
@@ -174,6 +186,16 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
               remedy: `Build and run the ${name} project with ${name}'s own tools. stim worktree add, list and remove manage worktrees of this folder.`,
             }),
       };
+      // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- no plugin code runs in a folder a bundled integration recognises
+      const elsewhere = () => {
+        const other = bundledApplication(root);
+        return other === null
+          ? null
+          : {
+              message: `The plugin ${plugin.package} does not build the ${name} project at ${root} for iOS: Stim also recognises this folder as a ${other} project, and it runs no plugin code in a folder a bundled integration serves.`,
+              remedy: `Keep the ${name} project in a folder of its own, without the files of the ${other} project, and run stim ios there.`,
+            };
+      };
       return {
         root: 'explicit',
         application: true,
@@ -185,13 +207,30 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         ...(ios
           ? {
               ios: async () => {
+                const refused = elsewhere();
+                if (refused) throw Object.assign(new Error(refused.message), { code: 'STIM_NO_PROJECT', ...refused });
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
                   import('./plugin-module.ts'),
                   import('./plugin-ios.ts'),
                 ]);
                 return pluginIosProject(root, await loadPluginIos(plugin, root));
               },
-              doctor: async () => (await import('./plugin-module.ts')).pluginIosDoctorFor(plugin, root),
+              doctor: async (operations) => {
+                if (!operations?.includes('ios')) return { inspect: () => [] };
+                const refused = elsewhere();
+                if (refused)
+                  return {
+                    inspect: () => [
+                      {
+                        level: 'note',
+                        title: `The plugin ${plugin.package} does not run here`,
+                        detail: refused.message,
+                        fix: null,
+                      },
+                    ],
+                  };
+                return (await import('./plugin-module.ts')).pluginIosDoctorFor(plugin, root);
+              },
             }
           : {}),
         ...(android

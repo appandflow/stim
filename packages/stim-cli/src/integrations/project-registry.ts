@@ -28,7 +28,8 @@ interface ProjectMatch {
   ios?(settings: SettingsObject): Promise<IosProject>;
   macos?(): Promise<MacosProject>;
   web?(): Promise<WebProject>;
-  doctor?(): Promise<ProjectDoctor>;
+  /** `operations` are the operations this match was selected for at the root. */
+  doctor?(operations?: readonly ProjectOperation[]): Promise<ProjectDoctor>;
   validate?(operation: ProjectOperation): ProjectProblem | null | undefined;
 }
 
@@ -136,14 +137,25 @@ function doctorSelection(
           message: `No project integration recognizes an application at ${root}.`,
           remedy: 'Run this from the directory of a supported app.',
         }));
-  const providers = [...new Map(accepted.map(({ match }) => [match.id, match])).values()];
+  const providers = new Map<string, { match: ProjectMatch & { id: string }; operations: ProjectOperation[] }>();
+  for (const { operation, match } of accepted) {
+    const provider = providers.get(match.id) ?? { match, operations: [] };
+    provider.operations.push(operation);
+    providers.set(match.id, provider);
+  }
   return {
     problem,
     platforms: problem
       ? []
       : accepted.flatMap(({ operation }) => (operation === 'ios' || operation === 'android' ? [operation] : [])),
     load: async () =>
-      problem ? [] : Promise.all(providers.flatMap((match) => (match.doctor ? [match.doctor()] : []))),
+      problem
+        ? []
+        : Promise.all(
+            [...providers.values()].flatMap(({ match, operations }) =>
+              match.doctor ? [match.doctor(operations)] : [],
+            ),
+          ),
   };
 }
 

@@ -168,7 +168,33 @@ const browserWeb: ProjectIntegration = {
   },
 };
 
-const pluginProjects = pluginProjectIntegration(() => bundledProjectIds());
+const BUNDLED_TYPES: Readonly<Record<string, string>> = {
+  'react-native': 'React Native',
+  'native-android': 'native Android',
+  'swift-package': 'Swift package',
+  exact: 'Exact',
+  'native-xcode': 'Xcode',
+};
+
+function bundledApplication(root: string): string | null {
+  for (const integration of projectIntegrations) {
+    if (integration === pluginProjects) continue;
+    const match = integration.inspect(root);
+    if (
+      match &&
+      (match.application ||
+        (['ios', 'android', 'macos', 'dev-server'] as const).some(
+          (operation) => match.validate?.(operation)?.kind === 'unreadable',
+        ))
+    )
+      return integration.id === 'react-native' && detectIsExpo(root)
+        ? 'Expo'
+        : (BUNDLED_TYPES[integration.id] ?? integration.id);
+  }
+  return null;
+}
+
+const pluginProjects = pluginProjectIntegration(() => bundledProjectIds(), bundledApplication);
 
 export const projectIntegrations: readonly ProjectIntegration[] = [
   reactNativeProject,
