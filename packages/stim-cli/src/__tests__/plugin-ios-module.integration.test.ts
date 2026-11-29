@@ -6,6 +6,8 @@ import { vi } from 'vitest';
 import { processContext } from '../cli-operation.ts';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
+import * as planPlacement from '../device-host/plan-placement.ts';
+import * as offloadClient from '../offload/client.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { NATIVE_RUN_LOCK } from '../engine/native-run.ts';
 import { workspaceProcessLockPath } from '../engine/workspace-process-lock.ts';
@@ -218,6 +220,79 @@ test.each([
     expect(readFileSync(join(built.appPath, 'arch'), 'utf8')).toBe(compiled);
   },
 );
+
+test.each([
+  ['nonzero exit', '[process.execPath, "-e", "process.exit(23)"]', 'compiler exit: 23'],
+  ['signal', `[process.execPath, "-e", "process.kill(process.pid, 'SIGINT')"]`, 'compiler exit:'],
+  ['spawn failure', '[root + "/missing-compiler"]', 'compiler did not start'],
+])('build-only rejects an existing app after compiler %s and reads diagnostics', async (_case, argv, message) => {
+  const root = fixture(`export const createProjectPlugin = () => ({ ios: {
+    ...${ios},
+    build: ({ root }) => ({ argv: ${argv}, env: process.env }),
+    result: ({ exitCode, error }) => ({
+      app: 'Fixture.app',
+      diagnostics: [error ? 'compiler did not start' : 'compiler exit: ' + exitCode],
+    }),
+  } });`);
+  const app = join(root, 'Fixture.app');
+  mkdirSync(app);
+  writeFileSync(
+    join(app, 'Info.plist'),
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.fixture</string></dict></plist>',
+  );
+  const output = vi.fn<ReturnType<typeof processContext>['output']>();
+  const context = { ...processContext(root), output };
+  await expect(buildIosOperation(context, root, { remoteBuild: 'local' })).rejects.toMatchObject({
+    code: 'STIM_BUILD_FAILED',
+  });
+  expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining(message));
+});
+
+test('a non-Mac module plan refuses compilation even with a hosted simulator and approved builder', async () => {
+  const root = fixture(`export const createProjectPlugin = () => ({ ios: ${ios} });`);
+  vi.spyOn(planPlacement, 'planHostedDevice').mockResolvedValue({
+    kind: 'hosted',
+    choice: {
+      runtime: '27.0',
+      deviceType: 'iPhone 17 Pro',
+      deviceTypeId: 'iphone',
+      runtimeId: 'ios27',
+      architecture: 'arm64',
+    },
+    placement: 'on mini',
+  });
+  const candidates = vi.spyOn(offloadClient, 'buildPlacementCandidates').mockReturnValue({
+    machines: [
+      {
+        machine: 'mini',
+        transport: 'tailscale',
+        address: 'mini.example',
+        state: 'approved',
+        requestedAt: '2026-11-29T00:00:00Z',
+      },
+    ],
+    localEnabled: true,
+  });
+  try {
+    const result = await readIosBuildPlan(
+      processContext(root),
+      { remote: 'mini' },
+      {
+        ...DEFAULT_DEPS,
+        hostPlatform: () => 'linux',
+      },
+    );
+    expect(result).toMatchObject({
+      platform: 'ios',
+      placement: 'on mini',
+      outcome: null,
+      refusal: { code: 'STIM_BUILD_FAILED', message: expect.stringContaining('cannot offload compilation') },
+    });
+  } finally {
+    candidates.mockRestore();
+    vi.mocked(planPlacement.planHostedDevice).mockRestore();
+  }
+});
 
 test.skipIf(process.platform === 'win32')('build-only drains parent-owned exec on a scheme refusal', async () => {
   const pidFile = join(dir, 'child.pid');

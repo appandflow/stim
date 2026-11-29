@@ -240,7 +240,10 @@ export function stopDeclaringSpawnsOn(context: StimContext | undefined, claim: C
 export function spawnDeclared(
   context: StimContext | undefined,
   spawn: () => ChildProcess,
-  { until = 'exit' }: { until?: 'exit' | 'close' | Promise<void> } = {},
+  {
+    until = 'exit',
+    forwardInterrupt = true,
+  }: { until?: 'exit' | 'close' | Promise<void>; forwardInterrupt?: boolean } = {},
 ): ChildProcess {
   const { declaring, running, refusal } = operationState(context);
   if (refusal !== null) throw new Error(refusal);
@@ -267,7 +270,7 @@ export function spawnDeclared(
     forget();
     return child;
   }
-  running.add(child);
+  if (forwardInterrupt) running.add(child);
   const captured = captureProcessIdentity(pid);
   if (captured.ok) {
     for (const claim of claims) {

@@ -199,7 +199,7 @@ export async function runPluginIosBuild(
     exitCode: run.code,
     error: run.error ? String(run.error) : null,
   });
-  if (app) {
+  if (app && (!scope || (run.code === 0 && !run.signal && !run.error))) {
     const appPath = isAbsolute(app) ? app : resolve(root, app);
     const bundleId = existsSync(appPath) ? await readBundleId(appPath) : null;
     if (bundleId) return { ...common, ok: true, appPath, bundleId };

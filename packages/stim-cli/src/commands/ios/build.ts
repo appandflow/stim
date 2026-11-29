@@ -89,6 +89,7 @@ export async function buildIosOperation(
   const projectPathError = iosProjectPathError(settings, root, () => detectIsExpo(root));
   if (projectPathError)
     throw Object.assign(new Error(projectPathError), { code: 'STIM_BAD_ARG', remedy: SETTING_SHAPE_REMEDY });
+  const builtIn = selected.iosModulePackage ? null : await selected.load(settings);
   const setup = resolveIosBuildSetup(
     options.remoteBuild,
     settings,
@@ -102,6 +103,11 @@ export async function buildIosOperation(
   const { buildMachine, optimizations } = setup;
   const configuration = options.easProfile !== undefined ? null : resolveConfiguration(options.configuration, settings);
   const buildScheme = resolveSchemeSelection(options, settings);
+  const validateScheme = async (integration: Awaited<ReturnType<typeof selected.load>>) => {
+    const problem = await integration.schemeProblem(buildScheme, configuration);
+    if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
+  };
+  if (builtIn) await validateScheme(builtIn);
   if (options.arch !== undefined && !['arm64', 'x86_64', 'all'].includes(options.arch))
     throw Object.assign(new Error('iOS build arch must be arm64, x86_64 or all.'), { code: 'STIM_BAD_ARG' });
   const arch =
@@ -116,9 +122,8 @@ export async function buildIosOperation(
       root,
       { command: 'build', platform: 'ios' },
       scopedIosOperation(context, async (scope, claim: ClaimHandle) => {
-        const integration = await selected.load(settings, scope);
-        const problem = await integration.schemeProblem(buildScheme, configuration);
-        if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
+        const integration = builtIn ?? (await selected.load(settings, scope));
+        if (!builtIn) await validateScheme(integration);
         const cache = artifactCachePolicy(
           optimizations,
           options.buildCache !== false,

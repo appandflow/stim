@@ -24,12 +24,15 @@ export async function readIosBuildPlan(
   opts: IosCommandOptions,
   d: IosDeps = DEFAULT_DEPS,
 ): Promise<ProjectPlanResult> {
+  let moduleBuild = false;
   const plan = await withIosOperationScope(operation, (scope) =>
     readBuildPlan('ios', operation, opts, runOnlyFlag(opts), {
       findRoot: d.findProjectRoot,
       select: (root) => {
         const selected = d.projectRegistry.selectIos(root);
-        return 'problem' in selected ? selected : { load: (resolved) => selected.load(resolved.settings, scope) };
+        if ('problem' in selected) return selected;
+        moduleBuild = Boolean(selected.iosModulePackage);
+        return { load: (resolved) => selected.load(resolved.settings, scope) };
       },
       resolve: async (root, operationContext) => {
         const context = await projectSettingsContextAsync(root, d, {
@@ -44,14 +47,25 @@ export async function readIosBuildPlan(
   if (!('platform' in plan) || host === 'darwin') return plan;
   const easProfile = opts.easProfile !== undefined;
   const preference = plan.buildPlacement?.preference ?? 'auto';
-  const offloads = !easProfile && !plan.cacheHit && automaticBuild(preference);
+  const needsBuild = !easProfile && !plan.cacheHit;
+  const offloads = needsBuild && !moduleBuild && automaticBuild(preference);
   const { buildPlacementCandidates } = await import('../../offload/client.ts');
-  const refusal = (plan.placement ?? '').startsWith('this machine')
-    ? iosHostRefusal(host)
-    : (iosLocalBuildHostRefusal(host, preference, easProfile) ??
-      (offloads && buildPlacementCandidates(preference, false).machines.length === 0
-        ? iosHostRefusal(host, true)
-        : null));
+  const moduleRefusal =
+    moduleBuild && needsBuild
+      ? (plan.refusal ?? {
+          code: 'STIM_BUILD_FAILED',
+          message: `This iOS plugin builds on macOS and cannot offload compilation. This machine runs ${host}.`,
+          remedy: 'Run Stim from the project on a Mac with the plugin enabled.',
+        })
+      : null;
+  const refusal =
+    moduleRefusal ??
+    ((plan.placement ?? '').startsWith('this machine')
+      ? iosHostRefusal(host)
+      : (iosLocalBuildHostRefusal(host, preference, easProfile) ??
+        (offloads && buildPlacementCandidates(preference, false).machines.length === 0
+          ? iosHostRefusal(host, true)
+          : null)));
   if (refusal) return { ...plan, outcome: null, expectedMs: null, basis: 0, refusal };
   return offloads
     ? {

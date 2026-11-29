@@ -47,10 +47,12 @@ export interface ProjectRegistry {
   selectAndroid(
     root: string,
   ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
-  selectIos(
-    root: string,
-  ):
-    | { id: string; load: (settings: SettingsObject, scope?: IosOperationScope) => Promise<IosProject> }
+  selectIos(root: string):
+    | {
+        id: string;
+        iosModulePackage?: string;
+        load: (settings: SettingsObject, scope?: IosOperationScope) => Promise<IosProject>;
+      }
     | { problem: ProjectProblem };
   selectMacos(root: string): { load: () => Promise<MacosProject> } | { problem: ProjectProblem };
   selectWeb(root: string): { load: () => Promise<WebProject> } | { problem: ProjectProblem };
@@ -296,7 +298,10 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'ios');
     if ('problem' in selected) return selected;
-    if (selected.match.ios) return { id: selected.match.id, load: selected.match.ios };
+    if (selected.match.ios) {
+      const { id, iosModulePackage, ios: load } = selected.match;
+      return { id, ...(iosModulePackage && { iosModulePackage }), load };
+    }
     return {
       problem: {
         kind: 'not-an-app',

@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { workspaceNativeRunClaim } from '@stim-cli/core/state';
+import { requestNativeRunCancel } from '../engine/native-run.ts';
+import { readClaimSet } from '../ownership-claim.ts';
 import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
 import { runPluginIosBuild } from '../integrations/plugin-ios.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
@@ -56,9 +58,14 @@ test.each(['relative', 'absolute'])('uses the project bundle with the %s compile
 });
 
 describe.skipIf(process.platform === 'win32')('compiler process group', () => {
-  test.each(['verified', 'unverified'])(
-    'targeted SIGTERM stops the compiler group and handles %s cleanup',
-    async (cleanup) => {
+  test.each([
+    ['SIGTERM', 'verified', 143],
+    ['SIGTERM', 'unverified', 2],
+    ['SIGINT', 'verified', 130],
+    ['stop', 'verified', 1],
+  ] as const)(
+    '%s stops the compiler group and handles %s cleanup',
+    async (trigger, cleanup, expectedExit) => {
       const ready = join(root, 'compiler-pid');
       const terminated = join(root, 'compiler-terminated');
       const descendant = join(root, 'descendant-pid');
@@ -68,7 +75,8 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
     const { spawn } = require('node:child_process');
     const descendant = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: ['ignore', 1, 2] });
     fs.writeFileSync(process.argv[3], String(descendant.pid));
-    process.on('SIGTERM', () => fs.writeFileSync(process.argv[2], 'SIGTERM'));
+    for (const signal of ['SIGINT', 'SIGTERM'])
+      process.on(signal, () => fs.appendFileSync(process.argv[2], signal));
     process.stdout.write('compiler stdout\\n');
     process.stderr.write('compiler stderr\\n');
     fs.writeFileSync(process.argv[1], String(process.pid));
@@ -172,9 +180,15 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
         const descendantPid = Number(readFileSync(descendant, 'utf8'));
         const slotPath = readFileSync(slotMarker, 'utf8');
         expect(process.kill(descendantPid, 0)).toBe(true);
-        expect(runner.kill('SIGTERM')).toBe(true);
+        if (trigger === 'stop') {
+          const [holder] = readClaimSet(claim).live;
+          if (!holder) throw new Error('Native-run holder is missing');
+          requestNativeRunCancel(root, holder.claimId);
+        } else {
+          strictEqual(runner.kill(trigger), true);
+        }
         await vi.waitFor(() => expect(existsSync(terminated)).toBe(true), { timeout: 3000 });
-        expect(process.kill(descendantPid, 0)).toBe(true);
+        if (trigger === 'SIGTERM') strictEqual(process.kill(descendantPid, 0), true);
         expect(existsSync(claim)).toBe(true);
         expect(existsSync(slotPath)).toBe(true);
         const exit = await Promise.race([
@@ -184,13 +198,9 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
             timeout.unref();
           }),
         ]);
-        deepStrictEqual(
-          exit,
-          [cleanup === 'verified' ? 143 : 2, null],
-          stderr || 'Expected the CLI to exit after SIGTERM',
-        );
+        deepStrictEqual(exit, [expectedExit, null], stderr || `Expected the CLI to exit after ${trigger}`);
         expect(stderr.includes('STIM_CLAIM_UNAVAILABLE')).toBe(cleanup === 'unverified');
-        expect(readFileSync(terminated, 'utf8')).toBe('SIGTERM');
+        expect(readFileSync(terminated, 'utf8')).toBe(trigger === 'stop' ? 'SIGINT' : trigger);
         expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
         if (cleanup === 'verified') throws(() => process.kill(descendantPid, 0), { code: 'ESRCH' });
         else strictEqual(process.kill(descendantPid, 0), true);

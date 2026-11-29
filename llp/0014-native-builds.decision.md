@@ -77,6 +77,15 @@ ends, including on timeout or cancellation. The worker isolates the module's
 lifetime and shares Stim's OS permissions. Programs the module spawns directly
 are outside the host's exec cleanup.
 
+Stim calls the module's compiler result member for diagnostics and accepts an
+app only after a successful compiler exit. On POSIX, Ctrl-C and `stim stop`
+give the managed compiler group up to two seconds after SIGINT before SIGKILL.
+SIGTERM gives the compiler leader the same grace period. Stim holds the build
+and workspace claims until the group drains and retains them if cleanup cannot
+be verified. Module iOS compilation runs locally on macOS, and a plan that
+requires module compilation on another OS refuses even when an approved build
+Mac is available.
+
 ## Consume an existing EAS build
 
 The explicit `ios|android --eas-profile <name>` path downloads a compatible

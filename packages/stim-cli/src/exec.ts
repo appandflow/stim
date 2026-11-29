@@ -300,7 +300,7 @@ function reportChild(
   command?: string,
   timeoutMs?: number,
   listing = false,
-  terminateGraceMs = 0,
+  compilerGraceMs = 0,
 ): { cancel: (reason?: CancelReason) => Promise<void>; closed: Promise<void>; left: () => boolean } | undefined {
   const context = selectedContext ?? ambientContext();
   const report = reportSignal(context);
@@ -460,12 +460,28 @@ function reportChild(
           );
         }
       }
-      if (terminateGraceMs && signal.reason === 'SIGTERM' && identity === 'same' && process.platform !== 'win32') {
-        child.kill('SIGTERM');
-        await delay(terminateGraceMs);
+      let groupExited = false;
+      if (
+        compilerGraceMs &&
+        signal.aborted &&
+        pid !== undefined &&
+        identity === 'same' &&
+        process.platform !== 'win32'
+      ) {
+        if (signal.reason === 'SIGTERM') {
+          child.kill('SIGTERM');
+        } else {
+          try {
+            process.kill(-pid, 'SIGINT');
+          } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
+          }
+        }
+        groupExited = await waitForGroupExit(pid, compilerGraceMs);
         identity = observe();
       }
       if (
+        !groupExited &&
         pid !== undefined &&
         captured?.ok &&
         (identity === 'same' || (process.platform !== 'win32' && identity === 'gone'))
@@ -523,7 +539,7 @@ function reportChild(
         refuse(`Report child ${named} still has descendants after cleanup.`, 'descendants');
       if (killedUncaptured) recordExit();
     })().catch((error: unknown) => {
-      if (!terminateGraceMs || (error instanceof Error && 'reportCleanup' in error)) throw error;
+      if (!compilerGraceMs || (error instanceof Error && 'reportCleanup' in error)) throw error;
       refuse(`Could not settle the compiler group for ${named}: ${String(error)}.`, 'unverified');
     }));
   if (report) trackReportResource(context, closed, cancel, signal, undefined, cleanupSettled);
@@ -574,7 +590,7 @@ export async function spawnManagedCapture(
     child = spawnDeclared(
       context,
       () => (contained ? spawnReportJob(file, args, childOpts) : spawn(file, args, childOpts)),
-      { until: settled },
+      { until: settled, forwardInterrupt: process.platform === 'win32' },
     );
   } catch (error) {
     await fence?.finish();

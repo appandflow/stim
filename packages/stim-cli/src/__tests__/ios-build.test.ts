@@ -1,5 +1,5 @@
 import * as artifacts from '../commands/ios/artifact.ts';
-import { readBuildHistory } from '@stim-cli/core/state';
+import { readBuildHistory, workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { createHash } from 'node:crypto';
 import {
@@ -193,6 +193,22 @@ test.each([
   });
   await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
   expect(offloadRuntime?.()).toBe(expected);
+});
+
+test('a built-in build-only scheme refusal occurs before the native-run claim', async () => {
+  const selected = projectRegistry.selectIos(root);
+  if ('problem' in selected) throw new Error(selected.problem.message);
+  const project = await selected.load({});
+  vi.spyOn(project, 'schemeProblem').mockImplementation(() => {
+    expect(existsSync(workspaceNativeRunClaim(root))).toBe(false);
+    return { code: 'STIM_BAD_ARG', message: 'Unknown scheme' };
+  });
+  await expect(
+    buildIosOperation(buildContext(), root, { scheme: 'Missing', remoteBuild: 'local' }),
+  ).rejects.toMatchObject({
+    code: 'STIM_BAD_ARG',
+    message: 'Unknown scheme',
+  });
 });
 
 test.each(['failure', 'cancellation'])(
