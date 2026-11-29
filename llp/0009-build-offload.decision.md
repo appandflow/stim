@@ -163,10 +163,11 @@ the job a chance to cancel its build because Node implements SIGTERM there
 with `TerminateProcess`. This spawn and framing are frozen.
 
 The build id names a build by the top-level `*.mjs` files of its `dist`. The
-build copies each shipped plugin's folder, without `node_modules`, to
-`dist/plugins/<name>` and writes `dist/shipped-plugins-digest.mjs` from the
-files it copied, so a change to a shipped plugin changes the build id and a
-job never runs another build's plugin files.
+build copies each shipped plugin's files to `dist/plugins/<name>`, skipping
+dot entries and `node_modules` and refusing symbolic links. It writes
+`dist/shipped-plugins-digest.mjs` from the paths and hashes of the files it
+copied, so a change to a shipped plugin changes the build id. The publish
+check recomputes the digest from the files in the tarball.
 
 Executing the client’s version keeps a worker update from changing the build recipe or forcing an otherwise eligible run back to the client. The resident server carries frames across versions while the job interprets its own protocol. [Exact client jobs](https://github.com/appandflow/stim/pull/5373), [Engine integration](https://github.com/appandflow/stim/pull/5380).
 
