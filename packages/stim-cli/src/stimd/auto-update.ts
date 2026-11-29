@@ -108,13 +108,16 @@ export async function checkForUpdate(engine: StoreEngine, why: string, env: Node
   if (current.pinned) return `the engine is pinned (${current.pinReason})`;
   const executor = getExecutor();
   const options = { timeoutMs: NPM_TIMEOUT_MS, env: npmEnv(env) };
-  let publicRegistry: boolean;
+  const registry = await executor.runFileAsync('npm', ['config', 'get', 'registry'], options).catch(() => undefined);
+  const publicRegistry = registry?.trim().replace(/\/?$/, '/') === PUBLIC_NPM_REGISTRY;
   let packument: Packument;
   try {
-    const registry = (await executor.runFileAsync('npm', ['config', 'get', 'registry'], options)).trim();
-    publicRegistry = registry.replace(/\/?$/, '/') === PUBLIC_NPM_REGISTRY;
     packument = parsePackument(
-      await executor.runFileAsync('npm', ['view', 'stim', 'dist-tags', 'versions', '--json'], options),
+      await executor.runFileAsync(
+        'npm',
+        ['view', `stim@${current.channel}`, 'dist-tags', 'versions', '--json'],
+        options,
+      ),
     );
   } catch {
     throw new Error('Could not check for engine updates through npm');

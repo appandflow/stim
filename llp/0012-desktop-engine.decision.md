@@ -227,9 +227,10 @@ An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in
 the same major, otherwise to the newest release of the engine's major on that
 channel, stable only on `latest`. It records the observed channel tip in
-`update-check.json`, and `stim engine status` names an available later major
-with `stim engine update`. Under `off` stimd makes no check, so a later major reaches a person
-through the `stim guide` check of the configured tag. A person's `stim engine
+`update-check.json`. When `stim engine status` reports a later major on the
+engine's channel, it says a manual update is required. Under `off` stimd makes
+no check, so a later major reaches a person through the `stim guide` public npm
+check. A person's `stim engine
 update` follows the channel's tag across a major: they asked, and a major only
 changes a frozen surface (RELEASE.md, rule 6), whose migration the release
 notes give.

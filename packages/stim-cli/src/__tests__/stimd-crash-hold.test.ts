@@ -159,7 +159,7 @@ describe('automatic update target', () => {
       );
       expect(await checkForUpdate({ root, build }, 'fixture', { npm_config_registry: registry })).toBe(message);
       const viewArgs = runFileAsync.mock.calls[1]?.[1];
-      expect(viewArgs?.join(' ') === 'view stim dist-tags versions --json').toBe(true);
+      expect(viewArgs?.join(' ') === 'view stim@latest dist-tags versions --json').toBe(true);
       expect(Object.keys(runFileAsync.mock.calls[1]?.[2].env ?? {})).toEqual(['PATH']);
       expect(observedUpdate(root, 'latest')).toMatchObject({ version: '3.1.0', publicRegistry: !sameMajor });
       expect(readFileSync(join(root, 'update-check.json'), 'utf8').includes(registry)).toBe(false);
@@ -177,11 +177,36 @@ describe('automatic update target', () => {
     }
   });
 
-  it.each(['config', 'view'])('keeps registry details out of npm %s failures', async (failedCommand) => {
+  it('checks a next-only registry even when npm config fails', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const runFileAsync = async (command: string, args: string[]) => {
+      if (command !== 'npm') return 'staged';
+      if (args[0] === 'config') throw new Error(`npm config failed for ${privateRegistry}`);
+      if (args.join(' ') !== 'view stim@next dist-tags versions --json') throw new Error('no matching tag');
+      return JSON.stringify({ 'dist-tags': { next: '2.6.0-next.2' }, versions: published });
+    };
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.5.0', channel: 'next' }),
+      );
+      const message = await checkForUpdate({ root, build }, 'fixture', {}).catch(String);
+      expect(message === '2.6.0-next.2: staged').toBe(true);
+      expect(observedUpdate(root, 'next')).toMatchObject({ version: '2.6.0-next.2', publicRegistry: false });
+      expect(readFileSync(join(root, 'update-check.json'), 'utf8').includes(privateRegistry)).toBe(false);
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps registry details out of npm view failures', async () => {
     const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
     const build = 'aaaaaaaaaaaa';
     const runFileAsync = async (_command: string, args: string[]) => {
-      if (args[0] === failedCommand) throw new Error(`npm failed for ${privateRegistry}`);
+      if (args[0] === 'view') throw new Error(`npm failed for ${privateRegistry}`);
       return privateRegistry;
     };
     setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
