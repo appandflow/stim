@@ -361,7 +361,10 @@ export interface StimClient {
  * The client an engine of any Stim build runs: operation names and options keep the names they had when
  * builds started routing operations to each other, so a client of one build can call an engine of another.
  */
-/** stimd's background gc report: `budgetMs` replaces the 60 second report budget, and `record` saves the result. */
+/**
+ * stim-server's gc report: `budgetMs` replaces the 60 second report budget, and `record` reads the shared report that
+ * stimd keeps, without build-state measurement, and saves it to the cache.
+ */
 export type EngineGcOptions = StimGcOptions & { budgetMs?: number; record?: true };
 
 export interface EngineClient extends Omit<StimClient, 'previewGarbage' | 'run' | 'diagnostics'> {

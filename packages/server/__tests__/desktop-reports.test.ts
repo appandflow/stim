@@ -1,4 +1,5 @@
-import { DesktopReports, GC_REPORT_STALE_MS } from '../src/desktop-reports.ts';
+import { DesktopReports } from '../src/desktop-reports.ts';
+import { GC_REPORT_STALE_MS } from '@stim-cli/core/state';
 import type { DetailsRead } from '../src/machine-details.ts';
 import type { DesktopReportSnapshot, DesktopReportTarget } from '../src/protocol.ts';
 
@@ -156,16 +157,18 @@ function gcLoads() {
 test('the gc report answers from its cache at once and a fresh request during a sweep gets one more sweep', async () => {
   vi.useFakeTimers({ now: 10 * GC_REPORT_STALE_MS });
   const { loads, load } = gcLoads();
-  const seededAt = Date.now() - GC_REPORT_STALE_MS;
+  const seededAt = Date.now() - 2 * GC_REPORT_STALE_MS;
   const cache = new DesktopReports(load, undefined, undefined, () => ({ value: { version: 1 }, at: seededAt }));
   caches.push(cache);
   expect(await cache.get(GC)).toEqual({
     pending: false,
     value: { version: 1 },
     measuredAt: new Date(seededAt).toISOString(),
-    refreshing: true,
   });
+  expect(loads).toHaveLength(0);
+  cache.invalidate(GC);
   const startedAt = Date.now();
+  expect((await cache.get(GC)).refreshing).toBe(true);
   await vi.advanceTimersByTimeAsync(60_000);
   cache.invalidate(GC);
   expect(loads).toHaveLength(1);
@@ -206,23 +209,34 @@ test('a failed gc refresh keeps the last good report, waits before retrying, and
   cache.invalidate(GC);
   await cache.get(GC);
   await vi.waitFor(async () => expect((await cache.get(GC)).value).toEqual({ version: 1 }));
-  await vi.advanceTimersByTimeAsync(GC_REPORT_STALE_MS);
   cache.subscribe(GC, () => {});
+  cache.invalidate(GC);
   await vi.waitFor(async () => expect((await cache.get(GC)).error).toBe('later failed'));
   expect((await cache.get(GC)).value).toEqual({ version: 1 });
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(GC_REPORT_STALE_MS);
   expect(reads).toBe(3);
 });
 
-test('a subscription to a seeded gc report refreshes it once the seed is stale', async () => {
+test('a seeded gc report never sweeps on its age and takes a newer report another writer cached', async () => {
   vi.useFakeTimers({ now: 10 * GC_REPORT_STALE_MS });
   const { loads, load } = gcLoads();
-  const cache = new DesktopReports(load, undefined, undefined, () => ({ value: { version: 1 }, at: Date.now() }));
+  let seeded = { value: { version: 1 }, at: Date.now() };
+  const cache = new DesktopReports(load, undefined, undefined, () => seeded);
   caches.push(cache);
-  cache.subscribe(GC, () => {});
+  const pushed: DesktopReportSnapshot[] = [];
+  cache.subscribe(GC, (snapshot) => pushed.push(snapshot));
+  await vi.advanceTimersByTimeAsync(3 * GC_REPORT_STALE_MS);
+  expect((await cache.get(GC)).value).toEqual({ version: 1 });
+  seeded = { value: { version: 2 }, at: Date.now() };
+  expect(await cache.get(GC)).toEqual({
+    pending: false,
+    value: { version: 2 },
+    measuredAt: new Date(seeded.at).toISOString(),
+  });
+  expect(pushed.at(-1)?.value).toEqual({ version: 2 });
+  seeded = { value: { version: 0 }, at: Date.now() - 1 };
+  expect((await cache.get(GC)).value).toEqual({ version: 2 });
   expect(loads).toHaveLength(0);
-  await vi.advanceTimersByTimeAsync(GC_REPORT_STALE_MS);
-  expect(loads).toHaveLength(1);
 });
 
 test.each([GC, undefined])(

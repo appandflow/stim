@@ -11,16 +11,31 @@ import {
 import { lstat, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { gcMarkFile, readGcMark, GC_MARK_VERSION, type Config, type GcMark } from '@stim-cli/core/state';
+import {
+  gcMarkFile,
+  readGcMark,
+  readGcReportCache,
+  GC_MARK_VERSION,
+  GC_REPORT_CACHE_VERSION,
+  type Config,
+  type GcMark,
+  type GcReportCache,
+} from '@stim-cli/core/state';
 import * as stages from '../daemon/stages.ts';
 import * as activity from '../workspace/discovered-activity.ts';
 import { acquireDisk, CRITICAL, requestMark } from '../daemon/disk-owner.ts';
 import * as discovery from '../workspace/discovery.ts';
 import * as paths from '../commands/gc/paths.ts';
-import { refreshKnownMarks, refreshKnownOutputMark } from '../daemon/mark-refresh.ts';
+import { refreshGcReport, refreshKnownMarks, refreshKnownOutputMark } from '../daemon/mark-refresh.ts';
+import { saveGcReportCache, sweepGcReport, type GcRunPayload } from '../commands/gc.ts';
 import { hungRead, pendingRead } from '../workspace/bounded-read.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
+
+vi.mock('../commands/gc.ts', async (original) => ({
+  ...(await original<typeof import('../commands/gc.ts')>()),
+  sweepGcReport: vi.fn<typeof sweepGcReport>(),
+}));
 
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -362,4 +377,60 @@ test('a pending discovered .git probe releases the mark turn to critical pressur
     await result;
     (await pressure)?.release();
   }
+});
+
+const PAYLOAD: GcRunPayload = {
+  mode: 'dry-run',
+  level: 'normal',
+  pressure: { level: 'normal', disk: 'normal', memory: 'normal', reasons: [], memoryWarningSince: null },
+  actionable: false,
+  failures: null,
+  actions: [],
+  blocked: [],
+  discovered: [],
+  outside: [],
+  results: [],
+};
+
+function report(measuredAt: string): GcReportCache {
+  const parts = { plan: measuredAt, sections: measuredAt, inventory: measuredAt };
+  return { version: GC_REPORT_CACHE_VERSION, measuredAt, parts, report: {}, run: {} };
+}
+
+test.each([
+  ['no cached report', null, null, 1],
+  ['a report under 15 minutes old', 5 * minute, 1, 0],
+  ['a 20 minute old report with a mark written after it', 20 * minute, 1, 1],
+  ['a 20 minute old report and no newer mark', 20 * minute, 30 * minute, 0],
+  ['a report over an hour old', 61 * minute, 2 * 60 * minute, 1],
+])('after a mark refresh, stimd sweeps the gc report with %s', async (_case, age, markAge, sweeps) => {
+  if (age !== null) saveGcReportCache(report(new Date(Date.now() - age).toISOString()));
+  if (markAge !== null) save(markAge, null);
+  const fresh = report(new Date().toISOString());
+  vi.mocked(sweepGcReport).mockResolvedValue({ cache: fresh, payload: PAYLOAD });
+  await refreshGcReport(testContext());
+  expect(vi.mocked(sweepGcReport).mock.calls).toHaveLength(sweeps);
+  expect(readGcReportCache()?.measuredAt === fresh.measuredAt).toBe(sweeps === 1);
+});
+
+test('a gc report sweep that is aborted writes nothing, and one that fails waits before stimd sweeps again', async () => {
+  const controller = new AbortController();
+  vi.mocked(sweepGcReport).mockImplementation(async () => {
+    controller.abort(new Error('stimd is stopping'));
+    return { cache: report(new Date().toISOString()), payload: PAYLOAD };
+  });
+  await expect(refreshGcReport(testContext({ signal: controller.signal }))).rejects.toThrow('stimd is stopping');
+  expect(readGcReportCache()).toBeNull();
+
+  vi.mocked(sweepGcReport).mockRejectedValue(new Error('simctl did not answer'));
+  const log = vi.fn<(level: string, event: string, message: string) => void>();
+  await refreshGcReport(testContext(), log);
+  expect(log).toHaveBeenCalledWith('warn', 'gc_report_refresh_failed', 'simctl did not answer');
+  vi.mocked(sweepGcReport).mockClear();
+  await refreshGcReport(testContext());
+  expect(sweepGcReport).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(16 * minute);
+  vi.mocked(sweepGcReport).mockResolvedValue({ cache: report(new Date().toISOString()), payload: PAYLOAD });
+  await refreshGcReport(testContext());
+  expect(sweepGcReport).toHaveBeenCalledOnce();
 });

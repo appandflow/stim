@@ -389,7 +389,7 @@ Ask the user before these actions:
   you run it from: an app you are not driving right now stops. It never
   touches a workspace that is building, driven, leased, shared with stim
   share, hosted or pinned by maintenance.keep. Run stim gc --dry-run first
-  (--json for sections) and show the user what it would delete
+  (--json for sections; --refresh to measure again) and show the user what it would delete
   (guide facts gc); stim gc deletes, and --pressure <normal|high|critical>
   picks the level. Only Stim Desktop picks one cache or item.
 - settings set daemon.mode on in a home where it is off or report, because

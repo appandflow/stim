@@ -400,6 +400,7 @@ shows `measuring` and an old size shows its age until the next run.
 
 ```bash
 stim gc --dry-run
+stim gc --dry-run --refresh
 stim gc
 stim gc --pressure critical --dry-run
 ```
@@ -409,7 +410,11 @@ outputs and caches over their caps, orphaned devices and records of removed
 projects, old archives, finished worktrees past their grace period, and the
 regenerable files of idle workspaces, `node_modules` and `ios/Pods` included.
 Edits made inside them are deleted too, so keep library fixes as committed
-patches. Preview with `--dry-run` first.
+patches. Preview with `--dry-run` first. A dry run answers from the report
+`stimd` keeps fresh, the one Stim Desktop shows, and prints its age;
+`--refresh` measures again now in its own process, which can take minutes on
+a machine with many checkouts. `stim gc` itself always reads what it deletes
+fresh.
 It also stops orphaned EAS sessions of the current Expo project. A pnpm patch
 edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`

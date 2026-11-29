@@ -27,6 +27,66 @@ Maintainer decision: "no need for replacement we will release 2.0 I tihnk so
 can be breaking", 2026-11-11. The removed flags (`--delete`, `--cache`,
 `--older-than`, `--worktrees`) are unknown options with no replacement hint.
 
+A dry run answers from the cached gc report in
+`$STIM_HOME/gc/report-cache.json`, the one Stim Desktop and phone machine
+details read (LLP 0012, "The gc report answers from its cache"), and prints
+when it was measured; `--json` adds `measured` with the report's time and each
+part's (plan, sections, inventory). A report older than 15 minutes still
+answers and says so on stderr, with the `--refresh` command. With no cached
+report, or with `--refresh`, the dry run sweeps the same report in its own
+process, prints it and caches it. `--pressure` scans in its own process and
+leaves the cache as it is, since the cached plan holds only the measured
+level. `--refresh` without `--dry-run` is refused: an acting `stim gc`, a
+maintenance pass and Stim Desktop's Free space never read the cached report
+and read each candidate again before they delete.
+
+Maintainer decision: "could gc defaults to cached, but have refresh flag or smt", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
+
+Maintainer decision: "same way automatic maintenance and desktop will work?", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
+
+Chosen by the implementing agent, not the maintainer: the `measured` field,
+answering from a cached report of any age with a note past 15 minutes,
+`--pressure` scanning in process, and refusing `--refresh` without
+`--dry-run`.
+
+## stimd keeps the gc report fresh
+
+The gc marks (below, "The lane marks what each checkout could free") and the
+cached gc report are the one set of gc caches. stimd keeps both fresh, and
+every reader (`stim gc --dry-run`, stim-server for Desktop and phone details)
+only reads them and shows their age. The report is the dry-run payload with
+when its sweep and each part started. Its plan runs in report mode, so its
+per-checkout output rows come from the saved marks and disk-usage sizes, and
+it starts no size walk; the storage sections and the device inventory read
+their own sources, the machine-wide ones (simulators, caches, temporary
+leftovers) included.
+
+The refresh is part of the passes thread's mark refresh request, under its
+lifetime: it runs only at normal pressure with `daemon.mode` on, a tick that
+measures high or critical pressure and `off` cancel it, and shutdown waits for
+it. After a refresh that tried
+every known root, stimd sweeps the report when the cached one is 15 minutes
+old and a mark was written after it, or an hour old, and not within 15 minutes
+of a failed sweep. It writes the file unless it already holds a report
+measured later. Under `off`, or with no stimd, the report ages; readers show
+its age and the `--refresh` command. stim-server sweeps in process only when
+the report is missing or Desktop asks for fresh, and writes the same file.
+Nothing deletes from the report: each deleting path reads its candidates
+again first.
+
+Maintainer decision: "Ideally we really need everything to use the same caches, and unless only server needs it stimd should keep it fresh", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7249309926).
+
+Asked "Should I rework #6623 and #6625 that way, with the report built from stimd's gc marks and no new stimd job, before the release?", the maintainer answered:
+
+Maintainer decision: "Yes", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7249309926).
+
+Chosen by the implementing agent, not the maintainer: the 15 minute and one
+hour refresh bounds, which follow the marks' 10 minute and hourly tiers
+without sweeping more often than a large machine's minutes-long sweep allows;
+sweeping only after a complete mark refresh; and keeping the storage sections'
+worktree rows on their own git reads, since a mark holds no pull request,
+merge target or idle days.
+
 ## Levels and defaults
 
 Free disk on any volume Stim writes to sets the level:
