@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
+import { isJsonObject, SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fromSource = basename(here) === 'src';
@@ -16,7 +16,8 @@ export function shippedPluginSources(packagesDir: string): Map<string, string> {
   const sources = new Map<string, string>();
   for (const folder of readdirSync(packagesDir).filter((entry) => entry.startsWith(SOURCE_FOLDER_PREFIX))) {
     const dir = join(packagesDir, folder);
-    const { name } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name?: unknown };
+    const manifest: unknown = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const name = isJsonObject(manifest) ? manifest.name : undefined;
     const short =
       typeof name === 'string' && name.startsWith(SHIPPED_PLUGIN_PACKAGE_PREFIX) ? shippedPluginName(name) : null;
     if (short === null || `${SOURCE_FOLDER_PREFIX}${short}` !== folder)
