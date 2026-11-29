@@ -207,21 +207,16 @@ and `keepHostCurrent`). `on` updates every engine; `auto` keeps its earlier
 meaning, the engine of Stim Desktop or a service plus Stim Host for any engine.
 The team's machines set `on` in their machine config.
 
-With updates off, Stim still says when one exists. The `stim guide` STATUS
-block caches registry answers by channel for a day with a two second timeout.
-It checks the configured channel and uses `latest` as an informational fallback
-for a `next` engine. It prints one line for a newer stim: `stim engine update`
-when an engine is installed, followed by `stim settings set engine.autoUpdate on --scope
-machine` unless the setting is `on`. When the named release is on a different
-channel, the notice names the release channel and the configured channel and
-omits action commands. Both `stim guide` and `stim engine status` use the newest
-successful observation of the engine's channel when the guide and stimd both
-check public npm, even when the observed tip is older than the engine. A stimd
-observation from a custom or unknown registry is used only if there is no
-public observation for that channel. When those tips disagree, the public tip
-is informational and the notice omits action commands. `stim engine status`
-makes no network call and prints one more line if Stim Host is older than the
-version the running build pins,
+With updates off, Stim still says when one exists. For a managed engine,
+`stim guide` uses the same npm version lookup as `stim engine update`. It
+caches the result by channel and npm invocation context for a day with a two
+second timeout. A verified newer tip that clears the manual crash hold shows
+`stim engine update` and, for a same-major update when the setting is not
+`on`, `stim settings set engine.autoUpdate on --scope machine`. Public npm
+and stimd observations are informational when the CLI lookup cannot verify
+an update. A `next` engine can also see an informational notice for `latest`.
+`stim engine status` reads the same caches without a network call and prints
+one more line if Stim Host is older than the version the running build pins,
 naming the setting under which stimd installs it at its
 next start. Only `stim engine status` checks Stim Host, because reading the pin
 loads the server bundle, a cost `stim guide`, which agents run often, should

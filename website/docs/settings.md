@@ -214,10 +214,11 @@ stim settings set recording.enabled false --scope machine
 ### Engine updates
 
 `engine.autoUpdate` (default `off`): Stim does not update the engine or Stim
-Host by itself. `stim guide`, and `stim engine status` once a check has seen one, name a newer release with
-`stim engine update`, which moves the engine when you run it, and the setting
-that turns automatic updates on; `stim engine status` also names an older Stim
-Host. `on` lets `stimd` move the engine to the newest
+Host by itself. `stim guide` checks for a newer release using the same npm
+configuration as `stim engine update`. It shows update commands when that
+lookup verifies an update. Public npm and daemon observations can still
+produce informational notices. `stim engine status` reads the cached results
+and also names an older Stim Host. `on` lets `stimd` move the engine to the newest
 release in its major on its channel and update an installed Stim Host to the
 version that release pins. `auto` does the same for an engine Stim Desktop
 installed or a service runs, and only Stim Host for any other. A new major is
