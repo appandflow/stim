@@ -590,9 +590,12 @@ else if (thread && parentPort) {
         const controller = new AbortController();
         const operation = open(controller.signal);
         return {
-          result: import('../daemon/mark-refresh.ts')
-            .then(({ refreshKnownMarks }) => refreshKnownMarks(input.marks, operation, log))
-            .then((): MarkRefreshReply => ({ marks: true })),
+          result: import('../daemon/mark-refresh.ts').then(
+            async ({ refreshKnownMarks, refreshGcReport }): Promise<MarkRefreshReply> => {
+              if (await refreshKnownMarks(input.marks, operation, log)) await refreshGcReport(operation, log);
+              return { marks: true };
+            },
+          ),
           leave: () => controller.abort(),
         };
       }

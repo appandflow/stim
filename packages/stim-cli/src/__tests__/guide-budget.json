@@ -14,7 +14,7 @@
     "metro": 27677,
     "logs": 52270,
     "lifecycle": 20778,
-    "cleanup": 30440,
+    "cleanup": 30600,
     "settings": 139163,
     "share": 29250,
     "macos": 35750
@@ -22,12 +22,12 @@
   "sections": {
     "agent react-native": 8050,
     "agent device": 3906,
-    "agent ownership": 5500,
+    "agent ownership": 5530,
     "agent report": 1500,
     "agent logs": 1050,
     "agent phone": 1000,
     "facts payloads": 40000,
-    "facts gc": 26400,
+    "facts gc": 26690,
     "facts status": 53284,
     "facts stats": 10500,
     "lifecycle hosted-android": 12500,
@@ -38,7 +38,7 @@
     "lifecycle budget": 18150,
     "lifecycle options": 27546,
     "lifecycle devices": 11000,
-    "cleanup gc": 73203,
+    "cleanup gc": 74370,
     "cleanup disk": 16250
   }
 }

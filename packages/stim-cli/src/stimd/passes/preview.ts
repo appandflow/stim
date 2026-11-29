@@ -1,5 +1,4 @@
-import { join } from 'node:path';
-import { configDir, type StimContext } from '@stim-cli/core';
+import type { StimContext } from '@stim-cli/core';
 import {
   loadConfig,
   type MaintenanceAction,
@@ -8,7 +7,6 @@ import {
   type PressureLevel,
 } from '@stim-cli/core/state';
 import { checkoutRoleOf } from '../../workspace/checkout-role.ts';
-import { findProjectRoot } from '../../workspace/project.ts';
 import { canonicalPath } from '../../commands/gc/paths.ts';
 import { collectWorkspaceOutputs, workspaceDirRemoved } from '../../commands/gc/workspaces.ts';
 import { cacheBlocked } from './measure.ts';
@@ -24,12 +22,6 @@ import { planIdleStop } from './idle-stop.ts';
 import type { MaintenanceSettings } from './settings.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
 import type { OwnedDeviceActivity } from '../../commands/gc/idle.ts';
-
-export function triggeringRoot(operation?: StimContext): string {
-  return canonicalPath(
-    findProjectRoot(operation?.cwd ?? process.cwd()) ?? join(configDir(), 'maintenance', 'no-project'),
-  );
-}
 
 export interface PlannedMaintenance extends MaintenancePlan {
   worktreeSweep?: WorktreeSweep;
@@ -98,12 +90,11 @@ export async function plannedMaintenance(
   } = {},
 ): Promise<PlannedMaintenance> {
   const env = operation?.env ?? process.env;
-  const root = triggeringRoot(operation);
   const idleStops = async (): Promise<MaintenancePlan> => {
     const now = Date.now();
     try {
       return await planIdleStop({
-        protectedRoot: background ? '' : root,
+        protectedRoot: '',
         now,
         env,
         operation,
@@ -210,7 +201,7 @@ export async function plannedMaintenance(
       : plan({
           sizes: currentSizes,
           settings,
-          protectedRoot: root,
+          protectedRoot: '',
           pinned,
           sourceRoots,
           recentlyUsed: (workspace) => recentUse(workspace, settings),
@@ -235,7 +226,7 @@ export async function plannedMaintenance(
       await planSweep({
         settings,
         sizes,
-        protectedRoot: root,
+        protectedRoot: '',
         pinned,
         now: Date.now(),
         devices,
@@ -245,7 +236,7 @@ export async function plannedMaintenance(
     );
   if (worktrees) {
     const planned = await planWorktrees({
-      protectedRoot: root,
+      protectedRoot: '',
       pinned,
       now: Date.now(),
       sizes: currentSizes,

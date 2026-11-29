@@ -27,6 +27,102 @@ Maintainer decision: "no need for replacement we will release 2.0 I tihnk so
 can be breaking", 2026-11-11. The removed flags (`--delete`, `--cache`,
 `--older-than`, `--worktrees`) are unknown options with no replacement hint.
 
+A dry run answers from the cached gc report in
+`$STIM_HOME/gc/report-cache.json`, the one Stim Desktop and phone machine
+details read (LLP 0012, "The gc report answers from its cache"), and prints
+when it was measured; `--json` adds `measured` with the report's time and each
+part's (plan, sections, inventory). A report older than an hour still answers
+and says so on stderr, with the `--refresh` command. With no cached report,
+with `--refresh`, or when the machine measures another pressure level than the
+one the report was read at, the dry run sweeps the same report in its own
+process, prints it and caches it. Like the report stimd writes, that sweep
+reads build-state sizes only from the disk-usage cache and walks no unknown
+dependency size. `--pressure` scans in its own process and
+leaves the cache as it is, since the cached plan holds only the measured
+level. `--refresh` without `--dry-run` is refused: an acting `stim gc`, a
+maintenance pass and Stim Desktop's Free space never read the cached report
+and read each candidate again before they delete.
+
+Maintainer decision: "could gc defaults to cached, but have refresh flag or smt", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
+
+Maintainer decision: "same way automatic maintenance and desktop will work?", 2026-11-27, quoted on [#6606](https://github.com/appandflow/stim/issues/6606).
+
+Chosen by the implementing agent, not the maintainer: the `measured` field,
+answering from a cached report of any age with a note past an hour, sweeping
+again when the measured level changed, the sweep's report-mode reads,
+`--pressure` scanning in process, and refusing `--refresh` without
+`--dry-run`.
+
+## A gc pass does not depend on the directory it runs from
+
+`stim gc` (acting and dry run), the passes stimd runs and the shared gc report
+plan the same work whichever directory they start from. No pass keeps a
+workspace because the command that started it runs there; the guards that keep
+a workspace in use stay (running dev servers and devices, live claims, the
+agent sessions and Stim commands that keep a worktree from removal, idle and dormant periods,
+recent use, pins, the pnpm patch copy-aside, and every fail-closed rule). An
+acting pass's child processes run from stimd's directory, so a pass that
+removes the worktree a `stim gc` ran from goes on normally. The orphaned EAS
+session stop, which listed only the current Expo project's sessions through
+eas-cli, is no longer part of gc: listing every project's would take a
+per-project network scan. Only `--pressure` and the other explicit flags
+change the plan. The command ladder that start, ios and android run before a
+build still keeps the workspace it builds.
+
+Asked after the coordinator explained that `stim gc` keeps the workspace it
+runs from, and that this is what makes a shared cache disagree with each
+caller's preview:
+
+Maintainer decision: "lets just drop this rule", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7250891950).
+
+Maintainer decision: "can we make it so gc doesnt depend on workspace", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7250891950).
+
+Dropping the EAS session stop rather than scanning every Expo project is the
+implementing agent's choice.
+
+## stimd keeps the gc report fresh
+
+The gc marks (below, "The lane marks what each checkout could free") and the
+cached gc report are the one set of gc caches. stimd keeps both fresh, and
+every reader (`stim gc --dry-run`, stim-server for Desktop and phone details)
+only reads them and shows their age. The report is the dry-run payload with
+when its sweep and each part started. Its plan runs in report mode, so the
+dormant reduction's checkout output rows come from the saved marks and
+disk-usage sizes and walk no unknown dependency size; the plan's size
+measurement of Stim's workspace outputs and caches, the storage sections and
+the device inventory read their own sources, the machine-wide ones
+(simulators, caches, temporary leftovers) included.
+
+The refresh is part of the passes thread's mark refresh request, under its
+lifetime: it runs only at normal pressure with `daemon.mode` on, a tick that
+measures high or critical pressure, `off` and a pending restart or engine
+switch cancel it, and shutdown waits for it. After a refresh that tried
+every known root, stimd sweeps the report when the cached one is 15 minutes
+old and a mark was written after it, an hour old, or read at a level other
+than normal, and not within 15 minutes of a failed sweep or while a timed-out
+read of the passes thread is pending; the sweep runs as a report with a 15
+minute budget, so a child's cleanup failure reaches stimd's cleanup check. It writes the file unless it
+already holds a report measured later. Under `off` or `report`, at high or
+critical pressure, or with no stimd, the report ages; readers show its age and
+the `--refresh` command, and a dry run at another level sweeps again. An
+acting pass does not refresh it (#6624). stim-server sweeps in process only when
+the report is missing or Desktop asks for fresh, and writes the same file.
+Nothing deletes from the report: each deleting path reads its candidates
+again first.
+
+Maintainer decision: "Ideally we really need everything to use the same caches, and unless only server needs it stimd should keep it fresh", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7249309926).
+
+Asked "Should I rework #6623 and #6625 that way, with the report built from stimd's gc marks and no new stimd job, before the release?", the maintainer answered:
+
+Maintainer decision: "Yes", 2026-11-29, quoted on [#6612](https://github.com/appandflow/stim/issues/6612#issuecomment-7249309926).
+
+Chosen by the implementing agent, not the maintainer: the 15 minute and one
+hour refresh bounds, which follow the marks' 10 minute and hourly tiers
+without sweeping more often than a large machine's minutes-long sweep allows;
+sweeping only after a complete mark refresh; and keeping the storage sections'
+worktree rows on their own git reads, since a mark holds no pull request,
+merge target or idle days.
+
 ## Levels and defaults
 
 Free disk on any volume Stim writes to sets the level:
@@ -503,9 +599,9 @@ to this home's stimd and run nothing in their own process; `gc --dry-run` and
 whatever `daemon.mode` says, as Metro does; under `off` that stimd serves the
 request as a command it runs and exits after it. With no stimd the request
 fails with `STIM_DAEMON_UNAVAILABLE`. stimd's config and environment apply to
-the pass, not the caller's `STIM_*` overrides; the caller's working directory
-travels, so the pass never takes the caller's own workspace. A request that
-joins a pass is protected by that pass's working directory, not its own.
+the pass, not the caller's `STIM_*` overrides, and its child processes run
+from stimd's directory, not the caller's (below, "A gc pass does not depend on
+the directory it runs from").
 
 - A request with no level, or a level at or below that of the pass running or
   queued on the passes thread, joins it: the running pass first, then the

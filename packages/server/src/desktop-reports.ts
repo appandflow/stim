@@ -2,8 +2,6 @@ import type { DesktopReportSnapshot, DesktopReportTarget } from './protocol.ts';
 import type { DetailsRead } from './machine-details.ts';
 
 const MAX_REPORT_READS = 4;
-/** A cached gc report older than this starts a background refresh; about three of the slowest sweeps seen (#6606). */
-export const GC_REPORT_STALE_MS: number = 15 * 60_000;
 /** The gc report's read budget in the background, instead of the API's 60 seconds that a large machine exceeds. */
 export const GC_REPORT_BUDGET_MS: number = 15 * 60_000;
 /** How long a failed gc refresh with no earlier report waits before a read starts another. */
@@ -66,6 +64,7 @@ export class DesktopReports {
     if (this.closed) return { pending: false, value: null, error: 'The server is closing.' };
     const entry = this.entry(target);
     if (entry.cached) {
+      if (!entry.pending) this.reseed(entry);
       if (!entry.pending && this.refreshAt(entry) <= this.now()) this.start(entry);
       return this.snapshot(entry);
     }
@@ -107,6 +106,7 @@ export class DesktopReports {
       return () => {};
     }
     const entry = this.entry(target);
+    if (entry.cached && !entry.pending) this.reseed(entry);
     if (!this.fresh(entry) && !entry.pending) this.start(entry);
     entry.listeners.add(listener);
     const snapshot = this.snapshot(entry);
@@ -175,15 +175,28 @@ export class DesktopReports {
     return entry;
   }
 
-  /** When `entry` should read again: its settled read's expiry, or for the gc report its staleness or retry time. */
+  /** Takes a newer report another writer left in the cache: stimd's refresh or `stim gc --dry-run --refresh`. */
+  private reseed(entry: Entry): void {
+    const cached = entry.cached;
+    const seeded = cached && this.seed(entry.target);
+    if (!cached || !seeded || seeded.at <= (cached.good?.at ?? -Infinity)) return;
+    cached.good = seeded;
+    delete cached.failure;
+    this.publish(entry);
+    this.schedule(entry);
+  }
+
+  /**
+   * When `entry` should read again: its settled read's expiry, or for the gc report at once when invalidated or never
+   * read, after the retry time when its first read failed, and otherwise never, since stimd keeps the cache fresh.
+   */
   private refreshAt(entry: Entry): number {
     if (entry.cached) {
       const { good, failure, stale } = entry.cached;
+      // @ref LLP 0001#stimd-keeps-the-gc-report-fresh -- the server never sweeps on the report's age
       if (stale) return -Infinity;
-      return Math.max(
-        good ? good.at + GC_REPORT_STALE_MS : -Infinity,
-        failure ? failure.at + GC_REPORT_RETRY_MS : -Infinity,
-      );
+      if (good) return Infinity;
+      return failure ? failure.at + GC_REPORT_RETRY_MS : -Infinity;
     }
     return entry.settled ? entry.settled.at + this.ttlMs : -Infinity;
   }
@@ -283,6 +296,7 @@ export class DesktopReports {
     clearTimeout(entry.timer);
     entry.timer = undefined;
     if (this.closed || !entry.listeners.size || entry.pending || (!entry.settled && !entry.cached?.good)) return;
+    if (this.refreshAt(entry) === Infinity) return;
     entry.timer = setTimeout(
       () => {
         if (entry.pending) return;

@@ -973,6 +973,10 @@ RULES
                   AVD name or path behind it, or null
   joined          { startedAt, trigger, level } of the pass it joined,
                   whose actions it lists
+  measured        on a dry run, { from, at, parts }: from is cache
+                  (the cached report) or scan (this process); at is
+                  when the reading started; parts gives plan, sections
+                  and inventory times for a shared report
   inventory       present on a dry run only. Report only, except the
                   unused simulator runtimes gc deletes.
                   { devices, runtimes, systemImages, notices }
@@ -1143,7 +1147,8 @@ RULES
                               $STIM_HOME/disk-usage, pull-requests and
                               git-merge whose path is gone from a
                               mounted volume; a run removes the file
-    orphanedEasSessions     { id, name, platform, status, projectScope }
+    orphanedEasSessions     { id, name, platform, status, projectScope };
+                            always empty: gc no longer lists EAS sessions
     staleBuildLocks         { path, platform, key, pid, projectRoot }
     staleBuildSlots         { path, index, pid, projectRoot }
     unresolvedBuildClaims   { kind: "lock" | "slot", path }  never touched

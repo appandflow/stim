@@ -544,7 +544,7 @@ function gitRepoWithWorktrees(names: string[]) {
   return { repo, worktrees, heads };
 }
 
-test('finished worktrees are removed, except a pinned one and the one the pass started in', async () => {
+test('finished worktrees are removed, except a pinned one, whichever directory the pass started in', async () => {
   const { worktrees, heads } = gitRepoWithWorktrees(['shipped', 'pinned', 'current', 'open']);
   const merged = (name: string, number: number) => [
     {
@@ -582,16 +582,14 @@ test('finished worktrees are removed, except a pinned one and the one the pass s
 
   expect(existsSync(worktrees.shipped!)).toBe(false);
   expect(existsSync(worktrees.pinned!)).toBe(true);
-  expect(existsSync(worktrees.current!)).toBe(true);
+  expect(existsSync(worktrees.current!)).toBe(false);
   expect(existsSync(worktrees.open!)).toBe(true);
-  expect(clearedKinds()).toEqual(['worktree']);
+  expect(clearedKinds()).toEqual(['worktree', 'worktree']);
   expect(
     records()
       .filter((record) => record.event === 'maintenance_skip')
       .map((record) => record.reason),
-  ).toEqual(
-    expect.arrayContaining(['pinned by maintenance.keep', 'the command that started this pass runs inside it']),
-  );
+  ).toEqual(expect.arrayContaining(['pinned by maintenance.keep']));
 }, 60_000);
 
 function ageWorktrees(worktrees: Record<string, string>, days: Record<string, number>) {
