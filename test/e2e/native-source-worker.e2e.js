@@ -396,9 +396,9 @@ if (process.argv.includes('--print-certs')) {
       true,
     );
     write(
-      join(area, 'sdk/build-tools/35.0.0/aapt'),
+      join(area, 'sdk/build-tools/35.0.0/aapt2'),
       `#!${process.execPath}
-require('node:fs').appendFileSync(process.env.STIM_FIXTURE_WORKER_ACTIONS, 'cache-aapt\\n');
+require('node:fs').appendFileSync(process.env.STIM_FIXTURE_WORKER_ACTIONS, 'cache-aapt2\\n');
 console.log("package: name='dev.stim.worker' versionCode='1'");
 `,
       true,

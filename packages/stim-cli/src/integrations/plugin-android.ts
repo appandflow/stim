@@ -121,9 +121,9 @@ export function pluginAndroidProject(
         const [executable, ...declared] = (buildPlan.release && build.release) || build.debug;
         const manifest = `the Android build command in the package.json of the plugin ${plugin.package}`;
         const sdk = androidHome(operation.env);
-        if (!findBuildTool(['apksigner'], { home: sdk }) || !findBuildTool(['aapt'], { home: sdk }))
+        if (!findBuildTool(['apksigner'], { home: sdk }) || !findBuildTool(['aapt2'], { home: sdk }))
           return failed(
-            `Stim verifies the APK that a plugin builds with apksigner and aapt, and the Android SDK at ${sdk} does not have both.`,
+            `Stim verifies the APK that a plugin builds with apksigner and aapt2, and the Android SDK at ${sdk} does not have both.`,
             'Install the Android SDK build-tools, or set ANDROID_HOME to an SDK that has them, then retry.',
           );
         // @ref LLP 0014#use-fixed-invocations -- a bare name resolves on PATH from the plugin's directory, never from the project root
