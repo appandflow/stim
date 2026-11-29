@@ -1,0 +1,49 @@
+{
+  "name": "@stim-cli/plugin-godot",
+  "version": "1.40.0",
+  "private": true,
+  "description": "Stim project plugin that recognizes Godot projects and builds them for Android",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/appandflow/stim.git",
+    "directory": "packages/plugin-godot"
+  },
+  "stimPlugin": {
+    "kinds": {
+      "project": 1
+    },
+    "project": {
+      "id": "godot",
+      "name": "Godot",
+      "markers": [
+        "project.godot"
+      ],
+      "targets": {
+        "android": {
+          "build": {
+            "debug": [
+              "godot",
+              "--headless",
+              "--path",
+              "{root}",
+              "--export-debug",
+              "Android",
+              "{output}"
+            ],
+            "release": [
+              "godot",
+              "--headless",
+              "--path",
+              "{root}",
+              "--export-release",
+              "Android",
+              "{output}"
+            ],
+            "output": "apk"
+          }
+        }
+      }
+    }
+  }
+}
