@@ -18,13 +18,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
-import {
-  deleteCargoTarget,
-  removablePaths,
-  staleCargoPaths,
-  staleCargoTargetPaths,
-  trimCargoTarget,
-} from '../workspace/cargo-target.ts';
+import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
 
 const fsHooks = vi.hoisted(
@@ -136,34 +130,6 @@ function makeProfile(path: string, ageMs: number): void {
     utimesSync(entry, at, at);
 }
 
-test('an Exact ledger stamp keeps a profile whose directories were not written for days', () => {
-  makeProfile('debug', 3 * DAY);
-  makeProfile('release', 3 * DAY);
-  writeFileSync(
-    join(target, '.exact-sweep.json'),
-    JSON.stringify({ at: Date.now(), units: { 'release#0123456789abcdef': Date.now() - 1000 } }),
-  );
-
-  expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: ['debug'] });
-});
-
-test('a target triple holding anything but Cargo files and profiles loses only its stale profiles', () => {
-  makeProfile('apple-modules/host-dev', 3 * DAY);
-  writeFileSync(join(target, 'apple-modules', 'kept-crates-host-dev.json'), '{}');
-  makeProfile('aarch64-apple-ios/release', 3 * DAY);
-  writeFileSync(join(target, 'aarch64-apple-ios', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
-  writeFileSync(join(target, 'aarch64-apple-ios', '.rustc_info.json'), '{}');
-
-  const stale = staleCargoTargetPaths(target, Date.now());
-  expect('paths' in stale ? stale.paths.toSorted() : stale).toEqual(['aarch64-apple-ios', 'apple-modules/host-dev']);
-});
-
-test('a ledger that is not a unit ledger refuses the whole target', () => {
-  makeProfile('debug', 3 * DAY);
-  writeFileSync(join(target, '.exact-sweep.json'), '{"units":');
-  expect(staleCargoTargetPaths(target, Date.now())).toMatchObject({ refusal: expect.stringContaining('unit ledger') });
-});
-
 function stubProcesses(handlers: { lsof?: (args: string[]) => string; ps?: () => string }): void {
   const real = getExecutor();
   setExecutor({
@@ -193,7 +159,44 @@ describe.skipIf(process.platform === 'win32')('trimming in place (Cargo locks ne
     expect(readdirSync(join(target, 'aarch64-linux-android', 'host-dev'))).toEqual(['.cargo-lock']);
     expect(existsSync(join(target, 'release', 'deps', 'libx.rlib'))).toBe(true);
     expect(readdirSync(target).filter((name) => name.startsWith('.stim-'))).toEqual([]);
-    expect(staleCargoTargetPaths(target, Date.now())).toEqual({ paths: [] });
+    expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: [], kept: [] });
+  });
+
+  test('an Exact ledger stamp keeps a profile whose directories were not written for days', async () => {
+    makeProfile('debug', 3 * DAY);
+    makeProfile('release', 3 * DAY);
+    writeFileSync(
+      join(target, '.exact-sweep.json'),
+      JSON.stringify({ at: Date.now(), units: { 'release#0123456789abcdef': Date.now() - 1000 } }),
+    );
+
+    const result = await trimCargoTarget(target, { needBytes: 0 });
+
+    expect(result).toMatchObject({ removed: ['debug'], kept: [] });
+    expect(existsSync(join(target, 'release', 'deps', 'libx.rlib'))).toBe(true);
+  });
+
+  test('a target triple holding anything but Cargo files and profiles loses only its stale profiles', async () => {
+    makeProfile('apple-modules/host-dev', 3 * DAY);
+    writeFileSync(join(target, 'apple-modules', 'kept-crates-host-dev.json'), '{}');
+    makeProfile('aarch64-apple-ios/release', 3 * DAY);
+    writeFileSync(join(target, 'aarch64-apple-ios', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    writeFileSync(join(target, 'aarch64-apple-ios', '.rustc_info.json'), '{}');
+
+    const result = await trimCargoTarget(target, { needBytes: 0 });
+
+    expect(result.removed.toSorted()).toEqual(['aarch64-apple-ios', 'apple-modules/host-dev']);
+    expect(readFileSync(join(target, 'apple-modules', 'kept-crates-host-dev.json'), 'utf8')).toBe('{}');
+  });
+
+  test('a ledger that is not a unit ledger refuses the whole target', async () => {
+    makeProfile('debug', 3 * DAY);
+    writeFileSync(join(target, '.exact-sweep.json'), '{"units":');
+
+    const result = await trimCargoTarget(target, { needBytes: 0 });
+
+    expect(result).toMatchObject({ removed: [], kept: [expect.stringContaining('unit ledger')] });
+    expect(existsSync(join(target, 'debug', 'deps', 'libx.rlib'))).toBe(true);
   });
 
   test("Exact's .exact-swept folder is never trimmed as a profile, whatever it holds", async () => {
@@ -1034,4 +1037,19 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     expect(result.kept).toEqual([expect.stringContaining('.exact-sweep.json but no Exact app beside it')]);
     expect(existsSync(join(dir, 'web-receipts', 'r.json'))).toBe(true);
   });
+
+  test.each(['web-receipts', 'native-receipts', 'receipts', 'traces'])(
+    "a target holding Exact's %s alone with no Exact app beside it stays whole",
+    async (entry) => {
+      mkdirSync(join(dir, entry));
+      writeFileSync(join(dir, entry, 'r.json'), '{}');
+      ageTree(dir);
+
+      const result = await remove();
+
+      expect(result.removed).toEqual([]);
+      expect(result.kept).toEqual([expect.stringContaining(`Exact's ${entry} but no Exact app beside it`)]);
+      expect(existsSync(join(dir, entry, 'r.json'))).toBe(true);
+    },
+  );
 });
