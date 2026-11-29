@@ -595,24 +595,15 @@ function activityFromGitDir(gitDir: string | undefined, keys: readonly string[])
   return reflog && (!newest || reflog.at > newest.at) ? reflog : newest;
 }
 
-const DAY_MS_FOR_DORMANT = 24 * 60 * MINUTE_MS;
-
-function dormantMs(operation?: StimContext): number {
-  return (
-    (machineNumber('idle.dormantDays', loadConfig(), operation?.env ?? process.env).value ?? 0) * DAY_MS_FOR_DORMANT
-  );
-}
-
-/** The reasons a discovered worktree stays, read again under the removal locks: its whole removal evidence. */
+/** The reasons a discovered worktree stays beyond the registered rules, read again under the removal locks. */
 async function removalUseHold(candidate: WorktreeCandidate, operation?: StimContext): Promise<string[]> {
   if (!candidate.discovered) return [];
   const { discoveredRemovalHold } = await import('../../workspace/discovered-removal.ts');
   const hold = await discoveredRemovalHold(candidate.path, {
     main: candidate.source ?? null,
-    idleMs: dormantMs(operation),
     reads: discoveredReads(operation?.signal),
     reduceOnly: candidate.reduceOnly === true,
-    operation,
+    signal: operation?.signal,
   });
   return hold ? [hold] : [];
 }
@@ -1073,7 +1064,7 @@ export async function collectWorktreeSweep({
       return;
     const gitAnswered = linked ? (status?.dirty ?? null) : null;
     const porcelain = await fact('porcelain', () => porcelainOf(path, gitAnswered, operation));
-    // @ref LLP 0004#removing-a-discovered-worktree-needs-more-evidence -- no pod churn exclusion
+    // @ref LLP 0004#removing-a-discovered-worktree -- no pod churn exclusion
     const podChurn = linked && !discoveredOnly ? provenPodChurn(path, porcelain, [], keys) : [];
     const hiddenEdit =
       linked && !discoveredOnly ? await fact('hidden-edit', () => hiddenEditHold(path, operation?.signal)) : null;
@@ -1195,8 +1186,7 @@ export async function collectWorktreeSweep({
       const hold = await sharedRead(
         operation,
         `sweep\0discovered-hold\0${canonicalPath(candidate.path)}\0${main}\0${reduceOnly}`,
-        () =>
-          discoveredRemovalHold(candidate.path, { main, idleMs: dormantMs(operation), reads, reduceOnly, operation }),
+        () => discoveredRemovalHold(candidate.path, { main, reads, reduceOnly, signal: operation?.signal }),
       );
       if (hold) Object.assign(candidate, { skipCode: 'recent-activity', skipped: `kept: ${hold}`, eligibleAt: null });
     }
