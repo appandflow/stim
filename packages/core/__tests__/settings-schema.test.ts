@@ -58,9 +58,12 @@ test('maintenance.managedFolders refuses relative entries, the home folder and t
   expect(settingValueError('maintenance.managedFolders', ['/'])).toContain('too broad');
 });
 
-test('plugins takes absolute directories and shipped plugin names, and no other relative entry', () => {
-  expect(settingValueError('plugins', ['godot', '~/src/stim-plugin-godot', '/opt/plugins/acme'])).toBeNull();
-  for (const entry of ['./godot', 'plugins/godot', 'Godot'])
-    expect(settingValueError('plugins', [entry])).toContain('names of plugins shipped with Stim');
-  expect(settingValueError('maintenance.managedFolders', ['projects'])).toContain('absolute paths');
+test('plugins takes absolute directories and shipped plugins by short or package name, and no other package', () => {
+  expect(
+    settingValueError('plugins', ['godot', '@stim-cli/plugin-godot', '~/src/stim-plugin-godot', '/opt/plugins/acme']),
+  ).toBeNull();
+  for (const entry of ['./godot', 'plugins/godot', 'Godot', 'stim-plugin-godot', '@other/plugin-x', '@stim-cli/core'])
+    expect(settingValueError('plugins', [entry])).toContain('another package is named by its directory');
+  for (const entry of ['projects', '@stim-cli/plugin-godot'])
+    expect(settingValueError('maintenance.managedFolders', [entry])).toContain('absolute paths');
 });

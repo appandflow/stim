@@ -1,7 +1,13 @@
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
-import { getConfigPath, loadConfig, machineSettingValue, SHIPPED_PLUGIN_NAME } from '@stim-cli/core/state';
+import {
+  getConfigPath,
+  loadConfig,
+  machineSettingValue,
+  SHIPPED_PLUGIN_PACKAGE_PREFIX,
+  shippedPluginName,
+} from '@stim-cli/core/state';
 import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
 import type { ProjectIntegration } from './project-registry.ts';
@@ -47,33 +53,52 @@ function configuredReferences(): unknown[] {
 interface PluginDir {
   reference: string;
   dir: string;
-  shipped: boolean;
+  shipped: string | null;
 }
 
 function pluginDirs(references: readonly unknown[]): PluginDir[] {
   return references.flatMap((reference): PluginDir[] => {
     if (typeof reference !== 'string') return [];
-    if (SHIPPED_PLUGIN_NAME.test(reference)) return [{ reference, dir: shippedPluginDir(reference), shipped: true }];
+    const shipped = shippedPluginName(reference);
+    if (shipped !== null) return [{ reference, dir: shippedPluginDir(shipped) ?? '', shipped }];
     const expanded = reference === '~' || /^~[\\/]/.test(reference) ? join(homedir(), reference.slice(2)) : reference;
-    return isAbsolute(expanded) ? [{ reference, dir: resolve(expanded), shipped: false }] : [];
+    return isAbsolute(expanded) ? [{ reference, dir: resolve(expanded), shipped: null }] : [];
   });
+}
+
+function shippedList(): string {
+  const names = shippedPluginNames();
+  return names.length
+    ? names.map((name) => `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${name}, short name ${name}`).join('; ')
+    : 'none';
 }
 
 function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
   const taken = new Map(bundled);
+  const named = new Map<string, string>();
   return dirs.map(({ reference, dir, shipped }) => {
-    if (shipped && !existsSync(join(dir, 'package.json')))
-      return {
-        reference,
-        dir,
-        package: reference,
-        kinds: {},
-        project: null,
-        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are ${shippedPluginNames().join(', ') || 'none'}`,
-      };
+    const rejected = (problem: string): ProjectPluginEntry => ({
+      reference,
+      dir,
+      package: shipped === null ? reference : `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`,
+      kinds: {},
+      project: null,
+      problem,
+    });
+    if (shipped !== null && (dir === '' || !existsSync(join(dir, 'package.json'))))
+      return rejected(`This Stim ships no plugin named ${reference}; the plugins it ships are ${shippedList()}`);
+    const earlier = shipped === null ? undefined : named.get(shipped);
+    if (earlier !== undefined)
+      return rejected(
+        `The earlier entry ${earlier} already turns on the plugin ${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`,
+      );
+    if (shipped !== null) named.set(shipped, reference);
     const read = readProjectPlugin(dir, taken);
     if (read.project)
-      taken.set(read.project.id, shipped ? `the plugin ${reference} shipped with Stim` : `the plugin at ${dir}`);
+      taken.set(
+        read.project.id,
+        shipped === null ? `the plugin at ${dir}` : `the plugin ${read.package} shipped with Stim`,
+      );
     return {
       reference,
       dir,

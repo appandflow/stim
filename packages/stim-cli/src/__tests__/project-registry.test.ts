@@ -374,28 +374,39 @@ test('a package.json edit is read without a settings change, and a second plugin
   });
 });
 
-test('a shipped plugin is active only when named, and holds its id against a later directory', () => {
+test('a shipped plugin is active only when named, by short or package name, and holds its id against a later directory', () => {
   const game = join(dir, 'game');
   write(join(game, 'project.godot'));
   const clone = projectPlugin('stim-plugin-godot', { ...androidTarget({}), markers: ['project.godot'] });
   expect(projectRegistry.findProjectRoot(game)).toBeNull();
 
-  setPlugins('godot', 'godt', clone);
-  expect(projectRegistry.selectAndroid(game)).toMatchObject({ id: 'plugin-project' });
-  expect(projectRegistry.projectProblem(game, 'ios')?.message).toBe(
-    `The plugin @stim-cli/plugin-godot builds the Godot project at ${game} for Android only.`,
-  );
+  for (const name of ['godot', '@stim-cli/plugin-godot']) {
+    setPlugins(name);
+    expect(projectRegistry.selectAndroid(game)).toMatchObject({ id: 'plugin-project' });
+    expect(projectRegistry.projectProblem(game, 'ios')?.message).toBe(
+      `The plugin @stim-cli/plugin-godot builds the Godot project at ${game} for Android only.`,
+    );
+  }
+
+  setPlugins('godot', '@stim-cli/plugin-godot', 'godt', '@stim-cli/plugin-godt', clone);
   expect(configuredProjectPlugins()).toEqual([
     expect.objectContaining({ reference: 'godot', problem: null, project: expect.objectContaining({ id: 'godot' }) }),
     expect.objectContaining({
-      reference: 'godt',
+      reference: '@stim-cli/plugin-godot',
       project: null,
-      problem: 'This Stim ships no plugin named godt; the plugins it ships are godot',
+      problem: 'The earlier entry godot already turns on the plugin @stim-cli/plugin-godot',
     }),
+    ...['godt', '@stim-cli/plugin-godt'].map((reference) =>
+      expect.objectContaining({
+        reference,
+        project: null,
+        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are @stim-cli/plugin-godot, short name godot`,
+      }),
+    ),
     expect.objectContaining({
       reference: clone,
       project: null,
-      problem: 'stimPlugin.project.id "godot" is the id of the plugin godot shipped with Stim',
+      problem: 'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot shipped with Stim',
     }),
   ]);
 });

@@ -259,12 +259,14 @@ try {
   assert.ok(plugin('list', '--json').plugins.some((each) => each.name === 'builtin:agent-device'));
   for (const builtin of ['builtin:local', 'builtin:agent-device'])
     assert.equal(plugin('test', builtin, '--json').passed, true, `the bundled kit worker loads ${builtin}`);
-  writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: ['godot'] }));
-  assert.deepEqual(
-    plugin('list', '--json').plugins.find((each) => each.name === 'godot'),
-    { name: 'godot', source: 'machine', kinds: { project: 1 }, selectedBy: ['plugins'], accepted: true },
-    'the built package resolves the shipped plugin godot',
-  );
+  for (const name of ['godot', '@stim-cli/plugin-godot']) {
+    writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [name] }));
+    assert.deepEqual(
+      plugin('list', '--json').plugins.find((each) => each.name === name),
+      { name, source: 'machine', kinds: { project: 1 }, selectedBy: ['plugins'], accepted: true },
+      `the built package resolves the shipped plugin ${name}`,
+    );
+  }
 } finally {
   rmSync(pluginHome, { recursive: true, force: true });
 }

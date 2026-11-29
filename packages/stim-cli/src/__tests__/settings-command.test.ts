@@ -750,7 +750,7 @@ test('settings set plugins writes the list and warns about a directory Stim woul
 });
 
 test.each([
-  ['an unknown name', 'godt', false, 'the plugins it ships are godot'],
+  ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
   ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
 ])('settings set plugins warns about %s without a package.json to correct', async (_, name, clone, reason) => {
   const dir = join(app, 'clone');

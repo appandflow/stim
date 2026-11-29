@@ -145,7 +145,7 @@ test('a project plugin with no entry module is listed, tested and reported from 
 });
 
 test.each([
-  ['an unknown name', 'godt', false, 'the plugins it ships are godot'],
+  ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
   ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
 ])('doctor advises a rejected name entry, %s, without a package.json to correct', async (_, name, clone, reason) => {
   const dir = join(base, 'clone');

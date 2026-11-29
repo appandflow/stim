@@ -20,7 +20,7 @@ import {
   isJsonObject,
   isSensitiveReference,
   SETTING_SCOPES,
-  SHIPPED_PLUGIN_NAME,
+  shippedPluginName,
   formerSettingDefinition,
   settingDefinition,
   settingValueError,
@@ -205,7 +205,7 @@ export async function mutateSetting(
     const { projectPluginProblems } = await import('../integrations/projects.ts');
     for (const { reference, problem } of projectPluginProblems(value))
       note(
-        SHIPPED_PLUGIN_NAME.test(reference)
+        shippedPluginName(reference) !== null
           ? `Warning: ${problem}. Stim goes on without this ${reference} entry; to drop it, run this command again with a list that leaves that entry out.`
           : `Warning: ${problem}. Stim goes on without that plugin until its package.json is accepted.`,
       );
