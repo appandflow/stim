@@ -263,13 +263,14 @@ repository in its own area and Stim home under `server.workerRoot`, guarded by a
 claim. Non-Android claims follow the worker process group. Android claims
 stay child-pending because Gradle daemons leave that group; cancellation
 releases them only after this repository's verified daemon identities exit.
-Git initialization, local config, and index reset run before simulator cleanup
-and project code. An ordinary failure there or in the initial empty commit
-reports the Git error as a finished build failure so the host can release its
-claims after the worker's group exits. Setup disables Git hooks, and the commit
-also disables signing and automatic maintenance. Mirror Git commands name the
-worker mirror's own Git directory and work tree and ignore inherited repository path overrides.
-A mirror without a usable Git HEAD is initialized again in place.
+Mirror preparation initializes Git, transfers files, and verifies the resolved
+project path before simulator cleanup or project code. An ordinary failure
+reports its cause so the host can release the claims after verifying the
+worker's process group has exited. Mirror Git commands name their own Git
+directory and work tree, disable hooks and automatic maintenance, and ignore
+inherited Git templates, config, and repository paths. A mirror with a
+`commondir` refuses before running Git. One without a usable HEAD is
+initialized again in place.
 Unknown cleanup or a server crash retains unresolved repository and build-slot
 claims for manual inspection and recovery, and the refusal names one command
 that removes the fingerprint work directory and every retained claim. A worker

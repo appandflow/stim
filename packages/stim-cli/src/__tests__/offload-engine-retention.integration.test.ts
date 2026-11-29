@@ -135,27 +135,28 @@ function mirrorFixture() {
     if ('error' in started) throw new Error(started.error.message);
     return outcome;
   };
-  return { root, src, gitDir, claimsReleased, start, source };
+  return { root, area, src, gitDir, claimsReleased, start, source };
 }
 
 describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
   test('a partial Git init releases all build claims and can be retried in the same mirror', async () => {
     const { src, gitDir, claimsReleased, start, source } = mirrorFixture();
-    const failed = await start({
-      GIT_CONFIG_COUNT: '1',
-      GIT_CONFIG_KEY_0: 'init.defaultBranch',
-      GIT_CONFIG_VALUE_0: 'bad?branch',
-    });
-    expect(existsSync(join(gitDir, 'config'))).toBe(true);
-    expect(existsSync(join(gitDir, 'HEAD'))).toBe(false);
-    expect(existsSync(join(src, 'Package.swift'))).toBe(false);
-    expect(failed).toMatchObject({
-      ok: false,
-      code: 'mirror-prepare',
-      message: expect.stringContaining('bad?branch'),
-    });
-    claimsReleased();
+    mkdirSync(gitDir, { recursive: true });
+    const lock = join(gitDir, 'config.lock');
+    writeFileSync(lock, '');
     const mirrorInode = statSync(gitDir).ino;
+    try {
+      expect(await start()).toMatchObject({
+        ok: false,
+        code: 'mirror-prepare',
+        message: expect.stringContaining('could not lock config file'),
+      });
+      expect(existsSync(join(gitDir, 'HEAD'))).toBe(false);
+      expect(existsSync(join(src, 'Package.swift'))).toBe(false);
+      claimsReleased();
+    } finally {
+      rmSync(lock);
+    }
 
     expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
     expect(existsSync(join(gitDir, 'HEAD'))).toBe(true);
@@ -192,8 +193,29 @@ describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
     },
   );
 
+  test('a failed mirror record write releases build claims and admits a retry', async () => {
+    const { area, src, claimsReleased, start, source } = mirrorFixture();
+    const record = join(area, 'mirror.json');
+    mkdirSync(record, { recursive: true });
+    try {
+      expect(await start()).toMatchObject({
+        ok: false,
+        code: 'mirror-prepare',
+        message: expect.stringContaining('mirror.json'),
+      });
+      expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
+      expect(readdirSync(area).filter((name) => name.startsWith('mirror.json.'))).toEqual([]);
+      claimsReleased();
+    } finally {
+      rmSync(record, { recursive: true });
+    }
+    expect(await start()).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(statSync(record).isFile()).toBe(true);
+    claimsReleased();
+  });
+
   test('the worker mirror does not use another repository named by inherited Git settings', async () => {
-    const { root, src, claimsReleased, start, source } = mirrorFixture();
+    const { root, src, gitDir, claimsReleased, start, source } = mirrorFixture();
     const outside = join(root, 'unrelated');
     const outsideGit = join(outside, '.git');
     const git = (...args: string[]) => execFileSync('git', ['-C', outside, ...args], { encoding: 'utf8' });
@@ -219,6 +241,9 @@ describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
     const objects = join(outsideGit, 'objects');
     const outsideIndex = readFileSync(index);
     const outsideObjects = readdirSync(objects, { recursive: true }).toSorted();
+    const templates = join(root, 'git-template');
+    mkdirSync(templates);
+    writeFileSync(join(templates, 'commondir'), `${outsideGit}\n`);
 
     const outcome = await start({
       GIT_DIR: outsideGit,
@@ -227,12 +252,23 @@ describe.skipIf(process.platform === 'win32')('offloaded mirror setup', () => {
       GIT_INDEX_FILE: index,
       GIT_OBJECT_DIRECTORY: objects,
       GIT_ALTERNATE_OBJECT_DIRECTORIES: objects,
+      GIT_TEMPLATE_DIR: templates,
+      GIT_CONFIG_COUNT: '1',
+      GIT_CONFIG_KEY_0: 'init.defaultBranch',
+      GIT_CONFIG_VALUE_0: 'bad?branch',
     });
 
+    expect(outcome).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
+    expect(existsSync(join(gitDir, 'commondir'))).toBe(false);
+    writeFileSync(join(gitDir, 'commondir'), `${outsideGit}\n`);
+    expect(await start()).toMatchObject({
+      ok: false,
+      code: 'mirror-prepare',
+      message: expect.stringContaining('commondir'),
+    });
     expect(git('rev-parse', 'HEAD')).toBe(head);
     expect(readFileSync(index)).toEqual(outsideIndex);
     expect(readdirSync(objects, { recursive: true }).toSorted()).toEqual(outsideObjects);
-    expect(outcome).toMatchObject({ ok: false, code: 'fingerprint-mismatch' });
     expect(readFileSync(join(src, 'Package.swift'))).toEqual(source);
     claimsReleased();
   });
