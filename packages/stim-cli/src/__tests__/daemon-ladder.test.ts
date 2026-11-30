@@ -338,7 +338,7 @@ describe('the idle stage under pressure (rung 1)', () => {
         outcome: 'kept',
         reason: 'no activity for idle.minutes',
         detail: expect.stringContaining('idle.minutes is 15'),
-        bytes: 4096,
+        bytes: 0,
       }),
     ]);
     expect(readIdleStage(readWorkspaceState(old.root))).toBeNull();
@@ -350,8 +350,9 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(passes.workspaces.filter((entry) => entry.outcome === 'idle').map((entry) => entry.path)).toEqual([
       old.root,
     ]);
-    expect(existsSync(old.outputs)).toBe(false);
-    expect(existsSync(recent.outputs)).toBe(true);
+    expect(sims.find((sim) => sim.udid === old.udid)?.state).toBe('Shutdown');
+    expect(existsSync(old.outputs)).toBe(true);
+    expect(sims.find((sim) => sim.udid === recent.udid)?.state).toBe('Booted');
   });
 
   test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {

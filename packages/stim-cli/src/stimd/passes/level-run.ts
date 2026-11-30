@@ -109,7 +109,7 @@ async function idleStagePreview(
             rung: null,
             outcome: 'kept' as const,
             reason: 'no activity for idle.minutes',
-            detail: `the next daemon tick stops it, not stim gc: ${action.detail}`,
+            detail: `the next daemon tick stops it and keeps its build outputs, not stim gc: ${action.detail}`,
           }
         : { rung: null, reason: 'idle stage preview' },
     ),

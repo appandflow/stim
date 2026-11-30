@@ -57,8 +57,9 @@ At normal pressure a dry run also previews the idle stage the next stimd tick
 runs, which no acting `stim gc` at normal runs: the idle pass's own dry run
 (`act: false`, no memory or disk pressure input) lists each workspace idle past
 `idle.minutes` as a `kept` `idle-stage` row with rung null, reason `no activity
-for idle.minutes`, its threshold and last activity in the detail, and the build
-output bytes the idle pass would delete. The rows are `kept`, like the
+for idle.minutes`, and its threshold and last activity in the detail. Without
+disk pressure the idle stop keeps build outputs (The idle stop keeps build
+outputs), so the rows free no bytes and say the outputs stay. The rows are `kept`, like the
 report-only rungs, because `stim gc` itself does not take them: they count
 toward no dry-run total or `actionable`, and the plain summary lists them as
 the next daemon tick's. A workspace whose idle check failed is a `failed` row

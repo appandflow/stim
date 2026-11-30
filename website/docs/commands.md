@@ -413,7 +413,7 @@ Edits made inside them are deleted too, so keep library fixes as committed
 patches. Preview with `--dry-run` first. A dry run answers from the report
 `stimd` keeps fresh, the one Stim Desktop shows, and prints its age. At
 normal pressure it also lists the workspaces idle past `idle.minutes` whose
-dev server and devices the next daemon tick stops, with their build outputs;
+dev server and devices the next daemon tick stops; their build outputs stay;
 `--refresh` measures again now in its own process, which can take minutes on
 a machine with many checkouts. `stim gc` itself always reads what it deletes
 fresh.

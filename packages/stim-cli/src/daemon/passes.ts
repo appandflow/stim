@@ -803,9 +803,7 @@ async function idleStageActions(
       outcome: entry.outcome === 'idle' ? 'done' : entry.outcome === 'would-idle' ? 'would' : 'failed',
       bytes:
         entry.freedBytes ??
-        (entry.outcome === 'would-idle'
-          ? await idleOutputBytes(entry.path, config, disk, operation)
-          : 0),
+        (entry.outcome === 'would-idle' ? await idleOutputBytes(entry.path, config, disk, operation) : 0),
       ...(entry.freedPartial ? { partial: true as const } : {}),
       detail: entry.detail,
       ...(entry.outcome === 'idle' ? { restore: 'stim revive' } : {}),
