@@ -139,14 +139,30 @@ test.each(['package', 'SDK', 'ABI'])('incompatible %s metadata refuses before in
 });
 
 test.each([
-  ['missing', /^No installed Android build-tools have aapt2\./],
-  ['failing', /^aapt2 from build-tools 36\.0\.0 could not read the APK\./],
-])('%s aapt2 refuses with the build-tools requirement before installation', async (kind, refusal) => {
+  ['missing', null, /^No installed Android build-tools have aapt2\./],
+  [
+    'rejecting',
+    Object.assign(new Error('Command failed: aapt2 dump badging App.apk'), {
+      status: 1,
+      stderr: 'App.apk: error: failed opening zip: Invalid file.\n',
+    }),
+    /^aapt2 from build-tools 36\.0\.0 could not read the APK: App\.apk: error: failed opening zip: Invalid file\. .* rebuild the APK\.$/,
+  ],
+  [
+    'timed-out',
+    Object.assign(new Error('Command timed out after 10000ms: aapt2 dump badging App.apk'), {
+      code: 'ETIMEDOUT',
+      status: null,
+      stderr: '',
+    }),
+    /^aapt2 from build-tools 36\.0\.0 could not read the APK: Command timed out after 10000ms: .* Retry; if it fails again, check the Android build-tools on this machine\.$/,
+  ],
+])('%s aapt2 refuses with the build-tools requirement before installation', async (kind, failure, refusal) => {
   receipt();
   if (kind === 'missing') rmSync(aapt2);
   const read = native.runFile.getMockImplementation();
   native.runFile.mockImplementation((file, args, options) => {
-    if (file === aapt2) throw new Error(`Command failed: ${file} dump badging`);
+    if (file === aapt2 && failure) throw failure;
     return read?.(file, args, options) ?? '';
   });
   const refused = installHostedAndroidApp(home, session, 'app', device);

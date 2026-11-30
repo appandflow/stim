@@ -68,9 +68,19 @@ export async function installHostedAndroidApp(
       timeoutMs: 10000,
       killSignal: 'SIGKILL',
     });
-  } catch {
+  } catch (error) {
+    const output = error instanceof Error && 'stderr' in error ? String(error.stderr ?? '').trim() : '';
+    const rejected =
+      error instanceof Error &&
+      'status' in error &&
+      typeof error.status === 'number' &&
+      error.status !== 0 &&
+      output !== '';
+    const lines = (rejected ? output : error instanceof Error ? error.message : String(error)).split(/\r?\n/);
+    const cause = ((rejected ? lines.at(-1) : lines[0]) ?? '').slice(0, 500);
     throw new Error(
-      `aapt2 from build-tools ${tool.version} could not read the APK. ${requirement} With older build-tools, install a newer release and retry; with 29.0.0 or newer, rebuild the APK.`,
+      `aapt2 from build-tools ${tool.version} could not read the APK: ${cause} ${requirement} ${rejected ? 'With older build-tools, install a newer release and retry; with 29.0.0 or newer, rebuild the APK.' : 'Retry; if it fails again, check the Android build-tools on this machine.'}`,
+      { cause: error },
     );
   }
   const identity = /^package:\s+name='([^']+)'/m.exec(badging)?.[1];
