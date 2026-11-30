@@ -143,9 +143,9 @@ function appKind(path: string, isExpo: boolean | undefined): string {
 function pluginProject(path: string, bundleId: string | null | undefined): ReturnType<typeof projectPluginAt> {
   const plugin = projectPluginAt(path);
   if (!plugin) return null;
-  const android = projectRegistry.selectAndroid(path);
-  if ('id' in android && android.id === PLUGIN_PROJECT_ID)
-    return 'problem' in projectRegistry.selectIos(path) ? plugin : null;
+  const selected = [projectRegistry.selectIos(path), projectRegistry.selectAndroid(path)];
+  if (selected.some((selection) => 'id' in selection && selection.id === PLUGIN_PROJECT_ID))
+    return selected.every((selection) => 'problem' in selection || selection.id === PLUGIN_PROJECT_ID) ? plugin : null;
   return bundleId || projectRegistry.isMobileProject(path) ? null : plugin;
 }
 
