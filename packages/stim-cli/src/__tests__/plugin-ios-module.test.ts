@@ -316,7 +316,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('a blocked iOS-only match cannot claim a React Native Android folder in discovery', () => {
+test('a refused iOS module needs an independent manifest to claim a React Native Android folder', () => {
   const sentinel = join(home, 'imported');
   const source = sentinelSource(sentinel);
   setPlugins(plugin('sentinel', source));
@@ -337,15 +337,32 @@ test('a blocked iOS-only match cannot claim a React Native Android folder in dis
   expect(recognition(native)).toBe(false);
   expect(projectPluginAt(native)).toBeNull();
 
-  setPlugins(
-    plugin('sentinel', source, {
-      targets: { ios: {}, android: { build: { debug: ['godot', '{output}'], output: 'apk' } } },
-    }),
-  );
-  expect(projectRegistry.findProjectRoot(native)).toBe(native);
-  expect(projectRegistry.selectAndroid(native)).toMatchObject({ id: 'native-android' });
-  expect(recognition(native)).toBe(true);
-  expect(projectPluginAt(native)).toMatchObject({ package: 'sentinel' });
+  const android = { build: { debug: ['godot', '{output}'], output: 'apk' } };
+  const combined = plugin('sentinel', source, { targets: { ios: {}, android } });
+  setPlugins(combined);
+  expect(projectRegistry.findProjectRoot(native)).toBe(owner);
+
+  const independent = join(home, 'independent');
+  for (const kind of [1, 2]) {
+    write(
+      join(independent, 'package.json'),
+      JSON.stringify({
+        name: 'independent',
+        stimPlugin: {
+          kinds: { project: kind },
+          project: {
+            id: 'independent',
+            name: 'Independent',
+            markers: [MARKER],
+            ...(kind === 2 && { targets: { android } }),
+          },
+        },
+      }),
+    );
+    setPlugins(combined, independent);
+    expect(projectRegistry.findProjectRoot(native)).toBe(native);
+    expect(projectRegistry.selectAndroid(native)).toMatchObject({ id: 'native-android' });
+  }
   expect(existsSync(sentinel)).toBe(false);
 });
 

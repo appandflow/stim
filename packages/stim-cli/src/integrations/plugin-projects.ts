@@ -180,12 +180,14 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       let plugin: ProjectPluginMatch | undefined;
       let ios: ProjectPluginMatch | undefined;
       let androidMatch: ProjectPluginMatch | undefined;
+      let recognizesWithoutModule = false;
       for (const match of matchingProjectPlugins(root, bundled())) {
         plugin ??= match;
         const { targets } = match.project;
         if (targets?.ios) ios ??= match;
         if (!targets?.ios || targets.android) androidMatch ??= match;
-        if (ios && androidMatch) break;
+        if (!targets?.ios) recognizesWithoutModule = true;
+        if (ios && recognizesWithoutModule) break;
       }
       if (!plugin) return null;
       const android = androidMatch?.project.targets?.android;
@@ -221,6 +223,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
           ? {
               iosModulePackage: ios.package,
               recognizesWithoutIos: androidMatch !== undefined,
+              recognizesWithoutModule,
               ios: async (_settings, scope) => {
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
                   import('./plugin-module.ts'),

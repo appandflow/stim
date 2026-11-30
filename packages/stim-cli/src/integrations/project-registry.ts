@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { projectRootDirectories } from '@stim-cli/core/state';
+import { isPathPrefix, projectRootDirectories } from '@stim-cli/core/state';
 import { builtInProjectFolder } from './project-folder.ts';
 import type { AndroidProject } from './android-project.ts';
 import type { IosOperationScope } from './ios-operation-scope.ts';
@@ -26,6 +26,7 @@ interface ProjectMatch {
   yields?: boolean;
   iosModulePackage?: string;
   recognizesWithoutIos?: boolean;
+  recognizesWithoutModule?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
@@ -209,13 +210,17 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
     const match = integration.inspect(root, from);
     if (!match) return [];
     const iosModuleRefusal = match.iosModulePackage && moduleIosRefusal(root, match.iosModulePackage, from);
-    const iosOnlyRefused = iosModuleRefusal && !match.recognizesWithoutIos;
+    const nativeOwner = iosModuleRefusal ? iosModuleRefusal.nativeOwner : undefined;
+    const rootRefused =
+      iosModuleRefusal &&
+      (!match.recognizesWithoutIos ||
+        (nativeOwner && !match.recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), root)));
     return [
       {
         id: integration.id,
         ...match,
         ...(iosModuleRefusal && { iosModuleRefusal }),
-        ...(iosOnlyRefused && { root: false as const, application: false }),
+        ...(rootRefused && { root: false as const, application: false }),
       },
     ];
   });
@@ -245,7 +250,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
 
   function excludedNativeOwner(matches: ReturnType<typeof inspect>): string | undefined {
     if (matches.some((match) => match.root === 'explicit' && match.application)) return undefined;
-    const owner = matches.find((match) => !match.android && match.iosModuleRefusal?.nativeOwner)?.iosModuleRefusal
+    const owner = matches.find((match) => !match.root && match.iosModuleRefusal?.nativeOwner)?.iosModuleRefusal
       ?.nativeOwner;
     return owner && canonicalPath(owner);
   }

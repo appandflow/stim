@@ -153,6 +153,50 @@ test('a project plugin with no entry module is listed, tested and reported from 
   });
 });
 
+test.each(['ios', 'android'] as const)(
+  '%s plan from a conventional Android folder uses the React Native owner despite a combined plugin',
+  (platform) => {
+    const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
+    const owner = join(base, 'app');
+    const android = join(owner, 'android');
+    const pluginDir = join(base, 'fixture');
+    for (const dir of [android, pluginDir]) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+    for (const file of ['settings.gradle', 'gradlew', 'fixture.marker']) writeFileSync(join(android, file), '');
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['fixture.marker'],
+            module: 'plugin.mjs',
+            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
+          },
+        },
+      }),
+    );
+    writeFileSync(join(pluginDir, 'plugin.mjs'), 'throw new Error("unexpected plugin import");');
+
+    const result = spawnSync(process.execPath, [cli, platform, '--plan', '--eas-profile', 'fixture', '--json'], {
+      cwd: android,
+      env: { ...process.env, PWD: android, STIM_DAEMON: 'off', STIM_NO_UPDATE_CHECK: '1' },
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('--eas-profile requires an Expo project'),
+    });
+  },
+  20_000,
+);
+
 test.skipIf(process.platform === 'win32')(
   "plugin test checks a project plugin's module path without importing the module",
   async () => {
@@ -360,6 +404,34 @@ test.skipIf(process.platform === 'win32')(
       expect(existsSync(sentinel)).toBe(true);
       rmSync(sentinel);
     }
+
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['project.godot'],
+            module: 'plugin.mjs',
+            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
+          },
+        },
+      }),
+    );
+    for (const pwd of [target, link]) {
+      const android = run(['android', '--plan'], pwd);
+      expect(android.status).toBe(0);
+      expect(JSON.parse(android.stdout)).toMatchObject({
+        platform: 'android',
+        missReason: { summary: expect.stringContaining('fixture') },
+      });
+    }
+    expect(JSON.parse(run(['ios', '--plan'], link).stdout)).toMatchObject({ code: 'STIM_NO_PROJECT' });
+    expect(existsSync(sentinel)).toBe(false);
   },
   20_000,
 );
