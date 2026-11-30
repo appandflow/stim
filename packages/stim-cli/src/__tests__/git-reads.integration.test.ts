@@ -410,9 +410,11 @@ describe('an acting run asks git again under the claim', () => {
   });
 
   test.each([
-    ['kept', true],
-    ['deleted', false],
-  ])('source checkout dependencies are %s when a listed borrower is absent (locked: %s)', async (outcome, locked) => {
+    ['kept', 'absent', true],
+    ['kept', 'an empty mountpoint', true],
+    ['deleted', 'absent', false],
+    ['deleted', 'visible without a link', true],
+  ])('source dependencies are %s for a checkout that is %s (locked: %s)', async (outcome, pathState, locked) => {
     const main = repo('main');
     upsertProject(main, { metroPort: null });
     recordWorkspaceUse(main, new Date(Date.now() - 40 * 86_400_000));
@@ -422,10 +424,14 @@ describe('an acting run asks git again under the claim', () => {
       const worktrees = await artifactWorktreesFor(operation);
       const linked = linkedWorktree(main, 'feature');
       const target = join(main, 'node_modules');
-      symlinkSync(target, join(linked, 'node_modules'), 'dir');
       if (locked) git(['-C', main, 'worktree', 'lock', linked]);
-      renameSync(linked, join(home, 'disconnected-worktree'));
-      expect(existsSync(linked)).toBe(false);
+      const disconnected = pathState !== 'visible without a link';
+      if (disconnected) {
+        symlinkSync(target, join(linked, 'node_modules'), 'dir');
+        renameSync(linked, join(home, 'disconnected-worktree'));
+      }
+      if (pathState === 'an empty mountpoint') mkdirSync(linked);
+      expect(existsSync(join(linked, '.git'))).toBe(!disconnected);
       expect(await listWorktreesAsync(main)).toContainEqual(
         expect.objectContaining(locked ? { path: linked, locked: true } : { path: linked, prunable: true }),
       );
@@ -437,9 +443,10 @@ describe('an acting run asks git again under the claim', () => {
         recheck: async () => null,
         operation,
       });
-      expect(results.get(target)?.status).toBe(outcome === 'kept' ? 'kept' : 'done');
-      expect(results.get(target)?.detail).toContain(locked ? linked : 'node_modules');
-      expect(existsSync(target)).toBe(locked);
+      const kept = outcome === 'kept';
+      expect(results.get(target)?.status).toBe(kept ? 'kept' : 'done');
+      expect(results.get(target)?.detail).toContain(kept ? linked : 'node_modules');
+      expect(existsSync(target)).toBe(kept);
     } finally {
       close();
     }

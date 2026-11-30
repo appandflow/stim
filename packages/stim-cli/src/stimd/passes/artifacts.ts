@@ -44,11 +44,13 @@ import { finishLightened, recordLightened, restoreProblem, workspaceKeys } from 
 import { rescueBeforeDelete } from '../../workspace/rescue.ts';
 import { recordSourceDependencies, takeWarmClaim, warmCopyingFrom } from '../../workspace/source-dependencies.ts';
 import {
+  gitLocationOnDisk,
   listWorktrees,
   listWorktreesAsync,
   LOCKED_REASON,
   lockReason,
   matchWorktreeEntry,
+  nativeCanonicalPath,
   resolveSourceCheckoutAsync,
   sourceCheckoutOf,
   worktreeLockAsync,
@@ -799,8 +801,15 @@ export async function clearSourceTrees(
     const linked: Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[] = [];
     for (const entry of listed) {
       if (entry.bare || canonicalPath(entry.path) === root) continue;
-      if (isAbsentPath(entry.path)) {
-        if (entry.locked) return keepAll(selected, `the locked worktree ${entry.path} is unavailable`);
+      if (entry.locked) {
+        const location = gitLocationOnDisk(entry.path);
+        if (
+          !location ||
+          location.path !== nativeCanonicalPath(entry.path) ||
+          location.commonDir !== gitLocationOnDisk(worktree.path)?.commonDir
+        )
+          return keepAll(selected, `could not verify Git metadata for the locked worktree ${entry.path}`);
+      } else if (isAbsentPath(entry.path)) {
         continue;
       }
       linked.push({ path: entry.path, linked: true, source: worktree.path });
