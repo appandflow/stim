@@ -367,17 +367,17 @@ test.skipIf(process.platform === 'win32')(
         encoding: 'utf8',
         timeout: 15_000,
       });
-    for (const args of [['ios', '--plan'], ['ios']]) {
-      const result = run(args);
-      expect(result.status).toBe(1);
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        code: 'STIM_NO_PROJECT',
-        message: expect.stringContaining('native folder owned by a React Native or Expo project'),
-      });
-      expect(existsSync(sentinel)).toBe(false);
-    }
-
     try {
+      for (const args of [['ios', '--plan'], ['ios']]) {
+        const result = run(args);
+        expect(result.status).toBe(1);
+        expect(JSON.parse(result.stdout)).toMatchObject({
+          code: 'STIM_NO_PROJECT',
+          message: expect.stringContaining('native folder owned by a React Native or Expo project'),
+        });
+        expect(existsSync(sentinel)).toBe(false);
+      }
+
       const ciHome = join(base, 'ci');
       mkdirSync(ciHome);
       writeFileSync(join(ciHome, 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
