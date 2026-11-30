@@ -61,7 +61,10 @@ for idle.minutes`, its threshold and last activity in the detail, and the build
 output bytes the idle pass would delete. The rows are `kept`, like the
 report-only rungs, because `stim gc` itself does not take them: they count
 toward no dry-run total or `actionable`, and the plain summary lists them as
-the next daemon tick's. Above normal the forced ladder already
+the next daemon tick's. A workspace whose idle check failed is a `failed` row
+instead. Like every row of the cached report, the preview is as old as the
+report, so it misses a workspace that went idle after it was measured;
+`--refresh` reads it now. Above normal the forced ladder already
 lists the idle stage as rung 1, so the preview runs only at normal. It reports
 whatever the idle pass decides, so a change to what that stage stops or deletes
 reaches the preview without a second planner (#6722).

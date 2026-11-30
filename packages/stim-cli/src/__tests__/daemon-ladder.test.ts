@@ -353,6 +353,25 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(existsSync(old.outputs)).toBe(false);
     expect(existsSync(recent.outputs)).toBe(true);
   });
+
+  test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({
+      level: 'normal',
+      availableBytes: 8 * GIB,
+      totalBytes: 16 * GIB,
+    });
+    vi.spyOn(idlePass, 'runIdlePass').mockResolvedValue([
+      { path: '/broken', lastActivity: null, outcome: 'failed', detail: 'settings unreadable' },
+    ]);
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({ target: '/broken', outcome: 'failed', detail: 'settings unreadable' }),
+    ]);
+  });
 });
 
 describe('the dormant stage', () => {

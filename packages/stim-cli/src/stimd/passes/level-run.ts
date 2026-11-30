@@ -102,12 +102,17 @@ async function idleStagePreview(
   onPhase('idle', 'previewing the idle stage of the next daemon pass');
   // @ref LLP 0001#stim-gc-deletes-by-default -- a dry run previews the idle stage the next daemon pass runs
   return (await previewIdleStage(operation)).map((action) =>
-    Object.assign(fromLadder(action), {
-      rung: null,
-      outcome: 'kept' as const,
-      reason: 'no activity for idle.minutes',
-      detail: `the next daemon tick stops it, not stim gc: ${action.detail}`,
-    }),
+    Object.assign(
+      fromLadder(action),
+      action.outcome === 'would'
+        ? {
+            rung: null,
+            outcome: 'kept' as const,
+            reason: 'no activity for idle.minutes',
+            detail: `the next daemon tick stops it, not stim gc: ${action.detail}`,
+          }
+        : { rung: null, reason: 'idle stage preview' },
+    ),
   );
 }
 
