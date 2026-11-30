@@ -658,9 +658,10 @@ After updating Stim Host, unregister and register the helper again.`,
   Cargo target/ stale profiles and incremental/ data, last in rung 3
     rung 3 after the caches, largest target first by its last recorded size,
     while its own volume is short, H and C. Kept: as the cap trim above.
-  Idle dev servers and their outputs (idle 2 minutes)
-    idle stage (memory pressure) and rung 1, H. Kept: as above; rung 1
-    skips a Cargo target/ and a checkout whose only output is one.
+  Idle dev servers (idle 2 minutes) and outputs on a short volume
+    idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
+    Kept: as above; rung 1 skips a Cargo target/ and a checkout whose only
+    output is one.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   node_modules and Pods of linked worktrees idle 1 hour (H) or 2 minutes (C)
@@ -1901,8 +1902,10 @@ WORKSPACE BUILD OUTPUTS
   for a workspace idle for idle.dormantDays (1) at every level (the
   stim-daemon too, hourly), and through the
   pressure ladder at high or critical: for a workspace with
-  nothing running idle 2 minutes or more, and in the idle stage of a running
-  one. It prints the bytes freed per category.
+  nothing running idle 2 minutes or more, and, for the outputs on a volume
+  short of disk, in the idle stage of a running one. The idle stage at
+  idle.minutes, or 2 minutes under memory pressure, deletes none otherwise.
+  It prints the bytes freed per category.
   Idle idle.dormantDays, a Cargo target/ goes but its keypairs (\`stim
   guide cleanup gc\`); an Exact app's goes through Exact's own cleaner
   (scripts/sweep.mjs clean), which keeps its records, or stays when the
@@ -1924,9 +1927,7 @@ WORKSPACE BUILD OUTPUTS
   unknown. macos/ itself,
   macos/runtime.lock and its claim set, workspace.json, state.json, logs/,
   other macOS files, locks and device records stay. The workspace keeps its
-  devices, ports and running dev server. The pressure ladder's idle stage
-  (stim guide lifecycle budget) clears them for a workspace idle 2 minutes
-  under memory pressure. A running, building, unverified or hosted macOS app
+  devices, ports and running dev server. A running, building, unverified or hosted macOS app
   keeps its workspace untouched.
   Last use is the newest of the lastUsedAt that start, ios, android, reload,
   logs and worktree warm record in state.json, lastBuild.startedAt,

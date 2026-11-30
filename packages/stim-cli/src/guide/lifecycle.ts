@@ -449,8 +449,8 @@ stim android and stim start refuse an Exact app with STIM_NO_PROJECT: Stim runs
 it on iOS simulators only, without Metro; use Exact's own commands for Android.
 Exact compiles incrementally in the checkout's target/ directory, so Stim keeps no
 artifact cache for it; a one-line Contract edit rebuilds in seconds. target/
-is build output: the idle stage and gc clear it from an idle
-workspace (never while another process, such as a shell or an exact.mjs
+is build output: the dormant stage, the idle stage under disk pressure and gc
+clear it from an idle workspace (never while another process, such as a shell or an exact.mjs
 command, runs from or works in the app, nor on Windows), and the next build
 then compiles from scratch. stim worktree warm copies .exact but leaves
 target/ out: Exact fails every build in a target/ built at another path ("no
@@ -2638,8 +2638,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        its own volume is still short, even when a cache step failed
     1. idle stage: memory pressure idles every workspace idle 2 minutes or
        more now (\`guide metro\`, IDLE STOP), disk pressure alone at
-       idle.minutes; outputs of workspaces with nothing running go, but a
-       checkout whose only output is a Cargo target/ is not read
+       idle.minutes; only disk pressure deletes the outputs of the workspaces
+       it stops, on a short volume; outputs of workspaces with nothing running
+       go, but a checkout whose only output is a Cargo target/ is not read
     4. dormant stage now: at high for workspaces idle 10 minutes, at critical
        for workspaces idle 2 minutes, their owned devices deleted and logs
        archived; their build outputs and dependencies stay (DORMANT STAGE)

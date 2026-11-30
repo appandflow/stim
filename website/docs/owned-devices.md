@@ -92,8 +92,8 @@ so a quick restart skips the boot. Set it to `0` to shut down at once.
 
 After `idle.minutes` (15 by default) with no activity, Stim stops Metro and
 shuts down the workspace's devices. App logs alone do not count as activity.
-Its build outputs are deleted too, and after `idle.dormantDays` (1 day) its
-owned devices are deleted; [How cleanup works](./maintenance.md) has every
+Its build outputs stay unless disk runs short on their volume. After
+`idle.dormantDays` (1 day) its build outputs and owned devices are deleted; [How cleanup works](./maintenance.md) has every
 phase. Set it to `0` to turn idle stop off:
 
 <StimTabs code="stim settings set idle.minutes 60 --scope machine" />
