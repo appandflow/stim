@@ -100,10 +100,10 @@ function fixture(source: string): string {
   return root;
 }
 
-function plan(root: string, controller = new AbortController()) {
+function plan(root: string, controller = new AbortController(), options: { scheme?: string } = {}) {
   return readIosBuildPlan(
     processContext(root, controller.signal),
-    { remoteBuild: 'local' },
+    { remoteBuild: 'local', ...options },
     {
       ...DEFAULT_DEPS,
       hostPlatform: () => 'darwin',
@@ -263,6 +263,22 @@ test('a module with only build and result plans, builds with the scheme given, a
       repoRoot: null,
     }),
   ).toEqual([]);
+});
+
+test.each([
+  { flag: undefined, selected: 'Shared' },
+  { flag: 'App', selected: 'App' },
+])('with ios.scheme set, the plan checks the selected scheme $selected', async ({ flag, selected }) => {
+  const root = fixture(`export const createProjectPlugin = () => ({ ios: {
+    configurationProblem: (scheme) =>
+      scheme === ${JSON.stringify(selected)} ? null : { message: 'checked ' + scheme, remedy: 'Pick a scheme.' },
+    build: () => ({ argv: [process.execPath], env: {} }),
+    result: () => ({ app: null, diagnostics: [] }),
+  } });`);
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ ios: { scheme: 'Shared' } }));
+  const planned = await plan(root, undefined, flag === undefined ? {} : { scheme: flag });
+  expect(planned).toMatchObject({ platform: 'ios' });
+  expect(planned).not.toHaveProperty('refusal');
 });
 
 test.each([

@@ -283,10 +283,11 @@ declaration and union branch, and whether it sits in a parameter list.
   additive, as the JSON rule says. A narrower one breaks.
 - In the experimental `project` kind, a member of an object a plugin builds
   that becomes optional, with nothing else on its line changed, is additive:
-  a plugin that still supplies it keeps working, and Stim reads the member
-  with a default. The reverse, the same change in a type Stim hands a
-  plugin, in any other kind or in the `stim` report, breaks. This exception
-  and its scope are a choice of the pull request for #6717.
+  a plugin that still supplies it keeps working. The gate reads declarations
+  only, so a pull request that makes a `project` member optional must also
+  give Stim a runtime default for it. The reverse, the same change in a type
+  Stim hands a plugin, in any other kind or in the `stim` report, breaks.
+  This exception and its scope are a choice of the pull request for #6717.
 - A wider union in a type Stim builds and hands to a plugin breaks, because
   an existing plugin never handled the new value.
 - Grouping parentheses in a type, as in `type StimBuildOptions = ((A & {`, are

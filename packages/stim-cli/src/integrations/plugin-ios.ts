@@ -15,6 +15,7 @@ import {
   resolveConfiguration,
   resolveDeviceType,
   resolveRuntime,
+  resolveSchemeSelection,
 } from '../commands/ios/support.ts';
 import type { FailArgs, IosCommandOptions } from '../commands/ios/types.ts';
 import type { DoctorContext, Finding } from '../diagnostics/doctor.ts';
@@ -453,7 +454,7 @@ async function planPluginIos(
       },
     };
   const configuration = resolveConfiguration(options.configuration, settings);
-  const configurationProblem = await schemeProblem(ios, options.scheme, configuration);
+  const configurationProblem = await schemeProblem(ios, resolveSchemeSelection(options, settings), configuration);
   if (configurationProblem)
     return {
       refusal: {
