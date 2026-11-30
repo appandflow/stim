@@ -660,8 +660,8 @@ After updating Stim Host, unregister and register the helper again.`,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers (idle 2 minutes) and outputs on a short volume
     idle stage (memory pressure stops, disk pressure deletes) and rung 1, H.
-    Kept: as above; rung 1 skips a Cargo target/ and a checkout whose only
-    output is one.
+    Kept: as above; rung 1 skips a Cargo target/ outside a registered
+    workspace and a checkout whose only output is one.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
   node_modules and Pods of linked worktrees idle 1 hour (H) or 2 minutes (C)

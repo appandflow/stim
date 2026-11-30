@@ -396,7 +396,13 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
   const sweep = async (marks: GcMark[]) => {
     const ranked = marks
       .flatMap((mark) =>
-        mark.candidates.filter((candidate) => candidate.kind === 'outputs').map((candidate) => ({ mark, candidate })),
+        mark.candidates
+          .filter(
+            (candidate) =>
+              candidate.kind === 'outputs' ||
+              (candidate.kind === 'cargo-target' && Object.hasOwn(context.config.projects, mark.root)),
+          )
+          .map((candidate) => ({ mark, candidate })),
       )
       .toSorted(
         (a, b) =>

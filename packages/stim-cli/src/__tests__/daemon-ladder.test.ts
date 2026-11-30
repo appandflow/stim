@@ -966,9 +966,11 @@ describe('the pressure ladder', () => {
 
       expect(existsSync(incremental)).toBe(false);
       expect(existsSync(join(target, 'debug', '.fingerprint'))).toBe(true);
-      expect(first.actions.map((action) => [action.rung, action.kind, action.target, action.outcome])).toEqual([
-        [3, 'trim-cargo', target, 'done'],
-      ]);
+      expect(
+        first.actions
+          .filter((action) => action.outcome !== 'kept')
+          .map((action) => [action.rung, action.kind, action.target, action.outcome]),
+      ).toEqual([[3, 'trim-cargo', target, 'done']]);
 
       fill();
       await runLadder(input(true, remeasure), pressure('high'));

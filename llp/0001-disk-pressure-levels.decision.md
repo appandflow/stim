@@ -223,7 +223,8 @@ larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
 Rung 1 leaves out a checkout whose only output is a Cargo `target/`: rung 1
-never deletes a `target/`, so reading the evidence of that checkout bought
+deletes a `target/` only in a registered Stim workspace (The idle stop keeps
+build outputs), so reading the evidence of other such checkouts bought
 nothing.
 
 Reason: on 2026-11-19 a pass at high spent 327 s and then 132 s in rung 1's
@@ -987,7 +988,10 @@ reduces a workspace), over `maintenance.workspaceOutputsMaxGb`, or under disk
 pressure on their volume. Under disk pressure the idle stage deletes the
 outputs of the workspaces it stops that lie on a volume under
 `disk.minFreeGb` (every volume in a forced `stim gc --pressure`), and rung 1
-takes those of workspaces already stopped. When memory and disk are both above
+takes those of workspaces already stopped, a registered workspace's
+recognised Exact or tagged Cargo `target/` included, whole through the Cargo
+delete (LLP 0005), as the idle stage took it before; a discovered checkout's
+`target/` stays with rung 3's trims. When memory and disk are both above
 normal, the idle stage gets both: the 2-minute threshold and the short-volume
 delete. A locked worktree keeps its outputs, as in every other step. The
 dormant step leaves the Metro store, so a stopped workspace's store goes only

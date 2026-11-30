@@ -394,6 +394,47 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test.skipIf(process.platform === 'win32')(
+  "a workspace stopped at idle.minutes keeps an Exact app's Cargo target/ until disk pressure takes it through rung 1",
+  async () => {
+    const { root } = bootedWorkspace('exact-later', 20 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/target/\n');
+    for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
+    mkdirSync(join(root, 'target', 'debug'), { recursive: true });
+    writeFileSync(join(root, 'target', 'debug', 'app'), 'binary');
+
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    expect(existsSync(join(root, 'target', 'debug', 'app'))).toBe(true);
+
+    const config = loadConfig();
+    if (!config) throw new Error('no config');
+    const high: DaemonPressure = {
+      level: 'high',
+      disk: 'high',
+      memory: 'normal',
+      reasons: ['fixture disk high'],
+      memoryWarningSince: null,
+    };
+    await runLadder(
+      {
+        config,
+        sims,
+        devices: [],
+        simsFailed: false,
+        act: true,
+        log: () => {},
+        operation: testContext(),
+        force: { level: 'high', why: 'disk high' },
+        lastRung: 1,
+        remeasure: async () => high,
+      },
+      high,
+    );
+    expect(existsSync(join(root, 'target', 'debug'))).toBe(false);
+  },
+);
+
 test('under disk pressure the idle stage keeps a .dd that git does not ignore', async () => {
   const { root } = bootedWorkspace('unignored', 20 * MINUTE_MS);
   execSync('git init -q', { cwd: root });

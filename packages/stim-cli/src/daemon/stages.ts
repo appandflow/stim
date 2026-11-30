@@ -456,8 +456,8 @@ type StageResult = Pick<DaemonLadderAction, 'outcome' | 'bytes' | 'partial' | 'd
 
 /**
  * The outputs rung 1 deletes for a stopped workspace, and why each other one stays: none while its worktree is
- * locked with git worktree lock or git cannot list it, and never a Cargo `target/`, which only the Cargo trim of rung
- * 3 reduces.
+ * locked with git worktree lock or git cannot list it. A recognised Cargo `target/` is among them, in `targets`, only
+ * for a registered workspace; a discovered checkout's is left to the Cargo trim of rung 3.
  */
 export async function stoppedOutputs(
   candidate: Pick<StageCandidate, 'path'>,
@@ -465,7 +465,7 @@ export async function stoppedOutputs(
   operation?: StimContext,
   deletable?: (path: string) => boolean,
   keptByPath?: Map<string, string>,
-): Promise<{ paths: string[]; kept: string[] } | { locked: string }> {
+): Promise<{ paths: string[]; targets: string[]; kept: string[] } | { locked: string }> {
   const lock = await worktreeLockAsync(candidate.path, {
     env: operation?.env,
     signal: operation?.signal,
@@ -473,8 +473,11 @@ export async function stoppedOutputs(
   });
   if (lock) return { locked: lockReason(lock) };
   const outputs = await idleOutputs(candidate.path, config, deletable, { keptByPath });
+  // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- a stopped workspace's target goes under disk pressure, as the idle stop's did
+  if (Object.hasOwn(config.projects, candidate.path)) return outputs;
   return {
     paths: outputs.paths.filter((path) => !outputs.targets.includes(path)),
+    targets: [],
     kept: [
       ...outputs.kept,
       ...outputs.targets.map((target) => `kept ${target}: a Cargo target/ is left to the Cargo trim of rung 3`),
@@ -505,7 +508,7 @@ export async function clearStoppedOutputs(
           workspaceDir(path),
           'metro-start',
           async (): Promise<StageResult | null> => {
-            let outputs: { paths: string[]; kept: string[] } | { locked: string };
+            let outputs: { paths: string[]; targets: string[]; kept: string[] } | { locked: string };
             let paths: string[];
             try {
               if (mark) {
@@ -527,9 +530,7 @@ export async function clearStoppedOutputs(
               outputs = await stoppedOutputs(candidate, config, operation, deletable, keptByPath);
               if ('locked' in outputs) return { outcome: 'kept', bytes: 0, detail: outputs.locked };
               paths = mark
-                ? outputs.paths.filter((output) =>
-                    mark.candidates.some((entry) => entry.kind === 'outputs' && entry.path === output),
-                  )
+                ? outputs.paths.filter((output) => mark.candidates.some((entry) => entry.path === output))
                 : outputs.paths;
               if (!paths.length) {
                 const kept =
@@ -544,7 +545,7 @@ export async function clearStoppedOutputs(
                 for (const output of paths) {
                   const canonical = await answered(output, () => realpathAsync(output), 3_000, operation?.signal);
                   const info = await answered(output, () => stat(output), 3_000, operation?.signal);
-                  const expected = mark.candidates.find((entry) => entry.kind === 'outputs' && entry.path === output);
+                  const expected = mark.candidates.find((entry) => entry.path === output);
                   if (canonical === output && info.dev === expected?.device) verified.push(output);
                   else outputs.kept.push(`kept ${output}: marked output moved or changed volume`);
                 }
@@ -562,7 +563,12 @@ export async function clearStoppedOutputs(
             }
             if (reading?.act === false)
               return { outcome: 'would', bytes: 0, detail: 'daemon.mode report acts on nothing' };
-            const freed = await deleteOutputs(paths, operation?.signal, { operation, throttleIo });
+            const freed = await deleteOutputs(paths, operation?.signal, {
+              operation,
+              throttleIo,
+              targets: outputs.targets,
+              kept: outputs.kept,
+            });
             return {
               outcome: 'done',
               ...freed,
