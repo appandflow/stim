@@ -143,9 +143,12 @@ function appKind(path: string, isExpo: boolean | undefined): string {
 function pluginProject(path: string, bundleId: string | null | undefined): ReturnType<typeof projectPluginAt> {
   const plugin = projectPluginAt(path);
   if (!plugin) return null;
-  const selected = [projectRegistry.selectIos(path), projectRegistry.selectAndroid(path)];
-  if (selected.some((selection) => 'id' in selection && selection.id === PLUGIN_PROJECT_ID))
-    return selected.every((selection) => 'problem' in selection || selection.id === PLUGIN_PROJECT_ID) ? plugin : null;
+  const ios = projectRegistry.selectIos(path);
+  const selected = [ios, projectRegistry.selectAndroid(path)];
+  if (selected.some((selection) => 'id' in selection && selection.id === PLUGIN_PROJECT_ID)) {
+    if (!selected.every((selection) => 'problem' in selection || selection.id === PLUGIN_PROJECT_ID)) return null;
+    return ('iosModulePackage' in ios && ios.iosModulePackage && projectPluginAt(path, ios.iosModulePackage)) || plugin;
+  }
   return bundleId || projectRegistry.isMobileProject(path) ? null : plugin;
 }
 

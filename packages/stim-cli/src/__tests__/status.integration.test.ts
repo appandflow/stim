@@ -275,6 +275,41 @@ test.each([
   },
 );
 
+test('status names the plugin iOS selected when a recognition-only plugin matches the folder first', async () => {
+  const game = join(tmpHome, 'game');
+  const sentinel = join(tmpHome, 'module-imported');
+  mkdirSync(game);
+  writeFileSync(join(game, 'project.godot'), '');
+  const plugins = [
+    ['stim-plugin-recognize', 1, { id: 'recognize', name: 'Recognize' }],
+    ['stim-plugin-godot', 2, { id: 'godot', name: 'Godot', module: 'plugin.mjs', targets: { ios: {} } }],
+  ] as const;
+  for (const [name, kind, project] of plugins) {
+    mkdirSync(join(tmpHome, name));
+    writeFileSync(
+      join(tmpHome, name, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, 'imported');\n`,
+    );
+    writeFileSync(
+      join(tmpHome, name, 'package.json'),
+      JSON.stringify({
+        name,
+        stimPlugin: { kinds: { project: kind }, project: { markers: ['project.godot'], ...project } },
+      }),
+    );
+  }
+  saveConfig({
+    ...makeConfig({ version: 2, projects: { [game]: { metroPort: null, platforms: {} } } }),
+    plugins: plugins.map(([name]) => join(tmpHome, name)),
+  });
+
+  const logs = await runStatus();
+
+  expect(logs).toContainEqual(expect.stringContaining('project: Godot (plugin stim-plugin-godot)'));
+  expect(logs.join('\n')).not.toContain('Recognize');
+  expect(existsSync(sentinel)).toBe(false);
+});
+
 test.each([
   [
     'a React Native folder that also holds the markers of an iOS and Android plugin',
