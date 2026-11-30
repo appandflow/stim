@@ -19,6 +19,8 @@ import { clientProjectPaths, facadeClient } from '../api/facade.ts';
 import type { EngineOptions, StimClient } from '../api/types.ts';
 import { launchStimd, SANDBOX_BLOCKED, stimdLaunchEnv, stimdLive } from '../daemon/client.ts';
 
+export { verifiedProjectPwd } from '../cli-operation.ts';
+
 /** The `__stimd` argument of a stimd bound to the process that started it, which ends it by closing its stdin. */
 export const ATTACHED_ARG = '--attached';
 /** The `__stimd` argument of an attached stimd that never hands its home over to a detached stimd, for `stim ci`. */

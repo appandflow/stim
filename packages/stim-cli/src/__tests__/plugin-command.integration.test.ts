@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { killStimdUnder } from '../../../../vitest.kill-run-processes.ts';
 import { runCli } from '../cli/define-op.ts';
 import plugin from '../commands/plugin.ts';
 import { pluginRefFindings } from '../plugin-refs.ts';
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.chdir(cwd);
+  killStimdUnder(base);
   rmSync(base, { recursive: true, force: true });
   delete process.env.STIM_HOME;
   process.exitCode = undefined;
@@ -360,7 +362,7 @@ test.skipIf(process.platform === 'win32')(
     );
 
     const run = (args: string[], pwd = link, workingDir = target) =>
-      spawnSync(process.execPath, [cli, ...args, '--json'], {
+      spawnSync(process.execPath, [cli, ...args, ...(args[0] === 'ci' ? [] : ['--json'])], {
         cwd: workingDir,
         env: { ...process.env, PWD: pwd, STIM_DAEMON: 'off', STIM_NO_UPDATE_CHECK: '1' },
         encoding: 'utf8',
@@ -375,6 +377,32 @@ test.skipIf(process.platform === 'win32')(
       });
       expect(existsSync(sentinel)).toBe(false);
     }
+
+    const ciHome = join(base, 'ci');
+    mkdirSync(ciHome);
+    writeFileSync(join(ciHome, 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+    for (const stage of ['run', 'build']) {
+      const result = run(['ci', stage, '--platform', 'ios', '--home', ciHome]);
+      expect(result.status).toBe(1);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        projectRoot: target,
+        failure: {
+          code: 'STIM_NO_PROJECT',
+          message: expect.stringContaining('native folder owned by a React Native or Expo project'),
+        },
+      });
+      expect(existsSync(sentinel)).toBe(false);
+    }
+
+    const explicitRoot = join(base, 'explicit');
+    mkdirSync(explicitRoot);
+    const explicit = run(['ci', 'build', '--platform', 'ios', '--project', explicitRoot]);
+    expect(explicit.status).toBe(1);
+    expect(JSON.parse(explicit.stdout)).toMatchObject({
+      projectRoot: explicitRoot,
+      failure: { code: 'STIM_NO_PROJECT' },
+    });
+    expect(existsSync(sentinel)).toBe(false);
 
     const doctor = run(['doctor', '--platform', 'ios']);
     expect(doctor.stdout).toContain('native folder owned by a React Native or Expo project');

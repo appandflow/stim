@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { verifiedProjectPwd } from 'stim/internal/attached-stimd';
 import { buildCI, runCI, type CIBuildOptions, type CIOptions } from './index.ts';
 
 declare const STIM_CI_VERSION: string;
@@ -67,8 +68,9 @@ function parse(argv: string[]): Invocation {
     throw new Error('--platform must be ios, android, macos or web.');
   }
   const timeoutMs = values.timeout === undefined ? undefined : Number(values.timeout) * 1000;
+  const cwd = process.cwd();
   const common = {
-    projectRoot: values.project ?? process.cwd(),
+    projectRoot: values.project ?? (platform === 'ios' ? verifiedProjectPwd(cwd) : undefined) ?? cwd,
     artifactsDir: values.artifacts,
     home: values.home,
     buildCacheDir: values['build-cache'],
