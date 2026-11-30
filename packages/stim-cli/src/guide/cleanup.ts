@@ -538,9 +538,10 @@ After updating Stim Host, unregister and register the helper again.`,
   stim gc                       one maintenance pass now at the level the machine
                                 measures; deletes
   stim gc --dry-run             reports what that run would delete; deletes nothing.
-                                At normal it also lists the dev servers and
-                                devices the next daemon tick's idle stage would
-                                stop (idle past idle.minutes), outputs kept;
+                                At normal, with daemon.mode on, it also lists
+                                the dev servers and devices the next daemon
+                                tick's idle stage would stop (idle past
+                                idle.minutes), outputs kept;
                                 a cached report misses those idle since it was
                                 measured (--refresh)
   stim gc --dry-run --refresh   measures again now in this process instead of

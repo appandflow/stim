@@ -138,8 +138,7 @@ export function formatGcSummary(
   const idle = run.actions.filter((action) => action.kind === 'idle-stage' && action.outcome === 'kept');
   if (idle.length) {
     lines.push(`The next daemon tick, not stim gc, stops ${plural(idle.length, 'idle workspace')}:`);
-    for (const action of idle.slice(0, LARGEST_SHOWN))
-      lines.push(`  ${action.bytes || action.partial ? `${formatSize(action)}  ` : ''}${action.target}`);
+    for (const action of idle.slice(0, LARGEST_SHOWN)) lines.push(`  ${action.target}`);
     if (idle.length > LARGEST_SHOWN) lines.push(`  and ${idle.length - LARGEST_SHOWN} more`);
   }
   const usage = run.usage.slice(0, LARGEST_SHOWN + 2);

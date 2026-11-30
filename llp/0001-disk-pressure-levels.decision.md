@@ -53,8 +53,8 @@ again when the measured level changed, the sweep's report-mode reads,
 `--pressure` scanning in process, and refusing `--refresh` without
 `--dry-run`.
 
-At normal pressure a dry run also previews the idle stage the next stimd tick
-runs, which no acting `stim gc` at normal runs: the idle pass's own dry run
+At normal pressure, while `daemon.mode` is on, a dry run also previews the
+idle stage the next stimd tick runs, which no acting `stim gc` at normal runs: the idle pass's own dry run
 (`act: false`, no memory or disk pressure input) lists each workspace idle past
 `idle.minutes` as a `kept` `idle-stage` row with rung null, reason `no activity
 for idle.minutes`, and its threshold and last activity in the detail. Without
@@ -72,8 +72,8 @@ reaches the preview without a second planner (#6722).
 
 Chosen by the implementing agent, not the maintainer: previewing only in the
 dry run (an acting `stim gc` at normal still leaves the idle stage to stimd),
-the row's outcome, rung, reason and detail, and listing the rows whatever `daemon.mode`
-is.
+the row's outcome, rung, reason and detail, and showing the rows only while
+`daemon.mode` is on, since under `report` or `off` no tick stops anything.
 
 ## A gc pass does not depend on the directory it runs from
 

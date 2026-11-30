@@ -41,7 +41,7 @@ test('a dry run lists the idle stage of the next daemon tick apart from what sti
         kind: 'idle-stage',
         target: '/project',
         outcome: 'kept',
-        bytes: 1024 * 1024,
+        bytes: 0,
         reason: 'no activity for idle.minutes',
         detail: 'the next daemon tick stops it, not stim gc: no activity for 20 minutes (idle.minutes is 15)',
       },
@@ -56,5 +56,5 @@ test('a dry run lists the idle stage of the next daemon tick apart from what sti
   const lines = formatGcSummary(run, { act: false, chosen: false, detail: '/report' });
   expect(lines).toContainEqual(expect.stringMatching(/^Dry run: would take 0 actions, .* 1 kept\./));
   expect(lines).toContain('The next daemon tick, not stim gc, stops 1 idle workspace:');
-  expect(lines).toContain('  1M  /project');
+  expect(lines).toContain('  /project');
 });

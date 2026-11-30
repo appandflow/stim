@@ -314,7 +314,40 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(mine[0]?.bytes).toBeGreaterThanOrEqual(4096);
   });
 
+  test.each(['on', 'report'] as const)(
+    'with daemon.mode %s a stim gc --dry-run at normal pressure lists the idle stage only when the tick acts',
+    async (mode) => {
+      vi.stubEnv('STIM_DAEMON', mode);
+      const old = withOutputs('old', 20 * MINUTE_MS);
+      const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+      const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+      vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+      vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+      vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+        measurement: {
+          disk,
+          memory,
+          load1: 0,
+          cores: 8,
+          bootedSimulators: 1,
+          runningEmulators: null,
+          interaction: null,
+        },
+        sims,
+        simsError: null,
+        devices: await devicesNow(),
+      }));
+
+      const run = await runMaintenanceAtLevel({ act: false });
+
+      expect(run.actions.filter((action) => action.kind === 'idle-stage').map((action) => action.target)).toEqual(
+        mode === 'on' ? [old.root] : [],
+      );
+    },
+  );
+
   test('a stim gc --dry-run at normal pressure previews the idle stage the daemon tick then performs', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
     const recent = withOutputs('recent', 5 * MINUTE_MS);
     const old = withOutputs('old', 20 * MINUTE_MS);
     const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
@@ -356,6 +389,7 @@ describe('the idle stage under pressure (rung 1)', () => {
   });
 
   test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
     const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
     vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
     vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({

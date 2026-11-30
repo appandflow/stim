@@ -814,11 +814,12 @@ async function idleStageActions(
 
 /**
  * What the idle stage of the next daemon tick at normal pressure would do, from its dry run: each workspace idle past
- * `idle.minutes` that it would stop, with the build output bytes it holds. Empty without a Stim config.
+ * `idle.minutes` that it would stop; it keeps their build outputs, so each row frees 0 bytes. Empty without a Stim
+ * config or unless `daemon.mode` is on, since no other mode stops anything.
  */
 export async function previewIdleStage(operation?: StimContext): Promise<DaemonLadderAction[]> {
   const config = loadConfig();
-  if (!config) return [];
+  if (!config || daemonMode(operation?.env ?? process.env, config) !== 'on') return [];
   const now = Date.now();
   const measured = await measureTick(config, now, { probe: false, signal: operation?.signal, operation });
   const entries = await runIdlePass({
