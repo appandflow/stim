@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -404,6 +405,42 @@ describe('an acting run asks git again under the claim', () => {
       expect(existsSync(target)).toBe(true);
     } finally {
       chmodSync(sealed, 0o755);
+      close();
+    }
+  });
+
+  test.each([
+    ['kept', true],
+    ['deleted', false],
+  ])('source checkout dependencies are %s when a listed borrower is absent (locked: %s)', async (outcome, locked) => {
+    const main = repo('main');
+    upsertProject(main, { metroPort: null });
+    recordWorkspaceUse(main, new Date(Date.now() - 40 * 86_400_000));
+    const operation = testContext({ home });
+    const close = openGitReads(operation);
+    try {
+      const worktrees = await artifactWorktreesFor(operation);
+      const linked = linkedWorktree(main, 'feature');
+      const target = join(main, 'node_modules');
+      symlinkSync(target, join(linked, 'node_modules'), 'dir');
+      if (locked) git(['-C', main, 'worktree', 'lock', linked]);
+      renameSync(linked, join(home, 'disconnected-worktree'));
+      expect(existsSync(linked)).toBe(false);
+      expect(await listWorktreesAsync(main)).toContainEqual(
+        expect.objectContaining(locked ? { path: linked, locked: true } : { path: linked, prunable: true }),
+      );
+
+      const results = await clearSourceTrees([target], {
+        protectedRoot: '/nowhere',
+        pinned: () => false,
+        worktrees,
+        recheck: async () => null,
+        operation,
+      });
+      expect(results.get(target)?.status).toBe(outcome === 'kept' ? 'kept' : 'done');
+      expect(results.get(target)?.detail).toContain(locked ? linked : 'node_modules');
+      expect(existsSync(target)).toBe(locked);
+    } finally {
       close();
     }
   });

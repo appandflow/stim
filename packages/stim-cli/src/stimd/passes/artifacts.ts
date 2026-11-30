@@ -796,9 +796,15 @@ export async function clearSourceTrees(
     const listed = await listWorktreesAsync(worktree.path, { env: operation?.env, signal });
     if (!listed.some((entry) => canonicalPath(entry.path) === root))
       return keepAll(selected, 'git could not list the worktrees that may link into it');
-    const linked = listed
-      .filter((entry) => !entry.bare && canonicalPath(entry.path) !== root && !isAbsentPath(entry.path))
-      .map((entry) => ({ path: entry.path, linked: true, source: worktree.path }));
+    const linked: Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[] = [];
+    for (const entry of listed) {
+      if (entry.bare || canonicalPath(entry.path) === root) continue;
+      if (isAbsentPath(entry.path)) {
+        if (entry.locked) return keepAll(selected, `the locked worktree ${entry.path} is unavailable`);
+        continue;
+      }
+      linked.push({ path: entry.path, linked: true, source: worktree.path });
+    }
     const stillSelected: string[] = [];
     const running = await readRunningProcessesAsync();
     for (const path of selected) {
