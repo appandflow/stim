@@ -93,6 +93,7 @@ final class ServerController: ObservableObject {
   @Published private(set) var connectionRefusal: String?
   /// What starting needs from the engine store, from the last start.
   @Published private(set) var engine: EngineNeed?
+  @Published private var engineUpdateResult: EnginePromotionResult?
   /// What the start loop is doing while it installs or updates the engine.
   @Published private(set) var startDetail: String?
   /// The running stimd's record, which names the socket Desktop connects to.
@@ -144,8 +145,25 @@ final class ServerController: ObservableObject {
   /// Why the server is unusable, or nil while it starts, runs with an open connection or waits for its Stim home.
   var problem: String? { Self.problem(state: state, connectionRefusal: connectionRefusal) ?? engineNotice }
 
-  /// What to tell the person about an engine older than this Desktop that Desktop does not move forward itself.
+  var canUpdateEngine: Bool {
+    EngineInstall.supportsGuardedPromotion && engineUpdateResult != .staged
+  }
+
+  /// The latest update outcome or what the older engine needs.
   var engineNotice: String? {
+    switch engineUpdateResult {
+    case .refused(let reason): return "Could not update the Stim engine. \(reason)"
+    case .busy: return "Another Stim engine update is in progress. Try Update Engine again when it finishes."
+    case .staged: return "The Stim engine update is staged until running work finishes."
+    case .flipped, nil: break
+    }
+    if !EngineInstall.supportsGuardedPromotion {
+      switch engine {
+      case .pinned, .moveForward:
+        return "This Desktop build cannot safely install the engine update. Update the engine from the command line."
+      default: break
+      }
+    }
     switch engine {
     case .pinned(_, let text): return text
     case .moveForward(let engine, automatic: _)
@@ -178,7 +196,7 @@ final class ServerController: ObservableObject {
   }
 
   func retry() {
-    if engineNotice != nil, isRunning {
+    if engineNotice != nil, isRunning, canUpdateEngine {
       Task { await updateEngine() }
     } else if case .failed = state {
       start()
@@ -238,6 +256,7 @@ final class ServerController: ObservableObject {
     generation += 1
     let current = generation
     state = .starting
+    engineUpdateResult = nil
     retriesFailure = true
     netPort = nil
     record = nil
@@ -365,22 +384,44 @@ final class ServerController: ObservableObject {
     return current == generation
   }
 
-  /// `stim engine update` through the engine; a failure leaves the older engine running.
+  /// Moves the engine to the version this Desktop names. A refusal leaves the older engine running.
   func updateEngine(generation current: Int? = nil) async {
-    let environment = await engineEnvironment()
+    guard canUpdateEngine, startDetail == nil else { return }
+    let current = current ?? generation
     startDetail = "Updating the Stim engine"
     defer { startDetail = nil }
-    for step in EngineInstall.updateRequests(
-      engineRoot, engine: EngineFiles.pointer(engineRoot).value, wanted: EngineInstall.wanted, environment: environment,
-      home: NSHomeDirectory())
+    let environment = await engineEnvironment()
+    let home = environment["HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
+    var fallbackNode: String?
+    if case .use(let found) = NodeChoice.decide(
+      system: await NodeRuntime.probe(environment: environment, home: home), managed: ManagedNode.installed(engineRoot))
     {
-      let result = try? await step.run()
-      guard result?.succeeded == true else {
-        DebugLog.warning(.server, "stim \(step.arguments.joined(separator: " ")) failed: \(result?.stderrText ?? "")")
-        break
-      }
+      fallbackNode = found.path
     }
-    guard current == nil || current == generation else { return }
+    guard current == generation else { return }
+    let outcome: EnginePromotionResult
+    if let request = EngineInstall.updateRequest(
+      engineRoot, engine: EngineFiles.pointer(engineRoot).value, wanted: EngineInstall.wanted,
+      supportsGuardedPromotion: EngineInstall.supportsGuardedPromotion, fallbackNode: fallbackNode,
+      environment: environment, home: NSHomeDirectory())
+    {
+      do {
+        let result = try await request.run()
+        if result.succeeded {
+          outcome = try JSONDecoder().decode(EnginePromotionResult.self, from: result.stdout)
+        } else {
+          let detail = stderrTail(result.stderrText)
+          outcome = .refused(detail.isEmpty ? "The engine selector did not complete." : detail)
+        }
+      } catch {
+        DebugLog.warning(.server, "Engine selector failed: \(error)")
+        outcome = .refused("Could not read a result from the engine selector.")
+      }
+    } else {
+      outcome = .refused("The engine selector is unavailable.")
+    }
+    guard current == generation else { return }
+    engineUpdateResult = outcome
     engine = EngineNeed.decide(
       pointer: EngineFiles.pointer(engineRoot), wanted: EngineInstall.wanted,
       installedByDesktop: UserDefaults.standard.bool(forKey: AppPreferences.Key.engineInstalledByDesktop))
@@ -489,6 +530,12 @@ final class ServerController: ObservableObject {
     switch state {
     case .running(_, let value), .notReady(_, let value): owned = value
     case .off, .starting, .failed: return
+    }
+    if engineUpdateResult == .staged,
+      let need = EngineNeed.afterStagedUpdate(engineRoot, wanted: EngineInstall.wanted)
+    {
+      engine = need
+      engineUpdateResult = nil
     }
     let current = generation
     Task {

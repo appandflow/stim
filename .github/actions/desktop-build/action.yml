@@ -21,6 +21,10 @@ inputs:
   engine-version:
     description: The published stim version the app installs or moves the Stim engine to (StimEngineVersion).
     required: true
+  artifact-only:
+    description: Allow an older engine protocol for a dry run that produces workflow artifacts only.
+    required: false
+    default: 'false'
   sparkle-public-ed-key:
     description: The public half of the Sparkle EdDSA key.
     required: false
@@ -87,6 +91,29 @@ runs:
       with:
         node-version: 22
         package-manager-cache: false
+
+    - name: Check the published engine's Desktop promotion protocol
+      shell: bash
+      env:
+        STIM_ENGINE_VERSION: ${{ inputs.engine-version }}
+        ARTIFACT_ONLY: ${{ inputs.artifact-only }}
+      run: |
+        set -o pipefail
+        scratch=$(mktemp -d)
+        trap 'rm -rf "$scratch"' EXIT
+        archive=$(npm pack "stim@$STIM_ENGINE_VERSION" --registry=https://registry.npmjs.org/ \
+          --ignore-scripts --silent --pack-destination "$scratch")
+        tar -xOzf "$scratch/$archive" package/package.json |
+          node -e '
+            const pkg = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            if (pkg.name !== "stim" || pkg.version !== process.env.STIM_ENGINE_VERSION) process.exit(1);
+            const supported = pkg.stimDesktopPromotionProtocol === 1;
+            if (!supported && process.env.ARTIFACT_ONLY !== "true") {
+              console.error("::error::stim@" + pkg.version + " lacks Desktop promotion protocol 1. Publish a compatible engine before publishing Desktop.");
+              process.exit(1);
+            }
+            console.log("STIM_DESKTOP_PROMOTION_PROTOCOL=" + (supported ? 1 : 0));
+          ' >> "$GITHUB_ENV"
 
     - name: Build before any secret is loaded
       shell: bash

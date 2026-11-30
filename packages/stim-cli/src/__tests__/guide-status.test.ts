@@ -3,6 +3,9 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { daemonClaimRoot, legacyDaemonSocket, UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
 import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
+import { runCli } from '../cli/define-op.ts';
+import engineOp from '../commands/engine.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { checkForUpdate, doctorDueReason, guideStatus, recordDoctorCheck, updateCacheFile } from '../guide-status.ts';
 
@@ -14,11 +17,13 @@ let home: string;
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'stim-guide-status-'));
   process.env.STIM_HOME = home;
+  process.env.STIM_ENGINE_ROOT = join(home, 'engine');
   delete process.env.STIM_NO_UPDATE_CHECK;
 });
 
 afterEach(() => {
   delete process.env.STIM_HOME;
+  delete process.env.STIM_ENGINE_ROOT;
   delete process.env.STIM_NO_UPDATE_CHECK;
   rmSync(home, { recursive: true, force: true });
 });
@@ -123,9 +128,241 @@ test('guideStatus skips the doctor lines when the config is corrupt instead of r
   writeFileSync(join(home, 'config.json'), '{not json');
   const { fetch } = fakeFetch('1.5.0');
   const status = await guideStatus({ projectRoot: root, running: '1.4.0', now: NOW, fetch });
-  expect(status).toContain('stim 1.5.0 is available');
+  expect(status).toContain('stim 1.5.0 is available (running 1.4.0):  npm install -g stim@latest');
   expect(status).not.toContain('Doctor');
 });
+
+test.each<[string, string, unknown, RegExp, boolean]>([
+  ['the unset default', '2.5.0', undefined, /stim 2\.5\.0 is available on public npm .* Manual updates follow/, true],
+  ['engine.autoUpdate on', '2.5.0', 'on', /stim 2\.5\.0 is available on public npm .* Manual updates follow/, false],
+  [
+    'a new major',
+    '3.0.0',
+    undefined,
+    /stim 3\.0\.0 is available on public npm .* A new major requires a manual update/,
+    false,
+  ],
+])(
+  'with an engine installed, guideStatus describes update options under %s',
+  async (_name, latest, setting, line, hint) => {
+    mkdirSync(join(home, 'engine'));
+    writeFileSync(
+      join(home, 'engine', 'current.json'),
+      JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa' }),
+    );
+    if (setting) writeFileSync(join(home, 'config.json'), JSON.stringify({ engine: { autoUpdate: setting } }));
+    const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch(latest).fetch });
+    expect(status).toMatch(line);
+    expect(status?.includes('Set engine.autoUpdate to on')).toBe(hint);
+    expect(status).not.toContain('stim engine update');
+    expect(status).not.toContain('stim settings set');
+  },
+);
+
+test('a next engine discovers and caches a same-major release for offline engine status', async () => {
+  const running = '2.2.0-rc.1';
+  const next = '2.2.0-rc.2';
+  const engineRoot = join(home, 'engine');
+  mkdirSync(engineRoot);
+  writeFileSync(
+    join(engineRoot, 'current.json'),
+    JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'next' }),
+  );
+  writeFileSync(updateCacheFile(), JSON.stringify({ checkedAt: NOW.toISOString(), latest: '2.1.0' }));
+  const executor = getExecutor();
+  const commands: string[] = [];
+  setExecutor({
+    ...executor,
+    runFileAsync: (command, args, options) => {
+      commands.push(command);
+      if (command === 'npm') throw new Error('unexpected npm invocation');
+      return executor.runFileAsync(command, args, options);
+    },
+  });
+  onTestFinished(resetExecutor);
+  const registry = fakeFetch(next);
+  const options = { projectRoot: null, running, now: NOW, fetch: registry.fetch };
+  const first = await guideStatus(options);
+  expect(first).toContain(`stim ${next} is available on public npm (running ${running})`);
+  expect(first).toContain('Set engine.autoUpdate to on');
+  expect(await guideStatus(options)).toBe(first);
+  expect(registry.calls).toEqual(['https://registry.npmjs.org/stim/next']);
+
+  const fetch = vi.fn<typeof globalThis.fetch>(() => {
+    throw new Error('offline');
+  });
+  vi.stubGlobal('fetch', fetch);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining(`stim ${next} is available on public npm (running ${running})`),
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  expect(commands).not.toContain('npm');
+});
+
+test.each([
+  [true, '2.3.0-next.1', 'stim 2.4.0 is available on latest'],
+  [false, '2.3.0-next.1', 'stim 3.0.0-next.1 is available on public npm'],
+  [undefined, '2.3.0-next.1', 'stim 3.0.0-next.1 is available on public npm'],
+])(
+  'guide and engine status reconcile tip observations (stimd public: %s, tip: %s)',
+  async (publicRegistry, daemonVersion, hint) => {
+    const running = '2.4.0-next.1';
+    const engineRoot = join(home, 'engine');
+    mkdirSync(engineRoot);
+    writeFileSync(
+      join(engineRoot, 'current.json'),
+      JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'next' }),
+    );
+    const checkedAt = new Date(NOW.getTime() - DAY / 2).toISOString();
+    writeFileSync(updateCacheFile(), JSON.stringify({ checkedAt, latest: '2.4.0' }));
+    writeFileSync(updateCacheFile('next'), JSON.stringify({ checkedAt, next: '3.0.0-next.1' }));
+    writeFileSync(
+      join(engineRoot, 'update-check.json'),
+      JSON.stringify({
+        format: 1,
+        channel: 'next',
+        version: daemonVersion,
+        observedAt: NOW.toISOString(),
+        publicRegistry,
+      }),
+    );
+    const registry = fakeFetch(null);
+    const guide = await guideStatus({ projectRoot: null, running, now: NOW, fetch: registry.fetch });
+    expect(registry.calls).toEqual([]);
+    const stale = publicRegistry ? /3\.0\.0/ : /available on latest/;
+    expect(guide).toContain(hint);
+    expect(guide).not.toMatch(stale);
+    expect(guide?.includes('stim engine update')).toBe(false);
+    expect(guide).not.toContain('stim settings set engine.autoUpdate');
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    await runCli(engineOp, ['status'], { version: running });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(hint));
+    expect(log).not.toHaveBeenCalledWith(expect.stringMatching(stale));
+    expect(log.mock.calls.flat().some((line) => String(line).includes('stim engine update'))).toBe(false);
+  },
+);
+
+test('a failed overlapping registry lookup keeps the successful observation', async () => {
+  let finish!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const pending = checkForUpdate('2.4.0', { now: NOW, fetch: () => response });
+  const later = new Date(NOW.getTime() + 1000);
+  await checkForUpdate('2.4.0', { now: later, fetch: fakeFetch('2.3.0').fetch });
+  finish(new Response(null, { status: 503 }));
+  await pending;
+  expect(JSON.parse(readFileSync(updateCacheFile(), 'utf8'))).toEqual({
+    checkedAt: later.toISOString(),
+    latest: '2.3.0',
+    observedAt: later.toISOString(),
+  });
+});
+
+test('engine status uses a newer guide observation even when its channel tip is older than the engine', async () => {
+  const running = '2.4.0';
+  const engineRoot = join(home, 'engine');
+  mkdirSync(engineRoot);
+  writeFileSync(
+    join(engineRoot, 'current.json'),
+    JSON.stringify({ format: 1, version: running, dir: 'aaaaaaaaaaaa', channel: 'latest' }),
+  );
+  writeFileSync(
+    join(engineRoot, 'update-check.json'),
+    JSON.stringify({
+      format: 1,
+      channel: 'latest',
+      newerMajor: '3.0.0',
+      at: new Date(NOW.getTime() - DAY).toISOString(),
+    }),
+  );
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).toHaveBeenCalledWith(expect.stringContaining('stim 3.0.0 is available according to stimd'));
+
+  await guideStatus({ projectRoot: null, running, now: NOW, fetch: fakeFetch('2.3.0').fetch });
+  log.mockClear();
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('stim 3.0.0'));
+
+  await guideStatus({
+    projectRoot: null,
+    running,
+    now: new Date(NOW.getTime() + 2 * DAY),
+    fetch: fakeFetch(null).fetch,
+  });
+  log.mockClear();
+  await runCli(engineOp, ['status'], { version: running });
+  expect(log).not.toHaveBeenCalledWith(expect.stringContaining('stim 3.0.0'));
+});
+
+test.skipIf(process.platform !== 'darwin')(
+  'engine status offers Host update opt-in without a managed engine',
+  async () => {
+    vi.stubEnv('HOME', home);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const contents = join(home, 'Applications', 'Stim Host.app', 'Contents');
+    mkdirSync(contents, { recursive: true });
+    writeFileSync(
+      join(contents, 'Info.plist'),
+      '<plist><dict><key>CFBundleIdentifier</key><string>dev.stim.host</string><key>CFBundleShortVersionString</key><string>0.0.1</string></dict></plist>',
+    );
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    onTestFinished(() => log.mockRestore());
+    await runCli(engineOp, ['status'], { version: '2.4.0' });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('No engine is installed'));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/Stim Host 0\.0\.1 .* after {2}stim settings set engine\.autoUpdate on --scope machine/),
+    );
+    log.mockClear();
+    await runCli(engineOp, ['status', '--json'], { version: '2.4.0' });
+    expect(log.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          root: join(home, 'engine'),
+          current: null,
+          previous: null,
+          staged: null,
+          installed: [],
+          bad: [],
+          schemas: { build: 1 },
+        }),
+      ],
+    ]);
+  },
+);
+
+test.each(['2.2.0', '3.0.0'])(
+  'guideStatus reports a latest release (%s) to a next engine without commands',
+  async (latest) => {
+    mkdirSync(join(home, 'engine'));
+    writeFileSync(
+      join(home, 'engine', 'current.json'),
+      JSON.stringify({ format: 1, version: '2.2.0-rc.1', dir: 'aaaaaaaaaaaa', channel: 'next' }),
+    );
+    const status = await guideStatus({
+      projectRoot: null,
+      running: '2.2.0-rc.1',
+      now: NOW,
+      fetch: async (url) =>
+        new Response(JSON.stringify({ version: String(url).endsWith('/latest') ? latest : '2.2.0-rc.1' })),
+    });
+    expect(status).toContain(`stim ${latest} is available on latest`);
+    expect(status).toContain('the engine follows next');
+    expect(status).not.toMatch(/stim engine (?:use|update)|stim settings set engine\.autoUpdate/);
+  },
+);
 
 test('guideStatus sends a home and project an earlier Stim left to the migration guide until they are migrated', async () => {
   const root = appRoot();

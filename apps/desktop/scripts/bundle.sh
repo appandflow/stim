@@ -47,6 +47,9 @@ ditto "$bin/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp Support/Info.plist "$app/Contents/Info.plist"
 if [ -n "${STIM_ENGINE_VERSION:-}" ]; then
   /usr/libexec/PlistBuddy -c "Add :StimEngineVersion string $STIM_ENGINE_VERSION" "$app/Contents/Info.plist"
+  if [ "${STIM_DESKTOP_PROMOTION_PROTOCOL:-}" = 1 ]; then
+    /usr/libexec/PlistBuddy -c "Add :StimDesktopPromotionProtocol integer 1" "$app/Contents/Info.plist"
+  fi
 fi
 if [ -n "$release" ]; then
   /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey ${SPARKLE_PUBLIC_ED_KEY:-}" "$app/Contents/Info.plist"

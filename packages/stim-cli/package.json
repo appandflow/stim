@@ -128,5 +128,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "peer": 3
+  "peer": 3,
+  "stimDesktopPromotionProtocol": 1
 }

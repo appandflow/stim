@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { autoUpdateOn } from '../stimd/auto-update.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { autoUpdateOn, autoUpdateTarget, checkForUpdate, observedUpdate } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
+import { resetExecutor, setExecutor, type ExecOptions } from '../exec.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { classifyFailure, crashLoopAction } from '../stimd/crash-hold.ts';
 
@@ -92,8 +93,134 @@ describe('engine.autoUpdate', () => {
     ['an engine installed through npx', 'auto', 'install:npx', false, false],
     ['the setting turned on for a plain install', 'on', 'install:machine', false, true],
     ['the setting turned off for a Desktop install', 'off', 'install:desktop', true, false],
+    ['the unset default for a Desktop install a service runs', undefined, 'install:desktop', true, false],
   ])('%s', (_name, setting, installedBy, service, on) => {
     expect(autoUpdateOn(setting, installedBy, service)).toBe(on);
+  });
+});
+
+describe('automatic update target', () => {
+  const privateRegistry = 'https://fixture-user:fixture-placeholder@npm.example.test/';
+  const packument = (tags: { latest?: string; next?: string }, versions: string[]) => ({
+    'dist-tags': tags,
+    versions: Object.fromEntries(versions.map((version) => [version, {}])),
+  });
+  const published = ['2.4.0', '2.5.0', '2.6.0-next.2', '3.0.0-next.1', '3.0.0', '3.1.0'];
+  it.each<[string, 'latest' | 'next', { latest?: string; next?: string }, string, string | null, string | null]>([
+    ['moves to a tip in the same major', 'latest', { latest: '2.5.0' }, '2.4.0', '2.5.0', null],
+    [
+      'stops at the newest stable of its major when latest is a new major',
+      'latest',
+      { latest: '3.1.0' },
+      '2.4.0',
+      '2.5.0',
+      '3.1.0',
+    ],
+    [
+      'takes a prerelease of its major on next',
+      'next',
+      { next: '3.0.0-next.1' },
+      '2.5.0',
+      '2.6.0-next.2',
+      '3.0.0-next.1',
+    ],
+    ['reports the new major with nothing newer in its own', 'latest', { latest: '3.1.0' }, '2.5.0', null, '3.1.0'],
+  ])('%s', (_name, channel, tags, current, target, newerMajor) => {
+    expect(autoUpdateTarget(packument(tags, published), channel, current)).toEqual({ target, newerMajor });
+  });
+
+  it.each([
+    [false, '2.5.0: staged; 3.1.0 is a new major, which stim engine update moves to'],
+    [true, '2.5.0 is at or below 2.5.0, which crash-looped'],
+  ])('checks the rollback major for bad builds (same-major crash: %s)', async (sameMajor, message) => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const registry = sameMajor ? privateRegistry : 'https://registry.npmjs.org/';
+    const runFileAsync = vi.fn<(command: string, args: string[], options: ExecOptions) => Promise<string>>(
+      async (command, args) => {
+        if (command !== 'npm') return 'staged';
+        if (args[0] === 'config') return registry;
+        return JSON.stringify({ 'dist-tags': { latest: '3.1.0' }, versions: published });
+      },
+    );
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.4.0', channel: 'latest', pinned: false }),
+      );
+      writeFileSync(
+        join(root, 'state.json'),
+        JSON.stringify({
+          format: 1,
+          installed: [],
+          bad: ['3.0.0', ...(sameMajor ? ['2.5.0'] : [])].map((version) => ({ version })),
+        }),
+      );
+      expect(await checkForUpdate({ root, build }, 'fixture', { npm_config_registry: registry })).toBe(message);
+      const viewArgs = runFileAsync.mock.calls[1]?.[1];
+      expect(viewArgs?.join(' ') === 'view stim@latest dist-tags versions --json').toBe(true);
+      expect(Object.keys(runFileAsync.mock.calls[1]?.[2].env ?? {})).toEqual(['PATH']);
+      expect(observedUpdate(root, 'latest')).toMatchObject({ version: '3.1.0', publicRegistry: !sameMajor });
+      expect(readFileSync(join(root, 'update-check.json'), 'utf8').includes(registry)).toBe(false);
+      const selectorCalls = runFileAsync.mock.calls
+        .filter(([command]) => command === process.execPath)
+        .map(([, args]) => args);
+      expect(selectorCalls).toEqual(
+        sameMajor
+          ? []
+          : [[join(root, build, 'dist', 'engine-select.mjs'), '--release', '2.5.0', '--set-by', 'auto-update']],
+      );
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('checks a next-only registry even when npm config fails', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const runFileAsync = async (command: string, args: string[]) => {
+      if (command !== 'npm') return 'staged';
+      if (args[0] === 'config') throw new Error(`npm config failed for ${privateRegistry}`);
+      if (args.join(' ') !== 'view stim@next dist-tags versions --json') throw new Error('no matching tag');
+      return JSON.stringify({ 'dist-tags': { next: '2.6.0-next.2' }, versions: published });
+    };
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.5.0', channel: 'next' }),
+      );
+      const message = await checkForUpdate({ root, build }, 'fixture', {}).catch(String);
+      expect(message === '2.6.0-next.2: staged').toBe(true);
+      expect(observedUpdate(root, 'next')).toMatchObject({ version: '2.6.0-next.2', publicRegistry: false });
+      expect(readFileSync(join(root, 'update-check.json'), 'utf8').includes(privateRegistry)).toBe(false);
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps registry details out of npm view failures', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'stim-auto-update-'));
+    const build = 'aaaaaaaaaaaa';
+    const runFileAsync = async (_command: string, args: string[]) => {
+      if (args[0] === 'view') throw new Error(`npm failed for ${privateRegistry}`);
+      return privateRegistry;
+    };
+    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    try {
+      writeFileSync(
+        join(root, 'current.json'),
+        JSON.stringify({ format: 1, dir: build, version: '2.4.0', channel: 'latest' }),
+      );
+      const message = await checkForUpdate({ root, build }, 'fixture', {}).catch(String);
+      expect(message === 'Error: Could not check for engine updates through npm').toBe(true);
+    } finally {
+      resetExecutor();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

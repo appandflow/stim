@@ -8,7 +8,7 @@ import { engineRoot } from '../engine-store/store.ts';
 import { phaseLine } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
 import { resolveEndpoint, type TailnetMachineIo } from '../offload/tailnet.ts';
-import { pickUpdateVersion, type Packument } from '../offload/update-version.ts';
+import { parsePackument, pickUpdateVersion, type Packument } from '../offload/update-version.ts';
 
 async function packument(ctx: StimContext): Promise<Packument> {
   const output = await getExecutor().runFileAsync(
@@ -26,13 +26,7 @@ async function packument(ctx: StimContext): Promise<Packument> {
     ],
     { timeoutMs: 60_000, cwd: ctx.cwd, signal: ctx.signal },
   );
-  const record: unknown = JSON.parse(output);
-  const result: Packument = { 'dist-tags': {}, versions: {} };
-  if (!isJsonObject(record)) return result;
-  if (Array.isArray(record.versions))
-    for (const version of record.versions) if (typeof version === 'string') result.versions[version] = {};
-  if (isJsonObject(record['dist-tags'])) result['dist-tags'] = record['dist-tags'];
-  return result;
+  return parsePackument(output);
 }
 
 export async function updateRemoteMachine(

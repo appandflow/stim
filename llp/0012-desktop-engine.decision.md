@@ -198,9 +198,83 @@ Chosen by the implementing agent, not the maintainer: the 15 minute sweep
 budget, the 5 minute retry after a failed first sweep, Desktop's poll
 intervals, and stim-server taking a newer file on reads rather than watching it.
 
+## Engine updates are opt-in
+
+stimd moves the machine engine and replaces an older Stim Host in
+`~/Applications` only when `engine.autoUpdate` says so. The default is `off`,
+and an unset setting reads as `off` in both places that decide (`autoUpdateOn`
+and `keepHostCurrent`). `on` updates every engine; `auto` keeps its earlier
+meaning, the engine of Stim Desktop or a service plus Stim Host for any engine.
+The team's machines set `on` in their machine config.
+
+With updates off, Stim still says when a newer release exists. The
+`stim guide` STATUS block checks public npm with a two second timeout and
+caches answers by channel for a day. For managed engines it combines those
+answers with stimd's observations and identifies the source of the notice.
+Manual updates follow the engine's configured channel. A same-major notice
+can describe the automatic-update opt-in, and a `next` engine can also see
+an informational notice for `latest`. `stim engine status` reads the same
+caches without a network call and prints
+one more line if Stim Host is older than the version the running build pins,
+naming the setting under which stimd installs it at its
+next start. Only `stim engine status` checks Stim Host, because reading the pin
+loads the server bundle, a cost `stim guide`, which agents run often, should
+not pay. A phone that speaks a newer phone API
+keeps its existing update card; stimd checks for a newer engine on its hello
+only under `on` or `auto`.
+
+An automatic update stays within the engine's major. stimd reads the channel's
+tag and published versions in one `npm view` and moves to the tag when it is in
+the same major, otherwise to the newest release of the engine's major on that
+channel, stable only on `latest`. It records the observed channel tip in
+`update-check.json`. When `stim engine status` reports a later major on the
+engine's channel, it says a manual update is required. Under `off` stimd makes
+no check, so a later major reaches a person through the `stim guide` public npm
+check. A person's `stim engine
+update` follows the channel's tag across a major: they asked, and a major only
+changes a frozen surface (RELEASE.md, rule 6), whose migration the release
+notes give.
+
+Maintainer decision: "Can we default to no auto update, but turn on on our machies", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Maintainer decision: "We should keep suggesting to update and turn on autoupdate but i think it is better off", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Maintainer decision: "Also does it consider major versions? I think auto update shound not update past majors", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Stim Desktop updates itself, so when it needs a newer engine than the
+installed one it still moves the engine, whatever `engine.autoUpdate` says: at
+once for an engine it installed, behind Update Engine otherwise. It moves to
+exactly the version it names (`StimEngineVersion`), not the channel's newest,
+so it never crosses that version's major and lands on the build it was released
+with. It runs the installed engine's `engine-select --release <version>
+--set-by update:desktop` rather than a CLI command, because the installed
+engine is older than Desktop and its `stim engine` commands can only follow the
+channel tip or pin (`use`). The promotion leaves no pin. Desktop passes `--explicit` to clear a pin
+behind Update Engine or move a `latest` engine to `next` for a prerelease. The
+selector checks crash history for both paths under the promotion lock. The
+Desktop release build checks the exact published npm tarball for
+`stimDesktopPromotionProtocol: 1` before recording that capability in the app
+bundle. Publishing builds require the marker. Artifact-only dry runs can build
+against an older engine. Desktop refuses exact promotion without it, since the installed
+selector can predate the checks and relies on the target selector at handover.
+Desktop shows the selector's refusal, busy response or staged update in its
+server status. Desktop and stimd automatic updates preserve an equal or newer
+staged release under the same lock.
+
+Maintainer decision: "desktop has its own auto update feature and can update stim to the engine it needs yes", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Chosen by the implementing agent, not the maintainer: keeping `auto` as a
+choice with its earlier meaning; reusing the `stim guide` STATUS check and
+`stim engine status` as the places that suggest the update rather than adding
+one; naming the setting rather than an install command for an older Stim
+Host; manual `stim engine update` crossing a major; Desktop targeting exactly
+the version it names rather than the newest of that major; and Desktop's
+build-machine updates staying behind their own preference.
+
 ## Code
 
 - [Home and socket discovery](../apps/desktop/Sources/StimKit/StimHome.swift), [machine engine paths](../apps/desktop/Sources/StimKit/EngineState.swift), [server lifecycle](../apps/desktop/Sources/StimDesktop/ServerController.swift), and [paired endpoint validation](../apps/desktop/Sources/StimKit/PairingPayload.swift).
 - [Failing a command whose stimd went away](../packages/stim-cli/src/daemon/client.ts).
 - [stimd socket](../packages/stim-cli/src/stimd/main.ts) and [Desktop bootstrap proof](../packages/server/src/desktop-bootstrap.ts).
 - [The cached gc report](../packages/server/src/desktop-reports.ts) and [Desktop's polls](../apps/desktop/Sources/StimStores/GcReportStore.swift).
+- [Desktop's engine move](../apps/desktop/Sources/StimKit/EngineInstall.swift), [automatic engine updates](../packages/stim-cli/src/stimd/auto-update.ts), [Stim Host updates](../packages/stim-cli/src/stimd/host-update.ts) and [the update suggestions](../packages/stim-cli/src/guide-status.ts).

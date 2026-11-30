@@ -28,8 +28,10 @@ struct ServerStatusRows: View {
         HStack {
           Text(notice).foregroundStyle(Palette.warning).textSelection(.enabled)
           Spacer()
-          Button("Update Engine") { Task { await server.updateEngine() } }.buttonStyle(.stim())
-            .disabled(server.startDetail != nil)
+          if server.canUpdateEngine {
+            Button("Update Engine") { Task { await server.updateEngine() } }.buttonStyle(.stim())
+              .disabled(server.startDetail != nil)
+          }
         }
       }
       if let refusal = server.connectionRefusal {

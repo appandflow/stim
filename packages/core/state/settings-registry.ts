@@ -1054,9 +1054,9 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'engine.autoUpdate',
     type: { kind: 'choice', choices: ['auto', 'on', 'off'] },
     scopes: MACHINE,
-    default: 'auto',
+    default: 'off',
     description:
-      "Whether stimd moves the machine engine to the newest version on its channel by itself: once a day, when Stim Desktop connects, when a phone needs a newer engine, and at most once an hour while a crash-looping build is held. auto: on for an engine Stim Desktop installed or a service runs, off for any other, such as a global npm install. A person's stim engine use or rollback pin stops it until stim engine update, and it never moves to a build at or below one that crash-looped. Needs an engine installed with stim engine install",
+      "Whether stimd moves the machine engine to the newest version in its major on its channel by itself, once a day, when Stim Desktop connects, when a phone needs a newer engine, and at most once an hour while a crash-looping build is held, and at each start installs the Stim Host its build pins over an older one in ~/Applications. off: neither. on: both. auto: both for an engine Stim Desktop installed or a service runs, only Stim Host for any other. A new major is never automatic. A person's stim engine use or rollback pin stops it until stim engine update, and it never moves to a build at or below one that crash-looped. Needs an engine installed with stim engine install",
   },
   {
     key: 'debug.logs',

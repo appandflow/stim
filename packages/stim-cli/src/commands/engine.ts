@@ -4,23 +4,23 @@ import { configDir } from '@stim-cli/core';
 import { compareVersions, installKind } from '../../bin/route.mjs';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { processContext } from '../cli-operation.ts';
-import { getExecutor } from '../exec.ts';
 import { collectStore } from '../engine-store/gc.ts';
 import { takeLock } from '../engine-store/locks.ts';
 import { migrateHomes, promote, type Promotion } from '../engine-store/promote.ts';
+import { getExecutor } from '../exec.ts';
 import { npmEnv } from '../engine-store/npm.ts';
 import { newestBad } from '../engine-store/select.ts';
 import { machineRoot, readSchema, SCHEMA } from '../engine-store/schema.ts';
 import { BUILD_DIR, engineRoot, readManifest, readRecords } from '../engine-store/store.ts';
 import { setWritable } from '../engine-store/tree.ts';
 import { spawnEntry } from '../spawn-entry.ts';
+import { observedEngineRelease, updateSuggestions } from '../guide-status.ts';
 
 function refuse(code: string, message: string, remedy: string): never {
   throw Object.assign(new Error(`${message} ${remedy}`), { code, remedy });
 }
 
 const busy = (root: string) => refuse('STIM_ENGINE_BUSY', `Another process is changing ${root}.`, 'Run it again.');
-const npmOptions = () => ({ timeoutMs: 60_000, env: npmEnv(process.env) });
 const missing = () => refuse('STIM_ENGINE_REFUSED', 'No engine is installed.', 'Run stim engine install first.');
 
 async function run(setBy: string, source: Promotion['source'], more: Partial<Promotion> = {}): Promise<void> {
@@ -38,7 +38,7 @@ const status = defineOp({
   name: 'status',
   description: 'Show the engine, its previous and staged builds, and the state schemas',
   options: { json: { flags: '--json', description: 'print JSON' } },
-  run({ options: opts }) {
+  async run({ options: opts, version }) {
     const root = engineRoot(process.env);
     const { current, previous, staged, state } = readRecords(root);
     const schemas = {
@@ -48,13 +48,21 @@ const status = defineOp({
     };
     const report = { root, current, previous, staged, installed: state.installed, bad: state.bad, schemas };
     if (opts.json) return console.log(JSON.stringify(report));
-    if (!current) return console.log(`No engine is installed at ${root}; run stim engine install to install one.`);
-    console.log(`stim ${current.version} (${current.build}) on ${current.channel}, set by ${current.setBy}`);
+    if (!current) {
+      console.log(`No engine is installed at ${root}; run stim engine install to install one.`);
+      for (const line of await updateSuggestions(version, null, { engine: null, host: true })) console.log(line);
+      return;
+    }
+    const channel = current.channel ?? 'latest';
+    console.log(`stim ${current.version} (${current.build}) on ${channel}, set by ${current.setBy}`);
     if (current.pinned) console.log(`pinned: ${current.pinReason}; run stim engine update to resume updates`);
     else if (current.pinReason) console.log(`${current.pinReason}; updates resume at the next newer build`);
     console.log(
       `previous ${previous ?? 'none'}, staged ${staged?.version ?? 'none'}, schema ${JSON.stringify(schemas)}`,
     );
+    const release = observedEngineRelease(root, current);
+    for (const line of await updateSuggestions(current.version, release, { engine: current, host: true }))
+      console.log(line);
   },
 });
 
@@ -140,7 +148,10 @@ const update = defineOp({
     const { current, state } = readRecords(root);
     if (!current) return missing();
     const view = (
-      await getExecutor().runFileAsync('npm', ['view', `stim@${current.channel}`, 'version'], npmOptions())
+      await getExecutor().runFileAsync('npm', ['view', `stim@${current.channel}`, 'version'], {
+        timeoutMs: 60_000,
+        env: npmEnv(process.env),
+      })
     ).trim();
     const bad = newestBad(state.bad);
     if (bad && (compareVersions(view, bad) ?? 1) <= 0)

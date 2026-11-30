@@ -172,6 +172,16 @@ public enum EngineNeed: Equatable, Sendable {
   /// A newer engine wrote a store this Desktop cannot read.
   case unreadable(String)
 
+  private struct StagedPointer: Decodable, Equatable, Sendable {
+    let dir: String
+  }
+
+  /// Once staging clears, checks the current engine and offers a manual retry if it still needs the update.
+  public static func afterStagedUpdate(_ root: EngineRoot, wanted: SemanticVersion?) -> EngineNeed? {
+    guard case .missing = EngineFiles.read(StagedPointer.self, at: "\(root.path)/staged.json") else { return nil }
+    return decide(pointer: EngineFiles.pointer(root), wanted: wanted, installedByDesktop: false)
+  }
+
   /// `wanted` is the engine version this Desktop build names; a development build names none, accepts any engine and
   /// installs `next`.
   public static func decide(
@@ -211,10 +221,47 @@ public enum NodeChoice: Equatable, Sendable {
   }
 }
 
+public enum EnginePromotionResult: Decodable, Equatable, Sendable {
+  case flipped
+  case staged
+  case refused(String)
+  case busy
+
+  private enum CodingKeys: String, CodingKey {
+    case flipped, staged, refused, busy
+  }
+
+  public init(from decoder: Decoder) throws {
+    let result = try decoder.container(keyedBy: CodingKeys.self)
+    if result.allKeys.count == 1, let key = result.allKeys.first {
+      switch key {
+      case .flipped where try !result.decode(String.self, forKey: key).isEmpty:
+        self = .flipped
+        return
+      case .staged where try !result.decode(String.self, forKey: key).isEmpty:
+        self = .staged
+        return
+      case .refused:
+        self = .refused(try result.decode(String.self, forKey: key))
+        return
+      case .busy where try result.decode(Bool.self, forKey: key):
+        self = .busy
+        return
+      default: break
+      }
+    }
+    throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid engine promotion result"))
+  }
+}
+
 public enum EngineInstall {
   /// The engine version this Desktop build names in `StimEngineVersion`, or nil in a development build.
   public static var wanted: SemanticVersion? {
     (Bundle.main.object(forInfoDictionaryKey: "StimEngineVersion") as? String).flatMap(SemanticVersion.init)
+  }
+
+  public static var supportsGuardedPromotion: Bool {
+    Bundle.main.object(forInfoDictionaryKey: "StimDesktopPromotionProtocol") as? Int == 1
   }
 
   /// `npx --yes stim@<version> engine install` with `node`'s directory first on `PATH`, which makes that copy the
@@ -231,16 +278,33 @@ public enum EngineInstall {
     return request
   }
 
-  /// `stim engine update` through the installed engine, which also clears a pin, after `stim engine use --channel
-  /// next` when the engine follows `latest` and this Desktop needs a prerelease.
-  public static func updateRequests(
-    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, environment: [String: String], home: String
-  ) -> [ProcessRequest] {
-    let switches = engine?.channel == "latest" && wanted?.prerelease.isEmpty == false
-    return ((switches ? [["engine", "use", "--channel", "next"]] : []) + [["engine", "update"]]).map {
-      var request = ProcessRequest(root.stim, $0, cwd: home, environment: environment, timeout: 600)
-      request.captureStderr = true
-      return request
-    }
+  /// Moves the engine to `wanted`, the version this Desktop names, through the installed engine's `engine-select`,
+  /// never to the channel's newest, so it never crosses `wanted`'s major, and with no pin. The selector refuses a
+  /// build marked bad and stages the move while work runs. `--explicit` authorizes clearing a pin behind Update
+  /// Engine or switching an engine on `latest` to `next` for a prerelease. It tries each Node in
+  /// `current.json`, preferring its stable Homebrew opt link like the engine shim, then tries `fallbackNode`.
+  /// Requires a packaged target that can enforce the guards even when the installed selector is older.
+  // @ref LLP 0012#engine-updates-are-opt-in -- Desktop moves the engine to the version it needs, not the channel tip
+  public static func updateRequest(
+    _ root: EngineRoot, engine: EnginePointer?, wanted: SemanticVersion?, supportsGuardedPromotion: Bool,
+    fallbackNode: String?, environment: [String: String], home: String
+  ) -> ProcessRequest? {
+    guard supportsGuardedPromotion, let engine, let wanted,
+      let node = engine.node.lazy.map({ homebrewOptNode($0.path) ?? $0.path })
+        .first(where: FileManager.default.isExecutableFile(atPath:)) ?? fallbackNode
+    else { return nil }
+    let toNext = !wanted.prerelease.isEmpty && engine.channel == "latest"
+    let arguments =
+      ["\(root.path)/\(engine.dir)/dist/engine-select.mjs", "--release", wanted.description, "--set-by", "update:desktop"]
+      + (engine.pinned || toNext ? ["--explicit"] : []) + (toNext ? ["--channel", "next"] : [])
+    var request = ProcessRequest(node, arguments, cwd: home, environment: environment, timeout: 600)
+    request.captureStderr = true
+    return request
+  }
+
+  private static func homebrewOptNode(_ path: String) -> String? {
+    guard let keg = path.wholeMatch(of: /(.+)\/Cellar\/([^\/]+)\/[^\/]+\/bin\/node/) else { return nil }
+    let opt = "\(keg.1)/opt/\(keg.2)/bin/node"
+    return FileManager.default.isExecutableFile(atPath: opt) ? opt : nil
   }
 }
