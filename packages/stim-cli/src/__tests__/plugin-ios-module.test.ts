@@ -15,7 +15,8 @@ import { processContext } from '../cli-operation.ts';
 import type { DoctorContext } from '../diagnostics/doctor.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import type { IosProject } from '../integrations/ios-project.ts';
-import { projectRegistry } from '../integrations/projects.ts';
+import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
+import { recognition } from '../workspace/discovery.ts';
 
 let dir: string;
 let home: string;
@@ -208,6 +209,97 @@ test('no module is imported in a root of another project type, by any registry m
       title: 'The plugin sentinel cannot load',
     }),
   ]);
+});
+
+test('native folder casing follows filesystem identity', async () => {
+  const sentinel = join(home, 'imported');
+  setPlugins(plugin('sentinel', sentinelSource(sentinel)));
+  const owner = root('react-native', {
+    'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+    [`iOS/${MARKER}`]: '',
+  });
+  const native = join(owner, 'iOS');
+  const conventional = join(owner, 'ios');
+  const aliases = existsSync(conventional);
+  if (!aliases) write(join(conventional, MARKER));
+
+  const refused = {
+    problem: { message: expect.stringContaining('native folder owned by a React Native or Expo project') },
+  };
+  expect(projectRegistry.selectIos(native)).toMatchObject(aliases ? refused : { id: 'plugin-project' });
+  expect(projectRegistry.findProjectRoot(native)).toBe(aliases ? owner : native);
+  expect(projectRegistry.selectIos(conventional)).toMatchObject(refused);
+  expect(projectRegistry.findProjectRoot(conventional)).toBe(owner);
+  await touchEverything(conventional);
+  expect(existsSync(sentinel)).toBe(false);
+});
+
+test.skipIf(process.platform === 'win32')(
+  'a conventional iOS symlink excludes its differently named in-tree target',
+  async () => {
+    const sentinel = join(home, 'imported');
+    setPlugins(plugin('sentinel', sentinelSource(sentinel)));
+    const owner = root('react-native', {
+      'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+      [`native/apple/${MARKER}`]: '',
+    });
+    const target = join(owner, 'native', 'apple');
+    const link = join(owner, 'ios');
+    const selected = projectRegistry.selectIos(target);
+    if (!('load' in selected)) throw new Error(selected.problem.message);
+
+    symlinkSync(target, link, 'dir');
+    const problem = {
+      kind: 'not-an-app',
+      message: expect.stringContaining('native folder owned by a React Native or Expo project'),
+    };
+    for (const at of [target, link]) {
+      await touchEverything(at);
+      expect(projectRegistry.selectIos(at)).toMatchObject({ problem });
+      expect(projectRegistry.findProjectRoot(at)).toBe(owner);
+      expect(existsSync(sentinel)).toBe(false);
+    }
+    await expect(
+      withIosOperationScope(processContext(target), (scope) => selected.load({}, scope)),
+    ).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+      message: problem.message,
+    });
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test('a blocked iOS-only match cannot claim a React Native Android folder in discovery', () => {
+  const sentinel = join(home, 'imported');
+  const source = sentinelSource(sentinel);
+  setPlugins(plugin('sentinel', source));
+  const owner = root('react-native', {
+    'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+    [`android/${MARKER}`]: '',
+    'android/settings.gradle.kts': '',
+    'android/gradlew': '',
+  });
+  const native = join(owner, 'android');
+  expect(projectRegistry.findProjectRoot(native)).toBe(owner);
+  expect(projectRegistry.selectAndroid(native)).toMatchObject({
+    problem: { message: expect.stringContaining(`belongs to the project at ${owner}`) },
+  });
+  expect(projectRegistry.selectIos(native)).toMatchObject({
+    problem: { message: expect.stringContaining(`belongs to the project at ${owner}`) },
+  });
+  expect(recognition(native)).toBe(false);
+  expect(projectPluginAt(native)).toBeNull();
+
+  setPlugins(
+    plugin('sentinel', source, {
+      targets: { ios: {}, android: { build: { debug: ['godot', '{output}'], output: 'apk' } } },
+    }),
+  );
+  expect(projectRegistry.findProjectRoot(native)).toBe(native);
+  expect(projectRegistry.selectAndroid(native)).toMatchObject({ id: 'native-android' });
+  expect(recognition(native)).toBe(true);
+  expect(projectPluginAt(native)).toMatchObject({ package: 'sentinel' });
+  expect(existsSync(sentinel)).toBe(false);
 });
 
 test('retained iOS loaders refuse to import after the root becomes a built-in project', async () => {

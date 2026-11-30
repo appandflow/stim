@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { projectRootDirectories } from '@stim-cli/core/state';
 import { declaresAppDependency } from '../workspace/project-files.ts';
 
 export function hasExactMarkers(root: string, exists: (path: string) => boolean = existsSync): boolean {
@@ -38,9 +39,14 @@ function hasAppDependency(root: string): boolean {
 
 export function builtInProjectFolder(root: string): string | null {
   if (hasAppDependency(root)) return 'a React Native or Expo project';
-  const name = basename(root);
-  if ((name === 'ios' || name === 'android') && hasAppDependency(dirname(root)))
-    return 'a native folder owned by a React Native or Expo project';
+  const actual = statSync(root, { bigint: true });
+  for (const owner of projectRootDirectories(dirname(root))) {
+    const ownsRoot = ['ios', 'android'].some((name) => {
+      const conventional = statSync(join(owner, name), { throwIfNoEntry: false, bigint: true });
+      return conventional?.isDirectory() && conventional.dev === actual.dev && conventional.ino === actual.ino;
+    });
+    if (ownsRoot && hasAppDependency(owner)) return 'a native folder owned by a React Native or Expo project';
+  }
   if (hasExactMarkers(root, existsOrThrow)) return 'an Exact project';
   if (existsOrThrow(join(root, 'Package.swift'))) return 'a Swift package';
   if (hasGradleMarkers(root, existsOrThrow)) return 'a native Android project';

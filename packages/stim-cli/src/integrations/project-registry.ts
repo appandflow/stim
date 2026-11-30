@@ -25,6 +25,7 @@ interface ProjectMatch {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
   iosModulePackage?: string;
+  iosModuleRefusal?: ProjectProblem;
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
   android?(resolved: ResolvedProjectSettings): Promise<AndroidProject>;
@@ -72,7 +73,7 @@ export interface ProjectRegistry {
 
 function canonicalPath(path: string): string {
   try {
-    return realpathSync(resolve(path));
+    return realpathSync.native(resolve(path));
   } catch {
     return resolve(path);
   }
@@ -103,10 +104,7 @@ function operationSelection(
   if (providers.length === 1) {
     const { match } = providers[0]!;
     // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module iOS is admitted only outside built-in project folders
-    if (operation === 'ios' && match.iosModulePackage) {
-      const problem = moduleIosProblem(root, match.iosModulePackage);
-      if (problem) return { problem };
-    }
+    if (operation === 'ios' && match.iosModuleRefusal) return { problem: match.iosModuleRefusal };
     return { match };
   }
   return {
@@ -196,7 +194,17 @@ function doctorSelection(
 function projectMatches(integrations: readonly ProjectIntegration[], root: string) {
   return integrations.flatMap((integration) => {
     const match = integration.inspect(root);
-    return match ? [{ id: integration.id, ...match }] : [];
+    if (!match) return [];
+    const iosModuleRefusal = match.iosModulePackage && moduleIosProblem(root, match.iosModulePackage);
+    const iosOnlyRefused = iosModuleRefusal && !match.android;
+    return [
+      {
+        id: integration.id,
+        ...match,
+        ...(iosModuleRefusal && { iosModuleRefusal }),
+        ...(iosOnlyRefused && { root: false as const, application: false }),
+      },
+    ];
   });
 }
 
@@ -208,7 +216,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     for (const root of projectRootDirectories(startDir)) {
       const matches = read(root);
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
-      candidates = candidates.filter((candidate) => !owned.has(candidate));
+      if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
       if (matches.some((match) => match.root === 'explicit')) return candidates[0] ?? root;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
     }
@@ -330,17 +338,11 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     );
   }
 
-  function platformsOf(
-    root: string,
-    matches: readonly ProjectMatch[],
-    resolved: ResolvedProjectSettings,
-  ): ProjectPlatform[] {
+  function platformsOf(matches: readonly ProjectMatch[], resolved: ResolvedProjectSettings): ProjectPlatform[] {
     const platforms = new Set(
       matches.flatMap((match) => {
         const detected = match.platforms(resolved);
-        return match.iosModulePackage && detected.includes('ios') && moduleIosProblem(root, match.iosModulePackage)
-          ? detected.filter((platform) => platform !== 'ios')
-          : detected;
+        return match.iosModuleRefusal ? detected.filter((platform) => platform !== 'ios') : detected;
       }),
     );
     const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'web'];
@@ -355,7 +357,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     const matches = inspect(root);
     const devServer =
       (ownedRootProblem(root, matches) ?? operationProblem(root, matches, 'dev-server'))?.kind !== 'not-an-app';
-    return { platforms: platformsOf(root, matches, resolved), devServer };
+    return { platforms: platformsOf(matches, resolved), devServer };
   }
 
   return {
