@@ -500,3 +500,44 @@ test('plugin stdout reaches stderr without entering the plan output stream', asy
     stdout.mockRestore();
   }
 });
+
+test('build-only hands the module, its member arguments and its compiler no setup ticket', async () => {
+  mockDarwinCompilerHost();
+  const files = {
+    module: join(dir, 'module'),
+    incremental: join(dir, 'incremental'),
+    build: join(dir, 'build'),
+    child: join(dir, 'child'),
+  };
+  const record =
+    "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.env.STIM_ACCESS_TICKET ?? null))";
+  const root = fixture(`import { writeFileSync } from 'node:fs';
+    const seen = (file, env) => writeFileSync(file, JSON.stringify(env.STIM_ACCESS_TICKET ?? null));
+    seen(${JSON.stringify(files.module)}, process.env);
+    export const createProjectPlugin = (host) => ({ ios: {
+      ...${ios},
+      incremental: (_root, _configuration, env) => {
+        seen(${JSON.stringify(files.incremental)}, env);
+        return undefined;
+      },
+      build: ({ env }) => {
+        seen(${JSON.stringify(files.build)}, env);
+        return { argv: [process.execPath, '-e', ${JSON.stringify(record)}, ${JSON.stringify(files.child)}], env };
+      },
+      result: () => ({ app: host.root + '/Fixture.app', diagnostics: [] }),
+    } });`);
+  const app = join(root, 'Fixture.app');
+  mkdirSync(app);
+  writeFileSync(
+    join(app, 'Info.plist'),
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.fixture</string></dict></plist>',
+  );
+  const base = processContext(root);
+  const context = {
+    ...base,
+    env: { ...base.env, STIM_ACCESS_TICKET: 't'.repeat(42) + 'A' },
+    output: vi.fn<typeof base.output>(),
+  };
+  await buildIosOperation(context, root, { remoteBuild: 'local' });
+  for (const file of Object.values(files)) expect([file, JSON.parse(readFileSync(file, 'utf8'))]).toEqual([file, null]);
+});

@@ -160,6 +160,8 @@ release like the other two.
   outstanding `host.exec` work when the operation ends, including on failure
   or cancellation. A new operation reads updated plugin code.
 - The worker isolates the module's lifetime and shares Stim's OS permissions.
+  Its environment, the environment Stim passes to its members, and that of the
+  programs it runs through the host omit `STIM_ACCESS_TICKET`.
   Children spawned directly by the module fall outside the host's exec drain.
 - Maintainer decision: "Accept all", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),

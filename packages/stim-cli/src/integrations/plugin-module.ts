@@ -19,6 +19,14 @@ import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.
 import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module and its host children never see the setup ticket
+const MODULE_OMITTED_ENV = ['STIM_ACCESS_TICKET'];
+
+function moduleEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const copy = { ...env };
+  for (const name of MODULE_OMITTED_ENV) delete copy[name];
+  return copy;
+}
 
 type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package'> & { project: ProjectPluginManifest };
 
@@ -115,6 +123,7 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
         cleanupOnExit: true,
         cwd: root,
         env: childEnv,
+        omitEnv: MODULE_OMITTED_ENV,
         untrimmed: true,
         onStderr: (captured) => {
           stderr = captured;
@@ -218,11 +227,15 @@ function checkedIos(
           value === null || (isJsonObject(value) && isString(value.reason) && isProblem(value.buildOnly)),
       ),
     incremental: (root, configuration, env) =>
-      call('incremental', [root, configuration, env], (value) => value === undefined || typeof value === 'boolean'),
+      call(
+        'incremental',
+        [root, configuration, moduleEnv(env)],
+        (value) => value === undefined || typeof value === 'boolean',
+      ),
     build: async (input) => {
       const built = await call(
         'build',
-        [input],
+        [{ ...input, env: moduleEnv(input.env) }],
         (value): value is Awaited<ReturnType<IosPlugin['build']>> =>
           isJsonObject(value) &&
           Array.isArray(value.argv) &&
@@ -348,7 +361,7 @@ export async function loadPluginIos(
     started = startKitWorker({
       href: pathToFileURL(found.file).href,
       factory: 'createProjectPlugin',
-      env: context.env,
+      env: moduleEnv(context.env),
       project: { id: current.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
       host: { exec },
       disposeHost: dispose,

@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -460,6 +461,77 @@ test.skipIf(process.platform === 'win32')(
       }
       expect(JSON.parse(run(['ios', '--plan'], link).stdout)).toMatchObject({ code: 'STIM_NO_PROJECT' });
       expect(existsSync(sentinel)).toBe(false);
+    } finally {
+      killStimdUnder(base);
+    }
+  },
+  20_000,
+);
+
+test.skipIf(process.platform === 'win32')(
+  'doctor --fix runs the iOS module and its host children without the setup ticket',
+  () => {
+    const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
+    const root = join(base, 'app');
+    const pluginDir = join(base, 'fixture');
+    const seen = join(base, 'module-env');
+    const childSeen = join(base, 'child-env');
+    for (const dir of [root, pluginDir]) mkdirSync(dir);
+    writeFileSync(join(root, 'fixture.marker'), '');
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['fixture.marker'],
+            module: 'plugin.mjs',
+            targets: { ios: {} },
+          },
+        },
+      }),
+    );
+    const record =
+      'require("node:fs").writeFileSync(process.argv[1], JSON.stringify(process.env.STIM_ACCESS_TICKET ?? null))';
+    writeFileSync(
+      join(pluginDir, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env.STIM_ACCESS_TICKET ?? null));
+export const createProjectPlugin = (host) => ({ ios: {
+  cacheIneligible: 'fixture',
+  configurationProblem: () => null,
+  bundleId: () => 'dev.stim.fixture',
+  simulator: () => null,
+  incremental: () => undefined,
+  build: () => ({ argv: [process.execPath], env: {} }),
+  result: () => ({ app: null, diagnostics: [] }),
+  doctor: async () => {
+    await host.exec(process.execPath, ['-e', ${JSON.stringify(record)}, ${JSON.stringify(childSeen)}], { timeoutMs: 10000 });
+    return [];
+  },
+} });
+`,
+    );
+    try {
+      const result = spawnSync(process.execPath, [cli, 'doctor', '--fix', '--platform', 'ios', '--json'], {
+        cwd: root,
+        env: {
+          ...process.env,
+          PWD: root,
+          STIM_ACCESS_TICKET: 't'.repeat(42) + 'A',
+          STIM_DAEMON: 'off',
+          STIM_NO_UPDATE_CHECK: '1',
+        },
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+      expect(JSON.parse(result.stdout)).toMatchObject({ project: root });
+      expect(JSON.parse(readFileSync(seen, 'utf8'))).toBeNull();
+      expect(JSON.parse(readFileSync(childSeen, 'utf8'))).toBeNull();
     } finally {
       killStimdUnder(base);
     }
