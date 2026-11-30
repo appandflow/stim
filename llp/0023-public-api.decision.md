@@ -281,10 +281,12 @@ declaration and union branch, and whether it sits in a parameter list.
   or a `StimClient` method, and the types those reach.
 - An added optional parameter, a wider union and a new enum value are
   additive, as the JSON rule says. A narrower one breaks.
-- In `stim/plugin`, a member of an object a plugin builds that becomes
-  optional, with nothing else on its line changed, is additive: a plugin
-  that still supplies it keeps working. The reverse, and the same change in
-  a type Stim hands a plugin or in the `stim` report, break.
+- In the experimental `project` kind, a member of an object a plugin builds
+  that becomes optional, with nothing else on its line changed, is additive:
+  a plugin that still supplies it keeps working, and Stim reads the member
+  with a default. The reverse, the same change in a type Stim hands a
+  plugin, in any other kind or in the `stim` report, breaks. This exception
+  and its scope are a choice of the pull request for #6717.
 - A wider union in a type Stim builds and hands to a plugin breaks, because
   an existing plugin never handled the new value.
 - Grouping parentheses in a type, as in `type StimBuildOptions = ((A & {`, are

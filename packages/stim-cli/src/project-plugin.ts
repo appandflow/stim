@@ -110,7 +110,8 @@ export interface ProjectPluginIos {
   incremental?(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
   /**
    * The build to run in `root` with no shell: `argv[0]` is an absolute path, which may be inside the project.
-   * `scheme` is the `--scheme` given, the value `configurationProblem` receives, or undefined for none.
+   * `scheme` is the selected scheme, from `--scheme` or the `ios.scheme` setting, the value `configurationProblem`
+   * receives, or undefined for none.
    * `simulator` is the udid of the booted simulator the build runs next to, or null for none.
    * `arch` is the effective simulator artifact architecture, or `all` for a universal simulator app.
    */

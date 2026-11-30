@@ -386,6 +386,12 @@ function requiredMembers(added, baseline, produced) {
   });
 }
 
+/**
+ * The kinds whose plugin-built members may become optional without a bump: an experimental kind that Stim reads with a
+ * default for every optional member. Every other kind, frozen or experimental, needs its integer bumped.
+ */
+const OPTIONAL_MEMBER_KINDS = new Set(['project']);
+
 /** Whether `next` is the member `previous` with only a `?` added after its name, so the side that builds it may omit it. */
 function becomesOptional(previous, next) {
   const before = parseLine(previous);
@@ -463,8 +469,8 @@ function breakingSection(notes) {
 
 /**
  * What a new report means against the baseline: `same`; `additive` when it only adds lines, widens a union (except in
- * what Stim hands a plugin), adds optional parameters, makes a member optional in what a plugin builds, or changes a
- * line that carries no compatibility; `accepted` when it removes or changes other
+ * what Stim hands a plugin), adds optional parameters, makes a member optional in what a `project` plugin builds, or
+ * changes a line that carries no compatibility; `accepted` when it removes or changes other
  * lines, or adds a required member to an object the other side builds, and, for each kind that owns one of them, that
  * kind's integer went up and the unreleased notes' `## Removed (breaking)` section names the new integer as
  * `<kind> <integer>`; else `breaking`. A line carries no compatibility when it is tagged `@internal`, or belongs to a
@@ -487,6 +493,7 @@ export function apiReportVerdict({ baseline, current, notes, untagged, produced,
       if (inputs.has(parsed.name)) return true;
       if (
         produced === 'implemented' &&
+        OPTIONAL_MEMBER_KINDS.has(parsed.kind) &&
         builtByPlugin.has(parsed.name) &&
         added.some((next) => becomesOptional(line, next))
       )

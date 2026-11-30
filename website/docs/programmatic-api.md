@@ -284,10 +284,10 @@ the plugin's own module:
 - It returns `{ ios }` (`ProjectPluginIos`), plain functions over plain
   data. Two are required: `build` returns the build's program (an absolute
   path, which may be inside the project), arguments and environment, and
-  `result` reads the built `.app` from the build's output. `build` receives the `--scheme` given
-  in `scheme`, the configuration, and the effective simulator artifact
-  architecture in `arch` (`arm64`, `x86_64`, or `all` for a universal
-  simulator app). The others are optional, and Stim uses a default for any
+  `result` reads the built `.app` from the build's output. `build` receives
+  the selected scheme (`--scheme` or the `ios.scheme` setting) in `scheme`,
+  the configuration, and the effective simulator artifact architecture in
+  `arch` (`arm64`, `x86_64`, or `all` for a universal simulator app). The others are optional, and Stim uses a default for any
   that is left out: `configurationProblem` checks `--scheme` and
   `--configuration` (default: accept both), `bundleId` gives the app's bundle
   id (default: none), `simulator` says why a build needs a simulator of its

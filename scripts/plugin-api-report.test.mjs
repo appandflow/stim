@@ -9,13 +9,12 @@ const declarations = ({
   exports = [],
   timeout = '1e4',
   platforms = '"ios" | "android"',
-  platformKey = 'platform',
 }) =>
   `//#region ../cache/dist/provider-core-Zz99.d.mts\r
 declare const CACHE_PROVIDER_API_VERSION: ${cacheVersion};\r
 declare const PROVIDER_LOAD_TIMEOUT_MS = ${timeout};\r
 interface ResolveInput {
-  ${platformKey}: ${platforms};
+  platform: ${platforms};
 }
 interface FileCacheCapability {
   resolve(input: ResolveInput): Promise<string | null>;
@@ -148,12 +147,39 @@ test('a new required member of an implemented interface, or of an object it retu
   ).toBe('additive');
 });
 
-test('a member a plugin builds may become optional; one Stim hands it or a caller reads may not', () => {
-  const baseline = { members: ['close(): Promise<void>;', 'label: string;'] };
-  expect(plugin({ members: ['close?(): Promise<void>;', 'label?: string;'] }, baseline)).toBe('additive');
-  expect(plugin(baseline, { members: ['close?(): Promise<void>;', 'label?: string;'] })).toBe('breaking');
-  expect(plugin({ members: ['close?(): void;', 'label: string;'] }, baseline)).toBe('breaking');
-  expect(plugin({ platformKey: 'platform?' }, {})).toBe('breaking');
+const projectDeclarations = ({ members = [], inputKey = 'scheme' }) =>
+  `//#region src/project-plugin.d.ts
+declare const PROJECT_API_VERSION: 2;
+interface ProjectInput {
+  ${inputKey}: string;
+}
+interface ProjectPluginIos {
+  build(input: ProjectInput): string;
+${members.map((line) => `  ${line}`).join('\n')}
+}
+interface ProjectPluginModule {
+  createProjectPlugin(): ProjectPluginIos;
+}
+//#endregion
+export { PROJECT_API_VERSION, type ProjectPluginIos, type ProjectPluginModule };
+`;
+
+const project = (options, baseline) =>
+  apiReportVerdict({
+    baseline: normalizeDeclarations(projectDeclarations(baseline)),
+    current: normalizeDeclarations(projectDeclarations(options)),
+    notes: '',
+    produced: 'implemented',
+  }).status;
+
+test('a member a project plugin builds may become optional; one Stim hands it, or of another kind, may not', () => {
+  const baseline = { members: ['doctor(): string[];', 'label: string;'] };
+  expect(project({ members: ['doctor?(): string[];', 'label?: string;'] }, baseline)).toBe('additive');
+  expect(project(baseline, { members: ['doctor?(): string[];', 'label?: string;'] })).toBe('breaking');
+  expect(project({ members: ['doctor?(): string;', 'label: string;'] }, baseline)).toBe('breaking');
+  expect(project({ inputKey: 'scheme?' }, {})).toBe('breaking');
+  expect(plugin({ files: ['size?: number;'] }, { files: ['size: number;'] })).toBe('breaking');
+  expect(plugin({ members: ['close?(): Promise<void>;'] }, { members: ['close(): Promise<void>;'] })).toBe('breaking');
   expect(stim(root({ client: ['gc?(): Promise<void>;'] }), root({ client: ['gc(): Promise<void>;'] })).status).toBe(
     'breaking',
   );
