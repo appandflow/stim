@@ -386,6 +386,18 @@ function requiredMembers(added, baseline, produced) {
   });
 }
 
+/** Whether `next` is the member `previous` with only a `?` added after its name, so the side that builds it may omit it. */
+function becomesOptional(previous, next) {
+  const before = parseLine(previous);
+  const after = parseLine(next);
+  if (before.kind !== after.kind || before.branch !== after.branch || before.depth !== after.depth) return false;
+  if (before.top !== after.top || before.inParams || after.inParams || !before.member || !after.member) return false;
+  const name = memberName(before.member);
+  if (name === null) return false;
+  const at = before.member.indexOf(name) + name.length;
+  return after.member === `${before.member.slice(0, at)}?${before.member.slice(at)}`;
+}
+
 /** Whether `next` only widens `previous`: a union that gained alternatives, or a method that gained optional parameters. */
 function widens(previous, next) {
   const before = parseLine(previous);
@@ -451,7 +463,8 @@ function breakingSection(notes) {
 
 /**
  * What a new report means against the baseline: `same`; `additive` when it only adds lines, widens a union (except in
- * what Stim hands a plugin), adds optional parameters, or changes a line that carries no compatibility; `accepted` when it removes or changes other
+ * what Stim hands a plugin), adds optional parameters, makes a member optional in what a plugin builds, or changes a
+ * line that carries no compatibility; `accepted` when it removes or changes other
  * lines, or adds a required member to an object the other side builds, and, for each kind that owns one of them, that
  * kind's integer went up and the unreleased notes' `## Removed (breaking)` section names the new integer as
  * `<kind> <integer>`; else `breaking`. A line carries no compatibility when it is tagged `@internal`, or belongs to a
@@ -462,7 +475,8 @@ function breakingSection(notes) {
 export function apiReportVerdict({ baseline, current, notes, untagged, produced, integers }) {
   const removed = missing(baseline, current);
   const added = missing(current, baseline);
-  const required = requiredMembers(added, baseline, producedDeclarations(current, produced));
+  const builtByPlugin = producedDeclarations(current, produced);
+  const required = requiredMembers(added, baseline, builtByPlugin);
   const reachable = publicDeclarations(baseline);
   const inputs = produced === 'implemented' ? pluginInputs(baseline) : new Set();
   const breaks = [
@@ -471,6 +485,12 @@ export function apiReportVerdict({ baseline, current, notes, untagged, produced,
       const parsed = parseLine(line);
       if (parsed.internal || (parsed.name && !reachable.has(parsed.name))) return false;
       if (inputs.has(parsed.name)) return true;
+      if (
+        produced === 'implemented' &&
+        builtByPlugin.has(parsed.name) &&
+        added.some((next) => becomesOptional(line, next))
+      )
+        return false;
       return !added.some((next) => widens(line, next));
     }),
     ...required,

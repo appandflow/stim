@@ -9,12 +9,13 @@ const declarations = ({
   exports = [],
   timeout = '1e4',
   platforms = '"ios" | "android"',
+  platformKey = 'platform',
 }) =>
   `//#region ../cache/dist/provider-core-Zz99.d.mts\r
 declare const CACHE_PROVIDER_API_VERSION: ${cacheVersion};\r
 declare const PROVIDER_LOAD_TIMEOUT_MS = ${timeout};\r
 interface ResolveInput {
-  platform: ${platforms};
+  ${platformKey}: ${platforms};
 }
 interface FileCacheCapability {
   resolve(input: ResolveInput): Promise<string | null>;
@@ -145,6 +146,17 @@ test('a new required member of an implemented interface, or of an object it retu
   expect(
     apiReportVerdict({ baseline: [], current: normalizeDeclarations(declarations(baseline)), notes: '' }).status,
   ).toBe('additive');
+});
+
+test('a member a plugin builds may become optional; one Stim hands it or a caller reads may not', () => {
+  const baseline = { members: ['close(): Promise<void>;', 'label: string;'] };
+  expect(plugin({ members: ['close?(): Promise<void>;', 'label?: string;'] }, baseline)).toBe('additive');
+  expect(plugin(baseline, { members: ['close?(): Promise<void>;', 'label?: string;'] })).toBe('breaking');
+  expect(plugin({ members: ['close?(): void;', 'label: string;'] }, baseline)).toBe('breaking');
+  expect(plugin({ platformKey: 'platform?' }, {})).toBe('breaking');
+  expect(stim(root({ client: ['gc?(): Promise<void>;'] }), root({ client: ['gc(): Promise<void>;'] })).status).toBe(
+    'breaking',
+  );
 });
 
 test('a new required member of a type a caller passes in breaks; one of a type Stim returns does not', () => {
