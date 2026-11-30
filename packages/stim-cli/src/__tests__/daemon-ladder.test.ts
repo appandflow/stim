@@ -237,6 +237,8 @@ describe('the idle stage under pressure (rung 1)', () => {
       expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15, freedBytes: 0 });
       expect(existsSync(outputs)).toBe(true);
 
+      // @ref LLP 0001#one-idle-day-reduces-a-workspace -- Windows cannot list processes, so dormancy keeps outputs
+      if (reason === 'idle.dormantDays' && process.platform === 'win32') return;
       if (reason === 'idle.dormantDays') {
         recordWorkspaceUse(root, new Date(Date.now() - 2 * DAY_MS));
         await runDormantDependencies({ config: loadConfig(), act: true, log, devices: [], simsFailed: false });
