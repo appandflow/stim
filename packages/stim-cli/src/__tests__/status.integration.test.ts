@@ -265,7 +265,9 @@ test.each([
     });
 
     const logs = await runStatus();
-    await runStatus('darwin', ['--json']);
+    const [json] = await runStatus('darwin', ['--json']);
+
+    expect(JSON.parse(json ?? '').environments).toHaveLength(1);
 
     expect(logs).toContainEqual(expect.stringContaining('project: Godot (plugin stim-plugin-godot)'));
     expect(logs.join('\n')).not.toContain('(bare)');
@@ -273,27 +275,35 @@ test.each([
   },
 );
 
-test('status shows the app line for a React Native folder that also holds the markers of an iOS and Android plugin', async () => {
-  const app = join(tmpHome, 'rn-app');
-  const plugin = join(tmpHome, 'stim-plugin-dual');
+test.each([
+  [
+    'a React Native folder that also holds the markers of an iOS and Android plugin',
+    { 'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }) },
+    2,
+    { module: 'plugin.mjs', targets: { ios: {}, ...GODOT_ANDROID } },
+    'app: ? (bare)',
+  ],
+  [
+    'an Exact app that also holds the markers of an Android plugin',
+    { 'exact.mjs': '', 'app.json': JSON.stringify({ app: { id: 'com.example.exact' } }) },
+    1,
+    { targets: GODOT_ANDROID },
+    'app: ? (exact)',
+  ],
+])('status shows the app line for %s', async (_, files, kind, declared, line) => {
+  const app = join(tmpHome, 'app');
+  const plugin = join(tmpHome, 'stim-plugin-godot');
   mkdirSync(app);
   mkdirSync(plugin);
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
-  writeFileSync(join(app, 'dual.marker'), '');
+  for (const [name, body] of Object.entries({ ...files, 'project.godot': '' })) writeFileSync(join(app, name), body);
   writeFileSync(join(plugin, 'plugin.mjs'), '');
   writeFileSync(
     join(plugin, 'package.json'),
     JSON.stringify({
-      name: 'stim-plugin-dual',
+      name: 'stim-plugin-godot',
       stimPlugin: {
-        kinds: { project: 2 },
-        project: {
-          id: 'dual',
-          name: 'Dual',
-          markers: ['dual.marker'],
-          module: 'plugin.mjs',
-          targets: { ios: {}, ...GODOT_ANDROID },
-        },
+        kinds: { project: kind },
+        project: { id: 'godot', name: 'Godot', markers: ['project.godot'], ...declared },
       },
     }),
   );
@@ -304,7 +314,7 @@ test('status shows the app line for a React Native folder that also holds the ma
 
   const logs = await runStatus();
 
-  expect(logs).toContainEqual(expect.stringContaining('app: ?'));
+  expect(logs).toContainEqual(expect.stringContaining(line));
   expect(logs.join('\n')).not.toContain('(plugin ');
 });
 
