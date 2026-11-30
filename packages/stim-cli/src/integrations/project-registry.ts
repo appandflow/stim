@@ -149,6 +149,25 @@ function moduleIosRefusal(root: string, plugin: string, from: string): ProjectMa
   }
 }
 
+export function moduleProjectAdmission(
+  root: string,
+  plugin: string,
+  from: string,
+  {
+    recognizesWithoutIos,
+    recognizesWithoutModule,
+  }: Pick<ProjectMatch, 'recognizesWithoutIos' | 'recognizesWithoutModule'>,
+): { iosModuleRefusal: ProjectMatch['iosModuleRefusal']; rootRefused: boolean } {
+  const canonicalRoot = canonicalPath(root);
+  const iosModuleRefusal = moduleIosRefusal(canonicalRoot, plugin, from);
+  const nativeOwner = iosModuleRefusal?.nativeOwner;
+  const rootRefused =
+    !!iosModuleRefusal &&
+    (!recognizesWithoutIos ||
+      (!!nativeOwner && !recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
+  return { iosModuleRefusal, rootRefused };
+}
+
 function operationProblem(
   root: string,
   matches: readonly (ProjectMatch & { id: string })[],
@@ -209,18 +228,13 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
   return integrations.flatMap((integration) => {
     const match = integration.inspect(root, from);
     if (!match) return [];
-    const iosModuleRefusal = match.iosModulePackage && moduleIosRefusal(root, match.iosModulePackage, from);
-    const nativeOwner = iosModuleRefusal ? iosModuleRefusal.nativeOwner : undefined;
-    const rootRefused =
-      iosModuleRefusal &&
-      (!match.recognizesWithoutIos ||
-        (nativeOwner && !match.recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), root)));
+    const admission = match.iosModulePackage && moduleProjectAdmission(root, match.iosModulePackage, from, match);
     return [
       {
         id: integration.id,
         ...match,
-        ...(iosModuleRefusal && { iosModuleRefusal }),
-        ...(rootRefused && { root: false as const, application: false }),
+        ...(admission && admission.iosModuleRefusal && { iosModuleRefusal: admission.iosModuleRefusal }),
+        ...(admission && admission.rootRefused && { root: false as const, application: false }),
       },
     ];
   });
@@ -347,6 +361,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
   function isMobileProject(from: string): boolean {
     const { root, matches } = inspectRoot(from);
     return (
+      !excludedNativeOwner(matches) &&
       ownedRootProblem(root, matches) === null &&
       (operationProblem(root, matches, 'ios') === null || operationProblem(root, matches, 'android') === null)
     );

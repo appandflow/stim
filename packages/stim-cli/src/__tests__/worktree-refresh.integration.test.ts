@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { workspaceName } from '@stim-cli/core';
 import statusOp from '../commands/status.ts';
-import { addOp, warmOp } from '../commands/worktree.ts';
+import { addOp, warmedWorkspace, warmOp } from '../commands/worktree.ts';
 import { runCli, type Op } from '../cli/define-op.ts';
 import { acquireWarmClaim, warmClaimPath, warmClaimsDir } from '../engine/warm-claim.ts';
 import {
@@ -1418,7 +1418,7 @@ test.each([
   120_000,
 );
 
-test('warm registers a React Native Android child matched by a v1 plugin after an excluded iOS-only plugin', async () => {
+test.each(['iOS-only', 'combined'] as const)('warm skips an excluded %s plugin and falls back to v1', async (kind) => {
   const ios = join(base, 'ios-plugin');
   const legacy = join(base, 'legacy-plugin');
   const marker = 'fixture.marker';
@@ -1434,7 +1434,10 @@ test('warm registers a React Native Android child matched by a v1 plugin after a
           name: 'iOS Fixture',
           markers: [marker],
           module: 'plugin.mjs',
-          targets: { ios: {} },
+          targets: {
+            ios: {},
+            ...(kind === 'combined' && { android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } }),
+          },
         },
       },
     }),
@@ -1451,11 +1454,15 @@ test('warm registers a React Native Android child matched by a v1 plugin after a
       },
     }),
   );
-  write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios, legacy] }));
+  write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios] }));
   write(target, 'package.json', JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
   write(target, `android/${marker}`, '');
   const android = join(target, 'android');
+  upsertProject(join(root, 'android'), {});
+  expect(warmedWorkspace(root, target, android)).toBe(target);
+  expect(projectPluginAt(android)).toBeNull();
 
+  write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios, legacy] }));
   const result = await runWarm(android);
   expect(result.code).toBe(0);
   expect(getProject(android)).not.toBeNull();

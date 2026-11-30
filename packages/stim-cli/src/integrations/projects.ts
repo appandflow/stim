@@ -31,7 +31,7 @@ import {
 
 import {
   createProjectRegistry,
-  moduleIosProblem,
+  moduleProjectAdmission,
   type ProjectIntegration,
   type ProjectPlatform,
   type ProjectRegistry,
@@ -202,7 +202,11 @@ export function projectPluginProblems(references: readonly unknown[]): { referen
 export function projectPluginAt(root: string): { name: string; package: string } | null {
   for (const plugin of matchingProjectPlugins(root, bundledProjectIds())) {
     const { targets } = plugin.project;
-    if (targets?.ios && !targets.android && moduleIosProblem(root, plugin.package)) continue;
+    if (
+      targets?.ios &&
+      moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!targets.android }).rootRefused
+    )
+      continue;
     return { name: plugin.project.name, package: plugin.package };
   }
   return null;
