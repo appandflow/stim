@@ -22,7 +22,7 @@ import {
 } from '../workspace/settings.ts';
 import { nativeXcodeProjectIntegration } from './native-xcode-project.ts';
 import {
-  pluginProjectAt,
+  matchingProjectPlugins,
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
@@ -200,11 +200,12 @@ export function projectPluginProblems(references: readonly unknown[]): { referen
 }
 
 export function projectPluginAt(root: string): { name: string; package: string } | null {
-  const plugin = pluginProjectAt(root, bundledProjectIds());
-  if (!plugin) return null;
-  const { targets } = plugin.project;
-  if (targets?.ios && !targets.android && moduleIosProblem(root, plugin.package)) return null;
-  return { name: plugin.project.name, package: plugin.package };
+  for (const plugin of matchingProjectPlugins(root, bundledProjectIds())) {
+    const { targets } = plugin.project;
+    if (targets?.ios && !targets.android && moduleIosProblem(root, plugin.package)) continue;
+    return { name: plugin.project.name, package: plugin.package };
+  }
+  return null;
 }
 export const projectRegistry: ProjectRegistry = createProjectRegistry(projectIntegrations);
 

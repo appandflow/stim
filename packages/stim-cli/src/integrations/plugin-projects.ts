@@ -147,7 +147,11 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
 
 type ProjectPluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
 
-function* matchingProjectPlugins(root: string, bundled: ReadonlyMap<string, string>, fresh: boolean) {
+export function* matchingProjectPlugins(
+  root: string,
+  bundled: ReadonlyMap<string, string>,
+  fresh = false,
+): Generator<ProjectPluginMatch> {
   const entries = fresh ? readProjectPlugins(configuredReferences(), bundled) : projectPlugins(bundled);
   for (const entry of entries) {
     const { project } = entry;
@@ -176,7 +180,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       let plugin: ProjectPluginMatch | undefined;
       let ios: ProjectPluginMatch | undefined;
       let androidMatch: ProjectPluginMatch | undefined;
-      for (const match of matchingProjectPlugins(root, bundled(), false)) {
+      for (const match of matchingProjectPlugins(root, bundled())) {
         plugin ??= match;
         const { targets } = match.project;
         if (targets?.ios) ios ??= match;
