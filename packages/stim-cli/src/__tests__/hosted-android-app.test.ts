@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installHostedAndroidApp } from '../device-host/android-app.ts';
+import { androidBuildToolName } from '../devices/android.ts';
 import type { HostedAndroidDevice } from '@stim-cli/core/state';
 
 const native = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ let root: string;
 let home: string;
 let area: string;
 let aapt: string;
+let aapt2: string;
 let launched: boolean;
 let badging: string;
 let running: string;
@@ -51,8 +53,10 @@ beforeEach(() => {
   writeFileSync(join(sdk, 'platform-tools', sdkAdbName), 'fixture');
   const tools = join(sdk, 'build-tools', '36.0.0');
   mkdirSync(tools, { recursive: true });
-  aapt = join(tools, process.platform === 'win32' ? 'aapt.exe' : 'aapt');
+  aapt = join(tools, androidBuildToolName('aapt'));
+  aapt2 = join(tools, androidBuildToolName('aapt2'));
   writeFileSync(aapt, 'fixture');
+  writeFileSync(aapt2, 'fixture');
   vi.stubEnv('ANDROID_HOME', sdk);
   writeFileSync(join(home, 'hosted-device.json'), JSON.stringify(device));
   writeFileSync(
@@ -68,7 +72,11 @@ beforeEach(() => {
     args.join(' ').includes('emu avd name') ? running + '\nOK' : 'arm64-v8a',
   );
   native.runFile.mockImplementation((file, args = []) => {
-    if (file === aapt) return badging;
+    if (file === aapt)
+      throw new Error(
+        "AndroidManifest.xml:0: error: failed to read attribute 'android:required': attribute is not an integer value",
+      );
+    if (file === aapt2) return badging;
     if (args.includes('getprop')) return 'arm64-v8a';
     if (args.includes('resolve-activity')) return packageName + '/.MainActivity';
     if (args.includes('start')) launched = true;
@@ -127,6 +135,39 @@ test.each(['package', 'SDK', 'ABI'])('incompatible %s metadata refuses before in
   if (kind === 'SDK') badging = badging.replace("sdkVersion:'21'", "sdkVersion:'31'");
   if (kind === 'ABI') badging = badging.replace("'arm64-v8a'", "'x86_64'");
   await expect(installHostedAndroidApp(home, session, 'app', device)).rejects.toThrow(/incompatible|native library/);
+  expect(effects()).toEqual([]);
+});
+
+test.each([
+  ['missing', null, /^No installed Android build-tools have aapt2\./],
+  [
+    'rejecting',
+    Object.assign(new Error('Command failed: aapt2 dump badging App.apk'), {
+      status: 1,
+      stderr: 'App.apk: error: failed opening zip: Invalid file.\n',
+    }),
+    /^aapt2 from build-tools 36\.0\.0 could not read the APK: App\.apk: error: failed opening zip: Invalid file\. .* rebuild the APK\.$/,
+  ],
+  [
+    'timed-out',
+    Object.assign(new Error('Command timed out after 10000ms: aapt2 dump badging App.apk'), {
+      code: 'ETIMEDOUT',
+      status: null,
+      stderr: '',
+    }),
+    /^aapt2 from build-tools 36\.0\.0 could not read the APK: Command timed out after 10000ms: .* Retry; if it fails again, check the Android build-tools on this machine\.$/,
+  ],
+])('%s aapt2 refuses with the build-tools requirement before installation', async (kind, failure, refusal) => {
+  receipt();
+  if (kind === 'missing') rmSync(aapt2);
+  const read = native.runFile.getMockImplementation();
+  native.runFile.mockImplementation((file, args, options) => {
+    if (file === aapt2 && failure) throw failure;
+    return read?.(file, args, options) ?? '';
+  });
+  const refused = installHostedAndroidApp(home, session, 'app', device);
+  await expect(refused).rejects.toThrow(refusal);
+  await expect(refused).rejects.toThrow(/aapt2 dump badging, which needs Android build-tools 29\.0\.0 or newer/);
   expect(effects()).toEqual([]);
 });
 
