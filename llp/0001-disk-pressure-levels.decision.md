@@ -1021,7 +1021,7 @@ under disk pressure or over its cap. On Windows, where the dormant step cannot l
 processes and so deletes no output (One idle day reduces a workspace), a
 stopped workspace's outputs go only under disk pressure or over the cap.
 
-Reason: with the default of 15 minutes a break cost a cold native rebuild while
+Reason: with the 15-minute default of the time a break cost a cold native rebuild while
 the disk had room, and memory pressure, which lowers the threshold to 2
 minutes, deleted outputs, which frees no memory (#6721). Idle workspaces now
 hold their outputs' disk until dormancy; the disk-pressure steps reclaim it
@@ -1038,6 +1038,21 @@ not take a workspace that the same tick stopped, and after a ladder pass that
 freed nothing the next waits up to 15 minutes at high (A ladder pass that frees
 nothing waits). The `stim gc --dry-run` preview counts those outputs on the
 idle stage's action, as the acting run reports them.
+
+## The idle stop waits an hour
+
+`idle.minutes` defaults to 60: a workspace with no activity for an hour goes
+idle, its dev server stopped and its owned devices shut down. The 2-minute
+threshold under memory pressure (The 2-minute idle stop is for memory) and
+`idle.dormantDays` do not change. Under disk pressure alone, a running workspace
+nobody uses reaches the ladder's rungs after that hour.
+
+Reason: at 15 minutes an ordinary break stopped Metro and the simulator, and the
+next run had to revive both. Memory pressure still stops an idle workspace after
+2 minutes, so the longer wait does not hold memory the machine needs, and its
+build outputs already stay until dormancy (The idle stop keeps build outputs).
+
+Maintainer decision: "can we update default to 60", 2026-11-30, quoted on [#6734](https://github.com/appandflow/stim/issues/6734).
 
 ## The folders a build wrote are measured by the daemon
 

@@ -286,7 +286,7 @@ does not reach it. Without one, run the command under \`stim ci run --\`, or
 end the job with \`stim stop\`.
 
   IDLE STOP: once the workspace has had no activity for idle.minutes
-  (default 15; 0 never stops), the stim-daemon moves it into the idle stage
+  (default 60; 0 never stops), the stim-daemon moves it into the idle stage
   in one pass under its native-run and metro-start locks, after deciding
   again: it stops the dev server, keeping its port reservation and launch
   records; and shuts the owned simulators and emulators down, ending their log

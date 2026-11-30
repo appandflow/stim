@@ -31,7 +31,7 @@ A workspace moves through these as it sits unused:
 
 | Phase    | Starts                                                                                                          | Setting (default)               |
 | -------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Idle     | 15 minutes without activity                                                                                     | `idle.minutes` (15)             |
+| Idle     | 60 minutes without activity                                                                                     | `idle.minutes` (60)             |
 | Dormant  | 1 day without activity                                                                                          | `idle.dormantDays` (1)          |
 | Finished | 2 hours after it last changed or finished, for a linked worktree that is merged or whose pull request has ended | `gc.worktreeGraceMinutes` (120) |
 
@@ -118,7 +118,7 @@ Exact's cache and Xcode device support.
 | Pin one workspace, from inside it            | `maintenance.keep true --scope workspace`                                                                           |
 | Stop removing finished worktrees             | `maintenance.removeFinishedWorktrees false`                                                                         |
 | Keep a finished worktree that has changes    | `archive.enabled false`                                                                                             |
-| Wait longer before idle (15 minutes)         | `idle.minutes 60`                                                                                                   |
+| Wait longer before idle (60 minutes)         | `idle.minutes 120`                                                                                                  |
 | Wait longer before dormant (1 day)           | `idle.dormantDays 3`                                                                                                |
 | Never touch the main checkout's dependencies | `idle.sourceDormantDays 0`                                                                                          |
 | Clean earlier or later (40, 20 and 5 GB)     | `disk.minFreeGb`, `disk.criticalFreeGb`, `disk.hardFloorGb`                                                         |

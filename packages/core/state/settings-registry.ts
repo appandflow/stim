@@ -488,10 +488,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Workspace services keyed by name, started by stim services start, dependencies first. "start" is the command; without a "stop" command Stim runs it as a process it supervises and stops by signal, with one it must return once the service runs. Optional: "cwd", "ports" (named port labels, each to an environment variable or null), "idEnv", "env", "envFile" (a dotenv file read at each launch, below env, ports and idEnv), "teardown", "orphanTeardown", "ready", "dependsOn". The idle pass stops a service Stim started, stim revive starts it again, workspace removal tears it down',
   },
   {
+    // @ref LLP 0001#the-idle-stop-waits-an-hour -- the maintainer chose 60 minutes
     key: 'idle.minutes',
     type: { kind: 'number', integer: true, minimum: 0 },
     scopes: EVERY,
-    default: 15,
+    default: 60,
     description:
       'Minutes without activity before a workspace goes idle: its dev server stops with its port kept and its owned simulators and emulators shut down. Its regenerable build outputs stay unless disk is short on their volume, and go at idle.dormantDays or over maintenance.workspaceOutputsMaxGb; stim revive resumes it. 0 turns the idle and dormant stages off',
   },

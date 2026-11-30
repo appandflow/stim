@@ -3,7 +3,7 @@ export class UsageError extends Error {}
 const SCENARIOS = ['normal', 'disk', 'stress', 'check'];
 const DEFAULT_WORKSPACES = { normal: 3, disk: 5, stress: 16, check: 2 };
 const MIN_WORKSPACES = { normal: 1, disk: 4, stress: 1, check: 1 };
-const DEFAULT_IDLE_MINUTES = 15;
+const DEFAULT_IDLE_MINUTES = 60;
 
 const USAGE = `Usage: node run.mjs --scenario normal|disk|stress|check --project <path> --stim <path to dist/cli.mjs> [options]
 

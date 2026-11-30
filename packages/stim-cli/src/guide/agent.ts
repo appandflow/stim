@@ -144,7 +144,7 @@ RULES DURING THE LOOP
   inherit a repository-root runtime file. Keep repository-wide worktree-copy
   rules at the source checkout root; see guide settings for the two scopes.
 - A debug ios or android run starts this workspace's dev server when it is
-  not running, including when it stopped itself after 15 minutes with no use
+  not running, including when it stopped itself after 60 minutes with no use
   (guide metro). Running start first is optional; it lets Metro warm up while
   you do other work.
 - When the app shows "could not connect", a red or blank screen after a
@@ -352,7 +352,7 @@ changes the team's Apple Developer account.
 
 A build or boot past the machine's caps waits in a queue and prints its
 position; do not start replacement runs while one is queued (guide lifecycle
-concurrency). After idle.minutes (default 15) unused, Stim stops the
+concurrency). After idle.minutes (default 60) unused, Stim stops the
 workspace's Metro and devices (stim status shows it); run stim revive before
 driving the app again.
 

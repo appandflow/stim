@@ -94,7 +94,7 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-function register(record: ProjectRecord = {}, lastUsedMinutesAgo = 30) {
+function register(record: ProjectRecord = {}, lastUsedMinutesAgo = 90) {
   upsertProject(root, { ports: { db: 8900 }, ...record });
   ensureWorkspaceStorage(root);
   updateWorkspaceState(root, (state) => ({

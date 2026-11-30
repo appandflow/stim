@@ -31,7 +31,7 @@ node scripts/resource-model-e2e/run.mjs \
 | `--out`                    | results directory, local even with ssh (default `./rm-e2e-out/<timestamp>-<run id>`)                  |
 | `--home-dir`, `--work-dir` | where the private `STIM_HOME` and the worktrees are created (default `~/rm-e2e` on the target)        |
 | `--idle-minutes`           | shorten the idle clock; the assertions then use this window                                           |
-| `--dormant-minutes`        | shorten the dormant clock and assert dormancy; must exceed the idle clock (15 min when unset)         |
+| `--dormant-minutes`        | shorten the dormant clock and assert dormancy; must exceed the idle clock (60 min when unset)         |
 | `--max-load`               | start no build while the 1-minute load is at or over this value (default 40)                          |
 | `--env KEY=VALUE`          | extra environment for every stim command, repeatable (for settings that have an environment override) |
 
@@ -44,8 +44,8 @@ node scripts/resource-model-e2e/run.mjs --scenario check --project <p> --stim <c
 # Shortened local run of the normal scenario (what a laptop can afford)
 node scripts/resource-model-e2e/run.mjs --scenario normal --project <p> --stim <cli> --workspaces 2 --idle-minutes 1
 
-# Acceptance: 3 workspaces, default 15 min idle clock, dormant clock shortened to 20 min
-node scripts/resource-model-e2e/run.mjs --scenario normal --project <p> --stim <cli> --workspaces 3 --dormant-minutes 20
+# Acceptance: 3 workspaces, default 60 min idle clock, dormant clock shortened to 70 min
+node scripts/resource-model-e2e/run.mjs --scenario normal --project <p> --stim <cli> --workspaces 3 --dormant-minutes 70
 
 # Disk pressure: project, home and worktrees must be on the volume the ballast pressures
 node scripts/resource-model-e2e/run.mjs --scenario disk --project <p> --stim <cli> --workspaces 5 \
