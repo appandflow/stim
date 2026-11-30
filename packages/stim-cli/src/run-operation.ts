@@ -13,7 +13,13 @@ export type ApiOperation = Exclude<keyof EngineClient, 'projectRoot'>;
 
 export type OperationEntry = { cwd: string; env: NodeJS.ProcessEnv } & (
   | { caller: 'cli'; command: string; plan: boolean }
-  | { caller: 'api'; operation: ApiOperation | null; platform?: string; admission: Admission; lexicalStart?: string }
+  | {
+      caller: 'api';
+      operation: ApiOperation | null;
+      platform?: string;
+      admission: Admission;
+      lexicalStart?: string | null;
+    }
 );
 
 export type OperationRefusal = { code: string; message: string; remedy: string };

@@ -64,6 +64,12 @@ export function createStim(options: StimOptions): StimClient {
   const projectRoot = clientProjectRoot(options, ['buildCacheDir', options.buildCacheDir]);
   const env = { ...(options.env ?? process.env) };
   const lexicalProjectPath = verifiedClientProjectPath(options.projectRoot, projectRoot);
+  if (lexicalProjectPath === undefined)
+    throw new StimError({
+      code: 'STIM_BAD_ARG',
+      message: 'projectRoot cannot be verified after path normalization.',
+      remedy: 'Pass an unambiguous path to the project directory.',
+    });
   const ctx: EngineOptions = { ...engineOptions(options), projectRoot, lexicalProjectPath, env };
   let local: Promise<EngineClient> | undefined;
   const runLocal = async (name: string, args: unknown[]): Promise<unknown> => {

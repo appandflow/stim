@@ -24,7 +24,7 @@ export async function readIosBuildPlan(
   operation: StimContext,
   opts: IosCommandOptions,
   d: IosDeps = DEFAULT_DEPS,
-  lexicalStart: string = operation.projectRoot,
+  lexicalStart: string | null = operation.projectRoot,
 ): Promise<ProjectPlanResult> {
   let moduleBuild = false;
   const plan = await withIosOperationScope(operation, (scope) =>

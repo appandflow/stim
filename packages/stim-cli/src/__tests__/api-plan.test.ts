@@ -2,7 +2,7 @@ import assert from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createStim } from '../api.ts';
+import { createStim, runOp } from '../api.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { entryDir } from '../cache/build-cache.ts';
 import { planCachedBuild } from '../commands/build-plan.ts';
@@ -15,12 +15,19 @@ import { withAmbientContext } from '@stim-cli/core';
 import { runReport } from '../report-runtime.ts';
 import * as temporary from '../temporary.ts';
 
+const engine = vi.hoisted((): { runOp: typeof runOp | null } => ({ runOp: null }));
+vi.mock('../api/engine-route.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/engine-route.ts')>()),
+  engineRunOp: () => Promise.resolve(engine.runOp),
+}));
+
 let scratch: string;
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'stim-api-plan-')));
   vi.stubEnv('STIM_HOME', join(scratch, 'caller-home'));
 });
 afterEach(() => {
+  engine.runOp = null;
   resetExecutor();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -58,6 +65,8 @@ test('concurrent plan clients isolate cache homes without changing caller contex
   const [one, two] = await Promise.all([firstClient.plan({ platform: 'ios' }), secondClient.plan({ platform: 'ios' })]);
   assert(one.cacheKey);
   expect(one).toEqual(two);
+  const oldWire = { projectRoot: root, home: first.home, buildCache: first.buildCacheDir };
+  await expect(runOp('plan', [{ platform: 'ios' }], oldWire)).resolves.toEqual(one);
   const artifact = join(entryDir('ios', one.cacheKey, first.buildCacheDir), 'Fixture.app');
   mkdirSync(artifact, { recursive: true });
   writeFileSync(join(artifact, 'Fixture'), 'fixture artifact');
@@ -77,7 +86,7 @@ test('concurrent plan clients isolate cache homes without changing caller contex
 });
 
 test.skipIf(process.platform === 'win32')(
-  'SDK iOS operations preserve ownership through a supplied native alias',
+  'run-op v1 requires verified paths only for module-backed iOS operations',
   async () => {
     const owner = join(scratch, 'app');
     const destination = join(scratch, 'external');
@@ -111,14 +120,33 @@ test.skipIf(process.platform === 'win32')(
       `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
     );
 
-    const options = {
-      home,
-      admission: 'none',
-      env: { ...process.env, PWD: destination, STIM_NO_UPDATE_CHECK: '1' },
-    } as const;
-    const client = createStim({ ...options, projectRoot: alias });
-    expect(client.projectRoot).toBe(destination);
+    const env = { ...process.env, PWD: destination, STIM_NO_UPDATE_CHECK: '1' };
+    const oldWire = { home, env, projectRoot: destination };
     const ios = { platform: 'ios' } as const;
+    const upgrade = expect.stringContaining('Upgrade the stim package in the SDK caller');
+    for (const op of ['plan', 'build', 'run']) {
+      await expect(runOp(op, [ios], oldWire)).rejects.toMatchObject({
+        code: 'STIM_NO_PROJECT',
+        remedy: upgrade,
+      });
+    }
+    await expect(runOp('doctor', [ios], oldWire)).resolves.toMatchObject({
+      findings: expect.arrayContaining([expect.objectContaining({ fix: upgrade })]),
+    });
+    await expect(runOp('plan', [{ platform: 'android' }], oldWire)).resolves.toMatchObject({
+      platform: 'android',
+      missReason: { summary: expect.stringContaining('fixture') },
+    });
+    await expect(runOp('plan', [ios], { ...oldWire, lexicalProjectPath: owner })).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+      remedy: upgrade,
+    });
+    expect(existsSync(sentinel)).toBe(false);
+
+    engine.runOp = runOp;
+    const routed = { home, env };
+    const client = createStim({ ...routed, projectRoot: alias });
+    expect(client.projectRoot).toBe(destination);
     const refusal = 'owned by a React Native or Expo project';
     await expect(client.plan(ios)).rejects.toThrow(refusal);
     await expect(client.build(ios)).rejects.toThrow(refusal);
@@ -129,7 +157,13 @@ test.skipIf(process.platform === 'win32')(
     });
     expect(existsSync(sentinel)).toBe(false);
 
-    const direct = createStim({ ...options, projectRoot: destination });
+    mkdirSync(join(destination, 'child'));
+    symlinkSync(join(destination, 'child'), join(owner, 'jump'), 'dir');
+    expect(() => createStim({ ...routed, projectRoot: join(owner, 'jump') + '/..' })).toThrow(
+      'projectRoot cannot be verified',
+    );
+
+    const direct = createStim({ ...routed, projectRoot: destination });
     await expect(direct.plan(ios)).rejects.toThrow('fixture imported');
     expect(existsSync(sentinel)).toBe(true);
   },

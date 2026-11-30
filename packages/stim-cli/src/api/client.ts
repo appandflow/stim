@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { type StimContext, withAmbientContext } from '@stim-cli/core';
 import {
   findProjectRoot,
@@ -110,7 +110,7 @@ import type {
  */
 export async function runOp(name: string, args: unknown[], ctx: EngineOptions): Promise<unknown> {
   try {
-    const client = createLocalStim(ctx);
+    const client = createLocalStim(ctx, true);
     const op: unknown = name === 'projectRoot' ? undefined : Reflect.get(client, name);
     if (typeof op !== 'function')
       throw new StimError({
@@ -127,9 +127,13 @@ export async function runOp(name: string, args: unknown[], ctx: EngineOptions): 
 
 const GC_LEVELS: readonly unknown[] = ['normal', 'high', 'critical'];
 
-export function createLocalStim(options: EngineOptions): EngineClient {
+export function createLocalStim(options: EngineOptions, engineRouted = false): EngineClient {
   const projectRoot = clientProjectRoot(options, ['buildCache', options.buildCache]);
-  const lexicalStart = verifiedClientProjectPath(options.lexicalProjectPath ?? options.projectRoot, projectRoot);
+  const supplied = engineRouted ? options.lexicalProjectPath : (options.lexicalProjectPath ?? options.projectRoot);
+  const lexicalStart =
+    typeof supplied === 'string' && (!engineRouted || isAbsolute(supplied))
+      ? (verifiedClientProjectPath(supplied, projectRoot) ?? null)
+      : null;
   const base = options.env ?? process.env;
   const home = options.home ?? (base.STIM_HOME || join(userHome(base), '.stim'));
   const clientContext = {
@@ -735,7 +739,7 @@ interface Operation {
   /** The client method this operation runs; null for a later step of one that already passed `runOperation`. */
   name: ApiOperation | null;
   platform: string | undefined;
-  lexicalStart?: string;
+  lexicalStart?: string | null;
   admission: Admission;
   context: StimContext;
   /** The first exception the client's onProgress threw; output stops at it and the operation rejects with it. */
@@ -944,7 +948,11 @@ async function reload(context: StimContext, options: StimReloadOptions): Promise
   return result.facts;
 }
 
-async function build(context: StimContext, options: StimBuildOptions, lexicalStart?: string): Promise<StimBuildResult> {
+async function build(
+  context: StimContext,
+  options: StimBuildOptions,
+  lexicalStart?: string | null,
+): Promise<StimBuildResult> {
   const root = context.projectRoot;
   switch (options.platform) {
     case 'ios':
@@ -972,7 +980,11 @@ function validateRunOptions(options: EngineRunOptions): void {
     });
 }
 
-async function run(context: StimContext, options: EngineRunOptions, lexicalStart?: string): Promise<StimRunResult> {
+async function run(
+  context: StimContext,
+  options: EngineRunOptions,
+  lexicalStart?: string | null,
+): Promise<StimRunResult> {
   validateRunOptions(options);
   const root = context.projectRoot;
   switch (options.platform) {

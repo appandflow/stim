@@ -285,7 +285,7 @@ export function runIosOperation(
   opts: IosCommandOptions = {},
   deps: Partial<IosDeps> = {},
   onFailure: (error: FailArgs) => void = () => {},
-  lexicalStart?: string,
+  lexicalStart?: string | null,
 ): Promise<IosRunCompletion | null> {
   const run = scopedIosOperation(context, (scope, progress?: BuildProgress) =>
     runIos(context, root, opts, deps, progress, onFailure, scope, lexicalStart),
@@ -520,7 +520,7 @@ async function runIos(
   progress: BuildProgress = NO_BUILD_PROGRESS,
   onFailure: (error: FailArgs) => void,
   scope: IosOperationScope,
-  lexicalStart?: string,
+  lexicalStart?: string | null,
 ): Promise<IosRunCompletion | null> {
   const slot = validateDeviceSlot(opts.slot);
   let d = iosRunDeps(overrides, slot, opts.installedApp);

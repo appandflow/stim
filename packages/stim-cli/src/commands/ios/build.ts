@@ -76,7 +76,7 @@ export async function buildIosOperation(
   context: StimContext,
   root: string,
   options: IosBuildOptions,
-  lexicalStart?: string,
+  lexicalStart?: string | null,
 ): Promise<IosBuildFacts> {
   const note = (line: string) => context.output('stderr', `${line}\n`);
   const selected = projectRegistry.selectIos(root, lexicalStart);

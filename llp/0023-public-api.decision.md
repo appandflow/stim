@@ -117,6 +117,12 @@ release like the other two.
   It does not search other directories for symlinks pointing back to the
   folder. A direct visit to an external symlink target needs its own
   built-in project evidence if neither ancestor chain identifies an owner.
+  On run-op v1 the SDK sends the original path separately from the resolved
+  project root, including when the paths are identical. The engine verifies
+  that both refer to the same directory. Older SDKs may have erased the
+  original path, so a selected module-backed iOS operation requires an SDK
+  upgrade when that path is missing or unverifiable. Built-in operations and
+  manifest-only plugins continue to work over run-op v1.
 - Among plugins whose markers match, iOS uses the first entry with an iOS
   target. Android uses the first entry after skipping iOS-only modules.
   An earlier recognition-only match still refuses a plugin Android build

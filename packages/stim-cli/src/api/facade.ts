@@ -59,7 +59,6 @@ export function clientProjectRoot(
 
 export function verifiedClientProjectPath(supplied: string, physical: string): string | undefined {
   const normalized = resolve(supplied);
-  if (normalized === physical) return undefined;
   try {
     const root = realpathSync.native(physical);
     if (realpathSync.native(supplied) === root && realpathSync.native(normalized) === root) return normalized;

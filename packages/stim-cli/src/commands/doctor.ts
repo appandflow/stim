@@ -415,7 +415,7 @@ async function prepareDoctor(
   platform: DoctorPlatform | undefined,
   registry: Pick<ProjectRegistry, 'selectDoctor'>,
   operation?: StimContext,
-  lexicalStart = operation?.projectRoot,
+  lexicalStart: string | null | undefined = operation?.projectRoot,
 ): Promise<PreparedDoctor> {
   const settingsContext = await projectSettingsContextAsync(root, undefined, {
     env: operation?.env ?? process.env,
@@ -585,7 +585,7 @@ export async function repairDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   beforeRepair?: (workspace: string) => void,
-  lexicalStart?: string,
+  lexicalStart?: string | null,
 ): Promise<{ report: DoctorReport; exitCode: 0 | 1 }> {
   const root = projectRegistry.findProjectRoot(
     operation.projectRoot,
@@ -630,7 +630,7 @@ export async function readDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   requestAccess = false,
-  lexicalStart?: string,
+  lexicalStart?: string | null,
 ): Promise<DoctorReport> {
   const found = projectRegistry.findProjectRoot(
     operation.projectRoot,
