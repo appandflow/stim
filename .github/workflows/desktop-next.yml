@@ -227,6 +227,7 @@ jobs:
           channel: next
           appcast-url: ${{ env.APPCAST_URL }}
           engine-version: ${{ needs.plan.outputs.engine }}
+          artifact-only: ${{ needs.plan.outputs.publish != 'true' }}
           sparkle-public-ed-key: ${{ vars.SPARKLE_PUBLIC_ED_KEY }}
           sentry-dsn: ${{ vars.STIM_DESKTOP_SENTRY_DSN }}
           cert-p12-base64: ${{ secrets.DESKTOP_CERT_P12_BASE64 }}

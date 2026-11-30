@@ -49,11 +49,13 @@ import Testing
   }
 
   private func pointer(_ version: String, pinned: Bool = false) throws -> EnginePointer {
-    try JSONDecoder().decode(
-      EnginePointer.self,
-      from: Data(
-        #"{"format":1,"version":"\#(version)","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[],"channel":"latest","pinned":\#(pinned),"pinReason":"rolled back from 1.44.0","setBy":"rollback"}"#
-          .utf8))
+    try JSONDecoder().decode(EnginePointer.self, from: pointerData(version, pinned: pinned))
+  }
+
+  private func pointerData(_ version: String, pinned: Bool = false) -> Data {
+    Data(
+      #"{"format":1,"version":"\#(version)","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[],"channel":"latest","pinned":\#(pinned),"pinReason":"rolled back from 1.44.0","setBy":"rollback"}"#
+        .utf8)
   }
 
   @Test func onboardingInstallsUpdatesOrShowsThePinFromTheStoreAndTheVersionThisBuildNames() throws {
@@ -93,6 +95,99 @@ import Testing
     #expect(NodeChoice.decide(system: old, managed: managed) == .use(managed))
     #expect(NodeChoice.decide(system: old, managed: nil) == .download)
     #expect(NodeChoice.decide(system: nil, managed: nil) == .download)
+  }
+
+  @Test func desktopOffersAnUpdateAgainWhenStagingIsCanceled() throws {
+    let directory = try scratch()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = EngineRoot(environment: ["STIM_ENGINE_ROOT": directory.path])
+    let wanted = SemanticVersion("1.44.0")
+    let current = URL(fileURLWithPath: root.pointer)
+    let staged = directory.appendingPathComponent("staged.json")
+    let older = try pointer("1.43.0")
+    try pointerData("1.43.0").write(to: current)
+    try Data(#"{"format":1,"version":"1.44.0","dir":"deadbeefcafe","stagedAt":"2026-11-29T00:00:00.000Z"}"#.utf8)
+      .write(to: staged)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == nil)
+
+    try FileManager.default.removeItem(at: staged)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == .moveForward(older, automatic: false))
+
+    let newer = try pointer("1.44.0")
+    try pointerData("1.44.0").write(to: current)
+    #expect(EngineNeed.afterStagedUpdate(root, wanted: wanted) == .ready(newer))
+  }
+
+  @Test func desktopMovesTheEngineToTheVersionItNamesNotTheChannelTip() throws {
+    let root = EngineRoot(environment: ["STIM_ENGINE_ROOT": "/s/engine"])
+    func engine(pinned: Bool) throws -> EnginePointer {
+      try JSONDecoder().decode(
+        EnginePointer.self,
+        from: Data(
+          #"{"version":"2.1.0","build":"3f9a1c0d22e8","dir":"3f9a1c0d22e8","node":[{"path":"/gone/node","version":"22.0.0"},{"path":"/bin/sh","version":"24.0.0"}],"channel":"latest","pinned":\#(pinned),"setBy":"install:desktop"}"#
+            .utf8))
+    }
+    func arguments(_ pointer: EnginePointer, _ wanted: String, guarded: Bool = true) -> [String]? {
+      EngineInstall.updateRequest(
+        root, engine: pointer, wanted: SemanticVersion(wanted), supportsGuardedPromotion: guarded,
+        fallbackNode: "/probed/node", environment: [:], home: "/h"
+      ).map { [$0.executable] + $0.arguments }
+    }
+    let select = ["/bin/sh", "/s/engine/3f9a1c0d22e8/dist/engine-select.mjs", "--release"]
+    #expect(arguments(try engine(pinned: false), "2.3.0") == select + ["2.3.0", "--set-by", "update:desktop"])
+    #expect(
+      arguments(try engine(pinned: true), "2.3.0") == select + ["2.3.0", "--set-by", "update:desktop", "--explicit"])
+    #expect(
+      arguments(try engine(pinned: false), "2.3.0-next.1")
+        == select + ["2.3.0-next.1", "--set-by", "update:desktop", "--explicit", "--channel", "next"])
+    #expect(arguments(try engine(pinned: true), "2.3.0", guarded: false) == nil)
+    var upgraded = try engine(pinned: false)
+    upgraded.node.removeLast()
+    #expect(arguments(upgraded, "2.3.0")?.first == "/probed/node")
+  }
+
+  @Test(arguments: [true, false])
+  func desktopUsesHomebrewOptNodeAfterAKegUpgrade(oldKegExists: Bool) throws {
+    let prefix = try scratch()
+    defer { try? FileManager.default.removeItem(at: prefix) }
+    let files = FileManager.default
+    let keg = prefix.appendingPathComponent("Cellar/node@24/24.2.0")
+    let bin = keg.appendingPathComponent("bin")
+    let opt = prefix.appendingPathComponent("opt")
+    try files.createDirectory(at: bin, withIntermediateDirectories: true)
+    try files.createDirectory(at: opt, withIntermediateDirectories: true)
+    try files.createSymbolicLink(at: bin.appendingPathComponent("node"), withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+    try files.createSymbolicLink(at: opt.appendingPathComponent("node@24"), withDestinationURL: keg)
+    let oldBin = prefix.appendingPathComponent("Cellar/node@24/24.1.0/bin")
+    let oldNode = oldBin.appendingPathComponent("node")
+    if oldKegExists {
+      try files.createDirectory(at: oldBin, withIntermediateDirectories: true)
+      try files.createSymbolicLink(at: oldNode, withDestinationURL: URL(fileURLWithPath: "/bin/sh"))
+    }
+    let engine = EnginePointer(
+      version: "2.1.0", build: "3f9a1c0d22e8", dir: "3f9a1c0d22e8",
+      node: [.init(path: oldNode.path, version: "24.1.0")], channel: "latest", pinned: false, setBy: "install:machine")
+    let request = EngineInstall.updateRequest(
+      EngineRoot(environment: ["STIM_ENGINE_ROOT": prefix.path]), engine: engine, wanted: SemanticVersion("2.2.0"),
+      supportsGuardedPromotion: true, fallbackNode: nil, environment: [:], home: prefix.path)
+    #expect(request?.executable == opt.appendingPathComponent("node@24/bin/node").path)
+  }
+
+  @Test(arguments: [
+    (#"{"flipped":"deadbeefcafe"}"#, EnginePromotionResult.flipped),
+    (#"{"staged":"deadbeefcafe"}"#, .staged),
+    (#"{"refused":"marked bad"}"#, .refused("marked bad")),
+    (#"{"busy":true}"#, .busy),
+  ])
+  func readsSelectorStdout(_ json: String, _ expected: EnginePromotionResult) throws {
+    #expect(try JSONDecoder().decode(EnginePromotionResult.self, from: Data(json.utf8)) == expected)
+  }
+
+  @Test func rejectsAmbiguousSelectorStdout() {
+    let json = #"{"flipped":"deadbeefcafe","busy":true}"#
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder().decode(EnginePromotionResult.self, from: Data(json.utf8))
+    }
   }
 
   @Test func theManagedNodeArchiveMustMatchBothThePinAndTheReleaseChecksums() throws {

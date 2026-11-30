@@ -267,13 +267,17 @@ async function installUnlocked(sources: string, release: HostRelease | null): Pr
  */
 // @ref LLP 0001#opt-in-apple-service-restarts -- stimd only upgrades a Stim Host that is already installed
 export async function updateInstalledHostApp(release: HostRelease | null = RELEASE): Promise<HostApp | null> {
+  if (!release || !olderHostApp(release)) return null;
+  return withInstallLock(async () => (olderHostApp(release) ? installUnlocked(SOURCES, release) : null));
+}
+
+/** The installed and pinned versions when the Stim Host in `~/Applications` is older than `release`, else null. */
+export function olderHostApp(release: HostRelease | null = RELEASE): { installed: string; pinned: string } | null {
   const app = join(homedir(), 'Applications', `${FLAVORS.release.name}.app`);
-  const older = () => {
-    const version = bundleIdOf(app) === FLAVORS.release.bundleId ? infoValue(app, 'CFBundleShortVersionString') : null;
-    return !!release && !!version && compareVersions(version, release.version) < 0;
-  };
-  if (!release || !older()) return null;
-  return withInstallLock(async () => (older() ? installUnlocked(SOURCES, release) : null));
+  const version = bundleIdOf(app) === FLAVORS.release.bundleId ? infoValue(app, 'CFBundleShortVersionString') : null;
+  return release && version && compareVersions(version, release.version) < 0
+    ? { installed: version, pinned: release.version }
+    : null;
 }
 
 /** The host app a server runs under, from the `STIM_HOST_EXECUTABLE` its launcher set, or undefined. */

@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { buildClaimRoot } from '../engine-store/claims.ts';
 import { collectStore } from '../engine-store/gc.ts';
+import { takeLock } from '../engine-store/locks.ts';
 import { goneClaimOwner, plantClaim } from './_factories.ts';
 import { machineCopy } from './fixtures/machine-copy.ts';
 
@@ -24,7 +25,7 @@ const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
 
 test.skipIf(process.platform === 'win32')(
   'the built flip wrapper runs the staged engine selector with its staged settings',
-  () => {
+  async () => {
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'stim-real-flip-')));
     const home = join(tmp, 'home');
     const root = join(tmp, 'engine');
@@ -39,9 +40,24 @@ test.skipIf(process.platform === 'win32')(
       machineCopy(PACKAGE, join(tmp, 'a'));
       cpSync(installed('a'), installed('b'), { recursive: true, verbatimSymlinks: true });
       const manifest = read(join(installed('b'), 'package.json'));
-      manifest.version = `${manifest.version}-flip.1`;
-      writeFileSync(join(installed('b'), 'package.json'), JSON.stringify(manifest));
       appendFileSync(join(installed('b'), 'dist', 'cli.mjs'), '\n// staged fixture\n');
+      cpSync(installed('a'), installed('c'), { recursive: true, verbatimSymlinks: true });
+      const older = read(join(installed('c'), 'package.json'));
+      const major = Number(older.version.split('.')[0]);
+      manifest.version = `${major + 1}.0.0-next.1`;
+      older.version = `${major}.${Number(older.version.split('.')[1]) + 1}.0`;
+      writeFileSync(join(installed('b'), 'package.json'), JSON.stringify(manifest));
+      writeFileSync(join(installed('c'), 'package.json'), JSON.stringify(older));
+      appendFileSync(join(installed('c'), 'dist', 'cli.mjs'), '\n// older fixture\n');
+      const select = (name: string, args: string[]) => {
+        const result = spawnSync(process.execPath, [join(installed(name), 'dist', 'engine-select.mjs'), ...args], {
+          cwd: work,
+          env,
+          encoding: 'utf8',
+        });
+        if (result.status !== 0) throw new Error(result.stderr || String(result.error));
+        return JSON.parse(result.stdout);
+      };
       const install = spawnSync(process.execPath, [join(installed('a'), 'bin', 'stim.mjs'), 'engine', 'install'], {
         cwd: work,
         env,
@@ -49,6 +65,15 @@ test.skipIf(process.platform === 'win32')(
       });
       expect(install.status).toBe(0);
       const a: string = read(join(root, 'current.json')).dir;
+      const lock = await takeLock(root, '.lock.sock');
+      if (!lock) throw new Error('fixture promotion lock unavailable');
+      try {
+        expect(select('b', ['--set-by', 'update:desktop', '--explicit', '--channel', 'next'])).toEqual({ busy: true });
+        expect(read(join(root, 'current.json')).dir).toBe(a);
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+      } finally {
+        await lock.release();
+      }
       const claim = tryAcquireClaim({
         root: buildClaimRoot(root, a),
         mode: 'shared',
@@ -56,22 +81,79 @@ test.skipIf(process.platform === 'win32')(
       }).acquired;
       if (!claim) throw new Error('fixture claim unavailable');
       try {
-        const stage = spawnSync(
-          process.execPath,
-          [
-            join(installed('b'), 'dist', 'engine-select.mjs'),
-            '--explicit',
-            '--pin',
-            'fixture pin',
-            '--channel',
-            'next',
-            '--set-by',
-            'fixture',
-          ],
-          { cwd: work, env, encoding: 'utf8' },
+        const stateFile = join(root, 'state.json');
+        const state = read(stateFile);
+        writeFileSync(
+          stateFile,
+          JSON.stringify({
+            ...state,
+            bad: [{ version: manifest.version, build: 'bbbbbbbbbbbb', at: new Date().toISOString() }],
+          }),
         );
-        expect(stage.status).toBe(0);
-        expect(JSON.parse(stage.stdout)).toHaveProperty('staged');
+        expect(select('b', ['--set-by', 'update:desktop', '--explicit', '--channel', 'next'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        const currentFile = join(root, 'current.json');
+        const current = read(currentFile);
+        const pinned = { ...current, channel: 'next', pinned: true, pinReason: 'fixture rollback' };
+        writeFileSync(currentFile, JSON.stringify(pinned));
+        expect(select('b', ['--set-by', 'update:desktop', '--explicit'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        expect(read(currentFile)).toEqual(pinned);
+        writeFileSync(currentFile, JSON.stringify(current));
+        expect(read(join(root, 'current.json')).dir).toBe(a);
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        expect(select('c', ['--set-by', 'update:desktop'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        writeFileSync(
+          stateFile,
+          JSON.stringify({
+            ...state,
+            bad: [
+              { version: manifest.version, build: 'bbbbbbbbbbbb', at: new Date().toISOString() },
+              { version: older.version, build: 'cccccccccccc', at: new Date().toISOString() },
+            ],
+          }),
+        );
+        expect(select('c', ['--set-by', 'auto-update'])).toEqual({
+          refused: expect.stringContaining('marked bad'),
+        });
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        writeFileSync(
+          stateFile,
+          JSON.stringify({
+            ...state,
+            bad: [{ version: manifest.version, build: 'bbbbbbbbbbbb', at: new Date().toISOString() }],
+          }),
+        );
+        expect(select('c', ['--set-by', 'auto-update'])).toHaveProperty('staged');
+        expect(read(join(root, 'staged.json')).version).toBe(older.version);
+        rmSync(join(root, 'staged.json'));
+        writeFileSync(stateFile, JSON.stringify(state));
+
+        const rolledBack = { ...current, channel: 'next' };
+        writeFileSync(currentFile, JSON.stringify(rolledBack));
+        expect(select('b', ['--set-by', 'auto-update'])).toEqual({
+          refused: expect.stringContaining('current engine major'),
+        });
+        expect(read(currentFile)).toEqual(rolledBack);
+        expect(existsSync(join(root, 'staged.json'))).toBe(false);
+        writeFileSync(currentFile, JSON.stringify(current));
+
+        expect(
+          select('b', ['--explicit', '--pin', 'fixture pin', '--channel', 'next', '--set-by', 'fixture']),
+        ).toHaveProperty('staged');
+        const pending = read(join(root, 'staged.json'));
+        expect(select('c', ['--set-by', 'auto-update'])).toEqual({
+          refused: expect.stringContaining('already staged'),
+        });
+        expect(select('b', ['--set-by', 'update:desktop', '--explicit', '--channel', 'next'])).toEqual({
+          staged: pending.dir,
+        });
+        expect(select('c', ['--set-by', 'update:desktop'])).toEqual({ staged: pending.dir });
+        expect(read(join(root, 'staged.json'))).toEqual(pending);
       } finally {
         releaseClaim(claim);
       }

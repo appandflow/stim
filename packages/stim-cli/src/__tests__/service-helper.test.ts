@@ -161,15 +161,16 @@ test.skipIf(process.platform !== 'darwin')(
   30_000,
 );
 
-test.each([
-  ['no Stim Host', null, false],
-  ['the pinned Stim Host', '9.9.9', false],
-  ['a newer Stim Host', '10.0.0', false],
-  ['an older Stim Host with engine.autoUpdate off', '0.1.1', true],
-])('stimd leaves %s as it is', async (_case, version, off) => {
+test.each<[string, string | null, string | null]>([
+  ['no Stim Host', null, 'auto'],
+  ['the pinned Stim Host', '9.9.9', 'auto'],
+  ['a newer Stim Host', '10.0.0', 'auto'],
+  ['an older Stim Host with engine.autoUpdate off', '0.1.1', 'off'],
+  ['an older Stim Host with engine.autoUpdate unset', '0.1.1', null],
+])('stimd leaves %s as it is', async (_case, version, setting) => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
   const executable = version ? installHost(version) : undefined;
-  if (off) saveConfig({ projects: {}, repos: {}, engine: { autoUpdate: 'off' } });
+  saveConfig({ projects: {}, repos: {}, ...(setting ? { engine: { autoUpdate: setting } } : {}) });
   const log = vi.fn<Parameters<typeof keepHostCurrent>[0]>();
   await keepHostCurrent(log);
   expect(download).not.toHaveBeenCalled();
@@ -179,6 +180,7 @@ test.each([
 
 test.skipIf(process.platform !== 'darwin')('stimd retries a failed Stim Host update an hour later', async () => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+  saveConfig({ projects: {}, repos: {}, engine: { autoUpdate: 'on' } });
   installHost('0.1.1');
   const log = vi.fn<Parameters<typeof keepHostCurrent>[0]>();
   await keepHostCurrent(log);
@@ -195,6 +197,7 @@ test.skipIf(process.platform !== 'darwin')('stimd retries a failed Stim Host upd
 test.skipIf(process.platform !== 'darwin')(
   'stimd replaces an older Stim Host with the pinned release',
   async () => {
+    saveConfig({ projects: {}, repos: {}, engine: { autoUpdate: 'auto' } });
     const executable = installHost('0.1.1');
     const release = join(home, 'release');
     installHost(pinned.version, release);

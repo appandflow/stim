@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -29,6 +30,7 @@ import { answered, Unanswered } from '../workspace/bounded-read.ts';
 import {
   branchStatusAsync,
   gitCommonDirAsync,
+  gitCommonDirOnDiskAsync,
   removeWorktreeAsync,
   gitDirAsync,
   listWorktreesAsync,
@@ -203,6 +205,14 @@ test('a gc dry run lists each repository and reads each checkout once, with the 
 }, 30_000);
 
 describe('answers match the separate reads', () => {
+  test('an exact-root metadata read does not use the enclosing checkout', async () => {
+    const main = repo('main');
+    const nested = join(main, 'empty-mountpoint');
+    mkdirSync(nested);
+    expect(await gitCommonDirOnDiskAsync(nested)).toBe(await gitCommonDirAsync(main));
+    expect(await gitCommonDirOnDiskAsync(nested, { exactRoot: true })).toBeNull();
+  });
+
   test.each([
     ['a branch with no upstream and a commit of its own', (path: string) => commit(path, 'own')],
     [
@@ -375,7 +385,10 @@ describe('an acting run asks git again under the claim', () => {
     }
   });
 
-  test('source checkout dependencies are kept when a listed worktree cannot be inspected', async () => {
+  test.each([
+    ['a listed worktree cannot be inspected', true],
+    ['a same-path symlink cannot be resolved', false],
+  ])('source checkout dependencies are kept when %s', async (_, sealWorktree) => {
     const main = repo('main');
     upsertProject(main, { metroPort: null });
     recordWorkspaceUse(main, new Date(Date.now() - 40 * 86_400_000));
@@ -386,8 +399,8 @@ describe('an acting run asks git again under the claim', () => {
       const worktrees = await artifactWorktreesFor(operation);
       const linked = join(sealed, 'feature-worktree');
       git(['-C', main, 'worktree', 'add', '-q', '-b', 'feature', linked]);
-      symlinkSync(join(main, 'node_modules'), join(linked, 'node_modules'));
-      chmodSync(sealed, 0o000);
+      symlinkSync(join(main, sealWorktree ? 'node_modules' : 'missing'), join(linked, 'node_modules'), 'dir');
+      if (sealWorktree) chmodSync(sealed, 0o000);
       const target = join(main, 'node_modules');
       const results = await clearSourceTrees([target], {
         protectedRoot: '/nowhere',
@@ -401,6 +414,49 @@ describe('an acting run asks git again under the claim', () => {
       expect(existsSync(target)).toBe(true);
     } finally {
       chmodSync(sealed, 0o755);
+      close();
+    }
+  });
+
+  test.each([
+    ['kept', 'absent', true],
+    ['kept', 'an empty mountpoint', true],
+    ['deleted', 'absent', false],
+    ['deleted', 'visible without a link', true],
+  ])('source dependencies are %s for a checkout that is %s (locked: %s)', async (outcome, pathState, locked) => {
+    const main = repo('main');
+    upsertProject(main, { metroPort: null });
+    recordWorkspaceUse(main, new Date(Date.now() - 40 * 86_400_000));
+    const operation = testContext({ home });
+    const close = openGitReads(operation);
+    try {
+      const worktrees = await artifactWorktreesFor(operation);
+      const linked = linkedWorktree(main, 'feature');
+      const target = join(main, 'node_modules');
+      if (locked) git(['-C', main, 'worktree', 'lock', linked]);
+      const disconnected = pathState !== 'visible without a link';
+      if (disconnected) {
+        symlinkSync(target, join(linked, 'node_modules'), 'dir');
+        renameSync(linked, join(home, 'disconnected-worktree'));
+      }
+      if (pathState === 'an empty mountpoint') mkdirSync(linked);
+      expect(existsSync(join(linked, '.git'))).toBe(!disconnected);
+      expect(await listWorktreesAsync(main)).toContainEqual(
+        expect.objectContaining(locked ? { path: linked, locked: true } : { path: linked, prunable: true }),
+      );
+
+      const results = await clearSourceTrees([target], {
+        protectedRoot: '/nowhere',
+        pinned: () => false,
+        worktrees,
+        recheck: async () => null,
+        operation,
+      });
+      const kept = outcome === 'kept';
+      expect(results.get(target)?.status).toBe(kept ? 'kept' : 'done');
+      expect(results.get(target)?.detail).toContain(kept ? linked : 'node_modules');
+      expect(existsSync(target)).toBe(kept);
+    } finally {
       close();
     }
   });

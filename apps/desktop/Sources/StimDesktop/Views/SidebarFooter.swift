@@ -110,11 +110,13 @@ struct SidebarFooter: View {
   }
 
   private func serverProblemButton(_ problem: String) -> some View {
-    IconButton(
+    let isEngineNotice = server.isRunning && server.engineNotice == problem
+    return IconButton(
       systemImage: "exclamationmark.triangle", tint: Palette.warning,
-      help:
-        "stim-server is unavailable, so replay, the diff viewer and archived logs are too: \(abbreviatingHome(problem)) \u{2014} click to retry",
-      label: "stim-server unavailable", action: server.retry)
+      help: isEngineNotice
+        ? abbreviatingHome(problem)
+        : "stim-server is unavailable, so replay, the diff viewer and archived logs are too: \(abbreviatingHome(problem)) \u{2014} click to retry",
+      label: isEngineNotice ? "Stim engine update status" : "stim-server unavailable", action: server.retry)
   }
 
   private var settingsButton: some View {

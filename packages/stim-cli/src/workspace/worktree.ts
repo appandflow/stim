@@ -1259,8 +1259,11 @@ const exists = (path: string) =>
     () => false,
   );
 
-/** `gitCommonDirOnDisk` without blocking the event loop on a slow or hung path. */
-export async function gitCommonDirOnDiskAsync(start: string): Promise<string | null> {
+/** `gitCommonDirOnDisk` without blocking the event loop, optionally requiring metadata at `start`. */
+export async function gitCommonDirOnDiskAsync(
+  start: string,
+  { exactRoot = false }: { exactRoot?: boolean } = {},
+): Promise<string | null> {
   try {
     for (let dir = await realpath(start); ; dir = dirname(dir)) {
       const dotGit = join(dir, '.git');
@@ -1274,7 +1277,7 @@ export async function gitCommonDirOnDiskAsync(start: string): Promise<string | n
           (await exists(commondir)) ? resolve(linked, (await readFile(commondir, 'utf-8')).trim()) : linked,
         );
       }
-      if (dirname(dir) === dir) return null;
+      if (exactRoot || dirname(dir) === dir) return null;
     }
   } catch {
     return null;

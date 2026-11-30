@@ -443,8 +443,9 @@ to stats.json.corrupt-<unix ms> and starts a new one.`,
 stim service install --helper installs or updates the pinned Developer
 ID-signed, notarized Stim Host.app in ~/Applications (a download when the
 installed version differs), then registers only its root helper. stimd also
-installs it at start over an older Stim Host in ~/Applications unless
-engine.autoUpdate is off; the helper then exits so launchd starts the new
+installs it at start over an older Stim Host in ~/Applications when
+engine.autoUpdate is on or auto (default off, under which stim engine status
+names the older Stim Host); the helper then exits so launchd starts the new
 binary (a 0.2.0 helper keeps its old one until a reboot). Approve Stim Host in System Settings > General > Login Items & Extensions with
 an administrator password. Desktop preferences has the same toggle and a button
 opening that pane. stim service status (--json too) reports registered,
@@ -654,7 +655,7 @@ After updating Stim Host, unregister and register the helper again.`,
   emptied, the fingerprint index and memo
     rung 3, H and C. Kept: entries a running build protects, report-only
     caches, detected ones in a scoped STIM_HOME.
-  Cargo target/ stale profiles and incremental/ data (at C also idle units), last in rung 3
+  Cargo target/ stale profiles and incremental/ data, last in rung 3
     rung 3 after the caches, largest target first by its last recorded size,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers and their outputs (idle 2 minutes)

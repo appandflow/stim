@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installHostApp } from '@stim-cli/server/cli';
 import { keepHostCurrent } from '../stimd/host-update.ts';
+import { saveConfig } from '../workspace/config.ts';
 
 const updating = vi.hoisted(() => {
   let entered: () => void = () => {};
@@ -46,6 +47,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'stim-host-update-'));
   vi.stubEnv('STIM_HOME', home);
   vi.stubEnv('HOME', home);
+  saveConfig({ projects: {}, repos: {}, engine: { autoUpdate: 'on' } });
 });
 afterEach(() => {
   vi.unstubAllEnvs();

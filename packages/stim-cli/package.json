@@ -1,6 +1,6 @@
 {
   "name": "stim",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Stim: run React Native, Expo and native apps for coding agents, in parallel, on every device and machine you have",
   "keywords": [
     "agent",
@@ -128,5 +128,6 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "peer": 3
+  "peer": 3,
+  "stimDesktopPromotionProtocol": 1
 }

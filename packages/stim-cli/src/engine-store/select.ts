@@ -1,6 +1,11 @@
 import { compareVersions } from '../../bin/route.mjs';
 import type { Current, StoreState } from './store.ts';
 
+export const majorOf = (version: string): string => version.split('.')[0] ?? '';
+
+export const badInMajor = (bad: StoreState['bad'], version: string): StoreState['bad'] =>
+  bad.filter((each) => majorOf(each.version) === majorOf(version));
+
 /** The newest version a crash loop marked bad, or undefined. */
 export const newestBad = (bad: StoreState['bad']): string | undefined =>
   bad
@@ -12,7 +17,7 @@ export const newestBad = (bad: StoreState['bad']): string | undefined =>
  * Why `engine-select` keeps the engine off `target`, or null. Unattended promotions stop at a pin, at or below the
  * newest build marked bad, at a version that is not newer, and at a prerelease while the engine follows `latest`;
  * a person's `stim engine use|update|rollback` is `explicit` and passes. An `exactRequest` may be a prerelease on
- * either channel, while pins, bad builds and the newer-version rule still apply.
+ * either channel. A Desktop update authorized to clear a pin still checks bad builds and version order.
  */
 export function promotionRefusal(
   target: { version: string },
@@ -20,10 +25,11 @@ export function promotionRefusal(
   bad: StoreState['bad'],
   explicit: boolean,
   exactRequest: boolean = false,
+  allowPinned: boolean = false,
 ): string | null {
   if (explicit) return null;
   if (!current) return 'no engine is installed; run stim engine install';
-  if (current.pinned)
+  if (current.pinned && !allowPinned)
     return `the engine is pinned at ${current.version} (${current.pinReason}); run stim engine update to resume updates`;
   const worst = newestBad(bad);
   if (worst && (compareVersions(target.version, worst) ?? 1) <= 0)

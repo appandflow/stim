@@ -26,9 +26,8 @@ with `git worktree lock`, and that the directory is real, inside its checkout, n
 mount point, holds no file git tracks and only files git ignores; and that no
 other process runs from or works in the app. It then removes it through the
 Cargo delete (One remover, below), under the target's Cargo locks, as the
-dormant reduction does without its use dating; so do the build-output pass of
-the maintenance lane and the pressure ladder's artifact pass for a recognised
-`target/`. The trims run the git, link and mount checks but not the whole-app
+dormant reduction does without its use dating; so does the build-output pass of
+the maintenance lane for a recognised `target/`. The trims run the git, link and mount checks but not the whole-app
 process check; instead they keep each path a process executes from or holds
 open and each profile whose lock a build holds (below).
 
@@ -263,7 +262,7 @@ decisions in #6025 removes that sweep.
 ## One remover
 
 Every deletion of Cargo build output, the trims, the dormant reduction, the idle
-stage, the build-output pass and the artifact pass, goes through one remover,
+stage and the build-output pass, goes through one remover,
 except an Exact app's whole `target/` (below). It deletes in place, deepest first: a symbolic link is unlinked and never followed,
 a directory on a device other than the `target/`'s and Exact's
 `.apple-cargo-locks/` are not entered, a lock file Cargo or Exact takes
@@ -313,8 +312,7 @@ retry code itself; the loss budget above accepts the window that staging closed.
 ## Exact apps clean through Exact
 
 A whole delete of an Exact app's `target/` (beside `exact.mjs`), from the
-dormant reduction, the idle stage, the build-output pass or the artifact pass,
-runs Exact's own cleaner instead of the remover, after Stim's checks above and
+dormant reduction, the idle stage or the build-output pass, runs Exact's own cleaner instead of the remover, after Stim's checks above and
 one more: no process runs from or works in the app folder, since a dev server or
 a running app holds no lock Exact could see. The call is fixed: `<bun>
 <checkout>/scripts/sweep.mjs clean <app-dir> [--dry-run] --json`. The checkout is
