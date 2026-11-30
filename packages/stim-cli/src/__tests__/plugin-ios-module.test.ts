@@ -199,7 +199,7 @@ test('no module is imported in a root of another project type, by any registry m
   expect(await refusal(useIos(own, async () => {}))).toMatchObject({
     code: 'STIM_NO_PROJECT',
     message: `The plugin sentinel cannot serve the Fixture project at ${own}: the module did not load: the sentinel module ran.`,
-    remedy: expect.stringContaining(`stim plugin test ${join(home, 'sentinel')}`),
+    remedy: `Fix plugin.mjs in the plugin at ${join(home, 'sentinel')}, then run stim doctor --platform ios in ${own} to check that it loads.`,
   });
   expect(existsSync(sentinel)).toBe(true);
   const [doctor] = await projectRegistry.selectDoctor(own).load();
@@ -207,6 +207,7 @@ test('no module is imported in a root of another project type, by any registry m
     expect.objectContaining({
       level: 'cost',
       title: 'The plugin sentinel cannot load',
+      fix: expect.stringContaining(`run stim doctor --platform ios in ${own}`),
     }),
   ]);
 });
@@ -547,36 +548,59 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+const MODULE_REMEDY = (own: string) => `then run stim doctor --platform ios in ${own} to check that it loads.`;
+
 test.each([
   [
     'a module file that is missing',
     (at: string) => rmSync(join(at, 'plugin.mjs')),
     /its module plugin\.mjs cannot be read: ENOENT/,
+    () => 'checks its package.json), then retry.',
   ],
   [
     'a module with no factory',
     (at: string) => write(join(at, 'plugin.mjs'), 'export const ios = {};\n'),
     /the module does not export createProjectPlugin\(\)/,
+    MODULE_REMEDY,
   ],
   [
     'a factory that throws',
     (at: string) =>
       write(join(at, 'plugin.mjs'), "export function createProjectPlugin() { throw new Error('no SDK'); }\n"),
     /createProjectPlugin\(\) failed: no SDK/,
+    MODULE_REMEDY,
   ],
   [
     'a factory that returns no ios object',
     (at: string) => write(join(at, 'plugin.mjs'), 'export const createProjectPlugin = () => ({});\n'),
     /createProjectPlugin\(\) failed: returned no ios object/,
+    MODULE_REMEDY,
   ],
   [
-    'an ios object without a member',
+    'an empty ios object',
+    (at: string) => write(join(at, 'plugin.mjs'), 'export const createProjectPlugin = () => ({ ios: {} });\n'),
+    /ios has no build\(\) function/,
+    MODULE_REMEDY,
+  ],
+  [
+    'an ios object without a required member',
     (at: string) =>
       write(
         join(at, 'plugin.mjs'),
         `const BUNDLE_ID = 'x';\nexport const createProjectPlugin = () => ({ ios: { ...${IOS}, result: undefined } });\n`,
       ),
     /ios has no result\(\) function/,
+    MODULE_REMEDY,
+  ],
+  [
+    'an optional member that is not a function',
+    (at: string) =>
+      write(
+        join(at, 'plugin.mjs'),
+        `const BUNDLE_ID = 'x';\nexport const createProjectPlugin = () => ({ ios: { ...${IOS}, doctor: [] } });\n`,
+      ),
+    /ios\.doctor is not a function/,
+    MODULE_REMEDY,
   ],
   [
     'a member that returns the wrong shape',
@@ -586,17 +610,21 @@ test.each([
         `const BUNDLE_ID = 42;\nexport const createProjectPlugin = () => ({ ios: ${IOS} });\n`,
       ),
     /its ios\.bundleId\(\) returned 42, which is not what it declares/,
+    () => 'Fix ios.bundleId() in the plugin at ',
   ],
-])('%s refuses the operation, naming the plugin and the reason', async (_, change, reason) => {
-  const at = plugin('fixture', '');
-  change(at);
-  setPlugins(at);
-  const own = root('fixture', { [MARKER]: '' });
-  const failure = await refusal(useIos(own, async (project) => project.bundleId()));
-  expect(failure).toMatchObject({ code: 'STIM_NO_PROJECT' });
-  expect(failure.message.startsWith(`The plugin fixture cannot serve the Fixture project at ${own}: `)).toBe(true);
-  expect(failure.message).toMatch(reason);
-});
+])(
+  '%s refuses the operation, naming the plugin, the reason and where to check it',
+  async (_, change, reason, remedy) => {
+    const at = plugin('fixture', '');
+    change(at);
+    setPlugins(at);
+    const own = root('fixture', { [MARKER]: '' });
+    const failure = await refusal(useIos(own, async (project) => project.bundleId()));
+    expect(failure).toMatchObject({ code: 'STIM_NO_PROJECT', remedy: expect.stringContaining(remedy(own)) });
+    expect(failure.message.startsWith(`The plugin fixture cannot serve the Fixture project at ${own}: `)).toBe(true);
+    expect(failure.message).toMatch(reason);
+  },
+);
 
 test.skipIf(process.platform === 'win32')('a module linked out of the plugin directory is refused', async () => {
   const at = plugin('fixture', '');
@@ -625,9 +653,9 @@ test('a build program that is not an absolute path refuses the build', async () 
   if (!match) throw new Error('the fixture plugin does not match its root');
   await withIosOperationScope(processContext(own), async (scope) => {
     const { ios } = await loadPluginIos(match, own, scope);
-    await expect(ios.build({ root: own, configuration: null, simulator: null, arch: 'all', env: {} })).rejects.toThrow(
-      /its ios\.build\(\) returned the program "build\.sh", not an absolute path/,
-    );
+    await expect(
+      ios.build({ root: own, scheme: undefined, configuration: null, simulator: null, arch: 'all', env: {} }),
+    ).rejects.toThrow(/its ios\.build\(\) returned the program "build\.sh", not an absolute path/);
     expect(await ios.incremental(own, null, {})).toBeUndefined();
   });
 });

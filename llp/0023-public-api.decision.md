@@ -143,17 +143,27 @@ release like the other two.
   and calls `createProjectPlugin(host)` once. The host exposes the project root,
   an abort signal and an `exec` that runs programs in the root with no shell
   through the parent Stim process. The factory returns `ios` (`ProjectPluginIos`).
-  Its members provide plain data for the bundle id, scheme and configuration
-  checks, simulator needs, the build program and environment, and the app and
-  diagnostics read from its output.
+  Its required members, `build` and `result`, give the build program and
+  environment for the selected scheme, configuration, simulator and
+  architecture, and the app and diagnostics read from its output. Optional
+  members give the scheme and configuration check, the bundle id, simulator
+  needs, whether a build is incremental, doctor findings and the reason the
+  build is not cached; a member left out takes the default its type states:
+  every scheme and configuration accepted, no bundle id, no simulator need,
+  unknown incrementality, no findings, and a reason naming the plugin.
   Stim keeps the simulator, the build's process, the launch, the cache
   decision and the logs, and runs the build through
   [LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations). A
   module that is missing, resolves outside the directory, fails to import,
-  lacks the export or a member, throws, or returns a value of the wrong shape
-  refuses the operation with `STIM_NO_PROJECT`, naming the plugin and the
-  reason; Stim never falls back to another integration. A plugin's iOS build
-  is never cached or offloaded.
+  lacks the export or a required member, has an optional member that is not
+  a function, throws, or returns a value of the wrong shape refuses the
+  operation with `STIM_NO_PROJECT`, naming the plugin and the reason; Stim
+  never falls back to another integration. When the module fails to load or
+  its factory or `ios` object has the wrong shape, the remedy sends the
+  author to `stim doctor --platform ios` in the project folder, which loads
+  the module; `stim plugin test` does not import it. When a member throws or
+  returns the wrong shape, the remedy names that member. A plugin's iOS
+  build is never cached or offloaded.
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains
@@ -168,9 +178,10 @@ release like the other two.
   which accepted D2 as shown: "The module returns plain data; Stim keeps the
   simulator, cache and launch code". The factory export and its name, the
   host object's members, the field names `module` and `targets.ios`, the
-  `ProjectPluginIos` members, the worker lifecycle, the two limits, the
-  refusal code and the module path check in `stim plugin test` are choices
-  of the pull request.
+  `ProjectPluginIos` members, which of them are optional and their
+  defaults, the worker lifecycle, the two limits, the refusal code and its
+  remedies, and the module path check in `stim plugin test` are choices of
+  the pull requests for #6680 and #6717.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
@@ -270,6 +281,10 @@ declaration and union branch, and whether it sits in a parameter list.
   or a `StimClient` method, and the types those reach.
 - An added optional parameter, a wider union and a new enum value are
   additive, as the JSON rule says. A narrower one breaks.
+- In `stim/plugin`, a member of an object a plugin builds that becomes
+  optional, with nothing else on its line changed, is additive: a plugin
+  that still supplies it keeps working. The reverse, and the same change in
+  a type Stim hands a plugin or in the `stim` report, break.
 - A wider union in a type Stim builds and hands to a plugin breaks, because
   an existing plugin never handled the new value.
 - Grouping parentheses in a type, as in `type StimBuildOptions = ((A & {`, are

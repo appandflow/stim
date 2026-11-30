@@ -34,7 +34,9 @@ function reason(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
 }
 
-function failure(plugin: PluginMatch, root: string, why: string): Error {
+type FailureKind = 'manifest' | 'module' | { member: string };
+
+function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKind = 'manifest'): Error {
   const shipped = shippedPluginName(plugin.reference) !== null;
   return Object.assign(
     new Error(`The plugin ${plugin.package} cannot serve the ${plugin.project.name} project at ${root}: ${why}.`),
@@ -43,7 +45,11 @@ function failure(plugin: PluginMatch, root: string, why: string): Error {
       projectPluginFailure: true,
       remedy: shipped
         ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
-        : `Fix the plugin at ${plugin.dir} (stim plugin test ${plugin.dir} checks its package.json), then retry.`,
+        : typeof kind === 'object'
+          ? `Fix ios.${kind.member}() in the plugin at ${plugin.dir}, then retry.`
+          : kind === 'module'
+            ? `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor --platform ios in ${root} to check that it loads.`
+            : `Fix the plugin at ${plugin.dir} (stim plugin test ${plugin.dir} checks its package.json), then retry.`,
     },
   );
 }
@@ -196,41 +202,57 @@ function describe(value: unknown): string {
 function checkedIos(
   worker: KitWorker,
   cacheIneligible: string,
-  fail: (why: string) => Error,
+  fail: (why: string, kind: FailureKind) => Error,
   invoke: ReturnType<typeof execHost>['invoke'],
 ): IosPlugin {
   const call = async <T>(
     member: keyof Omit<IosPlugin, 'cacheIneligible'>,
     args: unknown[],
     valid: (value: unknown) => value is T,
+    fallback?: () => T,
   ): Promise<T> => {
+    if (fallback && !worker.members.includes(member)) return fallback();
     const value = await invoke(async () => {
       try {
         return await worker.call(member, ...args);
       } catch (error) {
-        throw fail(`its ios.${member}() failed: ${reason(error)}`);
+        throw fail(`its ios.${member}() failed: ${reason(error)}`, { member });
       }
     });
-    if (!valid(value)) throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`);
+    if (!valid(value))
+      throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`, { member });
     return value;
   };
   return {
     cacheIneligible,
     configurationProblem: (scheme, configuration) =>
-      call('configurationProblem', [scheme, configuration], (value) => value === null || isProblem(value)),
-    bundleId: (root) => call('bundleId', [root], (value) => value === null || isString(value)),
+      call(
+        'configurationProblem',
+        [scheme, configuration],
+        (value) => value === null || isProblem(value),
+        () => null,
+      ),
+    bundleId: (root) =>
+      call(
+        'bundleId',
+        [root],
+        (value) => value === null || isString(value),
+        () => null,
+      ),
     simulator: (root) =>
       call(
         'simulator',
         [root],
         (value): value is Awaited<ReturnType<IosPlugin['simulator']>> =>
           value === null || (isJsonObject(value) && isString(value.reason) && isProblem(value.buildOnly)),
+        () => null,
       ),
     incremental: (root, configuration, env) =>
       call(
         'incremental',
         [root, configuration, moduleEnv(env)],
         (value) => value === undefined || typeof value === 'boolean',
+        () => undefined,
       ),
     build: async (input) => {
       const built = await call(
@@ -244,7 +266,9 @@ function checkedIos(
           isEnv(value.env),
       );
       if (!isAbsolute(built.argv[0]))
-        throw fail(`its ios.build() returned the program ${JSON.stringify(built.argv[0])}, not an absolute path`);
+        throw fail(`its ios.build() returned the program ${JSON.stringify(built.argv[0])}, not an absolute path`, {
+          member: 'build',
+        });
       return built;
     },
     result: (run) =>
@@ -273,6 +297,7 @@ function checkedIos(
                   isString(finding.detail) &&
                   (finding.fix === null || isString(finding.fix)),
               ),
+            () => [],
           )
         ).map(({ level, title, detail, fix }) => ({
           level,
@@ -319,7 +344,7 @@ export async function loadPluginIos(
   scope?: IosOperationScope,
   lexicalStart: string = root,
 ): Promise<IosPluginSource> {
-  const fail = (why: string) => failure(plugin, root, why);
+  const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind);
   if (!scope) throw fail('an iOS operation is required to run its module');
 
   const shipped = shippedPluginName(plugin.reference);
@@ -375,14 +400,20 @@ export async function loadPluginIos(
     checkCleanup();
   });
   const { worker, module, version, name } = await opening;
-  if ('unavailable' in worker) throw fail(worker.unavailable);
-  if (!worker.project) throw fail('the worker returned no iOS project metadata');
+  if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
+  if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
   return {
     id: plugin.project.id,
     name,
     version,
     buildTool: module,
-    ios: checkedIos(worker, worker.project.cacheIneligible, fail, invoke),
+    ios: checkedIos(
+      worker,
+      worker.project.cacheIneligible ??
+        `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
+      fail,
+      invoke,
+    ),
     offload: LOCAL_ONLY,
   };
 }

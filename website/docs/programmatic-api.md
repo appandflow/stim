@@ -281,19 +281,30 @@ the plugin's own module:
 - The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
   `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
   the project root with no shell and returns its exit code and output.
-- It returns `{ ios }` (`ProjectPluginIos`): plain functions that give the
-  app's bundle id, check `--scheme` and `--configuration`, return the build's
-  program (an absolute path, which may be inside the project), arguments and
-  environment, and read the built `.app` from the build's output. Each
-  member can return data directly or in a Promise. The build receives the
-  effective simulator artifact architecture in `arch` (`arm64`, `x86_64`,
-  or `all` for a universal simulator app).
+- It returns `{ ios }` (`ProjectPluginIos`), plain functions over plain
+  data. Two are required: `build` returns the build's program (an absolute
+  path, which may be inside the project), arguments and environment, and
+  `result` reads the built `.app` from the build's output. `build` receives the `--scheme` given
+  in `scheme`, the configuration, and the effective simulator artifact
+  architecture in `arch` (`arm64`, `x86_64`, or `all` for a universal
+  simulator app). The others are optional, and Stim uses a default for any
+  that is left out: `configurationProblem` checks `--scheme` and
+  `--configuration` (default: accept both), `bundleId` gives the app's bundle
+  id (default: none), `simulator` says why a build needs a simulator of its
+  own (default: no such need), `incremental` (default: unknown), `doctor`
+  (default: no findings), and the string `cacheIneligible`, why the build is
+  not cached (default: a reason naming the plugin). Each function can return
+  data directly or in a Promise.
 - `stim ios` boots the workspace's own simulator, runs that build, installs
   the app and launches it as a native process with no Metro. The build is
   never cached and never runs on a build machine.
 - A module that is missing, fails to load, throws or returns the wrong shape
   stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
-  `stim doctor` reports the same.
+  When the module fails to load or its `ios` object has the wrong shape, the
+  remedy points to `stim doctor --platform ios`, run from the project folder,
+  which loads the module and reports the same; `stim plugin test` does not
+  import the module. When a function throws or returns the wrong shape, the
+  remedy names it.
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains

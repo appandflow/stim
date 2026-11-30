@@ -153,6 +153,7 @@ export async function runPluginIosBuild(
   { id, ios }: IosPluginSource,
   {
     root,
+    scheme,
     configuration,
     simulator,
     arch = 'all',
@@ -163,6 +164,7 @@ export async function runPluginIosBuild(
     scope,
   }: {
     root: string;
+    scheme?: string;
     configuration: string | null;
     simulator: string | null;
     arch?: Parameters<IosPlugin['build']>[0]['arch'];
@@ -173,7 +175,7 @@ export async function runPluginIosBuild(
     scope?: IosOperationScope;
   },
 ): Promise<IosCompileResult> {
-  const { argv, env: buildEnv } = await ios.build({ root, configuration, simulator, arch, env });
+  const { argv, env: buildEnv } = await ios.build({ root, scheme, configuration, simulator, arch, env });
   const run = await runCaptured({
     cmd: argv[0],
     args: argv.slice(1),
@@ -225,6 +227,7 @@ async function compile(
   const run = (simulator: string | null) =>
     runPluginIosBuild(source, {
       root,
+      scheme: context.buildScheme,
       configuration: context.configuration,
       simulator,
       arch: context.target.arch ?? context.target.keyArch ?? 'all',

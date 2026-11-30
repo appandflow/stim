@@ -17,6 +17,7 @@ const PROJECT_MEMBERS = [
   'result',
   'doctor',
 ] as const satisfies readonly (keyof ProjectPluginIos)[];
+const REQUIRED_PROJECT_MEMBERS: readonly string[] = ['build', 'result'] satisfies readonly (keyof ProjectPluginIos)[];
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
@@ -42,7 +43,7 @@ export type KitReply =
       moduleId: string | null;
       members: string[];
       moduleMembers: string[];
-      project?: { cacheIneligible: string };
+      project?: { cacheIneligible?: string };
     }
   | { type: 'failed'; message: string }
   | { type: 'result'; seq: number; value: unknown }
@@ -168,7 +169,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     return post({ type: 'failed', message: `the module did not load: ${reason(error)}` });
   }
   let instance: Record<string, unknown>;
-  let projectMetadata: { cacheIneligible: string } | undefined;
+  let projectMetadata: { cacheIneligible?: string } | undefined;
   const projectMethods = new Map<string, Member>();
   try {
     const factoryInput = project
@@ -182,12 +183,14 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       if (!isRecord(ios)) throw new Error('returned no ios object');
       for (const name of PROJECT_MEMBERS) {
         const method = ios[name];
-        if (!isMember(method)) throw new Error(`ios has no ${name}() function`);
-        projectMethods.set(name, method);
+        if (isMember(method)) projectMethods.set(name, method);
+        else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`ios has no ${name}() function`);
+        else if (method !== undefined) throw new Error(`ios.${name} is not a function`);
       }
       const { cacheIneligible } = ios;
-      if (typeof cacheIneligible !== 'string') throw new Error('ios.cacheIneligible is not a string');
-      projectMetadata = { cacheIneligible };
+      if (cacheIneligible !== undefined && typeof cacheIneligible !== 'string')
+        throw new Error('ios.cacheIneligible is not a string');
+      projectMetadata = cacheIneligible === undefined ? {} : { cacheIneligible };
       instance = ios;
     } else {
       if (!isRecord(made) || typeof made[idMember] !== 'string')
@@ -203,7 +206,9 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       type: 'ready',
       id: project ? project.id : (instance[idMember] as string),
       moduleId: typeof module.id === 'string' ? module.id : null,
-      members: project ? [...PROJECT_MEMBERS] : capabilities.filter((name) => typeof instance[name] === 'function'),
+      members: project
+        ? [...projectMethods.keys()]
+        : capabilities.filter((name) => typeof instance[name] === 'function'),
       moduleMembers: moduleCapabilities.filter((name) => typeof lookup(module, name).value === 'function'),
       ...(projectMetadata === undefined ? {} : { project: projectMetadata }),
     });
