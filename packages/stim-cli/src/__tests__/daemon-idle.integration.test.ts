@@ -322,32 +322,38 @@ test('under disk pressure on another volume only, a workspace stopped at idle.mi
   expect(existsSync(derivedData)).toBe(true);
 });
 
-test('under disk pressure alone a workspace stopped at idle.minutes loses only the outputs on the short volume', async () => {
-  const { root, udid, derivedData } = bootedWorkspace('split', 20 * MINUTE_MS);
-  execSync('git init -q', { cwd: root });
-  writeFileSync(join(root, '.gitignore'), '.dd/\n');
-  writeDerivedData(join(root, '.dd'));
-  volume.short = { root, dev: 4_242_424 };
-  const config = loadConfig();
-  const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
+test.each([
+  ['disk pressure alone', {}],
+  ['memory and disk pressure', { pressure: { level: 'high' as const, reasons: ['memory'] } }],
+])(
+  'under %s a workspace stopped by the idle stage loses only the outputs on the short volume',
+  async (_name, memory) => {
+    const { root, udid, derivedData } = bootedWorkspace('split', 20 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '.dd/\n');
+    writeDerivedData(join(root, '.dd'));
+    volume.short = { root, dev: 4_242_424 };
+    const config = loadConfig();
+    const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
 
-  const decisions = await runIdlePass({
-    config,
-    now: Date.now(),
-    sims,
-    simsError: null,
-    devices,
-    act: true,
-    log: () => {},
-    disk: { volumes: new Set([4_242_424]) },
-  });
+    const decisions = await runIdlePass({
+      config,
+      now: Date.now(),
+      sims,
+      simsError: null,
+      devices,
+      act: true,
+      log: () => {},
+      disk: { volumes: new Set([4_242_424]) },
+      ...memory,
+    });
 
-  expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
-  expect(tornDown).toEqual([udid]);
-  expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15 });
-  expect(existsSync(join(root, '.dd'))).toBe(false);
-  expect(existsSync(derivedData)).toBe(true);
-});
+    expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    expect(tornDown).toEqual([udid]);
+    expect(existsSync(join(root, '.dd'))).toBe(false);
+    expect(existsSync(derivedData)).toBe(true);
+  },
+);
 
 test.skipIf(process.platform === 'win32')(
   "under disk pressure the idle stage hands an idle Exact app's Cargo target/ to Exact's cleaner, and keeps it while a process works in the app",

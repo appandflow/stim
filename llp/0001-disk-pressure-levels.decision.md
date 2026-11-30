@@ -1001,6 +1001,8 @@ when space runs short.
 
 Maintainer decision: "cool lets work on those", 2026-11-30, approving the fix idea above: the idle threshold stops devices and servers only, and build outputs go at `idle.dormantDays`, under disk pressure on their volume, or over a size cap.
 
+In that quote, "the fix idea above" is the fix idea of #6721.
+
 Chosen by the implementer of #6721, not the maintainer: under disk pressure
 the idle stage keeps its own short-volume delete instead of leaving it to
 rung 1. Rung 1 reads the devices measured at the start of the tick, so it does
