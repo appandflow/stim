@@ -433,7 +433,7 @@ async function enterIdleStage(
             await recordStage(path, minutes, shutDown, freed);
             const idle = Math.floor(again.decision.idleMs / MINUTE_MS);
             const restore = revivable(path) ? 'stim revive' : 'stim ios or stim android';
-            const deleted = disk
+            const deleted = outputs.paths.length
               ? `deleted ${formatSize(freed)} of regenerable build outputs on volumes short of disk`
               : 'its build outputs stay';
             const msg = `no activity for ${idle} minutes (${thresholdWhy(input, minutes)}; last: ${again.decision.last.basis}): ${stopped.summary}; ${deleted}${outputs.kept.length ? `; ${outputs.kept.join('; ')}` : ''}. Run ${restore} to resume it.`;
