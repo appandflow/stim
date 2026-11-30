@@ -403,66 +403,66 @@ test.skipIf(process.platform === 'win32')(
         failure: { code: 'STIM_NO_PROJECT' },
       });
       expect(existsSync(sentinel)).toBe(false);
+
+      const doctor = run(['doctor', '--platform', 'ios']);
+      expect(doctor.stdout).toContain('native folder owned by a React Native or Expo project');
+      expect(existsSync(sentinel)).toBe(false);
+      expect(JSON.parse(run(['doctor']).stdout)).toMatchObject({ project: target });
+      expect(existsSync(sentinel)).toBe(false);
+
+      for (const pwd of [link, `${jump}/..`]) {
+        const android = run(['android', '--plan'], pwd);
+        expect(android.status).toBe(0);
+        expect(JSON.parse(android.stdout)).toMatchObject({
+          platform: 'android',
+          missReason: { summary: expect.stringContaining('@stim-cli/plugin-godot') },
+        });
+      }
+
+      const caseAlias = join(base, 'EXTERNAL');
+      const androidDoctor = run(['doctor', '--platform', 'android'], existsSync(caseAlias) ? caseAlias : target);
+      expect(JSON.parse(androidDoctor.stdout)).toMatchObject({ project: target });
+
+      const ownerAlias = join(base, 'APP');
+      const iosDoctor = run(['doctor', '--platform', 'ios'], existsSync(ownerAlias) ? ownerAlias : owner, owner);
+      expect(JSON.parse(iosDoctor.stdout)).toMatchObject({ project: owner });
+
+      for (const pwd of [owner, `${jump}/..`]) {
+        expect(run(['ios', '--plan'], pwd).stdout).toContain('fixture imported');
+        expect(existsSync(sentinel)).toBe(true);
+        rmSync(sentinel);
+      }
+
+      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+      writeFileSync(
+        join(pluginDir, 'package.json'),
+        JSON.stringify({
+          name: 'fixture',
+          stimPlugin: {
+            kinds: { project: 2 },
+            project: {
+              id: 'fixture',
+              name: 'Fixture',
+              markers: ['project.godot'],
+              module: 'plugin.mjs',
+              targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
+            },
+          },
+        }),
+      );
+      for (const pwd of [target, link]) {
+        const android = run(['android', '--plan'], pwd);
+        expect(android.status).toBe(0);
+        expect(JSON.parse(android.stdout)).toMatchObject({
+          platform: 'android',
+          missReason: { summary: expect.stringContaining('fixture') },
+        });
+      }
+      expect(JSON.parse(run(['ios', '--plan'], link).stdout)).toMatchObject({ code: 'STIM_NO_PROJECT' });
+      expect(existsSync(sentinel)).toBe(false);
     } finally {
       killStimdUnder(base);
     }
-
-    const doctor = run(['doctor', '--platform', 'ios']);
-    expect(doctor.stdout).toContain('native folder owned by a React Native or Expo project');
-    expect(existsSync(sentinel)).toBe(false);
-    expect(JSON.parse(run(['doctor']).stdout)).toMatchObject({ project: target });
-    expect(existsSync(sentinel)).toBe(false);
-
-    for (const pwd of [link, `${jump}/..`]) {
-      const android = run(['android', '--plan'], pwd);
-      expect(android.status).toBe(0);
-      expect(JSON.parse(android.stdout)).toMatchObject({
-        platform: 'android',
-        missReason: { summary: expect.stringContaining('@stim-cli/plugin-godot') },
-      });
-    }
-
-    const caseAlias = join(base, 'EXTERNAL');
-    const androidDoctor = run(['doctor', '--platform', 'android'], existsSync(caseAlias) ? caseAlias : target);
-    expect(JSON.parse(androidDoctor.stdout)).toMatchObject({ project: target });
-
-    const ownerAlias = join(base, 'APP');
-    const iosDoctor = run(['doctor', '--platform', 'ios'], existsSync(ownerAlias) ? ownerAlias : owner, owner);
-    expect(JSON.parse(iosDoctor.stdout)).toMatchObject({ project: owner });
-
-    for (const pwd of [owner, `${jump}/..`]) {
-      expect(run(['ios', '--plan'], pwd).stdout).toContain('fixture imported');
-      expect(existsSync(sentinel)).toBe(true);
-      rmSync(sentinel);
-    }
-
-    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
-    writeFileSync(
-      join(pluginDir, 'package.json'),
-      JSON.stringify({
-        name: 'fixture',
-        stimPlugin: {
-          kinds: { project: 2 },
-          project: {
-            id: 'fixture',
-            name: 'Fixture',
-            markers: ['project.godot'],
-            module: 'plugin.mjs',
-            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
-          },
-        },
-      }),
-    );
-    for (const pwd of [target, link]) {
-      const android = run(['android', '--plan'], pwd);
-      expect(android.status).toBe(0);
-      expect(JSON.parse(android.stdout)).toMatchObject({
-        platform: 'android',
-        missReason: { summary: expect.stringContaining('fixture') },
-      });
-    }
-    expect(JSON.parse(run(['ios', '--plan'], link).stdout)).toMatchObject({ code: 'STIM_NO_PROJECT' });
-    expect(existsSync(sentinel)).toBe(false);
   },
   20_000,
 );
