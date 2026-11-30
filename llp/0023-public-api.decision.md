@@ -111,6 +111,10 @@ release like the other two.
   recognition. An ordinary Node manifest or the rootless browser adapter
   alone does not establish a built-in project folder. If the exclusion
   blocks the plugin's iOS operation, Stim reports `STIM_NO_PROJECT`.
+  Maintainer decision: "No, block it in all built-in project folders", 2026-11-29
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7286853100)),
+  answering whether a plugin may run for iOS in a folder that holds all its
+  markers where a built-in integration handles only Android.
   For React Native and Expo native folders, Stim checks for an app ancestor
   whose conventional `ios` or `android` directory resolves to the same folder.
   It considers ancestors of the supplied path and the resolved folder.
