@@ -369,7 +369,12 @@ async function homePasses(
       ...(pressure.memory !== 'normal' ? { pressure: { level: pressure.memory, reasons: pressure.reasons } } : {}),
       // @ref LLP 0001#each-rung-frees-only-the-volumes-under-pressure -- the idle stage deletes outputs on short volumes only
       ...(pressure.disk !== 'normal'
-        ? { disk: { volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high') } }
+        ? {
+            disk: {
+              volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high'),
+              critical: pressure.disk === 'critical',
+            },
+          }
         : {}),
     }),
   );
@@ -904,7 +909,7 @@ export async function runForcedLadder({
         await runIdlePass({
           ...reading,
           act,
-          disk,
+          disk: { ...disk, critical: level === 'critical' },
           // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
           ...(pressure.memory === 'normal' ? {} : { pressure: { level, reasons: [why] } }),
         }),

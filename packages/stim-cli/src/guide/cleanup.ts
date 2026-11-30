@@ -1910,7 +1910,8 @@ WORKSPACE BUILD OUTPUTS
   pressure ladder at high or critical: for a workspace with
   nothing running idle 2 minutes or more, and, for the outputs on a volume
   short of disk, in the idle stage of a running one. The idle stage at
-  idle.minutes, or 2 minutes under memory pressure, deletes none otherwise.
+  idle.minutes (at most 15 at critical disk), or 2 minutes under memory
+  pressure, deletes none otherwise.
   It prints the bytes freed per category.
   Idle idle.dormantDays, a Cargo target/ goes but its keypairs (\`stim
   guide cleanup gc\`); an Exact app's goes through Exact's own cleaner

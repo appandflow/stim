@@ -34,7 +34,14 @@ import {
   type IdleStopDecision,
 } from '../stimd/passes/idle-stop.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
-import { IDLE_SETTING, idleKeep, idleScope, PRESSURE_IDLE_MS, type IdleKeepFacts } from '../policy/idle.ts';
+import {
+  CRITICAL_DISK_IDLE_MS,
+  IDLE_SETTING,
+  idleKeep,
+  idleScope,
+  PRESSURE_IDLE_MS,
+  type IdleKeepFacts,
+} from '../policy/idle.ts';
 import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { onShortVolume } from '../stimd/passes/unowned.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
@@ -73,9 +80,10 @@ export interface IdlePassInput {
    * Set while disk raises the level: the idle stage deletes the build outputs of the workspaces it stops that lie on
    * `volumes`, and without `pressure` an agent-device command holds a workspace for 10 minutes, for a workspace whose
    * checkout or Stim workspace folder is on one of `volumes`. Without `volumes`, every volume counts as short. Unset,
-   * the idle stage deletes no output.
+   * the idle stage deletes no output. With `critical`, the disk level is critical and the idle threshold is at most
+   * `CRITICAL_DISK_IDLE_MS`.
    */
-  disk?: { volumes?: ReadonlySet<number> };
+  disk?: { volumes?: ReadonlySet<number>; critical?: boolean };
   /** A workspace the pass never takes: the one the running command belongs to. */
   protectedRoot?: string;
   /** The daemon tick's context, whose reads run without blocking its event loop. */
@@ -88,16 +96,17 @@ type Candidate =
   | { runs: true; kept: string }
   | { runs: true; idleMs: number; minutes: number; serving: boolean; booted: OwnedDeviceActivity[] };
 
-function thresholdName(input: Pick<IdlePassInput, 'pressure'>): string {
-  return input.pressure
-    ? `the ${PRESSURE_IDLE_MS / MINUTE_MS}-minute idle threshold of ${input.pressure.level} pressure`
-    : IDLE_SETTING;
+const CRITICAL_DISK_IDLE = `${IDLE_SETTING}, at most ${CRITICAL_DISK_IDLE_MS / MINUTE_MS} under critical disk pressure`;
+
+function thresholdName(input: Pick<IdlePassInput, 'pressure' | 'disk'>): string {
+  if (input.pressure)
+    return `the ${PRESSURE_IDLE_MS / MINUTE_MS}-minute idle threshold of ${input.pressure.level} pressure`;
+  return input.disk?.critical ? CRITICAL_DISK_IDLE : IDLE_SETTING;
 }
 
-function thresholdWhy(input: Pick<IdlePassInput, 'pressure'>, minutes: number): string {
-  return input.pressure
-    ? `pressure level ${input.pressure.level}: ${input.pressure.reasons.join('; ')}`
-    : `${IDLE_SETTING} is ${minutes}`;
+function thresholdWhy(input: Pick<IdlePassInput, 'pressure' | 'disk'>, minutes: number): string {
+  if (input.pressure) return `pressure level ${input.pressure.level}: ${input.pressure.reasons.join('; ')}`;
+  return input.disk?.critical ? `${CRITICAL_DISK_IDLE}: ${minutes}` : `${IDLE_SETTING} is ${minutes}`;
 }
 
 /** Whether the workspace's checkout or its Stim workspace folder lies on one of `volumes`. */
@@ -161,6 +170,8 @@ async function candidate(path: string, project: ProjectRecord, input: IdlePassIn
     orphan,
     hosted: hostedFacts(path),
     pressured: Boolean(input.pressure),
+    // @ref LLP 0001#the-idle-stop-waits-an-hour -- critical disk keeps the 15-minute stop
+    diskCritical: input.disk?.critical === true,
   });
   if ('kept' in threshold) return { runs: true, kept: threshold.kept };
   const seen = new Set(booted.flatMap((device) => (device.kind === 'android' ? [device.id] : [])));

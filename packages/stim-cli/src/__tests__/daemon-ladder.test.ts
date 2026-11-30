@@ -251,6 +251,29 @@ describe('the idle stage under pressure (rung 1)', () => {
     },
   );
 
+  test.each([
+    { level: 'critical', freeGib: 1, outcome: 'idle', state: 'Shutdown', kept: false },
+    { level: 'normal', freeGib: 500, outcome: 'active', state: 'Booted', kept: true },
+  ])('at $level disk with memory normal, a workspace idle 30 minutes is stopped only at critical', async (row) => {
+    const { root, udid, outputs } = withOutputs('break', 30 * MINUTE_MS);
+    const disk = [{ volume: '/', freeMb: row.freeGib * 1024, device: statSync(home).dev }];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+      measurement: { disk, memory, load1: 0, cores: 8, bootedSimulators: 1, runningEmulators: null, interaction: null },
+      sims,
+      simsError: null,
+      devices: await devicesNow(),
+    }));
+
+    const passes = await runHomePasses({ act: true, log });
+
+    expect(passes.workspaces).toEqual([expect.objectContaining({ path: root, outcome: row.outcome })]);
+    expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.state);
+    expect(existsSync(outputs)).toBe(row.kept);
+  });
+
   test('a forced stim gc --pressure high with memory normal stops a workspace only past idle.minutes', async () => {
     const recent = withOutputs('recent', 3 * MINUTE_MS);
     const old = withOutputs('old', 70 * MINUTE_MS);

@@ -487,8 +487,9 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         runtime entry-point or dev-menu overrides or auto-fix
                         them. See \`guide metro\` for warmup behavior.
   idle.minutes          minutes without activity before the workspace goes
-                        idle (default 60; 0 never). Activity is a Stim
-                        command, a Metro bundle, manifest or HMR request, an
+                        idle (default 60, at most 15 at critical disk;
+                        0 never). Activity is a Stim command, a Metro
+                        bundle, manifest or HMR request, an
                         agent-device action, an input stim-server forwarded to
                         one of its devices, a stim device lock, or a person
                         using its frontmost Simulator, Device Hub or emulator

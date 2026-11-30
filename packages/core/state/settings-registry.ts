@@ -494,7 +494,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: EVERY,
     default: 60,
     description:
-      'Minutes without activity before a workspace goes idle: its dev server stops with its port kept and its owned simulators and emulators shut down. Its regenerable build outputs stay unless disk is short on their volume, and go at idle.dormantDays or over maintenance.workspaceOutputsMaxGb; stim revive resumes it. 0 turns the idle and dormant stages off',
+      'Minutes without activity before a workspace goes idle, at most 15 while disk is critical: its dev server stops with its port kept and its owned simulators and emulators shut down. Its regenerable build outputs stay unless disk is short on their volume, and go at idle.dormantDays or over maintenance.workspaceOutputsMaxGb; stim revive resumes it. 0 turns the idle and dormant stages off',
   },
   {
     // @ref LLP 0001#one-idle-day-reduces-a-workspace -- the maintainer chose one day

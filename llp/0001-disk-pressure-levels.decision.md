@@ -976,9 +976,9 @@ maintainer, following the reason LLP 0003 gives for rung 9.
 The idle stage stops a workspace's dev server and shuts down its owned devices
 after 2 minutes without activity, instead of `idle.minutes`, only while the
 memory level is high or critical. Disk pressure alone leaves the idle stage at
-`idle.minutes`, in the stim-daemon and in `stim gc`, a forced `--pressure` run
-included: the 2-minute stop needs memory measured above normal, and otherwise
-the idle pass still runs at `idle.minutes`.
+`idle.minutes`, at most 15 minutes at critical (The idle stop waits an hour), in
+the stim-daemon and in `stim gc`, a forced `--pressure` run included: the
+2-minute stop needs memory measured above normal.
 
 - Disk pressure keeps the 10-minute activity window of an agent-device command,
   in the stim-daemon and a measured `stim gc` for a workspace on a short
@@ -1044,8 +1044,10 @@ idle stage's action, as the acting run reports them.
 `idle.minutes` defaults to 60: a workspace with no activity for an hour goes
 idle, its dev server stopped and its owned devices shut down. The 2-minute
 threshold under memory pressure (The 2-minute idle stop is for memory) and
-`idle.dormantDays` do not change. Under disk pressure alone, a running workspace
-nobody uses reaches the ladder's rungs after that hour.
+`idle.dormantDays` do not change. While the disk level is critical, the
+threshold for a workspace on a short volume is 15 minutes, or `idle.minutes`
+when that is lower, in the stim-daemon and in a `stim gc --pressure critical`.
+At high disk pressure it stays `idle.minutes`.
 
 Reason: at 15 minutes an ordinary break stopped Metro and the simulator, and the
 next run had to revive both. Memory pressure still stops an idle workspace after
@@ -1053,6 +1055,13 @@ next run had to revive both. Memory pressure still stops an idle workspace after
 build outputs already stay until dormancy (The idle stop keeps build outputs).
 
 Maintainer decision: "can we update default to 60", 2026-11-30, quoted on [#6734](https://github.com/appandflow/stim/issues/6734).
+
+Reason for the critical cap: the ladder's rungs skip a running workspace, and
+the `STIM_LOW_DISK` gate refuses a run after one daemon tick. At 60 minutes a
+workspace idle 30 minutes kept its build outputs below the hard floor, and a run
+that the 15-minute stop would have admitted was refused (#6737).
+
+Maintainer decision: "ok lets do 3", 2026-11-30, quoted on [#6737](https://github.com/appandflow/stim/pull/6737#issuecomment-7295701845), choosing the 15-minute threshold at critical disk pressure.
 
 ## The folders a build wrote are measured by the daemon
 

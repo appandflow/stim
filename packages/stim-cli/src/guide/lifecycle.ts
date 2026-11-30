@@ -2638,7 +2638,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        its own volume is still short, even when a cache step failed
     1. idle stage: memory pressure idles every workspace idle 2 minutes or
        more now (\`guide metro\`, IDLE STOP), disk pressure alone at
-       idle.minutes; only disk pressure deletes the outputs of the workspaces
+       idle.minutes (at most 15 at critical); only disk pressure deletes the outputs of the workspaces
        it stops, on a short volume; outputs of workspaces with nothing running
        go, but a checkout whose only output is a Cargo target/ is not read
     4. dormant stage now: at high for workspaces idle 10 minutes, at critical
