@@ -91,7 +91,7 @@ const broadRootsBlocked = (env: NodeJS.ProcessEnv): string[] =>
       `maintenance.managedFolders entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
   );
 
-/** The idle stage the next daemon tick runs at normal pressure, as a dry run at normal lists it; empty otherwise. */
+/** The idle stage the next daemon tick runs at normal pressure, which a dry run at normal lists as kept; empty otherwise. */
 async function idleStagePreview(
   level: PressureLevel,
   act: boolean,
@@ -102,7 +102,12 @@ async function idleStagePreview(
   onPhase('idle', 'previewing the idle stage of the next daemon pass');
   // @ref LLP 0001#stim-gc-deletes-by-default -- a dry run previews the idle stage the next daemon pass runs
   return (await previewIdleStage(operation)).map((action) =>
-    Object.assign(fromLadder(action), { rung: null, reason: 'no activity for idle.minutes' }),
+    Object.assign(fromLadder(action), {
+      rung: null,
+      outcome: 'kept' as const,
+      reason: 'no activity for idle.minutes',
+      detail: `the next daemon tick stops it, not stim gc: ${action.detail}`,
+    }),
   );
 }
 

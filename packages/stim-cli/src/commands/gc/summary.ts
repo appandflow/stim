@@ -135,6 +135,13 @@ export function formatGcSummary(
     for (const reason of run.blocked) lines.push(`  ${reason}`);
     for (const action of reported) lines.push(`  ${action.target}: ${action.detail}`);
   }
+  const idle = run.actions.filter((action) => action.kind === 'idle-stage' && action.outcome === 'kept');
+  if (idle.length) {
+    lines.push(`The next daemon tick, not stim gc, stops ${plural(idle.length, 'idle workspace')}:`);
+    for (const action of idle.slice(0, LARGEST_SHOWN))
+      lines.push(`  ${action.bytes || action.partial ? `${formatSize(action)}  ` : ''}${action.target}`);
+    if (idle.length > LARGEST_SHOWN) lines.push(`  and ${idle.length - LARGEST_SHOWN} more`);
+  }
   const usage = run.usage.slice(0, LARGEST_SHOWN + 2);
   const others = run.actions.filter((action) => action.kind === 'clean-tool-cache' && action.outcome === 'kept');
   if (usage.length || others.length) {

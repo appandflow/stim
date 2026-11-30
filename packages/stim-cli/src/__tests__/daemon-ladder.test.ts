@@ -321,6 +321,12 @@ describe('the idle stage under pressure (rung 1)', () => {
     const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
     vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
     vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+      measurement: { disk, memory, load1: 0, cores: 8, bootedSimulators: 2, runningEmulators: null, interaction: null },
+      sims,
+      simsError: null,
+      devices: await devicesNow(),
+    }));
 
     const run = await runMaintenanceAtLevel({ act: false });
 
@@ -329,7 +335,7 @@ describe('the idle stage under pressure (rung 1)', () => {
       expect.objectContaining({
         rung: null,
         target: old.root,
-        outcome: 'would',
+        outcome: 'kept',
         reason: 'no activity for idle.minutes',
         detail: expect.stringContaining('idle.minutes is 15'),
         bytes: 4096,
