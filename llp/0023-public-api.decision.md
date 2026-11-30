@@ -101,7 +101,8 @@ release like the other two.
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
   checks. Plain `stim doctor` can include iOS checks. Discovery, unrelated
-  commands and Android-only doctor leave the module unloaded.
+  commands, Android-only doctor and machine-access requests leave the module
+  unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
   Native, Expo and their conventional native subfolders, Exact, Swift packages,

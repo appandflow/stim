@@ -1010,6 +1010,56 @@ test('access requests without an explicit ticket generate one shared capability 
   }
 });
 
+test('access requests import no iOS project plugin module where the iOS doctor does', async () => {
+  const item = fixture('access-plugin');
+  const plugin = join(scratch, 'access-plugin-module');
+  const sentinel = join(scratch, 'access-plugin-imported');
+  mkdirSync(plugin);
+  writeFileSync(join(item.root, 'fixture.marker'), '');
+  writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'off' }, plugins: [plugin] }));
+  writeFileSync(
+    join(plugin, 'package.json'),
+    JSON.stringify({
+      name: 'fixture',
+      stimPlugin: {
+        kinds: { project: 2 },
+        project: {
+          id: 'fixture',
+          name: 'Fixture',
+          markers: ['fixture.marker'],
+          module: 'plugin.mjs',
+          targets: { ios: {} },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(plugin, 'plugin.mjs'),
+    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, 'imported');\nthrow new Error('the sentinel module ran');\n`,
+  );
+  const probe = vi.spyOn(git, 'gitQuietAsync').mockResolvedValue(null);
+  const io = vi.spyOn(tailnet, 'doctorIo').mockReturnValue({
+    status: () => ({ BackendState: 'Running', Self: { HostName: 'client' }, Peer: {} }),
+    hello: async () => ({ error: { code: 'unknown-secret', message: 'Awaiting worker approval.' } }),
+  });
+  const client = createStim({ projectRoot: item.root, home: item.home, env: item.env });
+  try {
+    const access = await trackRead((signal) => client.requestMachineAccess({ signal, ticket: 't'.repeat(42) + 'A' }));
+    expect(existsSync(sentinel)).toBe(false);
+    expect(access).toMatchObject({ project: item.root, platform: 'ios' });
+    expect(access.findings).not.toContainEqual(expect.objectContaining({ title: expect.stringContaining('fixture') }));
+
+    const doctor = await trackRead((signal) => client.doctor({ signal, platform: 'ios' }));
+    expect(existsSync(sentinel)).toBe(true);
+    expect(doctor.findings).toContainEqual(
+      expect.objectContaining({ title: 'The plugin fixture cannot load', detail: expect.stringContaining('sentinel') }),
+    );
+  } finally {
+    io.mockRestore();
+    probe.mockRestore();
+  }
+});
+
 test('invalid access-request tickets refuse before inspecting machines or writing credentials', async () => {
   const item = fixture('access-invalid');
   const io = vi.spyOn(tailnet, 'doctorIo');

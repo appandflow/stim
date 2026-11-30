@@ -416,6 +416,7 @@ async function prepareDoctor(
   registry: Pick<ProjectRegistry, 'selectDoctor'>,
   operation?: StimContext,
   lexicalStart: string | null | undefined = operation?.projectRoot,
+  withoutModules = false,
 ): Promise<PreparedDoctor> {
   const settingsContext = await projectSettingsContextAsync(root, undefined, {
     env: operation?.env ?? process.env,
@@ -424,7 +425,7 @@ async function prepareDoctor(
   const machineSettings = readMachineSettings(settingsContext);
   const settings = machineSettings.corrupt ? null : machineSettings.settings;
   const selected = registry.selectDoctor(root, platform, lexicalStart);
-  const doctors = await selected.load();
+  const doctors = await selected.load(withoutModules);
   return { settingsContext, machineSettings, settings, selected, doctors };
 }
 
@@ -638,7 +639,8 @@ export async function readDoctorReport(
   );
   if (!found) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
   const root = found;
-  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart);
+  // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a machine-access request leaves the module unloaded
+  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart, requestAccess);
   return assembleDoctorReport(
     root,
     { platform, fix: requestAccess },

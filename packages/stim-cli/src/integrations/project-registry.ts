@@ -67,7 +67,7 @@ export interface ProjectRegistry {
     platform?: 'ios' | 'android',
     lexicalStart?: string | null,
   ): {
-    load: () => Promise<ProjectDoctor[]>;
+    load: (withoutModules?: boolean) => Promise<ProjectDoctor[]>;
     platforms: ('ios' | 'android')[];
     problem: ProjectProblem | null;
   };
@@ -213,12 +213,12 @@ function doctorSelection(
     platforms: problem
       ? []
       : accepted.flatMap(({ operation }) => (operation === 'ios' || operation === 'android' ? [operation] : [])),
-    load: async () =>
+    load: async (withoutModules = false) =>
       problem
         ? []
         : Promise.all(
             [...providers.values()].flatMap(({ match, operations: served }) =>
-              match.doctor ? [match.doctor(served)] : [],
+              match.doctor && !(withoutModules && match.iosModulePackage) ? [match.doctor(served)] : [],
             ),
           ),
   };
