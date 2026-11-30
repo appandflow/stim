@@ -1016,7 +1016,10 @@ test('access requests import no iOS project plugin module where the iOS doctor d
   const sentinel = join(scratch, 'access-plugin-imported');
   mkdirSync(plugin);
   writeFileSync(join(item.root, 'fixture.marker'), '');
-  writeFileSync(join(item.home, 'config.json'), JSON.stringify({ daemon: { mode: 'off' }, plugins: [plugin] }));
+  writeFileSync(
+    join(item.home, 'config.json'),
+    JSON.stringify({ daemon: { mode: 'off' }, plugins: [plugin], remote: { machines: ['mini'] } }),
+  );
   writeFileSync(
     join(plugin, 'package.json'),
     JSON.stringify({
@@ -1039,14 +1042,22 @@ test('access requests import no iOS project plugin module where the iOS doctor d
   );
   const probe = vi.spyOn(git, 'gitQuietAsync').mockResolvedValue(null);
   const io = vi.spyOn(tailnet, 'doctorIo').mockReturnValue({
-    status: () => ({ BackendState: 'Running', Self: { HostName: 'client' }, Peer: {} }),
+    status: () => ({
+      BackendState: 'Running',
+      Self: { HostName: 'client' },
+      Peer: { mini: { ID: 'mini', DNSName: 'mini.tail1.ts.net', TailscaleIPs: ['100.64.0.7'], OS: 'macOS' } },
+    }),
     hello: async () => ({ error: { code: 'unknown-secret', message: 'Awaiting worker approval.' } }),
   });
+  const ticket = 't'.repeat(42) + 'A';
   const client = createStim({ projectRoot: item.root, home: item.home, env: item.env });
   try {
-    const access = await trackRead((signal) => client.requestMachineAccess({ signal, ticket: 't'.repeat(42) + 'A' }));
+    const access = await trackRead((signal) => client.requestMachineAccess({ signal, ticket }));
     expect(existsSync(sentinel)).toBe(false);
     expect(access).toMatchObject({ project: item.root, platform: 'ios' });
+    expect(JSON.parse(readFileSync(join(item.home, 'build-machines.json'), 'utf8')).machines).toEqual([
+      expect.objectContaining({ state: 'pending', ticket }),
+    ]);
     expect(access.findings).not.toContainEqual(expect.objectContaining({ title: expect.stringContaining('fixture') }));
 
     const doctor = await trackRead((signal) => client.doctor({ signal, platform: 'ios' }));
