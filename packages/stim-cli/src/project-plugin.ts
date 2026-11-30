@@ -85,29 +85,39 @@ type Awaitable<T> = T | Promise<T>;
 /**
  * The iOS build of a project type, as plain functions over plain data. Stim keeps the simulator, the launch, the logs
  * and the build's process: it runs the program `build` returns and reads the app `result` names.
- * Each method can return its data directly or in a Promise.
+ * Each method can return its data directly or in a Promise. `build` and `result` are required; Stim uses the stated
+ * default for any other member the object leaves out.
  */
 export interface ProjectPluginIos {
-  /** Why Stim never caches this project's builds. */
-  cacheIneligible: string;
-  /** Why the `--scheme` and `--configuration` given cannot build this project; null when they can. */
-  configurationProblem(
+  /** Why Stim never caches this project's builds. Default: a sentence naming the plugin and the project type. */
+  cacheIneligible?: string;
+  /**
+   * Why the `--scheme` and `--configuration` given cannot build this project; null when they can. Default: null, so
+   * every scheme and configuration reaches `build`.
+   */
+  configurationProblem?(
     scheme: string | undefined,
     configuration: string | null | undefined,
   ): Awaitable<{ message: string; remedy: string } | null>;
-  /** The app's bundle id, read before a build; null when the project does not say. */
-  bundleId(root: string): Awaitable<string | null>;
-  /** Why a build needs a simulator of its own; Stim then refuses a hosted simulator and a build-only run. */
-  simulator(root: string): Awaitable<{ reason: string; buildOnly: { message: string; remedy: string } } | null>;
-  /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. */
-  incremental(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
+  /** The app's bundle id, read before a build; null when the project does not say. Default: null. */
+  bundleId?(root: string): Awaitable<string | null>;
+  /**
+   * Why a build needs a simulator of its own; Stim then refuses a hosted simulator and a build-only run. Default: null,
+   * no such need.
+   */
+  simulator?(root: string): Awaitable<{ reason: string; buildOnly: { message: string; remedy: string } } | null>;
+  /** Whether a build compiles on output an earlier build left; undefined when the project cannot tell. Default: undefined. */
+  incremental?(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
   /**
    * The build to run in `root` with no shell: `argv[0]` is an absolute path, which may be inside the project.
+   * `scheme` is the selected scheme, from `--scheme` or the `ios.scheme` setting, the value `configurationProblem`
+   * receives, or undefined for none.
    * `simulator` is the udid of the booted simulator the build runs next to, or null for none.
    * `arch` is the effective simulator artifact architecture, or `all` for a universal simulator app.
    */
   build(input: {
     root: string;
+    scheme: string | undefined;
     configuration: string | null;
     simulator: string | null;
     arch: 'arm64' | 'x86_64' | 'all';
@@ -119,8 +129,8 @@ export interface ProjectPluginIos {
     exitCode: number | null;
     error: string | null;
   }): Awaitable<{ app: string | null; diagnostics: string[] }>;
-  /** What `stim doctor` reports for a project of this type. */
-  doctor(): Awaitable<ProjectPluginFinding[]>;
+  /** What `stim doctor` reports for a project of this type. Default: no findings. */
+  doctor?(): Awaitable<ProjectPluginFinding[]>;
 }
 
 /** The targets a project plugin's module serves; `ios` when the manifest declares `targets.ios`. */

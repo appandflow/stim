@@ -394,12 +394,14 @@ containers. Stim skips loading if it cannot read project markers. Version 1 and
 manifest-only Android targets still yield per operation.
 
 createProjectPlugin(host) returns { ios }. Members return data or a Promise.
-The build names an absolute executable and receives arch (arm64, x86_64 or all).
+Only build and result are required; others have neutral defaults. build
+names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
 simulator, build and launch. Plugin iOS builds skip caching and offload.
 Startup and each member have separate 30-second limits. Module failures
-report STIM_NO_PROJECT and name the plugin. On exit Stim ends the worker
+report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
+the module. On exit Stim ends the worker
 and drains host.exec. The worker shares Stim's OS permissions. Directly
 spawned children are outside host.exec cleanup.
 

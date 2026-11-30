@@ -147,6 +147,44 @@ test('a new required member of an implemented interface, or of an object it retu
   ).toBe('additive');
 });
 
+const projectDeclarations = ({ members = [], inputKey = 'scheme' }) =>
+  `//#region src/project-plugin.d.ts
+declare const PROJECT_API_VERSION: 2;
+interface ProjectInput {
+  ${inputKey}: string;
+}
+interface ProjectPluginIos {
+  build(input: ProjectInput): string;
+${members.map((line) => `  ${line}`).join('\n')}
+}
+interface ProjectPluginModule {
+  createProjectPlugin(): ProjectPluginIos;
+}
+//#endregion
+export { PROJECT_API_VERSION, type ProjectPluginIos, type ProjectPluginModule };
+`;
+
+const project = (options, baseline) =>
+  apiReportVerdict({
+    baseline: normalizeDeclarations(projectDeclarations(baseline)),
+    current: normalizeDeclarations(projectDeclarations(options)),
+    notes: '',
+    produced: 'implemented',
+  }).status;
+
+test('a member a project plugin builds may become optional; one Stim hands it, or of another kind, may not', () => {
+  const baseline = { members: ['doctor(): string[];', 'label: string;'] };
+  expect(project({ members: ['doctor?(): string[];', 'label?: string;'] }, baseline)).toBe('additive');
+  expect(project(baseline, { members: ['doctor?(): string[];', 'label?: string;'] })).toBe('breaking');
+  expect(project({ members: ['doctor?(): string;', 'label: string;'] }, baseline)).toBe('breaking');
+  expect(project({ inputKey: 'scheme?' }, {})).toBe('breaking');
+  expect(plugin({ files: ['size?: number;'] }, { files: ['size: number;'] })).toBe('breaking');
+  expect(plugin({ members: ['close?(): Promise<void>;'] }, { members: ['close(): Promise<void>;'] })).toBe('breaking');
+  expect(stim(root({ client: ['gc?(): Promise<void>;'] }), root({ client: ['gc(): Promise<void>;'] })).status).toBe(
+    'breaking',
+  );
+});
+
 test('a new required member of a type a caller passes in breaks; one of a type Stim returns does not', () => {
   const baseline = root({});
   expect(stim(root({ start: ['projectName: string;'] }), baseline).status).toBe('breaking');

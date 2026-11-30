@@ -100,10 +100,10 @@ function fixture(source: string): string {
   return root;
 }
 
-function plan(root: string, controller = new AbortController()) {
+function plan(root: string, controller = new AbortController(), options: { scheme?: string } = {}) {
   return readIosBuildPlan(
     processContext(root, controller.signal),
-    { remoteBuild: 'local' },
+    { remoteBuild: 'local', ...options },
     {
       ...DEFAULT_DEPS,
       hostPlatform: () => 'darwin',
@@ -228,6 +228,58 @@ test.each([
     expect(readFileSync(join(built.appPath, 'arch'), 'utf8')).toBe(compiled);
   },
 );
+
+test('a module with only build and result plans, builds with the scheme given, and reports no doctor findings', async () => {
+  mockDarwinCompilerHost();
+  const root = fixture(`export const createProjectPlugin = (host) => ({ ios: {
+    build: ({ scheme }) => ({
+      argv: [process.execPath, '-e', "require('node:fs').writeFileSync('Fixture.app/scheme', process.argv[1])", String(scheme)],
+      env: {},
+    }),
+    result: () => ({ app: host.root + '/Fixture.app', diagnostics: [] }),
+  } });`);
+  const app = join(root, 'Fixture.app');
+  mkdirSync(app);
+  writeFileSync(
+    join(app, 'Info.plist'),
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.fixture</string></dict></plist>',
+  );
+
+  const planned = await plan(root);
+  expect(planned).toMatchObject({ platform: 'ios', outcome: expect.anything() });
+  expect(planned).not.toHaveProperty('bundleId');
+  const context = { ...processContext(root), output: vi.fn<ReturnType<typeof processContext>['output']>() };
+  const built = await buildIosOperation(context, root, { scheme: 'App', remoteBuild: 'local' });
+  expect(built).toMatchObject({ bundleId: 'dev.stim.fixture' });
+  expect(readFileSync(join(built.appPath, 'scheme'), 'utf8')).toBe('App');
+  const [doctor] = await projectRegistry.selectDoctor(root, 'ios').load();
+  expect(
+    await doctor?.inspect({
+      root,
+      options: { platform: 'ios', operation: processContext(root) },
+      settings: {},
+      optimizations: null,
+      platforms: ['ios'],
+      repoRoot: null,
+    }),
+  ).toEqual([]);
+});
+
+test.each([
+  { flag: undefined, selected: 'Shared' },
+  { flag: 'App', selected: 'App' },
+])('with ios.scheme set, the plan checks the selected scheme $selected', async ({ flag, selected }) => {
+  const root = fixture(`export const createProjectPlugin = () => ({ ios: {
+    configurationProblem: (scheme) =>
+      scheme === ${JSON.stringify(selected)} ? null : { message: 'checked ' + scheme, remedy: 'Pick a scheme.' },
+    build: () => ({ argv: [process.execPath], env: {} }),
+    result: () => ({ app: null, diagnostics: [] }),
+  } });`);
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ ios: { scheme: 'Shared' } }));
+  const planned = await plan(root, undefined, flag === undefined ? {} : { scheme: flag });
+  expect(planned).toMatchObject({ platform: 'ios' });
+  expect(planned).not.toHaveProperty('refusal');
+});
 
 test.each([
   ['nonzero exit', '[process.execPath, "-e", "process.exit(23)"]', 'compiler exit: 23'],
