@@ -863,8 +863,9 @@ The stim-daemon keeps the machine healthy on its own (`daemon.mode`, on by
 default), on every Mac, whether this app runs or not: `stim start`, `ios`,
 `android`, `web`, `macos` and `revive` start it, and it exits once nothing runs
 in the Stim home. A workspace with no activity for `idle.minutes` goes idle: its
-dev server stops, its owned simulators and emulators shut down and its
-regenerable build outputs are deleted, which `stim revive` brings back. After
+dev server stops and its owned simulators and emulators shut down, which
+`stim revive` brings back. Its build outputs stay unless disk runs short on
+their volume. After
 `idle.dormantDays` (1 day) it is reduced to its minimal size: its owned devices and build
 outputs are deleted and, in a linked worktree, its `node_modules` and `ios/Pods`, which the
 next Stim command in it restores with `stim worktree warm`. Once a day it clears the

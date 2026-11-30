@@ -180,13 +180,15 @@ describe('the idle stage under pressure (rung 1)', () => {
   });
 
   function tick(
-    cause: 'disk' | 'memory' | 'both',
+    cause: 'none' | 'disk' | 'memory' | 'both',
     drive: (device: OwnedDeviceActivity) => OwnedDeviceActivity = (device) => device,
   ) {
-    const disk = [{ volume: '/', freeMb: (cause === 'memory' ? 500 : 30) * 1024, device: statSync(home).dev }];
+    const disk = [
+      { volume: '/', freeMb: (cause === 'memory' || cause === 'none' ? 500 : 30) * 1024, device: statSync(home).dev },
+    ];
     const memory = {
       level: 'normal' as const,
-      availableBytes: (cause === 'disk' ? 8 : 1) * 1024 ** 3,
+      availableBytes: (cause === 'disk' || cause === 'none' ? 8 : 1) * 1024 ** 3,
       totalBytes: 16 * 1024 ** 3,
     };
     vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
@@ -219,8 +221,32 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(passes.workspaces).toEqual([expect.objectContaining({ path: root, outcome: row.outcome })]);
     expect(readIdleStage(readWorkspaceState(root))?.idleMinutes ?? null).toBe(row.idleMinutes);
     expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.state);
-    expect(existsSync(outputs)).toBe(row.state === 'Booted');
+    expect(existsSync(outputs)).toBe(true);
   });
+
+  test.each(['disk pressure on their volume', 'idle.dormantDays'])(
+    'a workspace stopped at idle.minutes keeps its build outputs until %s takes them',
+    async (reason) => {
+      const { root, udid, outputs } = withOutputs('break', 20 * MINUTE_MS);
+      tick('none');
+
+      expect((await runHomePasses({ act: true, log })).workspaces).toEqual([
+        expect.objectContaining({ path: root, outcome: 'idle' }),
+      ]);
+      expect(sims.find((sim) => sim.udid === udid)?.state).toBe('Shutdown');
+      expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15, freedBytes: 0 });
+      expect(existsSync(outputs)).toBe(true);
+
+      if (reason === 'idle.dormantDays') {
+        recordWorkspaceUse(root, new Date(Date.now() - 2 * DAY_MS));
+        await runDormantDependencies({ config: loadConfig(), act: true, log, devices: [], simsFailed: false });
+      } else {
+        tick('disk');
+        await runHomePasses({ act: true, log });
+      }
+      expect(existsSync(outputs)).toBe(false);
+    },
+  );
 
   test('a forced stim gc --pressure high with memory normal stops a workspace only past idle.minutes', async () => {
     const recent = withOutputs('recent', 3 * MINUTE_MS);
@@ -940,9 +966,11 @@ describe('the pressure ladder', () => {
 
       expect(existsSync(incremental)).toBe(false);
       expect(existsSync(join(target, 'debug', '.fingerprint'))).toBe(true);
-      expect(first.actions.map((action) => [action.rung, action.kind, action.target, action.outcome])).toEqual([
-        [3, 'trim-cargo', target, 'done'],
-      ]);
+      expect(
+        first.actions
+          .filter((action) => action.outcome !== 'kept')
+          .map((action) => [action.rung, action.kind, action.target, action.outcome]),
+      ).toEqual([[3, 'trim-cargo', target, 'done']]);
 
       fill();
       await runLadder(input(true, remeasure), pressure('high'));

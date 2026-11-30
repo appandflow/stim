@@ -498,7 +498,7 @@ describe('gc marks written by the lane', () => {
     const [candidate] = plan;
     if (!candidate) throw new Error('rung 1 planned nothing');
     const planned = await stoppedOutputs(candidate, config);
-    expect(planned).toEqual({ paths: [build], kept: [] });
+    expect(planned).toEqual({ paths: [build], targets: [], kept: [] });
     const mark = readGcMark(idle);
     expect(mark?.candidates).toEqual([
       { kind: 'outputs', path: build, device: expect.any(Number), bytes: 4096, measuredAt },

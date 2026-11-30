@@ -289,14 +289,15 @@ end the job with \`stim stop\`.
   (default 15; 0 never stops), the stim-daemon moves it into the idle stage
   in one pass under its native-run and metro-start locks, after deciding
   again: it stops the dev server, keeping its port reservation and launch
-  records; shuts the owned simulators and emulators down, ending their log
-  collectors; and deletes the workspace's regenerable build outputs (its
-  derived-data and other workspace build directories, the in-tree
+  records; and shuts the owned simulators and emulators down, ending their log
+  collectors. Only under disk pressure does it delete the workspace's
+  regenerable build outputs on a short volume (its derived-data and other workspace build directories, the in-tree
   android/app/build, android/build, android/.gradle, .build, the CMake
   directories android/.cxx and android/<module>/.cxx, a .dd directory
   laid out as Xcode DerivedData (a Build/ directory beside ModuleCache.noindex
   or Logs/), and an Exact app's Cargo target/ that git ignores, and the Metro store unless another running dev
-  server shares it). ios/build stays: pod install writes generated sources
+  server shares it); otherwise they stay until idle.dormantDays or their cap.
+  ios/build stays: pod install writes generated sources
   there. Xcode output under any other name stays too; gc reports it. Activity is
   the newest of a Stim command in the workspace (start, ios, android, reload,
   revive, logs, worktree warm) or the end of its native run; a Metro bundle,

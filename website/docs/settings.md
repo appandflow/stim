@@ -120,8 +120,8 @@ stim settings set android.installImages never --scope machine
 - `concurrency.maxIosDevices`, `concurrency.maxAndroidDevices`,
   `concurrency.maxMacosApps`: tighter caps per platform.
 - `idle.minutes` (default `15`): after this long without activity a workspace
-  goes idle. Its dev server stops, its devices shut down and its build outputs
-  are deleted; `stim revive` resumes it. `0` keeps everything running.
+  goes idle. Its dev server stops and its devices shut down; its build outputs
+  stay unless disk runs short on their volume. `stim revive` resumes it. `0` keeps everything running.
 - A booted iOS simulator takes roughly 1 to 2 GB of RAM, an Android emulator
   2 to 3 GB.
 

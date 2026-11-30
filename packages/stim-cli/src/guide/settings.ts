@@ -494,10 +494,10 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         using its frontmost Simulator, Device Hub or emulator
                         window; device logs, in-app logs, dev server output
                         and log file times are not. Idle, the stim-daemon
-                        stops the dev server with its port kept, shuts the
-                        owned simulators and emulators down, and deletes the
-                        workspace's regenerable build outputs; \`stim
-                        revive\` resumes it. 0 also turns the dormant stage
+                        stops the dev server with its port kept and shuts the
+                        owned simulators and emulators down; its build
+                        outputs stay unless disk is short on their volume.
+                        \`stim revive\` resumes it. 0 also turns the dormant stage
                         off for the workspace. Machine or project layers.
                         See \`guide lifecycle budget\`.
   idle.dormantDays      days without activity before a workspace goes

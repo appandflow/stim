@@ -223,7 +223,8 @@ larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
 Rung 1 leaves out a checkout whose only output is a Cargo `target/`: rung 1
-never deletes a `target/`, so reading the evidence of that checkout bought
+deletes a `target/` only in a registered Stim workspace (The idle stop keeps
+build outputs), so reading the evidence of other such checkouts bought
 nothing.
 
 Reason: on 2026-11-19 a pass at high spent 327 s and then 132 s in rung 1's
@@ -931,11 +932,10 @@ the storage roots its deletion searches), each cache and Cargo `target/`, each
 versions, TMPDIR leftovers and trash. A dormant workspace is taken only when
 its Stim workspace folder, whose logs it archives, or an owned device's data
 lies on such a volume, and loses only the devices there. Rung 8 and rung 9 take an item only on a volume
-under the critical level (LLP 0003). Under pressure from disk alone, the
-activity pass, which then stops a workspace at `idle.minutes`, deletes only
-the outputs on such a volume of a workspace with its checkout or Stim
-workspace folder there, and all outputs of any other; memory pressure idles
-every workspace and deletes all its outputs. The ladder a build runs for its
+under the critical level (LLP 0003). Under disk pressure the
+activity pass deletes only the outputs on such a volume of the workspaces it
+stops; memory pressure alone idles every workspace and deletes none of its
+outputs (The idle stop keeps build outputs). The ladder a build runs for its
 headroom (LLP 0006) plans its Cargo trim at high and treats only the build's
 volume as short. The Gradle, Kotlin and watchman stops relieve memory and are
 not gated. `stim gc --pressure` treats every volume as short; `stim gc` at the
@@ -978,6 +978,42 @@ Maintainer decision: "I feel like we maybe too agressively stop metro / sims
 on low disk, those are more RAM based I think no? Unless we need to stop the
 worktree in order to free disk space maybe we should only stop fast on low
 RAM?", then "lets do all 4", 2026-11-19.
+
+## The idle stop keeps build outputs
+
+The idle stage, at `idle.minutes` or at 2 minutes under memory pressure, stops
+a workspace's dev server and shuts down its owned devices, and deletes no build
+output. Its regenerable build outputs go at `idle.dormantDays` (One idle day
+reduces a workspace), over `maintenance.workspaceOutputsMaxGb`, or under disk
+pressure on their volume. Under disk pressure the idle stage deletes the
+outputs of the workspaces it stops that lie on a volume under
+`disk.minFreeGb` (every volume in a forced `stim gc --pressure`), and rung 1
+takes those of workspaces already stopped, a registered workspace's
+recognised Exact or tagged Cargo `target/` included, whole through the Cargo
+delete (LLP 0005), as the idle stage took it before; a discovered checkout's
+`target/` stays with rung 3's trims. When memory and disk are both above
+normal, the idle stage gets both: the 2-minute threshold and the short-volume
+delete. A locked worktree keeps its outputs, as in every other step. The
+dormant step leaves the Metro store, so a stopped workspace's store goes only
+under disk pressure or over its cap.
+
+Reason: with the default of 15 minutes a break cost a cold native rebuild while
+the disk had room, and memory pressure, which lowers the threshold to 2
+minutes, deleted outputs, which frees no memory (#6721). Idle workspaces now
+hold their outputs' disk until dormancy; the disk-pressure steps reclaim it
+when space runs short.
+
+Maintainer decision: "cool lets work on those", 2026-11-30, approving the fix idea above: the idle threshold stops devices and servers only, and build outputs go at `idle.dormantDays`, under disk pressure on their volume, or over a size cap.
+
+In that quote, "the fix idea above" is the fix idea of #6721.
+
+Chosen by the implementer of #6721, not the maintainer: under disk pressure
+the idle stage keeps its own short-volume delete instead of leaving it to
+rung 1. Rung 1 reads the devices measured at the start of the tick, so it does
+not take a workspace that the same tick stopped, and after a ladder pass that
+freed nothing the next waits up to 15 minutes at high (A ladder pass that frees
+nothing waits). The `stim gc --dry-run` preview counts those outputs on the
+idle stage's action, as the acting run reports them.
 
 ## The folders a build wrote are measured by the daemon
 
