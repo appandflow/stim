@@ -1,4 +1,4 @@
-import { clientProjectRoot, engineOptions, facadeClient, StimError } from './api/facade.ts';
+import { clientProjectRoot, engineOptions, facadeClient, StimError, verifiedClientProjectPath } from './api/facade.ts';
 import type { RunOp } from './api/engine-route.ts';
 import { RUN_OP_WIRE } from './api/run-op-version.ts';
 import type { EngineClient, EngineOptions, StimClient, StimFailure, StimOptions } from './api/types.ts';
@@ -63,7 +63,8 @@ export type {
 export function createStim(options: StimOptions): StimClient {
   const projectRoot = clientProjectRoot(options, ['buildCacheDir', options.buildCacheDir]);
   const env = { ...(options.env ?? process.env) };
-  const ctx: EngineOptions = { ...engineOptions(options), projectRoot, env };
+  const lexicalProjectPath = verifiedClientProjectPath(options.projectRoot, projectRoot);
+  const ctx: EngineOptions = { ...engineOptions(options), projectRoot, lexicalProjectPath, env };
   let local: Promise<EngineClient> | undefined;
   const runLocal = async (name: string, args: unknown[]): Promise<unknown> => {
     local ??= import('./api/client.ts').then(({ createLocalStim }) => createLocalStim(ctx));

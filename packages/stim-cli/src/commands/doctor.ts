@@ -585,12 +585,16 @@ export async function repairDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   beforeRepair?: (workspace: string) => void,
+  lexicalStart?: string,
 ): Promise<{ report: DoctorReport; exitCode: 0 | 1 }> {
-  const root = projectRegistry.findProjectRoot(operation.projectRoot);
+  const root = projectRegistry.findProjectRoot(
+    operation.projectRoot,
+    platform === 'android' ? undefined : lexicalStart,
+  );
   if (!root) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
   beforeRepair?.(root);
   operation.signal.throwIfAborted();
-  const prepared = await prepareDoctor(root, platform, projectRegistry, operation);
+  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart);
   const exitCode = await repairDoctorProject(
     root,
     platform,
@@ -626,11 +630,15 @@ export async function readDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   requestAccess = false,
+  lexicalStart?: string,
 ): Promise<DoctorReport> {
-  const found = projectRegistry.findProjectRoot(operation.projectRoot);
+  const found = projectRegistry.findProjectRoot(
+    operation.projectRoot,
+    platform === 'android' ? undefined : lexicalStart,
+  );
   if (!found) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
   const root = found;
-  const prepared = await prepareDoctor(root, platform, projectRegistry, operation);
+  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart);
   return assembleDoctorReport(
     root,
     { platform, fix: requestAccess },

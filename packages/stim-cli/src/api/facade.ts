@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import type { ApiOperation } from '../run-operation.ts';
 import type {
   EngineDiagnosticsOptions,
@@ -55,6 +55,16 @@ export function clientProjectRoot(
     }
   }
   return projectRoot;
+}
+
+export function verifiedClientProjectPath(supplied: string, physical: string): string | undefined {
+  const normalized = resolve(supplied);
+  if (normalized === physical) return undefined;
+  try {
+    const root = realpathSync.native(physical);
+    if (realpathSync.native(supplied) === root && realpathSync.native(normalized) === root) return normalized;
+  } catch {}
+  return undefined;
 }
 
 // compat C33 until 2026-12-12

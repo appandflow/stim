@@ -76,9 +76,10 @@ export async function buildIosOperation(
   context: StimContext,
   root: string,
   options: IosBuildOptions,
+  lexicalStart?: string,
 ): Promise<IosBuildFacts> {
   const note = (line: string) => context.output('stderr', `${line}\n`);
-  const selected = projectRegistry.selectIos(root);
+  const selected = projectRegistry.selectIos(root, lexicalStart);
   if ('problem' in selected)
     throw Object.assign(new Error(selected.problem.message), {
       code: 'STIM_NO_PROJECT',

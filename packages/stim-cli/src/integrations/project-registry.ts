@@ -46,7 +46,7 @@ export interface ProjectIntegration {
 
 export interface ProjectRegistry {
   findProjectRoot(startDir: string, lexicalStart?: string): string | null;
-  projectProblem(root: string, operation: ProjectOperation): ProjectProblem | null;
+  projectProblem(root: string, operation: ProjectOperation, lexicalStart?: string): ProjectProblem | null;
   selectAndroid(
     root: string,
   ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
@@ -286,8 +286,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     return null;
   }
 
-  function projectProblem(from: string, operation: ProjectOperation): ProjectProblem | null {
-    const { root, matches } = inspectRoot(from);
+  function projectProblem(from: string, operation: ProjectOperation, lexicalStart?: string): ProjectProblem | null {
+    const { root, matches } = inspectRoot(from, lexicalStart);
     return ownedRootProblem(root, matches) ?? operationProblem(root, matches, operation);
   }
 

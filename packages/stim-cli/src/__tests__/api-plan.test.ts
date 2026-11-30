@@ -1,5 +1,5 @@
 import assert from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createStim } from '../api.ts';
@@ -75,6 +75,65 @@ test('concurrent plan clients isolate cache homes without changing caller contex
   expect(process.exitCode).toBe(exit);
   expect(['SIGINT', 'SIGTERM', 'exit'].map((name) => process.rawListeners(name))).toEqual(signals);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'SDK iOS operations preserve ownership through a supplied native alias',
+  async () => {
+    const owner = join(scratch, 'app');
+    const destination = join(scratch, 'external');
+    const alias = join(owner, 'ios');
+    const plugin = join(scratch, 'plugin');
+    const home = join(scratch, 'home');
+    const sentinel = join(scratch, 'imported');
+    for (const dir of [owner, destination, plugin, home]) mkdirSync(dir);
+    symlinkSync(destination, alias, 'dir');
+    writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+    writeFileSync(join(destination, 'fixture.marker'), '');
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [plugin] }));
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['fixture.marker'],
+            module: 'plugin.mjs',
+            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(plugin, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
+    );
+
+    const options = {
+      home,
+      admission: 'none',
+      env: { ...process.env, PWD: destination, STIM_NO_UPDATE_CHECK: '1' },
+    } as const;
+    const client = createStim({ ...options, projectRoot: alias });
+    expect(client.projectRoot).toBe(destination);
+    const ios = { platform: 'ios' } as const;
+    const refusal = 'owned by a React Native or Expo project';
+    await expect(client.plan(ios)).rejects.toThrow(refusal);
+    await expect(client.build(ios)).rejects.toThrow(refusal);
+    await expect(client.run(ios)).rejects.toThrow(refusal);
+    await expect(client.doctor(ios)).resolves.toMatchObject({
+      project: destination,
+      findings: expect.arrayContaining([expect.objectContaining({ detail: expect.stringContaining(refusal) })]),
+    });
+    expect(existsSync(sentinel)).toBe(false);
+
+    const direct = createStim({ ...options, projectRoot: destination });
+    await expect(direct.plan(ios)).rejects.toThrow('fixture imported');
+    expect(existsSync(sentinel)).toBe(true);
+  },
+);
 
 test.each([
   { setting: 'remote-only', env: undefined, preference: 'remote-only' },
