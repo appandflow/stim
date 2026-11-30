@@ -114,7 +114,9 @@ interface IosArtifactRequest {
   };
 }
 
-type IosArtifactDeps = Partial<Pick<IosDeps, 'hostPlatform'>> &
+type IosArtifactDeps = { localBuildHostRefusal?: ReturnType<typeof iosHostRefusal> } & Partial<
+  Pick<IosDeps, 'hostPlatform'>
+> &
   Pick<
     IosDeps,
     | 'loadCacheProvider'
@@ -221,7 +223,7 @@ export async function acquireIosArtifact(
   let hereReason = 'no remote machine is paired';
   let slotWaitMs: number | undefined;
   let builtOn: string | undefined;
-  const hostRefusal = d.hostPlatform ? iosHostRefusal(d.hostPlatform(), true) : null;
+  const hostRefusal = d.localBuildHostRefusal ?? (d.hostPlatform ? iosHostRefusal(d.hostPlatform(), true) : null);
   const fallBack = (
     reason: string,
     line: string = reason,
@@ -514,6 +516,7 @@ export async function acquireIosArtifact(
 
   /** Whether this build should leave this machine, before any machine is asked; null builds here. */
   async function placeBuild(): Promise<Candidate | null> {
+    if (d.localBuildHostRefusal) fail({ ...d.localBuildHostRefusal, build: buildFailure });
     if (cacheIneligible && !recipe.offload?.uncached) {
       if (namedBuildMachine(buildMachine) || hostRefusal) throw new OffloadRefusal(buildMachine, cacheIneligible);
       hereReason = cacheIneligible;

@@ -320,7 +320,37 @@ test.each([
     { project: 1 },
     /android holds "needsBootedDevice", which this stim does not know/,
   ],
-  ['another integer', godot, { project: 2 }, /speaks project 2, this stim speaks 1/],
+  ['another integer', godot, { project: 3 }, /speaks project 3, this stim speaks 1 and 2/],
+  [
+    'an iOS target with no module',
+    { ...godot, targets: { ios: {} } },
+    { project: 2 },
+    /module is missing; stimPlugin\.project\.targets\.ios is built by the module it names/,
+  ],
+  [
+    'a module with no iOS target',
+    { ...godot, module: 'plugin.mjs' },
+    { project: 2 },
+    /module names a module, and only stimPlugin\.project\.targets\.ios uses one/,
+  ],
+  [
+    'a module path that climbs out of the plugin directory',
+    { ...godot, module: '../plugin.mjs', targets: { ios: {} } },
+    { project: 2 },
+    /module is "\.\.\/plugin\.mjs"; it must be a relative path inside the plugin directory/,
+  ],
+  [
+    'an absolute module path',
+    { ...godot, module: '/tmp/plugin.mjs', targets: { ios: {} } },
+    { project: 2 },
+    /module is "\/tmp\/plugin\.mjs"; it must be a relative path/,
+  ],
+  [
+    'an iOS target with fields',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { build: {} } } },
+    { project: 2 },
+    /targets\.ios must be an empty object/,
+  ],
   ['another kind only', godot, { transport: 1 }, /is not a project plugin/],
 ])('a project plugin that declares %s is skipped, with the reason', (_, project, kinds, reason) => {
   for (const marker of ['project.godot', 'export_presets.cfg', 'addons/plugin.cfg']) write(join(dir, marker));

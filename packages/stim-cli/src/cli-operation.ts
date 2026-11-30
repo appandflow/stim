@@ -1,9 +1,24 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute, resolve } from 'node:path';
 import { ambientContext, configDir, withAmbientContext, type StimContext } from '@stim-cli/core';
 import { runId } from '@stim-cli/core/state';
 import { operationState } from './engine/operation-state.ts';
 
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 type Interrupt = keyof typeof EXIT_CODES;
+
+export function verifiedProjectPwd(cwd: string): string | undefined {
+  const pwd = process.env.PWD;
+  if (pwd && pwd !== cwd && isAbsolute(pwd)) {
+    try {
+      const physical = realpathSync.native(cwd);
+      const normalized = resolve(pwd);
+      if (realpathSync.native(pwd) === physical && (normalized === pwd || realpathSync.native(normalized) === physical))
+        return normalized;
+    } catch {}
+  }
+  return undefined;
+}
 
 /** A CLI context bound to `signal`; when omitted, reuse the current operation or create a fresh CLI context. */
 export function processContext(
@@ -33,9 +48,8 @@ export function processContext(
 export interface ProcessOperation {
   context: StimContext;
   /**
-   * Cancel the operation as `interrupt` would. A second cancel, or a first one no part of the operation drains,
-   * ends the process at once: with 130 or 143 when the operation acted on it, otherwise with the signal's default
-   * disposition.
+   * Cancel the operation as `interrupt` would. A second cancel skips an active managed compiler's grace period
+   * and lets its cleanup finish. Otherwise a second cancel or an undrained first cancel ends the process at once.
    */
   cancel(interrupt: Interrupt): void;
   /** The exit code a received interrupt asks for, or null. */
@@ -77,7 +91,10 @@ export function processOperation(
   const operation: ProcessOperation = {
     context,
     cancel(interrupt) {
-      if (received) return exitNow(EXIT_CODES[received]);
+      if (received) {
+        if (state.compilerEscalation) return state.compilerEscalation.abort();
+        return exitNow(EXIT_CODES[received]);
+      }
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());

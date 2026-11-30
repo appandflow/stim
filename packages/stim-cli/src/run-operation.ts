@@ -13,7 +13,13 @@ export type ApiOperation = Exclude<keyof EngineClient, 'projectRoot'>;
 
 export type OperationEntry = { cwd: string; env: NodeJS.ProcessEnv } & (
   | { caller: 'cli'; command: string; plan: boolean }
-  | { caller: 'api'; operation: ApiOperation | null; platform?: string; admission: Admission }
+  | {
+      caller: 'api';
+      operation: ApiOperation | null;
+      platform?: string;
+      admission: Admission;
+      lexicalStart?: string | null;
+    }
 );
 
 export type OperationRefusal = { code: string; message: string; remedy: string };
@@ -72,7 +78,11 @@ export async function runOperation(
   if (entry.caller === 'cli' && entry.plan) return { admitted: null, end: endCli };
   const creates = ['start', 'ios', 'android', 'web', 'macos', 'revive'].includes(operationCommand);
   if (entry.caller === 'api' && (operationCommand === 'ios' || operationCommand === 'android')) {
-    const problem = projectProblem(entry.cwd, operationCommand);
+    const problem = projectProblem(
+      entry.cwd,
+      operationCommand,
+      operationCommand === 'ios' ? entry.lexicalStart : undefined,
+    );
     if (problem) return { refusal: { code: 'STIM_NO_PROJECT', message: problem.message, remedy: problem.remedy } };
   } else if (creates && !findProjectRoot(entry.cwd)) {
     return entry.caller === 'cli' ? { admitted: null, end: endCli } : { admitted: null };

@@ -1,7 +1,9 @@
 import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { projectRootDirectories } from '@stim-cli/core/state';
+import { isPathPrefix, projectRootDirectories } from '@stim-cli/core/state';
+import { builtInProjectFolder } from './project-folder.ts';
 import type { AndroidProject } from './android-project.ts';
+import type { IosOperationScope } from './ios-operation-scope.ts';
 import type { IosProject } from './ios-project.ts';
 import type { MacosProject } from './macos-project.ts';
 import type { WebProject } from './web-project.ts';
@@ -22,37 +24,50 @@ interface ProjectMatch {
   application: boolean;
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
+  iosModulePackage?: string;
+  recognizesWithoutIos?: boolean;
+  recognizesWithoutModule?: boolean;
+  iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
   android?(resolved: ResolvedProjectSettings): Promise<AndroidProject>;
-  ios?(settings: SettingsObject): Promise<IosProject>;
+  ios?(settings: SettingsObject, scope?: IosOperationScope): Promise<IosProject>;
   macos?(): Promise<MacosProject>;
   web?(): Promise<WebProject>;
-  doctor?(): Promise<ProjectDoctor>;
+  /** `operations` are the operations this match was selected for at the root. */
+  doctor?(operations?: readonly ProjectOperation[]): Promise<ProjectDoctor>;
   validate?(operation: ProjectOperation): ProjectProblem | null | undefined;
 }
 
 export interface ProjectIntegration {
   id: string;
-  inspect(root: string): ProjectMatch | null;
+  inspect(root: string, lexicalStart?: string): ProjectMatch | null;
 }
 
 export interface ProjectRegistry {
-  findProjectRoot(startDir: string): string | null;
-  projectProblem(root: string, operation: ProjectOperation): ProjectProblem | null;
+  findProjectRoot(startDir: string, lexicalStart?: string | null): string | null;
+  projectProblem(root: string, operation: ProjectOperation, lexicalStart?: string | null): ProjectProblem | null;
   selectAndroid(
     root: string,
   ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
   selectIos(
     root: string,
-  ): { id: string; load: (settings: SettingsObject) => Promise<IosProject> } | { problem: ProjectProblem };
+    lexicalStart?: string | null,
+  ):
+    | {
+        id: string;
+        iosModulePackage?: string;
+        load: (settings: SettingsObject, scope?: IosOperationScope) => Promise<IosProject>;
+      }
+    | { problem: ProjectProblem };
   selectMacos(root: string): { load: () => Promise<MacosProject> } | { problem: ProjectProblem };
   selectWeb(root: string): { load: () => Promise<WebProject> } | { problem: ProjectProblem };
   selectDoctor(
     root: string,
     platform?: 'ios' | 'android',
+    lexicalStart?: string | null,
   ): {
-    load: () => Promise<ProjectDoctor[]>;
+    load: (withoutModules?: boolean) => Promise<ProjectDoctor[]>;
     platforms: ('ios' | 'android')[];
     problem: ProjectProblem | null;
   };
@@ -64,7 +79,7 @@ export interface ProjectRegistry {
 
 function canonicalPath(path: string): string {
   try {
-    return realpathSync(resolve(path));
+    return realpathSync.native(resolve(path));
   } catch {
     return resolve(path);
   }
@@ -92,7 +107,12 @@ function operationSelection(
         remedy: 'Run this from the directory of the app you intend to use, with one integration for this operation.',
       },
     };
-  if (providers.length === 1) return { match: providers[0]!.match };
+  if (providers.length === 1) {
+    const { match } = providers[0]!;
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module iOS is admitted only outside built-in project folders
+    if (operation === 'ios' && match.iosModuleRefusal) return { problem: match.iosModuleRefusal.problem };
+    return { match };
+  }
   return {
     problem: (results.find(({ match }) => match.application) ?? results[0])?.problem ?? {
       kind: 'not-an-app',
@@ -100,6 +120,52 @@ function operationSelection(
       remedy: 'Run this from the directory of a supported app.',
     },
   };
+}
+
+export function moduleIosProblem(root: string, plugin: string, lexicalStart: string = root): ProjectProblem | null {
+  return moduleIosRefusal(canonicalPath(root), plugin, lexicalStart)?.problem ?? null;
+}
+
+function moduleIosRefusal(root: string, plugin: string, from: string): ProjectMatch['iosModuleRefusal'] {
+  try {
+    const project = builtInProjectFolder(root, from);
+    if (!project) return undefined;
+    return {
+      nativeOwner: project.nativeOwner,
+      problem: {
+        kind: 'not-an-app',
+        message: `The plugin ${plugin} cannot serve iOS at ${root}. Stim recognises this as ${project.type}.`,
+        remedy: 'Run the plugin from its own project folder.',
+      },
+    };
+  } catch (error) {
+    return {
+      problem: {
+        kind: 'unreadable',
+        message: `Stim cannot determine the project type at ${root}: ${error instanceof Error ? error.message : String(error)}`,
+        remedy: 'Fix access to the project files and try again.',
+      },
+    };
+  }
+}
+
+export function moduleProjectAdmission(
+  root: string,
+  plugin: string,
+  from: string,
+  {
+    recognizesWithoutIos,
+    recognizesWithoutModule,
+  }: Pick<ProjectMatch, 'recognizesWithoutIos' | 'recognizesWithoutModule'>,
+): { iosModuleRefusal: ProjectMatch['iosModuleRefusal']; rootRefused: boolean } {
+  const canonicalRoot = canonicalPath(root);
+  const iosModuleRefusal = moduleIosRefusal(canonicalRoot, plugin, from);
+  const nativeOwner = iosModuleRefusal?.nativeOwner;
+  const rootRefused =
+    !!iosModuleRefusal &&
+    (!recognizesWithoutIos ||
+      (!!nativeOwner && !recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
+  return { iosModuleRefusal, rootRefused };
 }
 
 function operationProblem(
@@ -136,42 +202,94 @@ function doctorSelection(
           message: `No project integration recognizes an application at ${root}.`,
           remedy: 'Run this from the directory of a supported app.',
         }));
-  const providers = [...new Map(accepted.map(({ match }) => [match.id, match])).values()];
+  const providers = new Map<string, { match: ProjectMatch & { id: string }; operations: ProjectOperation[] }>();
+  for (const { operation, match } of accepted) {
+    const provider = providers.get(match.id) ?? { match, operations: [] };
+    provider.operations.push(operation);
+    providers.set(match.id, provider);
+  }
   return {
     problem,
     platforms: problem
       ? []
       : accepted.flatMap(({ operation }) => (operation === 'ios' || operation === 'android' ? [operation] : [])),
-    load: async () =>
-      problem ? [] : Promise.all(providers.flatMap((match) => (match.doctor ? [match.doctor()] : []))),
+    load: async (withoutModules = false) =>
+      problem
+        ? []
+        : Promise.all(
+            [...providers.values()].flatMap(({ match, operations: served }) =>
+              match.doctor && !(withoutModules && match.iosModulePackage) ? [match.doctor(served)] : [],
+            ),
+          ),
   };
 }
 
-function projectMatches(integrations: readonly ProjectIntegration[], root: string) {
+function projectMatches(integrations: readonly ProjectIntegration[], root: string, from: string) {
   return integrations.flatMap((integration) => {
-    const match = integration.inspect(root);
-    return match ? [{ id: integration.id, ...match }] : [];
+    const match = integration.inspect(root, from);
+    if (!match) return [];
+    const admission = match.iosModulePackage && moduleProjectAdmission(root, match.iosModulePackage, from, match);
+    return [
+      {
+        id: integration.id,
+        ...match,
+        ...(admission && admission.iosModuleRefusal && { iosModuleRefusal: admission.iosModuleRefusal }),
+        ...(admission && admission.rootRefused && { root: false as const, application: false }),
+      },
+    ];
   });
 }
 
 export function createProjectRegistry(integrations: readonly ProjectIntegration[]): ProjectRegistry {
-  const inspect = (root: string) => projectMatches(integrations, root);
+  const inspect = (root: string, from = root) => projectMatches(integrations, root, from);
 
-  function findProjectRoot(startDir: string, read = inspect): string | null {
+  function inspectRoot(from: string, lexicalStart: string | null = from) {
+    const root = canonicalPath(from);
+    const matches = inspect(root, resolve(lexicalStart ?? from));
+    if (lexicalStart === null) {
+      for (const match of matches) {
+        if (match.iosModulePackage && !match.iosModuleRefusal)
+          match.iosModuleRefusal = {
+            problem: {
+              kind: 'not-an-app',
+              message: `Stim cannot verify the supplied project path for the iOS plugin ${match.iosModulePackage}.`,
+              remedy:
+                'Upgrade the stim package in the SDK caller and pass the original project directory as projectRoot.',
+            },
+          };
+      }
+    }
+    return { root, matches };
+  }
+
+  function findProjectRoot(startDir: string, lexicalStart: string | null = startDir, read = inspect): string | null {
     let candidates: string[] = [];
     for (const root of projectRootDirectories(startDir)) {
-      const matches = read(root);
+      const matches = read(root, lexicalStart ?? startDir);
+      const owner = excludedNativeOwner(matches);
+      if (owner) return candidates[0] ?? owner;
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
-      candidates = candidates.filter((candidate) => !owned.has(candidate));
+      if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
       if (matches.some((match) => match.root === 'explicit')) return candidates[0] ?? root;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
     }
     return candidates[0] ?? null;
   }
 
+  function excludedNativeOwner(matches: ReturnType<typeof inspect>): string | undefined {
+    if (matches.some((match) => match.root === 'explicit' && match.application)) return undefined;
+    const owner = matches.find((match) => !match.root && match.iosModuleRefusal?.nativeOwner)?.iosModuleRefusal
+      ?.nativeOwner;
+    return owner && canonicalPath(owner);
+  }
+
   function ownedRootProblem(root: string, matches: ReturnType<typeof inspect>): ProjectProblem | null {
-    if (matches.some((match) => match.root === 'candidate') && !matches.some((match) => match.root === 'explicit')) {
-      const owner = findProjectRoot(root, (dir) => (dir === root ? matches : inspect(dir)));
+    if (matches.some((match) => match.root === 'candidate')) {
+      const owner =
+        excludedNativeOwner(matches) ??
+        (matches.some((match) => match.root === 'explicit')
+          ? null
+          : findProjectRoot(root, root, (dir, from) => (dir === root ? matches : inspect(dir, from))));
       if (owner !== null && owner !== root)
         return {
           kind: 'not-an-app',
@@ -182,15 +300,17 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     return null;
   }
 
-  function projectProblem(root: string, operation: ProjectOperation): ProjectProblem | null {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function projectProblem(
+    from: string,
+    operation: ProjectOperation,
+    lexicalStart?: string | null,
+  ): ProjectProblem | null {
+    const { root, matches } = inspectRoot(from, lexicalStart);
     return ownedRootProblem(root, matches) ?? operationProblem(root, matches, operation);
   }
 
-  function selectAndroid(root: string): ReturnType<ProjectRegistry['selectAndroid']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function selectAndroid(from: string): ReturnType<ProjectRegistry['selectAndroid']> {
+    const { root, matches } = inspectRoot(from);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'android');
@@ -205,9 +325,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
-  function selectMacos(root: string): ReturnType<ProjectRegistry['selectMacos']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function selectMacos(from: string): ReturnType<ProjectRegistry['selectMacos']> {
+    const { root, matches } = inspectRoot(from);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'macos');
@@ -222,9 +341,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
-  function selectWeb(root: string): ReturnType<ProjectRegistry['selectWeb']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function selectWeb(from: string): ReturnType<ProjectRegistry['selectWeb']> {
+    const { root, matches } = inspectRoot(from);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'web');
@@ -239,14 +357,16 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
-  function selectIos(root: string): ReturnType<ProjectRegistry['selectIos']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function selectIos(from: string, lexicalStart?: string | null): ReturnType<ProjectRegistry['selectIos']> {
+    const { root, matches } = inspectRoot(from, lexicalStart);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'ios');
     if ('problem' in selected) return selected;
-    if (selected.match.ios) return { id: selected.match.id, load: selected.match.ios };
+    if (selected.match.ios) {
+      const { id, iosModulePackage, ios: load } = selected.match;
+      return { id, ...(iosModulePackage && { iosModulePackage }), load };
+    }
     return {
       problem: {
         kind: 'not-an-app',
@@ -256,23 +376,26 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
-  function isMobileProject(root: string): boolean {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function isMobileProject(from: string): boolean {
+    const { root, matches } = inspectRoot(from);
     return (
+      !excludedNativeOwner(matches) &&
       ownedRootProblem(root, matches) === null &&
       (operationProblem(root, matches, 'ios') === null || operationProblem(root, matches, 'android') === null)
     );
   }
 
-  function selectDoctor(root: string, platform?: 'ios' | 'android'): ReturnType<ProjectRegistry['selectDoctor']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+  function selectDoctor(
+    from: string,
+    platform?: 'ios' | 'android',
+    lexicalStart?: string | null,
+  ): ReturnType<ProjectRegistry['selectDoctor']> {
+    const { root, matches } = inspectRoot(from, platform === 'android' ? undefined : lexicalStart);
     return doctorSelection(root, matches, platform, ownedRootProblem(root, matches));
   }
 
   function keepsWorkspace(root: string): boolean {
-    const matches = inspect(root);
+    const { matches } = inspectRoot(root);
     return (
       matches.some((match) => match.application) ||
       (['ios', 'android', 'dev-server'] as const).some(
@@ -282,17 +405,21 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
   }
 
   function platformsOf(matches: readonly ProjectMatch[], resolved: ResolvedProjectSettings): ProjectPlatform[] {
-    const platforms = new Set(matches.flatMap((match) => match.platforms(resolved)));
+    const platforms = new Set(
+      matches.flatMap((match) => {
+        const detected = match.platforms(resolved);
+        return match.iosModuleRefusal ? detected.filter((platform) => platform !== 'ios') : detected;
+      }),
+    );
     const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'web'];
     return ordered.filter((platform) => platforms.has(platform));
   }
 
   function detectProject(
-    root: string,
+    from: string,
     resolved: ResolvedProjectSettings,
   ): ReturnType<ProjectRegistry['detectProject']> {
-    root = canonicalPath(root);
-    const matches = inspect(root);
+    const { root, matches } = inspectRoot(from);
     const devServer =
       (ownedRootProblem(root, matches) ?? operationProblem(root, matches, 'dev-server'))?.kind !== 'not-an-app';
     return { platforms: platformsOf(matches, resolved), devServer };

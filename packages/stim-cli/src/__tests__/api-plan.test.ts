@@ -1,8 +1,9 @@
 import assert from 'node:assert';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createStim } from '../api.ts';
+import { createStim, runOp } from '../api.ts';
+import { bindCIEngine } from '../stimd/attached.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { entryDir } from '../cache/build-cache.ts';
 import { planCachedBuild } from '../commands/build-plan.ts';
@@ -15,12 +16,19 @@ import { withAmbientContext } from '@stim-cli/core';
 import { runReport } from '../report-runtime.ts';
 import * as temporary from '../temporary.ts';
 
+const engine = vi.hoisted((): { runOp: typeof runOp | null } => ({ runOp: null }));
+vi.mock('../api/engine-route.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/engine-route.ts')>()),
+  engineRunOp: () => Promise.resolve(engine.runOp),
+}));
+
 let scratch: string;
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), 'stim-api-plan-')));
   vi.stubEnv('STIM_HOME', join(scratch, 'caller-home'));
 });
 afterEach(() => {
+  engine.runOp = null;
   resetExecutor();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
@@ -58,6 +66,8 @@ test('concurrent plan clients isolate cache homes without changing caller contex
   const [one, two] = await Promise.all([firstClient.plan({ platform: 'ios' }), secondClient.plan({ platform: 'ios' })]);
   assert(one.cacheKey);
   expect(one).toEqual(two);
+  const oldWire = { projectRoot: root, home: first.home, buildCache: first.buildCacheDir };
+  await expect(runOp('plan', [{ platform: 'ios' }], oldWire)).resolves.toEqual(one);
   const artifact = join(entryDir('ios', one.cacheKey, first.buildCacheDir), 'Fixture.app');
   mkdirSync(artifact, { recursive: true });
   writeFileSync(join(artifact, 'Fixture'), 'fixture artifact');
@@ -75,6 +85,146 @@ test('concurrent plan clients isolate cache homes without changing caller contex
   expect(process.exitCode).toBe(exit);
   expect(['SIGINT', 'SIGTERM', 'exit'].map((name) => process.rawListeners(name))).toEqual(signals);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'built-in SDK plans accept a canonically resolvable path without verified lexical evidence',
+  async () => {
+    const root = join(scratch, 'app');
+    mkdirSync(root);
+    writeNativeXcodeProject(root);
+    const child = join(scratch, 'other', 'child');
+    mkdirSync(child, { recursive: true });
+    symlinkSync(child, join(scratch, 'jump'), 'dir');
+    const projectRoot = join(scratch, 'jump') + '/../app';
+    setExecutor(
+      makeExecutor({
+        runFileAsync: async (file) => {
+          if (file === 'git') throw new Error('Fixture is not a Git checkout.');
+          return 'Fixture toolchain';
+        },
+      }),
+    );
+    engine.runOp = runOp;
+    for (const admission of ['none', 'command'] as const) {
+      const client = createStim({ projectRoot, admission });
+      expect(client.projectRoot).toBe(root);
+      await expect(client.plan({ platform: 'ios' })).resolves.toMatchObject({ platform: 'ios' });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'run-op v1 requires verified paths only for module-backed iOS operations',
+  async () => {
+    const owner = join(scratch, 'app');
+    const destination = join(scratch, 'external');
+    const alias = join(owner, 'ios');
+    const plugin = join(scratch, 'plugin');
+    const home = join(scratch, 'home');
+    const sentinel = join(scratch, 'imported');
+    for (const dir of [owner, destination, plugin, home]) mkdirSync(dir);
+    symlinkSync(destination, alias, 'dir');
+    writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+    writeFileSync(join(destination, 'fixture.marker'), '');
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [plugin] }));
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['fixture.marker'],
+            module: 'plugin.mjs',
+            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      join(plugin, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
+    );
+
+    const env = { ...process.env, PWD: destination, STIM_NO_UPDATE_CHECK: '1' };
+    const oldWire = { home, env, projectRoot: destination };
+    const ios = { platform: 'ios' } as const;
+    const upgrade = expect.stringContaining('Upgrade the stim package in the SDK caller');
+    for (const op of ['plan', 'build', 'run']) {
+      await expect(runOp(op, [ios], oldWire)).rejects.toMatchObject({
+        code: 'STIM_NO_PROJECT',
+        remedy: upgrade,
+      });
+    }
+    await expect(runOp('doctor', [ios], oldWire)).resolves.toMatchObject({
+      findings: expect.arrayContaining([expect.objectContaining({ fix: upgrade })]),
+    });
+    await expect(runOp('plan', [{ platform: 'android' }], oldWire)).resolves.toMatchObject({
+      platform: 'android',
+      missReason: { summary: expect.stringContaining('fixture') },
+    });
+    await expect(runOp('plan', [ios], { ...oldWire, lexicalProjectPath: owner })).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+      remedy: upgrade,
+    });
+    expect(existsSync(sentinel)).toBe(false);
+
+    engine.runOp = runOp;
+    const routed = { home, env };
+    const client = createStim({ ...routed, projectRoot: alias });
+    expect(client.projectRoot).toBe(destination);
+    const refusal = 'owned by a React Native or Expo project';
+    await expect(client.plan(ios)).rejects.toThrow(refusal);
+    await expect(client.build(ios)).rejects.toThrow(refusal);
+    await expect(client.run(ios)).rejects.toThrow(refusal);
+    await expect(client.doctor(ios)).resolves.toMatchObject({
+      project: destination,
+      findings: expect.arrayContaining([expect.objectContaining({ detail: expect.stringContaining(refusal) })]),
+    });
+    expect(existsSync(sentinel)).toBe(false);
+
+    mkdirSync(join(destination, 'child'));
+    symlinkSync(join(destination, 'child'), join(owner, 'jump'), 'dir');
+    symlinkSync(destination, join(owner, 'external'), 'dir');
+    const ambiguous = join(owner, 'jump') + '/../external';
+    for (const admission of ['none', 'command'] as const) {
+      const unverified = createStim({ ...routed, projectRoot: ambiguous, admission });
+      expect(unverified.projectRoot).toBe(destination);
+      await expect(unverified.plan(ios)).rejects.toMatchObject({ code: 'STIM_NO_PROJECT', remedy: upgrade });
+    }
+    expect(existsSync(sentinel)).toBe(false);
+
+    const direct = createStim({ ...routed, projectRoot: destination });
+    await expect(direct.plan(ios)).rejects.toThrow('fixture imported');
+    expect(existsSync(sentinel)).toBe(true);
+
+    rmSync(sentinel);
+    const binding = await bindCIEngine({ STIM_HOME: home });
+    try {
+      const boundAlias = binding.client({ ...oldWire, lexicalProjectPath: alias });
+      expect(boundAlias.projectRoot).toBe(destination);
+      await expect(boundAlias.plan(ios)).rejects.toMatchObject({
+        code: 'STIM_NO_PROJECT',
+        message: expect.stringContaining(refusal),
+      });
+      const boundUnverified = binding.client({ ...oldWire, lexicalProjectPath: ambiguous });
+      expect(boundUnverified.projectRoot).toBe(destination);
+      await expect(boundUnverified.plan(ios)).rejects.toMatchObject({ code: 'STIM_NO_PROJECT', remedy: upgrade });
+      expect(existsSync(sentinel)).toBe(false);
+
+      const boundDirect = binding.client({ ...routed, projectRoot: destination });
+      expect(boundDirect.projectRoot).toBe(destination);
+      await expect(boundDirect.plan(ios)).rejects.toMatchObject({
+        message: expect.stringContaining('fixture imported'),
+      });
+      expect(existsSync(sentinel)).toBe(true);
+    } finally {
+      binding.release();
+    }
+  },
+);
 
 test.each([
   { setting: 'remote-only', env: undefined, preference: 'remote-only' },

@@ -24,7 +24,7 @@ import { nodePinScope } from '../fingerprint/git-index.ts';
 import { maintenanceStatus, maintenanceLine } from '../stimd/passes/status.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
-import { runProcessOperation } from '../cli-operation.ts';
+import { runProcessOperation, verifiedProjectPwd } from '../cli-operation.ts';
 import { recordDoctorRun } from '../guide-status.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
@@ -415,6 +415,8 @@ async function prepareDoctor(
   platform: DoctorPlatform | undefined,
   registry: Pick<ProjectRegistry, 'selectDoctor'>,
   operation?: StimContext,
+  lexicalStart: string | null | undefined = operation?.projectRoot,
+  withoutModules = false,
 ): Promise<PreparedDoctor> {
   const settingsContext = await projectSettingsContextAsync(root, undefined, {
     env: operation?.env ?? process.env,
@@ -422,8 +424,8 @@ async function prepareDoctor(
   });
   const machineSettings = readMachineSettings(settingsContext);
   const settings = machineSettings.corrupt ? null : machineSettings.settings;
-  const selected = registry.selectDoctor(root, platform);
-  const doctors = await selected.load();
+  const selected = registry.selectDoctor(root, platform, lexicalStart);
+  const doctors = await selected.load(withoutModules);
   return { settingsContext, machineSettings, settings, selected, doctors };
 }
 
@@ -584,12 +586,16 @@ export async function repairDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   beforeRepair?: (workspace: string) => void,
+  lexicalStart?: string | null,
 ): Promise<{ report: DoctorReport; exitCode: 0 | 1 }> {
-  const root = projectRegistry.findProjectRoot(operation.projectRoot);
+  const root = projectRegistry.findProjectRoot(
+    operation.projectRoot,
+    platform === 'android' ? undefined : lexicalStart,
+  );
   if (!root) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
   beforeRepair?.(root);
   operation.signal.throwIfAborted();
-  const prepared = await prepareDoctor(root, platform, projectRegistry, operation);
+  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart);
   const exitCode = await repairDoctorProject(
     root,
     platform,
@@ -625,11 +631,16 @@ export async function readDoctorReport(
   platform: DoctorPlatform | undefined,
   version: string,
   requestAccess = false,
+  lexicalStart?: string | null,
 ): Promise<DoctorReport> {
-  const found = projectRegistry.findProjectRoot(operation.projectRoot);
+  const found = projectRegistry.findProjectRoot(
+    operation.projectRoot,
+    platform === 'android' ? undefined : lexicalStart,
+  );
   if (!found) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
   const root = found;
-  const prepared = await prepareDoctor(root, platform, projectRegistry, operation);
+  // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a machine-access request leaves the module unloaded
+  const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart, requestAccess);
   return assembleDoctorReport(
     root,
     { platform, fix: requestAccess },
@@ -655,6 +666,7 @@ async function assembleDoctorReport(
   inspectVersions: (version: string) => StimVersionReport | Promise<StimVersionReport>,
   host: NodeJS.Platform,
   operation?: StimContext,
+  interactive = false,
 ): Promise<DoctorReport> {
   const { settingsContext, machineSettings, settings, selected, doctors } = prepared;
   const env = operation?.env ?? process.env;
@@ -721,8 +733,6 @@ async function assembleDoctorReport(
   findings.push(...pressure.findings);
   const watchmanMemory = withoutUnhandledRejection(inspectWatchmanMemory(env, operation));
   const tickets: GeneratedTickets = new Map();
-  const interactive =
-    !operation && opts.fix === true && !opts.json && process.stdin.isTTY === true && process.stderr.isTTY === true;
   const confirmKey = keyConfirmer(interactive ? confirmInTerminal : null);
   const deviceHosts = withoutUnhandledRejection(
     inspectDeviceHostMachines({ fix: opts.fix === true, version, tickets, operation, confirmKey }, io),
@@ -880,12 +890,14 @@ export function doctorOp(
       },
     },
     run: async ({ options: opts, version }) => {
-      const root = registry.findProjectRoot(process.cwd());
+      const cwd = process.cwd();
+      const lexicalStart = opts.platform === 'android' ? undefined : verifiedProjectPwd(cwd);
+      const root = registry.findProjectRoot(cwd, lexicalStart);
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;
       }
-      const prepared = await prepareDoctor(root, opts.platform, registry);
+      const prepared = await prepareDoctor(root, opts.platform, registry, undefined, lexicalStart);
       const { selected, doctors } = prepared;
       const finish = () => {
         recordDoctorRun(root, opts.platform, version, undefined, selected.platforms);
@@ -907,7 +919,15 @@ export function doctorOp(
         if (failed) process.exitCode = 1;
       }
 
-      const report = await assembleDoctorReport(root, opts, version, prepared, inspectVersions, host);
+      const interactive =
+        opts.fix === true && !opts.json && process.stdin.isTTY === true && process.stderr.isTTY === true;
+      const { value: report, interrupted } = await runProcessOperation(root, (operation) =>
+        assembleDoctorReport(root, opts, version, prepared, inspectVersions, host, operation, interactive),
+      );
+      if (interrupted !== null) {
+        process.exitCode = interrupted;
+        return;
+      }
       if (opts.fix && clearCrashHold()) console.error('stimd crash hold cleared; the next command starts stimd again.');
       const { findings, stim, toolchain, maintenance, daemon } = report;
       const order = (configuredMachines() ?? []).map((machine, at) => `${at + 1} ${machine}`);

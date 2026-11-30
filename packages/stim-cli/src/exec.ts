@@ -2,13 +2,14 @@ import { type ChildProcess, type SpawnOptions, execSync } from 'child_process';
 import spawn from 'cross-spawn';
 import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
+import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ambientEnv, ambientContext, type StimContext } from '@stim-cli/core';
-import { spawnDeclared } from './engine/spawn-claims.ts';
+import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
 import { groupExitBudgetMs, waitForGroupExit } from './process-group-exit.ts';
@@ -18,6 +19,7 @@ import { reportSignal, trackReportResource } from './report-runtime.ts';
 import { logReportChild } from './report-child-log.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from './process-identity.ts';
 import { processGroupAlive } from './ownership-claim.ts';
+import { waitForChild, type ChildResult } from './process-output.ts';
 
 type SystemExecutable = 'netstat.exe' | 'taskkill.exe' | 'tasklist.exe' | 'powershell.exe';
 
@@ -143,6 +145,8 @@ export interface ExecOptions {
   input?: string;
   /** `runFileAsync` only: called with the child right after it starts; a throw kills the child and rejects the call. */
   onSpawn?: (child: ChildProcess) => void;
+  /** `runFileAsync` only: receives the bounded, decoded stderr of a successful command. */
+  onStderr?: (stderr: string) => void;
   /** runFileAsync only: record this serialized child on the operation's active ownership claims. */
   declareFor?: StimContext;
   /** `runFile` and `runFileAsync`: return stdout as written, without trimming surrounding whitespace. */
@@ -296,6 +300,7 @@ function reportChild(
   command?: string,
   timeoutMs?: number,
   listing = false,
+  compilerGrace?: { ms: number; escalation?: AbortSignal },
 ): { cancel: (reason?: CancelReason) => Promise<void>; closed: Promise<void>; left: () => boolean } | undefined {
   const context = selectedContext ?? ambientContext();
   const report = reportSignal(context);
@@ -455,7 +460,29 @@ function reportChild(
           );
         }
       }
+      let groupExited = false;
       if (
+        compilerGrace &&
+        !compilerGrace.escalation?.aborted &&
+        signal.aborted &&
+        pid !== undefined &&
+        identity === 'same' &&
+        process.platform !== 'win32'
+      ) {
+        if (signal.reason === 'SIGTERM') {
+          child.kill('SIGTERM');
+        } else {
+          try {
+            process.kill(-pid, 'SIGINT');
+          } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
+          }
+        }
+        groupExited = await waitForGroupExit(pid, compilerGrace.ms, compilerGrace.escalation);
+        identity = observe();
+      }
+      if (
+        !groupExited &&
         pid !== undefined &&
         captured?.ok &&
         (identity === 'same' || (process.platform !== 'win32' && identity === 'gone'))
@@ -512,7 +539,10 @@ function reportChild(
       )
         refuse(`Report child ${named} still has descendants after cleanup.`, 'descendants');
       if (killedUncaptured) recordExit();
-    })());
+    })().catch((error: unknown) => {
+      if (!compilerGrace || (error instanceof Error && 'reportCleanup' in error)) throw error;
+      refuse(`Could not settle the compiler group for ${named}: ${String(error)}.`, 'unverified');
+    }));
   if (report) trackReportResource(context, closed, cancel, signal, undefined, cleanupSettled);
   else {
     const abort = () => {
@@ -525,6 +555,84 @@ function reportChild(
     if (callerSignal.aborted) abort();
   }
   return { cancel, closed, left: () => left };
+}
+
+export async function spawnManagedCapture(
+  context: StimContext,
+  file: string,
+  args: readonly string[],
+  opts: SpawnOptions,
+): Promise<{ child: ChildProcess; result: Promise<ChildResult>; finish: () => Promise<void> }> {
+  const state = operationState(context);
+  const signal = state.runSignal ? AbortSignal.any([context.signal, state.runSignal]) : context.signal;
+  signal.throwIfAborted();
+  const childOpts = {
+    ...opts,
+    env: tailscaleEnvironment(file, opts.env),
+    // POSIX process-group signals cannot reach descendants that create a new session or change groups.
+    detached: process.platform !== 'win32',
+  };
+  refuseUnsafeBatchArguments(file, args, childOpts.env ?? context.env, childOpts.cwd);
+  const contained = startsInReportJob(file, childOpts, true, context);
+  if (process.platform === 'win32' && !contained)
+    throw Object.assign(new Error(`Cannot locate the compiler ${file} to run it in a Windows Job Object.`), {
+      code: 'ENOENT',
+    });
+  const fence = state.declaring.size ? fenceDeclaredSpawns(context) : undefined;
+  let settle!: () => void;
+  let refuse!: (error: unknown) => void;
+  const settled = new Promise<void>((resolve, reject) => {
+    settle = resolve;
+    refuse = reject;
+  });
+  void settled.catch(() => {});
+  let child: ChildProcess;
+  try {
+    child = spawnDeclared(
+      context,
+      () => (contained ? spawnReportJob(file, args, childOpts) : spawn(file, args, childOpts)),
+      { until: settled, forwardInterrupt: process.platform === 'win32' },
+    );
+  } catch (error) {
+    await fence?.finish();
+    throw error;
+  }
+  const exited = waitForChild(child);
+  const escalation = process.platform === 'win32' ? undefined : new AbortController();
+  const lifetime = reportChild(
+    child,
+    signal,
+    undefined,
+    contained,
+    context,
+    describeReportCommand(file, args),
+    undefined,
+    false,
+    { ms: 2000, escalation: escalation?.signal },
+  );
+  assert(lifetime, 'Managed capture requires signal-backed process cleanup');
+  state.compilerEscalation = escalation;
+  void lifetime.closed.then(settle, refuse);
+  const result = Promise.race([exited, lifetime.closed.then(() => exited)]);
+  void result.catch(() => {});
+  return {
+    child,
+    result,
+    async finish() {
+      try {
+        try {
+          await lifetime.cancel('exit');
+          await lifetime.closed;
+        } catch (error) {
+          await fence?.finish(error);
+          throw error;
+        }
+        await fence?.finish();
+      } finally {
+        if (state.compilerEscalation === escalation) state.compilerEscalation = undefined;
+      }
+    },
+  };
 }
 
 function budgetMs(timeoutMs: ExecOptions['timeoutMs']): number | undefined {
@@ -687,6 +795,7 @@ const defaultExecutor: Executor = {
       untrimmed,
       rejectStderr,
       onSpawn,
+      onStderr,
       declareFor,
       detachedSilent,
       containProcessTree,
@@ -725,7 +834,7 @@ const defaultExecutor: Executor = {
               retainDeclaration = rejectDeclaration;
             })
           : undefined;
-      const listing = isListing(file, claims, report);
+      const listing = !cleanupOnExit && isListing(file, claims, report);
       const contained = startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
       const base =
         contained && timeout !== undefined ? join(tmpdir(), `stim-report-${process.pid}-${randomUUID()}`) : null;
@@ -906,6 +1015,7 @@ const defaultExecutor: Executor = {
             redactError(Object.assign(new Error(`Command failed: ${command}${err ? `\n${err}` : ''}`), result), redact),
           );
         } else {
+          onStderr?.(err);
           resolve(detachedSilent ? '' : untrimmed ? out : out.trim());
         }
       };

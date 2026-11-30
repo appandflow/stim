@@ -15,9 +15,11 @@ import {
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { getExecutor } from '../exec.ts';
 import { spawnEntry } from '../spawn-entry.ts';
-import { facadeClient } from '../api/facade.ts';
+import { clientProjectPaths, facadeClient } from '../api/facade.ts';
 import type { EngineOptions, StimClient } from '../api/types.ts';
 import { launchStimd, SANDBOX_BLOCKED, stimdLaunchEnv, stimdLive } from '../daemon/client.ts';
+
+export { verifiedProjectPwd } from '../cli-operation.ts';
 
 /** The `__stimd` argument of a stimd bound to the process that started it, which ends it by closing its stdin. */
 export const ATTACHED_ARG = '--attached';
@@ -175,7 +177,11 @@ export async function bindCIEngine(
 
 /** A client whose every operation runs through `runOp`, an engine's per-op entry, with `ctx`. */
 function engineClient(runOp: import('../api/engine-route.ts').RunOp): (ctx: EngineOptions) => StimClient {
-  return (ctx) => facadeClient(ctx.projectRoot, (name, args) => runOp(name, args, ctx));
+  return (ctx) => {
+    const paths = clientProjectPaths(ctx, ['buildCache', ctx.buildCache], ctx.lexicalProjectPath);
+    const wire = { ...ctx, ...paths };
+    return facadeClient(paths.projectRoot, (name, args) => runOp(name, args, wire));
+  };
 }
 
 /** Holds the existing daemon for one CI job without changing its lifetime. */

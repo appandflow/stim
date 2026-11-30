@@ -1,5 +1,5 @@
 import * as artifacts from '../commands/ios/artifact.ts';
-import { readBuildHistory } from '@stim-cli/core/state';
+import { readBuildHistory, workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import { createHash } from 'node:crypto';
 import {
@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildIosOperation } from '../commands/ios/build.ts';
+import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
 import { skippedMissReason } from '../cache/miss-reason.ts';
 import { ACTIVE_BUILD_KEY, parseActiveBuild } from '../engine/build-progress.ts';
@@ -193,6 +194,30 @@ test.each([
   });
   await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
   expect(offloadRuntime?.()).toBe(expected);
+});
+
+test('build-only preserves built-in local placement on a non-Mac host', async () => {
+  vi.spyOn(DEFAULT_DEPS, 'hostPlatform').mockReturnValue('linux');
+  await expect(buildIosOperation(buildContext(), root, { remoteBuild: 'local' })).resolves.toMatchObject({
+    bundleId: 'org.example.native',
+  });
+  expect(compilations).toBe(1);
+});
+
+test('a built-in build-only scheme refusal occurs before the native-run claim', async () => {
+  const selected = projectRegistry.selectIos(root);
+  if ('problem' in selected) throw new Error(selected.problem.message);
+  const project = await selected.load({});
+  vi.spyOn(project, 'schemeProblem').mockImplementation(() => {
+    expect(existsSync(workspaceNativeRunClaim(root))).toBe(false);
+    return { code: 'STIM_BAD_ARG', message: 'Unknown scheme' };
+  });
+  await expect(
+    buildIosOperation(buildContext(), root, { scheme: 'Missing', remoteBuild: 'local' }),
+  ).rejects.toMatchObject({
+    code: 'STIM_BAD_ARG',
+    message: 'Unknown scheme',
+  });
 });
 
 test.each(['failure', 'cancellation'])(

@@ -130,9 +130,10 @@ in `stim guide api`.
 ### Project types from a plugin
 
 A `project` plugin teaches Stim to recognise a project type it does not
-bundle, such as a Godot game. It has no code: its `package.json` names the
-type and the files that mark a project root, and can declare the command that
-builds the project for Android.
+bundle, such as a Godot game. Its `package.json` names the type and the files
+that mark a project root, and can declare the command that builds the project
+for Android. A plugin that also builds for iOS ships a module that Stim
+imports only in a project of that type.
 
 ```json
 {
@@ -234,6 +235,73 @@ An entry that declares an id an earlier entry holds is rejected, so with
 `["godot", "~/src/stim-plugin-godot"]` the directory is rejected, and with the
 order reversed the shipped plugin is.
 
+#### An iOS build
+
+A manifest that declares `kinds.project` 2 can add an iOS target, built by
+the plugin's own module:
+
+```json
+"stimPlugin": {
+  "kinds": { "project": 2 },
+  "project": {
+    "id": "my-engine",
+    "name": "My Engine",
+    "markers": ["engine.cfg"],
+    "module": "plugin.mjs",
+    "targets": { "ios": {} }
+  }
+}
+```
+
+- `module` is a path inside the plugin directory. A path that climbs out,
+  or a symbolic link to a file outside it, rejects the plugin.
+- Stim loads the module only for selected iOS runs, plans, builds and doctor
+  checks. Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  commands and Android-only doctor leave the module unloaded.
+- The whole folder is excluded when Stim recognises a built-in project there,
+  regardless of which operations the built-in serves. This includes React
+  Native, Expo and their conventional native subfolders, Exact, Swift packages,
+  native Android projects with Gradle settings and a wrapper, and Xcode
+  containers, including macOS-only ones and those without a runnable iOS
+  scheme. Stim also skips the module when it cannot read files needed for
+  recognition. An ordinary Node manifest or the rootless browser adapter
+  alone does not establish a built-in project folder. If the exclusion
+  blocks the plugin's iOS operation, Stim reports `STIM_NO_PROJECT`.
+  For React Native and Expo native folders, Stim checks for an app ancestor
+  whose conventional `ios` or `android` directory resolves to the same folder.
+  It considers ancestors of the supplied path and the resolved folder.
+  It does not search other directories for symlinks pointing back to the
+  folder. A direct visit to an external symlink target needs its own
+  built-in project evidence if neither ancestor chain identifies an owner.
+- Among plugins whose markers match, iOS uses the first entry with an iOS
+  target. Android uses the first entry after skipping iOS-only modules.
+  An earlier recognition-only match still refuses a plugin Android build
+  even if a later entry declares Android. A built-in integration that serves
+  the operation takes precedence.
+- The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
+  `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
+  the project root with no shell and returns its exit code and output.
+- It returns `{ ios }` (`ProjectPluginIos`): plain functions that give the
+  app's bundle id, check `--scheme` and `--configuration`, return the build's
+  program (an absolute path, which may be inside the project), arguments and
+  environment, and read the built `.app` from the build's output. Each
+  member can return data directly or in a Promise. The build receives the
+  effective simulator artifact architecture in `arch` (`arm64`, `x86_64`,
+  or `all` for a universal simulator app).
+- `stim ios` boots the workspace's own simulator, runs that build, installs
+  the app and launches it as a native process with no Metro. The build is
+  never cached and never runs on a build machine.
+- A module that is missing, fails to load, throws or returns the wrong shape
+  stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
+  `stim doctor` reports the same.
+- Each selected operation starts a fresh worker. Startup, including import
+  and factory execution, has a 30-second limit. Each member call has a
+  separate 30-second limit. Stim ends the worker and aborts and drains
+  outstanding `host.exec` work when the operation ends, including on failure
+  or cancellation. A new operation reads updated plugin code.
+- The worker isolates the module's lifetime and shares Stim's OS permissions.
+  Children spawned directly by the module fall outside the host's exec drain.
+
 #### The Godot plugin
 
 Name `godot` in `plugins` and run Stim from the folder that holds
@@ -255,11 +323,10 @@ the machine need:
 
 A project in a subfolder is not found from the repository root.
 
-Stim never imports a project plugin's code. It reads the list again when the
-setting or a named `package.json` changes, so nothing needs a restart.
-`stim plugin list` shows each entry and why Stim rejects one, `stim doctor`
-reports a rejected entry, and `stim plugin test <directory>` checks the
-manifest.
+Stim rereads the list when the setting or a named `package.json` changes.
+`stim plugin list` shows each entry and why Stim rejects one,
+`stim doctor` reports a rejected entry, and `stim plugin test <directory>`
+checks the manifest and the module's path without importing the module.
 
 <PromptBox
 title="Add a project type"

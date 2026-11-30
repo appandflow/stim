@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { type StimContext, withAmbientContext } from '@stim-cli/core';
 import {
   findProjectRoot,
@@ -73,7 +73,7 @@ import {
   inertSettingWarning,
   unknownSettingKeys,
 } from '../workspace/settings.ts';
-import { clientProjectRoot, StimError } from './facade.ts';
+import { clientProjectRoot, StimError, verifiedClientProjectPath } from './facade.ts';
 import type {
   StimBuildOptions,
   StimBuildResult,
@@ -110,7 +110,7 @@ import type {
  */
 export async function runOp(name: string, args: unknown[], ctx: EngineOptions): Promise<unknown> {
   try {
-    const client = createLocalStim(ctx);
+    const client = createLocalStim(ctx, true);
     const op: unknown = name === 'projectRoot' ? undefined : Reflect.get(client, name);
     if (typeof op !== 'function')
       throw new StimError({
@@ -127,8 +127,15 @@ export async function runOp(name: string, args: unknown[], ctx: EngineOptions): 
 
 const GC_LEVELS: readonly unknown[] = ['normal', 'high', 'critical'];
 
-export function createLocalStim(options: EngineOptions): EngineClient {
+export function createLocalStim(options: EngineOptions, requirePathEvidence = false): EngineClient {
   const projectRoot = clientProjectRoot(options, ['buildCache', options.buildCache]);
+  const supplied = requirePathEvidence
+    ? options.lexicalProjectPath
+    : (options.lexicalProjectPath ?? options.projectRoot);
+  const lexicalStart =
+    typeof supplied === 'string' && (!requirePathEvidence || isAbsolute(supplied))
+      ? (verifiedClientProjectPath(supplied, projectRoot) ?? null)
+      : null;
   const base = options.env ?? process.env;
   const home = options.home ?? (base.STIM_HOME || join(userHome(base), '.stim'));
   const clientContext = {
@@ -168,6 +175,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
     return {
       name,
       platform,
+      lexicalStart,
       admission: options.admission ?? 'command',
       context: operation,
       callback,
@@ -216,7 +224,9 @@ export function createLocalStim(options: EngineOptions): EngineClient {
             remedy: 'Pass ios or android, or leave platform out.',
           }),
         );
-      const result = await report('doctor', signal, (context) => readDoctorReport(context, platform, version));
+      const result = await report('doctor', signal, (context) =>
+        readDoctorReport(context, platform, version, false, lexicalStart),
+      );
       if (record !== true) return result;
       return read(begin(null, signal), async (context) => {
         await recordDoctorCheck(result.project, platform, version, context.signal);
@@ -235,7 +245,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
       const result = await report(
         'repairDoctor',
         signal,
-        (context) => repairDoctorReport(context, platform, version, beforeRepair),
+        (context) => repairDoctorReport(context, platform, version, beforeRepair, lexicalStart),
         120_000,
       );
       await read(begin(null, signal), (context) =>
@@ -298,7 +308,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
         signal,
         (context) => {
           context.env.STIM_ACCESS_TICKET = ticket?.trim();
-          return readDoctorReport(context, 'ios', version, true);
+          return readDoctorReport(context, 'ios', version, true, lexicalStart);
         },
         120_000,
       );
@@ -340,7 +350,7 @@ export function createLocalStim(options: EngineOptions): EngineClient {
           const selectors = { slot: validateDeviceSlot(request.slot) };
           const result =
             request.platform === 'ios'
-              ? await readIosBuildPlan(context, selectors)
+              ? await readIosBuildPlan(context, selectors, undefined, lexicalStart)
               : await readAndroidBuildPlan(context, selectors);
           context.signal.throwIfAborted();
           if ('platform' in result) return result;
@@ -606,12 +616,12 @@ export function createLocalStim(options: EngineOptions): EngineClient {
     },
     build: (({ signal, ...request }: StimBuildOptions) =>
       lifecycle(begin('build', signal, true, request.platform), (operation) =>
-        build(operation, request),
+        build(operation, request, lexicalStart),
       )) as EngineClient['build'],
     run: (({ signal, ...request }: EngineRunOptions) =>
       lifecycle(
         begin('run', signal, true, request.platform),
-        (operation) => run(operation, request),
+        (operation) => run(operation, request, lexicalStart),
         request,
       )) as EngineClient['run'],
     stop: ({ signal, ...request } = {}) =>
@@ -731,6 +741,7 @@ interface Operation {
   /** The client method this operation runs; null for a later step of one that already passed `runOperation`. */
   name: ApiOperation | null;
   platform: string | undefined;
+  lexicalStart?: string | null;
   admission: Admission;
   context: StimContext;
   /** The first exception the client's onProgress threw; output stops at it and the operation rejects with it. */
@@ -739,7 +750,7 @@ interface Operation {
 }
 
 async function read<T>(
-  { name, platform, admission, context, callback }: Operation,
+  { name, platform, lexicalStart, admission, context, callback }: Operation,
   operation: (context: StimContext, projectRefusal?: OperationRefusal) => Promise<T>,
 ): Promise<T> {
   const { signal } = context;
@@ -754,6 +765,7 @@ async function read<T>(
         platform,
         admission,
         cwd: context.projectRoot,
+        lexicalStart,
         env: context.env,
       });
       if ('refusal' in entered) {
@@ -938,11 +950,15 @@ async function reload(context: StimContext, options: StimReloadOptions): Promise
   return result.facts;
 }
 
-async function build(context: StimContext, options: StimBuildOptions): Promise<StimBuildResult> {
+async function build(
+  context: StimContext,
+  options: StimBuildOptions,
+  lexicalStart?: string | null,
+): Promise<StimBuildResult> {
   const root = context.projectRoot;
   switch (options.platform) {
     case 'ios':
-      return { platform: 'ios', facts: await buildIosOperation(context, root, options) };
+      return { platform: 'ios', facts: await buildIosOperation(context, root, options, lexicalStart) };
     case 'android':
       return { platform: 'android', facts: await buildAndroidOperation(context, root, options) };
     case 'macos':
@@ -966,15 +982,26 @@ function validateRunOptions(options: EngineRunOptions): void {
     });
 }
 
-async function run(context: StimContext, options: EngineRunOptions): Promise<StimRunResult> {
+async function run(
+  context: StimContext,
+  options: EngineRunOptions,
+  lexicalStart?: string | null,
+): Promise<StimRunResult> {
   validateRunOptions(options);
   const root = context.projectRoot;
   switch (options.platform) {
     case 'ios': {
       let error: FailArgs | undefined;
-      const result = await runIosOperation(context, root, options, {}, (failure) => {
-        error = failure;
-      });
+      const result = await runIosOperation(
+        context,
+        root,
+        options,
+        {},
+        (failure) => {
+          error = failure;
+        },
+        lexicalStart,
+      );
       if (!result)
         throw new StimError({
           code: error?.code ?? 'STIM_RUN_FAILED',

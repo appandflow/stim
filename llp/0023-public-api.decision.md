@@ -87,13 +87,90 @@ The `@stim-cli/cache-s3` peer range tracks the published Stim version so the
 The `project` kind is experimental as well, and it is the one experimental kind
 that loads from outside the package. A project plugin is a directory whose
 `package.json` declares `stimPlugin.kinds.project` and a `stimPlugin.project`
-block (`ProjectPluginManifest`: `id`, `name`, `markers` and the optional
-`targets`). The block is the whole contract, so the kind exposes no host
-internals, and its integer may change in a minor release like the other two.
+block (`ProjectPluginManifest`: `id`, `name`, `markers`, the optional
+`targets`, and under `kinds.project` 2 the optional `module`). The block and,
+under 2, the module interface (`ProjectPluginModule`) are the whole contract,
+so the kind exposes no host internals, and its integer may change in a minor
+release like the other two.
 
-- Stim reads the manifest and imports no module of the plugin. Project
-  detection is synchronous and runs in `status`, `stop`, `logs`, discovery and
-  stimd; a `detect()` function would put plugin code in every one of them.
+- Stim reads the manifest to detect a project, list its platforms and refuse
+  an operation, and imports no module for any of them. Project detection is
+  synchronous and runs in `status`, `stop`, `logs`, discovery and stimd; a
+  `detect()` function would put plugin code in every one of them.
+  Maintainer decision: "I think plugins can be code as long as we don't execute any code while running regular commands for projects of other types", 2026-11-28
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
+- Stim loads the module only for selected iOS runs, plans, builds and doctor
+  checks. Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  commands, Android-only doctor and machine-access requests leave the module
+  unloaded.
+- The whole folder is excluded when Stim recognises a built-in project there,
+  regardless of which operations the built-in serves. This includes React
+  Native, Expo and their conventional native subfolders, Exact, Swift packages,
+  native Android projects with Gradle settings and a wrapper, and Xcode
+  containers, including macOS-only ones and those without a runnable iOS
+  scheme. Stim also skips the module when it cannot read files needed for
+  recognition. An ordinary Node manifest or the rootless browser adapter
+  alone does not establish a built-in project folder. If the exclusion
+  blocks the plugin's iOS operation, Stim reports `STIM_NO_PROJECT`.
+  Maintainer decision: "No, block it in all built-in project folders", 2026-11-29
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7286853100)),
+  answering whether a plugin may run for iOS in a folder that holds all its
+  markers where a built-in integration handles only Android.
+  For React Native and Expo native folders, Stim checks for an app ancestor
+  whose conventional `ios` or `android` directory resolves to the same folder.
+  It considers ancestors of the supplied path and the resolved folder.
+  It does not search other directories for symlinks pointing back to the
+  folder. A direct visit to an external symlink target needs its own
+  built-in project evidence if neither ancestor chain identifies an owner.
+  On run-op v1 the SDK sends the original path separately from the resolved
+  project root, including when the paths are identical. The engine verifies
+  that both refer to the same directory. Older SDKs may have erased the
+  original path, so a selected module-backed iOS operation requires an SDK
+  upgrade when that path is missing or unverifiable. Built-in operations and
+  manifest-only plugins continue to work over run-op v1.
+- Among plugins whose markers match, iOS uses the first entry with an iOS
+  target. Android uses the first entry after skipping iOS-only modules.
+  An earlier recognition-only match still refuses a plugin Android build
+  even if a later entry declares Android. A built-in integration that serves
+  the operation takes precedence.
+- Stim accepts `kinds.project` 1 and 2 and refuses any other integer with
+  `stim engine update`. A 1 manifest reads as it always did: `android` is its
+  only target. A 2 manifest may also declare `targets.ios`, an empty object,
+  and must then name `module`, a relative path of plain segments; `module`
+  without `targets.ios` rejects the manifest.
+- The module is a file inside the plugin directory, both resolved through
+  symbolic links. The selected operation imports it by file URL in its worker
+  and calls `createProjectPlugin(host)` once. The host exposes the project root,
+  an abort signal and an `exec` that runs programs in the root with no shell
+  through the parent Stim process. The factory returns `ios` (`ProjectPluginIos`).
+  Its members provide plain data for the bundle id, scheme and configuration
+  checks, simulator needs, the build program and environment, and the app and
+  diagnostics read from its output.
+  Stim keeps the simulator, the build's process, the launch, the cache
+  decision and the logs, and runs the build through
+  [LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations). A
+  module that is missing, resolves outside the directory, fails to import,
+  lacks the export or a member, throws, or returns a value of the wrong shape
+  refuses the operation with `STIM_NO_PROJECT`, naming the plugin and the
+  reason; Stim never falls back to another integration. A plugin's iOS build
+  is never cached or offloaded.
+- Each selected operation starts a fresh worker. Startup, including import
+  and factory execution, has a 30-second limit. Each member call has a
+  separate 30-second limit. Stim ends the worker and aborts and drains
+  outstanding `host.exec` work when the operation ends, including on failure
+  or cancellation. A new operation reads updated plugin code.
+- The worker isolates the module's lifetime and shares Stim's OS permissions.
+  Its environment, the environment Stim passes to its members, and that of the
+  programs it runs through the host omit `STIM_ACCESS_TICKET`.
+  Children spawned directly by the module fall outside the host's exec drain.
+- Maintainer decision: "Accept all", 2026-11-28
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
+  which accepted D2 as shown: "The module returns plain data; Stim keeps the
+  simulator, cache and launch code". The factory export and its name, the
+  host object's members, the field names `module` and `targets.ios`, the
+  `ProjectPluginIos` members, the worker lifecycle, the two limits, the
+  refusal code and the module path check in `stim plugin test` are choices
+  of the pull request.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
@@ -101,8 +178,9 @@ internals, and its integer may change in a minor release like the other two.
   other package name is not accepted, because no install location for one is
   decided.
 - A plugin shipped with Stim is a directory inside the published `stim`
-  package, `dist/plugins/<name>`, that holds the same `package.json` manifest
-  a third-party plugin has, read by the same reader. Its source is the
+  package, `dist/plugins/<name>`, that holds what a third-party plugin
+  directory holds, its `package.json` manifest and any module, read by the
+  same reader. Its source is the
   workspace package `packages/plugin-<name>`, which the build copies there.
   A shipped plugin's package name, `@stim-cli/plugin-<name>`, is its unique
   id, and `<name>` is its short form, derived from the package name and not
@@ -148,9 +226,8 @@ internals, and its integer may change in a minor release like the other two.
   `.exe`. `{root}` and `{output}`
   are whole arguments and the only placeholders. The build is never cached or
   offloaded, and a physical or hosted device refuses.
-- A match that serves an operation yields it to a bundled integration that
-  serves the same operation in the same root, so a plugin never takes a build
-  Stim already runs and never makes a root ambiguous.
+- For version 1 and manifest-only Android targets, a match yields an
+  operation to a bundled integration that serves it in the same root.
 - A target key or field this Stim does not know rejects the manifest. A
   command that Stim would run while ignoring part of its declaration is worse
   than an entry `stim plugin list` reports as rejected.

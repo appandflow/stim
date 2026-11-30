@@ -18,6 +18,7 @@ export interface ProjectPluginEntry {
   reference: string;
   dir: string;
   package: string;
+  version: string;
   kinds: Record<string, unknown>;
   project: ProjectPluginManifest | null;
   problem: string | null;
@@ -43,7 +44,10 @@ function stamp(path: string): string {
 
 function configuredReferences(): unknown[] {
   try {
-    const { value } = machineSettingValue(PLUGINS_SETTING, { config: loadConfig(), env: {} });
+    const { value } = machineSettingValue(PLUGINS_SETTING, {
+      config: loadConfig(),
+      env: {},
+    });
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
@@ -81,6 +85,7 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       reference,
       dir,
       package: shipped === null ? reference : `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`,
+      version: '',
       kinds: {},
       project: null,
       problem,
@@ -108,6 +113,7 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       reference,
       dir,
       package: read.package,
+      version: read.version,
       kinds: read.kinds,
       project: read.project,
       problem: read.checks.find((check) => check.error !== null)?.error ?? null,
@@ -139,13 +145,27 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
   return entries;
 }
 
+type ProjectPluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
+
+export function* matchingProjectPlugins(
+  root: string,
+  bundled: ReadonlyMap<string, string>,
+  fresh = false,
+): Generator<ProjectPluginMatch> {
+  const entries = fresh ? readProjectPlugins(configuredReferences(), bundled) : projectPlugins(bundled);
+  for (const entry of entries) {
+    const { project } = entry;
+    if (project && holdsMarkers(root, project)) yield { ...entry, project };
+  }
+}
+
 export function pluginProjectAt(
   root: string,
   bundled: ReadonlyMap<string, string>,
-): (ProjectPluginEntry & { project: ProjectPluginManifest }) | null {
-  for (const entry of projectPlugins(bundled)) {
-    const { project } = entry;
-    if (project && holdsMarkers(root, project)) return { ...entry, project };
+  { fresh = false, target }: { fresh?: boolean; target?: 'ios' } = {},
+): ProjectPluginMatch | null {
+  for (const plugin of matchingProjectPlugins(root, bundled, fresh)) {
+    if (!target || plugin.project.targets?.[target]) return plugin;
   }
   return null;
 }
@@ -156,35 +176,73 @@ export const PLUGIN_PROJECT_ID = 'plugin-project';
 export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, string>): ProjectIntegration {
   return {
     id: PLUGIN_PROJECT_ID,
-    inspect(root) {
-      const plugin = pluginProjectAt(root, bundled());
+    inspect(root, lexicalStart = root) {
+      let plugin: ProjectPluginMatch | undefined;
+      let ios: ProjectPluginMatch | undefined;
+      let androidMatch: ProjectPluginMatch | undefined;
+      let recognizesWithoutModule = false;
+      for (const match of matchingProjectPlugins(root, bundled())) {
+        plugin ??= match;
+        const { targets } = match.project;
+        if (targets?.ios) ios ??= match;
+        if (!targets?.ios || targets.android) androidMatch ??= match;
+        if (!targets?.ios) recognizesWithoutModule = true;
+        if (ios && recognizesWithoutModule) break;
+      }
       if (!plugin) return null;
-      const { name, targets } = plugin.project;
-      const android = targets?.android;
-      const problem = {
-        kind: 'not-an-app' as const,
-        ...(android
-          ? {
-              message: `The plugin ${plugin.package} builds the ${name} project at ${root} for Android only.`,
-              remedy: `Run stim android to build and run it on this workspace's emulator. Use ${name}'s own tools for anything else.`,
-            }
-          : {
-              message: `The plugin ${plugin.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
-              remedy: `Build and run the ${name} project with ${name}'s own tools. stim worktree add, list and remove manage worktrees of this folder.`,
-            }),
+      const android = androidMatch?.project.targets?.android;
+      const served = [...(ios ? (['ios'] as const) : []), ...(android ? (['android'] as const) : [])];
+      const problemFor = (match: ProjectPluginMatch) => {
+        const { name, targets } = match.project;
+        const primary = [...(targets?.ios ? ['ios'] : []), ...(targets?.android ? ['android'] : [])];
+        const only = primary.map((platform) => (platform === 'ios' ? 'iOS' : 'Android')).join(' and ');
+        return {
+          kind: 'not-an-app' as const,
+          ...(primary.length
+            ? {
+                message: `The plugin ${match.package} builds the ${name} project at ${root} for ${only} only.`,
+                remedy: `Run ${primary.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on this workspace's ${primary.map((platform) => (platform === 'ios' ? 'simulator' : 'emulator')).join(' or ')}. Use ${name}'s own tools for anything else.`,
+              }
+            : {
+                message: `The plugin ${match.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
+                remedy: `Build and run the ${name} project with ${name}'s own tools. stim worktree add, list and remove manage worktrees of this folder.`,
+              }),
+        };
       };
       return {
         root: 'explicit',
         application: true,
         yields: true,
-        platforms: () => (android ? ['android'] : []),
-        validate: (operation) => (android && operation === 'android' ? null : problem),
-        ...(android
+        platforms: () => [...served],
+        validate: (operation) =>
+          (operation === 'ios' || operation === 'android') && served.includes(operation)
+            ? null
+            : problemFor(operation === 'android' ? (androidMatch ?? plugin) : plugin),
+        // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
+        ...(ios
+          ? {
+              iosModulePackage: ios.package,
+              recognizesWithoutIos: androidMatch !== undefined,
+              recognizesWithoutModule,
+              ios: async (_settings, scope) => {
+                const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
+                  import('./plugin-module.ts'),
+                  import('./plugin-ios.ts'),
+                ]);
+                return pluginIosProject(root, await loadPluginIos(ios, root, scope, lexicalStart), scope);
+              },
+              doctor: async (operations) => {
+                if (!operations?.includes('ios')) return { inspect: () => [] };
+                return (await import('./plugin-module.ts')).pluginIosDoctorFor(ios, root, lexicalStart);
+              },
+            }
+          : {}),
+        ...(androidMatch && android
           ? {
               android: async () =>
                 (await import('./plugin-android.ts')).pluginAndroidProject(
                   root,
-                  { name, package: plugin.package, dir: plugin.dir },
+                  { name: androidMatch.project.name, package: androidMatch.package, dir: androidMatch.dir },
                   android,
                 ),
             }

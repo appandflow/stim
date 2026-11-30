@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { hasExactMarkers } from './project-folder.ts';
 import { nativeAndroidIntegration } from './native-android-discovery.ts';
 import {
   appProjectProblem,
@@ -21,7 +22,7 @@ import {
 } from '../workspace/settings.ts';
 import { nativeXcodeProjectIntegration } from './native-xcode-project.ts';
 import {
-  pluginProjectAt,
+  matchingProjectPlugins,
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
@@ -30,6 +31,7 @@ import {
 
 import {
   createProjectRegistry,
+  moduleProjectAdmission,
   type ProjectIntegration,
   type ProjectPlatform,
   type ProjectRegistry,
@@ -127,7 +129,7 @@ const swiftPackage: ProjectIntegration = {
 const exactApp: ProjectIntegration = {
   id: 'exact',
   inspect(root) {
-    if (!existsSync(join(root, 'exact.mjs')) || !existsSync(join(root, 'app.json'))) return null;
+    if (!hasExactMarkers(root)) return null;
     return {
       root: 'explicit',
       application: true,
@@ -198,8 +200,16 @@ export function projectPluginProblems(references: readonly unknown[]): { referen
 }
 
 export function projectPluginAt(root: string): { name: string; package: string } | null {
-  const plugin = pluginProjectAt(root, bundledProjectIds());
-  return plugin ? { name: plugin.project.name, package: plugin.package } : null;
+  for (const plugin of matchingProjectPlugins(root, bundledProjectIds())) {
+    const { targets } = plugin.project;
+    if (
+      targets?.ios &&
+      moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!targets.android }).rootRefused
+    )
+      continue;
+    return { name: plugin.project.name, package: plugin.package };
+  }
+  return null;
 }
 export const projectRegistry: ProjectRegistry = createProjectRegistry(projectIntegrations);
 

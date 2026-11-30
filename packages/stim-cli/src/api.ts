@@ -1,4 +1,4 @@
-import { clientProjectRoot, engineOptions, facadeClient, StimError } from './api/facade.ts';
+import { clientProjectPaths, engineOptions, facadeClient, StimError } from './api/facade.ts';
 import type { RunOp } from './api/engine-route.ts';
 import { RUN_OP_WIRE } from './api/run-op-version.ts';
 import type { EngineClient, EngineOptions, StimClient, StimFailure, StimOptions } from './api/types.ts';
@@ -61,16 +61,16 @@ export type {
  * Resources remain workspace-owned until stop() is called.
  */
 export function createStim(options: StimOptions): StimClient {
-  const projectRoot = clientProjectRoot(options, ['buildCacheDir', options.buildCacheDir]);
+  const paths = clientProjectPaths(options, ['buildCacheDir', options.buildCacheDir]);
   const env = { ...(options.env ?? process.env) };
-  const ctx: EngineOptions = { ...engineOptions(options), projectRoot, env };
+  const ctx: EngineOptions = { ...engineOptions(options), ...paths, env };
   let local: Promise<EngineClient> | undefined;
   const runLocal = async (name: string, args: unknown[]): Promise<unknown> => {
-    local ??= import('./api/client.ts').then(({ createLocalStim }) => createLocalStim(ctx));
+    local ??= import('./api/client.ts').then(({ createLocalStim }) => createLocalStim(ctx, true));
     const client = await local;
     return Reflect.apply(Reflect.get(client, name), client, args);
   };
-  return facadeClient(projectRoot, async (name, args) => {
+  return facadeClient(paths.projectRoot, async (name, args) => {
     let engine: Promise<RunOp | null> | null = null;
     if (options.admission !== 'none') {
       const { engineRunOp } = await import('./api/engine-route.ts');

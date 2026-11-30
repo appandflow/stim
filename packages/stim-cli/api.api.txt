@@ -1629,6 +1629,7 @@
 [*] type DoctorPlatform = "ios" | "android";
 [*] type EngineOptions = Omit<StimOptions, "buildCacheDir"> & {
 [*] type EngineOptions = Omit<StimOptions, "buildCacheDir"> & { @@1 buildCache?: string;
+[*] type EngineOptions = Omit<StimOptions, "buildCacheDir"> & { @@1 lexicalProjectPath?: string;
 [*] type GcItem = {
 [*] type GcItem = { @@1 dir: string;
 [*] type GcItem = { @@1 kind: "cache";

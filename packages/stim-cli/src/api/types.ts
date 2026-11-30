@@ -56,7 +56,7 @@ export interface StimOptions {
  * The options of `createStim` as an engine of any Stim build receives them through `runOp`, with the cache directory
  * under its wire name.
  */
-export type EngineOptions = Omit<StimOptions, 'buildCacheDir'> & { buildCache?: string };
+export type EngineOptions = Omit<StimOptions, 'buildCacheDir'> & { buildCache?: string; lexicalProjectPath?: string };
 
 type RunSelectors = PlatformRunOptions extends infer Options
   ? Options extends { wait?: unknown }

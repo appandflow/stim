@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCI, type CIOptions } from '../index.ts';
@@ -7,6 +16,7 @@ import { main } from '../cli.ts';
 
 const lifecycle = vi.hoisted(() => ({
   create: vi.fn<(options: StimOptions) => void>(),
+  boundProject: vi.fn<(projectRoot: string, lexicalProjectPath?: string) => void>(),
   run: vi.fn<(options: { signal?: AbortSignal }) => Promise<unknown>>(),
   diagnostics: vi.fn<() => Promise<unknown>>(),
   stop: vi.fn<(options: { signal: AbortSignal }) => Promise<unknown>>(),
@@ -28,7 +38,10 @@ vi.mock('stim/internal/attached-stimd', () => ({
     host: lifecycle.host,
     release: lifecycle.release,
     hold: lifecycle.hold,
-    client: () => lifecycle,
+    client: ({ projectRoot, lexicalProjectPath }: { projectRoot: string; lexicalProjectPath?: string }) => {
+      lifecycle.boundProject(projectRoot, lexicalProjectPath);
+      return lifecycle;
+    },
   }),
 }));
 
@@ -40,6 +53,7 @@ let options: CIOptions;
 beforeEach(() => {
   deviceId = 'owned-device';
   lifecycle.create.mockClear();
+  lifecycle.boundProject.mockClear();
   lifecycle.release.mockReset();
   lifecycle.steps = [];
   lifecycle.hold.mockReset().mockImplementation(async () => {
@@ -80,6 +94,15 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+it('passes the supplied project path to the engine binding while reporting the canonical workspace', async () => {
+  const alias = join(root, 'alias');
+  symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const result = await runCI({ ...options, projectRoot: alias, command: undefined });
+  expect(result.exitCode).toBe(0);
+  expect(result.projectRoot).toBe(root);
+  expect(lifecycle.boundProject).toHaveBeenCalledExactlyOnceWith(root, alias);
 });
 
 it('reports a missing test executable as exit code 1 in the result and saved JSON', async () => {

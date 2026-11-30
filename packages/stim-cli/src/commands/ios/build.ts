@@ -1,4 +1,6 @@
 import chalk from 'chalk';
+import { scopedIosOperation } from '../../integrations/ios-operation-scope.ts';
+import type { ClaimHandle } from '../../ownership-claim.ts';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import type { PlatformBuildOptions } from '@stim-cli/core/protocol';
 import { constants, promises as fs } from 'node:fs';
@@ -32,10 +34,12 @@ import { recordWorkspaceUseAsync } from '../../workspace/workspace-state.ts';
 import { ensureWorkspaceStorageSafely } from '../native-runtime.ts';
 import { isEasBuildFailure, resolveEasDevelopmentBuild } from '../../engine/eas-build.ts';
 import { acquireIosArtifact, type PreparedIosArtifact } from './artifact.ts';
+import { DEFAULT_DEPS } from './dependencies.ts';
 import { pruneArtifactCopies, recordBuild, recordedBuildKey } from '../../engine/recorded-build.ts';
 import { lastBuildRecord } from './result.ts';
 import {
   iosProjectPathError,
+  moduleIosBuildHostRefusal,
   resolveConfiguration,
   resolveDeviceType,
   resolveIosBuildSetup,
@@ -72,9 +76,10 @@ export async function buildIosOperation(
   context: StimContext,
   root: string,
   options: IosBuildOptions,
+  lexicalStart?: string | null,
 ): Promise<IosBuildFacts> {
   const note = (line: string) => context.output('stderr', `${line}\n`);
-  const selected = projectRegistry.selectIos(root);
+  const selected = projectRegistry.selectIos(root, lexicalStart);
   if ('problem' in selected)
     throw Object.assign(new Error(selected.problem.message), {
       code: 'STIM_NO_PROJECT',
@@ -87,7 +92,7 @@ export async function buildIosOperation(
   const projectPathError = iosProjectPathError(settings, root, () => detectIsExpo(root));
   if (projectPathError)
     throw Object.assign(new Error(projectPathError), { code: 'STIM_BAD_ARG', remedy: SETTING_SHAPE_REMEDY });
-  const integration = await selected.load(settings);
+  const builtIn = selected.iosModulePackage ? null : await selected.load(settings);
   const setup = resolveIosBuildSetup(
     options.remoteBuild,
     settings,
@@ -101,19 +106,17 @@ export async function buildIosOperation(
   const { buildMachine, optimizations } = setup;
   const configuration = options.easProfile !== undefined ? null : resolveConfiguration(options.configuration, settings);
   const buildScheme = resolveSchemeSelection(options, settings);
-  const problem = await integration.schemeProblem(buildScheme, configuration);
-  if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
+  const validateScheme = async (integration: Awaited<ReturnType<typeof selected.load>>) => {
+    const problem = await integration.schemeProblem(buildScheme, configuration);
+    if (problem) throw Object.assign(new Error(problem.message ?? problem.code), problem);
+  };
+  if (builtIn) await validateScheme(builtIn);
   if (options.arch !== undefined && !['arm64', 'x86_64', 'all'].includes(options.arch))
     throw Object.assign(new Error('iOS build arch must be arm64, x86_64 or all.'), { code: 'STIM_BAD_ARG' });
   const arch =
     options.arch === 'all'
       ? null
       : (options.arch ?? simulatorBuildArch({ physical: false, remoteArch: null, hostArch: hostSimulatorArch() }));
-  const cache = artifactCachePolicy(
-    optimizations,
-    options.buildCache !== false,
-    integration.runtimeKind(configuration) === 'embedded-js',
-  );
   const phase = (label: unknown, line: string) => note(phaseLine(label, line));
   await ensureWorkspaceStorageSafely(root, { note });
   return withDrainingCancellation(context, context.signal, () =>
@@ -121,7 +124,14 @@ export async function buildIosOperation(
       context,
       root,
       { command: 'build', platform: 'ios' },
-      async (claim) => {
+      scopedIosOperation(context, async (scope, claim: ClaimHandle) => {
+        const integration = builtIn ?? (await selected.load(settings, scope));
+        if (!builtIn) await validateScheme(integration);
+        const cache = artifactCachePolicy(
+          optimizations,
+          options.buildCache !== false,
+          integration.runtimeKind(configuration) === 'embedded-js',
+        );
         await withConfigLockAsync(() => {
           if (!getProject(root)) upsertProject(root, {});
         });
@@ -272,6 +282,9 @@ export async function buildIosOperation(
             },
             {
               loadCacheProvider: async (input) => (await import('@stim-cli/cache')).loadCacheProvider(input),
+              localBuildHostRefusal: selected.iosModulePackage
+                ? moduleIosBuildHostRefusal(DEFAULT_DEPS.hostPlatform())
+                : null,
               checkEasAuth,
               resolveRemote,
               uploadRemote,
@@ -380,7 +393,7 @@ export async function buildIosOperation(
         }
         if (failureAfterCleanup) throw failureAfterCleanup;
         return built;
-      },
+      }),
       { write: (line) => phase('lock', line) },
     ),
   );

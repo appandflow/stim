@@ -16,6 +16,7 @@ export interface OperationState {
   draining: boolean;
   /** Synchronous cleanups to run when the process must exit before the operation unwinds. */
   exitCleanups: Set<() => void>;
+  compilerEscalation?: AbortController;
   /** The `--remote-build` value this operation placed its build with. */
   buildMachineFlag: string | undefined;
   /** Whether the process running this operation turns SIGINT into its cancellation, so `stop` may signal it. */

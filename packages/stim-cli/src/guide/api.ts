@@ -343,7 +343,7 @@ cache-provider is stable in 2.x; the others are experimental, and their
 contracts and integers may change in a minor release. runContract(kind,
 options) from 'stim/plugin' runs a kind's contract kit.
 
-A project plugin has no module. Its package.json declares one project type
+A project plugin's package.json declares one project type
 (ProjectPluginManifest). The machine setting plugins turns plugins on: one
 Stim ships, by package name or short name, or a plugin directory by absolute
 path (a leading ~ is the home folder). A shipped plugin's package name,
@@ -363,8 +363,9 @@ no platform, so ios, android, macos and start refuse with STIM_NO_PROJECT
 naming the type; a root a bundled integration builds keeps its build and run.
 id is lowercase letters, digits and hyphens, not a bundled integration's or an
 earlier plugin's; name is one line; markers are 1 to 16 file names, no path
-separator or glob. Stim never imports the plugin's code and rereads the list
-when config.json or a named package.json changes, so stimd needs no restart.
+separator or glob. Detection, platforms and refusals read the manifest only,
+and Stim rereads the list when config.json or a named package.json changes,
+so stimd needs no restart.
 
 project.targets.android declares the one build Stim runs for the type:
 
@@ -379,6 +380,28 @@ and a .exe on Windows. {root} and {output} are whole arguments and the only
 placeholders; {output} appears once. An optional release list serves
 --variant release. No cache, no offload, and no physical or hosted device.
 An unknown target key or field rejects the manifest.
+
+kinds.project 2 adds an iOS target built by the plugin's module:
+
+  "kinds": { "project": 2 }, "project": { ..., "module": "plugin.mjs",
+    "targets": { "ios": {} } }
+
+module must resolve inside the plugin directory. Stim starts a fresh worker
+only for selected iOS runs, plans, builds and doctor checks. Discovery,
+unrelated commands and Android-only doctor load no module. A built-in project
+excludes the whole folder, including Android-only projects and macOS Xcode
+containers. Stim skips loading if it cannot read project markers. Version 1 and
+manifest-only Android targets still yield per operation.
+
+createProjectPlugin(host) returns { ios }. Members return data or a Promise.
+The build names an absolute executable and receives arch (arm64, x86_64 or all).
+host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
+in root without a shell and returns { code, stdout, stderr }. Stim owns the
+simulator, build and launch. Plugin iOS builds skip caching and offload.
+Startup and each member have separate 30-second limits. Module failures
+report STIM_NO_PROJECT and name the plugin. On exit Stim ends the worker
+and drains host.exec. The worker shares Stim's OS permissions. Directly
+spawned children are outside host.exec cleanup.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a
@@ -406,7 +429,8 @@ stderr and still writes the value.
 plugin test takes a plugin directory or module path, a package installed in
 the current directory, or builtin:local or builtin:agent-device, and runs the kit of
 each transport, agent-driver or project kind the manifest declares. A project
-plugin is named by its directory, and only its package.json is checked. It runs the
+plugin is named by its directory: its package.json is checked, and so is the
+path of its module, which is not imported. It runs the
 plugin's code as your user, with access to files, the network and other
 processes; it is not a sandbox, so test only a plugin you trust. What it
 isolates: the module loads in a worker thread, never in the CLI process; its

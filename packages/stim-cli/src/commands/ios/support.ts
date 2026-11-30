@@ -511,6 +511,15 @@ export function iosHostRefusal(
   };
 }
 
+export function moduleIosBuildHostRefusal(platform: NodeJS.Platform): ReturnType<typeof iosHostRefusal> {
+  if (platform === 'darwin') return null;
+  return {
+    code: 'STIM_BUILD_FAILED',
+    message: `This iOS plugin builds on macOS and cannot offload compilation. This machine runs ${platform}.`,
+    remedy: 'Run Stim from the project on a Mac with the plugin enabled.',
+  };
+}
+
 export function iosPlacementHostRefusal(
   platform: NodeJS.Platform,
   physical: boolean,

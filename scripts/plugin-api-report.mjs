@@ -91,6 +91,7 @@ const IMPLEMENTED = [
   'HostedAgentDriver',
   'AgentDriverModule',
   'ProjectPluginManifest',
+  'ProjectPluginModule',
 ];
 
 const TAG_MARK = '\u0000tag:';

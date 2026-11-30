@@ -1,4 +1,6 @@
-import { iosHostRefusal, iosLocalBuildHostRefusal } from './support.ts';
+import { verifiedProjectPwd } from '../../cli-operation.ts';
+import { isProjectPluginFailure, withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
+import { iosHostRefusal, iosLocalBuildHostRefusal, moduleIosBuildHostRefusal } from './support.ts';
 import { automaticBuild } from '../../build-placement.ts';
 import type { StimContext } from '@stim-cli/core';
 import { readBuildPlan, planBuild } from '../android/next-build.ts';
@@ -22,33 +24,43 @@ export async function readIosBuildPlan(
   operation: StimContext,
   opts: IosCommandOptions,
   d: IosDeps = DEFAULT_DEPS,
+  lexicalStart: string | null = operation.projectRoot,
 ): Promise<ProjectPlanResult> {
-  const plan = await readBuildPlan('ios', operation, opts, runOnlyFlag(opts), {
-    findRoot: d.findProjectRoot,
-    select: (root) => {
-      const selected = d.projectRegistry.selectIos(root);
-      return 'problem' in selected ? selected : { load: (resolved) => selected.load(resolved.settings) };
-    },
-    resolve: async (root, operationContext) => {
-      const context = await projectSettingsContextAsync(root, d, {
-        env: operationContext.env,
-        signal: operationContext.signal,
-      });
-      return { context, settings: d.resolveSettings(context) };
-    },
-  });
+  let moduleBuild = false;
+  const plan = await withIosOperationScope(operation, (scope) =>
+    readBuildPlan('ios', operation, opts, runOnlyFlag(opts), {
+      findRoot: (root) => d.findProjectRoot(root, lexicalStart),
+      select: (root) => {
+        const selected = d.projectRegistry.selectIos(root, lexicalStart);
+        if ('problem' in selected) return selected;
+        moduleBuild = Boolean(selected.iosModulePackage);
+        return { load: (resolved) => selected.load(resolved.settings, scope) };
+      },
+      resolve: async (root, operationContext) => {
+        const context = await projectSettingsContextAsync(root, d, {
+          env: operationContext.env,
+          signal: operationContext.signal,
+        });
+        return { context, settings: d.resolveSettings(context) };
+      },
+    }),
+  );
   const host = d.hostPlatform();
   if (!('platform' in plan) || host === 'darwin') return plan;
   const easProfile = opts.easProfile !== undefined;
   const preference = plan.buildPlacement?.preference ?? 'auto';
-  const offloads = !easProfile && !plan.cacheHit && automaticBuild(preference);
+  const needsBuild = !easProfile && !plan.cacheHit;
+  const offloads = needsBuild && !moduleBuild && automaticBuild(preference);
   const { buildPlacementCandidates } = await import('../../offload/client.ts');
-  const refusal = (plan.placement ?? '').startsWith('this machine')
-    ? iosHostRefusal(host)
-    : (iosLocalBuildHostRefusal(host, preference, easProfile) ??
-      (offloads && buildPlacementCandidates(preference, false).machines.length === 0
-        ? iosHostRefusal(host, true)
-        : null));
+  const moduleRefusal = moduleBuild && needsBuild ? (plan.refusal ?? moduleIosBuildHostRefusal(host)) : null;
+  const refusal =
+    moduleRefusal ??
+    ((plan.placement ?? '').startsWith('this machine')
+      ? iosHostRefusal(host)
+      : (iosLocalBuildHostRefusal(host, preference, easProfile) ??
+        (offloads && buildPlacementCandidates(preference, false).machines.length === 0
+          ? iosHostRefusal(host, true)
+          : null)));
   if (refusal) return { ...plan, outcome: null, expectedMs: null, basis: 0, refusal };
   return offloads
     ? {
@@ -62,5 +74,19 @@ export async function readIosBuildPlan(
 }
 
 export function planIos(opts: IosCommandOptions, d: IosDeps): Promise<void> {
-  return planBuild(opts, (operation) => readIosBuildPlan(operation, opts, d));
+  const lexicalStart = verifiedProjectPwd(process.cwd());
+  return planBuild(opts, async (operation) => {
+    try {
+      return await readIosBuildPlan(operation, opts, d, lexicalStart);
+    } catch (error) {
+      if (!operation.signal.aborted || !isProjectPluginFailure(error)) throw error;
+      return {
+        refusal: {
+          code: 'STIM_CANCELLED',
+          message: 'The iOS build plan was cancelled.',
+          remedy: 'Run the command again to plan the build.',
+        },
+      };
+    }
+  });
 }

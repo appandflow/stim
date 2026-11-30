@@ -133,7 +133,7 @@ export async function runCI(options: CIOptions): Promise<CIResult> {
       }
     : undefined;
   let stim = createStim({
-    projectRoot,
+    projectRoot: options.projectRoot,
     home: options.home ? resolve(options.home) : undefined,
     buildCacheDir: options.buildCacheDir ? resolve(options.buildCacheDir) : undefined,
     onProgress,
@@ -153,7 +153,7 @@ export async function runCI(options: CIOptions): Promise<CIResult> {
     host = acceptedHost(hosted);
     if (host) {
       stim = createStim({
-        projectRoot,
+        projectRoot: options.projectRoot,
         home: options.home ? resolve(options.home) : undefined,
         buildCacheDir: options.buildCacheDir ? resolve(options.buildCacheDir) : undefined,
         env: { ...process.env, STIM_POOL_BOOTED_GRACE_MINUTES: '0' },
@@ -165,6 +165,7 @@ export async function runCI(options: CIOptions): Promise<CIResult> {
     signal?.throwIfAborted();
     const context = {
       projectRoot,
+      lexicalProjectPath: options.projectRoot,
       home: options.home ? resolve(options.home) : undefined,
       buildCache: options.buildCacheDir ? resolve(options.buildCacheDir) : undefined,
       env: host ? { ...process.env, STIM_POOL_BOOTED_GRACE_MINUTES: '0' } : { ...process.env },
