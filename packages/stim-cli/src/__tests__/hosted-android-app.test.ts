@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installHostedAndroidApp } from '../device-host/android-app.ts';
+import { androidBuildToolName } from '../devices/android.ts';
 import type { HostedAndroidDevice } from '@stim-cli/core/state';
 
 const native = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ let root: string;
 let home: string;
 let area: string;
 let aapt: string;
+let aapt2: string;
 let launched: boolean;
 let badging: string;
 let running: string;
@@ -51,8 +53,10 @@ beforeEach(() => {
   writeFileSync(join(sdk, 'platform-tools', sdkAdbName), 'fixture');
   const tools = join(sdk, 'build-tools', '36.0.0');
   mkdirSync(tools, { recursive: true });
-  aapt = join(tools, process.platform === 'win32' ? 'aapt.exe' : 'aapt');
+  aapt = join(tools, androidBuildToolName('aapt'));
+  aapt2 = join(tools, androidBuildToolName('aapt2'));
   writeFileSync(aapt, 'fixture');
+  writeFileSync(aapt2, 'fixture');
   vi.stubEnv('ANDROID_HOME', sdk);
   writeFileSync(join(home, 'hosted-device.json'), JSON.stringify(device));
   writeFileSync(
@@ -68,7 +72,11 @@ beforeEach(() => {
     args.join(' ').includes('emu avd name') ? running + '\nOK' : 'arm64-v8a',
   );
   native.runFile.mockImplementation((file, args = []) => {
-    if (file === aapt) return badging;
+    if (file === aapt)
+      throw new Error(
+        "AndroidManifest.xml:0: error: failed to read attribute 'android:required': attribute is not an integer value",
+      );
+    if (file === aapt2) return badging;
     if (args.includes('getprop')) return 'arm64-v8a';
     if (args.includes('resolve-activity')) return packageName + '/.MainActivity';
     if (args.includes('start')) launched = true;

@@ -11,10 +11,10 @@ import {
 } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { RELEASE_VERIFY_WAIT_MS } from '../engine/launch-verify.ts';
-import { findAapt } from '../commands/android/support.ts';
 import {
   getAvdNameForSerialAsync,
   androidDeviceAbi,
+  findBuildTool,
   androidToolPath,
   removeMetroReverses,
 } from '../devices/android.ts';
@@ -58,8 +58,8 @@ export async function installHostedAndroidApp(
   const apk = join(area, 'App.apk');
   copyFileSync(blob, temporary);
   renameSync(temporary, apk);
-  const tool = findAapt();
-  if (!tool) throw new Error('No installed Android build-tools can inspect the APK.');
+  const tool = findBuildTool(['aapt2']);
+  if (!tool) throw new Error('No installed Android build-tools have aapt2 to inspect the APK.');
   const badging = getExecutor().runFile(tool.path, ['dump', 'badging', apk], {
     timeoutMs: 10000,
     killSignal: 'SIGKILL',
