@@ -30,3 +30,31 @@ test.each([0, 1024 * 1024])('plain GC reports keep a partial %i-byte measurement
   expect(lines).toContain(`    at least ${size}  /project`);
   expect(gcDetailLines(run)[1]).toContain(`\tat least ${size}\t`);
 });
+
+test('a dry run lists the idle stage of the next daemon tick apart from what stim gc would take', () => {
+  const run: LevelRun = {
+    pressure: { level: 'normal', disk: 'normal', memory: 'normal', reasons: [], memoryWarningSince: null },
+    level: 'normal',
+    actions: [
+      {
+        rung: null,
+        kind: 'idle-stage',
+        target: '/project',
+        outcome: 'kept',
+        bytes: 0,
+        reason: 'no activity for idle.minutes',
+        detail: 'the next daemon tick stops it, not stim gc: no activity for 20 minutes (idle.minutes is 15)',
+      },
+    ],
+    blocked: [],
+    discovered: [],
+    outside: [],
+    usage: [],
+    cachePaths: [],
+    sweptCachePaths: [],
+  };
+  const lines = formatGcSummary(run, { act: false, chosen: false, detail: '/report' });
+  expect(lines).toContainEqual(expect.stringMatching(/^Dry run: would take 0 actions, .* 1 kept\./));
+  expect(lines).toContain('The next daemon tick, not stim gc, stops 1 idle workspace:');
+  expect(lines).toContain('  /project');
+});

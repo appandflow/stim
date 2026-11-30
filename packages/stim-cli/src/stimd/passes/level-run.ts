@@ -4,7 +4,7 @@ import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
 import { measureDisk, measureMemory } from '../../daemon/measure.ts';
 import { classifyPressure, diskThresholds } from '../../daemon/pressure.ts';
-import { runDormantReduction, runForcedLadder } from '../../daemon/passes.ts';
+import { previewIdleStage, runDormantReduction, runForcedLadder } from '../../daemon/passes.ts';
 import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
 import { discoveredReads } from '../../workspace/discovered-reads.ts';
@@ -90,6 +90,31 @@ const broadRootsBlocked = (env: NodeJS.ProcessEnv): string[] =>
     (root) =>
       `maintenance.managedFolders entry ${root} is too broad (the home folder, a folder holding it or /), so nothing is discovered there`,
   );
+
+/** The idle stage the next daemon tick runs at normal pressure, which a dry run at normal lists as kept; empty otherwise. */
+async function idleStagePreview(
+  level: PressureLevel,
+  act: boolean,
+  onPhase: (label: string, text: string) => void,
+  operation: StimContext | undefined,
+): Promise<LevelRunAction[]> {
+  if (act || level !== 'normal') return [];
+  onPhase('idle', 'previewing the idle stage of the next daemon pass');
+  // @ref LLP 0001#stim-gc-deletes-by-default -- a dry run previews the idle stage the next daemon pass runs
+  return (await previewIdleStage(operation)).map((action) =>
+    Object.assign(
+      fromLadder(action),
+      action.outcome === 'would'
+        ? {
+            rung: null,
+            outcome: 'kept' as const,
+            reason: 'no activity for idle.minutes',
+            detail: `the next daemon tick stops it and keeps its build outputs, not stim gc: ${action.detail}`,
+          }
+        : { rung: null, reason: 'idle stage preview' },
+    ),
+  );
+}
 
 /**
  * One maintenance run at `level`, the measured one by default: at every level the plan of automatic maintenance (cap
@@ -185,6 +210,7 @@ export async function runMaintenanceAtLevel({
       take(fromOutcome(action, outcome));
     }
   }
+  (await idleStagePreview(level, act, onPhase, operation)).forEach(take);
   const measureFailed = (target: string) => blocked.push(`Could not measure ${target}`);
   onPhase('measure', 'measuring caches, build outputs and owned devices');
   const caches = await discoverCachesAsync();

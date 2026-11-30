@@ -100,13 +100,13 @@ afterEach(() => {
   delete process.env.STIM_HOME;
 });
 
-async function runStatus(platform: NodeJS.Platform = 'darwin') {
+async function runStatus(platform: NodeJS.Platform = 'darwin', args: string[] = []) {
   vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
   const logs: string[] = [];
   const originalLog = console.log;
   console.log = (msg) => logs.push(msg);
   try {
-    await runCli(statusOp, [], { version: '9.9.9' });
+    await runCli(statusOp, args, { version: '9.9.9' });
   } finally {
     console.log = originalLog;
   }
@@ -226,34 +226,137 @@ test.each([
   expect(logs).toContainEqual(expect.stringContaining(`app: ? (${kind})`));
 });
 
+const GODOT_ANDROID = { android: { build: { debug: ['godot', '{output}'], output: 'apk' } } };
+
 test.each([
-  ['no build', {}],
-  ['an Android build', { targets: { android: { build: { debug: ['godot', '{output}'], output: 'apk' } } } }],
-])('status names the project type of a plugin that declares %s for a registered folder', async (_, declared) => {
-  const game = join(tmpHome, 'game');
+  ['no build', 1, {}, null],
+  ['an Android build', 1, { targets: GODOT_ANDROID }, null],
+  ['an iOS module', 2, { module: 'plugin.mjs', targets: { ios: {} } }, 'com.example.game'],
+  ['an iOS module and an Android build', 2, { module: 'plugin.mjs', targets: { ios: {}, ...GODOT_ANDROID } }, null],
+])(
+  'status names the project type of a plugin that declares %s for a registered folder',
+  async (_, kind, declared, bundleId) => {
+    const game = join(tmpHome, 'game');
+    const plugin = join(tmpHome, 'stim-plugin-godot');
+    const sentinel = join(tmpHome, 'module-imported');
+    mkdirSync(game);
+    mkdirSync(plugin);
+    writeFileSync(join(game, 'project.godot'), '');
+    writeFileSync(
+      join(plugin, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, 'imported');\n`,
+    );
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'stim-plugin-godot',
+        stimPlugin: {
+          kinds: { project: kind },
+          project: { id: 'godot', name: 'Godot', markers: ['project.godot'], ...declared },
+        },
+      }),
+    );
+    saveConfig({
+      ...makeConfig({
+        version: 2,
+        projects: { [game]: { metroPort: null, platforms: {}, ...(bundleId && { bundleId }) } },
+      }),
+      plugins: [plugin],
+    });
+
+    const logs = await runStatus();
+    const [json] = await runStatus('darwin', ['--json']);
+
+    expect(JSON.parse(json ?? '').environments).toHaveLength(1);
+
+    expect(logs).toContainEqual(expect.stringContaining('project: Godot (plugin stim-plugin-godot)'));
+    expect(logs.join('\n')).not.toContain('(bare)');
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test.each([
+  ['different package names', 'stim-plugin-recognize', 'stim-plugin-godot'],
+  ['the same package name', 'stim-plugin-same', 'stim-plugin-same'],
+])(
+  'status names the plugin iOS selected when a recognition-only plugin with %s matches the folder first',
+  async (_, recognizePackage, iosPackage) => {
+    const game = join(tmpHome, 'game');
+    const sentinel = join(tmpHome, 'module-imported');
+    mkdirSync(game);
+    writeFileSync(join(game, 'project.godot'), '');
+    const plugins = [
+      ['recognize', recognizePackage, 1, { id: 'recognize', name: 'Recognize' }],
+      ['ios', iosPackage, 2, { id: 'godot', name: 'Godot', module: 'plugin.mjs', targets: { ios: {} } }],
+    ] as const;
+    for (const [dir, name, kind, project] of plugins) {
+      mkdirSync(join(tmpHome, dir));
+      writeFileSync(
+        join(tmpHome, dir, 'plugin.mjs'),
+        `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, 'imported');\n`,
+      );
+      writeFileSync(
+        join(tmpHome, dir, 'package.json'),
+        JSON.stringify({
+          name,
+          stimPlugin: { kinds: { project: kind }, project: { markers: ['project.godot'], ...project } },
+        }),
+      );
+    }
+    saveConfig({
+      ...makeConfig({ version: 2, projects: { [game]: { metroPort: null, platforms: {} } } }),
+      plugins: plugins.map(([dir]) => join(tmpHome, dir)),
+    });
+
+    const logs = await runStatus();
+
+    expect(logs).toContainEqual(expect.stringContaining(`project: Godot (plugin ${iosPackage})`));
+    expect(logs.join('\n')).not.toContain('Recognize');
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test.each([
+  [
+    'a React Native folder that also holds the markers of an iOS and Android plugin',
+    { 'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }) },
+    2,
+    { module: 'plugin.mjs', targets: { ios: {}, ...GODOT_ANDROID } },
+    'app: ? (bare)',
+  ],
+  [
+    'an Exact app that also holds the markers of an Android plugin',
+    { 'exact.mjs': '', 'app.json': JSON.stringify({ app: { id: 'com.example.exact' } }) },
+    1,
+    { targets: GODOT_ANDROID },
+    'app: ? (exact)',
+  ],
+])('status shows the app line for %s', async (_, files, kind, declared, line) => {
+  const app = join(tmpHome, 'app');
   const plugin = join(tmpHome, 'stim-plugin-godot');
-  mkdirSync(game);
+  mkdirSync(app);
   mkdirSync(plugin);
-  writeFileSync(join(game, 'project.godot'), '');
+  for (const [name, body] of Object.entries({ ...files, 'project.godot': '' })) writeFileSync(join(app, name), body);
+  writeFileSync(join(plugin, 'plugin.mjs'), '');
   writeFileSync(
     join(plugin, 'package.json'),
     JSON.stringify({
       name: 'stim-plugin-godot',
       stimPlugin: {
-        kinds: { project: 1 },
+        kinds: { project: kind },
         project: { id: 'godot', name: 'Godot', markers: ['project.godot'], ...declared },
       },
     }),
   );
   saveConfig({
-    ...makeConfig({ version: 2, projects: { [game]: { metroPort: null, platforms: {} } } }),
+    ...makeConfig({ version: 2, projects: { [app]: { metroPort: null, platforms: {} } } }),
     plugins: [plugin],
   });
 
   const logs = await runStatus();
 
-  expect(logs).toContainEqual(expect.stringContaining('project: Godot (plugin stim-plugin-godot)'));
-  expect(logs.join('\n')).not.toContain('(bare)');
+  expect(logs).toContainEqual(expect.stringContaining(line));
+  expect(logs.join('\n')).not.toContain('(plugin ');
 });
 
 test('status reports simctl as unreadable instead of warning that every sim is gone', async () => {

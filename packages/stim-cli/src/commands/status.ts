@@ -34,9 +34,9 @@ import { defineOp, type Op } from '../cli/define-op.ts';
 import { admissionLimits, getConfigDir } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { describeMetroLastStop } from '../stimd/metro/stop-cause.ts';
-import { PLUGIN_PROJECT_ID } from '../integrations/plugin-projects.ts';
+import { PLUGIN_PROJECT_ID, pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
-import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
+import { bundledProjectIds, projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { detectIsExpo, projectShortcut } from '../workspace/project.ts';
 import { buildStatusLine } from '../engine/build-progress.ts';
 import { formatBytes, formatSize, volumeRootFor } from '../fs-util.ts';
@@ -143,9 +143,16 @@ function appKind(path: string, isExpo: boolean | undefined): string {
 function pluginProject(path: string, bundleId: string | null | undefined): ReturnType<typeof projectPluginAt> {
   const plugin = projectPluginAt(path);
   if (!plugin) return null;
-  const android = projectRegistry.selectAndroid(path);
-  if ('id' in android && android.id === PLUGIN_PROJECT_ID)
-    return 'problem' in projectRegistry.selectIos(path) ? plugin : null;
+  const ios = projectRegistry.selectIos(path);
+  const selected = [ios, projectRegistry.selectAndroid(path)];
+  if (selected.some((selection) => 'id' in selection && selection.id === PLUGIN_PROJECT_ID)) {
+    if (!selected.every((selection) => 'problem' in selection || selection.id === PLUGIN_PROJECT_ID)) return null;
+    const iosPlugin =
+      'id' in ios && ios.id === PLUGIN_PROJECT_ID
+        ? pluginProjectAt(path, bundledProjectIds(), { target: 'ios' })
+        : null;
+    return iosPlugin ? { name: iosPlugin.project.name, package: iosPlugin.package } : plugin;
+  }
   return bundleId || projectRegistry.isMobileProject(path) ? null : plugin;
 }
 

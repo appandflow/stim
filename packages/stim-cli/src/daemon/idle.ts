@@ -484,7 +484,7 @@ export async function runIdlePass(input: IdlePassInput): Promise<DaemonWorkspace
           path,
           lastActivity: last,
           outcome: 'would-idle',
-          detail: `no activity for ${Math.floor(decision.idleMs / MINUTE_MS)} minutes; daemon.mode report acts on nothing`,
+          detail: `no activity for ${Math.floor(decision.idleMs / MINUTE_MS)} minutes (${'minutes' in found ? thresholdWhy(here, found.minutes) : thresholdName(here)}; last: ${decision.last.basis})`,
         };
       } else {
         const result = await enterIdleStage(path, project, config, here, disk);
