@@ -17,7 +17,7 @@ const base = ['--scenario', 'normal', '--project', '/p', '--stim', '/s'];
 describe('arguments', () => {
   it('refuses a dormant clock that is not longer than the idle clock', () => {
     expect(() => parseArgs([...base, '--idle-minutes', '5', '--dormant-minutes', '5'])).toThrow(UsageError);
-    expect(() => parseArgs([...base, '--dormant-minutes', '10'])).toThrow(/exceed the idle clock \(60 min\)/);
+    expect(parseArgs([...base, '--dormant-minutes', '10']).dormantMinutes).toBe(10);
   });
   it('needs enough worktrees for the disk roles and defaults per scenario', () => {
     expect(() => parseArgs(['--scenario', 'disk', '--project', '/p', '--stim', '/s', '--workspaces', '3'])).toThrow(

@@ -67,7 +67,9 @@ export async function configureClocks(stim, worktrees, { idleMinutes, dormantMin
   notes.push(`effective idle clock: ${idleKeys.join(' and ')} = ${idleWindowMinutes ?? 'unreadable'} min`);
 
   const dormant = { available: false, reason: null, minutes: dormantMinutes };
-  if (dormantMinutes !== null) {
+  if (dormantMinutes !== null && idleWindowMinutes !== null && dormantMinutes <= idleWindowMinutes) {
+    dormant.reason = `--dormant-minutes ${dormantMinutes} does not exceed the effective idle clock (${idleWindowMinutes} min)`;
+  } else if (dormantMinutes !== null) {
     const probe = await settingExists(stim, first, 'idle.dormantDays');
     if (!probe.exists) {
       dormant.reason = `this build has no idle.dormantDays setting (${probe.refusal})`;

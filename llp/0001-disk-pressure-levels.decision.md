@@ -1021,7 +1021,7 @@ under disk pressure or over its cap. On Windows, where the dormant step cannot l
 processes and so deletes no output (One idle day reduces a workspace), a
 stopped workspace's outputs go only under disk pressure or over the cap.
 
-Reason: with the 15-minute default of the time a break cost a cold native rebuild while
+Reason: with the 15-minute default of that time, a break cost a cold native rebuild while
 the disk had room, and memory pressure, which lowers the threshold to 2
 minutes, deleted outputs, which frees no memory (#6721). Idle workspaces now
 hold their outputs' disk until dormancy; the disk-pressure steps reclaim it

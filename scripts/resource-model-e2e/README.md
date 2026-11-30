@@ -31,7 +31,7 @@ node scripts/resource-model-e2e/run.mjs \
 | `--out`                    | results directory, local even with ssh (default `./rm-e2e-out/<timestamp>-<run id>`)                  |
 | `--home-dir`, `--work-dir` | where the private `STIM_HOME` and the worktrees are created (default `~/rm-e2e` on the target)        |
 | `--idle-minutes`           | shorten the idle clock; the assertions then use this window                                           |
-| `--dormant-minutes`        | shorten the dormant clock and assert dormancy; must exceed the idle clock (60 min when unset)         |
+| `--dormant-minutes`        | shorten the dormant clock and assert dormancy; must exceed the idle clock (build's value when unset)  |
 | `--max-load`               | start no build while the 1-minute load is at or over this value (default 40)                          |
 | `--env KEY=VALUE`          | extra environment for every stim command, repeatable (for settings that have an environment override) |
 
