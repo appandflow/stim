@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { lstat, readdir, stat as pathStat } from 'node:fs/promises';
-import { basename, join, relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { lastNativeUseFrom, type MaintenanceAction } from '@stim-cli/core/state';
 import {
@@ -33,7 +33,6 @@ import {
   regenerableDirProblem,
   type ArtifactKind,
 } from '../../workspace/regenerable-dirs.ts';
-import { deleteCargoTarget } from '../../workspace/cargo-target.ts';
 import {
   readRunningProcesses,
   readRunningProcessesAsync,
@@ -670,10 +669,6 @@ export async function clearArtifact(
       const held = await rescueBeforeDelete(candidate.worktree, { trees: [candidate.path] }, signal);
       if (held) return held;
       recordLightened(candidate.keys, candidate.path);
-    }
-    if (kind === 'build' && basename(candidate.path) === 'target') {
-      const result = await deleteCargoTarget(candidate.path, { signal });
-      return result.removed.length ? null : result.kept.join('; ') || 'nothing in it could be removed';
     }
     rmSync(candidate.path, { recursive: true, force: true });
     if (record) finishLightened(candidate.keys, candidate.path);
