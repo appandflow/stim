@@ -138,6 +138,23 @@ test.each(['package', 'SDK', 'ABI'])('incompatible %s metadata refuses before in
   expect(effects()).toEqual([]);
 });
 
+test.each([
+  ['missing', /^No installed Android build-tools have aapt2\./],
+  ['failing', /^aapt2 from build-tools 36\.0\.0 could not read the APK\./],
+])('%s aapt2 refuses with the build-tools requirement before installation', async (kind, refusal) => {
+  receipt();
+  if (kind === 'missing') rmSync(aapt2);
+  const read = native.runFile.getMockImplementation();
+  native.runFile.mockImplementation((file, args, options) => {
+    if (file === aapt2) throw new Error(`Command failed: ${file} dump badging`);
+    return read?.(file, args, options) ?? '';
+  });
+  const refused = installHostedAndroidApp(home, session, 'app', device);
+  await expect(refused).rejects.toThrow(refusal);
+  await expect(refused).rejects.toThrow(/aapt2 dump badging, which needs Android build-tools 29\.0\.0 or newer/);
+  expect(effects()).toEqual([]);
+});
+
 test('corrupt upload bytes refuse before SDK or native effects', async () => {
   const digest = receipt();
   writeFileSync(join(home, '..', 'blobs', digest), 'corrupt');

@@ -58,12 +58,21 @@ export async function installHostedAndroidApp(
   const apk = join(area, 'App.apk');
   copyFileSync(blob, temporary);
   renameSync(temporary, apk);
+  const requirement =
+    'The hosted install reads APKs with aapt2 dump badging, which needs Android build-tools 29.0.0 or newer on this machine.';
   const tool = findBuildTool(['aapt2']);
-  if (!tool) throw new Error('No installed Android build-tools have aapt2 to inspect the APK.');
-  const badging = getExecutor().runFile(tool.path, ['dump', 'badging', apk], {
-    timeoutMs: 10000,
-    killSignal: 'SIGKILL',
-  });
+  if (!tool) throw new Error(`No installed Android build-tools have aapt2. ${requirement} Install them, then retry.`);
+  let badging: string;
+  try {
+    badging = getExecutor().runFile(tool.path, ['dump', 'badging', apk], {
+      timeoutMs: 10000,
+      killSignal: 'SIGKILL',
+    });
+  } catch {
+    throw new Error(
+      `aapt2 from build-tools ${tool.version} could not read the APK. ${requirement} With older build-tools, install a newer release and retry; with 29.0.0 or newer, rebuild the APK.`,
+    );
+  }
   const identity = /^package:\s+name='([^']+)'/m.exec(badging)?.[1];
   const minimum = /^(?:sdkVersion|minSdkVersion):'(\d+)'\s*$/m.exec(badging)?.[1];
   const api = /^system-images;android-(\d+);/.exec(device.systemImage)?.[1];
