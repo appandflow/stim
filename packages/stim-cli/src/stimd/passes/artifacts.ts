@@ -43,14 +43,14 @@ import {
 import { finishLightened, recordLightened, restoreProblem, workspaceKeys } from '../../workspace/lightened.ts';
 import { rescueBeforeDelete } from '../../workspace/rescue.ts';
 import { recordSourceDependencies, takeWarmClaim, warmCopyingFrom } from '../../workspace/source-dependencies.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 import {
-  gitLocationOnDisk,
+  gitCommonDirOnDiskAsync,
   listWorktrees,
   listWorktreesAsync,
   LOCKED_REASON,
   lockReason,
   matchWorktreeEntry,
-  nativeCanonicalPath,
   resolveSourceCheckoutAsync,
   sourceCheckoutOf,
   worktreeLockAsync,
@@ -795,19 +795,25 @@ export async function clearSourceTrees(
     if (lock) return keepAll(selected, lockReason(lock));
     const late = await options.recheck(worktree.keys, worktree.path);
     if (late) return keepAll(selected, late);
-    const listed = await listWorktreesAsync(worktree.path, { env: operation?.env, signal });
-    if (!listed.some((entry) => canonicalPath(entry.path) === root))
+    const listed = await listWorktreesAsync(worktree.path, { cache: false, env: operation?.env, signal });
+    if (!listed.some((entry) => entry.path === worktree.path))
       return keepAll(selected, 'git could not list the worktrees that may link into it');
+    const readCommonDir = (path: string) =>
+      answered(path, () => gitCommonDirOnDiskAsync(path, { exactRoot: true }), READ_TIMEOUT_MS, signal).catch(
+        (error: unknown) => {
+          signal.throwIfAborted();
+          if (!(error instanceof Unanswered)) throw error;
+          return null;
+        },
+      );
+    let sourceCommonDir: string | null | undefined;
     const linked: Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[] = [];
     for (const entry of listed) {
-      if (entry.bare || canonicalPath(entry.path) === root) continue;
+      if (entry.bare || entry.path === worktree.path) continue;
       if (entry.locked) {
-        const location = gitLocationOnDisk(entry.path);
-        if (
-          !location ||
-          location.path !== nativeCanonicalPath(entry.path) ||
-          location.commonDir !== gitLocationOnDisk(worktree.path)?.commonDir
-        )
+        const commonDir = await readCommonDir(entry.path);
+        if (commonDir) sourceCommonDir ??= await readCommonDir(worktree.path);
+        if (!commonDir || commonDir !== sourceCommonDir)
           return keepAll(selected, `could not verify Git metadata for the locked worktree ${entry.path}`);
       } else if (isAbsentPath(entry.path)) {
         continue;

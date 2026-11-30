@@ -30,6 +30,7 @@ import { answered, Unanswered } from '../workspace/bounded-read.ts';
 import {
   branchStatusAsync,
   gitCommonDirAsync,
+  gitCommonDirOnDiskAsync,
   removeWorktreeAsync,
   gitDirAsync,
   listWorktreesAsync,
@@ -204,6 +205,14 @@ test('a gc dry run lists each repository and reads each checkout once, with the 
 }, 30_000);
 
 describe('answers match the separate reads', () => {
+  test('an exact-root metadata read does not use the enclosing checkout', async () => {
+    const main = repo('main');
+    const nested = join(main, 'empty-mountpoint');
+    mkdirSync(nested);
+    expect(await gitCommonDirOnDiskAsync(nested)).toBe(await gitCommonDirAsync(main));
+    expect(await gitCommonDirOnDiskAsync(nested, { exactRoot: true })).toBeNull();
+  });
+
   test.each([
     ['a branch with no upstream and a commit of its own', (path: string) => commit(path, 'own')],
     [
