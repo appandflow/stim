@@ -705,7 +705,7 @@ const gc: Op = defineOp({
     dryRun: {
       flags: '--dry-run',
       description:
-        'report what the run would delete, and delete nothing; answers from the cached report stimd keeps, with its age, when one exists',
+        'report what the run would delete, and delete nothing; at normal pressure, also the workspaces idle past idle.minutes that the next daemon tick stops; answers from the cached report stimd keeps, with its age, when one exists',
     },
     refresh: {
       flags: '--refresh',

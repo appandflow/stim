@@ -50,6 +50,7 @@ import * as dependencies from '../daemon/dependencies.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
 import * as unowned from '../stimd/passes/unowned.ts';
 import { runDiskPass, runForcedLadder, runHomePasses, runLadderToFree, type LadderPass } from '../daemon/passes.ts';
+import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
 import * as ladderModule from '../daemon/ladder.ts';
 import * as bootedParked from '../daemon/booted-parked.ts';
 import * as idlePass from '../daemon/idle.ts';
@@ -311,6 +312,40 @@ describe('the idle stage under pressure (rung 1)', () => {
     const mine = ladder?.levels[0]?.actions.filter((action) => action.target === root) ?? [];
     expect(mine).toEqual([expect.objectContaining({ kind: 'idle-stage', outcome: 'would' })]);
     expect(mine[0]?.bytes).toBeGreaterThanOrEqual(4096);
+  });
+
+  test('a stim gc --dry-run at normal pressure previews the idle stage the daemon tick then performs', async () => {
+    const recent = withOutputs('recent', 5 * MINUTE_MS);
+    const old = withOutputs('old', 20 * MINUTE_MS);
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.level).toBe('normal');
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({
+        rung: null,
+        target: old.root,
+        outcome: 'would',
+        reason: 'no activity for idle.minutes',
+        detail: expect.stringContaining('idle.minutes is 15'),
+        bytes: 4096,
+      }),
+    ]);
+    expect(readIdleStage(readWorkspaceState(old.root))).toBeNull();
+    expect(sims.find((sim) => sim.udid === old.udid)?.state).toBe('Booted');
+    expect(existsSync(old.outputs)).toBe(true);
+
+    const passes = await runHomePasses({ act: true, log });
+
+    expect(passes.workspaces.filter((entry) => entry.outcome === 'idle').map((entry) => entry.path)).toEqual([
+      old.root,
+    ]);
+    expect(existsSync(old.outputs)).toBe(false);
+    expect(existsSync(recent.outputs)).toBe(true);
   });
 });
 

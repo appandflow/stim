@@ -537,7 +537,10 @@ After updating Stim Host, unregister and register the helper again.`,
       body: () => `RUNNING GC
   stim gc                       one maintenance pass now at the level the machine
                                 measures; deletes
-  stim gc --dry-run             reports what that run would delete; deletes nothing
+  stim gc --dry-run             reports what that run would delete; deletes nothing.
+                                At normal it also lists the dev servers and
+                                devices the next daemon tick's idle stage would
+                                stop (idle past idle.minutes), with their outputs
   stim gc --dry-run --refresh   measures again now in this process instead of
                                 answering from the cached report
   stim gc --pressure <level>    runs at normal, high or critical instead of the
