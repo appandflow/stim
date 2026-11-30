@@ -1,4 +1,4 @@
-<img width="1200" height="630" alt="OG_Image" src="https://github.com/user-attachments/assets/c3642b3f-3974-448c-89f6-3d87cbfbc5b0" />
+<img width="1200" height="630" alt="Stim by App&amp;Flow" src="docs/images/stim-readme-banner.png" />
 
 # Stim
 
