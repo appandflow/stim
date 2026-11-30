@@ -995,7 +995,9 @@ delete (LLP 0005), as the idle stage took it before; a discovered checkout's
 normal, the idle stage gets both: the 2-minute threshold and the short-volume
 delete. A locked worktree keeps its outputs, as in every other step. The
 dormant step leaves the Metro store, so a stopped workspace's store goes only
-under disk pressure or over its cap.
+under disk pressure or over its cap. On Windows, where the dormant step cannot list
+processes and so deletes no output (One idle day reduces a workspace), a
+stopped workspace's outputs go only under disk pressure or over the cap.
 
 Reason: with the default of 15 minutes a break cost a cold native rebuild while
 the disk had room, and memory pressure, which lowers the threshold to 2

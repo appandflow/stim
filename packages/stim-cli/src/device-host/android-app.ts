@@ -11,10 +11,10 @@ import {
 } from '@stim-cli/core/state';
 import { getExecutor } from '../exec.ts';
 import { RELEASE_VERIFY_WAIT_MS } from '../engine/launch-verify.ts';
-import { findAapt } from '../commands/android/support.ts';
 import {
   getAvdNameForSerialAsync,
   androidDeviceAbi,
+  findBuildTool,
   androidToolPath,
   removeMetroReverses,
 } from '../devices/android.ts';
@@ -58,12 +58,31 @@ export async function installHostedAndroidApp(
   const apk = join(area, 'App.apk');
   copyFileSync(blob, temporary);
   renameSync(temporary, apk);
-  const tool = findAapt();
-  if (!tool) throw new Error('No installed Android build-tools can inspect the APK.');
-  const badging = getExecutor().runFile(tool.path, ['dump', 'badging', apk], {
-    timeoutMs: 10000,
-    killSignal: 'SIGKILL',
-  });
+  const requirement =
+    'The hosted install reads APKs with aapt2 dump badging, which needs Android build-tools 29.0.0 or newer on this machine.';
+  const tool = findBuildTool(['aapt2']);
+  if (!tool) throw new Error(`No installed Android build-tools have aapt2. ${requirement} Install them, then retry.`);
+  let badging: string;
+  try {
+    badging = getExecutor().runFile(tool.path, ['dump', 'badging', apk], {
+      timeoutMs: 10000,
+      killSignal: 'SIGKILL',
+    });
+  } catch (error) {
+    const output = error instanceof Error && 'stderr' in error ? String(error.stderr ?? '').trim() : '';
+    const rejected =
+      error instanceof Error &&
+      'status' in error &&
+      typeof error.status === 'number' &&
+      error.status !== 0 &&
+      output !== '';
+    const lines = (rejected ? output : error instanceof Error ? error.message : String(error)).split(/\r?\n/);
+    const cause = ((rejected ? lines.at(-1) : lines[0]) ?? '').slice(0, 500);
+    throw new Error(
+      `aapt2 from build-tools ${tool.version} could not read the APK: ${cause} ${requirement} ${rejected ? 'With older build-tools, install a newer release and retry; with 29.0.0 or newer, rebuild the APK.' : 'Retry; if it fails again, check the Android build-tools on this machine.'}`,
+      { cause: error },
+    );
+  }
   const identity = /^package:\s+name='([^']+)'/m.exec(badging)?.[1];
   const minimum = /^(?:sdkVersion|minSdkVersion):'(\d+)'\s*$/m.exec(badging)?.[1];
   const api = /^system-images;android-(\d+);/.exec(device.systemImage)?.[1];
