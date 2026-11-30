@@ -1,6 +1,6 @@
 import type { StimContext } from '@stim-cli/core';
 import type { ProjectPlanResult } from '../../integrations/project-plan.ts';
-import { projectCwd, runProcessOperation } from '../../cli-operation.ts';
+import { runProcessOperation } from '../../cli-operation.ts';
 import { findProjectRoot, NO_PROJECT_REFUSAL } from '../../workspace/project.ts';
 import { resolveProjectSettingsAsync, type ResolvedProjectSettings } from '../../workspace/settings.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
@@ -93,7 +93,7 @@ export async function planBuild<Options extends { json?: boolean }>(
   read: (operation: StimContext) => Promise<ProjectPlanResult>,
 ): Promise<void> {
   const json = Boolean(opts.json);
-  const { value: result, interrupted } = await runProcessOperation(projectCwd(), read);
+  const { value: result, interrupted } = await runProcessOperation(process.cwd(), read);
   if ('platform' in result) printPlan(result, json);
   else refusePlan(result.refusal, json, result.lines);
   if (interrupted) process.exitCode = interrupted;

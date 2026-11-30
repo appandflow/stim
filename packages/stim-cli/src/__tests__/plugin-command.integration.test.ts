@@ -277,47 +277,89 @@ test('a plugin under test sees only its scratch environment, and its output neve
   for (const value of Object.values(seen)) expect(value).toContain(join(scratchRoot, 'stim-plugin-test-'));
 });
 
-test.skipIf(process.platform === 'win32')('an iOS plan uses a verified logical shell directory for ownership', () => {
-  const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
-  const owner = join(base, 'app');
-  const target = join(base, 'external');
-  const link = join(owner, 'ios');
-  const pluginDir = join(base, 'fixture');
-  const sentinel = join(base, 'imported');
-  for (const dir of [owner, target, pluginDir]) mkdirSync(dir);
-  writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
-  writeFileSync(join(target, 'fixture.marker'), '');
-  symlinkSync(target, link, 'dir');
-  writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
-  writeFileSync(
-    join(pluginDir, 'package.json'),
-    JSON.stringify({
-      name: 'fixture',
-      stimPlugin: {
-        kinds: { project: 2 },
-        project: {
-          id: 'fixture',
-          name: 'Fixture',
-          markers: ['fixture.marker'],
-          module: 'plugin.mjs',
-          targets: { ios: {} },
+test.skipIf(process.platform === 'win32')(
+  'verified PWD preserves iOS ownership and Godot Android',
+  () => {
+    const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
+    const owner = join(base, 'app');
+    const target = join(base, 'external');
+    const link = join(owner, 'ios');
+    const jump = join(owner, 'jump');
+    const pluginDir = join(base, 'fixture');
+    const sentinel = join(base, 'imported');
+    for (const dir of [owner, target, pluginDir]) mkdirSync(dir);
+    writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+    writeFileSync(join(target, 'project.godot'), '');
+    symlinkSync(target, link, 'dir');
+    mkdirSync(join(target, 'child'));
+    symlinkSync(join(target, 'child'), jump, 'dir');
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir, 'godot'] }));
+    writeFileSync(
+      join(pluginDir, 'package.json'),
+      JSON.stringify({
+        name: 'fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['project.godot'],
+            module: 'plugin.mjs',
+            targets: { ios: {} },
+          },
         },
-      },
-    }),
-  );
-  writeFileSync(
-    join(pluginDir, 'plugin.mjs'),
-    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
-  );
+      }),
+    );
+    writeFileSync(
+      join(pluginDir, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
+    );
 
-  const plan = (pwd: string) =>
-    spawnSync(process.execPath, [cli, 'ios', '--plan', '--json'], {
-      cwd: target,
-      env: { ...process.env, PWD: pwd, STIM_DAEMON: 'off', STIM_NO_UPDATE_CHECK: '1' },
-      encoding: 'utf8',
-    });
-  expect(plan(link).status).toBe(1);
-  expect(existsSync(sentinel)).toBe(false);
-  expect(plan(owner).stdout).toContain('fixture imported');
-  expect(existsSync(sentinel)).toBe(true);
-});
+    const run = (args: string[], pwd = link, workingDir = target) =>
+      spawnSync(process.execPath, [cli, ...args, '--json'], {
+        cwd: workingDir,
+        env: { ...process.env, PWD: pwd, STIM_DAEMON: 'off', STIM_NO_UPDATE_CHECK: '1' },
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+    for (const args of [['ios', '--plan'], ['ios']]) {
+      const result = run(args);
+      expect(result.status).toBe(1);
+      expect(JSON.parse(result.stdout)).toMatchObject({
+        code: 'STIM_NO_PROJECT',
+        message: expect.stringContaining('native folder owned by a React Native or Expo project'),
+      });
+      expect(existsSync(sentinel)).toBe(false);
+    }
+
+    const doctor = run(['doctor', '--platform', 'ios']);
+    expect(doctor.stdout).toContain('native folder owned by a React Native or Expo project');
+    expect(existsSync(sentinel)).toBe(false);
+    expect(JSON.parse(run(['doctor']).stdout)).toMatchObject({ project: target });
+    expect(existsSync(sentinel)).toBe(false);
+
+    for (const pwd of [link, `${jump}/..`]) {
+      const android = run(['android', '--plan'], pwd);
+      expect(android.status).toBe(0);
+      expect(JSON.parse(android.stdout)).toMatchObject({
+        platform: 'android',
+        missReason: { summary: expect.stringContaining('@stim-cli/plugin-godot') },
+      });
+    }
+
+    const caseAlias = join(base, 'EXTERNAL');
+    const androidDoctor = run(['doctor', '--platform', 'android'], existsSync(caseAlias) ? caseAlias : target);
+    expect(JSON.parse(androidDoctor.stdout)).toMatchObject({ project: target });
+
+    const ownerAlias = join(base, 'APP');
+    const iosDoctor = run(['doctor', '--platform', 'ios'], existsSync(ownerAlias) ? ownerAlias : owner, owner);
+    expect(JSON.parse(iosDoctor.stdout)).toMatchObject({ project: owner });
+
+    for (const pwd of [owner, `${jump}/..`]) {
+      expect(run(['ios', '--plan'], pwd).stdout).toContain('fixture imported');
+      expect(existsSync(sentinel)).toBe(true);
+      rmSync(sentinel);
+    }
+  },
+  20_000,
+);

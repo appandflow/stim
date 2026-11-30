@@ -216,6 +216,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         ...(ios
           ? {
               iosModulePackage: ios.package,
+              recognizesWithoutIos: androidMatch !== undefined,
               ios: async (_settings, scope) => {
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
                   import('./plugin-module.ts'),

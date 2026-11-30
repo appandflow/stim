@@ -24,7 +24,7 @@ import { nodePinScope } from '../fingerprint/git-index.ts';
 import { maintenanceStatus, maintenanceLine } from '../stimd/passes/status.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
-import { projectCwd, runProcessOperation } from '../cli-operation.ts';
+import { runProcessOperation, verifiedProjectPwd } from '../cli-operation.ts';
 import { recordDoctorRun } from '../guide-status.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
@@ -415,6 +415,7 @@ async function prepareDoctor(
   platform: DoctorPlatform | undefined,
   registry: Pick<ProjectRegistry, 'selectDoctor'>,
   operation?: StimContext,
+  lexicalStart = operation?.projectRoot,
 ): Promise<PreparedDoctor> {
   const settingsContext = await projectSettingsContextAsync(root, undefined, {
     env: operation?.env ?? process.env,
@@ -422,7 +423,7 @@ async function prepareDoctor(
   });
   const machineSettings = readMachineSettings(settingsContext);
   const settings = machineSettings.corrupt ? null : machineSettings.settings;
-  const selected = registry.selectDoctor(root, platform);
+  const selected = registry.selectDoctor(root, platform, lexicalStart);
   const doctors = await selected.load();
   return { settingsContext, machineSettings, settings, selected, doctors };
 }
@@ -879,12 +880,14 @@ export function doctorOp(
       },
     },
     run: async ({ options: opts, version }) => {
-      const root = registry.findProjectRoot(projectCwd());
+      const cwd = process.cwd();
+      const lexicalStart = opts.platform === 'android' ? undefined : verifiedProjectPwd(cwd);
+      const root = registry.findProjectRoot(cwd, lexicalStart);
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;
       }
-      const prepared = await prepareDoctor(root, opts.platform, registry);
+      const prepared = await prepareDoctor(root, opts.platform, registry, undefined, lexicalStart);
       const { selected, doctors } = prepared;
       const finish = () => {
         recordDoctorRun(root, opts.platform, version, undefined, selected.platforms);

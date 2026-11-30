@@ -105,3 +105,50 @@ throw new Error('fixture iOS module imported');
     }
   },
 );
+
+test('refusing an iOS module preserves separate v1 recognition of a native Gradle root', () => {
+  const fixture = realpathSync(mkdtempSync(join(tmpdir(), 'stim-plugin-target-selection-')));
+  const previousHome = process.env.STIM_HOME;
+  process.env.STIM_HOME = fixture;
+  try {
+    const owner = join(fixture, 'app');
+    const native = join(owner, 'android');
+    mkdirSync(native, { recursive: true });
+    writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
+    for (const name of ['settings.gradle.kts', 'gradlew', 'fixture.marker']) writeFileSync(join(native, name), '');
+
+    const plugins = ['fixture-ios', 'fixture-recognition'].map((id, index) => {
+      const dir = join(fixture, id);
+      mkdirSync(dir);
+      const ios = index === 0;
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: id,
+          version: '1.0.0',
+          stimPlugin: {
+            kinds: { project: ios ? 2 : 1 },
+            project: {
+              id,
+              name: id,
+              markers: ['fixture.marker'],
+              ...(ios ? { targets: { ios: {} }, module: 'plugin.mjs' } : {}),
+            },
+          },
+        }),
+      );
+      return dir;
+    });
+    writeFileSync(join(fixture, 'config.json'), JSON.stringify({ plugins }));
+
+    expect(projectRegistry.findProjectRoot(native)).toBe(native);
+    expect(projectRegistry.selectAndroid(native)).toMatchObject({ id: 'native-android' });
+    expect(projectRegistry.selectIos(native)).toMatchObject({
+      problem: { message: expect.stringContaining('The plugin fixture-ios cannot serve iOS') },
+    });
+  } finally {
+    if (previousHome === undefined) delete process.env.STIM_HOME;
+    else process.env.STIM_HOME = previousHome;
+    rmSync(fixture, { recursive: true, force: true });
+  }
+});

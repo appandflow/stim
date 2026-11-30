@@ -25,6 +25,7 @@ interface ProjectMatch {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
   iosModulePackage?: string;
+  recognizesWithoutIos?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
@@ -43,12 +44,15 @@ export interface ProjectIntegration {
 }
 
 export interface ProjectRegistry {
-  findProjectRoot(startDir: string): string | null;
+  findProjectRoot(startDir: string, lexicalStart?: string): string | null;
   projectProblem(root: string, operation: ProjectOperation): ProjectProblem | null;
   selectAndroid(
     root: string,
   ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
-  selectIos(root: string):
+  selectIos(
+    root: string,
+    lexicalStart?: string,
+  ):
     | {
         id: string;
         iosModulePackage?: string;
@@ -60,6 +64,7 @@ export interface ProjectRegistry {
   selectDoctor(
     root: string,
     platform?: 'ios' | 'android',
+    lexicalStart?: string,
   ): {
     load: () => Promise<ProjectDoctor[]>;
     platforms: ('ios' | 'android')[];
@@ -204,7 +209,7 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
     const match = integration.inspect(root, from);
     if (!match) return [];
     const iosModuleRefusal = match.iosModulePackage && moduleIosRefusal(root, match.iosModulePackage, from);
-    const iosOnlyRefused = iosModuleRefusal && !match.android;
+    const iosOnlyRefused = iosModuleRefusal && !match.recognizesWithoutIos;
     return [
       {
         id: integration.id,
@@ -219,16 +224,15 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
 export function createProjectRegistry(integrations: readonly ProjectIntegration[]): ProjectRegistry {
   const inspect = (root: string, from = root) => projectMatches(integrations, root, from);
 
-  function inspectRoot(from: string) {
-    const lexicalStart = resolve(from);
-    const root = canonicalPath(lexicalStart);
-    return { root, matches: inspect(root, lexicalStart) };
+  function inspectRoot(from: string, lexicalStart = from) {
+    const root = canonicalPath(from);
+    return { root, matches: inspect(root, resolve(lexicalStart)) };
   }
 
-  function findProjectRoot(startDir: string, read = inspect): string | null {
+  function findProjectRoot(startDir: string, lexicalStart = startDir, read = inspect): string | null {
     let candidates: string[] = [];
     for (const root of projectRootDirectories(startDir)) {
-      const matches = read(root, startDir);
+      const matches = read(root, lexicalStart);
       const owner = excludedNativeOwner(matches);
       if (owner) return candidates[0] ?? owner;
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
@@ -252,7 +256,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
         excludedNativeOwner(matches) ??
         (matches.some((match) => match.root === 'explicit')
           ? null
-          : findProjectRoot(root, (dir, from) => (dir === root ? matches : inspect(dir, from))));
+          : findProjectRoot(root, root, (dir, from) => (dir === root ? matches : inspect(dir, from))));
       if (owner !== null && owner !== root)
         return {
           kind: 'not-an-app',
@@ -316,8 +320,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
-  function selectIos(from: string): ReturnType<ProjectRegistry['selectIos']> {
-    const { root, matches } = inspectRoot(from);
+  function selectIos(from: string, lexicalStart?: string): ReturnType<ProjectRegistry['selectIos']> {
+    const { root, matches } = inspectRoot(from, lexicalStart);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'ios');
@@ -343,8 +347,12 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     );
   }
 
-  function selectDoctor(from: string, platform?: 'ios' | 'android'): ReturnType<ProjectRegistry['selectDoctor']> {
-    const { root, matches } = inspectRoot(from);
+  function selectDoctor(
+    from: string,
+    platform?: 'ios' | 'android',
+    lexicalStart?: string,
+  ): ReturnType<ProjectRegistry['selectDoctor']> {
+    const { root, matches } = inspectRoot(from, platform === 'android' ? undefined : lexicalStart);
     return doctorSelection(root, matches, platform, ownedRootProblem(root, matches));
   }
 

@@ -4,7 +4,7 @@ import type { RuntimePreparationError, RuntimePreparationResult } from '../engin
 import { writeDevicePlacementAsync, hostedMetroSettings } from '../workspace/placement-state.ts';
 import type { DevicePlacement } from '@stim-cli/core/state';
 import { type StimContext, workspaceId } from '@stim-cli/core';
-import { exitCli, projectCwd, runProcessOperation } from '../cli-operation.ts';
+import { exitCli, runProcessOperation, verifiedProjectPwd } from '../cli-operation.ts';
 import { recordDiskFloorRefusal } from '../daemon/floor.ts';
 import {
   acquireIosArtifact,
@@ -251,10 +251,19 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
         await planIos(opts, d);
         return;
       }
-      const root = (deps.findProjectRoot ?? DEFAULT_DEPS.findProjectRoot)(projectCwd());
-      const { value: completion, interrupted } = await runProcessOperation(root ?? process.cwd(), async (context) => {
+      const cwd = process.cwd();
+      const lexicalStart = verifiedProjectPwd(cwd);
+      const root = (deps.findProjectRoot ?? DEFAULT_DEPS.findProjectRoot)(cwd, lexicalStart);
+      const { value: completion, interrupted } = await runProcessOperation(root ?? cwd, async (context) => {
         try {
-          return await runIosOperation(context, root, { ...opts, waitConflict: waitFlagConflict(process.argv) }, deps);
+          return await runIosOperation(
+            context,
+            root,
+            { ...opts, waitConflict: waitFlagConflict(process.argv) },
+            deps,
+            undefined,
+            lexicalStart,
+          );
         } catch (error) {
           if (!context.signal.aborted || !isProjectPluginFailure(error)) throw error;
           return null;
@@ -276,9 +285,10 @@ export function runIosOperation(
   opts: IosCommandOptions = {},
   deps: Partial<IosDeps> = {},
   onFailure: (error: FailArgs) => void = () => {},
+  lexicalStart?: string,
 ): Promise<IosRunCompletion | null> {
   const run = scopedIosOperation(context, (scope, progress?: BuildProgress) =>
-    runIos(context, root, opts, deps, progress, onFailure, scope),
+    runIos(context, root, opts, deps, progress, onFailure, scope, lexicalStart),
   );
   return root
     ? withNativeBuildRun(
@@ -510,6 +520,7 @@ async function runIos(
   progress: BuildProgress = NO_BUILD_PROGRESS,
   onFailure: (error: FailArgs) => void,
   scope: IosOperationScope,
+  lexicalStart?: string,
 ): Promise<IosRunCompletion | null> {
   const slot = validateDeviceSlot(opts.slot);
   let d = iosRunDeps(overrides, slot, opts.installedApp);
@@ -535,7 +546,7 @@ async function runIos(
   };
   if (!projectRoot) return refuseProject(NO_PROJECT_REFUSAL);
   const root = projectRoot;
-  const selectedProject = d.projectRegistry.selectIos(root);
+  const selectedProject = d.projectRegistry.selectIos(root, lexicalStart);
   if ('problem' in selectedProject) return refuseProject(selectedProject.problem);
 
   try {

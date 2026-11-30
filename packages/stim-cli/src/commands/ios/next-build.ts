@@ -1,3 +1,4 @@
+import { verifiedProjectPwd } from '../../cli-operation.ts';
 import { isProjectPluginFailure, withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { iosHostRefusal, iosLocalBuildHostRefusal, moduleIosBuildHostRefusal } from './support.ts';
 import { automaticBuild } from '../../build-placement.ts';
@@ -23,13 +24,14 @@ export async function readIosBuildPlan(
   operation: StimContext,
   opts: IosCommandOptions,
   d: IosDeps = DEFAULT_DEPS,
+  lexicalStart: string = operation.projectRoot,
 ): Promise<ProjectPlanResult> {
   let moduleBuild = false;
   const plan = await withIosOperationScope(operation, (scope) =>
     readBuildPlan('ios', operation, opts, runOnlyFlag(opts), {
-      findRoot: d.findProjectRoot,
+      findRoot: (root) => d.findProjectRoot(root, lexicalStart),
       select: (root) => {
-        const selected = d.projectRegistry.selectIos(root);
+        const selected = d.projectRegistry.selectIos(root, lexicalStart);
         if ('problem' in selected) return selected;
         moduleBuild = Boolean(selected.iosModulePackage);
         return { load: (resolved) => selected.load(resolved.settings, scope) };
@@ -72,9 +74,10 @@ export async function readIosBuildPlan(
 }
 
 export function planIos(opts: IosCommandOptions, d: IosDeps): Promise<void> {
+  const lexicalStart = verifiedProjectPwd(process.cwd());
   return planBuild(opts, async (operation) => {
     try {
-      return await readIosBuildPlan(operation, opts, d);
+      return await readIosBuildPlan(operation, opts, d, lexicalStart);
     } catch (error) {
       if (!operation.signal.aborted || !isProjectPluginFailure(error)) throw error;
       return {
