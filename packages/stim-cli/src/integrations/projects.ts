@@ -199,9 +199,8 @@ export function projectPluginProblems(references: readonly unknown[]): { referen
   );
 }
 
-export function projectPluginAt(root: string, pluginPackage?: string): { name: string; package: string } | null {
+export function projectPluginAt(root: string): { name: string; package: string } | null {
   for (const plugin of matchingProjectPlugins(root, bundledProjectIds())) {
-    if (pluginPackage !== undefined && plugin.package !== pluginPackage) continue;
     const { targets } = plugin.project;
     if (
       targets?.ios &&

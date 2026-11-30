@@ -178,13 +178,12 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
     id: PLUGIN_PROJECT_ID,
     inspect(root, lexicalStart = root) {
       let plugin: ProjectPluginMatch | undefined;
-      let ios: ProjectPluginMatch | undefined;
+      const ios = pluginProjectAt(root, bundled(), { target: 'ios' }) ?? undefined;
       let androidMatch: ProjectPluginMatch | undefined;
       let recognizesWithoutModule = false;
       for (const match of matchingProjectPlugins(root, bundled())) {
         plugin ??= match;
         const { targets } = match.project;
-        if (targets?.ios) ios ??= match;
         if (!targets?.ios || targets.android) androidMatch ??= match;
         if (!targets?.ios) recognizesWithoutModule = true;
         if (ios && recognizesWithoutModule) break;
