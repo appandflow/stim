@@ -67,12 +67,13 @@ export interface IdlePassInput {
   devices: OwnedDeviceActivity[];
   /** False in `daemon.mode report`: decide and log, act on nothing. */
   act: boolean;
-  /** Set while the memory level is high or critical: the idle stage then takes every workspace idle 2 minutes. */
+  /** Set while the memory level is high or critical: the idle stage then stops every workspace idle 2 minutes. */
   pressure?: { level: 'high' | 'critical'; reasons: string[] };
   /**
-   * Set while disk alone raises the level, the threshold staying `idle.minutes`: an agent-device command holds a
-   * workspace for 10 minutes, and the idle stage deletes only outputs on `volumes`. With `volumes`, both apply only to a
-   * workspace whose checkout or Stim workspace folder is on one of them; without, every volume counts as short.
+   * Set while disk raises the level: the idle stage deletes the build outputs of the workspaces it stops that lie on
+   * `volumes`, and without `pressure` an agent-device command holds a workspace for 10 minutes, for a workspace whose
+   * checkout or Stim workspace folder is on one of `volumes`. Without `volumes`, every volume counts as short. Unset,
+   * the idle stage deletes no output.
    */
   disk?: { volumes?: ReadonlySet<number> };
   /** A workspace the pass never takes: the one the running command belongs to. */
@@ -100,7 +101,7 @@ function thresholdWhy(input: Pick<IdlePassInput, 'pressure'>, minutes: number): 
 }
 
 /** Whether the workspace's checkout or its Stim workspace folder lies on one of `volumes`. */
-export function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
+function onDiskVolumes(path: string, volumes: ReadonlySet<number>): boolean {
   return onShortVolume([path, workspaceDir(path)], volumes);
 }
 
@@ -277,6 +278,25 @@ export async function idleOutputs(
 }
 
 /**
+ * The build outputs the idle stage deletes: none without disk pressure; under it, those on a short volume, unless the
+ * worktree is locked with git worktree lock or git cannot list it.
+ */
+export async function idleStageOutputs(
+  path: string,
+  config: Config,
+  disk: IdlePassInput['disk'],
+  operation?: StimContext,
+): Promise<{ paths: string[]; targets: string[]; kept: string[] }> {
+  // @ref LLP 0001#the-idle-stop-keeps-build-outputs -- only disk pressure on their volume takes outputs at the idle stop
+  if (!disk) return { paths: [], targets: [], kept: [] };
+  // @ref LLP 0001#one-idle-day-reduces-a-workspace -- a locked worktree keeps its build outputs
+  const lock = await worktreeLockAsync(path, { env: operation?.env, signal: operation?.signal, declareFor: operation });
+  if (lock) return { paths: [], targets: [], kept: [`kept its build outputs: ${lockReason(lock)}`] };
+  const volumes = disk.volumes;
+  return idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined);
+}
+
+/**
  * Deletes `paths` one at a time, each measured first; the bytes measured, `partial` when a walk timed out. A Cargo `target/` among `targets` goes through
  * the Cargo delete (`deleteCargoTarget`), which says in `kept` what it left. An abort stops it before the next removal.
  */
@@ -362,14 +382,14 @@ async function recordStage(path: string, minutes: number, shutDown: readonly str
 /**
  * The idle stage, in one pass under the workspace's native-run and metro-start locks after deciding again: the idle
  * stop (Metro stopped with its port and launch records kept, the owned devices shut down through teardown, their
- * collectors ended), then the workspace's regenerable build outputs, its in-tree build directories and its Metro
- * store deleted, unless its worktree is locked with git worktree lock or git cannot list it.
+ * collectors ended), then, under disk pressure, its `idleStageOutputs` deleted.
  */
 async function enterIdleStage(
   path: string,
   project: ProjectRecord,
   config: Config,
   input: IdlePassInput,
+  disk: IdlePassInput['disk'],
 ): Promise<Pick<DaemonWorkspaceDecision, 'outcome' | 'detail' | 'freedBytes' | 'freedPartial'>> {
   forgetGitReads(input.operation);
   const run = await withIdleWorkspace(
@@ -404,25 +424,19 @@ async function enterIdleStage(
               const [kind, slot = 'default'] = key.split(':');
               return outcome?.status === 'shut-down' && booted.has(`${kind}:${slot}`) ? [key] : [];
             });
-            const volumes = input.disk?.volumes;
-            // @ref LLP 0001#one-idle-day-reduces-a-workspace -- a locked worktree keeps its build outputs
-            const lock = await worktreeLockAsync(path, {
-              env: input.operation?.env,
-              signal: input.operation?.signal,
-              declareFor: input.operation,
-            });
-            const outputs = lock
-              ? { paths: [], targets: [], kept: [`kept its build outputs: ${lockReason(lock)}`] }
-              : await idleOutputs(path, config, volumes ? (output) => onShortVolume([output], volumes) : undefined);
+            const outputs = await idleStageOutputs(path, config, disk, input.operation);
             const freed = await deleteOutputs(outputs.paths, input.operation?.signal, {
               ...outputs,
               operation: input.operation,
-              throttleIo: !input.pressure && !input.disk,
+              throttleIo: false,
             });
             await recordStage(path, minutes, shutDown, freed);
             const idle = Math.floor(again.decision.idleMs / MINUTE_MS);
             const restore = revivable(path) ? 'stim revive' : 'stim ios or stim android';
-            const msg = `no activity for ${idle} minutes (${thresholdWhy(input, minutes)}; last: ${again.decision.last.basis}): ${stopped.summary}; deleted ${formatSize(freed)} of regenerable build outputs${outputs.kept.length ? `; ${outputs.kept.join('; ')}` : ''}. Run ${restore} to resume it.`;
+            const deleted = disk
+              ? `deleted ${formatSize(freed)} of regenerable build outputs on volumes short of disk`
+              : 'its build outputs stay';
+            const msg = `no activity for ${idle} minutes (${thresholdWhy(input, minutes)}; last: ${again.decision.last.basis}): ${stopped.summary}; ${deleted}${outputs.kept.length ? `; ${outputs.kept.join('; ')}` : ''}. Run ${restore} to resume it.`;
             const partial = freed.partial ? { freedPartial: true as const } : {};
             writeWorkspaceEvent(path, 'info', 'workspace_idle', msg, { freedBytes: freed.bytes, ...partial, restore });
             return { outcome: 'idle' as const, detail: msg, freedBytes: freed.bytes, ...partial };
@@ -473,7 +487,7 @@ export async function runIdlePass(input: IdlePassInput): Promise<DaemonWorkspace
           detail: `no activity for ${Math.floor(decision.idleMs / MINUTE_MS)} minutes; daemon.mode report acts on nothing`,
         };
       } else {
-        const result = await enterIdleStage(path, project, config, here);
+        const result = await enterIdleStage(path, project, config, here, disk);
         entry = { path, lastActivity: last, ...result };
       }
     } catch (error) {

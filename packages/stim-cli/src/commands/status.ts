@@ -228,7 +228,11 @@ function stageLine(state: EnvironmentState, snapshot: DaemonSnapshot | null, now
   if (state.idleStage) {
     const { at, idleMinutes, freedBytes, freedPartial } = state.idleStage;
     const restore = state.metro?.idleStop ? '`stim revive`' : '`stim ios` or `stim android`';
-    return `  stage: idle${timeIn(at, now)}, after ${idleMinutes}m without activity; freed ${formatSize({ bytes: freedBytes, ...(freedPartial ? { partial: true } : {}) })}; ${restore} resumes it`;
+    const freed =
+      freedBytes || freedPartial
+        ? `; freed ${formatSize({ bytes: freedBytes, ...(freedPartial ? { partial: true } : {}) })}`
+        : '';
+    return `  stage: idle${timeIn(at, now)}, after ${idleMinutes}m without activity${freed}; ${restore} resumes it`;
   }
   if (!state.live && state.build?.state !== 'running') return '  stage: stopped';
   const decision = snapshot?.workspaces.find((entry) => entry.path === state.path);

@@ -23,7 +23,7 @@ import { runBootedParkedPass } from './booted-parked.ts';
 import { runDormantDependencies } from './dependencies.ts';
 import { createFingerprintPrecompute, type PrecomputeInput } from './fingerprint-precompute.ts';
 import { configuredDaemonMode, daemonMode } from './mode.ts';
-import { onDiskVolumes, runIdlePass, type IdlePassInput } from './idle.ts';
+import { runIdlePass, type IdlePassInput } from './idle.ts';
 import { runServiceStopPass } from './service-stops.ts';
 import { watchedStep } from './step-timing.ts';
 import { migrateNoindexFolders } from '../workspace/noindex-folders.ts';
@@ -31,7 +31,6 @@ import { idleOutputBytes, runLadder } from './ladder.ts';
 import { measureDisk, measureMemory, measureTick, type TickMeasurement } from './measure.ts';
 import type { OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import { classifyPressure, diskPressure, diskThresholds, shortVolumeDevices, type DiskThresholds } from './pressure.ts';
-import { onShortVolume } from '../stimd/passes/unowned.ts';
 import { dormantAfterMs, runDormantPass, sourceDormantAfterMs } from './stages.ts';
 import { acquireDisk, CRITICAL, HARD_FLOOR, joinablePass, LADDER, LADDER_CLOCK_SLOTS, LANE } from './disk-owner.ts';
 import { ladderRun } from '../stimd/passes/ladder-run.ts';
@@ -367,12 +366,11 @@ async function homePasses(
       log,
       operation,
       // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
-      ...(pressure.memory !== 'normal'
-        ? { pressure: { level: pressure.memory, reasons: pressure.reasons } }
-        : pressure.disk !== 'normal'
-          ? // @ref LLP 0001#each-rung-frees-only-the-volumes-under-pressure -- memory pressure idles every workspace
-            { disk: { volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high') } }
-          : {}),
+      ...(pressure.memory !== 'normal' ? { pressure: { level: pressure.memory, reasons: pressure.reasons } } : {}),
+      // @ref LLP 0001#each-rung-frees-only-the-volumes-under-pressure -- the idle stage deletes outputs on short volumes only
+      ...(pressure.disk !== 'normal'
+        ? { disk: { volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high') } }
+        : {}),
     }),
   );
   operation.signal.throwIfAborted();
@@ -846,20 +844,16 @@ export async function runForcedLadder({
       ...(operation ? { operation } : {}),
     };
     const running = act ? [] : await runIdlePass({ ...reading, act: false });
-    const volumes =
-      atMeasuredLevel && pressure.memory === 'normal'
-        ? shortVolumeDevices(measured.measurement.disk, thresholds, 'high')
-        : undefined;
+    const disk = atMeasuredLevel ? { volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high') } : {};
     const result: ForcedLadder['levels'] = [];
     for (const level of levels) {
       const actions: DaemonLadderAction[] = [];
       for (const entry of await runIdlePass({
         ...reading,
         act,
+        disk,
         // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
-        ...(pressure.memory === 'normal'
-          ? { disk: volumes ? { volumes } : {} }
-          : { pressure: { level, reasons: [why] } }),
+        ...(pressure.memory === 'normal' ? {} : { pressure: { level, reasons: [why] } }),
       })) {
         if (entry.outcome !== 'idle' && entry.outcome !== 'would-idle' && entry.outcome !== 'failed') continue;
         actions.push({
@@ -871,12 +865,7 @@ export async function runForcedLadder({
           bytes:
             entry.freedBytes ??
             (entry.outcome === 'would-idle'
-              ? await idleOutputBytes(
-                  entry.path,
-                  config,
-                  volumes && onDiskVolumes(entry.path, volumes) ? (path) => onShortVolume([path], volumes) : undefined,
-                  operation,
-                )
+              ? await idleOutputBytes(entry.path, config, disk, operation)
               : 0),
           ...(entry.freedPartial ? { partial: true as const } : {}),
           detail: entry.outcome === 'would-idle' ? 'stim gc would do this' : entry.detail,

@@ -59,8 +59,7 @@ import {
 import { rankDependencies, rankSourceDependencies, selectDependencies, type RankedDependency } from './dependencies.ts';
 import { savedDependencyReports } from './dependency-reports.ts';
 import { savedWorktreeReports } from './worktree-reports.ts';
-import { idleOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
-import { worktreeLockAsync } from '../workspace/worktree.ts';
+import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import {
   clearStoppedOutputs,
   deviceDataDirs,
@@ -190,12 +189,10 @@ function recordAction(
 export async function idleOutputBytes(
   path: string,
   config: Config,
-  onVolume?: (path: string) => boolean,
+  disk: IdlePassInput['disk'],
   operation?: StimContext,
 ): Promise<number> {
-  if (await worktreeLockAsync(path, { env: operation?.env, signal: operation?.signal, declareFor: operation }))
-    return 0;
-  return pathsBytes((await idleOutputs(path, config, onVolume)).paths);
+  return pathsBytes((await idleStageOutputs(path, config, disk, operation)).paths);
 }
 
 async function pathsBytes(paths: readonly string[]): Promise<number> {
