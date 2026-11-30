@@ -4,7 +4,7 @@ import type { RuntimePreparationError, RuntimePreparationResult } from '../engin
 import { writeDevicePlacementAsync, hostedMetroSettings } from '../workspace/placement-state.ts';
 import type { DevicePlacement } from '@stim-cli/core/state';
 import { type StimContext, workspaceId } from '@stim-cli/core';
-import { exitCli, runProcessOperation } from '../cli-operation.ts';
+import { exitCli, projectCwd, runProcessOperation } from '../cli-operation.ts';
 import { recordDiskFloorRefusal } from '../daemon/floor.ts';
 import {
   acquireIosArtifact,
@@ -251,7 +251,7 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
         await planIos(opts, d);
         return;
       }
-      const root = (deps.findProjectRoot ?? DEFAULT_DEPS.findProjectRoot)(process.cwd());
+      const root = (deps.findProjectRoot ?? DEFAULT_DEPS.findProjectRoot)(projectCwd());
       const { value: completion, interrupted } = await runProcessOperation(root ?? process.cwd(), async (context) => {
         try {
           return await runIosOperation(context, root, { ...opts, waitConflict: waitFlagConflict(process.argv) }, deps);

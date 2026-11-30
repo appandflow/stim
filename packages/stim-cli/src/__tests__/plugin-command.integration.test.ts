@@ -276,3 +276,48 @@ test('a plugin under test sees only its scratch environment, and its output neve
   expect(Object.keys(seen).toSorted()).toEqual(['HOME', 'PATH', 'STIM_AGENT_DEVICE_BIN', 'STIM_HOME']);
   for (const value of Object.values(seen)) expect(value).toContain(join(scratchRoot, 'stim-plugin-test-'));
 });
+
+test.skipIf(process.platform === 'win32')('an iOS plan uses a verified logical shell directory for ownership', () => {
+  const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
+  const owner = join(base, 'app');
+  const target = join(base, 'external');
+  const link = join(owner, 'ios');
+  const pluginDir = join(base, 'fixture');
+  const sentinel = join(base, 'imported');
+  for (const dir of [owner, target, pluginDir]) mkdirSync(dir);
+  writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+  writeFileSync(join(target, 'fixture.marker'), '');
+  symlinkSync(target, link, 'dir');
+  writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
+  writeFileSync(
+    join(pluginDir, 'package.json'),
+    JSON.stringify({
+      name: 'fixture',
+      stimPlugin: {
+        kinds: { project: 2 },
+        project: {
+          id: 'fixture',
+          name: 'Fixture',
+          markers: ['fixture.marker'],
+          module: 'plugin.mjs',
+          targets: { ios: {} },
+        },
+      },
+    }),
+  );
+  writeFileSync(
+    join(pluginDir, 'plugin.mjs'),
+    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(sentinel)}, ''); throw new Error('fixture imported');`,
+  );
+
+  const plan = (pwd: string) =>
+    spawnSync(process.execPath, [cli, 'ios', '--plan', '--json'], {
+      cwd: target,
+      env: { ...process.env, PWD: pwd, STIM_DAEMON: 'off', STIM_NO_UPDATE_CHECK: '1' },
+      encoding: 'utf8',
+    });
+  expect(plan(link).status).toBe(1);
+  expect(existsSync(sentinel)).toBe(false);
+  expect(plan(owner).stdout).toContain('fixture imported');
+  expect(existsSync(sentinel)).toBe(true);
+});

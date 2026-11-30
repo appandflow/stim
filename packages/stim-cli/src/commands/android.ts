@@ -11,7 +11,7 @@ import {
 import { finishHostedAndroidRun } from './android/hosted.ts';
 import type { followHostedLaunchLogs } from '../device-host/hosted-logs-sync.ts';
 import { type StimContext, workspaceId } from '@stim-cli/core';
-import { exitCli, runProcessOperation } from '../cli-operation.ts';
+import { exitCli, projectCwd, runProcessOperation } from '../cli-operation.ts';
 import { parseMachine } from '@stim-cli/core/state';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
@@ -303,7 +303,7 @@ export function androidOp(): Op {
     },
     run: async ({ options: opts }) => {
       if (opts.plan) return planAndroid(opts);
-      const root = findProjectRoot(process.cwd());
+      const root = findProjectRoot(projectCwd());
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;

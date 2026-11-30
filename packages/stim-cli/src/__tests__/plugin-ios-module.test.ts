@@ -235,12 +235,59 @@ test('native folder casing follows filesystem identity', async () => {
 });
 
 test.skipIf(process.platform === 'win32')(
+  'a non-app ancestor with an unrelated iOS symlink loop does not exclude the plugin',
+  () => {
+    setPlugins(plugin('sentinel', ''));
+    const ancestor = root('tools', { 'package.json': '{"name":"tools"}', [`plugin/${MARKER}`]: '' });
+    symlinkSync('ios', join(ancestor, 'ios'));
+    const own = join(ancestor, 'plugin');
+    expect(projectRegistry.selectIos(own)).toMatchObject({ id: 'plugin-project' });
+    expect(projectRegistry.findProjectRoot(own)).toBe(own);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a lexical iOS symlink identifies its app owner even when its target is outside the app',
+  async () => {
+    const sentinel = join(home, 'imported');
+    setPlugins(plugin('sentinel', sentinelSource(sentinel)));
+    const owner = root('react-native', {
+      'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+    });
+    const target = root('external', { [MARKER]: '', 'src/index.js': '' });
+    const alias = join(owner, 'external');
+    symlinkSync(target, alias, 'dir');
+    const retained = projectRegistry.selectIos(alias);
+    if (!('load' in retained)) throw new Error(retained.problem.message);
+
+    const link = join(owner, 'ios');
+    symlinkSync(target, link, 'dir');
+
+    await touchEverything(link);
+    expect(projectRegistry.selectIos(link)).toMatchObject({
+      problem: { message: expect.stringContaining('native folder owned by a React Native or Expo project') },
+    });
+    expect(projectRegistry.findProjectRoot(join(link, 'src'))).toBe(owner);
+    expect(projectRegistry.selectIos(target)).toMatchObject({ id: 'plugin-project' });
+    expect(projectRegistry.findProjectRoot(target)).toBe(target);
+    await expect(
+      withIosOperationScope(processContext(target), (scope) => retained.load({}, scope)),
+    ).rejects.toMatchObject({
+      code: 'STIM_NO_PROJECT',
+      message: expect.stringContaining('native folder owned by a React Native or Expo project'),
+    });
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   'a conventional iOS symlink excludes its differently named in-tree target',
   async () => {
     const sentinel = join(home, 'imported');
     setPlugins(plugin('sentinel', sentinelSource(sentinel)));
     const owner = root('react-native', {
       'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+      'native/package.json': '{"name":"tools"}',
       [`native/apple/${MARKER}`]: '',
     });
     const target = join(owner, 'native', 'apple');

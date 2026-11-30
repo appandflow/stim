@@ -24,7 +24,7 @@ import { nodePinScope } from '../fingerprint/git-index.ts';
 import { maintenanceStatus, maintenanceLine } from '../stimd/passes/status.ts';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
-import { runProcessOperation } from '../cli-operation.ts';
+import { projectCwd, runProcessOperation } from '../cli-operation.ts';
 import { recordDoctorRun } from '../guide-status.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
@@ -879,7 +879,7 @@ export function doctorOp(
       },
     },
     run: async ({ options: opts, version }) => {
-      const root = registry.findProjectRoot(process.cwd());
+      const root = registry.findProjectRoot(projectCwd());
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;

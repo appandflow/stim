@@ -267,8 +267,17 @@ the plugin's own module:
   recognition. An ordinary Node manifest or the rootless browser adapter
   alone does not establish a built-in project folder. If the exclusion
   blocks the plugin's iOS operation, Stim reports `STIM_NO_PROJECT`.
-  Version 1 and manifest-only Android targets still yield only the
-  operations a built-in integration serves.
+  For React Native and Expo native folders, Stim checks for an app ancestor
+  whose conventional `ios` or `android` directory resolves to the same folder.
+  It considers ancestors of the supplied path and the resolved folder.
+  It does not search other directories for symlinks pointing back to the
+  folder. A direct visit to an external symlink target needs its own
+  built-in project evidence if neither ancestor chain identifies an owner.
+- Among plugins whose markers match, iOS uses the first entry with an iOS
+  target. Android uses the first entry after skipping iOS-only modules.
+  An earlier recognition-only match still refuses a plugin Android build
+  even if a later entry declares Android. A built-in integration that serves
+  the operation takes precedence.
 - The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
   `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
   the project root with no shell and returns its exit code and output.

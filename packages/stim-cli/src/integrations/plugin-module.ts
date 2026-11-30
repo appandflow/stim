@@ -304,6 +304,7 @@ export async function loadPluginIos(
   plugin: PluginMatch,
   root: string,
   scope?: IosOperationScope,
+  lexicalStart: string = root,
 ): Promise<IosPluginSource> {
   const fail = (why: string) => failure(plugin, root, why);
   if (!scope) throw fail('an iOS operation is required to run its module');
@@ -320,7 +321,7 @@ export async function loadPluginIos(
   const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
   let started: ReturnType<typeof startKitWorker> | undefined;
   const opening = invoke(async () => {
-    const problem = moduleIosProblem(root, plugin.package);
+    const problem = moduleIosProblem(root, plugin.package, lexicalStart);
     if (problem)
       throw Object.assign(new Error(problem.message), {
         code: 'STIM_NO_PROJECT',
@@ -328,7 +329,7 @@ export async function loadPluginIos(
         remedy: problem.remedy,
       });
 
-    const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true });
+    const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true, target: 'ios' });
     const module = current?.project.module;
     if (
       !current ||
@@ -336,7 +337,6 @@ export async function loadPluginIos(
       current.dir !== plugin.dir ||
       current.package !== plugin.package ||
       current.project.id !== plugin.project.id ||
-      current.project.targets?.ios === undefined ||
       module === undefined ||
       module !== plugin.project.module
     )
@@ -374,13 +374,13 @@ export async function loadPluginIos(
   };
 }
 
-export function pluginIosDoctorFor(plugin: PluginMatch, root: string): ProjectDoctor {
+export function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalStart: string): ProjectDoctor {
   return {
     inspect(context) {
       if (context.options.platform === 'android') return [];
       return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
         try {
-          const source = await loadPluginIos(plugin, root, scope);
+          const source = await loadPluginIos(plugin, root, scope, lexicalStart);
           return await pluginIosDoctor(source, () => []).inspect(context);
         } catch (error) {
           const remedy = error instanceof Error && 'remedy' in error && isString(error.remedy) ? error.remedy : null;

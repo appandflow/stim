@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { projectRootDirectories } from '@stim-cli/core/state';
 import { declaresAppDependency } from '../workspace/project-files.ts';
 
@@ -37,19 +37,39 @@ function hasAppDependency(root: string): boolean {
   return declaresAppDependency(JSON.parse(text));
 }
 
-export function builtInProjectFolder(root: string): string | null {
-  if (hasAppDependency(root)) return 'a React Native or Expo project';
+export function builtInProjectFolder(
+  root: string,
+  lexicalStart: string,
+): { type: string; nativeOwner?: string } | null {
+  if (hasAppDependency(root)) return { type: 'a React Native or Expo project' };
+
   const actual = statSync(root, { bigint: true });
-  for (const owner of projectRootDirectories(dirname(root))) {
+  const owners = new Set(projectRootDirectories(dirname(root)));
+  if (lexicalStart !== root) {
+    for (let dir = dirname(resolve(lexicalStart)); ; dir = dirname(dir)) {
+      owners.add(dir);
+      if (dirname(dir) === dir) break;
+    }
+  }
+  for (const owner of owners) {
+    let manifestError: unknown;
+    try {
+      if (!hasAppDependency(owner)) continue;
+    } catch (error) {
+      manifestError = error;
+    }
     const ownsRoot = ['ios', 'android'].some((name) => {
       const conventional = statSync(join(owner, name), { throwIfNoEntry: false, bigint: true });
       return conventional?.isDirectory() && conventional.dev === actual.dev && conventional.ino === actual.ino;
     });
-    if (ownsRoot && hasAppDependency(owner)) return 'a native folder owned by a React Native or Expo project';
+    if (ownsRoot) {
+      if (manifestError) throw manifestError;
+      return { type: 'a native folder owned by a React Native or Expo project', nativeOwner: owner };
+    }
   }
-  if (hasExactMarkers(root, existsOrThrow)) return 'an Exact project';
-  if (existsOrThrow(join(root, 'Package.swift'))) return 'a Swift package';
-  if (hasGradleMarkers(root, existsOrThrow)) return 'a native Android project';
-  if (hasXcodeContainer(root, readdirSync(root))) return 'an Xcode project';
+  if (hasExactMarkers(root, existsOrThrow)) return { type: 'an Exact project' };
+  if (existsOrThrow(join(root, 'Package.swift'))) return { type: 'a Swift package' };
+  if (hasGradleMarkers(root, existsOrThrow)) return { type: 'a native Android project' };
+  if (hasXcodeContainer(root, readdirSync(root))) return { type: 'an Xcode project' };
   return null;
 }

@@ -1,9 +1,22 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { ambientContext, configDir, withAmbientContext, type StimContext } from '@stim-cli/core';
 import { runId } from '@stim-cli/core/state';
 import { operationState } from './engine/operation-state.ts';
 
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 type Interrupt = keyof typeof EXIT_CODES;
+
+export function projectCwd(): string {
+  const cwd = process.cwd();
+  const pwd = process.env.PWD;
+  if (pwd && pwd !== cwd && isAbsolute(pwd)) {
+    try {
+      if (realpathSync.native(pwd) === realpathSync.native(cwd)) return pwd;
+    } catch {}
+  }
+  return cwd;
+}
 
 /** A CLI context bound to `signal`; when omitted, reuse the current operation or create a fresh CLI context. */
 export function processContext(
