@@ -50,6 +50,7 @@ import * as dependencies from '../daemon/dependencies.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
 import * as unowned from '../stimd/passes/unowned.ts';
 import { runDiskPass, runForcedLadder, runHomePasses, runLadderToFree, type LadderPass } from '../daemon/passes.ts';
+import { runMaintenanceAtLevel } from '../stimd/passes/level-run.ts';
 import * as ladderModule from '../daemon/ladder.ts';
 import * as bootedParked from '../daemon/booted-parked.ts';
 import * as idlePass from '../daemon/idle.ts';
@@ -313,6 +314,100 @@ describe('the idle stage under pressure (rung 1)', () => {
     const mine = ladder?.levels[0]?.actions.filter((action) => action.target === root) ?? [];
     expect(mine).toEqual([expect.objectContaining({ kind: 'idle-stage', outcome: 'would' })]);
     expect(mine[0]?.bytes).toBeGreaterThanOrEqual(4096);
+  });
+
+  test.each(['on', 'report'] as const)(
+    'with daemon.mode %s a stim gc --dry-run at normal pressure lists the idle stage only when the tick acts',
+    async (mode) => {
+      vi.stubEnv('STIM_DAEMON', mode);
+      const old = withOutputs('old', 20 * MINUTE_MS);
+      const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+      const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+      vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+      vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+      vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+        measurement: {
+          disk,
+          memory,
+          load1: 0,
+          cores: 8,
+          bootedSimulators: 1,
+          runningEmulators: null,
+          interaction: null,
+        },
+        sims,
+        simsError: null,
+        devices: await devicesNow(),
+      }));
+
+      const run = await runMaintenanceAtLevel({ act: false });
+
+      expect(run.actions.filter((action) => action.kind === 'idle-stage').map((action) => action.target)).toEqual(
+        mode === 'on' ? [old.root] : [],
+      );
+    },
+  );
+
+  test('a stim gc --dry-run at normal pressure previews the idle stage the daemon tick then performs', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
+    const recent = withOutputs('recent', 5 * MINUTE_MS);
+    const old = withOutputs('old', 20 * MINUTE_MS);
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+      measurement: { disk, memory, load1: 0, cores: 8, bootedSimulators: 2, runningEmulators: null, interaction: null },
+      sims,
+      simsError: null,
+      devices: await devicesNow(),
+    }));
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.level).toBe('normal');
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({
+        rung: null,
+        target: old.root,
+        outcome: 'kept',
+        reason: 'no activity for idle.minutes',
+        detail: expect.stringContaining('idle.minutes is 15'),
+        bytes: 0,
+      }),
+    ]);
+    expect(readIdleStage(readWorkspaceState(old.root))).toBeNull();
+    expect(sims.find((sim) => sim.udid === old.udid)?.state).toBe('Booted');
+    expect(existsSync(old.outputs)).toBe(true);
+
+    const passes = await runHomePasses({ act: true, log });
+
+    expect(passes.workspaces.filter((entry) => entry.outcome === 'idle').map((entry) => entry.path)).toEqual([
+      old.root,
+    ]);
+    expect(sims.find((sim) => sim.udid === old.udid)?.state).toBe('Shutdown');
+    expect(existsSync(old.outputs)).toBe(true);
+    expect(sims.find((sim) => sim.udid === recent.udid)?.state).toBe('Booted');
+  });
+
+  test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({
+      level: 'normal',
+      availableBytes: 8 * GIB,
+      totalBytes: 16 * GIB,
+    });
+    vi.spyOn(idlePass, 'runIdlePass').mockResolvedValue([
+      { path: '/broken', lastActivity: null, outcome: 'failed', detail: 'settings unreadable' },
+    ]);
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({ target: '/broken', outcome: 'failed', detail: 'settings unreadable' }),
+    ]);
   });
 });
 

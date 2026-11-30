@@ -782,6 +782,59 @@ async function headroomPressure(config: Config, headroom: HeadroomRun): Promise<
   };
 }
 
+/**
+ * The idle stage's decisions as rung 1 actions: each workspace it stopped, would stop or failed to stop, with the build
+ * output bytes it freed or, in a dry run, would delete under `disk`, the pressure input the idle pass ran with.
+ */
+async function idleStageActions(
+  entries: readonly DaemonWorkspaceDecision[],
+  config: Config,
+  disk: IdlePassInput['disk'],
+  operation: StimContext | undefined,
+): Promise<DaemonLadderAction[]> {
+  const actions: DaemonLadderAction[] = [];
+  for (const entry of entries) {
+    if (entry.outcome !== 'idle' && entry.outcome !== 'would-idle' && entry.outcome !== 'failed') continue;
+    actions.push({
+      rung: 1,
+      kind: 'idle-stage',
+      target: entry.path,
+      workspace: entry.path,
+      outcome: entry.outcome === 'idle' ? 'done' : entry.outcome === 'would-idle' ? 'would' : 'failed',
+      bytes:
+        entry.freedBytes ??
+        (entry.outcome === 'would-idle' ? await idleOutputBytes(entry.path, config, disk, operation) : 0),
+      ...(entry.freedPartial ? { partial: true as const } : {}),
+      detail: entry.detail,
+      ...(entry.outcome === 'idle' ? { restore: 'stim revive' } : {}),
+    });
+  }
+  return actions;
+}
+
+/**
+ * What the idle stage of the next daemon tick at normal pressure would do, from its dry run: each workspace idle past
+ * `idle.minutes` that it would stop; it keeps their build outputs, so each row frees 0 bytes. Empty without a Stim
+ * config or unless `daemon.mode` is on, since no other mode stops anything.
+ */
+export async function previewIdleStage(operation?: StimContext): Promise<DaemonLadderAction[]> {
+  const config = loadConfig();
+  if (!config || daemonMode(operation?.env ?? process.env, config) !== 'on') return [];
+  const now = Date.now();
+  const measured = await measureTick(config, now, { probe: false, signal: operation?.signal, operation });
+  const entries = await runIdlePass({
+    config,
+    now,
+    sims: measured.sims,
+    simsError: measured.simsError,
+    devices: measured.devices,
+    act: false,
+    log: () => {},
+    ...(operation ? { operation } : {}),
+  });
+  return idleStageActions(entries, config, undefined, operation);
+}
+
 export interface ForcedLadder {
   /** The level the machine measures now; the forced run ignores it. */
   pressure: DaemonPressure;
@@ -847,29 +900,18 @@ export async function runForcedLadder({
     const disk = atMeasuredLevel ? { volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high') } : {};
     const result: ForcedLadder['levels'] = [];
     for (const level of levels) {
-      const actions: DaemonLadderAction[] = [];
-      for (const entry of await runIdlePass({
-        ...reading,
-        act,
+      const actions = await idleStageActions(
+        await runIdlePass({
+          ...reading,
+          act,
+          disk,
+          // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
+          ...(pressure.memory === 'normal' ? {} : { pressure: { level, reasons: [why] } }),
+        }),
+        config,
         disk,
-        // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
-        ...(pressure.memory === 'normal' ? {} : { pressure: { level, reasons: [why] } }),
-      })) {
-        if (entry.outcome !== 'idle' && entry.outcome !== 'would-idle' && entry.outcome !== 'failed') continue;
-        actions.push({
-          rung: 1,
-          kind: 'idle-stage',
-          target: entry.path,
-          workspace: entry.path,
-          outcome: entry.outcome === 'idle' ? 'done' : entry.outcome === 'would-idle' ? 'would' : 'failed',
-          bytes:
-            entry.freedBytes ??
-            (entry.outcome === 'would-idle' ? await idleOutputBytes(entry.path, config, disk, operation) : 0),
-          ...(entry.freedPartial ? { partial: true as const } : {}),
-          detail: entry.outcome === 'would-idle' ? 'stim gc would do this' : entry.detail,
-          ...(entry.outcome === 'idle' ? { restore: 'stim revive' } : {}),
-        });
-      }
+        operation,
+      );
       const ladder = await runLadder(
         {
           config,

@@ -53,6 +53,28 @@ again when the measured level changed, the sweep's report-mode reads,
 `--pressure` scanning in process, and refusing `--refresh` without
 `--dry-run`.
 
+At normal pressure, while `daemon.mode` is on, a dry run also previews the
+idle stage the next stimd tick runs, which no acting `stim gc` at normal runs: the idle pass's own dry run
+(`act: false`, no memory or disk pressure input) lists each workspace idle past
+`idle.minutes` as a `kept` `idle-stage` row with rung null, reason `no activity
+for idle.minutes`, and its threshold and last activity in the detail. Without
+disk pressure the idle stop keeps build outputs (The idle stop keeps build
+outputs), so the rows free no bytes and say the outputs stay. The rows are `kept`, like the
+report-only rungs, because `stim gc` itself does not take them: they count
+toward no dry-run total or `actionable`, and the plain summary lists them as
+the next daemon tick's. A workspace whose idle check failed is a `failed` row
+instead. Like every row of the cached report, the preview is as old as the
+report, so it misses a workspace that went idle after it was measured;
+`--refresh` reads it now. Above normal the forced ladder already
+lists the idle stage as rung 1, so the preview runs only at normal. It reports
+whatever the idle pass decides, so a change to what that stage stops or deletes
+reaches the preview without a second planner (#6722).
+
+Chosen by the implementing agent, not the maintainer: previewing only in the
+dry run (an acting `stim gc` at normal still leaves the idle stage to stimd),
+the row's outcome, rung, reason and detail, and showing the rows only while
+`daemon.mode` is on, since under `report` or `off` no tick stops anything.
+
 ## A gc pass does not depend on the directory it runs from
 
 `stim gc` (acting and dry run), the passes stimd runs and the shared gc report
