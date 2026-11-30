@@ -1580,7 +1580,7 @@ RULES
   since, carries idleStage, and plain status prints a stage line:
 
   idleStage     { at, idleMinutes, freedBytes }
-  freedBytes is the regenerable build output the stage deleted; stim revive
+  freedBytes: build output the stage deleted under disk pressure; stim revive
   resumes the workspace. A workspace the daemon moved into the dormant stage,
   with no Stim command since, carries dormantStage and a plain stage line:
 

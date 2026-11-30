@@ -68,8 +68,10 @@ A pinned port that another workspace or process holds is refused.
 
 ## Idle stop
 
-After 15 idle minutes, Stim stops the dev server (keeping its port), shuts down
-the workspace's owned devices and deletes regenerable build output. Builds,
+After 15 idle minutes, Stim stops the dev server (keeping its port) and shuts
+down the workspace's owned devices. Build outputs stay for a warm rebuild until
+the workspace goes dormant (1 day), they pass their size cap, or disk runs
+short on their volume. Builds,
 live shares and pinned workspaces are never stopped. Change or disable it:
 
 <StimTabs code={`stim settings set idle.minutes 60 --scope workspace   # 0 turns it off`} />

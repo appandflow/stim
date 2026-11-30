@@ -26,7 +26,7 @@ import type { IosSimRecord } from '../devices/ios.ts';
 import * as teardown from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { runBootedParkedPass, shutDownDeferredIosSim } from '../daemon/booted-parked.ts';
-import { runIdlePass } from '../daemon/idle.ts';
+import { runIdlePass, type IdlePassInput } from '../daemon/idle.ts';
 import type { DaemonLog } from '../daemon/step-timing.ts';
 import { getProject, loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
@@ -138,11 +138,14 @@ async function pass(
   act = true,
   drive: (device: OwnedDeviceActivity) => OwnedDeviceActivity = (device) => device,
   log: DaemonLog = () => {},
+  disk?: IdlePassInput['disk'],
 ) {
   const config = loadConfig();
   const devices = (await collectOwnedDeviceActivityAsync(config, sims, Date.now())).map(drive);
-  return runIdlePass({ config, now: Date.now(), sims, simsError: null, devices, act, log });
+  return runIdlePass({ config, now: Date.now(), sims, simsError: null, devices, act, log, ...(disk ? { disk } : {}) });
 }
+
+const underDiskPressure = () => pass(true, undefined, undefined, {});
 
 test('a device booted again after idle shutdown gets one activity window without repeated logs', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -215,12 +218,14 @@ test('a timed-out idle cleanup persists its partial size', async () => {
       return real.runFileAsync(file, args, options);
     },
   });
-  expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle', freedPartial: true })]);
+  expect(await underDiskPressure()).toEqual([
+    expect.objectContaining({ path: root, outcome: 'idle', freedPartial: true }),
+  ]);
   expect(existsSync(derivedData)).toBe(false);
   expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ freedBytes: 0, freedPartial: true });
 });
 
-test('a workspace idle past idle.minutes, whatever its device and app logs, enters the idle stage in one pass', async () => {
+test('a workspace idle past idle.minutes, whatever its device and app logs, is stopped and keeps its build outputs', async () => {
   const { root, udid, derivedData, launch } = bootedWorkspace('quiet', 20 * MINUTE_MS);
   writeLog(root, 'device.ndjson', { src: 'device', platform: 'ios', msg: 'nw_connection retry' });
   writeLog(root, 'client.ndjson', { src: 'client', platform: 'ios', msg: 'tick' });
@@ -228,9 +233,9 @@ test('a workspace idle past idle.minutes, whatever its device and app logs, ente
   expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
 
   expect(tornDown).toEqual([udid]);
-  expect(existsSync(derivedData)).toBe(false);
+  expect(existsSync(derivedData)).toBe(true);
   const state = readWorkspaceState(root);
-  expect(readIdleStage(state)).toMatchObject({ idleMinutes: 15, freedBytes: expect.any(Number) });
+  expect(readIdleStage(state)).toMatchObject({ idleMinutes: 15, freedBytes: 0 });
   expect(readDeviceIdleShutdowns(state).ios).toMatchObject({ idleMinutes: 15, reason: DEVICE_METRO_IDLE_STOP_REASON });
   expect(state?.launches).toEqual({ ios: launch });
   expect(getProject(root)?.metroPort).toBe(59123);
@@ -239,7 +244,7 @@ test('a workspace idle past idle.minutes, whatever its device and app logs, ente
   expect(timeline).toContain('Run stim ios or stim android to resume it.');
 });
 
-test('the idle stage deletes the git-ignored .dd and CMake output of a workspace and leaves other-named xcodebuild output', async () => {
+test('under disk pressure the idle stage deletes the git-ignored .dd and CMake output of a workspace and leaves other-named xcodebuild output', async () => {
   const { root } = bootedWorkspace('outputs', 20 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeFileSync(join(root, '.gitignore'), '.dd/\nandroid/\nbuild-device/\n');
@@ -248,17 +253,14 @@ test('the idle stage deletes the git-ignored .dd and CMake output of a workspace
   mkdirSync(join(root, 'android', 'app', '.cxx'), { recursive: true });
   writeFileSync(join(root, 'android', 'app', '.cxx', 'blob'), 'cmake');
 
-  expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+  expect(await underDiskPressure()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
 
   expect(existsSync(join(root, '.dd'))).toBe(false);
   expect(existsSync(join(root, 'android', 'app', '.cxx'))).toBe(false);
   expect(existsSync(join(root, 'build-device', 'Build'))).toBe(true);
 });
 
-test.each([
-  ['without pressure', {}],
-  ['under disk pressure', { disk: {} }],
-])('%s the idle stage stops a git-locked worktree and keeps its build outputs', async (_name, pressure) => {
+test('under disk pressure the idle stage stops a git-locked worktree and keeps its build outputs', async () => {
   const git = (cwd: string, ...args: string[]) =>
     execSync(['git -c user.email=t@example.com -c user.name=t', ...args].join(' '), { cwd, timeout: 15_000 });
   const repo = join(projects, 'repo');
@@ -273,7 +275,7 @@ test.each([
   const config = loadConfig();
   if (!config) throw new Error('no config');
   const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
-  expect(await idleOutputBytes(root, config)).toBe(0);
+  expect(await idleOutputBytes(root, config, {})).toBe(0);
 
   const decisions = await runIdlePass({
     config,
@@ -283,7 +285,7 @@ test.each([
     devices,
     act: true,
     log: () => {},
-    ...pressure,
+    disk: {},
   });
 
   expect(decisions).toEqual([
@@ -294,7 +296,7 @@ test.each([
   expect(existsSync(join(root, '.dd'))).toBe(true);
 });
 
-test('under disk pressure on another volume only, a workspace stopped at idle.minutes loses all its outputs', async () => {
+test('under disk pressure on another volume only, a workspace stopped at idle.minutes keeps its outputs', async () => {
   const { root, udid, derivedData } = bootedWorkspace('elsewhere', 20 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeFileSync(join(root, '.gitignore'), '.dd/\n');
@@ -316,39 +318,45 @@ test('under disk pressure on another volume only, a workspace stopped at idle.mi
   expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
   expect(tornDown).toEqual([udid]);
   expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15 });
-  expect(existsSync(join(root, '.dd'))).toBe(false);
-  expect(existsSync(derivedData)).toBe(false);
-});
-
-test('under disk pressure alone a workspace stopped at idle.minutes loses only the outputs on the short volume', async () => {
-  const { root, udid, derivedData } = bootedWorkspace('split', 20 * MINUTE_MS);
-  execSync('git init -q', { cwd: root });
-  writeFileSync(join(root, '.gitignore'), '.dd/\n');
-  writeDerivedData(join(root, '.dd'));
-  volume.short = { root, dev: 4_242_424 };
-  const config = loadConfig();
-  const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
-
-  const decisions = await runIdlePass({
-    config,
-    now: Date.now(),
-    sims,
-    simsError: null,
-    devices,
-    act: true,
-    log: () => {},
-    disk: { volumes: new Set([4_242_424]) },
-  });
-
-  expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
-  expect(tornDown).toEqual([udid]);
-  expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15 });
-  expect(existsSync(join(root, '.dd'))).toBe(false);
+  expect(existsSync(join(root, '.dd'))).toBe(true);
   expect(existsSync(derivedData)).toBe(true);
 });
 
+test.each([
+  ['disk pressure alone', {}],
+  ['memory and disk pressure', { pressure: { level: 'high' as const, reasons: ['memory'] } }],
+])(
+  'under %s a workspace stopped by the idle stage loses only the outputs on the short volume',
+  async (_name, memory) => {
+    const { root, udid, derivedData } = bootedWorkspace('split', 20 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '.dd/\n');
+    writeDerivedData(join(root, '.dd'));
+    volume.short = { root, dev: 4_242_424 };
+    const config = loadConfig();
+    const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
+
+    const decisions = await runIdlePass({
+      config,
+      now: Date.now(),
+      sims,
+      simsError: null,
+      devices,
+      act: true,
+      log: () => {},
+      disk: { volumes: new Set([4_242_424]) },
+      ...memory,
+    });
+
+    expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    expect(tornDown).toEqual([udid]);
+    expect(existsSync(join(root, '.dd'))).toBe(false);
+    expect(existsSync(derivedData)).toBe(true);
+  },
+);
+
 test.skipIf(process.platform === 'win32')(
-  "the idle stage hands an idle Exact app's Cargo target/ to Exact's cleaner, and keeps it while a process works in the app",
+  "under disk pressure the idle stage hands an idle Exact app's Cargo target/ to Exact's cleaner, and keeps it while a process works in the app",
   async () => {
     const { root } = bootedWorkspace('exact', 20 * MINUTE_MS);
     execSync('git init -q', { cwd: root });
@@ -360,7 +368,7 @@ test.skipIf(process.platform === 'win32')(
     // A process outside this test's own process family: the shell exits and leaves its background sleep behind.
     const pid = Number(execSync('sleep 60 >/dev/null 2>&1 & echo $!', { cwd: root, encoding: 'utf8' }).trim());
     try {
-      const [kept] = await pass();
+      const [kept] = await underDiskPressure();
       expect(kept).toMatchObject({
         path: root,
         detail: expect.stringContaining(`its app may be in use: process ${pid} works in its app`),
@@ -381,17 +389,58 @@ test.skipIf(process.platform === 'win32')(
 
     await clearDeviceIdleShutdown(root, 'ios');
     bootedWorkspace('exact', 20 * MINUTE_MS);
-    await pass();
+    await underDiskPressure();
     expect(existsSync(join(root, 'target', 'debug'))).toBe(false);
   },
 );
 
-test('the idle stage keeps a .dd that git does not ignore', async () => {
+test.skipIf(process.platform === 'win32')(
+  "a workspace stopped at idle.minutes keeps an Exact app's Cargo target/ until disk pressure takes it through rung 1",
+  async () => {
+    const { root } = bootedWorkspace('exact-later', 20 * MINUTE_MS);
+    execSync('git init -q', { cwd: root });
+    writeFileSync(join(root, '.gitignore'), '/target/\n');
+    for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
+    mkdirSync(join(root, 'target', 'debug'), { recursive: true });
+    writeFileSync(join(root, 'target', 'debug', 'app'), 'binary');
+
+    expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
+    expect(existsSync(join(root, 'target', 'debug', 'app'))).toBe(true);
+
+    const config = loadConfig();
+    if (!config) throw new Error('no config');
+    const high: DaemonPressure = {
+      level: 'high',
+      disk: 'high',
+      memory: 'normal',
+      reasons: ['fixture disk high'],
+      memoryWarningSince: null,
+    };
+    await runLadder(
+      {
+        config,
+        sims,
+        devices: [],
+        simsFailed: false,
+        act: true,
+        log: () => {},
+        operation: testContext(),
+        force: { level: 'high', why: 'disk high' },
+        lastRung: 1,
+        remeasure: async () => high,
+      },
+      high,
+    );
+    expect(existsSync(join(root, 'target', 'debug'))).toBe(false);
+  },
+);
+
+test('under disk pressure the idle stage keeps a .dd that git does not ignore', async () => {
   const { root } = bootedWorkspace('unignored', 20 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeDerivedData(join(root, '.dd'));
 
-  const [result] = await pass();
+  const [result] = await underDiskPressure();
 
   expect(result).toMatchObject({
     path: root,

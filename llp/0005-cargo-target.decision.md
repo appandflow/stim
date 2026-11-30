@@ -31,8 +31,10 @@ the maintenance lane for a recognised `target/`. The trims run the git, link and
 process check; instead they keep each path a process executes from or holds
 open and each profile whose lock a build holds (below).
 
-Ladder rung 1, for a workspace with nothing running, leaves a `target/` to the
-trim of rung 3.
+Ladder rung 1, for a checkout with nothing running, leaves a `target/` to the
+trim of rung 3, except in a registered Stim workspace, where it deletes a
+recognised one whole through the Cargo delete (LLP 0001, The idle stop keeps
+build outputs).
 
 Maintainer decision: "Yes leys have same rules for cargo as exact", 2026-11-19
 (#5958). Reason for the third kind: a Cargo `target/` can lack the root tag.
