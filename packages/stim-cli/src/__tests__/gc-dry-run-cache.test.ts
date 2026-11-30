@@ -120,13 +120,19 @@ test('a stale cached report still answers, names --refresh and scans nothing', a
 test.each([
   ['--refresh', { refresh: true }],
   ['no cached report', {}],
-])('with %s, the dry run scans in this process and caches what it read', async (_case, options) => {
+  ['a v2 cached report', {}],
+])('with %s, the dry run scans in this process and caches what it read', async (scenario, options) => {
   if ('refresh' in options) cache(new Date(Date.now() - 60_000).toISOString());
+  if (scenario === 'a v2 cached report') {
+    const cached = cache(new Date().toISOString());
+    writeCacheFile(gcReportCacheFile(), { ...cached, version: 2 });
+  }
   await runGc({ dryRun: true, json: true, ...options });
   expect(runMaintenanceAtLevel).toHaveBeenCalledWith(expect.objectContaining({ act: false, walkUnknown: false }));
   const printed = JSON.parse(out[0] ?? '');
   expect(printed).toMatchObject({ actions: [{ target: '/scanned/project' }], measured: { from: 'scan' } });
   expect(readGcReportCache()).toMatchObject({
+    version: GC_REPORT_CACHE_VERSION,
     measuredAt: printed.measured.at,
     report: { actions: [{ target: '/scanned/project' }] },
   });

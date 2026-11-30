@@ -8,3 +8,8 @@
 ## Removed (breaking)
 
 - project 2: `PROJECT_API_VERSION` is 2. This Stim reads a `kinds.project` 1 manifest exactly as before; an older Stim refuses a `kinds.project` 2 manifest and asks for `stim engine update`. [#6680](https://github.com/appandflow/stim/issues/6680)
+
+## Changed
+
+- A linked worktree Stim discovered rather than created is removed by the registered-worktree rules: finished and clean, with no process running from it, no agent session in it and no tracked file hidden from `git status`. Removal no longer walks its files for recent writes, git-ignored ones included, and no longer keeps a worktree inside a dot-folder of its repository, such as `.claude/worktrees`, as another tool's. A dirty discovered worktree is still kept and never archived. [#6683](https://github.com/appandflow/stim/issues/6683)
+- What the weekly home-folder scan finds, and the linked worktrees in other tools' folders such as `~/.codex/worktrees`, are report-only at every `maintenance.autoDiscover` setting: maintenance and `stim gc` no longer reduce their build outputs or dependencies unless another route, such as `maintenance.managedFolders`, reaches them, and `stim doctor` lists the scan's finds with the command that adds their folder to `maintenance.managedFolders`. `maintenance.autoDiscover` now covers only the folders next to registered checkouts and the linked worktrees of known repositories. In the `stim doctor --json` `discovery` field, the group kind `reduce-only` is now `scan`. [#6684](https://github.com/appandflow/stim/issues/6684)

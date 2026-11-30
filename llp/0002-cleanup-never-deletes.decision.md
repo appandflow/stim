@@ -61,7 +61,10 @@ time. Then the delete goes ahead.
   node_modules is removed as a link, as before.
 - A search or copy that fails or does not finish in 30 s through the bounded
   reader keeps the folder or worktree, with the reason, and removes the partial
-  copy. Nothing else holds a delete.
+  copy. The worktree walk skips the root `.git` entry and keeps the whole
+  worktree if it finds a nested `.git` directory or gitfile outside
+  node_modules. The nested checkout can hold local work the outer checkout's
+  Git status does not see.
 - Each rescue gets its own new folder; the store is created when missing.
 - `stim gc` removes rescued copies older than 30 days, lists what it copied in
   that run (`rescued` in `--json`), and `stim doctor` lists every rescued copy

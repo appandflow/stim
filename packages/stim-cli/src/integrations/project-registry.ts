@@ -200,12 +200,6 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
   });
 }
 
-/** Caller proves conventional app ownership before using selected-root recognition. */
-export function unownedProjectState(root: string, integrations: readonly ProjectIntegration[]): boolean | 'unknown' {
-  const { problem } = doctorSelection(root, projectMatches(integrations, root));
-  return problem === null ? true : problem.kind === 'unreadable' ? 'unknown' : false;
-}
-
 export function createProjectRegistry(integrations: readonly ProjectIntegration[]): ProjectRegistry {
   const inspect = (root: string) => projectMatches(integrations, root);
 

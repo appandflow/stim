@@ -1286,15 +1286,15 @@ reports one that is not a folder): its direct children and the linked worktrees
 of their repositories that lie inside it. With
   stim settings set maintenance.autoDiscover true --scope machine
 it also reads direct children of the folders that hold the checkouts of
-registered projects, linked worktrees (git worktree list) of every known
-repository, and the two reduce-only sources below. While it is off, the daemon
+registered projects and linked worktrees (git worktree list) of every known
+repository. While it is off, the daemon
 still scans and measures, and stim doctor reports a note
 (auto-discover-suggested) when checkouts only automatic discovery would reach
 hold at least 10 GiB of measured build output, with both commands: turn it on,
-or add their folders to maintenance.managedFolders. Rules below for siblings,
-worktrees outside roots and reduce-only finds apply only with it on. The
-node_modules and Pods of a checkout only automatic discovery found, reduce-only
-ones included, stay while the checkout does unless
+or add their folders to maintenance.managedFolders. Rules below for siblings
+and worktrees outside roots apply only with it on. The
+node_modules and Pods of a checkout only automatic discovery found stay while
+the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
 finished worktree removal do not wait for it. The setting never affects
 registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
@@ -1306,17 +1306,18 @@ or a maintenance.managedFolders folder; every other worktree (another tool's
 home, a pin checkout) is listed by stim gc --dry-run as outside the folders Stim
 manages and gets no action of any kind. Nothing under the system temporary
 directory or a dot-folder directly inside the home directory is ever touched,
-except inside a maintenance.managedFolders folder, which is always considered,
-and the ~/.codex/worktrees worktrees below, which are only reduced.
+except inside a maintenance.managedFolders folder, which is always considered;
+a worktree in ~/.codex/worktrees is acted on only through such a folder.
 A worktree nested in a registered root is left to that workspace. The home
 directory and / are never a folder that holds known projects. A scoped
 STIM_HOME discovers only from its own maintenance.managedFolders, whatever
 maintenance.autoDiscover says, and reads no repository. Discovery
 registers nothing, writes nothing and recomputes each run; no git fetch runs in
 a discovered repository and pull requests come from the cache.
-Two more sources find checkouts that Stim only reduces and never removes
-(reduce-only): linked worktrees of known repositories in ~/.codex/worktrees,
-and the checkouts of the full scan. The scan is a pruned walk of the home
+The full scan only reports: at every maintenance.autoDiscover setting, no
+pass or gc acts on a checkout because the scan found it; stim doctor lists those no other route
+reaches and the command that adds their folder to maintenance.managedFolders.
+The scan is a pruned walk of the home
 folder, run by the daemon after a maintenance pass has acted (never before its
 cleanup, never by a command): weekly, and also while the disk level is above
 normal when no scan has run for an hour; a scan that failed or ended on a read that timed out is retried after an hour,
@@ -1348,29 +1349,24 @@ check and detection, the ios and android directories detection resolves without
 the walk entering them (checked to be real directories, not that they answer, so
 a stalled mount point there is not detected), and what a pass reads inside a checkout once discovered. The result is
 kept in maintenance/discovery-scan.json under the Stim home (when it ran, what
-it found, what it could not read) and discovery reads that file, so a pass or gc
+it found, what it could not read), which the daemon's census reads, so doctor
 never walks the disk. A scan that fails or stops early keeps the previous finds,
 and a finished one keeps those under a folder it could not read, which includes a
 folder whose project check was denied by the system (it is listed unreadable, not
-rejected). Discovery checks
-each recorded checkout again before using it: still a real folder (not a
+rejected). The census checks
+each recorded checkout again before listing it: still a real folder (not a
 symlink), on the home volume, below no skipped folder and still a project;
 anything else is dropped. Checkouts the scan finds under a dot-folder of the
-home folder are recorded in the result and never acted on, because an installed
-tool cannot be told from a checkout there; maintenance.managedFolders is the way
-to manage one. Cleanup does not look at PATH: a command linked into build
+home folder are listed apart, because an installed tool cannot be told from a
+checkout there. Cleanup does not look at PATH: a command linked into build
 output, dependencies or a Cargo target breaks when that folder goes, until
 rebuilt or reinstalled. A folder read with no answer in 3 seconds stays
 pending (one per daemon thread), blocks other scan reads and skips a scheduled
-scan; the scan stops there, keeping the previous finds. Reduce-only checkouts have their build outputs reduced
-by the rules below, and their node_modules and Pods (a linked worktree's after
-idle.dormantDays, a source checkout's after idle.sourceDormantDays) only with
-maintenance.cleanAutoDiscoveredDependencies on. Every one is
-evaluated on every pass, like a sibling-discovered checkout; the
+scan; the scan stops there, keeping the previous finds. The
 finished-worktree check inspects every discovered worktree with git (about 0.14
-seconds each where measured). stim doctor lists the rest and the adopt
-command ("at least": incomplete). Adopting applies the full rules, worktree
-removal included: ask the user. A scoped STIM_HOME uses neither source.
+seconds each where measured). stim doctor's listing gives sizes "at least" while
+incomplete. Adopting applies the full rules, worktree removal included:
+ask the user. A scoped STIM_HOME never scans.
   stim settings set maintenance.managedFolders '["~/Developer"]' --scope machine
 Idle, with no Stim activity record, means the newest of its source file writes
 (git-ignored files included; node_modules, Pods and nested worktrees skipped,
@@ -1387,9 +1383,10 @@ maintenance.cleanAutoDiscoveredDependencies. A
 target directory at a checkout root whose CACHEDIR.TAG starts with the standard
 CACHEDIR.TAG signature line and whose files git ignores counts as build output
 for every checkout.
-Removing a discovered worktree needs a clean one whose work is merged or whose
-pull request ended, and, at every pressure level with no zero grace, that same
-idleness, and no process or agent session.
+Removing a discovered worktree follows the registered-worktree rules (a clean
+one that is merged, whose pull request ended, or with no commits of its own past
+the grace), and at every pressure
+level needs no process running from it and no agent session in it.
 Git-ignored files in a linked worktree are disposable state: they never keep a
 finished worktree and are deleted with it, even a .env or AGENTS.override.md
 the main checkout lacks or holds differently. Keep what matters in the main
@@ -1399,11 +1396,7 @@ work and keeps it, as does any tracked file marked assume-unchanged or
 skip-worktree, which hides edits from git status. A pnpm patch edit folder
 or a Solana keypair is copied to $STIM_HOME/rescued first (kept 30 days,
 listed by gc and doctor). A finished registered worktree follows the
-ignored-file rule too. A worktree inside a
-dot-folder other than .worktrees (.claude/worktrees) of its main checkout, or of
-a worktree inside it, is
-managed by another tool and is never removed, though its outputs are reduced;
-so is a reduce-only checkout (above). Dirty work is never archived.
+ignored-file rule too. Dirty work is never archived.
 stim gc --dry-run lists the discovered checkouts and what each
 would lose, or why it is kept; one whose scan ran out of time is listed under
 Needs a person.

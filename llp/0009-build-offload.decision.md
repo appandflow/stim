@@ -263,6 +263,19 @@ repository in its own area and Stim home under `server.workerRoot`, guarded by a
 claim. Non-Android claims follow the worker process group. Android claims
 stay child-pending because Gradle daemons leave that group; cancellation
 releases them only after this repository's verified daemon identities exit.
+The worker attempts owned simulator cleanup before preparing the mirror. Mirror
+preparation initializes Git, transfers files, and verifies the resolved project
+path before running project tools. An ordinary preparation failure reports its
+cause so the host can release the claims after verifying the worker's process
+group has exited. Mirror Git commands use normal Git
+repository discovery to preserve its ownership checks and require the resolved
+root to be the mirror before changing the initialized config or index. They disable hooks
+and automatic maintenance and ignore inherited templates, config, and
+repository paths. A mirror with a `commondir` refuses before running Git.
+An incomplete Git directory in an owned mirror can be initialized in place.
+Native source indexing runs afterward and may
+start Git clean filters configured in the mirror. A failure in that step
+retains the claims because the worker cannot verify the filters' cleanup.
 Unknown cleanup or a server crash retains unresolved repository and build-slot
 claims for manual inspection and recovery, and the refusal names one command
 that removes the fingerprint work directory and every retained claim. A worker

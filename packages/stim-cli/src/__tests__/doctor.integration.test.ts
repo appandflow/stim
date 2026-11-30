@@ -2279,7 +2279,7 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
   writeFileSync(
     join(home, 'maintenance', 'discovery-census.json'),
     JSON.stringify({
-      version: 1,
+      version: 2,
       at: ranAt,
       scanRanAt: ranAt,
       roots: [],
