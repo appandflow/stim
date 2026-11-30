@@ -189,9 +189,8 @@ Each level includes the ones below it.
   volume loses its stale profiles and `incremental/` data (LLP 0005). The
   `node_modules` and Pods of linked worktrees idle an hour are reported by
   `stim gc`, not deleted (Rungs 5, 7 and 8 only report).
-- critical: rungs 0 to 8 with shorter idle times and no grace, idle Cargo
-  build units (LLP 0005), then rung 9, the caches of tools Stim does not own
-  (LLP 0003).
+- critical: rungs 0 to 8 with shorter idle times and no grace, then rung 9,
+  the caches of tools Stim does not own (LLP 0003).
 
 Maintainer decision: "1 hour", 2026-11-11, for the idle time before a linked
 worktree loses `node_modules` and Pods at high. Since #6025 it is the idle time

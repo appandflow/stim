@@ -655,7 +655,7 @@ After updating Stim Host, unregister and register the helper again.`,
   emptied, the fingerprint index and memo
     rung 3, H and C. Kept: entries a running build protects, report-only
     caches, detected ones in a scoped STIM_HOME.
-  Cargo target/ stale profiles and incremental/ data (at C also idle units), last in rung 3
+  Cargo target/ stale profiles and incremental/ data, last in rung 3
     rung 3 after the caches, largest target first by its last recorded size,
     while its own volume is short, H and C. Kept: as the cap trim above.
   Idle dev servers and their outputs (idle 2 minutes)
