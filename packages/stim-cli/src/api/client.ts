@@ -127,11 +127,13 @@ export async function runOp(name: string, args: unknown[], ctx: EngineOptions): 
 
 const GC_LEVELS: readonly unknown[] = ['normal', 'high', 'critical'];
 
-export function createLocalStim(options: EngineOptions, engineRouted = false): EngineClient {
+export function createLocalStim(options: EngineOptions, requirePathEvidence = false): EngineClient {
   const projectRoot = clientProjectRoot(options, ['buildCache', options.buildCache]);
-  const supplied = engineRouted ? options.lexicalProjectPath : (options.lexicalProjectPath ?? options.projectRoot);
+  const supplied = requirePathEvidence
+    ? options.lexicalProjectPath
+    : (options.lexicalProjectPath ?? options.projectRoot);
   const lexicalStart =
-    typeof supplied === 'string' && (!engineRouted || isAbsolute(supplied))
+    typeof supplied === 'string' && (!requirePathEvidence || isAbsolute(supplied))
       ? (verifiedClientProjectPath(supplied, projectRoot) ?? null)
       : null;
   const base = options.env ?? process.env;

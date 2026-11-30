@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createStim, runOp } from '../api.ts';
+import { bindCIEngine } from '../stimd/attached.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { entryDir } from '../cache/build-cache.ts';
 import { planCachedBuild } from '../commands/build-plan.ts';
@@ -86,6 +87,33 @@ test('concurrent plan clients isolate cache homes without changing caller contex
 });
 
 test.skipIf(process.platform === 'win32')(
+  'built-in SDK plans accept a canonically resolvable path without verified lexical evidence',
+  async () => {
+    const root = join(scratch, 'app');
+    mkdirSync(root);
+    writeNativeXcodeProject(root);
+    const child = join(scratch, 'other', 'child');
+    mkdirSync(child, { recursive: true });
+    symlinkSync(child, join(scratch, 'jump'), 'dir');
+    const projectRoot = join(scratch, 'jump') + '/../app';
+    setExecutor(
+      makeExecutor({
+        runFileAsync: async (file) => {
+          if (file === 'git') throw new Error('Fixture is not a Git checkout.');
+          return 'Fixture toolchain';
+        },
+      }),
+    );
+    engine.runOp = runOp;
+    for (const admission of ['none', 'command'] as const) {
+      const client = createStim({ projectRoot, admission });
+      expect(client.projectRoot).toBe(root);
+      await expect(client.plan({ platform: 'ios' })).resolves.toMatchObject({ platform: 'ios' });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   'run-op v1 requires verified paths only for module-backed iOS operations',
   async () => {
     const owner = join(scratch, 'app');
@@ -159,13 +187,42 @@ test.skipIf(process.platform === 'win32')(
 
     mkdirSync(join(destination, 'child'));
     symlinkSync(join(destination, 'child'), join(owner, 'jump'), 'dir');
-    expect(() => createStim({ ...routed, projectRoot: join(owner, 'jump') + '/..' })).toThrow(
-      'projectRoot cannot be verified',
-    );
+    symlinkSync(destination, join(owner, 'external'), 'dir');
+    const ambiguous = join(owner, 'jump') + '/../external';
+    for (const admission of ['none', 'command'] as const) {
+      const unverified = createStim({ ...routed, projectRoot: ambiguous, admission });
+      expect(unverified.projectRoot).toBe(destination);
+      await expect(unverified.plan(ios)).rejects.toMatchObject({ code: 'STIM_NO_PROJECT', remedy: upgrade });
+    }
+    expect(existsSync(sentinel)).toBe(false);
 
     const direct = createStim({ ...routed, projectRoot: destination });
     await expect(direct.plan(ios)).rejects.toThrow('fixture imported');
     expect(existsSync(sentinel)).toBe(true);
+
+    rmSync(sentinel);
+    const binding = await bindCIEngine({ STIM_HOME: home });
+    try {
+      const boundAlias = binding.client({ ...oldWire, lexicalProjectPath: alias });
+      expect(boundAlias.projectRoot).toBe(destination);
+      await expect(boundAlias.plan(ios)).rejects.toMatchObject({
+        code: 'STIM_NO_PROJECT',
+        message: expect.stringContaining(refusal),
+      });
+      const boundUnverified = binding.client({ ...oldWire, lexicalProjectPath: ambiguous });
+      expect(boundUnverified.projectRoot).toBe(destination);
+      await expect(boundUnverified.plan(ios)).rejects.toMatchObject({ code: 'STIM_NO_PROJECT', remedy: upgrade });
+      expect(existsSync(sentinel)).toBe(false);
+
+      const boundDirect = binding.client({ ...routed, projectRoot: destination });
+      expect(boundDirect.projectRoot).toBe(destination);
+      await expect(boundDirect.plan(ios)).rejects.toMatchObject({
+        message: expect.stringContaining('fixture imported'),
+      });
+      expect(existsSync(sentinel)).toBe(true);
+    } finally {
+      binding.release();
+    }
   },
 );
 

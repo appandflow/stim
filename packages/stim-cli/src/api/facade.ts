@@ -66,6 +66,18 @@ export function verifiedClientProjectPath(supplied: string, physical: string): s
   return undefined;
 }
 
+export function clientProjectPaths(
+  options: { projectRoot: string; home?: string },
+  cacheDir: readonly [name: string, path: string | undefined],
+  supplied: string = options.projectRoot,
+): { projectRoot: string; lexicalProjectPath: string | undefined } {
+  const projectRoot = clientProjectRoot(options, cacheDir);
+  return {
+    projectRoot,
+    lexicalProjectPath: verifiedClientProjectPath(supplied, projectRoot),
+  };
+}
+
 // compat C33 until 2026-12-12
 function renamed(old: string, next: string, remedy: string): StimError {
   return new StimError({

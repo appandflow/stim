@@ -64,7 +64,7 @@ export async function buildCI(input: CIBuildOptions): Promise<CIBuildResult> {
       }
     : undefined;
   const stim = createStim({
-    projectRoot,
+    projectRoot: options.projectRoot,
     home: options.home ? resolve(options.home) : undefined,
     buildCacheDir: options.buildCacheDir ? resolve(options.buildCacheDir) : undefined,
     onProgress,
