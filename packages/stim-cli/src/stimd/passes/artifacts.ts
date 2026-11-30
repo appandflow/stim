@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { lstat, readdir, stat as pathStat } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -43,7 +43,9 @@ import {
 import { finishLightened, recordLightened, restoreProblem, workspaceKeys } from '../../workspace/lightened.ts';
 import { rescueBeforeDelete } from '../../workspace/rescue.ts';
 import { recordSourceDependencies, takeWarmClaim, warmCopyingFrom } from '../../workspace/source-dependencies.ts';
+import { answered, READ_TIMEOUT_MS, Unanswered } from '../../workspace/bounded-read.ts';
 import {
+  gitCommonDirOnDiskAsync,
   listWorktrees,
   listWorktreesAsync,
   LOCKED_REASON,
@@ -530,33 +532,28 @@ export async function collectArtifactsAsync(
   return { candidates, skips };
 }
 
-function isSymlink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-// @ref LLP 0001#the-main-checkout-goes-last -- only a same-path link in a listed linked worktree keeps the tree
+// @ref LLP 0001#the-main-checkout-goes-last -- check only same-path links in listed linked worktrees
 function linkedWorktreeUsing(
   candidate: ArtifactCandidate,
   worktrees: readonly Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[],
 ): string | null {
-  const real = canonicalPath(candidate.path);
   const rel = relative(candidate.worktree, candidate.path);
-  const into = (path: string): boolean => {
-    try {
-      const target = canonicalPath(path);
-      return target === real || target.startsWith(`${real}${sep}`);
-    } catch {
-      return false;
-    }
-  };
   for (const other of worktrees) {
     if (!other.linked || (other.source !== undefined && other.source !== candidate.worktree)) continue;
     const direct = join(other.path, rel);
-    if (isSymlink(direct) && into(direct)) return `the worktree ${other.path} links ${rel} to it`;
+    try {
+      if (!lstatSync(direct, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOTDIR') continue;
+      return `could not inspect ${rel} in the worktree ${other.path}`;
+    }
+    try {
+      const target = realpathSync(direct);
+      const real = realpathSync(candidate.path);
+      if (target === real || target.startsWith(`${real}${sep}`)) return `the worktree ${other.path} links ${rel} to it`;
+    } catch {
+      return `could not resolve ${rel} in the worktree ${other.path} or the source checkout`;
+    }
   }
   return null;
 }
@@ -798,12 +795,31 @@ export async function clearSourceTrees(
     if (lock) return keepAll(selected, lockReason(lock));
     const late = await options.recheck(worktree.keys, worktree.path);
     if (late) return keepAll(selected, late);
-    const listed = await listWorktreesAsync(worktree.path, { env: operation?.env, signal });
-    if (!listed.some((entry) => canonicalPath(entry.path) === root))
+    const listed = await listWorktreesAsync(worktree.path, { cache: false, env: operation?.env, signal });
+    if (!listed.some((entry) => entry.path === worktree.path))
       return keepAll(selected, 'git could not list the worktrees that may link into it');
-    const linked = listed
-      .filter((entry) => !entry.bare && canonicalPath(entry.path) !== root && !isAbsentPath(entry.path))
-      .map((entry) => ({ path: entry.path, linked: true, source: worktree.path }));
+    const readCommonDir = (path: string) =>
+      answered(path, () => gitCommonDirOnDiskAsync(path, { exactRoot: true }), READ_TIMEOUT_MS, signal).catch(
+        (error: unknown) => {
+          signal.throwIfAborted();
+          if (!(error instanceof Unanswered)) throw error;
+          return null;
+        },
+      );
+    let sourceCommonDir: string | null | undefined;
+    const linked: Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[] = [];
+    for (const entry of listed) {
+      if (entry.bare || entry.path === worktree.path) continue;
+      if (entry.locked) {
+        const commonDir = await readCommonDir(entry.path);
+        if (commonDir) sourceCommonDir ??= await readCommonDir(worktree.path);
+        if (!commonDir || commonDir !== sourceCommonDir)
+          return keepAll(selected, `could not verify Git metadata for the locked worktree ${entry.path}`);
+      } else if (isAbsentPath(entry.path)) {
+        continue;
+      }
+      linked.push({ path: entry.path, linked: true, source: worktree.path });
+    }
     const stillSelected: string[] = [];
     const running = await readRunningProcessesAsync();
     for (const path of selected) {
