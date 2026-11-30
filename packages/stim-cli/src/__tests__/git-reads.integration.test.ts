@@ -375,7 +375,10 @@ describe('an acting run asks git again under the claim', () => {
     }
   });
 
-  test('source checkout dependencies are kept when a listed worktree cannot be inspected', async () => {
+  test.each([
+    ['a listed worktree cannot be inspected', true],
+    ['a same-path symlink cannot be resolved', false],
+  ])('source checkout dependencies are kept when %s', async (_, sealWorktree) => {
     const main = repo('main');
     upsertProject(main, { metroPort: null });
     recordWorkspaceUse(main, new Date(Date.now() - 40 * 86_400_000));
@@ -386,8 +389,8 @@ describe('an acting run asks git again under the claim', () => {
       const worktrees = await artifactWorktreesFor(operation);
       const linked = join(sealed, 'feature-worktree');
       git(['-C', main, 'worktree', 'add', '-q', '-b', 'feature', linked]);
-      symlinkSync(join(main, 'node_modules'), join(linked, 'node_modules'));
-      chmodSync(sealed, 0o000);
+      symlinkSync(join(main, sealWorktree ? 'node_modules' : 'missing'), join(linked, 'node_modules'), 'dir');
+      if (sealWorktree) chmodSync(sealed, 0o000);
       const target = join(main, 'node_modules');
       const results = await clearSourceTrees([target], {
         protectedRoot: '/nowhere',

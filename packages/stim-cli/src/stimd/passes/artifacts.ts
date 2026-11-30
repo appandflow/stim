@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { lstat, readdir, stat as pathStat } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -530,33 +530,28 @@ export async function collectArtifactsAsync(
   return { candidates, skips };
 }
 
-function isSymlink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
-// @ref LLP 0001#the-main-checkout-goes-last -- only a same-path link in a listed linked worktree keeps the tree
+// @ref LLP 0001#the-main-checkout-goes-last -- check only same-path links in listed linked worktrees
 function linkedWorktreeUsing(
   candidate: ArtifactCandidate,
   worktrees: readonly Pick<ArtifactWorktree, 'path' | 'linked' | 'source'>[],
 ): string | null {
-  const real = canonicalPath(candidate.path);
   const rel = relative(candidate.worktree, candidate.path);
-  const into = (path: string): boolean => {
-    try {
-      const target = canonicalPath(path);
-      return target === real || target.startsWith(`${real}${sep}`);
-    } catch {
-      return false;
-    }
-  };
   for (const other of worktrees) {
     if (!other.linked || (other.source !== undefined && other.source !== candidate.worktree)) continue;
     const direct = join(other.path, rel);
-    if (isSymlink(direct) && into(direct)) return `the worktree ${other.path} links ${rel} to it`;
+    try {
+      if (!lstatSync(direct, { throwIfNoEntry: false })?.isSymbolicLink()) continue;
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOTDIR') continue;
+      return `could not inspect ${rel} in the worktree ${other.path}`;
+    }
+    try {
+      const target = realpathSync(direct);
+      const real = realpathSync(candidate.path);
+      if (target === real || target.startsWith(`${real}${sep}`)) return `the worktree ${other.path} links ${rel} to it`;
+    } catch {
+      return `could not resolve ${rel} in the worktree ${other.path} or the source checkout`;
+    }
   }
   return null;
 }
