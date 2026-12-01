@@ -53,10 +53,15 @@ function outputRules(): OutputRules {
 }
 
 /**
- * The declared outputs whose code Stim does not run: a project plugin's, whose use records and cleaner live in its
- * module. Stim keeps what they claim instead of reading or cleaning it.
+ * The declared outputs whose code Stim does not run: those of a project plugin with no members among `members`, since
+ * `plugins` does not name it or its manifest names no module. Stim keeps what they claim instead of reading or cleaning it.
  */
-const withoutCode = ({ declared }: OutputRules) => declared.filter(({ project }) => project.plugin !== undefined);
+const withoutCode = ({ declared }: OutputRules, members: readonly DeclaredMembers[]) =>
+  declared.filter(
+    ({ project }) =>
+      project.plugin !== undefined &&
+      !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
+  );
 
 function ownedEntry(target: string, { declared }: OutputRules): { name: string; entry: string } | undefined {
   for (const { project, output } of declared) {
@@ -261,8 +266,8 @@ function newestMtime(profile: string): number | null {
 }
 
 /** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */
-function unreadRecord(target: string, rules: OutputRules): string | null {
-  for (const { project, output } of withoutCode(rules))
+function unreadRecord(target: string, rules: OutputRules, members: readonly DeclaredMembers[]): string | null {
+  for (const { project, output } of withoutCode(rules, members))
     if (output.useRecord !== null && lstatSync(join(target, output.useRecord), { throwIfNoEntry: false }))
       return recordReason(project, output.useRecord);
   return null;
@@ -276,22 +281,23 @@ const recordReason = (project: ProjectOutputs, record: string): string =>
  * in use when a build wrote its directories or a project type's records (`members`) date it that recently; reads leave
  * no trace here, since APFS records an access time only for the first read after a write. Anything unreadable is in use.
  */
-export function staleCargoTargetPaths(
+export async function staleCargoTargetPaths(
   target: string,
   members: readonly DeclaredMembers[],
   now: number,
   idleMs: number = CARGO_PROFILE_IDLE_MS,
-): { paths: string[] } | { refusal: string } {
+  signal?: AbortSignal,
+): Promise<{ paths: string[] } | { refusal: string }> {
   const rules = outputRules();
   const listed = profilePaths(target, rules);
   if (!listed) return { refusal: `${target} cannot be listed` };
   const recorded: ReadonlyMap<string, number>[] = [];
   for (const { members: code } of members) {
-    const use = code.outputUse(target);
+    const use = await code.outputUse(target, { signal });
     if ('unknown' in use) return { refusal: use.unknown };
     recorded.push(use.lastUse);
   }
-  const unread = unreadRecord(target, rules);
+  const unread = unreadRecord(target, rules, members);
   if (unread) return { refusal: unread };
   const profiles: CargoProfile[] = listed.profiles.map((path) => {
     const written = newestMtime(join(target, path));
@@ -568,7 +574,7 @@ export async function trimCargoTarget(
   const { used } = first;
   if (idleOnly && used.length) return keep(`a process uses ${used[0]}, and the cap trims an idle target/ only`);
   const rules = outputRules();
-  const stale = staleCargoTargetPaths(target, await projectOutputMembers(), now, profileIdleMs);
+  const stale = await staleCargoTargetPaths(target, await projectOutputMembers(), now, profileIdleMs, signal);
   if ('refusal' in stale) return keep(stale.refusal);
   const profilesAt = (dir: string): string[] =>
     fingerprintDir(dir) ? [dir] : (subdirectories(dir) ?? []).map((entry) => join(dir, entry.name));
@@ -669,19 +675,43 @@ export async function trimCargoTarget(
  * itself or in a top-level entry (`recentEntryUse`), or a project type's records (`members`) of that time. Null when all
  * of it went unwritten that long.
  */
-export function recentTargetUse(
+export async function recentTargetUse(
   target: string,
   members: readonly DeclaredMembers[],
   now: number,
   idleMs: number,
-): string | null {
+  signal?: AbortSignal,
+): Promise<string | null> {
   const entries = entriesOf(target);
   if (!entries) return `${target} cannot be listed`;
   const root = recentWrite([target], now, idleMs);
   if (root) return root;
   for (const { name } of entries) {
-    const why = recentEntryUse(target, name, members, now, idleMs);
+    const why = await recentEntryUse(target, name, members, now, idleMs, signal);
     if (why) return why;
+  }
+  return null;
+}
+
+// @ref LLP 0023#project-plugin-output-members -- a whole delete reads a named plugin's records even without use dating
+/**
+ * Why a project plugin's records in `target` keep it from a whole delete that dates no other use: its `outputUse`
+ * cannot read them, or they date a use within a day. Null when `target` holds no record of a plugin among `members`.
+ */
+async function recordedUse(
+  target: string,
+  members: readonly DeclaredMembers[],
+  now: number,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  for (const { project, members: code } of members) {
+    const holds = project.outputs.some(
+      ({ useRecord }) => useRecord !== null && lstatSync(join(target, useRecord), { throwIfNoEntry: false }),
+    );
+    if (project.plugin === undefined || !holds) continue;
+    const use = await code.outputUse(target, { signal });
+    if ('unknown' in use) return use.unknown;
+    if ([...use.lastUse.values()].some((at) => now - at <= CARGO_PROFILE_IDLE_MS)) return use.recent;
   }
   return null;
 }
@@ -704,13 +734,14 @@ function recentWrite(paths: readonly string[], now: number, idleMs: number): str
  * children's, a profile in it or directly inside it with its `.fingerprint`, `deps`, `build` and `incremental`, or, for
  * the entry a project type declares holds its records (`useRecord`), a use those records date that recently.
  */
-function recentEntryUse(
+async function recentEntryUse(
   target: string,
   name: string,
   members: readonly DeclaredMembers[],
   now: number,
   idleMs: number,
-): string | null {
+  signal?: AbortSignal,
+): Promise<string | null> {
   const path = join(target, name);
   const inner = lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? entriesOf(path) : [];
   if (!inner) return `${path} cannot be listed`;
@@ -718,11 +749,11 @@ function recentEntryUse(
   if (written) return written;
   for (const { project, members: code } of members) {
     if (!project.outputs.some(({ useRecord }) => useRecord === name)) continue;
-    const use = code.outputUse(target);
+    const use = await code.outputUse(target, { signal });
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= idleMs)) return use.recent;
   }
-  const record = withoutCode(outputRules()).find(({ output }) => output.useRecord === name);
+  const record = withoutCode(outputRules(), members).find(({ output }) => output.useRecord === name);
   if (record) return recordReason(record.project, name);
   const profiles = fingerprintDir(path)
     ? [name]
@@ -738,7 +769,10 @@ function recentEntryUse(
 }
 
 interface DeleteOptions {
-  /** How long the target must show no use (`recentTargetUse`); left out by a caller that already found it unused. */
+  /**
+   * How long the target must show no use (`recentTargetUse`); left out by a caller that already found it unused, which
+   * still reads a project plugin's records (`recordedUse`).
+   */
   idleMs?: number;
   signal?: AbortSignal;
 }
@@ -764,10 +798,13 @@ export async function deleteCargoTarget(
   if ('kept' in admitted) return keep(admitted.kept);
   const { path: target, dev } = admitted;
   const members = await projectOutputMembers();
-  const blocked = idleMs === undefined ? null : recentTargetUse(target, members, Date.now(), idleMs);
+  const blocked =
+    idleMs === undefined
+      ? await recordedUse(target, members, Date.now(), signal)
+      : await recentTargetUse(target, members, Date.now(), idleMs, signal);
   if (blocked) return keep(blocked);
   const rules = outputRules();
-  const unread = unreadRecord(target, rules);
+  const unread = unreadRecord(target, rules, members);
   if (unread) return keep(unread);
   if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
   const names = await removableEntries(target, rules);
@@ -789,7 +826,7 @@ export async function deleteCargoTarget(
     return cleanThrough(cleaner, app, target, result, signal);
   }
   // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole
-  const claimed = withoutCode(rules).find(
+  const claimed = withoutCode(rules, members).find(
     ({ output }) =>
       output.dir === basename(target) &&
       output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),

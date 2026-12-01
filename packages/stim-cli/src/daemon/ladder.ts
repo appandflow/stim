@@ -625,6 +625,8 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
   if (!context.force && last !== undefined && last <= now && now - last < CARGO_TRIM_RETRY_MS) return;
   if (!(await context.stillShort())) return;
   const protectedRoot = context.protectedRoot ? (canonicalOrNull(context.protectedRoot) ?? '') : '';
+  const isProtected = (target: string, workspace: string | null) =>
+    protectedRoot !== '' && (workspace === protectedRoot || target.startsWith(`${protectedRoot}${sep}`));
   const sweep = async () => {
     let plan;
     try {
@@ -636,6 +638,10 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
         signal: pressureSignal,
         ...(context.force ? { level: context.level } : {}),
         ...(operation ? { operation } : {}),
+        skip: (target, workspace) =>
+          isProtected(target, canonicalOrNull(workspace))
+            ? 'the command that started this pass runs in it'
+            : !onShort(context, [target]),
         ...(context.volume === undefined
           ? {}
           : {
@@ -654,7 +660,7 @@ async function cargoTargetsStep(context: RungContext): Promise<void> {
       if (context.stop?.aborted) return;
       operation?.signal.throwIfAborted();
       const workspace = action.workspace ? canonicalOrNull(action.workspace) : null;
-      if (protectedRoot && (workspace === protectedRoot || action.target.startsWith(`${protectedRoot}${sep}`))) {
+      if (isProtected(action.target, workspace)) {
         if (context.act) keepCargoTarget(action, 'the command that started this pass runs in it');
         continue;
       }

@@ -57,14 +57,20 @@ names it or not, or of a plugin directory `plugins` names. A declared output
 with `deletedWhole` beside its `beside` files is the first kind above, listed
 as build output; its `keptFiles`, `unenteredDirs` and `notProfiles` join the
 remover's rules for every `target/`, and a `target/` holding one of its
-`ownedEntries` with no project beside it stays whole, as Exact's does. Stim
-loads no plugin code for cleanup, so a plugin's declared output beside its
-project is kept whole by the whole delete instead of going to the remover or
-to a cleaner, and a `target/` holding a plugin's `useRecord` is kept by the
-trims and by every whole delete, with or without the use dating, since only
-the plugin's module reads that record. A project type's cleaner gets a
-`target/` only when that type declares an output of that folder's name beside
-the app. In a folder recognised only through a plugin manifest, Stim finds no
+`ownedEntries` with no project beside it stays whole, as Exact's does. A
+plugin's use records and cleaner are code in its module (LLP 0023, Project
+plugin output members). For a plugin `plugins` names, the trims, the use
+dating and every whole delete read a `target/` holding its `useRecord`
+through its `outputUse` (a whole delete that dates no other use keeps it
+after a recorded use within a day), and
+the whole delete of its declared output beside its project goes to its
+`cleanOutput` as Exact's goes to Exact's cleaner (Exact apps clean through
+Exact, below); a module that fails keeps the `target/`. For any other plugin
+Stim loads no code, so that output is kept whole by the whole delete instead
+of going to the remover or to a cleaner, and a `target/` holding its
+`useRecord` is kept by the trims and by every whole delete, with or without
+the use dating. A project type's cleaner gets a `target/` only when that type
+declares an output of that folder's name beside the app. In a folder recognised only through a plugin manifest, Stim finds no
 Cargo `target/` by itself: only the outputs the manifest declares count
 (LLP 0004, Plugin folders get only their declared build output).
 Maintainer decision: "Yes, manifests only", 2026-11-30
@@ -72,7 +78,18 @@ Maintainer decision: "Yes, manifests only", 2026-11-30
 whose chosen option reads "Cleanup, discovery and refusal hints use the
 shipped manifests whether or not the plugin is enabled; no plugin code ever
 runs unless enabled." Keeping a plugin's output whole until a plugin member
-can clean it is a choice of the pull request for #6739.
+can clean it is a choice of the pull request for #6739; loading those members
+only for a plugin `plugins` names is the coordinator's choice under the two
+decisions below, made in the pull request for #6768.
+Maintainer decision: "I think i am actually fine with machine wide processes
+loading plugins, lets avoid when we can, but i don't want to keep stuff in
+core from plugins", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247747494)).
+Maintainer decision: "Accept all", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
+which accepted D9 as shown: "A disk-space request from another project's
+build may lead stimd to load a plugin". So the pressure ladder a build's
+headroom request starts may load a plugin's `outputUse` in stimd.
 
 ## The loss budget for regenerable build output
 

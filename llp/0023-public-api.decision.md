@@ -100,10 +100,11 @@ release like the other two.
   Maintainer decision: "I think plugins can be code as long as we don't execute any code while running regular commands for projects of other types", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, and in a build machine's job for a shipped plugin's offloaded build
-  (below). Plain `stim doctor` can include iOS checks. Discovery, unrelated
-  commands, Android-only doctor and machine-access requests leave the module
-  unloaded.
+  checks, in a build machine's job for a shipped plugin's offloaded build
+  (below), and, for a plugin `plugins` names, when a cleanup pass reaches an
+  output folder its manifest declares (Project plugin output members). Plain
+  `stim doctor` can include iOS checks. Discovery, unrelated commands,
+  Android-only doctor and machine-access requests leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
   Native, Expo and their conventional native subfolders, Exact, Swift packages,
@@ -341,14 +342,14 @@ its build path before Exact moves.
   `stim settings set plugins '[...]' --scope machine` with the entries already
   set and the plugin's short name. The folder otherwise stays an unknown
   folder, as the design revision on #6599 (section 7) proposed.
-- No plugin code runs for any of this. Loading cleanup members only for
-  enabled plugins, and none before they exist, is the coordinator's choice
-  under the decisions above, not the maintainer's words. A plugin's declared output beside its
-  project is listed as build output and kept whole by the whole delete, and a
-  `target/` holding a plugin's `useRecord` is kept by the trims and by every
-  whole delete, with or without the use dating, because only the plugin's
-  module reads those records and cleans that folder, and Stim does not load it
-  for cleanup.
+- No plugin code runs for any of this. A plugin's declared output beside its
+  project is listed as build output. For a plugin `plugins` does not name, or
+  one whose manifest names no module, that output is kept whole by the whole
+  delete, and a `target/` holding its `useRecord` is kept by the trims and by
+  every whole delete, with or without the use dating, because only the
+  plugin's module reads those records and cleans that folder, and Stim does
+  not load it. For a plugin `plugins` names, the module's output members do
+  both (Project plugin output members).
 - A folder recognised only through a plugin manifest has no regenerable
   outputs but those its manifest declares
   ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
@@ -364,6 +365,77 @@ its build path before Exact moves.
   entries already set because `stim settings set` replaces the list; and
   leaving a folder of a shipped plugin that is off an unknown folder for
   every other command.
+
+## Project plugin output members
+
+The object `createProjectPlugin(host)` returns may also give two members for
+the output folders its manifest declares: `outputUse(dir)`, the last use of
+each Cargo profile in `dir` read from the project's own records, and
+`cleanOutput(dir, { dryRun })`, the project's own cleaner. They are what the
+built-in Exact integration gives core (`integrations/exact-output-members.ts`):
+Exact's ledger and Exact's `sweep.mjs clean`
+([LLP 0005](./0005-cargo-target.decision.md#exact-apps-clean-through-exact)).
+
+Maintainer decision: "I think i am actually fine with machine wide processes
+loading plugins, lets avoid when we can, but i don't want to keep stuff in
+core from plugins", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247747494)).
+
+Maintainer decision: "Accept all", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7248276376)),
+which accepted D9 as shown: "A disk-space request from another project's
+build may lead stimd to load a plugin".
+
+- Only a plugin `plugins` names, with no problem, whose manifest declares
+  `outputs` and a `module`, has members. A shipped plugin that is not named is
+  data only, as in Project plugin manifest data.
+- Stim loads the module only when a cleanup pass reaches a folder that plugin
+  claims, and never before: `outputUse` for a `target/` that holds one of its
+  outputs' `useRecord`, and `cleanOutput` for the whole delete of its declared
+  output beside its project, after Stim's own checks (no recent use, no process
+  in the app), a dry run first. A pass that meets no such folder loads nothing.
+  A whole delete that dates no other use (the idle stage, `stim gc`'s
+  lightening, Desktop's clear item) still reads the records of a `target/`
+  that holds them, and keeps it unless `outputUse` succeeds and dates every
+  use more than a day back.
+  The passes are stimd's maintenance lane, idle stage, dormant reduction and
+  pressure ladder, including the ladder a build headroom request from any
+  project starts, and `stim gc`, whose report mode dates targets in its own
+  process. No other command reaches them.
+- Never in a built-in project folder: Stim does not load the module when the
+  folder holding the output folder is one, or cannot be read to tell.
+- Each call starts a fresh worker and ends it after. Startup and `outputUse`
+  have the 30-second limits. Each `cleanOutput` call, dry run and clean alike,
+  has 240 seconds: the 60 the built-in Exact cleaner gives `bun exact.mjs help`
+  plus the 180 it gives `sweep.mjs clean`, from the constants both share
+  (`integrations/output-clean-limits.ts`), so cleaning through a plugin is
+  never cut shorter than through the built-in. The worker
+  gets the same environment without
+  `STIM_ACCESS_TICKET`. The host's `root` is the folder holding the output
+  folder, its `signal` is the pass's, and its `exec` runs in `root` under the
+  environment of the Stim process running the pass, drained when the worker
+  ends.
+- A failure keeps the folder: a module that does not load, lacks the member,
+  throws, runs past its limit or returns the wrong shape. For `outputUse` the
+  trims and the whole delete keep the `target/` with the reason. For a dry run
+  of `cleanOutput` the whole delete keeps it, and does not ask again for a
+  day, as for Exact. A failed clean after a dry run fails the action, since
+  what it removed is not known, as Exact's does.
+- Choices of the pull request for
+  [#6768](https://github.com/appandflow/stim/issues/6768), not the
+  maintainer's words: loading the members only for a plugin `plugins` names
+  (the coordinator's choice under the two decisions above, recorded on
+  [#6599](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367));
+  the member names and shapes; dating a `target/` that holds the record with
+  no project beside it, as Exact's ledger dates a shared `target/` today (such
+  a `target/` then goes to Stim's remover, record included, unless the record
+  is among the output's `ownedEntries` or `keptFiles`, as Exact's ledger is); a
+  fresh worker per call rather than one per pass; the host bound to the
+  folder holding the output folder; reading the records in a whole delete that
+  dates no other use, with a day as the window; a default reason when
+  `outputUse` gives an empty `recent`; and the `cleanOutput` limit, the sum of
+  the constants shared with the built-in Exact cleaner (the coordinator's
+  choices, for parity and safety).
 
 ## JSON payloads
 

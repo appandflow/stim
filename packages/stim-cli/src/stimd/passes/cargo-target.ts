@@ -294,7 +294,7 @@ export async function planCargoTargets({
       continue;
     }
     if (bytes === null) plan.blocked.push(why);
-    const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
+    const stale = await staleCargoTargetPaths(dir, await projectOutputMembers(), now, undefined, signal);
     if ('refusal' in stale) {
       plan.skips.push({ target: dir, reason: stale.refusal, workspace });
       continue;
@@ -388,6 +388,7 @@ export async function planCargoTargetsAtPressure({
   level,
   recordKeeps = false,
   diskLevel = measuredDiskLevel,
+  skip,
 }: {
   settings: MaintenanceSettings;
   pinned: (workspace: string) => boolean | Promise<boolean>;
@@ -397,6 +398,11 @@ export async function planCargoTargetsAtPressure({
   level?: PressureLevel;
   recordKeeps?: boolean;
   diskLevel?: (dir: string, signal?: AbortSignal) => Promise<PressureLevel>;
+  /**
+   * Whether the caller would leave the target `dir` of `workspace` anyway, checked before its use is dated, which may load
+   * a project plugin: a reason keeps it, true leaves it out silently.
+   */
+  skip?: (dir: string, workspace: string) => string | boolean;
 }): Promise<MaintenancePlan> {
   const plan: MaintenancePlan = { actions: [], blocked: [], skips: [] };
   if (settings.cargoTargetMaxGb === 0) return plan;
@@ -432,7 +438,13 @@ export async function planCargoTargetsAtPressure({
         refuse('pinned by maintenance.keep');
         continue;
       }
-      const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
+      // @ref LLP 0023#project-plugin-output-members -- a target the caller skips is never dated, so no plugin loads for it
+      const skipped = skip?.(dir, workspace) ?? false;
+      if (skipped !== false) {
+        if (skipped !== true) refuse(skipped);
+        continue;
+      }
+      const stale = await staleCargoTargetPaths(dir, await projectOutputMembers(), now, undefined, signal);
       if ('refusal' in stale) {
         refuse(stale.refusal);
         continue;

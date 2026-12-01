@@ -329,7 +329,7 @@ async function eligible(
   for (const output of [...outputs.paths, ...targets.filter((dir) => !outputs.paths.includes(dir))]) {
     const target = targets.includes(output);
     const recent = target
-      ? (recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs) ??
+      ? ((await recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs, input.operation?.signal)) ??
         (await nothingRemovable(output, plan)))
       : null;
     if (recent) {

@@ -132,7 +132,7 @@ export type OutputClean = OutputCleanReport | { unsupported: string } | { unknow
 /** The code a project type has for its output folders, with plain data in and out. */
 export interface ProjectOutputMembers {
   /** Reads the project's own records of when each part of the output folder `dir` was last used. */
-  outputUse(dir: string): OutputUse;
+  outputUse(dir: string, options?: { signal?: AbortSignal }): OutputUse | Promise<OutputUse>;
   /** Asks the project's own tool to clean the output folder `dir`, or with `dryRun` to list what it would remove. */
   cleanOutput(dir: string, options: { dryRun?: boolean; signal?: AbortSignal }): Promise<OutputClean>;
 }
@@ -142,7 +142,25 @@ export interface DeclaredMembers {
   members: ProjectOutputMembers;
 }
 
-/** The code members of each project type that declares outputs. */
+// @ref LLP 0023#project-plugin-output-members -- only a plugin plugins names has members, and its module loads per call
+/**
+ * The code members of each project type that declares outputs: the types Stim bundles, and each plugin `plugins` names
+ * whose manifest declares outputs and a module. A plugin's members import its module only when called for a folder its
+ * manifest claims.
+ */
 export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]> {
-  return DECLARED_MEMBERS;
+  const enabled = configuredProjectPlugins().flatMap((entry) =>
+    entry.project?.module !== undefined && entry.project.outputs?.length && entry.problem === null
+      ? [{ ...entry, project: entry.project }]
+      : [],
+  );
+  if (!enabled.length) return DECLARED_MEMBERS;
+  const { pluginOutputMembers } = await import('./plugin-module.ts');
+  return [
+    ...DECLARED_MEMBERS,
+    ...enabled.map((entry) => {
+      const project = fromManifest(entry.package, entry.project);
+      return { project, members: pluginOutputMembers(entry, project) };
+    }),
+  ];
 }

@@ -1,7 +1,7 @@
 import nodeModule, { register } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 import { BUILTIN_PREFIX } from './plugin-builtins.ts';
-import type { ProjectPluginIos, ProjectPluginIosOffload } from './project-plugin.ts';
+import type { ProjectPluginIos, ProjectPluginIosOffload, ProjectPluginTargets } from './project-plugin.ts';
 
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
   local: () => import('@stim-cli/transport-local'),
@@ -30,6 +30,8 @@ const REQUIRED_OFFLOAD_MEMBERS: readonly string[] = [
   'plan',
   'check',
 ] satisfies readonly (keyof ProjectPluginIosOffload)[];
+
+const OUTPUT_MEMBERS = ['outputUse', 'cleanOutput'] as const satisfies readonly (keyof ProjectPluginTargets)[];
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
@@ -154,7 +156,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     moduleCapabilities: string[];
     idMember: string;
     hostMembers: string[];
-    project?: { id: string; root: string; signal: AbortSignal };
+    project?: { id: string; root: string; signal: AbortSignal; outputs?: true };
   };
   const post = (reply: KitReply) => port.postMessage(reply);
   const host = hostMembers.length > 0 ? hostProxy(port, hostMembers) : null;
@@ -190,7 +192,16 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         ? { ...input, host }
         : input;
     const made: unknown = await (module[factory] as Member)(factoryInput);
-    if (project) {
+    if (project?.outputs) {
+      if (!isRecord(made)) throw new Error('returned no object');
+      for (const name of OUTPUT_MEMBERS) {
+        const method = made[name];
+        if (isMember(method)) projectMethods.set(name, method.bind(made));
+        else if (method !== undefined) throw new Error(`${name} is not a function`);
+      }
+      projectMetadata = {};
+      instance = made;
+    } else if (project) {
       const ios = isRecord(made) ? made.ios : undefined;
       if (!isRecord(ios)) throw new Error('returned no ios object');
       for (const name of PROJECT_MEMBERS) {
