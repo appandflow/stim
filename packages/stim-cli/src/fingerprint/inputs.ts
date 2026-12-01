@@ -254,7 +254,7 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
               /[^A-Za-z0-9 \t_@:./=,+-]/.test(segment) ||
               segment
                 .split(/[ \t]+/)
-                .some((word) => ['cd', 'chdir', 'pushd', 'popd', 'source', 'eval', '.'].includes(word)),
+                .some((word) => /^(?:(?:cd|chdir|pushd|popd)(?:[./]|$)|source$|eval$|\.$|[a-z]:$)/i.test(word)),
           )
       )
         return {

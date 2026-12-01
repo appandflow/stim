@@ -62,10 +62,16 @@ test.each(['"%PATCH_DIR%"', '"patch!DIR!"', "'vendor patches'"])(
 
 test.each([
   ['patch-package && npm run skia:install-libs', 'patches'],
-  ['patch-package --patch-dir fixes; cd ios && pod install', 'fixes'],
-  ['husky install; patch-package', 'patches'],
   ['npm run setup && patch-package --error-on-fail --patch-dir=fixes', 'fixes'],
 ])('a patch-package step of a plain chain reads its own directory: %s', (postinstall, dir) => {
+  const root = project({ 'package.json': JSON.stringify({ scripts: { postinstall } }) });
+  expect(patches({ project: root, install: root })).toMatchObject({ dirs: [join(root, dir)] });
+});
+
+test.skipIf(process.platform === 'win32').each([
+  ['patch-package --patch-dir fixes; cd ios && pod install', 'fixes'],
+  ['husky install; patch-package', 'patches'],
+])('a patch-package step of a ; chain reads its own directory: %s', (postinstall, dir) => {
   const root = project({ 'package.json': JSON.stringify({ scripts: { postinstall } }) });
   expect(patches({ project: root, install: root })).toMatchObject({ dirs: [join(root, dir)] });
 });
@@ -74,6 +80,8 @@ test.each([
   'patch-package && patch-package --patch-dir fixes',
   'patch-package && echo --patch-dir fixes',
   'pushd vendor && patch-package',
+  'CD.. && patch-package',
+  'D: && patch-package',
   '$SETUP && patch-package',
   'npm run setup || patch-package',
 ])('a chain that can move or repeat the patch-package step is uncertain: %s', (postinstall) => {
