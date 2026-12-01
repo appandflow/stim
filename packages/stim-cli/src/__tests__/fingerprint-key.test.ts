@@ -32,6 +32,12 @@ const GOLDEN: Record<number, Record<'preimage' | 'cng' | 'bare' | 'monorepo', st
     bare: 'dc67d949fa858c081d157332fd7c9ce98751962baa909231bb2b4b30c81e3105',
     monorepo: '9ffaf874910d7278ad17ec3edeec429d4e78a3d1f5db2b9235cc5a059c65c477',
   },
+  3: {
+    preimage: '2b2a001dce1e1312d994039301df296f1793f884864bab973c24b6441d0b9b0e',
+    cng: 'd21b68720990d739efd1cb2d4d3829c2a9fc2a300510dc426da200c73b9a2695',
+    bare: '7f8dd29221e7a5f28f1e9d8ac391713b8b8bbc44c6d47f5082759cce8613fb77',
+    monorepo: 'bbd47b37ce4d3b1378a57d9bb8b715d37f528b46cf7a1e7077eceefefa1e30d7',
+  },
 };
 
 const temps: string[] = [];
@@ -80,7 +86,7 @@ function goldenHashes(): Record<'preimage' | 'cng' | 'bare' | 'monorepo', string
   const cng = tree({
     'package-lock.json': '{}\n',
     'package.json':
-      '{"name":"app","version":"1.0.0","scripts":{"start":"expo start"},"expo":{"install":{"exclude":["x"]}}}\n',
+      '{"name":"app","version":"1.0.0","scripts":{"start":"expo start","postinstall":"npm run setup","setup":"node setup.js"},"expo":{"install":{"exclude":["x"]}}}\n',
     'app.json': '{"expo":{"icon":"./assets/icon.png"}}\n',
     'assets/icon.png': 'icon\n',
     'patches/expo-image+1.0.0.patch': 'diff\n',

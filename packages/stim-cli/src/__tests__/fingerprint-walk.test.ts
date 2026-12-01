@@ -472,6 +472,7 @@ describe('native subsets and static inputs', () => {
       'extra:flavor',
       'fixes/lib+1.0.0.patch',
       'native-extra/x.gradle',
+      'package.json#install-scripts',
       'package.json#native',
     ]);
     const bumped = project({
@@ -486,6 +487,42 @@ describe('native subsets and static inputs', () => {
         staticInputs({ root, tracked: null, expoResolves: false, fingerprintConfig: unreadable }, { platform: 'ios' }),
       ),
     ).toBe(true);
+  });
+});
+
+describe('package.json#install-scripts', () => {
+  const base = {
+    postinstall: 'cd ios && pod install && npm run setup:native',
+    'setup:native': 'node fetch.js',
+    ios: 'expo run:ios',
+  };
+  const scriptsRow = (scripts: Record<string, string>, root: Record<string, string> = {}) => {
+    const dir = tree({
+      'package-lock.json': '{}',
+      'package.json': JSON.stringify({ scripts: root }),
+      'apps/mobile/package.json': JSON.stringify({ scripts }),
+    });
+    return hashOf(
+      inputsOf(join(dir, 'apps/mobile'), {}, { platform: 'android' }).inputs,
+      'package.json#install-scripts',
+    );
+  };
+
+  test.each([
+    ['a step added to postinstall', { ...base, postinstall: `${base.postinstall} && husky` }, {}],
+    ['a script postinstall runs by name', { ...base, 'setup:native': 'node fetch.js --v2' }, {}],
+    ['a prepare script', { ...base, prepare: 'husky' }, {}],
+    ['the install root postinstall', base, { postinstall: 'patch-package' }],
+  ])('%s changes the row', (_, scripts, root) => {
+    expect(scriptsRow(scripts, root)).not.toBe(scriptsRow(base));
+  });
+
+  test('a script no install script runs by name leaves the row alone', () => {
+    expect(scriptsRow({ ...base, ios: 'expo run:ios --device', test: 'jest' })).toBe(scriptsRow(base));
+  });
+
+  test('a project without install scripts has no row', () => {
+    expect(scriptsRow({ ios: 'expo run:ios' })).toBeUndefined();
   });
 });
 

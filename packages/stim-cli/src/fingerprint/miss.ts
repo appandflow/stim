@@ -131,6 +131,8 @@ function describeChange({ name, kind, change }: InputChange): { category: BuildM
     case 'env':
       return { category: 'other', label: `environment variable ${name.slice(name.indexOf(':') + 1)} ${change}` };
     case 'manifest':
+      if (name === 'package.json#install-scripts')
+        return { category: 'package-scripts', label: 'package.json install scripts changed' };
       return {
         category: 'file',
         label: name === 'patched-dependencies' ? 'patches changed' : 'package.json native fields changed',

@@ -282,6 +282,37 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
   return { files: [...files], dirs: [...dirs], row };
 }
 
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
+
+/**
+ * The `package.json#install-scripts` row: the text of the scripts an install runs in the app and install root
+ * manifests, and of every script they call by name through a package manager. Files a script reads are not traced.
+ */
+function installScripts(roots: Roots): Input | null {
+  const manifests = [...new Set([roots.project, roots.install])].flatMap((dir) => {
+    const scripts = field(readJson(join(dir, 'package.json')), 'scripts');
+    const text = (name: string) => {
+      const value = field(scripts, name);
+      return typeof value === 'string' ? value : undefined;
+    };
+    const kept: Record<string, string> = {};
+    const queue = [...INSTALL_SCRIPTS];
+    for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+      const script = text(name);
+      if (script === undefined || Object.hasOwn(kept, name)) continue;
+      kept[name] = script;
+      for (const call of script.matchAll(
+        /\b(?:npm|pnpm|yarn|bun)(?:[ \t]+(?:run|run-script))?(?:[ \t]+-[\w-]+)*[ \t]+([\w:.@/-]+)/g,
+      ))
+        if (call[1] && text(call[1]) !== undefined) queue.push(call[1]);
+    }
+    return Object.keys(kept).length ? [[pathForm(dir, roots), kept] as const] : [];
+  });
+  return manifests.length
+    ? { name: 'package.json#install-scripts', kind: 'manifest', hash: sha256(canonicalJson(manifests)) }
+    : null;
+}
+
 /** The native subset of each native package directly under a directory of local modules. */
 function moduleDirs(dir: string): string[] {
   let names: string[];
@@ -421,7 +452,13 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
       ([key]) => !MANIFEST_SKIPPED.has(key),
     ),
   );
-  const inputs: Input[] = [...walked.inputs, ...extra.rows, ...(patched.row ? [patched.row] : [])];
+  const scripts = installScripts(roots);
+  const inputs: Input[] = [
+    ...walked.inputs,
+    ...extra.rows,
+    ...(patched.row ? [patched.row] : []),
+    ...(scripts ? [scripts] : []),
+  ];
   if (
     !context.replay &&
     ios &&

@@ -2148,7 +2148,9 @@ THE BUILD CACHE HAS THREE LEVELS
 
   WHAT THE KEY COUNTS. Stim fingerprints evaluated app config and autolinking,
   native build scripts and their relevant environment, tracked native folders,
-  patches, and native files of linked, local, git and file dependencies.
+  patches, native files of linked, local, git and file dependencies, and
+  package.json install scripts and the scripts they run by name (as text: list
+  files they read in extraSources).
   Registry packages count by their identity. Version fields, EAS configuration
   and Metro-bundled JavaScript are excluded. fingerprint.config.js extraSources
   applies unless cache.fingerprintInputs is set to an array of app-relative
@@ -2172,10 +2174,9 @@ THE BUILD CACHE HAS THREE LEVELS
   cache the build. Remove that credential from the build environment to retry.
   The private workspace replay record keeps STIM_HOME and STIM_RUN_ID, but
   neither is sent to a build worker as a fingerprint input.
-  Stim can cache patch-package postinstalls only when they invoke patch-package
-  directly to apply patches, with a literal patch directory and supported error
-  flags, alone or as one step of a && or ; chain (&& on Windows) with no
-  directory change before it. Other forms make the fingerprint uncertain.
+  A postinstall that runs patch-package caches only when patch-package runs
+  directly with a literal patch directory and supported error flags, alone or
+  in a && or ; chain (&& on Windows) with no directory change before it.
   On Windows, use a double-quoted literal path without environment expansion.
 
   On the first build after this change, older build-cache entries miss. If a
