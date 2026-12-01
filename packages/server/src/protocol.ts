@@ -2447,6 +2447,7 @@ export function protocolJsonSchema(): JsonSchema {
                 properties: {
                   ...pluginPinProperties,
                   payload: { type: 'object' },
+                  arch: { enum: ['arm64', 'x86_64', 'all'] },
                   checkout: {
                     type: 'object',
                     required: ['name', 'sibling'],

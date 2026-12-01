@@ -87,7 +87,8 @@ import { projectRegistry } from '../../integrations/projects.ts';
 import { EXACT2_MAKING, reservedAreaEntry } from '../../integrations/exact-offload.ts';
 import { iosPlugin } from '../../integrations/ios-plugins.ts';
 import { withIosOperationScope, type IosOperationScope } from '../../integrations/ios-operation-scope.ts';
-import { loadJobPluginIos, shippedIosPluginIds } from '../../integrations/plugin-module.ts';
+import { unresolvedCleanup } from '../../engine/acquire-artifact.ts';
+import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
 import { runPluginIosBuild, type IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { forgetCreatedDeviceAsync, readCreatedDevices } from '../../devices/created-devices.ts';
 import { findStaleLedgerEntries } from '../../commands/gc/ledger.ts';
@@ -803,12 +804,8 @@ async function ensureDependencies(job: WorkerJob, src: string): Promise<void> {
   installed();
 }
 
-/** Whether a simulator's name labels one an offloaded build created and deletes, which another build must not borrow. */
-function jobSimulators(): (name: string) => boolean {
-  // @ref LLP 0013#a-build-destination-the-build-creates -- a plugin build's probe is stim-<project id>-<job>
-  const probes = shippedIosPluginIds().map((id) => new RegExp(`^stim-${id}-[0-9a-f]{1,8}(?: \\(|$)`));
-  return (name) => /^stim-(?:build|exact)-/.test(name) || probes.some((probe) => probe.test(name));
-}
+/** The labels of the simulators offloaded builds create and delete, which another build must not borrow. */
+const JOB_SIMULATOR = /^stim-(?:build|exact)-/;
 
 /**
  * Names the simulator `xcodebuild` builds for on `runtime`. The generic simulator destination compiles arm64 and
@@ -831,8 +828,9 @@ async function iosDestination(
         '{}',
     );
   } catch {}
-  const created = jobSimulators();
-  const device = (listed.devices?.[runtime] ?? []).find((each) => availableIphone(each) && !created(each.name ?? ''));
+  const device = (listed.devices?.[runtime] ?? []).find(
+    (each) => availableIphone(each) && !JOB_SIMULATOR.test(each.name ?? ''),
+  );
   if (device) return { target: `id=${device.udid}` };
   let installed: IosRuntime | undefined;
   try {
@@ -1501,13 +1499,17 @@ async function deleteLeftoverSimulators(): Promise<void> {
  * probe, which for Exact spawns on a simulator (exact2 `host/apple/build.mjs`) and with no `EXACT_SIM` takes any booted
  * one.
  */
-async function probeSimulator(job: WorkerJob, id: string, root: string): Promise<JobSimulator | string> {
-  note('build', 'creating a simulator for the native-module roster');
+async function probeSimulator(
+  root: string,
+  label: string,
+  purpose = 'for the native-module roster',
+): Promise<JobSimulator | string> {
+  note('build', `creating a simulator ${purpose}`);
   let simulator: JobSimulator;
   try {
-    simulator = await jobSimulator(`${id}-${job.job.slice(0, 8)}`);
+    simulator = await jobSimulator(label);
   } catch (error) {
-    return `could not create a simulator for the native-module roster: ${error instanceof Error ? error.message : String(error)}`;
+    return `could not create a simulator ${purpose}: ${error instanceof Error ? error.message : String(error)}`;
   }
   const { udid, remove } = simulator;
   try {
@@ -1518,7 +1520,7 @@ async function probeSimulator(job: WorkerJob, id: string, root: string): Promise
     );
   } catch (error) {
     await remove();
-    return `could not boot a simulator for the native-module roster: ${error instanceof Error ? error.message : String(error)}`;
+    return `could not boot a simulator ${purpose}: ${error instanceof Error ? error.message : String(error)}`;
   }
   return { udid, remove };
 }
@@ -1546,7 +1548,7 @@ async function compilePlugin(
         if (!('ios' in source)) return { ok: false, ...source };
         return await buildPlugin(job, plugin, source, root, log, time, scope);
       } catch (error) {
-        if (cancelled.signal.aborted) throw error;
+        if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
         return {
           ok: false,
           code: `${plugin.id}-build-failed`,
@@ -1604,7 +1606,7 @@ async function buildPlugin(
           sibling,
           pinned.dir,
           pinned.commit,
-          scope ? { named: `its ${name} checkout`, made: `a ${name} checkout` } : undefined,
+          source.builtIn ? undefined : { named: `its ${name} checkout`, made: `a ${name} checkout` },
         )
       : null;
   if (unplaced) return { ok: false, code: `${id}-tools`, message: `${unplaced}.` };
@@ -1618,14 +1620,26 @@ async function buildPlugin(
   let probe: Awaited<ReturnType<typeof probeSimulator>> | null = null;
   let built: Awaited<ReturnType<typeof runPluginIosBuild>>;
   try {
-    probe = (await source.ios.simulator(root)) ? await probeSimulator(job, id, root) : null;
+    const job8 = job.job.slice(0, 8);
+    probe = !(await source.ios.simulator(root))
+      ? null
+      : source.builtIn
+        ? await probeSimulator(root, `${id}-${job8}`)
+        : // @ref LLP 0013#a-build-destination-the-build-creates -- a plugin probe is stim-build-<project id>-<job>
+          await probeSimulator(root, `build-${id}-${job8}`, `for the ${name} build`);
     if (typeof probe === 'string') return { ok: false, code: `${id}-simulator`, message: probe };
-    const configuration = job.configuration === 'Release' ? 'Release' : 'Debug';
-    note('build', `${name} ${configuration}`);
+    const selected = source.builtIn
+      ? { configuration: job.configuration === 'Release' ? 'Release' : 'Debug' }
+      : {
+          configuration: job.configuration,
+          ...(job.scheme === null ? {} : { scheme: job.scheme }),
+          arch: plugin.arch ?? 'all',
+        };
+    note('build', [name, selected.configuration].filter(Boolean).join(' '));
     built = await time('buildMs', () =>
       runPluginIosBuild(source, {
         root,
-        configuration,
+        ...selected,
         simulator: probe && typeof probe !== 'string' ? probe.udid : null,
         env,
         logWriter: log,

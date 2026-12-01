@@ -740,11 +740,19 @@ export class BuildHost {
       const pins = offload.pins(value.pins);
       const payload = offload.payload(value.payload);
       const checkout = pluginCheckoutParam(value.checkout);
-      if (!pins || !payload || !checkout || typeof value.version !== 'string' || !ios)
+      const { arch = 'all' } = value;
+      if (
+        !pins ||
+        !payload ||
+        !checkout ||
+        typeof value.version !== 'string' ||
+        (arch !== 'arm64' && arch !== 'x86_64' && arch !== 'all') ||
+        !ios
+      )
         return refusal('bad-request', offload.malformed.start);
       const why = await offload.check?.(pins, payload);
       if (why) return refusal('bad-request', why);
-      return { plugin: { id, version: value.version, pins, payload, checkout } };
+      return { plugin: { id, version: value.version, pins, payload, checkout, arch } };
     });
   }
 

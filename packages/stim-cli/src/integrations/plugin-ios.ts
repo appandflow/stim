@@ -123,6 +123,8 @@ export interface IosPluginSource {
   buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
+  /** A project type built into Stim, whose machine build takes only Debug or Release and no scheme or architecture. */
+  builtIn?: true;
 }
 
 type PlanResult = Awaited<ReturnType<IosPluginOffload['plan']>>;
@@ -135,7 +137,10 @@ export type BuiltInIosPluginOffload<
   plan(root: string, env: NodeJS.ProcessEnv): Awaited<ReturnType<IosPluginOffload<Pins, Payload>['plan']>>;
 };
 
-export type BuiltInIosPluginSource = Omit<IosPluginSource, 'offload'> & { offload: BuiltInIosPluginOffload };
+export type BuiltInIosPluginSource = Omit<IosPluginSource, 'offload' | 'builtIn'> & {
+  offload: BuiltInIosPluginOffload;
+  builtIn: true;
+};
 type Planned = Exclude<PlanResult, { unsupported: string }>;
 
 function checkedPlan(name: string, planned: PlanResult): PlanResult {
@@ -347,14 +352,15 @@ function pluginRecipe(
       },
       request: (runtime) => {
         const { pins, payload, checkout } = offloaded();
+        const plugin = { id: source.id, version: source.version, pins, payload, checkout };
         return {
           platform: 'ios',
           runtime,
           configuration: context.configuration,
-          scheme: null,
+          scheme: source.builtIn ? null : (context.buildScheme ?? null),
           isExpo: false,
           optimizations: null,
-          plugin: { id: source.id, version: source.version, pins, payload, checkout },
+          plugin: source.builtIn ? plugin : { ...plugin, arch: context.target.arch ?? context.target.keyArch ?? 'all' },
         };
       },
       syncPlan: iosSyncPlan,

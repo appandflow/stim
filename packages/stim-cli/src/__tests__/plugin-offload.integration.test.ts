@@ -16,11 +16,12 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { BuildStartParams } from '@stim-cli/core/protocol';
 import { processContext } from '../cli-operation.ts';
-import { createOwnedIosSim } from '../devices/ios.ts';
+import { createOwnedIosSim, ownedSimName } from '../devices/ios.ts';
 import { teardownOwnedIosSim } from '../devices/teardown.ts';
 import type { DoctorContext } from '../diagnostics/doctor.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import type { IosArtifactContext } from '../integrations/ios-project.ts';
+import { runPluginIosBuild } from '../integrations/plugin-ios.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { BuildHost } from '../job/offload/host.ts';
 import { runOffloadWorker } from '../job/offload/worker.ts';
@@ -45,6 +46,10 @@ vi.mock('../devices/ios.ts', async (actual) => ({
   bootIosSim: vi.fn<typeof import('../devices/ios.ts').bootIosSim>(async () => {}),
   listAllIosSimsAsync: vi.fn<typeof import('../devices/ios.ts').listAllIosSimsAsync>(async () => []),
 }));
+vi.mock('../integrations/plugin-ios.ts', async (actual) => {
+  const module = await actual<typeof import('../integrations/plugin-ios.ts')>();
+  return { ...module, runPluginIosBuild: vi.fn<typeof module.runPluginIosBuild>(module.runPluginIosBuild) };
+});
 vi.mock('../engine/device-capacity.ts', async (actual) => ({
   ...(await actual<typeof import('../engine/device-capacity.ts')>()),
   withDeviceBootAdmission: vi.fn<(device: unknown, boot: () => Promise<unknown>) => Promise<unknown>>(
@@ -99,7 +104,10 @@ export function createProjectPlugin(host) {
         existsSync(join(root, 'modules.json'))
           ? { reason: 'it reads its modules on a simulator', buildOnly: { message: 'needs a simulator', remedy: 'Run stim ios.' } }
           : null,
-      build: ({ root, simulator, env }) => ({ argv: [join(root, 'build.sh')], env: { ...env, FIXTURE_SIM: simulator ?? 'none' } }),
+      build: ({ root, scheme, configuration, simulator, arch, env }) => ({
+        argv: [join(root, 'build.sh')],
+        env: { ...env, FIXTURE_SIM: simulator ?? 'none', FIXTURE_SCHEME: scheme ?? 'none', FIXTURE_CONFIGURATION: configuration ?? 'none', FIXTURE_ARCH: arch },
+      }),
       result: ({ lines }) => ({ app: null, diagnostics: lines.filter((line) => line.startsWith('error: ')) }),
       offload: {
         plan: (root, env) => ({
@@ -179,6 +187,7 @@ const PLUGIN: NonNullable<BuildStartParams['plugin']> = {
 async function build(
   files: Record<string, string>,
   plugin: object = PLUGIN,
+  { configuration = null, scheme = null }: { configuration?: string | null; scheme?: string | null } = {},
 ): Promise<{ result: Record<string, unknown>; area: string }> {
   const client = join(root, 'client');
   const blobs = join(root, 'blobs');
@@ -202,8 +211,8 @@ async function build(
     swiftpmCache: join(root, 'swiftpm'),
     project: '',
     isExpo: false,
-    configuration: null,
-    scheme: null,
+    configuration,
+    scheme,
     runtime: null,
     android: null,
     expectedFingerprint: manifestDigest(manifest),
@@ -221,9 +230,7 @@ async function build(
     return true;
   });
   await runOffloadWorker('build');
-  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
-  if (result.code === 'worker-crashed') throw new Error(String(result.message));
-  return { result, area };
+  return { result: lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result'), area };
 }
 
 const seen = (path: string) =>
@@ -234,10 +241,11 @@ const seen = (path: string) =>
       .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
   );
 
-test('a build machine with no plugins setting builds a shipped plugin from its own Stim build, with the payload, its second checkout and no access ticket', async () => {
+test('a build machine with no plugins setting builds a shipped plugin from its own Stim build, with the selected build, the payload, its second checkout and no access ticket', async () => {
   const { result, area } = await build(
     { [MARKER]: '', 'build.sh': BUILD },
-    { ...PLUGIN, checkout: { name: 'shop-app', sibling: '../tools' } },
+    { ...PLUGIN, checkout: { name: 'shop-app', sibling: '../tools' }, arch: 'arm64' },
+    { configuration: 'Staging', scheme: 'Staging' },
   );
 
   expect(existsSync(join(root, 'stim-home', 'config.json'))).toBe(false);
@@ -250,20 +258,41 @@ test('a build machine with no plugins setting builds a shipped plugin from its o
     FIXTURE_SOURCE: tools,
     FIXTURE_SIBLING: placed,
     FIXTURE_SIM: 'none',
+    FIXTURE_SCHEME: 'Staging',
+    FIXTURE_CONFIGURATION: 'Staging',
+    FIXTURE_ARCH: 'arm64',
   });
   expect(env).not.toHaveProperty('STIM_ACCESS_TICKET');
   expect(seen(execEnv)).not.toHaveProperty('STIM_ACCESS_TICKET');
   expect(seen(execEnv)).toMatchObject({ MODULE_TICKET: '' });
 });
 
-test('a shipped plugin app that needs a simulator builds next to a probe labelled with its project id, deleted after', async () => {
-  vi.mocked(teardownOwnedIosSim).mockClear();
-  const { result, area } = await build({ [MARKER]: '', 'build.sh': BUILD, 'modules.json': '[]' });
+test.each(['fixture', 'f'.repeat(40)])(
+  'a shipped plugin app that needs a simulator builds next to a probe under the stim-build- prefix, deleted after: %s',
+  async (id) => {
+    const manifest = JSON.parse(readFileSync(join(fixture.dir, 'package.json'), 'utf8'));
+    manifest.stimPlugin.project.id = id;
+    write(join(fixture.dir, 'package.json'), JSON.stringify(manifest));
+    vi.mocked(teardownOwnedIosSim).mockClear();
+    const { result, area } = await build({ [MARKER]: '', 'build.sh': BUILD, 'modules.json': '[]' }, { ...PLUGIN, id });
 
-  expect(result).toMatchObject({ ok: false, code: 'fixture-build-failed' });
-  expect(vi.mocked(createOwnedIosSim).mock.calls.at(-1)?.[0]).toBe('fixture-0badc0de');
-  expect(seen(join(area, 'checkout', 'shop-app', 'env-seen.txt'))).toMatchObject({ FIXTURE_SIM: 'PROBE-SIM' });
-  expect(vi.mocked(teardownOwnedIosSim).mock.calls).toEqual([['PROBE-SIM', { del: true }]]);
+    expect(result).toMatchObject({ ok: false, code: `${id}-build-failed` });
+    const label = vi.mocked(createOwnedIosSim).mock.calls.at(-1)?.[0] ?? '';
+    expect(label).toBe(`build-${id}-0badc0de`);
+    expect(ownedSimName(label, { model: 'iPhone 17 Pro', runtime: '26.0' })).toMatch(/^stim-(?:build|exact)-/);
+    expect(seen(join(area, 'checkout', 'shop-app', 'env-seen.txt'))).toMatchObject({ FIXTURE_SIM: 'PROBE-SIM' });
+    expect(vi.mocked(teardownOwnedIosSim).mock.calls).toEqual([['PROBE-SIM', { del: true }]]);
+  },
+);
+
+test('a shipped plugin build whose compiler cleanup is unverified does not report a settled failure', async () => {
+  vi.mocked(runPluginIosBuild).mockRejectedValueOnce(
+    Object.assign(new Error('compiler cleanup unverified'), { reportCleanup: true }),
+  );
+  const { result } = await build({ [MARKER]: '', 'build.sh': BUILD });
+
+  expect(result).toMatchObject({ ok: false, fingerprintSettled: false });
+  expect(result).not.toMatchObject({ code: 'fixture-build-failed' });
 });
 
 test('a shipped plugin whose offload declares only plan and check builds with the defaults of the other members', async () => {
@@ -353,9 +382,10 @@ test("a build machine's offer reports what it lacks of a shipped plugin's toolch
     expect(await start({ ...PLUGIN, payload: { greeting: 1 } })).toEqual({
       error: { code: 'bad-request', message: 'The fixture needs a greeting.' },
     });
+    expect(await start({ ...PLUGIN, arch: 'armv7' })).toMatchObject({ error: { code: 'bad-request' } });
     expect(launch).not.toHaveBeenCalled();
-    expect(await start(PLUGIN)).toMatchObject({ error: { message: 'launched' } });
-    expect(launch.mock.calls[0]?.[0].job.plugin).toEqual(PLUGIN);
+    expect(await start({ ...PLUGIN, arch: 'x86_64' })).toMatchObject({ error: { message: 'launched' } });
+    expect(launch.mock.calls[0]?.[0].job.plugin).toEqual({ ...PLUGIN, arch: 'x86_64' });
   } finally {
     launch.mockRestore();
     session.close();
@@ -379,12 +409,13 @@ function artifactContext(at: string): IosArtifactContext {
     root: at,
     operation: { ...processContext(at), env: { FIXTURE_GREETING: 'from-client' } },
     logFile: join(at, 'build.log'),
-    configuration: null,
+    configuration: 'Staging',
+    buildScheme: 'Staging',
     target: {
       udid: null,
       destination: null,
       sdk: 'iphonesimulator',
-      arch: null,
+      arch: 'arm64',
       keyArch: null,
       offloadRuntime: () => 'iOS-27-0',
       offloadRefusal: null,
@@ -427,22 +458,27 @@ async function clientOffload(entry: string) {
     return {
       targets: targets && (await targets()).map((target) => target.platform === 'ios' && target.plugin),
       planned,
-      request: () => offload.request('iOS-27-0').plugin,
+      request: () => offload.request('iOS-27-0'),
     };
   });
 }
 
-test("a client sends a shipped plugin's build to a build machine with the pins, payload and checkout it plans", async () => {
+test("a client sends a shipped plugin's build to a build machine with the selected build and the pins, payload and checkout it plans", async () => {
   const { targets, planned, request } = await clientOffload('fixture');
 
   expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
   expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
-  expect(request()).toEqual({
-    id: 'fixture',
-    version: '1.2.3',
-    pins: PINS,
-    payload: { greeting: 'from-client' },
-    checkout: { name: 'shop-app', sibling: null },
+  expect(request()).toMatchObject({
+    configuration: 'Staging',
+    scheme: 'Staging',
+    plugin: {
+      id: 'fixture',
+      version: '1.2.3',
+      pins: PINS,
+      payload: { greeting: 'from-client' },
+      checkout: { name: 'shop-app', sibling: null },
+      arch: 'arm64',
+    },
   });
 });
 

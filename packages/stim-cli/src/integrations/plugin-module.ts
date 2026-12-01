@@ -517,18 +517,17 @@ export async function loadPluginIos(
  */
 function shippedIosPlugin(id: unknown, version: unknown): (PluginMatch & { version: string }) | null {
   // @ref LLP 0009#plugin-builds -- the job finds the plugin in its own build by project id and version
-  return shippedIosPlugins().find((entry) => entry.project.id === id && entry.version === version) ?? null;
-}
-
-function shippedIosPlugins(): (ProjectPluginEntry & { project: ProjectPluginManifest })[] {
-  return readProjectPlugins(shippedPluginNames(), bundledProjectIds()).flatMap(({ project, ...entry }) =>
-    project && !entry.problem && project.targets?.ios && project.module ? [{ ...entry, project }] : [],
-  );
-}
-
-/** The project ids of the iOS plugins shipped with this Stim build. */
-export function shippedIosPluginIds(): string[] {
-  return shippedIosPlugins().map(({ project }) => project.id);
+  for (const { project, ...entry } of readProjectPlugins(shippedPluginNames(), bundledProjectIds()))
+    if (
+      project &&
+      project.id === id &&
+      !entry.problem &&
+      entry.version === version &&
+      project.targets?.ios &&
+      project.module
+    )
+      return { ...entry, project };
+  return null;
 }
 
 /**

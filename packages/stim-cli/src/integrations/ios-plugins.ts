@@ -38,6 +38,7 @@ export const EXACT_PLUGIN: BuiltInIosPluginSource = {
   buildTool: EXACT_CLI,
   ios: exactIosPlugin,
   offload: EXACT_OFFLOAD,
+  builtIn: true,
 };
 
 /** The built-in iOS plugin `id` names, or null. */
