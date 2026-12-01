@@ -1102,8 +1102,7 @@ describe('the pressure ladder', () => {
     await runLadder(
       {
         ...input(true, async () => pressure(level)),
-        fromRung: 1,
-        lastRung: 1,
+        lastRung: 8,
         ...(predictive ? { target: { device, freeMb: 1024 ** 3, available: () => 1 } } : {}),
       },
       pressure(level),
