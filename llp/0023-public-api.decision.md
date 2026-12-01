@@ -100,11 +100,12 @@ release like the other two.
   Maintainer decision: "I think plugins can be code as long as we don't execute any code while running regular commands for projects of other types", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, in a build machine's job for a shipped plugin's offloaded build
-  (below), and, for a plugin `plugins` names, when a cleanup pass reaches an
-  output folder its manifest declares (Project plugin output members). Plain
-  `stim doctor` can include iOS checks. Discovery, unrelated commands,
-  Android-only doctor and machine-access requests leave the module unloaded.
+  checks, for `stim doctor` in a folder the plugin serves (the top-level
+  `doctor`, below), in a build machine's job for a shipped plugin's offloaded
+  build (below), and, for a plugin `plugins` names, when a cleanup pass
+  reaches an output folder its manifest declares (Project plugin output
+  members). Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  commands and machine-access requests leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
   Native, Expo and their conventional native subfolders, Swift packages,
@@ -137,9 +138,13 @@ release like the other two.
   the operation takes precedence.
 - Stim accepts `kinds.project` 1 and 2 and refuses any other integer with
   `stim engine update`. A 1 manifest reads as it always did: `android` is its
-  only target. A 2 manifest may also declare `targets.ios`, an empty object,
-  and must then name `module`, a relative path of plain segments; `module`
-  without `targets.ios` rejects the manifest.
+  only target, and a `module` it names is ignored. A 2 manifest may name
+  `module`, a relative path of plain segments, and may also declare
+  `targets.ios`, an empty object, which requires `module`. The manifest
+  cannot say which members the module gives, so each load site requires the
+  member it calls: `ios` for an iOS operation, the output members for a
+  cleanup pass, and `doctor` for the top-level doctor, whose absence means no
+  findings.
 - The module is a file inside the plugin directory, both resolved through
   symbolic links. The selected operation imports it by file URL in its worker
   and calls `createProjectPlugin(host)` once. The host exposes the project root,
@@ -195,6 +200,37 @@ release like the other two.
   from the built app. It reads the record only. Both members are additive
   under `kinds.project` 2. These are choices of the pull request for
   [#6767](https://github.com/appandflow/stim/issues/6767).
+- The object `createProjectPlugin(host)` returns may give a top-level
+  `doctor`, with or without `ios`. Every `stim doctor` of a folder the
+  plugin serves, unscoped or with `--platform ios` or `android`, reports its
+  findings, for the plugin serving each platform the doctor checks. An iOS
+  doctor runs it, then `ios.doctor`, in the plugin's iOS worker; otherwise
+  it runs in a fresh worker whose host is bound to the project root, under
+  the doctor's environment without `STIM_ACCESS_TICKET`, and ends after the
+  call. Startup and the call have the 30-second limits, and a call that
+  fails, runs past its limit or returns the wrong shape reports the finding
+  `ios.doctor` reports; a module that does not load reports that the plugin
+  cannot load. Stim never loads it in a built-in project folder, for a
+  plugin that is off, for a machine-access request, or when the SDK does not
+  send the supplied project path, and finding codes follow the rule of
+  `ios.doctor`.
+  Maintainer decision: "Yes, allow it", 2026-12-01
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
+  It answered "allow a plugin module without an iOS target?" with "A
+  `kinds.project` 2 plugin may name a `module` for a top-level `doctor`
+  member and the output cleaning members, without declaring `targets.ios`.
+  Unlocks a Godot doctor (binary, templates, the emulator frame-pacing
+  finding) and cleanup of `.godot/imported` and caches while keeping
+  `export_credentials.cfg` and editor state." Choices of the pull request
+  for [#6783](https://github.com/appandflow/stim/issues/6783), not the
+  maintainer's words: allowing `module` on any 2 manifest and leaving each
+  load site to require its member; the member name `doctor` and its shape,
+  that of `ios.doctor`; running it for every doctor of a folder the plugin
+  serves while `ios.doctor` runs only when the doctor checks iOS; running
+  both in one worker for an iOS doctor and the top-level one in its own
+  worker otherwise; reporting nothing in a built-in project folder; skipping
+  it when the supplied path cannot be verified; and ignoring a `module` a 1
+  manifest names, as before.
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains
@@ -388,7 +424,7 @@ which accepted D9 as shown: "A disk-space request from another project's
 build may lead stimd to load a plugin".
 
 - Only a plugin `plugins` names, with no problem, whose manifest declares
-  `outputs` and a `module`, has members. A shipped plugin that is not named is
+  `outputs` and a `module`, with or without `targets.ios`, has members. A shipped plugin that is not named is
   data only, as in Project plugin manifest data.
 - Stim loads the module only when a cleanup pass reaches a folder that plugin
   claims, and never before: `outputUse` for a `target/` that holds one of its

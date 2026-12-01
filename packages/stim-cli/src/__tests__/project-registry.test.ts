@@ -379,10 +379,10 @@ test.each([
     /module is missing; stimPlugin\.project\.targets\.ios is built by the module it names/,
   ],
   [
-    'a module with no iOS target',
-    { ...godot, module: 'plugin.mjs' },
+    'a module with no iOS target whose path climbs out of the plugin directory',
+    { ...godot, module: '../plugin.mjs' },
     { project: 2 },
-    /module names a module, and only stimPlugin\.project\.targets\.ios uses one/,
+    /module is "\.\.\/plugin\.mjs"; it must be a relative path inside the plugin directory/,
   ],
   [
     'a module path that climbs out of the plugin directory',

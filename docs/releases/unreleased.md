@@ -1,1 +1,5 @@
 # Unreleased
+
+## Added
+
+- A project plugin's module no longer needs an iOS target, and can give a doctor of its own. A `kinds.project` 2 manifest may name `module` without declaring `targets.ios`, so a plugin that builds only for Android can give the output members and a top-level `doctor()` (`ProjectPluginTargets.doctor` in `stim/plugin`). Every `stim doctor` in a folder the plugin serves, with or without `--platform`, reports its findings: an iOS doctor runs it before `ios.doctor` in the same worker, and any other doctor in a fresh worker with the 30-second limits and the environment without `STIM_ACCESS_TICKET`. Finding codes are kept only for a plugin shipped with Stim. Stim never loads the module for it in a built-in project folder, for a plugin that is off or for a machine-access request; discovery and unrelated commands still load no module, while an Android doctor of a plugin with a module now loads it. A `module` a `kinds.project` 1 manifest names is still ignored. [#6783](https://github.com/appandflow/stim/issues/6783)

@@ -256,9 +256,10 @@ the plugin's own module:
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, on a build machine for a shipped plugin's offloaded build, and for
-  the cleanup members below. Plain `stim doctor` can include iOS checks. Discovery, unrelated
-  commands and Android-only doctor leave the module unloaded.
+  checks, for the top-level `doctor` below, on a build machine for a shipped
+  plugin's offloaded build, and for the cleanup members below. Plain `stim
+doctor` can include iOS checks. Discovery and unrelated commands leave the
+  module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
   Native, Expo and their conventional native subfolders, Swift packages,
@@ -337,6 +338,31 @@ the plugin's own module:
   or cancellation. A new operation reads updated plugin code.
 - The worker isolates the module's lifetime and shares Stim's OS permissions.
   Children spawned directly by the module fall outside the host's exec drain.
+
+#### A doctor of its own
+
+A `kinds.project` 2 manifest may name a `module` without declaring
+`targets.ios`, for a plugin that builds only for Android or only cleans its
+build folders. The object `createProjectPlugin(host)` returns can give a
+top-level `doctor`, with or without `ios`:
+
+```js
+async doctor() {
+  const { code } = await host.exec('my-engine', ['--version'], { timeoutMs: 5000 });
+  return code === 0 ? [] : [{ level: 'cost', title: 'My Engine is missing', detail: 'my-engine is not on PATH', fix: null }];
+},
+```
+
+- Every `stim doctor` in a folder the plugin serves reports its findings,
+  with or without `--platform`. `ios.doctor` still runs only when the doctor
+  checks iOS, after the top-level one and in the same worker.
+- Otherwise it runs in a fresh worker whose `host.root` is the project root.
+  Startup and the call have the 30-second limits, a failure reports that the
+  plugin failed its doctor check, and a finding's `code` is kept only for a
+  plugin shipped with Stim, as for `ios.doctor`.
+- Stim never loads the module for it in a folder it recognises as a built-in
+  project, for a plugin that is off, or for a machine-access request. Without
+  the member, the plugin reports no findings.
 
 #### Build folders, tool caches and disk headroom
 

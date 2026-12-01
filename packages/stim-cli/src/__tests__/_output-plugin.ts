@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 export const OUTPUT_MARKER = 'fixture.cfg';
 export const LEDGER = 'fixture-ledger.json';
 
-/** A module that records when it is imported and when each output member runs, in `files`. */
+/** A module that records when it is imported and when its top-level doctor and each output member run, in `files`. */
 const recordingModule: string = `
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,11 @@ const files = JSON.parse(process.env.STIM_TEST_OUTPUT_FILES);
 writeFileSync(files.imported, '');
 export const createProjectPlugin = (host) => ({
   ios: { build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ app: null, diagnostics: [] }) },
+  async doctor() {
+    const { stdout } = await host.exec('/bin/sh', ['-c', 'pwd; echo "\${STIM_ACCESS_TICKET-none}"'], { timeoutMs: 10000 });
+    appendFileSync(files.calls, 'doctor ' + stdout.trim().split('\\n').join(' ') + '\\n');
+    return [{ code: 'fixture-tools', level: 'cost', title: 'Fixture tools are missing', detail: 'no fixture-cli', fix: null }];
+  },
   outputUse(dir) {
     appendFileSync(files.calls, 'outputUse ' + dir + '\\n');
     return { lastUse: JSON.parse(readFileSync(join(dir, '${LEDGER}'), 'utf8')), recent: 'Fixture used it in that time' };
@@ -30,11 +35,15 @@ export const createProjectPlugin = (host) => ({
 
 /**
  * A plugin Stim ships, `@stim-cli/plugin-fixture`, whose manifest declares a Cargo-shaped `target/` beside `fixture.cfg`
- * with the use record `fixture-ledger.json`, and whose module (`write`, `recordingModule` by default) can be rewritten
- * per test. A test file routes `../shipped-plugins.ts` to `shipped.dir` with `vi.mock`. `imported()` tells whether a
- * worker imported the module, and `calls()` lists the output member calls it recorded.
+ * with the use record `fixture-ledger.json`, an iOS target unless `targets` replaces it, and whose module (`write`,
+ * `recordingModule` by default) can be rewritten per test. A test file routes `../shipped-plugins.ts` to `shipped.dir`
+ * with `vi.mock`. `imported()` tells whether a worker imported the module, and `calls()` lists the member calls it
+ * recorded.
  */
-export function useOutputPlugin(shipped: { dir: string }): {
+export function useOutputPlugin(
+  shipped: { dir: string },
+  targets: Record<string, unknown> = { ios: {} },
+): {
   write: (source: string) => void;
   imported: () => boolean;
   calls: () => string[];
@@ -56,7 +65,7 @@ export function useOutputPlugin(shipped: { dir: string }): {
             name: 'Fixture',
             markers: [OUTPUT_MARKER],
             module: 'plugin.mjs',
-            targets: { ios: {} },
+            targets,
             outputs: [
               {
                 dir: 'target',

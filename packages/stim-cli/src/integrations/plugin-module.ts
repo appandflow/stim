@@ -11,6 +11,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { fenceDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
+import { TOP_LEVEL_DOCTOR } from '../plugin-builtins.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
 import { builtInProjectFolder } from './project-folder.ts';
@@ -227,20 +228,46 @@ function memberCall(
 ): MemberCall {
   return async (member, args, valid, fallback) => {
     if (fallback && !worker.members.includes(member)) return fallback();
+    const name = member === TOP_LEVEL_DOCTOR ? 'doctor' : `ios.${member}`;
     const value = await invoke(async () => {
       try {
         return await worker.call(member, ...args);
       } catch (error) {
-        throw fail(`its ios.${member}() failed: ${reason(error)}`, { member });
+        throw fail(`its ${name}() failed: ${reason(error)}`, { member });
       }
     });
     if (!valid(value))
-      throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`, { member });
+      throw fail(`its ${name}() returned ${describe(value)}, which is not what it declares`, { member });
     return value;
   };
 }
 
 const FINDING_CODE = /^[a-z][a-z0-9-]{0,63}$/;
+
+const isFindings = (value: unknown): value is Finding[] =>
+  Array.isArray(value) &&
+  value.every(
+    (finding) =>
+      isJsonObject(finding) &&
+      (finding.code === undefined || (isString(finding.code) && FINDING_CODE.test(finding.code))) &&
+      (finding.level === 'note' || finding.level === 'cost') &&
+      isString(finding.title) &&
+      isString(finding.detail) &&
+      (finding.fix === null || isString(finding.fix)),
+  );
+
+function pluginFindings(findings: readonly Finding[], keepsCodes: boolean): Finding[] {
+  return findings.map(({ code, level, title, detail, fix }) => {
+    const finding: Finding = { level, title, detail, fix };
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a shipped plugin's finding keeps its code
+    if (keepsCodes && code !== undefined) finding.code = code;
+    return finding;
+  });
+}
+
+function doctorFailure(error: unknown): Finding {
+  return { level: 'cost', title: 'A project plugin failed its doctor check', detail: reason(error), fix: null };
+}
 
 function checkedIos(
   keepsCodes: boolean,
@@ -306,41 +333,17 @@ function checkedIos(
           Array.isArray(value.diagnostics) &&
           value.diagnostics.every(isString),
       ),
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- an iOS doctor runs the top-level doctor and ios.doctor
     doctor: async () => {
-      try {
-        return (
-          await call(
-            'doctor',
-            [],
-            (value): value is Finding[] =>
-              Array.isArray(value) &&
-              value.every(
-                (finding) =>
-                  isJsonObject(finding) &&
-                  (finding.code === undefined || (isString(finding.code) && FINDING_CODE.test(finding.code))) &&
-                  (finding.level === 'note' || finding.level === 'cost') &&
-                  isString(finding.title) &&
-                  isString(finding.detail) &&
-                  (finding.fix === null || isString(finding.fix)),
-              ),
-            () => [],
-          )
-        ).map(({ code, level, title, detail, fix }) => {
-          const finding: Finding = { level, title, detail, fix };
-          // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a shipped plugin's finding keeps its code
-          if (keepsCodes && code !== undefined) finding.code = code;
-          return finding;
-        });
-      } catch (error) {
-        return [
-          {
-            level: 'cost',
-            title: 'A project plugin failed its doctor check',
-            detail: reason(error),
-            fix: null,
-          },
-        ];
+      const findings: Finding[] = [];
+      for (const member of [TOP_LEVEL_DOCTOR, 'doctor']) {
+        try {
+          findings.push(...pluginFindings(await call(member, [], isFindings, () => []), keepsCodes));
+        } catch (error) {
+          findings.push(doctorFailure(error));
+        }
       }
+      return findings;
     },
   };
 }
@@ -577,7 +580,7 @@ function failureFinding(title: string, error: unknown): Finding {
   return { level: 'cost', title, detail: reason(error), fix: remedy };
 }
 
-export function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalStart: string): ProjectDoctor {
+function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalStart: string): ProjectDoctor {
   let planned: { source: IosPluginSource; plan: Parameters<typeof pluginOffloadTarget>[2] } | null = null;
   return {
     inspect(context) {
@@ -609,35 +612,95 @@ export function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalSta
   };
 }
 
-type OutputAnswer<T> = { value: T } | { missing: true } | { unloaded: string } | { failed: string };
+/** The findings of `plugin`'s top-level `doctor`, in a fresh worker; none in a built-in project folder or without the member. */
+async function topLevelFindings(
+  plugin: PluginMatch,
+  root: string,
+  lexicalStart: string,
+  operation: StimContext | undefined,
+): Promise<Finding[]> {
+  const answer = await callModuleMember(plugin, root, 'doctor', [], isFindings, {
+    signal: operation?.signal,
+    callMs: LOAD_TIMEOUT_MS,
+    from: lexicalStart,
+    operation,
+  });
+  if ('value' in answer) return pluginFindings(answer.value, shippedPluginName(plugin.reference) !== null);
+  if ('missing' in answer) return [];
+  if ('failed' in answer) return [doctorFailure(answer.failed)];
+  if (answer.builtIn) return [];
+  return [
+    {
+      level: 'cost',
+      title: `The plugin ${plugin.package} cannot load`,
+      detail: answer.unloaded,
+      fix:
+        shippedPluginName(plugin.reference) !== null
+          ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
+          : `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor in ${root} to check that it loads.`,
+    },
+  ];
+}
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
+/**
+ * The doctor of a plugin project at `root`: `ios`, the plugin serving iOS when the doctor checks iOS, runs its top-level
+ * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin serving the doctor's other operation, runs its
+ * top-level `doctor` in a worker of its own.
+ */
+export function pluginDoctorFor(
+  ios: PluginMatch | null,
+  topLevel: PluginMatch | null,
+  root: string,
+  lexicalStart: string,
+): ProjectDoctor {
+  const iosDoctor = ios && pluginIosDoctorFor(ios, root, lexicalStart);
+  return {
+    async inspect(context) {
+      return [
+        ...(topLevel ? await topLevelFindings(topLevel, root, lexicalStart, context.options.operation) : []),
+        ...(iosDoctor ? await iosDoctor.inspect(context) : []),
+      ];
+    },
+    ...(iosDoctor?.offloadTargets ? { offloadTargets: iosDoctor.offloadTargets } : {}),
+  };
+}
+
+type MemberAnswer<T> = { value: T } | { missing: true } | { unloaded: string; builtIn?: true } | { failed: string };
 
 // @ref LLP 0023#project-plugin-output-members -- a fresh worker per call, never in a built-in project folder
 /**
- * Calls the output member `member` of `plugin`'s module in a fresh worker whose host is bound to `root`, the folder
- * holding the output folder, with `callMs` for the call, and ends the worker after. `unloaded` when the module did not start: `root` is a built-in
- * project folder or cannot be read to tell, or the module did not load; `missing` when it has no such member; `failed`
- * when the call threw, timed out or returned the wrong shape. A host child whose cleanup is unresolved, and an abort of
- * `signal`, throw.
+ * Calls the top-level member `member` of `plugin`'s module in a fresh worker whose host is bound to `root`, the project
+ * root or the folder holding the output folder, with `callMs` for the call, and ends the worker after. The host runs
+ * under `operation`'s environment, or this process's. `unloaded` when the module did not start: `root` is a built-in
+ * project folder (`builtIn`), reached from `from`, or cannot be read to tell, or the module did not load; `missing` when
+ * it has no such member; `failed` when the call threw, timed out or returned the wrong shape. A host child whose cleanup
+ * is unresolved, and an abort of `signal`, throw.
  */
-async function callOutputMember<T>(
+async function callModuleMember<T>(
   plugin: PluginMatch,
   root: string,
-  member: 'outputUse' | 'cleanOutput',
+  member: 'doctor' | 'outputUse' | 'cleanOutput',
   args: unknown[],
   valid: (value: unknown) => value is T,
-  signal: AbortSignal | undefined,
-  callMs: number,
-): Promise<OutputAnswer<T>> {
+  {
+    signal,
+    callMs,
+    from = root,
+    operation,
+  }: { signal: AbortSignal | undefined; callMs: number; from?: string; operation?: StimContext },
+): Promise<MemberAnswer<T>> {
   try {
-    const project = builtInProjectFolder(root, root);
-    if (project) return { unloaded: `Stim recognises ${root} as ${project.type}, where it loads no plugin code` };
+    const project = builtInProjectFolder(root, from);
+    if (project)
+      return { unloaded: `Stim recognises ${root} as ${project.type}, where it loads no plugin code`, builtIn: true };
   } catch (error) {
     return { unloaded: `Stim cannot tell the project type at ${root}: ${reason(error)}` };
   }
   const found = containedModule(plugin.dir, plugin.project.module ?? '');
   if ('error' in found) return { unloaded: found.error };
   const hostSignal = signal ?? new AbortController().signal;
-  const context = processContext(root, hostSignal);
+  const context = operation ?? processContext(root, hostSignal);
   const { exec, invoke, dispose, checkCleanup } = execHost(root, context, hostSignal, false);
   let worker: KitWorker | { unavailable: string } | undefined;
   try {
@@ -646,7 +709,7 @@ async function callOutputMember<T>(
         href: pathToFileURL(found.file).href,
         factory: 'createProjectPlugin',
         env: moduleEnv(context.env),
-        project: { id: plugin.project.id, root, signal: hostSignal, memberTimeoutMs: callMs, outputs: true },
+        project: { id: plugin.project.id, root, signal: hostSignal, memberTimeoutMs: callMs, topLevel: true },
         host: { exec },
         disposeHost: dispose,
         timeoutMs: LOAD_TIMEOUT_MS,
@@ -722,15 +785,10 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
       const kept = (why: string): OutputUse => ({
         unknown: `${outputs.name}'s ${record} dates its use, and the plugin ${plugin.package} cannot read it: ${why}`,
       });
-      const answer = await callOutputMember(
-        plugin,
-        dirname(dir),
-        'outputUse',
-        [dir],
-        isModuleUse,
+      const answer = await callModuleMember(plugin, dirname(dir), 'outputUse', [dir], isModuleUse, {
         signal,
-        LOAD_TIMEOUT_MS,
-      );
+        callMs: LOAD_TIMEOUT_MS,
+      });
       if ('missing' in answer) return kept('its module has no outputUse()');
       if ('unloaded' in answer) return kept(answer.unloaded);
       if ('failed' in answer) return kept(answer.failed);
@@ -740,15 +798,10 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
         : { lastUse: new Map(Object.entries(value.lastUse)), recent: value.recent || recent };
     },
     async cleanOutput(dir, { dryRun = false, signal }): Promise<OutputClean> {
-      const answer = await callOutputMember(
-        plugin,
-        dirname(dir),
-        'cleanOutput',
-        [dir, { dryRun }],
-        isModuleClean,
+      const answer = await callModuleMember(plugin, dirname(dir), 'cleanOutput', [dir, { dryRun }], isModuleClean, {
         signal,
-        OUTPUT_CLEAN_CALL_TIMEOUT_MS,
-      );
+        callMs: OUTPUT_CLEAN_CALL_TIMEOUT_MS,
+      });
       if ('missing' in answer) return { unsupported: `the plugin ${plugin.package}'s module has no cleanOutput()` };
       if ('unloaded' in answer) return { unsupported: answer.unloaded };
       if ('failed' in answer) return dryRun ? { unsupported: answer.failed } : { unknown: answer.failed };

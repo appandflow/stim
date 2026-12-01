@@ -405,6 +405,7 @@
 [project] interface ProjectPluginOutput { @@1 useRecord?: string;
 [project] interface ProjectPluginTargets {
 [project] interface ProjectPluginTargets { @@1 cleanOutput?(dir: string, options: {
+[project] interface ProjectPluginTargets { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;
 [project] interface ProjectPluginTargets { @@1 outputUse?(dir: string): Awaitable<ProjectPluginOutputUse>;
 [project] interface ProjectPluginTargets { @@1p }): Awaitable<ProjectPluginOutputClean>;

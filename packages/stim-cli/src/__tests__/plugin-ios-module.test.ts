@@ -476,7 +476,7 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   },
 );
 
-test('a plugin with an Android and an iOS target imports no module for an Android doctor or where a bundled app won iOS', async () => {
+test('a plugin with an Android and an iOS target imports its module for no Android build, and for no doctor where a built-in project or a bundled app is', async () => {
   const sentinel = join(home, 'imported');
   const exportApk = ['godot', '--path', '{root}', '--export-debug', 'Android', '{output}'];
   setPlugins(
@@ -485,8 +485,6 @@ test('a plugin with an Android and an iOS target imports no module for an Androi
     }),
   );
   const own = root('fixture', { [MARKER]: '' });
-  const androidDoctors = await projectRegistry.selectDoctor(own, 'android').load();
-  for (const doctor of androidDoctors) await doctor.inspect(doctorContext(own, 'android'));
   const android = projectRegistry.selectAndroid(own);
   if ('load' in android) await android.load(resolved(own));
   expect(existsSync(sentinel)).toBe(false);
@@ -498,10 +496,48 @@ test('a plugin with an Android and an iOS target imports no module for an Androi
   for (const inspection of await doctor.load()) await inspection.inspect(doctorContext(swift));
   expect(existsSync(sentinel)).toBe(false);
 
-  const [iosDoctor] = await projectRegistry.selectDoctor(own).load();
+  const [androidDoctor] = await projectRegistry.selectDoctor(own, 'android').load();
   expect(existsSync(sentinel)).toBe(false);
-  await iosDoctor?.inspect(doctorContext(own));
+  expect(await androidDoctor?.inspect(doctorContext(own, 'android'))).toEqual([
+    expect.objectContaining({
+      title: 'The plugin sentinel cannot load',
+      detail: expect.stringMatching(/sentinel module ran/),
+    }),
+  ]);
   expect(existsSync(sentinel)).toBe(true);
+});
+
+test('a module with a top-level doctor: an Android doctor runs only it, and an iOS doctor runs it and ios.doctor in one worker', async () => {
+  const log = join(home, 'log');
+  const exportApk = ['godot', '--path', '{root}', '--export-debug', 'Android', '{output}'];
+  setPlugins(
+    plugin(
+      'fixture',
+      `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(log)}, 'imported\\n');
+const finding = (title) => [{ code: 'fixture-check', level: 'note', title, detail: 'checked', fix: null }];
+export const createProjectPlugin = () => ({
+  doctor: () => finding('Fixture tools'),
+  ios: { build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ app: null, diagnostics: [] }), doctor: () => finding('Fixture iOS') },
+});
+`,
+      { targets: { ios: {}, android: { build: { debug: exportApk, output: 'apk' } } } },
+    ),
+  );
+  const own = root('fixture', { [MARKER]: '' });
+  const titles = async (platform?: 'ios' | 'android') => {
+    const found = [];
+    for (const doctor of await projectRegistry.selectDoctor(own, platform).load())
+      found.push(...(await doctor.inspect(doctorContext(own, platform))));
+    return found.map((finding) => [finding.title, finding.code]);
+  };
+
+  expect(await titles('android')).toEqual([['Fixture tools', undefined]]);
+  expect(await titles()).toEqual([
+    ['Fixture tools', undefined],
+    ['Fixture iOS', undefined],
+  ]);
+  expect(readFileSync(log, 'utf8')).toBe('imported\nimported\n');
 });
 
 test.skipIf(process.platform === 'win32')(
