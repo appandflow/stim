@@ -34,13 +34,13 @@ afterEach(() => {
 
 const setPlugins = (...plugins: string[]) => writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins }));
 
-test('a folder of a shipped plugin that is off refuses with the command that turns it on, keeping the entries already named', async () => {
-  const other = join(home, 'other-plugin');
+test('a folder of a shipped plugin that is off refuses with the command that turns it on, keeping the entries already named, quoted for the shell', async () => {
+  const other = join(home, "the team's plugin");
   setPlugins(other);
   const refusal = {
     code: 'STIM_NO_PROJECT',
     message: `${game} is a Fixture project, which the plugin @stim-cli/plugin-fixture shipped with Stim serves, and that plugin is not turned on.`,
-    remedy: `Turn it on with stim settings set plugins '${JSON.stringify([other, 'fixture'])}' --scope machine, then run this again.`,
+    remedy: `Turn it on with stim settings set plugins '["${home}/the team'\\''s plugin","fixture"]' --scope machine, then run this again.`,
   };
 
   expect(projectRegistry.findProjectRoot(join(game, 'scenes'))).toBeNull();

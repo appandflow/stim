@@ -1118,7 +1118,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(dir, 'fixture-swept', 'debug', 'app'))).toBe(true);
     });
 
-    test("the plugin's use record keeps the target from the trims and the whole delete, since only its module reads it", async () => {
+    test("the plugin's use record keeps the target from the trims and every whole delete, since only its module reads it", async () => {
       writeFileSync(join(dir, 'fixture-ledger.json'), '{}');
       ageTree(dir);
       const why =
@@ -1126,6 +1126,7 @@ describe.skipIf(process.platform === 'win32')(
 
       expect(await trimCargoTarget(dir, { needBytes: 0 })).toMatchObject({ removed: [], kept: [why] });
       expect(await deleteCargoTarget(dir, { idleMs: DAY })).toMatchObject({ removed: [], kept: [why] });
+      expect(await deleteCargoTarget(dir, {})).toMatchObject({ removed: [], kept: [why] });
       expect(existsSync(join(dir, 'debug', 'app'))).toBe(true);
     });
 

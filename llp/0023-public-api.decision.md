@@ -315,9 +315,14 @@ its build path before Exact moves.
   enabled plugins, and none before they exist, is the coordinator's choice
   under the decisions above, not the maintainer's words. A plugin's declared output beside its
   project is listed as build output and kept whole by the whole delete, and a
-  `target/` holding a plugin's `useRecord` is kept by the trims and the whole
-  delete, because only the plugin's module reads those records and cleans that
-  folder, and Stim does not load it for cleanup.
+  `target/` holding a plugin's `useRecord` is kept by the trims and by every
+  whole delete, with or without the use dating, because only the plugin's
+  module reads those records and cleans that folder, and Stim does not load it
+  for cleanup.
+- A folder recognised only through a plugin manifest has no regenerable
+  outputs but those its manifest declares
+  ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-keep-their-files)).
+  The remedy of the enable hint quotes the list for the shell.
 - Choices of the pull request for #6739, not the maintainer's words: the keys
   live under `kinds.project` 2 (the coordinator's choice, since no release has
   shipped 2), and a 1 manifest that declares any of them is rejected rather

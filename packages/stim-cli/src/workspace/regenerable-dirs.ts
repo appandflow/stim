@@ -174,8 +174,7 @@ function* pluginOnlyReads(root: string): DirReads<boolean> {
   if (names.includes('Package.swift')) return false;
   if (names.some((name) => GRADLE_SETTINGS.includes(name)) && names.some((name) => GRADLE_WRAPPER.includes(name)))
     return false;
-  for (const name of names)
-    if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(root, name)))) return false;
+  for (const name of names) if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(root, name)))) return false;
   return !(names.includes('package.json') && (yield { appManifest: join(root, 'package.json') }) === true);
 }
 

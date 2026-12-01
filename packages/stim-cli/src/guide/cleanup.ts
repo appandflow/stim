@@ -1306,8 +1306,11 @@ the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
 finished worktree removal do not wait for it. The setting never affects
 registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
-a project it handles, itself or through a direct child of its apps, examples or
-packages folder; of a plain Node checkout (git, a root package.json) only its
+a project it handles, or it holds every marker of a plugin Stim ships (turned
+on or not), itself or through a direct child of its apps, examples or
+packages folder; a folder only a plugin manifest recognises keeps everything
+but the outputs that manifest declares, so a Godot project's android/build
+stays; of a plain Node checkout (git, a root package.json) only its
 finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
 inside its repository's main checkout folder, a folder holding a known project,
 or a maintenance.managedFolders folder; every other worktree (another tool's
