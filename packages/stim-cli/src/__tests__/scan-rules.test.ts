@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { vi } from 'vitest';
 import {
   REAL_RECOGNITION_IO,
   type RecognitionIo,
@@ -9,6 +10,14 @@ import {
   scanDescends,
   scanEntryValid,
 } from '../workspace/scan-rules.ts';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 describe('scanEntryValid with a hand-edited scan result', () => {
   let home: string;
@@ -120,13 +129,14 @@ describe('scanEntryValid with a hand-edited scan result', () => {
       readText: async () => '{}',
     });
 
-    it('does not call detection for a detection file that is not regular, or for an Xcode container without an app dependency', async () => {
+    it('does not call detection for a detection file that is not regular, a shipped plugin marker included whether the plugin is on or not, or for an Xcode container without an app dependency', async () => {
       const detect = vi.fn<(path: string) => boolean>(() => true);
       const path = project('dev', 'app');
       for (const entries of [
         [fifo('package.json')],
         [file('package.json'), fifo('gradlew')],
         [file('app.json'), fifo('exact.mjs')],
+        [fifo(FIXTURE_MARKER)],
         [folder('App.xcodeproj')],
         [file('package.json'), folder('App.xcodeproj')],
       ])

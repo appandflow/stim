@@ -87,7 +87,7 @@ import type { NdjsonWriter } from '../ndjson.ts';
 import { workspaceLogsDir, workspaceStateRemedy } from '../workspace/paths.ts';
 import { recordWorkspaceUseAsync } from '../workspace/workspace-state.ts';
 import { printLightenedFailure, restoreLightenedDependencies } from '../workspace/lightened.ts';
-import { NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { noProjectRefusal } from '../workspace/project.ts';
 import {
   ensureDevServer,
   isPhysicalDeviceRequest,
@@ -544,7 +544,7 @@ async function runIos(
     onFailure({ code: 'STIM_NO_PROJECT', message, remedy });
     return null;
   };
-  if (!projectRoot) return refuseProject(NO_PROJECT_REFUSAL);
+  if (!projectRoot) return refuseProject(noProjectRefusal(context.projectRoot));
   const root = projectRoot;
   const selectedProject = d.projectRegistry.selectIos(root, lexicalStart);
   if ('problem' in selectedProject) return refuseProject(selectedProject.problem);

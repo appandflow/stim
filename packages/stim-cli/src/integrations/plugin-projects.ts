@@ -5,11 +5,13 @@ import {
   getConfigPath,
   loadConfig,
   machineSettingValue,
+  projectRootDirectories,
   SHIPPED_PLUGIN_PACKAGE_PREFIX,
   shippedPluginName,
 } from '@stim-cli/core/state';
 import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
+import { shellQuote } from '../workspace/discovery-report.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 
 export const PLUGINS_SETTING = 'plugins';
@@ -171,6 +173,59 @@ export function pluginProjectAt(
 }
 
 export const PLUGIN_PROJECT_ID = 'plugin-project';
+
+/** A plugin shipped with Stim, read from its manifest whether `plugins` names it or not. */
+export interface ShippedProjectPlugin {
+  /** The short name `plugins` turns it on by. */
+  name: string;
+  package: string;
+  project: ProjectPluginManifest;
+}
+
+let shipped: readonly ShippedProjectPlugin[] | null = null;
+
+// @ref LLP 0023#project-plugin-manifest-data -- every shipped manifest is read as data, named or not; it reserves no id and loads no module
+export function shippedProjectPlugins(bundled: ReadonlyMap<string, string>): readonly ShippedProjectPlugin[] {
+  shipped ??= shippedPluginNames().flatMap((name) => {
+    const dir = shippedPluginDir(name);
+    const project = dir === null ? null : readProjectPlugin(dir, bundled).project;
+    return project ? [{ name, package: `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${name}`, project }] : [];
+  });
+  return shipped;
+}
+
+/** The shipped plugin `plugins` does not name whose markers `root` holds, first in name order, or null. */
+function shippedPluginOff(root: string, bundled: ReadonlyMap<string, string>): ShippedProjectPlugin | null {
+  const held = shippedProjectPlugins(bundled).filter(({ project }) => holdsMarkers(root, project));
+  if (!held.length) return null;
+  const named = new Set(
+    configuredReferences().flatMap((reference) =>
+      typeof reference === 'string' ? [shippedPluginName(reference)] : [],
+    ),
+  );
+  return held.find(({ name }) => !named.has(name)) ?? null;
+}
+
+// @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
+/**
+ * Why no project was found from `startDir` when it or a folder above it holds every marker of a plugin Stim ships that
+ * `plugins` does not name, with the command that turns it on; null when none does. It reads manifests only.
+ */
+export function shippedPluginOffRefusal(
+  startDir: string,
+  bundled: ReadonlyMap<string, string>,
+): { message: string; remedy: string } | null {
+  for (const root of projectRootDirectories(startDir)) {
+    const off = shippedPluginOff(root, bundled);
+    if (!off) continue;
+    const references = [...configuredReferences().filter((reference) => typeof reference === 'string'), off.name];
+    return {
+      message: `${root} is a ${off.project.name} project, which the plugin ${off.package} shipped with Stim serves, and that plugin is not turned on.`,
+      remedy: `Turn it on with stim settings set plugins ${shellQuote(JSON.stringify(references))} --scope machine, then run this again.`,
+    };
+  }
+  return null;
+}
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a match serves only a declared target and yields it to a bundled integration
 export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, string>): ProjectIntegration {

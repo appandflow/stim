@@ -2,9 +2,10 @@ import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { canonicalPath } from '../commands/gc/paths.ts';
-import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
+import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
 import { gitQuietAsync } from './git.ts';
+import { declaresAppDependency } from './project-files.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
 export type ArtifactKind = 'build' | 'dependencies';
@@ -20,7 +21,7 @@ export const ARTIFACT_DIRS: Record<ArtifactKind, readonly string[]> = {
   dependencies: ['node_modules', 'ios/Pods'],
 };
 
-export type DirRead = { names: string } | { directory: string } | { signature: string };
+export type DirRead = { names: string } | { directory: string } | { signature: string } | { appManifest: string };
 export type DirReads<T> = Generator<DirRead, T, string[] | boolean>;
 
 function* namesIn(path: string): DirReads<string[]> {
@@ -38,8 +39,18 @@ export function signatureHeads(text: string): boolean {
   return text.startsWith(CACHEDIR_SIGNATURE);
 }
 
+/** Whether `text`, a `package.json`, declares a React Native or Expo app dependency; false when it does not parse. */
+export function appManifestText(text: string): boolean {
+  try {
+    return declaresAppDependency(JSON.parse(text));
+  } catch {
+    return false;
+  }
+}
+
 function answerSync(read: DirRead): string[] | boolean {
   try {
+    if ('appManifest' in read) return appManifestText(readFileSync(read.appManifest, 'utf8'));
     if ('signature' in read) return signatureHeads(readFileSync(read.signature, 'utf8').slice(0, 64));
     return 'names' in read ? readdirSync(read.names) : lstatSync(read.directory).isDirectory();
   } catch {
@@ -50,12 +61,19 @@ function answerSync(read: DirRead): string[] | boolean {
 async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[] | boolean> {
   try {
     const start = async () => {
+      if ('appManifest' in read) return appManifestText(await readFile(read.appManifest, 'utf8'));
       if ('signature' in read) return signatureHeads((await readFile(read.signature, 'utf8')).slice(0, 64));
       return 'names' in read ? await readdir(read.names) : (await lstat(read.directory)).isDirectory();
     };
     return signal
       ? await answered(
-          'names' in read ? read.names : 'directory' in read ? read.directory : read.signature,
+          'names' in read
+            ? read.names
+            : 'directory' in read
+              ? read.directory
+              : 'signature' in read
+                ? read.signature
+                : read.appManifest,
           start,
           3_000,
           signal,
@@ -133,12 +151,42 @@ function* derivedDataDirs(root: string): DirReads<{ path: string; named: boolean
 }
 
 const CARGO_TARGET = 'target';
-const WHOLE_OUTPUTS = PROJECT_OUTPUTS.flatMap(({ outputs }) => outputs.filter(({ deletedWhole }) => deletedWhole));
+const wholeOutputs = () =>
+  projectOutputs().flatMap(({ outputs }) => outputs.filter(({ deletedWhole }) => deletedWhole));
+
+/** Whether a folder named `name` can be a Cargo `target/` Stim manages: `target`, or a project type's declared output. */
+const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutputs().some(({ dir }) => dir === name);
+
+// @ref LLP 0004#plugin-folders-get-only-their-declared-build-output -- a folder only a plugin manifest recognises has only the outputs that manifest declares
+/**
+ * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a plugin
+ * Stim ships, whether `plugins` names it or not, or of a plugin directory `plugins` names, and none of the files by
+ * which a built-in integration recognises a folder (an app `package.json`, Exact's `exact.mjs` and `app.json`, a
+ * `Package.swift`, Gradle settings and wrapper, an Xcode container). The fixed build-output names are another
+ * framework's there: in a Godot project `android/build` is the editable Android build template.
+ */
+function* pluginOnlyReads(root: string): DirReads<boolean> {
+  const plugins = projectOutputs().filter(({ plugin }) => plugin !== undefined);
+  if (!plugins.length) return false;
+  const names = yield* namesIn(root);
+  if (!plugins.some(({ markers }) => markers.every((marker) => names.includes(marker)))) return false;
+  if (BUILT_IN_FILES.some((files) => files.every((file) => names.includes(file)))) return false;
+  if (names.includes('Package.swift')) return false;
+  if (names.some((name) => GRADLE_SETTINGS.includes(name)) && names.some((name) => GRADLE_WRAPPER.includes(name)))
+    return false;
+  for (const name of names) if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(root, name)))) return false;
+  return !(names.includes('package.json') && (yield { appManifest: join(root, 'package.json') }) === true);
+}
+
+const BUILT_IN_FILES = [['exact.mjs', 'app.json']];
+const GRADLE_SETTINGS = ['settings.gradle', 'settings.gradle.kts'];
+const GRADLE_WRAPPER = ['gradlew', 'gradlew.bat'];
+const XCODE_CONTAINER = /\.(xcodeproj|xcworkspace)$/;
 
 function* declaredOutputDirs(root: string): DirReads<string[]> {
   const names = yield* namesIn(root);
   const found: string[] = [];
-  for (const output of WHOLE_OUTPUTS) {
+  for (const output of wholeOutputs()) {
     if (!output.beside.every((name) => names.includes(name))) continue;
     const path = join(root, output.dir);
     if (yield* realDirectory(path)) found.push(path);
@@ -183,12 +231,14 @@ function* untaggedRootTargetDirs(root: string): DirReads<string[]> {
  * root tag.
  */
 function* wholeCargoTargetDirsReads(root: string): DirReads<string[]> {
-  return [...new Set([...(yield* declaredOutputDirs(root)), ...(yield* taggedRootTargetDirs(root))])];
+  const declared = yield* declaredOutputDirs(root);
+  if (yield* pluginOnlyReads(root)) return declared;
+  return [...new Set([...declared, ...(yield* taggedRootTargetDirs(root))])];
 }
 
 function* cargoTargetDirsReads(root: string): DirReads<string[]> {
   const whole = yield* wholeCargoTargetDirsReads(root);
-  if (whole.length) return whole;
+  if (whole.length || (yield* pluginOnlyReads(root))) return whole;
   return yield* untaggedRootTargetDirs(root);
 }
 
@@ -203,6 +253,10 @@ export function cargoTargetDirsAsync(root: string, signal?: AbortSignal): Promis
 }
 
 function* discoveredBuildDirKindsReads(root: string): DirReads<{ dirs: string[]; cargo: string[] }> {
+  if (yield* pluginOnlyReads(root)) {
+    const declared = yield* declaredOutputDirs(root);
+    return { dirs: declared, cargo: declared };
+  }
   const cxx = yield* cxxDirs(root);
   const derived = yield* derivedDataDirs(root);
   const cargo = yield* wholeCargoTargetDirsReads(root);
@@ -230,7 +284,7 @@ export function discoveredBuildDirsAsync(root: string): Promise<string[]> {
 }
 
 function* buildDirKindsReads(root: string): DirReads<{ dirs: string[]; cargo: string[] }> {
-  const fixed = yield* existingDirsReads(root, ARTIFACT_DIRS.build);
+  const fixed = (yield* pluginOnlyReads(root)) ? [] : yield* existingDirsReads(root, ARTIFACT_DIRS.build);
   const discovered = yield* discoveredBuildDirKindsReads(root);
   return { dirs: [...fixed, ...discovered.dirs], cargo: discovered.cargo };
 }
@@ -263,14 +317,16 @@ export function xcodebuildOutputDirs(root: string): string[] {
 }
 
 function* buildDirPathReads(path: string): DirReads<boolean> {
-  if (ARTIFACT_DIRS.build.some((dir) => path.endsWith(`${sep}${dir.split('/').join(sep)}`))) return true;
+  const fixed = ARTIFACT_DIRS.build.find((dir) => path.endsWith(`${sep}${dir.split('/').join(sep)}`));
+  if (fixed) return !(yield* pluginOnlyReads(path.slice(0, -(fixed.length + 1))));
   const name = basename(path);
   if (name === CXX_NAME) {
     const parent = dirname(path);
-    return basename(parent) === 'android' || basename(dirname(parent)) === 'android';
+    if (basename(parent) === 'android') return !(yield* pluginOnlyReads(dirname(parent)));
+    return basename(dirname(parent)) === 'android' && !(yield* pluginOnlyReads(dirname(dirname(parent))));
   }
-  if (name === CARGO_TARGET) return (yield* wholeCargoTargetDirsReads(dirname(path))).includes(path);
-  return name === DERIVED_DATA_NAME && (yield* derivedDataLayout(path));
+  if (cargoName(name)) return (yield* wholeCargoTargetDirsReads(dirname(path))).includes(path);
+  return name === DERIVED_DATA_NAME && !(yield* pluginOnlyReads(dirname(path))) && (yield* derivedDataLayout(path));
 }
 
 /** Whether `path` is a directory that `existingBuildDirsAsync` lists for the checkout or app containing it. */
@@ -315,11 +371,7 @@ export async function regenerableDirProblem(
   const unignored = await gitQuietAsync(root, ['ls-files', '--others', '--exclude-standard', '--', rel], { signal });
   if (unignored === null) return 'git cannot tell whether it ignores every file in it';
   if (unignored.trim()) return 'it holds files git does not ignore';
-  if (
-    processes &&
-    basename(path) === CARGO_TARGET &&
-    (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)
-  ) {
+  if (processes && cargoName(basename(path)) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)) {
     const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
     const running = runningFromReason(dirname(path), others);
     if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;

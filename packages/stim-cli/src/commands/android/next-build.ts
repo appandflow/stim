@@ -1,7 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
 import type { ProjectPlanResult } from '../../integrations/project-plan.ts';
 import { runProcessOperation } from '../../cli-operation.ts';
-import { findProjectRoot, NO_PROJECT_REFUSAL } from '../../workspace/project.ts';
+import { findProjectRoot, noProjectRefusal } from '../../workspace/project.ts';
 import { resolveProjectSettingsAsync, type ResolvedProjectSettings } from '../../workspace/settings.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
 import type { ProjectRegistry } from '../../integrations/project-registry.ts';
@@ -58,7 +58,7 @@ export async function readBuildPlan<Options extends AndroidPlanOptions>(
 ): Promise<ProjectPlanResult> {
   if (flag) return { refusal: planFlagRefusal(flag) };
   const root = deps.findRoot(operation.projectRoot);
-  if (!root) return { refusal: NO_PROJECT_REFUSAL };
+  if (!root) return { refusal: noProjectRefusal(operation.projectRoot) };
   const selected = deps.select(root);
   if ('problem' in selected) return { refusal: { code: 'STIM_NO_PROJECT', ...selected.problem } };
   const resolved = await deps.resolve(root, operation);

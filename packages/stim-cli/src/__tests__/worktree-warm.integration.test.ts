@@ -41,8 +41,15 @@ import { readClaimSet, releaseClaim, tryAcquireClaim, type ClaimHandle } from '.
 import { operationState } from '../engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { binaryPath } from 'cow-clone';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
 
 const renameIo: { fail: boolean } = vi.hoisted(() => ({ fail: false }));
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -740,6 +747,25 @@ test('warm leaves an Exact app target/ behind, since Exact fails every build in 
   expect(readFileSync(join(target, 'apps/exact/.exact/shells/Cargo.toml'), 'utf-8')).toBe('generated');
   expect(readFileSync(join(target, 'apps/rust/target/debug/unit.d'), 'utf-8')).toBe('plain cargo');
   expect(readFileSync(join(target, 'crates/target'), 'utf-8')).toBe('a file');
+}, 30_000);
+
+test('warm leaves behind the target/ a shipped plugin that is off declares, beside its marker or holding its entry', async () => {
+  write(root, '.gitignore', readFileSync(join(root, '.gitignore'), 'utf-8') + 'target/\n');
+  write(root, `apps/game/${FIXTURE_MARKER}`, '');
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'game');
+  git(target, 'merge', '-q', 'main');
+  write(root, 'apps/game/target/debug/unit.d', 'built in main');
+  write(root, 'target/fixture-receipts/r.json', '{}');
+  write(root, 'apps/rust/target/debug/unit.d', 'plain cargo');
+  const result = await runWarm(target);
+  expect(result.code).toBe(0);
+  const reason = 'Fixture refuses a target/ built in another checkout';
+  expect(result.stderr).toContain(`left out apps/game/target: ${reason}\n`);
+  expect(result.stderr).toContain(`left out target: ${reason}\n`);
+  expect(existsSync(join(target, 'apps/game/target'))).toBe(false);
+  expect(existsSync(join(target, 'target'))).toBe(false);
+  expect(readFileSync(join(target, 'apps/rust/target/debug/unit.d'), 'utf-8')).toBe('plain cargo');
 }, 30_000);
 
 test('directly copied ignored files stay invisible to Git status and git add', async () => {

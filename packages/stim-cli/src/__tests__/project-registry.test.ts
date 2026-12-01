@@ -351,6 +351,48 @@ test.each([
     { project: 2 },
     /targets\.ios must be an empty object/,
   ],
+  [
+    'build outputs under kinds.project 1',
+    { ...godot, outputs: [{ dir: 'target', beside: ['project.godot'] }] },
+    { project: 1 },
+    /stimPlugin\.project\.outputs needs "stimPlugin": \{ "kinds": \{ "project": 2 \} \}/,
+  ],
+  [
+    'a build output with an empty beside list',
+    { ...godot, outputs: [{ dir: 'target', beside: [] }] },
+    { project: 2 },
+    /outputs\[0\]\.beside must be an array of 1 to 16 file names/,
+  ],
+  [
+    'a build output below the project root',
+    { ...godot, outputs: [{ dir: 'build/out', beside: ['project.godot'] }] },
+    { project: 2 },
+    /outputs\[0\]\.dir must be the name of a folder directly in the project root/,
+  ],
+  [
+    'a build output field this Stim does not know',
+    { ...godot, outputs: [{ dir: 'target', beside: ['project.godot'], cleaner: 'sweep.mjs' }] },
+    { project: 2 },
+    /outputs\[0\] holds "cleaner", which this stim does not know/,
+  ],
+  [
+    'a cache outside the home folder',
+    { ...godot, caches: [{ inHome: ['..', 'etc'], label: 'Godot cache', note: '' }] },
+    { project: 2 },
+    /caches\[0\]\.inHome must be an array of 1 to 8 file names/,
+  ],
+  [
+    'a headroom for a platform plugins do not build',
+    { ...godot, headroomGb: { macos: 3 } },
+    { project: 2 },
+    /headroomGb declares "macos"; ios and android are the platforms/,
+  ],
+  [
+    'a headroom of no GB',
+    { ...godot, headroomGb: { android: 0 } },
+    { project: 2 },
+    /headroomGb\.android must be a number of GB above 0 and at most 1024/,
+  ],
   ['another kind only', godot, { transport: 1 }, /is not a project plugin/],
 ])('a project plugin that declares %s is skipped, with the reason', (_, project, kinds, reason) => {
   for (const marker of ['project.godot', 'export_presets.cfg', 'addons/plugin.cfg']) write(join(dir, marker));

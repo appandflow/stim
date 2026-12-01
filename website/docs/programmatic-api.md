@@ -313,6 +313,53 @@ the plugin's own module:
 - The worker isolates the module's lifetime and shares Stim's OS permissions.
   Children spawned directly by the module fall outside the host's exec drain.
 
+#### Build folders, tool caches and disk headroom
+
+A `kinds.project` 2 manifest can also tell Stim about the files its projects
+write. Stim reads this data without loading the module:
+
+```json
+"outputs": [{
+  "dir": "target",
+  "beside": ["engine.cfg"],
+  "deletedWhole": true,
+  "notCopied": "My Engine refuses a target/ built in another checkout",
+  "ownedEntries": ["receipts"],
+  "keptFiles": ["engine.lock"],
+  "unenteredDirs": [".locks"],
+  "notProfiles": [".swept"],
+  "useRecord": "ledger.json"
+}],
+"caches": [{ "inHome": [".cache", "my-engine"], "label": "My Engine's cache", "note": "(when no build runs)" }],
+"headroomGb": { "ios": 20 }
+```
+
+- `outputs` are at most 8 build folders shaped like a Cargo `target/`, which
+  Stim's Cargo cleaner manages. `dir` is a folder directly in the project root
+  and `beside` lists 1 to 16 files next to it that make it this project's
+  output. Only `dir` and `beside` are required. With `deletedWhole` the folder
+  is build output. Stim keeps a declared folder whole rather than deleting it,
+  and keeps any `target/` that holds the `useRecord` file, because only the
+  plugin's code can read those records. Warm leaves a folder with `notCopied`
+  out of a new worktree and prints that reason. A `target/` that holds one of
+  the `ownedEntries` with no project beside it stays whole. The cleaner never
+  deletes `keptFiles`, never enters `unenteredDirs`, and never trims
+  `notProfiles` as a Cargo profile.
+- `caches` are at most 8 folders under your home folder. When the disk is
+  nearly full, Stim reports each one with the command that clears it, and
+  never deletes it.
+- `headroomGb` sets how many GB a cold `ios` or `android` build is expected to
+  write, until the project has builds on record.
+- An unknown field, an empty `beside` list, or any of these keys under
+  `kinds.project` 1 rejects the manifest.
+
+Stim reads this data from every plugin it ships, whether `plugins` turns it on
+or not, and from the plugin directories `plugins` names. Discovery recognises
+a folder that holds a shipped plugin's markers. If the plugin is off, Stim
+refuses there with `STIM_NO_PROJECT`, and `stim doctor` reports the same. The
+remedy gives the `stim settings set plugins` command that turns the plugin on
+and keeps the entries already set. No plugin code runs for any of this.
+
 #### The Godot plugin
 
 Name `godot` in `plugins` and run Stim from the folder that holds

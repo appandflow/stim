@@ -1,7 +1,8 @@
 import { realpathSync } from 'fs';
 import { basename, resolve } from 'path';
 import { type ProjectRecord, loadConfig, findEnclosingWorktreeRoot, getProject, isPathPrefix } from './config.ts';
-import { projectRegistry } from '../integrations/projects.ts';
+import { shippedPluginOffRefusal } from '../integrations/plugin-projects.ts';
+import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
 export {
   appProjectProblem,
@@ -42,6 +43,12 @@ export const NO_PROJECT_REFUSAL = {
   message: 'No supported app project was found from this directory.',
   remedy: 'Run this from the directory of a supported app.',
 };
+
+/** `NO_PROJECT_REFUSAL`, naming the plugin Stim ships for the folder at or above `startDir` when one that is off holds its markers. */
+export function noProjectRefusal(startDir: string): typeof NO_PROJECT_REFUSAL {
+  const off = shippedPluginOffRefusal(startDir, bundledProjectIds());
+  return off ? { code: NO_PROJECT_REFUSAL.code, ...off } : NO_PROJECT_REFUSAL;
+}
 
 type ServerWorkspace = { root: string; from: string | null };
 
