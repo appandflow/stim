@@ -42,6 +42,7 @@ import * as cacheModule from '../cache/caches.ts';
 import * as gcDevices from '../commands/gc/devices.ts';
 import { recordGcResult } from '../commands/gc/results.ts';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
+import * as gcIdle from '../commands/gc/idle.ts';
 import { REAL_BYTES_THRESHOLD, runDormantDependencies } from '../daemon/dependencies.ts';
 import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
@@ -490,6 +491,20 @@ describe('the idle stage under pressure (rung 1)', () => {
 
     expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([]);
     expect(readInteractions(readWorkspaceState(old.root))).toEqual({});
+  });
+
+  test('a focused window reading is timed when the probe reads it, after the device listing', async () => {
+    const { root, udid } = workspace('focused', 70 * MINUTE_MS, 'Booted');
+    vi.spyOn(gcIdle, 'collectOwnedDeviceActivityAsync').mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 30_000);
+      return [];
+    });
+    vi.spyOn(focusProbe, 'probeFocusedDeviceUse').mockResolvedValue({ platform: 'ios', udid, idleMs: 5000 });
+    const now = Date.now();
+
+    const measured = await daemonMeasure.measureTick(loadConfig(), now, { record: false });
+
+    expect(measured.focused).toEqual([{ root, at: now + 25_000 }]);
   });
 
   test('a stim gc --dry-run at normal pressure reports a workspace whose simulators cannot be listed', async () => {

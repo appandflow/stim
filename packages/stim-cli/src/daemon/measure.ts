@@ -197,13 +197,14 @@ export async function measureTick(
   signal?.throwIfAborted();
   const use = probe ? await probeFocusedDeviceUse({ signal }) : null;
   const used = use ? focusedSlots(use, config, devices) : [];
-  const usedAt = use ? new Date(now - use.idleMs).toISOString() : '';
+  const usedAtMs = use ? Date.now() - use.idleMs : NaN;
+  const usedAt = use ? new Date(usedAtMs).toISOString() : '';
   if (record) await recordFocusedUse(used, usedAt);
   return {
     sims,
     simsError,
     devices,
-    focused: use ? used.map(({ root }) => ({ root, at: now - use.idleMs })) : [],
+    focused: used.map(({ root }) => ({ root, at: usedAtMs })),
     measurement: {
       ...(appleServices ? { appleServices } : {}),
       disk,

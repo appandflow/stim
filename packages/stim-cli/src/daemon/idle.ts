@@ -74,7 +74,7 @@ export interface IdlePassInput {
   devices: OwnedDeviceActivity[];
   /** False in `daemon.mode report`: decide and log, act on nothing. */
   act: boolean;
-  /** A person's use of a focused device window that the tick read and did not record in the workspace's state. */
+  /** A person's use of a focused device window that the tick read, which the dry run does not record in state. */
   focused?: readonly { root: string; at: number }[];
   /** Set while the memory level is high or critical: the idle stage then stops every workspace idle 2 minutes. */
   pressure?: { level: 'high' | 'critical'; reasons: string[] };
