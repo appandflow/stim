@@ -184,7 +184,12 @@ minutes, checked on grant and between resumed candidates. Predictive Cargo
 retry clocks are per device and independent of measured-pressure clocks.
 Measured pressure stays normal. Real pressure stops predictive work, then the
 ordinary scheduler acquires the appropriate turn immediately. Prediction never
-runs rung 9, changes build refusals, or replaces manual pressure policy.
+runs rung 4 (the dormant stage, which deletes owned devices) or rung 9, changes
+build refusals, or replaces manual pressure policy, and its rung 1 leaves a
+whole Cargo `target/` to rung 3's trims. A transient write would otherwise cost
+a device's local data or a cold Cargo rebuild while the volume still has room;
+measured pressure on the volume or a forced `stim gc --pressure` still takes
+both.
 
 Learning currently uses completed saved-output removals and Cargo pressure
 trims. It pairs adjacent same-device free-space probes before a candidate
@@ -1015,10 +1020,11 @@ outputs of the workspaces it stops that lie on a volume under
 takes those of workspaces already stopped, a registered workspace's
 recognised Exact or tagged Cargo `target/` included, whole through the Cargo
 delete (LLP 0005), as the idle stage took it before; a discovered checkout's
-`target/` stays with rung 3's trims. When memory and disk are both above
-normal, the idle stage gets both: the 2-minute threshold and the short-volume
-delete. A locked worktree keeps its outputs, as in every other step. The
-dormant step leaves the Metro store, so a stopped workspace's store goes only
+`target/`, and every `target/` in a predictive sweep, stays with rung 3's
+trims. When memory and disk are both above normal, the idle stage gets both:
+the 2-minute threshold and the short-volume delete. A locked worktree keeps
+its outputs, as in every other step. The dormant step leaves the Metro store,
+so a stopped workspace's store goes only
 under disk pressure or over its cap. On Windows, where the dormant step cannot list
 processes and so deletes no output (One idle day reduces a workspace), a
 stopped workspace's outputs go only under disk pressure or over the cap.

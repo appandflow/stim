@@ -1091,6 +1091,27 @@ describe('the pressure ladder', () => {
     15_000,
   );
 
+  test.skipIf(process.platform === 'win32').each([
+    { mode: 'measured high pressure', effect: 'deletes a stopped registered Cargo target/ and runs the dormant stage' },
+    { mode: 'a predictive sweep', effect: 'only trims that Cargo target/ and skips the dormant stage' },
+  ] as const)('under $mode the ladder $effect', async ({ mode }) => {
+    const { app, target } = await cargoApp('fresh-cargo');
+    const device = statSync(target).dev;
+    const predictive = mode === 'a predictive sweep';
+    const level = predictive ? 'normal' : 'high';
+    recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
+    const { actions } = await runLadder(
+      {
+        ...input(true, async () => pressure(level)),
+        lastRung: 8,
+        ...(predictive ? { target: { device, freeMb: 1024 ** 3, available: () => 1 } } : {}),
+      },
+      pressure(level),
+    );
+    expect(existsSync(join(target, 'debug', '.fingerprint'))).toBe(predictive);
+    expect(actions.some((action) => action.rung === 4)).toBe(!predictive);
+  });
+
   test.each(['target met', 'abort'] as const)(
     'a resumed headroom Cargo candidate starts no deletion after %s',
     async (change) => {
