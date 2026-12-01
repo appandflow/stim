@@ -3,7 +3,6 @@ export class UsageError extends Error {}
 const SCENARIOS = ['normal', 'disk', 'stress', 'check'];
 const DEFAULT_WORKSPACES = { normal: 3, disk: 5, stress: 16, check: 2 };
 const MIN_WORKSPACES = { normal: 1, disk: 4, stress: 1, check: 1 };
-const DEFAULT_IDLE_MINUTES = 15;
 
 const USAGE = `Usage: node run.mjs --scenario normal|disk|stress|check --project <path> --stim <path to dist/cli.mjs> [options]
 
@@ -84,8 +83,8 @@ export function parseArgs(argv) {
     raw['dormant-minutes'] === undefined
       ? null
       : number('--dormant-minutes', raw['dormant-minutes'], { integer: true, minimum: 1 });
-  if (dormantMinutes !== null && dormantMinutes <= (idleMinutes ?? DEFAULT_IDLE_MINUTES)) {
-    throw new UsageError(`--dormant-minutes must exceed the idle clock (${idleMinutes ?? DEFAULT_IDLE_MINUTES} min)`);
+  if (dormantMinutes !== null && idleMinutes !== null && dormantMinutes <= idleMinutes) {
+    throw new UsageError(`--dormant-minutes must exceed the idle clock (${idleMinutes} min)`);
   }
   const extraEnv = {};
   for (const pair of raw.env) {

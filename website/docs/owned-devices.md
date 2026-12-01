@@ -90,7 +90,7 @@ device stays assigned, so the next run only pays a boot. An owned iOS simulator
 stays booted for `pool.bootedGraceMinutes` (15 by default) while memory allows,
 so a quick restart skips the boot. Set it to `0` to shut down at once.
 
-After `idle.minutes` (15 by default) with no activity, Stim stops Metro and
+After `idle.minutes` (60 by default) with no activity, Stim stops Metro and
 shuts down the workspace's devices. App logs alone do not count as activity.
 Its build outputs stay unless disk runs short on their volume. After
 `idle.dormantDays` (1 day) its build outputs and owned devices are deleted; [How cleanup works](./maintenance.md) has every

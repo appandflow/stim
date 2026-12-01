@@ -7,6 +7,8 @@ export const IDLE_SETTING = 'idle.minutes';
  * long; under disk pressure the ladder's rungs take workspaces with nothing running idle this long.
  */
 export const PRESSURE_IDLE_MS: number = 2 * MINUTE_MS;
+/** Under critical disk pressure the idle stage takes a workspace idle this long, or `idle.minutes` when shorter. */
+export const CRITICAL_DISK_IDLE_MS: number = 15 * MINUTE_MS;
 
 /**
  * How long after its last command an agent-device session still counts as activity under pressure: an agent that waits
@@ -122,12 +124,14 @@ export interface IdleKeepFacts {
   hosted: { placements: readonly { label: string; machine: string }[]; unreadable: readonly string[] };
   /** The memory level is high or critical. */
   pressured: boolean;
+  /** The disk level is critical. */
+  diskCritical: boolean;
 }
 
 /**
  * What keeps a running workspace out of the idle stage whatever its activity, the first in this order, else its idle
- * threshold: `idle.minutes`, shortened to `PRESSURE_IDLE_MS` under memory pressure, and that threshold in whole
- * minutes.
+ * threshold: `idle.minutes`, shortened to `PRESSURE_IDLE_MS` under memory pressure or to `CRITICAL_DISK_IDLE_MS` under
+ * critical disk pressure, and that threshold in whole minutes.
  */
 export function idleKeep(facts: IdleKeepFacts): { kept: string } | { idleMs: number; minutes: number } {
   const { settings, supervisor, hosted } = facts;
@@ -146,8 +150,7 @@ export function idleKeep(facts: IdleKeepFacts): { kept: string } | { idleMs: num
   if (hosted.unreadable.length) return { kept: hosted.unreadable.join('; ') };
   const [placement] = hosted.placements;
   if (placement) return { kept: `its ${placement.label} runs on ${placement.machine}` };
-  const idleMs = facts.pressured
-    ? Math.min(settings.minutes * MINUTE_MS, PRESSURE_IDLE_MS)
-    : settings.minutes * MINUTE_MS;
+  const cap = facts.pressured ? PRESSURE_IDLE_MS : facts.diskCritical ? CRITICAL_DISK_IDLE_MS : Infinity;
+  const idleMs = Math.min(settings.minutes * MINUTE_MS, cap);
   return { idleMs, minutes: Math.ceil(idleMs / MINUTE_MS) };
 }

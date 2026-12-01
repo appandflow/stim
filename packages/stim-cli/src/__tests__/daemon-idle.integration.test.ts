@@ -149,11 +149,11 @@ const underDiskPressure = () => pass(true, undefined, undefined, {});
 
 test('a device booted again after idle shutdown gets one activity window without repeated logs', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const { root, udid } = bootedWorkspace('booted-again', 20 * MINUTE_MS);
+  const { root, udid } = bootedWorkspace('booted-again', 70 * MINUTE_MS);
   const log = vi.fn<DaemonLog>();
   expect(await pass()).toEqual([expect.objectContaining({ outcome: 'idle' })]);
   expect(tornDown).toEqual([udid]);
-  expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios).toMatchObject({ idleMinutes: 15 });
+  expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios).toMatchObject({ idleMinutes: 60 });
   expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios?.bootedAgainAt).toBeUndefined();
 
   vi.setSystemTime(Date.now() + MINUTE_MS);
@@ -173,7 +173,7 @@ test('a device booted again after idle shutdown gets one activity window without
   expect(tornDown).toHaveLength(1);
   expect(log.mock.calls.filter((call) => call[1] === 'device_booted_after_idle')).toHaveLength(1);
 
-  vi.setSystemTime(Date.now() + 16 * MINUTE_MS);
+  vi.setSystemTime(Date.now() + 61 * MINUTE_MS);
   expect(await pass()).toEqual([expect.objectContaining({ outcome: 'idle' })]);
   expect(tornDown).toEqual([udid, udid]);
   expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios?.bootedAgainAt).toBeUndefined();
@@ -184,7 +184,7 @@ test.each([
   ['disk pressure', { disk: {} }],
 ])('under %s a device booted again after idle shutdown gets no activity window', async (_name, pressure) => {
   vi.useFakeTimers({ toFake: ['Date'] });
-  const { root, udid } = bootedWorkspace('booted-again-pressure', 20 * MINUTE_MS);
+  const { root, udid } = bootedWorkspace('booted-again-pressure', 70 * MINUTE_MS);
   expect(await pass()).toEqual([expect.objectContaining({ outcome: 'idle' })]);
 
   vi.setSystemTime(Date.now() + MINUTE_MS);
@@ -209,7 +209,7 @@ test.each([
 });
 
 test('a timed-out idle cleanup persists its partial size', async () => {
-  const { root, derivedData } = bootedWorkspace('partial', 20 * MINUTE_MS);
+  const { root, derivedData } = bootedWorkspace('partial', 70 * MINUTE_MS);
   const real = getExecutor();
   setExecutor({
     ...real,
@@ -226,7 +226,7 @@ test('a timed-out idle cleanup persists its partial size', async () => {
 });
 
 test('a workspace idle past idle.minutes, whatever its device and app logs, is stopped and keeps its build outputs', async () => {
-  const { root, udid, derivedData, launch } = bootedWorkspace('quiet', 20 * MINUTE_MS);
+  const { root, udid, derivedData, launch } = bootedWorkspace('quiet', 70 * MINUTE_MS);
   writeLog(root, 'device.ndjson', { src: 'device', platform: 'ios', msg: 'nw_connection retry' });
   writeLog(root, 'client.ndjson', { src: 'client', platform: 'ios', msg: 'tick' });
 
@@ -235,8 +235,8 @@ test('a workspace idle past idle.minutes, whatever its device and app logs, is s
   expect(tornDown).toEqual([udid]);
   expect(existsSync(derivedData)).toBe(true);
   const state = readWorkspaceState(root);
-  expect(readIdleStage(state)).toMatchObject({ idleMinutes: 15, freedBytes: 0 });
-  expect(readDeviceIdleShutdowns(state).ios).toMatchObject({ idleMinutes: 15, reason: DEVICE_METRO_IDLE_STOP_REASON });
+  expect(readIdleStage(state)).toMatchObject({ idleMinutes: 60, freedBytes: 0 });
+  expect(readDeviceIdleShutdowns(state).ios).toMatchObject({ idleMinutes: 60, reason: DEVICE_METRO_IDLE_STOP_REASON });
   expect(state?.launches).toEqual({ ios: launch });
   expect(getProject(root)?.metroPort).toBe(59123);
   const timeline = readFileSync(join(workspaceLogsDir(root), 'metro.ndjson'), 'utf8');
@@ -245,7 +245,7 @@ test('a workspace idle past idle.minutes, whatever its device and app logs, is s
 });
 
 test('under disk pressure the idle stage deletes the git-ignored .dd and CMake output of a workspace and leaves other-named xcodebuild output', async () => {
-  const { root } = bootedWorkspace('outputs', 20 * MINUTE_MS);
+  const { root } = bootedWorkspace('outputs', 70 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeFileSync(join(root, '.gitignore'), '.dd/\nandroid/\nbuild-device/\n');
   writeDerivedData(join(root, '.dd'));
@@ -269,7 +269,7 @@ test('under disk pressure the idle stage stops a git-locked worktree and keeps i
   git(repo, 'commit -q --allow-empty -m init');
   git(repo, 'worktree add -q --detach', join(projects, 'locked'));
   git(repo, 'worktree lock', join(projects, 'locked'));
-  const { root, udid, derivedData } = bootedWorkspace('locked', 20 * MINUTE_MS);
+  const { root, udid, derivedData } = bootedWorkspace('locked', 70 * MINUTE_MS);
   writeFileSync(join(root, '.gitignore'), '.dd/\n');
   writeDerivedData(join(root, '.dd'));
   const config = loadConfig();
@@ -297,7 +297,7 @@ test('under disk pressure the idle stage stops a git-locked worktree and keeps i
 });
 
 test('under disk pressure on another volume only, a workspace stopped at idle.minutes keeps its outputs', async () => {
-  const { root, udid, derivedData } = bootedWorkspace('elsewhere', 20 * MINUTE_MS);
+  const { root, udid, derivedData } = bootedWorkspace('elsewhere', 70 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeFileSync(join(root, '.gitignore'), '.dd/\n');
   writeDerivedData(join(root, '.dd'));
@@ -317,7 +317,7 @@ test('under disk pressure on another volume only, a workspace stopped at idle.mi
 
   expect(decisions).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
   expect(tornDown).toEqual([udid]);
-  expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15 });
+  expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 60 });
   expect(existsSync(join(root, '.dd'))).toBe(true);
   expect(existsSync(derivedData)).toBe(true);
 });
@@ -328,7 +328,7 @@ test.each([
 ])(
   'under %s a workspace stopped by the idle stage loses only the outputs on the short volume',
   async (_name, memory) => {
-    const { root, udid, derivedData } = bootedWorkspace('split', 20 * MINUTE_MS);
+    const { root, udid, derivedData } = bootedWorkspace('split', 70 * MINUTE_MS);
     execSync('git init -q', { cwd: root });
     writeFileSync(join(root, '.gitignore'), '.dd/\n');
     writeDerivedData(join(root, '.dd'));
@@ -358,7 +358,7 @@ test.each([
 test.skipIf(process.platform === 'win32')(
   "under disk pressure the idle stage hands an idle Exact app's Cargo target/ to Exact's cleaner, and keeps it while a process works in the app",
   async () => {
-    const { root } = bootedWorkspace('exact', 20 * MINUTE_MS);
+    const { root } = bootedWorkspace('exact', 70 * MINUTE_MS);
     execSync('git init -q', { cwd: root });
     writeFileSync(join(root, '.gitignore'), '/target/\n');
     for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
@@ -388,7 +388,7 @@ test.skipIf(process.platform === 'win32')(
     }
 
     await clearDeviceIdleShutdown(root, 'ios');
-    bootedWorkspace('exact', 20 * MINUTE_MS);
+    bootedWorkspace('exact', 70 * MINUTE_MS);
     await underDiskPressure();
     expect(existsSync(join(root, 'target', 'debug'))).toBe(false);
   },
@@ -397,7 +397,7 @@ test.skipIf(process.platform === 'win32')(
 test.skipIf(process.platform === 'win32')(
   "a workspace stopped at idle.minutes keeps an Exact app's Cargo target/ until disk pressure takes it through rung 1",
   async () => {
-    const { root } = bootedWorkspace('exact-later', 20 * MINUTE_MS);
+    const { root } = bootedWorkspace('exact-later', 70 * MINUTE_MS);
     execSync('git init -q', { cwd: root });
     writeFileSync(join(root, '.gitignore'), '/target/\n');
     for (const name of ['exact.mjs', 'Cargo.toml']) writeFileSync(join(root, name), '');
@@ -436,7 +436,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test('under disk pressure the idle stage keeps a .dd that git does not ignore', async () => {
-  const { root } = bootedWorkspace('unignored', 20 * MINUTE_MS);
+  const { root } = bootedWorkspace('unignored', 70 * MINUTE_MS);
   execSync('git init -q', { cwd: root });
   writeDerivedData(join(root, '.dd'));
 
@@ -451,8 +451,8 @@ test('under disk pressure the idle stage keeps a .dd that git does not ignore', 
 });
 
 test('an agent-device session whose last command is older than the idle window no longer keeps the workspace', async () => {
-  bootedWorkspace('agent', 20 * MINUTE_MS);
-  const old = new Date(Date.now() - 20 * MINUTE_MS).toISOString();
+  bootedWorkspace('agent', 70 * MINUTE_MS);
+  const old = new Date(Date.now() - 70 * MINUTE_MS).toISOString();
 
   const [decision] = await pass(true, (device) => ({
     ...device,
@@ -469,7 +469,7 @@ test('an agent-device session whose last command is older than the idle window n
 });
 
 test('an agent-device session whose commands cannot be dated keeps the workspace', async () => {
-  const { root, derivedData } = bootedWorkspace('agent-undated', 20 * MINUTE_MS);
+  const { root, derivedData } = bootedWorkspace('agent-undated', 70 * MINUTE_MS);
 
   const decisions = await pass(true, (device) => ({
     ...device,
@@ -493,8 +493,8 @@ test('an agent-device session whose commands cannot be dated keeps the workspace
 });
 
 test('another driver keeps the workspace however old its last command, naming the driver', async () => {
-  const { root } = bootedWorkspace('maestro', 20 * MINUTE_MS);
-  const old = new Date(Date.now() - 20 * MINUTE_MS).toISOString();
+  const { root } = bootedWorkspace('maestro', 70 * MINUTE_MS);
+  const old = new Date(Date.now() - 70 * MINUTE_MS).toISOString();
 
   const decisions = await pass(true, (device) => ({
     ...device,
@@ -516,10 +516,10 @@ test('another driver keeps the workspace however old its last command, naming th
 });
 
 test('a serving workspace whose simulators cannot be listed is kept, not stopped', async () => {
-  const { root, derivedData } = bootedWorkspace('unlisted', 20 * MINUTE_MS);
+  const { root, derivedData } = bootedWorkspace('unlisted', 70 * MINUTE_MS);
   writeWorkspaceState(root, { supervisor: { ...liveClaimOwner(), port: 59123, mode: 'expo-child', hmrUpdates: true } });
   writeLog(root, 'metro.ndjson', {
-    ts: Date.now() - 20 * MINUTE_MS,
+    ts: Date.now() - 70 * MINUTE_MS,
     src: 'metro',
     event: 'bundle_response_finished',
     platform: 'ios',
@@ -550,7 +550,7 @@ test('a serving workspace whose simulators cannot be listed is kept, not stopped
 });
 
 test('a booted device this home did not create is reported once as kept and never enters the idle stage', async () => {
-  const { root, udid, derivedData } = bootedWorkspace('foreign', 20 * MINUTE_MS);
+  const { root, udid, derivedData } = bootedWorkspace('foreign', 70 * MINUTE_MS);
   forgetCreatedDevice('ios', udid);
   const stopped = vi.spyOn(stopCommand, 'runIdleStop').mockRejectedValue(new Error('unexpected idle stop'));
 
@@ -570,7 +570,7 @@ test('a booted device this home did not create is reported once as kept and neve
 });
 
 test('use of its focused Simulator window within idle.minutes keeps the workspace running', async () => {
-  const { root, derivedData } = bootedWorkspace('watched', 20 * MINUTE_MS);
+  const { root, derivedData } = bootedWorkspace('watched', 70 * MINUTE_MS);
   writeWorkspaceState(root, { [INTERACTIONS_KEY]: { ios: new Date(Date.now() - MINUTE_MS).toISOString() } });
 
   expect(await pass()).toEqual([
@@ -584,7 +584,7 @@ test('use of its focused Simulator window within idle.minutes keeps the workspac
 });
 
 test('report mode decides and acts on nothing', async () => {
-  const { derivedData } = bootedWorkspace('report', 20 * MINUTE_MS);
+  const { derivedData } = bootedWorkspace('report', 70 * MINUTE_MS);
 
   expect(await pass(false)).toEqual([expect.objectContaining({ outcome: 'would-idle' })]);
   expect(tornDown).toEqual([]);
@@ -592,8 +592,8 @@ test('report mode decides and acts on nothing', async () => {
 });
 
 test('a pass leaves the command workspace alone', async () => {
-  const left = bootedWorkspace('left', 20 * MINUTE_MS);
-  const own = bootedWorkspace('own', 20 * MINUTE_MS);
+  const left = bootedWorkspace('left', 70 * MINUTE_MS);
+  const own = bootedWorkspace('own', 70 * MINUTE_MS);
   const config = loadConfig();
   const devices = await collectOwnedDeviceActivityAsync(config, sims, Date.now());
 
@@ -614,7 +614,7 @@ test('a pass leaves the command workspace alone', async () => {
 });
 
 test('maintenance.keep keeps an idle workspace out of the idle stage', async () => {
-  const { root } = bootedWorkspace('pinned', 20 * MINUTE_MS);
+  const { root } = bootedWorkspace('pinned', 70 * MINUTE_MS);
   writeFileSync(join(root, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
 
   expect(await pass()).toEqual([expect.objectContaining({ outcome: 'kept', detail: 'pinned by maintenance.keep' })]);
@@ -631,7 +631,7 @@ describe.skipIf(process.platform === 'win32')('a web share', () => {
   afterEach(() => server.close());
 
   test('keeps an idle workspace, naming it, until stim share stop ends it', async () => {
-    const { root, udid, derivedData } = bootedWorkspace('shared', 20 * MINUTE_MS);
+    const { root, udid, derivedData } = bootedWorkspace('shared', 70 * MINUTE_MS);
     const expiresAt = new Date(Date.now() + 30 * MINUTE_MS).toISOString();
     answer = { shares: [shareRow(root, expiresAt)] };
 
@@ -651,7 +651,7 @@ describe.skipIf(process.platform === 'win32')('a web share', () => {
   });
 
   test('past its expiry keeps nothing, even while stim-server still lists it', async () => {
-    const { root, udid } = bootedWorkspace('expiring', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('expiring', 70 * MINUTE_MS);
     const other = join(projects, 'other');
     mkdirSync(other);
     answer = {
@@ -670,7 +670,7 @@ describe.skipIf(process.platform === 'win32')('a web share', () => {
   });
 
   test('a stim-server without share.list, from before 1.39, holds no share and keeps nothing', async () => {
-    const { root, udid } = bootedWorkspace('older-server', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('older-server', 70 * MINUTE_MS);
     answer = { error: { code: 'unknown-method', message: 'Unknown method share.list.' } };
 
     expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
@@ -678,7 +678,7 @@ describe.skipIf(process.platform === 'win32')('a web share', () => {
   });
 
   test('a share list stim-server cannot give keeps the workspace', async () => {
-    const { root, derivedData } = bootedWorkspace('unreadable', 20 * MINUTE_MS);
+    const { root, derivedData } = bootedWorkspace('unreadable', 70 * MINUTE_MS);
     answer = { error: { code: 'internal', message: 'The share hub is closing.' } };
 
     expect(await pass()).toEqual([
@@ -702,7 +702,7 @@ describe('a simulator that stop left booted', () => {
     runBootedParkedPass({ sims, memory, act: true, log: () => {} });
 
   test('is left to its deferral: the idle stage does not take the stopped workspace before the deferral passes', async () => {
-    const { root, udid, derivedData } = bootedWorkspace('stopped', 20 * MINUTE_MS);
+    const { root, udid, derivedData } = bootedWorkspace('stopped', 70 * MINUTE_MS);
     await defer(root, udid, FUTURE());
     expect(await pass()).toEqual([]);
     expect(tornDown).toEqual([]);
@@ -710,13 +710,13 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('goes back to the idle stage once the deferral has passed without the daemon ending it', async () => {
-    const { root, udid } = bootedWorkspace('overdue', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('overdue', 70 * MINUTE_MS);
     await defer(root, udid, PAST());
     expect(await pass()).toEqual([expect.objectContaining({ path: root, outcome: 'idle' })]);
   });
 
   test('is shut down through teardown once its deferral passes, and forgets the deferral', async () => {
-    const { root, udid } = bootedWorkspace('expired', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('expired', 70 * MINUTE_MS);
     await defer(root, udid, PAST());
     const actions = await run();
     expect(tornDown).toEqual([udid]);
@@ -727,7 +727,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('stays booted before its deferral passes while memory is normal', async () => {
-    const { root, udid } = bootedWorkspace('waiting', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('waiting', 70 * MINUTE_MS);
     await defer(root, udid, FUTURE());
     expect(await run()).toEqual([]);
     expect(tornDown).toEqual([]);
@@ -735,7 +735,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('is shut down before its deferral passes under memory pressure', async () => {
-    const { root, udid } = bootedWorkspace('pressured', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('pressured', 70 * MINUTE_MS);
     await defer(root, udid, FUTURE());
     await run('warning');
     expect(tornDown).toEqual([udid]);
@@ -743,7 +743,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('is kept when its workspace serves again, and only loses the deferral', async () => {
-    const { root, udid } = bootedWorkspace('restarted', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('restarted', 70 * MINUTE_MS);
     writeWorkspaceState(root, {
       ...readWorkspaceState(root),
       supervisor: { ...liveClaimOwner(), port: 59123, mode: 'expo-child', hmrUpdates: true },
@@ -755,7 +755,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('is not shut down by a pass that read an older deferral than the one a newer stop recorded', async () => {
-    const { root, udid } = bootedWorkspace('redeferred', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('redeferred', 70 * MINUTE_MS);
     const stale = { root, slot: 'default', udid, name: 'stim-redeferred', until: PAST() };
     await defer(root, udid, FUTURE());
     expect(await shutDownDeferredIosSim(stale, undefined)).toBeNull();
@@ -764,7 +764,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('keeps a new deferral when a handoff invalidates the stopped simulator inventory', async () => {
-    const { root, udid } = bootedWorkspace('booted-during-handoff', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('booted-during-handoff', 70 * MINUTE_MS);
     const captured = sims.map((sim) => ({ ...sim, state: 'Shutdown' as const }));
     let deferredNow = false;
     const actions = await runBootedParkedPass({
@@ -786,7 +786,7 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('only loses the deferral when the simulator is no longer booted', async () => {
-    const { root, udid } = bootedWorkspace('down', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('down', 70 * MINUTE_MS);
     for (const sim of sims) sim.state = 'Shutdown';
     await defer(root, udid, FUTURE());
     expect(await run()).toEqual([]);
@@ -795,13 +795,13 @@ describe('a simulator that stop left booted', () => {
   });
 
   test('is not a deferral of the workspace once another simulator is assigned to it', async () => {
-    const { root } = bootedWorkspace('replaced', 20 * MINUTE_MS);
+    const { root } = bootedWorkspace('replaced', 70 * MINUTE_MS);
     await defer(root, 'SOMEONE-ELSE', PAST());
     expect(await run('warning')).toEqual([]);
     expect(tornDown).toEqual([]);
   });
   test('report mode preserves deferred state without calling an owned-turn hook', async () => {
-    const { root, udid } = bootedWorkspace('report-deferred', 20 * MINUTE_MS);
+    const { root, udid } = bootedWorkspace('report-deferred', 70 * MINUTE_MS);
     await defer(root, udid, FUTURE());
     const before = readDeferredShutdowns(readWorkspaceState(root));
     const between = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -815,8 +815,8 @@ describe('a simulator that stop left booted', () => {
   test.skipIf(process.platform !== 'darwin').each(['new deferral', 'new server', 'abort', 'last only'] as const)(
     'a completed deferred shutdown releases its workspace before the next boundary: %s',
     async (change) => {
-      const first = bootedWorkspace('first-deferred', 20 * MINUTE_MS);
-      const next = change === 'last only' ? null : bootedWorkspace('next-deferred', 20 * MINUTE_MS);
+      const first = bootedWorkspace('first-deferred', 70 * MINUTE_MS);
+      const next = change === 'last only' ? null : bootedWorkspace('next-deferred', 70 * MINUTE_MS);
       await defer(first.root, first.udid, PAST());
       if (next) await defer(next.root, next.udid, PAST());
       let finish = () => {};

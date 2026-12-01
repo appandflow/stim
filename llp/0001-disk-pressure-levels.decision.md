@@ -976,9 +976,9 @@ maintainer, following the reason LLP 0003 gives for rung 9.
 The idle stage stops a workspace's dev server and shuts down its owned devices
 after 2 minutes without activity, instead of `idle.minutes`, only while the
 memory level is high or critical. Disk pressure alone leaves the idle stage at
-`idle.minutes`, in the stim-daemon and in `stim gc`, a forced `--pressure` run
-included: the 2-minute stop needs memory measured above normal, and otherwise
-the idle pass still runs at `idle.minutes`.
+`idle.minutes`, at most 15 minutes at critical (The idle stop waits an hour), in
+the stim-daemon and in `stim gc`, a forced `--pressure` run included: the
+2-minute stop needs memory measured above normal.
 
 - Disk pressure keeps the 10-minute activity window of an agent-device command,
   in the stim-daemon and a measured `stim gc` for a workspace on a short
@@ -1021,7 +1021,7 @@ under disk pressure or over its cap. On Windows, where the dormant step cannot l
 processes and so deletes no output (One idle day reduces a workspace), a
 stopped workspace's outputs go only under disk pressure or over the cap.
 
-Reason: with the default of 15 minutes a break cost a cold native rebuild while
+Reason: with the 15-minute default of that time, a break cost a cold native rebuild while
 the disk had room, and memory pressure, which lowers the threshold to 2
 minutes, deleted outputs, which frees no memory (#6721). Idle workspaces now
 hold their outputs' disk until dormancy; the disk-pressure steps reclaim it
@@ -1038,6 +1038,31 @@ not take a workspace that the same tick stopped, and after a ladder pass that
 freed nothing the next waits up to 15 minutes at high (A ladder pass that frees
 nothing waits). The `stim gc --dry-run` preview counts those outputs on the
 idle stage's action, as the acting run reports them.
+
+## The idle stop waits an hour
+
+`idle.minutes` defaults to 60: a workspace with no activity for an hour goes
+idle, its dev server stopped and its owned devices shut down. The 2-minute
+threshold under memory pressure (The 2-minute idle stop is for memory) and
+`idle.dormantDays` do not change. For a workspace on a volume at the critical
+level, the threshold is 15 minutes, or `idle.minutes` when that is lower. That
+holds in the stim-daemon and a measured `stim gc`, and for every volume in a
+forced `stim gc --pressure critical`. On a volume at high it stays
+`idle.minutes`.
+
+Reason: at 15 minutes an ordinary break stopped Metro and the simulator, and the
+next run had to revive both. Memory pressure still stops an idle workspace after
+2 minutes, so the longer wait does not hold memory the machine needs, and its
+build outputs already stay until dormancy (The idle stop keeps build outputs).
+
+Maintainer decision: "can we update default to 60", 2026-11-30, quoted on [#6734](https://github.com/appandflow/stim/issues/6734).
+
+Reason for the critical cap: the ladder's rungs skip a running workspace, and
+the `STIM_LOW_DISK` gate refuses a run after one daemon tick. At 60 minutes a
+workspace idle 30 minutes kept its build outputs below the hard floor, and a run
+that the 15-minute stop would have admitted was refused (#6737).
+
+Maintainer decision: "ok lets do 3", 2026-11-30, quoted on [#6737](https://github.com/appandflow/stim/pull/6737#issuecomment-7295701845), choosing the 15-minute threshold at critical disk pressure.
 
 ## The folders a build wrote are measured by the daemon
 

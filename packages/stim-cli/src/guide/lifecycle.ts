@@ -2638,7 +2638,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        its own volume is still short, even when a cache step failed
     1. idle stage: memory pressure idles every workspace idle 2 minutes or
        more now (\`guide metro\`, IDLE STOP), disk pressure alone at
-       idle.minutes; only disk pressure deletes the outputs of the workspaces
+       idle.minutes (at most 15 at critical); only disk pressure deletes the outputs of the workspaces
        it stops, on a short volume; outputs of workspaces with nothing running
        go, but a checkout whose only output is a Cargo target/ is not read
     4. dormant stage now: at high for workspaces idle 10 minutes, at critical
@@ -2819,7 +2819,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   revive\` resumes the workspace while its dev server's idle stop or a
   native-process launch survives.
 
-  IDLE SHUTDOWN (15 MINUTES BY DEFAULT): once a workspace has had no activity
+  IDLE SHUTDOWN (60 MINUTES BY DEFAULT): once a workspace has had no activity
   for idle.minutes, the stim-daemon shuts its owned simulators and emulators
   down together with its dev server, in the idle stage (\`guide metro\`, IDLE
   STOP), whether or not a dev server runs, and deletes its build outputs and
@@ -2836,7 +2836,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   stage rechecks under the workspace's native-run lock and shuts devices down
   through the same teardown as \`stop\`: never deleted, and physical devices
   are never touched. It records deviceIdleShutdowns in state.json, so \`stim
-  status\` shows "shut down after 15m idle" on the device until the next
+  status\` shows "shut down after 60m idle" on the device until the next
   \`ios\`, \`android\` or \`revive\` run boots it again. With daemon.mode off,
   stimd checks each workspace whose dev server it runs on every tick and
   shuts its devices down after idle.minutes. With no daemon, nothing times a

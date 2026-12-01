@@ -68,7 +68,7 @@ A pinned port that another workspace or process holds is refused.
 
 ## Idle stop
 
-After 15 idle minutes, Stim stops the dev server (keeping its port) and shuts
+After 60 idle minutes, Stim stops the dev server (keeping its port) and shuts
 down the workspace's owned devices. Build outputs stay for a warm rebuild until
 the workspace goes dormant (1 day), they pass their size cap, or disk runs
 short on their volume. Builds,

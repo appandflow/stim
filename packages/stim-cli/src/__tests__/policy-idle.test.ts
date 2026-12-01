@@ -96,6 +96,7 @@ const keepFacts: fc.Arbitrary<IdleKeepFacts> = fc.record({
     unreadable: fc.array(fc.constant('hosted ios record is unreadable'), { maxLength: 1 }),
   }),
   pressured: fc.boolean(),
+  diskCritical: fc.boolean(),
 });
 
 describe('what keeps a running workspace', () => {
@@ -122,14 +123,20 @@ describe('what keeps a running workspace', () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 240 }), (minutes) => {
         const settings = { keep: false, minutes };
-        expect(idleKeep({ ...running, settings, hosted, pressured: false })).toEqual({
+        expect(idleKeep({ ...running, settings, hosted, pressured: false, diskCritical: false })).toEqual({
           idleMs: minutes * MINUTE_MS,
           minutes,
         });
         const pressured = Math.min(minutes * MINUTE_MS, PRESSURE_IDLE_MS);
-        expect(idleKeep({ ...running, settings, hosted, pressured: true })).toEqual({
-          idleMs: pressured,
-          minutes: Math.ceil(pressured / MINUTE_MS),
+        for (const diskCritical of [false, true])
+          expect(idleKeep({ ...running, settings, hosted, pressured: true, diskCritical })).toEqual({
+            idleMs: pressured,
+            minutes: Math.ceil(pressured / MINUTE_MS),
+          });
+        const critical = Math.min(minutes, 15);
+        expect(idleKeep({ ...running, settings, hosted, pressured: false, diskCritical: true })).toEqual({
+          idleMs: critical * MINUTE_MS,
+          minutes: critical,
         });
       }),
     );

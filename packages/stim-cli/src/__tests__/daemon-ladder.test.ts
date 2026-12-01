@@ -228,14 +228,14 @@ describe('the idle stage under pressure (rung 1)', () => {
   test.each(['disk pressure on their volume', 'idle.dormantDays'])(
     'a workspace stopped at idle.minutes keeps its build outputs until %s takes them',
     async (reason) => {
-      const { root, udid, outputs } = withOutputs('break', 20 * MINUTE_MS);
+      const { root, udid, outputs } = withOutputs('break', 70 * MINUTE_MS);
       tick('none');
 
       expect((await runHomePasses({ act: true, log })).workspaces).toEqual([
         expect.objectContaining({ path: root, outcome: 'idle' }),
       ]);
       expect(sims.find((sim) => sim.udid === udid)?.state).toBe('Shutdown');
-      expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 15, freedBytes: 0 });
+      expect(readIdleStage(readWorkspaceState(root))).toMatchObject({ idleMinutes: 60, freedBytes: 0 });
       expect(existsSync(outputs)).toBe(true);
 
       // @ref LLP 0001#one-idle-day-reduces-a-workspace -- Windows cannot list processes, so dormancy keeps outputs
@@ -251,9 +251,76 @@ describe('the idle stage under pressure (rung 1)', () => {
     },
   );
 
+  test.each([
+    { at: 'critical on its volume', here: 1, other: null, outcome: 'idle', state: 'Shutdown', kept: false },
+    { at: 'high on its volume', here: 30, other: null, outcome: 'active', state: 'Booted', kept: true },
+    { at: 'normal', here: 500, other: null, outcome: 'active', state: 'Booted', kept: true },
+    {
+      at: 'high on its volume and critical on another',
+      here: 30,
+      other: 1,
+      outcome: 'active',
+      state: 'Booted',
+      kept: true,
+    },
+  ])(
+    'with disk $at and memory normal, a workspace idle 30 minutes is stopped only at critical on its volume',
+    async (row) => {
+      const { root, udid, outputs } = withOutputs('break', 30 * MINUTE_MS);
+      const device = statSync(home).dev;
+      const disk = [
+        { volume: '/', freeMb: row.here * 1024, device },
+        ...(row.other === null ? [] : [{ volume: '/Volumes/X', freeMb: row.other * 1024, device: device + 1 }]),
+      ];
+      const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+      vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+      vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+      vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+        measurement: {
+          disk,
+          memory,
+          load1: 0,
+          cores: 8,
+          bootedSimulators: 1,
+          runningEmulators: null,
+          interaction: null,
+        },
+        sims,
+        simsError: null,
+        devices: await devicesNow(),
+      }));
+
+      const passes = await runHomePasses({ act: true, log });
+
+      expect(passes.workspaces).toEqual([expect.objectContaining({ path: root, outcome: row.outcome })]);
+      expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.state);
+      expect(existsSync(outputs)).toBe(row.kept);
+    },
+  );
+
+  test.each([
+    { level: 'high' as const, stopped: false },
+    { level: 'critical' as const, stopped: true },
+  ])('a forced stim gc --pressure $level stops a workspace idle 30 minutes only at critical', async (row) => {
+    const { root, udid, outputs } = withOutputs('break', 30 * MINUTE_MS);
+    tick('disk');
+
+    const ladder = await runForcedLadder({
+      levels: [row.level],
+      act: true,
+      why: `stim gc at ${row.level}`,
+      trigger: 'gc',
+    });
+
+    const idle = ladder?.levels[0]?.actions.filter((action) => action.kind === 'idle-stage') ?? [];
+    expect(idle.map((action) => [action.target, action.outcome])).toEqual(row.stopped ? [[root, 'done']] : []);
+    expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.stopped ? 'Shutdown' : 'Booted');
+    expect(existsSync(outputs)).toBe(!row.stopped);
+  });
+
   test('a forced stim gc --pressure high with memory normal stops a workspace only past idle.minutes', async () => {
     const recent = withOutputs('recent', 3 * MINUTE_MS);
-    const old = withOutputs('old', 20 * MINUTE_MS);
+    const old = withOutputs('old', 70 * MINUTE_MS);
     tick('disk');
 
     const ladder = await runForcedLadder({ levels: ['high'], act: true, why: 'stim gc at high', trigger: 'gc' });
@@ -264,12 +331,12 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(readIdleStage(readWorkspaceState(recent.root))).toBeNull();
     expect(sims.find((sim) => sim.udid === recent.udid)?.state).toBe('Booted');
     expect(existsSync(recent.outputs)).toBe(true);
-    expect(readIdleStage(readWorkspaceState(old.root))).toMatchObject({ idleMinutes: 15 });
+    expect(readIdleStage(readWorkspaceState(old.root))).toMatchObject({ idleMinutes: 60 });
     expect(existsSync(old.outputs)).toBe(false);
   });
 
   test("a forced stim gc --pressure high keeps the caller's own idle workspace", async () => {
-    const caller = withOutputs('caller', 20 * MINUTE_MS);
+    const caller = withOutputs('caller', 70 * MINUTE_MS);
     tick('disk');
 
     const ladder = await runForcedLadder({
@@ -288,7 +355,7 @@ describe('the idle stage under pressure (rung 1)', () => {
   test.each(['the daemon tick', 'a forced stim gc'])(
     'under disk pressure alone with idle.minutes 5, %s keeps a workspace whose agent-device command was 6 minutes ago',
     async (path) => {
-      const { root, udid } = withOutputs('agent', 20 * MINUTE_MS);
+      const { root, udid } = withOutputs('agent', 70 * MINUTE_MS);
       writeFileSync(join(root, '.stim.json'), JSON.stringify({ idle: { minutes: 5 } }));
       const at = new Date(Date.now() - 6 * MINUTE_MS).toISOString();
       tick('disk', (device) => ({
@@ -320,7 +387,7 @@ describe('the idle stage under pressure (rung 1)', () => {
     'with daemon.mode %s a stim gc --dry-run at normal pressure lists the idle stage only when the tick acts',
     async (mode) => {
       vi.stubEnv('STIM_DAEMON', mode);
-      const old = withOutputs('old', 20 * MINUTE_MS);
+      const old = withOutputs('old', 70 * MINUTE_MS);
       const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
       const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
       vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
@@ -351,7 +418,7 @@ describe('the idle stage under pressure (rung 1)', () => {
   test('a stim gc --dry-run at normal pressure previews the idle stage the daemon tick then performs', async () => {
     vi.stubEnv('STIM_DAEMON', 'on');
     const recent = withOutputs('recent', 5 * MINUTE_MS);
-    const old = withOutputs('old', 20 * MINUTE_MS);
+    const old = withOutputs('old', 70 * MINUTE_MS);
     const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
     const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
     vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
@@ -372,7 +439,7 @@ describe('the idle stage under pressure (rung 1)', () => {
         target: old.root,
         outcome: 'kept',
         reason: 'no activity for idle.minutes',
-        detail: expect.stringContaining('idle.minutes is 15'),
+        detail: expect.stringContaining('idle.minutes is 60'),
         bytes: 0,
       }),
     ]);
