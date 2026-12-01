@@ -137,7 +137,10 @@ function androidStatusLines(record: EnvironmentState['android'], slotLabel: stri
 function appKind(path: string, isExpo: boolean | undefined): string {
   if (isExpo ?? detectIsExpo(path)) return 'expo';
   const ios = projectRegistry.selectIos(path);
-  return ('id' in ios && projectOutputs().find(({ id }) => id === ios.id)?.statusLabel) || 'bare';
+  return (
+    ('id' in ios && projectOutputs().find(({ id, plugin }) => id === ios.id && plugin === undefined)?.statusLabel) ||
+    'bare'
+  );
 }
 
 function pluginProject(path: string, bundleId: string | null | undefined): ReturnType<typeof projectPluginAt> {

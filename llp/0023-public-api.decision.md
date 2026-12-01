@@ -273,6 +273,12 @@ loading plugins, lets avoid when we can, but i don't want to keep stuff in
 core from plugins", 2026-11-28
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247747494)).
 
+Maintainer decision: "I would really prefer to get feature parity tho before
+removing and release exact as plugin", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7295818565)).
+So the data covers everything the built-in Exact integration states outside
+its build path before Exact moves.
+
 - Stim reads the manifest of every plugin it ships, named in `plugins` or not,
   and of each plugin directory `plugins` names. A shipped plugin that is not
   named still reserves no id, serves no operation and loads no module; only
@@ -305,7 +311,9 @@ core from plugins", 2026-11-28
   `stim settings set plugins '[...]' --scope machine` with the entries already
   set and the plugin's short name. The folder otherwise stays an unknown
   folder, as the design revision on #6599 (section 7) proposed.
-- No plugin code runs for any of this. A plugin's declared output beside its
+- No plugin code runs for any of this. Loading cleanup members only for
+  enabled plugins, and none before they exist, is the coordinator's choice
+  under the decisions above, not the maintainer's words. A plugin's declared output beside its
   project is listed as build output and kept whole by the whole delete, and a
   `target/` holding a plugin's `useRecord` is kept by the trims and the whole
   delete, because only the plugin's module reads those records and cleans that
