@@ -109,6 +109,7 @@ export function createProjectPlugin(host) {
         env: { ...env, FIXTURE_SIM: simulator ?? 'none', FIXTURE_SCHEME: scheme ?? 'none', FIXTURE_CONFIGURATION: configuration ?? 'none', FIXTURE_ARCH: arch },
       }),
       result: ({ lines }) => ({ app: null, diagnostics: lines.filter((line) => line.startsWith('error: ')) }),
+      doctor: () => [{ code: 'fixture-tools', level: 'cost', title: 'No fixture tool', detail: 'missing', fix: null }],
       offload: {
         plan: (root, env) => ({
           pins: { tool: '1.0' },
@@ -491,6 +492,20 @@ test("a client sends a shipped plugin's build to a build machine with the select
       arch: 'arm64',
     },
   });
+});
+
+test.each([
+  ['shipped with Stim keeps its code', () => 'fixture', { code: 'fixture-tools' }],
+  ['loaded from a directory has its code dropped', () => fixture.dir, {}],
+])('a doctor finding of the plugin %s', async (_, entry, code) => {
+  write(join(root, 'stim-home', 'config.json'), JSON.stringify({ plugins: [entry()] }));
+  const app = join(root, 'app');
+  write(join(app, MARKER), '');
+  const [doctor] = await projectRegistry.selectDoctor(app, 'ios').load();
+
+  expect(await doctor?.inspect(doctorContext(app))).toStrictEqual([
+    { ...code, level: 'cost', title: 'No fixture tool', detail: 'missing', fix: null },
+  ]);
 });
 
 test('a client keeps the build of a plugin loaded from a directory on this machine', async () => {

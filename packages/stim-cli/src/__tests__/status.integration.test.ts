@@ -269,7 +269,10 @@ test.each([
 
     expect(JSON.parse(json ?? '').environments).toHaveLength(1);
 
-    expect(logs).toContainEqual(expect.stringContaining('project: Godot (plugin stim-plugin-godot)'));
+    const line = logs
+      .flatMap((each) => each.split('\n'))
+      .find((each) => each.includes('project: Godot (plugin stim-plugin-godot)'));
+    expect(line?.trim()).toBe(`project: Godot (plugin stim-plugin-godot)${bundleId ? `, app: ${bundleId}` : ''}`);
     expect(logs.join('\n')).not.toContain('(bare)');
     expect(existsSync(sentinel)).toBe(false);
   },

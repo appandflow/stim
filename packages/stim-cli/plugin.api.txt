@@ -303,6 +303,7 @@
 [project] interface ProjectPluginCache { @@1 label: string;
 [project] interface ProjectPluginCache { @@1 note: string;
 [project] interface ProjectPluginFinding {
+[project] interface ProjectPluginFinding { @@1 code?: string;
 [project] interface ProjectPluginFinding { @@1 detail: string;
 [project] interface ProjectPluginFinding { @@1 fix: string | null;
 [project] interface ProjectPluginFinding { @@1 level: "note" | "cost";
@@ -319,6 +320,7 @@
 [project] interface ProjectPluginHost { @@2p timeoutMs: number;
 [project] interface ProjectPluginIos {
 [project] interface ProjectPluginIos { @@1 build(input: {
+[project] interface ProjectPluginIos { @@1 buildTool?: string;
 [project] interface ProjectPluginIos { @@1 bundleId?(root: string): Awaitable<string | null>;
 [project] interface ProjectPluginIos { @@1 cacheIneligible?: string;
 [project] interface ProjectPluginIos { @@1 configurationProblem?(scheme: string | undefined, configuration: string | null | undefined): Awaitable<{
