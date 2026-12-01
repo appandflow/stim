@@ -437,7 +437,7 @@ the machine need:
   same version installed.
 - The Android SDK path, the JDK path and a debug keystore in Godot's editor
   settings (Editor Settings, Export, Android).
-- For `--variant release`, a release keystore. Godot reads
+- For `--variant release`, a release keystore. Godot 4.1 or later reads
   `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER`
   and `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` from the environment of
   `stim android`. Keystore fields set in the editor's preset are saved in
@@ -449,7 +449,7 @@ A project in a subfolder is not found from the repository root.
 
 Limits:
 
-- On Stim's Android emulator, Godot 4.7 with the Forward+ or Mobile renderer
+- On Stim's Android emulator, Godot 4.6 and 4.7 with the Forward+ or Mobile renderer
   (both Vulkan) shows a black screen, and the log shows
   `Couldn't present to Vulkan queue`. Stim still reports the launch as alive,
   since the process runs. Godot hands its frame pacing library (Swappy) a
@@ -468,10 +468,11 @@ Limits:
   and iOS 27 simulators run arm64 only. Godot may drop simulator support
   altogether
   ([godotengine/godot#122365](https://github.com/godotengine/godot/pull/122365)).
-- Stim's cleanup, `stim gc` and stimd's passes, never deletes `.godot/`:
-  besides Godot's import cache it holds `export_credentials.cfg` (keystore
-  secrets) and editor state. The manifest
-  declares no build output, so `android/build` stays too.
+- Stim's build-output cleanup, in `stim gc` and stimd's passes, never deletes
+  `.godot/` of a checkout that stays: besides Godot's import cache it holds
+  `export_credentials.cfg` (keystore secrets) and editor state. The manifest
+  declares no build output, so `android/build` stays too. Removing a finished
+  linked worktree still deletes the whole folder, `.godot/` included.
 
 Stim rereads the list when the setting or a named `package.json` changes.
 `stim plugin list` shows each entry and why Stim rejects one,
