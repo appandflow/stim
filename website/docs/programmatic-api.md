@@ -256,7 +256,7 @@ the plugin's own module:
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks. Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  checks, and on a build machine for a shipped plugin's offloaded build. Plain `stim doctor` can include iOS checks. Discovery, unrelated
   commands and Android-only doctor leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React

@@ -100,7 +100,8 @@ release like the other two.
   Maintainer decision: "I think plugins can be code as long as we don't execute any code while running regular commands for projects of other types", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks. Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  checks, and in a build machine's job for a shipped plugin's offloaded build
+  (below). Plain `stim doctor` can include iOS checks. Discovery, unrelated
   commands, Android-only doctor and machine-access requests leave the module
   unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,

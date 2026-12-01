@@ -139,9 +139,9 @@ export interface ProjectPluginIos {
  * How a project type's iOS builds go to a build machine. The machine runs the client's own Stim build, so it loads the
  * plugin from that build and never from a setting of its own. `pins` and `payload` are JSON objects: `pins` travel in
  * the machine's offer and in the build request, `payload` only in the build request. On the machine, the host's
- * `root` is the synced project for `project` and `env`, and an empty folder of the machine's for `check`, `tools`
- * and `source`. `plan` and `check` are required; Stim uses the stated default for any other member the object leaves
- * out.
+ * `root` is a new empty folder for `check` and an offer's `tools`, and the synced project for the build's `project`,
+ * `tools`, `source` and `env`. `plan` and `check` are required; Stim uses the stated default for any other member the
+ * object leaves out.
  */
 export interface ProjectPluginIosOffload {
   /**

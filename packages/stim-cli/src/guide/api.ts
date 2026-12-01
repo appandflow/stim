@@ -387,7 +387,8 @@ kinds.project 2 adds an iOS target built by the plugin's module:
     "targets": { "ios": {} } }
 
 module must resolve inside the plugin directory. Stim starts a fresh worker
-only for selected iOS runs, plans, builds and doctor checks. Discovery,
+only for selected iOS runs, plans, builds, doctor checks and offloaded
+builds. Discovery,
 unrelated commands and Android-only doctor load no module. A built-in project
 excludes the whole folder, including Android-only projects and macOS Xcode
 containers. Stim skips loading if it cannot read project markers. Version 1 and

@@ -266,6 +266,34 @@ test('a shipped plugin app that needs a simulator builds next to a probe labelle
   expect(vi.mocked(teardownOwnedIosSim).mock.calls).toEqual([['PROBE-SIM', { del: true }]]);
 });
 
+test('a shipped plugin whose offload declares only plan and check builds with the defaults of the other members', async () => {
+  write(
+    join(fixture.dir, 'plugin.mjs'),
+    `import { join } from 'node:path';
+export const createProjectPlugin = () => ({
+  ios: {
+    build: ({ root, env }) => ({ argv: [join(root, 'build.sh')], env }),
+    result: ({ lines }) => ({ app: null, diagnostics: lines.filter((line) => line.startsWith('error: ')) }),
+    offload: { plan: () => ({ unsupported: 'unused on the machine' }), check: () => null },
+  },
+});
+`,
+  );
+  process.env.MACHINE_VALUE = 'from-the-machine';
+  const { result, area } = await build({ [MARKER]: '', 'build.sh': BUILD });
+
+  expect(result).toMatchObject({ ok: false, code: 'fixture-build-failed', message: 'error: fixture failed' });
+  expect(seen(join(area, 'checkout', 'shop-app', 'env-seen.txt'))).toMatchObject({ MACHINE_VALUE: 'from-the-machine' });
+  expect(
+    (
+      await build(
+        { [MARKER]: '', 'build.sh': BUILD },
+        { ...PLUGIN, checkout: { name: 'shop-app', sibling: '../tools' } },
+      )
+    ).result,
+  ).toMatchObject({ ok: false, code: 'fixture-tools', message: expect.stringContaining('gives none of this machine') });
+});
+
 test.each([
   ['a plugin this Stim build does not ship', { [MARKER]: '' }, { ...PLUGIN, id: 'other' }, 'unsupported-provider'],
   ['another version of the shipped plugin', { [MARKER]: '' }, { ...PLUGIN, version: '9.9.9' }, 'unsupported-provider'],
