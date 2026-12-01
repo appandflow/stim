@@ -131,12 +131,14 @@ export interface ProjectOutputMembers {
 export interface DeclaredMembers {
   project: ProjectOutputs;
   members: ProjectOutputMembers;
+  /** Whether the plugin ships with Stim, so its code is reviewed with Stim's own. */
+  shipped: boolean;
 }
 
 // @ref LLP 0023#project-plugin-output-members -- only a plugin plugins names has members, and its module loads per call
 /**
- * The code members of each plugin `plugins` names whose manifest declares outputs and a module. A plugin's members import its module only when called for a folder its
- * manifest claims.
+ * The code members of each plugin `plugins` names whose manifest declares outputs and a module. A plugin's members
+ * import its module only when called for a folder its manifest claims.
  */
 export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]> {
   const enabled = configuredProjectPlugins().flatMap((entry) =>
@@ -148,6 +150,10 @@ export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]
   const { pluginOutputMembers } = await import('./plugin-module.ts');
   return enabled.map((entry) => {
     const project = fromManifest(entry.package, entry.project);
-    return { project, members: pluginOutputMembers(entry, project) };
+    return {
+      project,
+      members: pluginOutputMembers(entry, project),
+      shipped: shippedPluginName(entry.reference) !== null,
+    };
   });
 }

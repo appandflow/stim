@@ -273,8 +273,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
       if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
       if (matches.some((match) => match.root === 'explicit')) return candidates[0] ?? root;
-      if (matches.some((match) => match.stops)) return candidates[0] ?? null;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
+      if (matches.some((match) => match.stops)) return candidates[0] ?? null;
     }
     return candidates[0] ?? null;
   }

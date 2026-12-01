@@ -398,9 +398,13 @@ build may lead stimd to load a plugin".
   A whole delete that dates no other use (the idle stage, `stim gc`'s
   lightening, Desktop's clear item) still reads the records of a `target/`
   that holds them, and keeps it unless `outputUse` succeeds and dates every
-  use more than a day back. The records of the project beside the `target/`,
-  whose `cleanOutput` the delete goes to, are left to that cleaner, which judges
-  each unit by them, as Exact's cleaner did before Exact moved into its plugin.
+  use more than a day back. For a plugin shipped with Stim, the records of the
+  project beside the `target/`, whose `cleanOutput` the delete goes to, are
+  left to that cleaner, which judges each unit by them, as Exact's cleaner did
+  before Exact moved into its plugin; a plugin named by its directory keeps
+  the rule above. Limiting this to shipped plugins, whose code is reviewed with
+  Stim's own, is a choice of the pull request for
+  [#6738](https://github.com/appandflow/stim/issues/6738).
   The passes are stimd's maintenance lane, idle stage, dormant reduction and
   pressure ladder, including the ladder a build headroom request from any
   project starts, and `stim gc`, whose report mode dates targets in its own

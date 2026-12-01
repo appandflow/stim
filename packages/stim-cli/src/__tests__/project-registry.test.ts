@@ -175,6 +175,18 @@ test.each([
   },
 );
 
+test.each([
+  ['an Xcode container', { 'App.xcodeproj/project.pbxproj': '' }],
+  ['Gradle settings and wrapper', { 'settings.gradle': '', gradlew: '' }],
+])(
+  'a Godot marker beside %s, with the godot plugin off, leaves the folder to the native integration',
+  (_, files: Record<string, string>) => {
+    const game = join(dir, 'game');
+    for (const [name, text] of Object.entries({ ...files, 'project.godot': '' })) write(join(game, name), text);
+    expect(projectRegistry.findProjectRoot(join(game, 'scenes'))).toBe(game);
+  },
+);
+
 test('symlinks resolve native ownership and workspace identity by canonical paths', () => {
   const app = join(dir, 'app');
   packageAt(app);
