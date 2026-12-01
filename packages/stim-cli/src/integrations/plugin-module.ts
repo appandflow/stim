@@ -474,11 +474,11 @@ async function openPluginIos(
       fail,
     ),
     // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim
-    offload: !worker.members.includes('offload.plan')
-      ? localOnly('a plugin build does not run on a build machine')
+    ...(!worker.members.includes('offload.plan')
+      ? { offload: localOnly('a plugin build does not run on a build machine') }
       : shippedPluginName(plugin.reference) === null
-        ? localOnly('a build machine builds only the plugins shipped with Stim')
-        : moduleOffload(name, call),
+        ? { offload: localOnly('a build machine builds only the plugins shipped with Stim') }
+        : { offload: moduleOffload(name, call), offloads: true as const }),
   };
 }
 

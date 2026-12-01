@@ -122,6 +122,8 @@ export interface IosPluginSource {
   buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
+  /** Whether `offload` can send a build to a build machine. */
+  offloads?: true;
 }
 
 type PlanResult = Awaited<ReturnType<IosPluginOffload['plan']>>;
@@ -554,6 +556,7 @@ export async function pluginIosProject(
     isExpo: false,
     targets: hostedUnsupported ? ['simulator'] : ['simulator', 'hosted'],
     ...(hostedUnsupported ? { hostedUnsupported } : {}),
+    ...(source.offloads ? { offloads: true } : {}),
     eas: false,
     runtimeKind: () => 'process',
     bundleId: () => ios.bundleId(root),

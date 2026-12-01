@@ -282,9 +282,10 @@ export async function buildIosOperation(
             },
             {
               loadCacheProvider: async (input) => (await import('@stim-cli/cache')).loadCacheProvider(input),
-              localBuildHostRefusal: selected.iosModulePackage
-                ? moduleIosBuildHostRefusal(DEFAULT_DEPS.hostPlatform())
-                : null,
+              localBuildHostRefusal:
+                selected.iosModulePackage && !integration.offloads
+                  ? moduleIosBuildHostRefusal(DEFAULT_DEPS.hostPlatform())
+                  : null,
               checkEasAuth,
               resolveRemote,
               uploadRemote,
