@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createProjectRegistry, type ProjectIntegration } from '../integrations/project-registry.ts';
 import { configuredProjectPlugins, projectIntegrations, projectRegistry } from '../integrations/projects.ts';
-import { findServerWorkspace } from '../workspace/project.ts';
+import { findServerWorkspace, noProjectRefusal } from '../workspace/project.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 
@@ -145,6 +145,35 @@ test('an Exact app needs the shipped exact plugin, which then serves iOS only, w
   write(join(expo, 'package.json'), '{ "dependencies": ');
   expect(detect(expo).devServer).toBe(true);
 });
+
+test.each([
+  ['without', {}],
+  ['with', { 'package.json': JSON.stringify({ name: 'shop', private: true }) }],
+])(
+  'an Exact app %s its own package.json inside a React Native app is its own root, whether the plugin is on or off',
+  (_, own: Record<string, string>) => {
+    packageAt(dir);
+    const exact = join(dir, 'apps', 'shop');
+    for (const [name, text] of Object.entries({
+      ...own,
+      'exact.mjs': '',
+      'app.json': JSON.stringify({ app: { id: 'com.example.shop' } }),
+    }))
+      write(join(exact, name), text);
+    const off = {
+      message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact shipped with Stim serves, and that plugin is not turned on.`,
+      remedy: `Turn it on with stim settings set plugins '["exact"]' --scope machine, then run this again.`,
+    };
+    expect(projectRegistry.findProjectRoot(join(exact, 'logic'))).toBe('package.json' in own ? exact : null);
+    expect(noProjectRefusal(join(exact, 'logic'))).toEqual({ code: 'STIM_NO_PROJECT', ...off });
+    expect(projectRegistry.projectProblem(exact, 'ios')).toEqual({ kind: 'not-an-app', ...off });
+
+    setPlugins('exact');
+    expect(projectRegistry.findProjectRoot(join(exact, 'logic'))).toBe(exact);
+    const ios = projectRegistry.selectIos(exact);
+    expect('id' in ios ? ios.id : ios.problem.message).toBe('plugin-project');
+  },
+);
 
 test('symlinks resolve native ownership and workspace identity by canonical paths', () => {
   const app = join(dir, 'app');

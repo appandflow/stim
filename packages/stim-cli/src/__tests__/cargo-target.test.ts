@@ -817,6 +817,21 @@ describe.skipIf(process.platform === 'win32')(
       expect(await removablePaths(dir)).toMatchObject({ paths: expect.any(Array) });
     });
 
+    test("a whole delete that dates no other use hands a target its ledger stamped a minute ago to Exact's cleaner, which removes the stale units", async () => {
+      writeFileSync(
+        join(dir, '.exact-sweep.json'),
+        JSON.stringify({ at: Date.now(), units: { 'debug#0123456789abcdef': Date.now() - 60_000 } }),
+      );
+
+      const result = await deleteCargoTarget(dir, {});
+
+      expect(calls.map((call) => call.at(-1))).toEqual(['help', '--json', 'help', '--json']);
+      expect(result.removed).toEqual(['bake/app/development', 'debug']);
+      expect(existsSync(join(dir, 'bake', 'app', 'development'))).toBe(false);
+      expect(existsSync(join(dir, 'debug'))).toBe(false);
+      expect(existsSync(join(dir, 'traces', 'trace-1.json'))).toBe(true);
+    });
+
     test('an unreadable current staging listing keeps the target and never asks Exact', async () => {
       const executor = getExecutor();
       let inspected = false;

@@ -252,7 +252,22 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         if (!targets?.ios) recognizesWithoutModule = true;
         if (ios && recognizesWithoutModule) break;
       }
-      if (!plugin) return null;
+      if (!plugin) {
+        // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
+        const off = shippedPluginOffAt(root, bundled());
+        return off
+          ? {
+              root: false,
+              application: false,
+              stops: true,
+              platforms: () => [],
+              validate: (operation) =>
+                operation === 'ios' || operation === 'android' || operation === 'dev-server'
+                  ? { kind: 'not-an-app', ...off }
+                  : undefined,
+            }
+          : null;
+      }
       const android = androidMatch?.project.targets?.android;
       const served = [...(ios ? (['ios'] as const) : []), ...(android ? (['android'] as const) : [])];
       const problemFor = (match: ProjectPluginMatch) => {
