@@ -244,10 +244,12 @@ volume again and skips the target once its volume is no longer short, since a
 larger target's trim may have cleared it; a build's headroom run keeps its own
 free-space target.
 
-Rung 1 leaves out a checkout whose only output is a Cargo `target/`: rung 1
-deletes a `target/` only in a registered Stim workspace (The idle stop keeps
-build outputs), so reading the evidence of other such checkouts bought
-nothing.
+Rung 1 leaves out a discovered checkout whose only output is a Cargo
+`target/`: rung 1 deletes a `target/` only in a registered Stim workspace (The
+idle stop keeps build outputs), so reading the evidence of other such
+checkouts bought nothing. A registered workspace whose only output is its
+`target/` stays a candidate, so `stim gc --dry-run` lists what the acting pass
+deletes.
 
 Reason: on 2026-11-19 a pass at high spent 327 s and then 132 s in rung 1's
 evidence reads of 174 checkouts and took nothing. Rung 3 then spent 622 of its

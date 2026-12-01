@@ -2640,7 +2640,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        more now (\`guide metro\`, IDLE STOP), disk pressure alone at
        idle.minutes (at most 15 at critical); only disk pressure deletes the outputs of the workspaces
        it stops, on a short volume; outputs of workspaces with nothing running
-       go, but a checkout whose only output is a Cargo target/ is not read
+       go, but an unregistered checkout whose only output is a Cargo target/
+       is not read
     4. dormant stage now: at high for workspaces idle 10 minutes, at critical
        for workspaces idle 2 minutes, their owned devices deleted and logs
        archived; their build outputs and dependencies stay (DORMANT STAGE)

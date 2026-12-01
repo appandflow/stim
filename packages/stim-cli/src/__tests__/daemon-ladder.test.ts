@@ -1997,19 +1997,35 @@ describe('the pressure ladder', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  test('rung 1 leaves out a stopped workspace whose only output is a Cargo target/', async () => {
-    const rust = workspace('rust-only', 5 * MINUTE_MS, 'Shutdown').root;
-    mkdirSync(join(rust, 'target'));
-    writeFileSync(join(rust, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
-    const built = workspace('built', 5 * MINUTE_MS, 'Shutdown').root;
-    mkdirSync(join(built, 'android', 'build'), { recursive: true });
+  test.skipIf(process.platform === 'win32')(
+    'stim gc --dry-run at high lists the Cargo target/ of a stopped registered workspace that the acting run deletes',
+    async () => {
+      const { app, target } = await cargoApp('dry-run-cargo');
+      recordWorkspaceUse(app, new Date(Date.now() - DAY_MS));
+      const run = (act: boolean) =>
+        runLadder(
+          {
+            ...input(act, async () => pressure('high')),
+            fromRung: 1,
+            lastRung: 1,
+            force: { level: 'high', why: 'requested level' },
+          },
+          pressure('high'),
+        );
 
-    const candidates = await stages.stoppedOutputCandidates(input().config, input(), idlePass.PRESSURE_IDLE_MS);
+      const preview = await run(false);
+      expect(preview.actions).toEqual([expect.objectContaining({ rung: 1, workspace: app, outcome: 'would' })]);
+      expect(existsSync(target)).toBe(true);
 
-    expect(candidates.map(({ path }) => path)).toEqual([built]);
-  });
+      const acted = await run(true);
+      expect(acted.actions).toContainEqual(
+        expect.objectContaining({ rung: 1, workspace: app, target, outcome: 'done' }),
+      );
+      expect(existsSync(join(target, 'debug', '.fingerprint'))).toBe(false);
+    },
+  );
 
-  test('rung 1 deletes the other outputs of a stopped workspace and leaves its Cargo target/ to rung 3', async () => {
+  test('rung 1 deletes the other outputs of a stopped workspace and reports why it keeps a Cargo target/ git cannot vouch for', async () => {
     const { root } = workspace('mixed', 5 * MINUTE_MS, 'Shutdown');
     mkdirSync(join(root, 'target'));
     writeFileSync(join(root, 'target', 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
@@ -2026,6 +2042,11 @@ describe('the pressure ladder', () => {
     expect(existsSync(join(root, 'target', 'CACHEDIR.TAG'))).toBe(true);
     expect(actions.filter((action) => action.rung === 1)).toEqual([
       expect.objectContaining({ outcome: 'done', detail: expect.stringContaining(`kept ${join(root, 'target')}`) }),
+      expect.objectContaining({
+        outcome: 'kept',
+        target: join(root, 'target'),
+        detail: expect.stringContaining('git cannot tell whether it holds tracked files'),
+      }),
     ]);
   });
 
