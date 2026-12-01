@@ -1,10 +1,11 @@
 import { readHostProcessTableAsync } from '../devices/activity.ts';
 import { appleServicesStatus, helperStatus } from '../apple-services.ts';
 import { cpus, freemem, loadavg, totalmem } from 'node:os';
-import { configDir, type StimContext } from '@stim-cli/core';
+import { type StimContext } from '@stim-cli/core';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
-import { INTERACTIONS_KEY, buildWorkerRoot, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
+import { INTERACTIONS_KEY, readInteractions, type DaemonMeasurement } from '@stim-cli/core/state';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
+import { diskPressurePaths } from '../stimd/passes/measure.ts';
 import { processContext } from '../cli-operation.ts';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import { deviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
@@ -53,9 +54,9 @@ async function availableMemory(signal?: AbortSignal): Promise<number | null> {
   }
 }
 
-/** Free disk on the config dir's volume, every registered project's volume and the build worker root's. */
+/** Free disk on the volume of each of `diskPressurePaths`. */
 export function measureDisk(config: Config | null, signal?: AbortSignal): Promise<DaemonMeasurement['disk']> {
-  return readVolumeSpaceAsync([configDir(), ...Object.keys(config?.projects ?? {}), buildWorkerRoot(config)], signal);
+  return readVolumeSpaceAsync(diskPressurePaths(config), signal);
 }
 
 /** macOS memory pressure and available memory, or free memory elsewhere. */
