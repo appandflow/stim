@@ -13,7 +13,6 @@ import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
-import { OUTPUT_CLEAN_CALL_TIMEOUT_MS } from './output-clean-limits.ts';
 import { builtInProjectFolder } from './project-folder.ts';
 import type { OutputClean, OutputUse, ProjectOutputMembers, ProjectOutputs } from './project-outputs.ts';
 import { moduleIosProblem } from './project-registry.ts';
@@ -30,6 +29,7 @@ import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.
 import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
+const OUTPUT_CLEAN_CALL_TIMEOUT_MS = 240_000;
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module and its host children never see the setup ticket
 const MODULE_OMITTED_ENV = ['STIM_ACCESS_TICKET'];
 

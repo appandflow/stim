@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "isolatedDeclarations": false,
+    "declaration": false,
+    "paths": {
+      "stim/plugin": ["../stim-cli/dist/plugin.d.mts"]
+    }
+  },
+  "include": ["*.mjs"]
+}

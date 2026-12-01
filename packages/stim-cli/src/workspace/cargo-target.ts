@@ -58,9 +58,7 @@ function outputRules(): OutputRules {
  */
 const withoutCode = ({ declared }: OutputRules, members: readonly DeclaredMembers[]) =>
   declared.filter(
-    ({ project }) =>
-      project.plugin !== undefined &&
-      !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
+    ({ project }) => !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
   );
 
 function ownedEntry(target: string, { declared }: OutputRules): { name: string; entry: string } | undefined {
@@ -708,7 +706,7 @@ async function recordedUse(
     const holds = project.outputs.some(
       ({ useRecord }) => useRecord !== null && lstatSync(join(target, useRecord), { throwIfNoEntry: false }),
     );
-    if (project.plugin === undefined || !holds) continue;
+    if (!holds) continue;
     const use = await code.outputUse(target, { signal });
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= CARGO_PROFILE_IDLE_MS)) return use.recent;

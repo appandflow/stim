@@ -18,7 +18,7 @@ import {
   resolveSchemeSelection,
 } from '../commands/ios/support.ts';
 import type { FailArgs, IosCommandOptions } from '../commands/ios/types.ts';
-import type { DoctorContext, Finding } from '../diagnostics/doctor.ts';
+import type { Finding } from '../diagnostics/doctor.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { statsProjectKey } from '../engine/stats.ts';
 import { COMPILATION_CACHE_UNAVAILABLE, HEARTBEAT_INTERVAL_MS, readBundleId } from '../engine/xcode.ts';
@@ -48,7 +48,6 @@ import {
 } from './ios-project.ts';
 import type { IosOperationScope } from './ios-operation-scope.ts';
 import { pluginCheckoutParam } from './plugin-offload.ts';
-import type { ProjectDoctor } from './project-doctor.ts';
 import type { PlanRefusal, ProjectPlanResult } from './project-plan.ts';
 
 type Awaitable<T> = T | Promise<T>;
@@ -123,24 +122,10 @@ export interface IosPluginSource {
   buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
-  /** A project type built into Stim, whose machine build takes only Debug or Release and no scheme or architecture. */
-  builtIn?: true;
 }
 
 type PlanResult = Awaited<ReturnType<IosPluginOffload['plan']>>;
 
-/** The offload of a project type built into Stim, whose plan answers synchronously. */
-export type BuiltInIosPluginOffload<
-  Pins extends Record<string, unknown> = Record<string, unknown>,
-  Payload extends Record<string, unknown> = Record<string, unknown>,
-> = Omit<IosPluginOffload<Pins, Payload>, 'plan'> & {
-  plan(root: string, env: NodeJS.ProcessEnv): Awaited<ReturnType<IosPluginOffload<Pins, Payload>['plan']>>;
-};
-
-export type BuiltInIosPluginSource = Omit<IosPluginSource, 'offload' | 'builtIn'> & {
-  offload: BuiltInIosPluginOffload;
-  builtIn: true;
-};
 type Planned = Exclude<PlanResult, { unsupported: string }>;
 
 function checkedPlan(name: string, planned: PlanResult): PlanResult {
@@ -355,15 +340,21 @@ function pluginRecipe(
       },
       request: (runtime) => {
         const { pins, payload, checkout } = offloaded();
-        const plugin = { id: source.id, version: source.version, pins, payload, checkout };
         return {
           platform: 'ios',
           runtime,
           configuration: context.configuration,
-          scheme: source.builtIn ? null : (context.buildScheme ?? null),
+          scheme: context.buildScheme ?? null,
           isExpo: false,
           optimizations: null,
-          plugin: source.builtIn ? plugin : { ...plugin, arch: context.target.arch ?? context.target.keyArch ?? 'all' },
+          plugin: {
+            id: source.id,
+            version: source.version,
+            pins,
+            payload,
+            checkout,
+            arch: context.target.arch ?? context.target.keyArch ?? 'all',
+          },
         };
       },
       syncPlan: iosSyncPlan,
@@ -569,23 +560,5 @@ export async function pluginIosProject(
     schemeProblem: (scheme, configuration) => schemeProblem(ios, scheme, configuration),
     runtime: () => iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } })),
     artifact: (context) => pluginRecipe(root, source, context, scope),
-  };
-}
-
-/** `hostFindings` are the findings the host still computes for this project type, after the plugin's own. */
-export function pluginIosDoctor(
-  source: BuiltInIosPluginSource,
-  hostFindings: (context: DoctorContext) => Finding[],
-): ProjectDoctor {
-  return {
-    inspect: async (context) => {
-      if (context.options.platform && context.options.platform !== 'ios') return [];
-      return [...(await source.ios.doctor()), ...hostFindings(context)];
-    },
-    offloadTargets: ({ root, options: { platform, operation, remoteEnv } }) => {
-      if (platform && platform !== 'ios') return null;
-      const plan = checkedPlan(source.name, source.offload.plan(root, operation?.env ?? remoteEnv ?? {}));
-      return 'unsupported' in plan ? null : async () => [await pluginOffloadTarget(root, source, plan)];
-    },
   };
 }

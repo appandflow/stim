@@ -6,7 +6,6 @@ import { runGcThroughStimd } from '../daemon/client.ts';
 import { diskThresholds } from '../daemon/pressure.ts';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import { matchingProjectPlugins, PLUGIN_PROJECT_ID } from '../integrations/plugin-projects.ts';
-import { projectOutputs } from '../integrations/project-outputs.ts';
 import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
 import { formatSpace } from '../status.ts';
 import { loadConfig } from '../workspace/config.ts';
@@ -30,8 +29,6 @@ function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildPro
       [...matchingProjectPlugins(root, bundledProjectIds())].find(({ project }) => project.targets?.[platform])?.project
         .headroomGb ?? 'native'
     );
-  const declared = projectOutputs().find((project) => project.id === id && project.plugin === undefined);
-  if (declared) return declared.headroomGb;
   if (id === 'react-native') return detectIsExpo(root) ? 'expo' : 'react-native';
   return 'native';
 }

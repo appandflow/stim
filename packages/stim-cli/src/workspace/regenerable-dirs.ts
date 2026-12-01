@@ -166,7 +166,7 @@ const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutpu
  * framework's there: in a Godot project `android/build` is the editable Android build template.
  */
 function* pluginOnlyReads(root: string): DirReads<boolean> {
-  const plugins = projectOutputs().filter(({ plugin }) => plugin !== undefined);
+  const plugins = projectOutputs();
   if (!plugins.length) return false;
   const names = yield* namesIn(root);
   if (!plugins.some(({ markers }) => markers.every((marker) => names.includes(marker)))) return false;
