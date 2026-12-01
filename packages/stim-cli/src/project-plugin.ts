@@ -400,7 +400,7 @@ function outputError(output: unknown, at: string): string | null {
   if (!fileName(output.dir)) return `${at}.dir must be the name of a folder directly in the project root`;
   const lists = ['ownedEntries', 'keptFiles', 'unenteredDirs', 'notProfiles'] as const;
   return (
-    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- an empty beside list would claim every folder of that name
+    // @ref LLP 0023#project-plugin-manifest-data -- an empty beside list would claim every folder of that name
     namesError(output.beside, `${at}.beside`, 1, MAX_MARKERS) ??
     (output.deletedWhole === undefined || typeof output.deletedWhole === 'boolean'
       ? null
@@ -436,7 +436,7 @@ function headroomError(headroom: unknown, at: string): string | null {
   return bad ? `${at}.${bad[0]} must be a number of GB above 0 and at most ${MAX_HEADROOM_GB}` : null;
 }
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- outputs, caches and headroomGb are kinds.project 2 data, read without the module
+// @ref LLP 0023#project-plugin-manifest-data -- outputs, caches and headroomGb are kinds.project 2 data, read without the module
 function projectDataError(block: Record<string, unknown>, version: unknown): string | null {
   const keys = (['outputs', 'caches', 'headroomGb'] as const).filter((key) => block[key] !== undefined);
   if (!keys.length) return null;

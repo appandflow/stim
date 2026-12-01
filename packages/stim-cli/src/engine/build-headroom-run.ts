@@ -24,7 +24,7 @@ function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildPro
   if (platform === 'macos') return 'native';
   const selected = platform === 'ios' ? projectRegistry.selectIos(root) : projectRegistry.selectAndroid(root);
   const id = 'id' in selected ? selected.id : null;
-  // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a plugin build takes the headroom of the plugin that serves it
+  // @ref LLP 0023#project-plugin-manifest-data -- a plugin build takes the headroom of the plugin that serves it
   if (id === PLUGIN_PROJECT_ID)
     return (
       [...matchingProjectPlugins(root, bundledProjectIds())].find(({ project }) => project.targets?.[platform])?.project

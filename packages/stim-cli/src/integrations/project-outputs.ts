@@ -84,7 +84,7 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
 
 let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOutputs[] } | null = null;
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- built-in data, every shipped manifest named or not, and the plugin directories plugins names
+// @ref LLP 0023#project-plugin-manifest-data -- built-in data, every shipped manifest named or not, and the plugin directories plugins names
 /**
  * What each project type declares about its files: the types Stim bundles, every plugin Stim ships whether `plugins`
  * names it or not, and each plugin directory `plugins` names, read from manifests without importing any module. The

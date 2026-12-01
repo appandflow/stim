@@ -106,7 +106,7 @@ function projectState(path: string): boolean | 'unknown' {
     const { problem } = projectRegistry.selectDoctor(path);
     if (problem === null) return true;
     if (problem.kind === 'unreadable') return 'unknown';
-    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a folder of a shipped plugin is recognised whether plugins names it or not
+    // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin is recognised whether plugins names it or not
     return shippedProjectPlugins(bundledProjectIds()).some(({ project }) => holdsMarkers(path, project));
   } catch {
     return 'unknown';

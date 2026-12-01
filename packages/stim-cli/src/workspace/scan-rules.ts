@@ -146,7 +146,10 @@ const DETECTION_FILES = [
 ];
 let detectionRead: { from: readonly unknown[]; files: ReadonlySet<string> } | null = null;
 
-/** `DETECTION_FILES` and every marker a project type or plugin manifest declares, Stim ships the plugin enabled or not. */
+/**
+ * `DETECTION_FILES` and every marker a project type declares (`projectOutputs`): a shipped plugin's whether `plugins`
+ * names it or not, since discovery recognises its folders either way.
+ */
 function detectionFiles(): ReadonlySet<string> {
   const from = projectOutputs();
   if (detectionRead?.from !== from)
@@ -156,6 +159,7 @@ function detectionFiles(): ReadonlySet<string> {
     };
   return detectionRead.files;
 }
+
 const PROJECT_FOLDERS = ['apps', 'examples', 'packages'];
 const PROJECT_FOLDER_ENTRIES = 50;
 const XCODE_CONTAINER = /\.(xcodeproj|xcworkspace)$/i;

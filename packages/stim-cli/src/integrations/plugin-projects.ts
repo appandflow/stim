@@ -183,7 +183,7 @@ export interface ShippedProjectPlugin {
 
 let shipped: readonly ShippedProjectPlugin[] | null = null;
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- every shipped manifest is read as data, named or not; it reserves no id and loads no module
+// @ref LLP 0023#project-plugin-manifest-data -- every shipped manifest is read as data, named or not; it reserves no id and loads no module
 export function shippedProjectPlugins(bundled: ReadonlyMap<string, string>): readonly ShippedProjectPlugin[] {
   shipped ??= shippedPluginNames().flatMap((name) => {
     const dir = shippedPluginDir(name);
@@ -205,7 +205,7 @@ function shippedPluginOff(root: string, bundled: ReadonlyMap<string, string>): S
   return held.find(({ name }) => !named.has(name)) ?? null;
 }
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a folder of a shipped plugin that is off refuses with the command that turns it on
+// @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
 /**
  * Why no project was found from `startDir` when it or a folder above it holds every marker of a plugin Stim ships that
  * `plugins` does not name, with the command that turns it on; null when none does. It reads manifests only.
