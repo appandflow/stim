@@ -676,12 +676,19 @@ async function callOutputMember<T>(
 }
 
 type ModuleUse = { lastUse: Record<string, number>; recent?: string } | { unknown: string };
+
+/** An object literal or one made with `Object.create(null)`; a `Map`, `Set` or `Date` lists no entries as its own. */
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+};
 type ModuleClean = Exclude<OutputClean, { unsupported: string } | { unknown: string }>;
 
 const isModuleUse = (value: unknown): value is ModuleUse =>
   isJsonObject(value) &&
   (isString(value.unknown) ||
-    (isJsonObject(value.lastUse) &&
+    (isPlainObject(value.lastUse) &&
       Object.values(value.lastUse).every((at) => typeof at === 'number' && Number.isFinite(at)) &&
       (value.recent === undefined || isString(value.recent))));
 

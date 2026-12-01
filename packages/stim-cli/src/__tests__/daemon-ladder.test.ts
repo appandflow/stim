@@ -49,6 +49,7 @@ import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
 import * as acting from '../stimd/passes/act.ts';
 import * as cargoTargetPasses from '../stimd/passes/cargo-target.ts';
+import * as cargoTargets from '../workspace/cargo-target.ts';
 import * as dependencies from '../daemon/dependencies.ts';
 import * as sweep from '../stimd/passes/sweep.ts';
 import * as unowned from '../stimd/passes/unowned.ts';
@@ -1460,20 +1461,22 @@ describe('the pressure ladder', () => {
   );
 
   test.skipIf(process.platform === 'win32')(
-    'a command ladder leaves the Cargo target of its own workspace alone',
+    'a command ladder leaves the Cargo target of its own workspace alone, and never dates it, which could load a plugin',
     async () => {
       const { app, incremental } = await cargoApp();
       const remeasure = async () => pressure('high');
+      const dated = vi.spyOn(cargoTargets, 'staleCargoTargetPaths');
 
       const { actions } = await runLadder({ ...input(true, remeasure), protectedRoot: app }, pressure('high'));
 
       expect(existsSync(incremental)).toBe(true);
       expect(actions).toEqual([]);
+      expect(dated).not.toHaveBeenCalled();
     },
   );
 
   test.skipIf(process.platform === 'win32')(
-    'a build headroom run trims a Cargo target only on the build volume, whatever disk.minFreeGb says',
+    'a build headroom run trims a Cargo target only on the build volume, whatever disk.minFreeGb says, and dates none elsewhere',
     async () => {
       const { incremental } = await cargoApp();
       vi.stubEnv('STIM_DISK_MIN_FREE_GB', '0');
@@ -1491,8 +1494,10 @@ describe('the pressure ladder', () => {
           protectedRoot: join(projects, 'build'),
         });
 
+      const dated = vi.spyOn(cargoTargets, 'staleCargoTargetPaths');
       await headroom(device + 1);
       expect(existsSync(incremental)).toBe(true);
+      expect(dated).not.toHaveBeenCalled();
 
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(Date.now() + 11 * MINUTE_MS);

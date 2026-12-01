@@ -226,6 +226,12 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
         {},
         "Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its module has no outputUse()",
       ],
+      [
+        'a recent use given in a Map, not a plain object',
+        `export const createProjectPlugin = () => ({ outputUse: () => ({ lastUse: new Map([['debug', Date.now() - 1000]]) }) });\n`,
+        {},
+        `Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its outputUse() returned {"lastUse":{}}, which is not what it declares`,
+      ],
     ])('keeps it for %s', async (_, source, ledger, why) => {
       if (source !== null) plugin.write(source);
       fixtureProject({ marker: false, ledger });
