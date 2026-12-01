@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
-import { isJsonObject } from './state/json-file.ts';
 import { projectNodeBin } from './toolchain.ts';
 
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json'] as const;
@@ -22,48 +21,12 @@ export function dependencyLockfile(root: string, project = '.'): { dir: string; 
   }
 }
 
-// @ref LLP 0031#install-scripts-count-as-text -- follow names after a package-manager call, never a bare word
-const SCRIPT_CALL =
-  /\b(?:(?:npm|pnpm|yarn|bun)\b[^;&|\n]*?[ \t](?:run|run-script)[ \t]+(?:-[\w-]+[ \t]+)*|(?:pnpm|yarn|bun)[ \t]+)["']?([\w:.@/][\w:.@/-]*)/g;
-
-const hooks = (name: string) => [`pre${name}`, name, `post${name}`];
-
-/**
- * The scripts an install runs from the `package.json` in `dir`, by name: `install`, `prepare` and `prepublish` with
- * their `pre` and `post` scripts, and every script those call by name through a package manager, with its `pre` and `post` scripts.
- */
-export function installScripts(dir: string): Record<string, string> {
-  let manifest: unknown;
-  try {
-    manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-  } catch {
-    return {};
-  }
-  const scripts = isJsonObject(manifest) && isJsonObject(manifest.scripts) ? manifest.scripts : {};
-  const text = (name: string) => {
-    const value = Object.hasOwn(scripts, name) ? scripts[name] : undefined;
-    return typeof value === 'string' ? value : undefined;
-  };
-  const kept: Record<string, string> = {};
-  const seen = new Set<string>();
-  const queue = ['install', 'prepare', 'prepublish'].flatMap(hooks);
-  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
-    const script = text(name);
-    if (seen.has(name) || script === undefined) continue;
-    seen.add(name);
-    kept[name] = script;
-    for (const call of script.matchAll(SCRIPT_CALL)) if (call[1]) queue.push(...hooks(call[1]));
-  }
-  return kept;
-}
-
 /**
  * The existing worker install command and marker identity for the lockfile that governs the project at `project`.
  * `dir` is where the install runs, relative to `root`, and `marker` names the area file that records the install
  * there, so each install directory of a repository keeps its own. The marker identity also names the major of the
  * Node `projectNodeBin` picks for the project's pin, or `path` when it picks none, so that native addons are rebuilt
- * when the pinned Node changes major, and the install scripts of the install directory and the project, so that an
- * edited script runs again.
+ * when the pinned Node changes major.
  */
 export function dependencyInstall(
   root: string,
@@ -93,13 +56,7 @@ export function dependencyInstall(
         ? 'dependencies'
         : `dependencies-${createHash('sha256').update(dir.split(sep).join('/')).digest('hex').slice(0, 16)}`,
     lockfile: createHash('sha256').update(bytes).digest('hex'),
-    digest: createHash('sha256')
-      .update(bytes)
-      .update(JSON.stringify(args))
-      .update(`node ${node}`)
-      // @ref LLP 0031#the-worker-reinstalls-when-they-change -- an edited install script runs again
-      .update(JSON.stringify([installScripts(join(root, dir)), installScripts(join(root, project))]))
-      .digest('hex'),
+    digest: createHash('sha256').update(bytes).update(JSON.stringify(args)).update(`node ${node}`).digest('hex'),
   };
 }
 

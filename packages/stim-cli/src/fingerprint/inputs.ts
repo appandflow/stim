@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { installScripts } from '@stim-cli/core';
 import { LOCKFILES } from '@stim-cli/core/state';
 import {
   DEFAULT_ANDROID_GRADLE_ROOT,
@@ -281,6 +280,36 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
       ? { name: 'patched-dependencies', kind: 'manifest', hash: sha256(canonicalJson({ lock, files: named })) }
       : null;
   return { files: [...files], dirs: [...dirs], row };
+}
+
+// @ref LLP 0031#install-scripts-count-as-text -- follow names after a package-manager call, never a bare word
+const SCRIPT_CALL =
+  /\b(?:(?:npm|pnpm|yarn|bun)\b[^;&|\n]*?[ \t](?:run|run-script)[ \t]+(?:-[\w-]+[ \t]+)*|(?:pnpm|yarn|bun)[ \t]+)["']?([\w:.@/][\w:.@/-]*)/g;
+
+const hooks = (name: string) => [`pre${name}`, name, `post${name}`];
+
+/**
+ * The scripts an install runs from the `package.json` in `dir`, by name: `install`, `prepare` and `prepublish` with
+ * their `pre` and `post` scripts, and every script those call by name through a package manager, with its `pre` and
+ * `post` scripts.
+ */
+function installScripts(dir: string): Record<string, string> {
+  const scripts = field(readJson(join(dir, 'package.json')), 'scripts');
+  const text = (name: string) => {
+    const value = field(scripts, name);
+    return typeof value === 'string' ? value : undefined;
+  };
+  const kept: Record<string, string> = {};
+  const seen = new Set<string>();
+  const queue = ['install', 'prepare', 'prepublish'].flatMap(hooks);
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const script = text(name);
+    if (seen.has(name) || script === undefined) continue;
+    seen.add(name);
+    kept[name] = script;
+    for (const call of script.matchAll(SCRIPT_CALL)) if (call[1]) queue.push(...hooks(call[1]));
+  }
+  return kept;
 }
 
 /**

@@ -781,7 +781,6 @@ async function ensureDependencies(job: WorkerJob, src: string): Promise<void> {
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
   if (reusableDependencies(job.area, job.project, lockfile)) return installed();
   note('deps', `${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`);
-  rmSync(marker, { force: true });
   const child = getExecutor().spawn(command, args, {
     cwd: join(src, install.dir),
     env: { ...process.env, CI: '1' },

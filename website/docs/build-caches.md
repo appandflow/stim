@@ -41,7 +41,9 @@ The artifact cache key is a native fingerprint: app config, autolinking, native
 directories, patches, native dependency files and the text of `package.json`
 install scripts, plus platform, configuration and CPU architecture. JavaScript
 edits do not change it, and neither do files an install script reads; list
-those in `fingerprint.config.js` `extraSources`. A build that misses
+those in `fingerprint.config.js` `extraSources` (or `cache.fingerprintInputs`).
+After editing an install script, reinstall before you build, so the cached
+build matches the new key. A build that misses
 says why before it compiles:
 
 ```text
