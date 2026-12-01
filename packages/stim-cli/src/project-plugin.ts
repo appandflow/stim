@@ -259,7 +259,7 @@ export interface ProjectPluginIosOffload {
 export interface ProjectPluginTargets {
   ios?: ProjectPluginIos;
   /**
-   * What every `stim doctor` of a project this plugin serves reports, for iOS, Android or both, before `ios.doctor`.
+   * What every `stim doctor` that checks a platform this plugin serves in the project reports, before `ios.doctor`.
    * Default: no findings. Stim never calls it in a built-in project folder or for a machine-access request. It has the
    * 30-second limit and the failure finding of `ios.doctor`, and its host is bound to the project root.
    */

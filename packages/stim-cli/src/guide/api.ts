@@ -420,8 +420,8 @@ shipped plugin that is off refuses with the stim settings set plugins
 command that turns it on.
 
 A 2 manifest may name module without targets.ios. The factory may return a
-top-level doctor(), with or without ios: every stim doctor in a folder the
-plugin serves reports it, ios.doctor only an iOS doctor. Same 30-second
+top-level doctor(), with or without ios: a stim doctor that checks a
+platform the plugin serves there reports it, ios.doctor only an iOS doctor. Same 30-second
 limits and code rule; never in a built-in project folder or for a machine
 access request.
 

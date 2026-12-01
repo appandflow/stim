@@ -226,10 +226,13 @@ release like the other two.
   maintainer's words: allowing `module` on any 2 manifest and leaving each
   load site to require its member; the member name `doctor` and its shape,
   that of `ios.doctor`; running it for every doctor of a folder the plugin
-  serves while `ios.doctor` runs only when the doctor checks iOS; running
+  serves while `ios.doctor` runs only when the doctor checks iOS, so a
+  plugin with no `targets` gets no doctor; running
   both in one worker for an iOS doctor and the top-level one in its own
-  worker otherwise; reporting nothing in a built-in project folder; skipping
-  it when the supplied path cannot be verified; and ignoring a `module` a 1
+  worker otherwise; reporting nothing in a built-in project folder, judged
+  from the supplied path, or from the resolved root alone for `--platform
+android`, whose project selection drops the supplied path; skipping it
+  when the supplied path cannot be verified; and ignoring a `module` a 1
   manifest names, as before.
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a

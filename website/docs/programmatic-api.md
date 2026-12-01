@@ -132,8 +132,9 @@ in `stim guide api`.
 A `project` plugin teaches Stim to recognise a project type it does not
 bundle, such as a Godot game. Its `package.json` names the type and the files
 that mark a project root, and can declare the command that builds the project
-for Android. A plugin that also builds for iOS ships a module that Stim
-imports only in a project of that type.
+for Android. A plugin that also builds for iOS, or gives a doctor or a
+cleaner of its own, ships a module that Stim imports only in a project of
+that type.
 
 ```json
 {
@@ -342,8 +343,7 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
 #### A doctor of its own
 
 A `kinds.project` 2 manifest may name a `module` without declaring
-`targets.ios`, for a plugin that builds only for Android or only cleans its
-build folders. The object `createProjectPlugin(host)` returns can give a
+`targets.ios`, for a plugin that builds only for Android. The object `createProjectPlugin(host)` returns can give a
 top-level `doctor`, with or without `ios`:
 
 ```js
@@ -353,8 +353,9 @@ async doctor() {
 },
 ```
 
-- Every `stim doctor` in a folder the plugin serves reports its findings,
-  with or without `--platform`. `ios.doctor` still runs only when the doctor
+- Every `stim doctor` that checks a platform the plugin serves in that
+  folder reports its findings, with or without `--platform`; a plugin with
+  no `targets` serves none, so it gets no doctor. `ios.doctor` still runs only when the doctor
   checks iOS, after the top-level one and in the same worker.
 - Otherwise it runs in a fresh worker whose `host.root` is the project root.
   Startup and the call have the 30-second limits, a failure reports that the
