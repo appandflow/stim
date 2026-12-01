@@ -157,7 +157,12 @@ test('a device booted again after idle shutdown gets one activity window without
   expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios?.bootedAgainAt).toBeUndefined();
 
   vi.setSystemTime(Date.now() + MINUTE_MS);
-  await pass(false);
+  expect(await pass(false)).toEqual([
+    expect.objectContaining({
+      outcome: 'active',
+      lastActivity: expect.objectContaining({ basis: 'device booted again' }),
+    }),
+  ]);
   expect(readDeviceIdleShutdowns(readWorkspaceState(root)).ios?.bootedAgainAt).toBeUndefined();
   expect(tornDown).toHaveLength(1);
   expect(await pass(true, undefined, log)).toEqual([

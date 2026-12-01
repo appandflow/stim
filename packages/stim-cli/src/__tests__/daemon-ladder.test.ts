@@ -32,6 +32,7 @@ import {
   readArchives,
   readDormantStage,
   readIdleStage,
+  readInteractions,
   readJsonObject,
   workspaceLightenedFile,
 } from '@stim-cli/core/state';
@@ -86,6 +87,7 @@ import {
   LADDER_CLOCK_SLOTS,
 } from '../daemon/disk-owner.ts';
 import * as daemonMeasure from '../daemon/measure.ts';
+import * as focusProbe from '../daemon/probe.ts';
 import * as diskBudget from '../stimd/passes/budget.ts';
 import { useShippedFixture } from './_shipped-plugin.ts';
 
@@ -463,6 +465,64 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(sims.find((sim) => sim.udid === old.udid)?.state).toBe('Shutdown');
     expect(existsSync(old.outputs)).toBe(true);
     expect(sims.find((sim) => sim.udid === recent.udid)?.state).toBe('Booted');
+  });
+
+  test('a stim gc --dry-run at normal pressure counts a focused simulator window without recording it', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
+    const old = withOutputs('old', 70 * MINUTE_MS);
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue([
+      { volume: '/', freeMb: 500 * 1024, device: statSync(home).dev },
+    ]);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({
+      level: 'normal',
+      availableBytes: 8 * GIB,
+      totalBytes: 16 * GIB,
+    });
+    vi.spyOn(focusProbe, 'probeFocusedDeviceUse').mockResolvedValue({ platform: 'ios', udid: old.udid, idleMs: 0 });
+    const measureTick = daemonMeasure.measureTick;
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async (...args) => ({
+      ...(await measureTick(...args)),
+      sims,
+      devices: await devicesNow(),
+    }));
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([]);
+    expect(readInteractions(readWorkspaceState(old.root))).toEqual({});
+  });
+
+  test('a stim gc --dry-run at normal pressure reports a workspace whose simulators cannot be listed', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
+    const old = withOutputs('old', 20 * MINUTE_MS);
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockResolvedValue({
+      measurement: {
+        disk,
+        memory,
+        load1: 0,
+        cores: 8,
+        bootedSimulators: null,
+        runningEmulators: null,
+        interaction: null,
+      },
+      sims: null,
+      simsError: 'simctl list timed out',
+      devices: [],
+    });
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({
+        target: old.root,
+        outcome: 'failed',
+        detail: expect.stringContaining('simctl list timed out'),
+      }),
+    ]);
   });
 
   test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {

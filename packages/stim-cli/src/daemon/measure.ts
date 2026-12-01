@@ -27,6 +27,8 @@ export interface TickMeasurement {
   simsError: string | null;
   /** This home's booted owned simulators and running owned emulators, with their activity. */
   devices: OwnedDeviceActivity[];
+  /** The workspaces whose device a person used in the focused window, and when; recorded only with `record`. */
+  focused?: { root: string; at: number }[];
 }
 
 /** Available memory from `vm_stat`: free, inactive and speculative pages. */
@@ -139,19 +141,22 @@ async function listSimsRetryingTimeout(signal: AbortSignal | undefined): Promise
 /**
  * One tick's measurement: free disk on the volumes Stim writes to, memory, load, one `simctl list` when a workspace
  * owns a simulator, the owned devices' activity (with one `adb devices` when a workspace owns an emulator), and,
- * unless `probe` is false, the focused Simulator or emulator window a person is using.
+ * unless `probe` is false, the focused Simulator or emulator window a person is using, written to each workspace's
+ * state unless `record` is false.
  */
 export async function measureTick(
   config: Config | null,
   now: number,
   {
     probe = true,
+    record = true,
     signal,
     operation,
     disk: measuredDisk,
     appleServices: sampleAppleServices = false,
   }: {
     probe?: boolean;
+    record?: boolean;
     appleServices?: boolean;
     signal?: AbortSignal;
     operation?: StimContext;
@@ -193,11 +198,12 @@ export async function measureTick(
   const use = probe ? await probeFocusedDeviceUse({ signal }) : null;
   const used = use ? focusedSlots(use, config, devices) : [];
   const usedAt = use ? new Date(now - use.idleMs).toISOString() : '';
-  await recordFocusedUse(used, usedAt);
+  if (record) await recordFocusedUse(used, usedAt);
   return {
     sims,
     simsError,
     devices,
+    focused: use ? used.map(({ root }) => ({ root, at: now - use.idleMs })) : [],
     measurement: {
       ...(appleServices ? { appleServices } : {}),
       disk,

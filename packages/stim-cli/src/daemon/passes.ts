@@ -25,6 +25,7 @@ import { createFingerprintPrecompute, type PrecomputeInput } from './fingerprint
 import { configuredDaemonMode, daemonMode } from './mode.ts';
 import { runIdlePass, type IdlePassInput } from './idle.ts';
 import { runServiceStopPass } from './service-stops.ts';
+import { SIMS_UNLISTED } from '../policy/idle.ts';
 import { watchedStep } from './step-timing.ts';
 import { migrateNoindexFolders } from '../workspace/noindex-folders.ts';
 import { idleOutputBytes, runLadder } from './ladder.ts';
@@ -826,17 +827,20 @@ export async function previewIdleStage(operation?: StimContext): Promise<DaemonL
   const config = loadConfig();
   if (!config || daemonMode(operation?.env ?? process.env, config) !== 'on') return [];
   const now = Date.now();
-  const measured = await measureTick(config, now, { probe: false, signal: operation?.signal, operation });
+  const measured = await measureTick(config, now, { record: false, signal: operation?.signal, operation });
   const entries = await runIdlePass({
     config,
     now,
     sims: measured.sims,
     simsError: measured.simsError,
     devices: measured.devices,
+    focused: measured.focused ?? [],
     act: false,
     log: () => {},
     ...(operation ? { operation } : {}),
   });
+  for (const entry of entries)
+    if (entry.outcome === 'kept' && entry.detail.startsWith(SIMS_UNLISTED)) entry.outcome = 'failed';
   return idleStageActions(entries, config, undefined, operation);
 }
 
@@ -879,7 +883,7 @@ export async function runForcedLadder({
   const config = loadConfig();
   if (!config) return null;
   const now = Date.now();
-  const measured = await measureTick(config, now, { probe: act });
+  const measured = await measureTick(config, now, { record: act });
   const { thresholds } = diskThresholds(config);
   const pressure = classifyPressure({
     ...measured.measurement,
@@ -897,6 +901,7 @@ export async function runForcedLadder({
       sims: measured.sims,
       simsError: measured.simsError,
       devices: measured.devices,
+      focused: measured.focused ?? [],
       log,
       ...(protectedRoot ? { protectedRoot } : {}),
       ...(operation ? { operation } : {}),
