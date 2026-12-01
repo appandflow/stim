@@ -20,6 +20,14 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 const fsHooks = vi.hoisted(
   (): {
@@ -1077,3 +1085,79 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     },
   );
 });
+
+describe.skipIf(process.platform === 'win32')(
+  'a target/ the manifest of a shipped plugin that is off declares (skipped on win32)',
+  () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = join(target, 'target');
+      for (const path of [
+        'debug/.fingerprint/unit',
+        'debug/deps',
+        'debug/fixture-locks',
+        'fixture-swept/debug/.fingerprint',
+      ])
+        mkdirSync(join(dir, path), { recursive: true });
+      writeFileSync(join(dir, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+      writeFileSync(join(dir, 'debug', '.cargo-lock'), '');
+      writeFileSync(join(dir, 'debug', 'fixture.lock'), '');
+      writeFileSync(join(dir, 'debug', 'fixture-locks', 'unit.flock'), '');
+      writeFileSync(join(dir, 'debug', 'app'), 'binary');
+      writeFileSync(join(dir, 'fixture-swept', 'debug', 'app'), 'swept');
+      ageTree(dir);
+      stubProcesses({});
+    });
+
+    test("the remover leaves the plugin's kept files and unentered folders, and its notProfiles folder is no profile", async () => {
+      const trimmed = await trimCargoTarget(dir, { needBytes: 0 });
+
+      expect(trimmed).toMatchObject({ removed: ['debug'], kept: [] });
+      expect(readdirSync(join(dir, 'debug')).toSorted()).toEqual(['.cargo-lock', 'fixture-locks', 'fixture.lock']);
+      expect(existsSync(join(dir, 'debug', 'fixture-locks', 'unit.flock'))).toBe(true);
+      expect(existsSync(join(dir, 'fixture-swept', 'debug', 'app'))).toBe(true);
+    });
+
+    test("the plugin's use record keeps the target from the trims and the whole delete, since only its module reads it", async () => {
+      writeFileSync(join(dir, 'fixture-ledger.json'), '{}');
+      ageTree(dir);
+      const why =
+        "Fixture's fixture-ledger.json dates its use, and only the plugin @stim-cli/plugin-fixture's code, which Stim does not load here, reads it";
+
+      expect(await trimCargoTarget(dir, { needBytes: 0 })).toMatchObject({ removed: [], kept: [why] });
+      expect(await deleteCargoTarget(dir, { idleMs: DAY })).toMatchObject({ removed: [], kept: [why] });
+      expect(existsSync(join(dir, 'debug', 'app'))).toBe(true);
+    });
+
+    test('a target holding an entry the plugin owns with no project beside it stays whole', async () => {
+      mkdirSync(join(dir, 'fixture-receipts'));
+      writeFileSync(join(dir, 'fixture-receipts', 'r.json'), '{}');
+      ageTree(dir);
+
+      const result = await deleteCargoTarget(dir, { idleMs: DAY });
+
+      expect(result).toMatchObject({
+        removed: [],
+        kept: ["it holds Fixture's fixture-receipts but no Fixture app beside it, so it may be shared by Fixture apps"],
+      });
+      expect(existsSync(join(dir, 'fixture-receipts', 'r.json'))).toBe(true);
+    });
+
+    test("the project's own target/ is build output, and Stim keeps it whole instead of running the plugin's code", async () => {
+      rmSync(join(dir, 'CACHEDIR.TAG'));
+      writeFileSync(join(target, FIXTURE_MARKER), '');
+      ageTree(dir);
+
+      expect(await cargoTargetDirsAsync(target)).toEqual([dir]);
+      const result = await deleteCargoTarget(dir, { idleMs: DAY });
+
+      expect(result).toMatchObject({
+        removed: [],
+        kept: [
+          "it is the target/ of the Fixture project beside it, which the plugin @stim-cli/plugin-fixture declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here",
+        ],
+      });
+      expect(existsSync(join(dir, 'debug', 'app'))).toBe(true);
+    });
+  },
+);

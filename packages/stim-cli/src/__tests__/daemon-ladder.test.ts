@@ -87,6 +87,14 @@ import {
 } from '../daemon/disk-owner.ts';
 import * as daemonMeasure from '../daemon/measure.ts';
 import * as diskBudget from '../stimd/passes/budget.ts';
+import { useShippedFixture } from './_shipped-plugin.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -2095,11 +2103,14 @@ describe('the pressure ladder', () => {
     expect(pass.pressure.level).toBe('normal');
   });
 
-  test("the last rung reports Exact's shared cache with the command that clears it, and records no clean of it", async () => {
+  test("the last rung reports Exact's shared cache and a shipped plugin's, on or off, with the command that clears each, and records no clean", async () => {
     vi.stubEnv('USERPROFILE', home);
     const exact = join(home, '.cache', 'exact');
-    mkdirSync(exact, { recursive: true });
-    writeFileSync(join(exact, 'toolchain'), 'x'.repeat(4096));
+    const fixture = join(home, '.cache', 'fixture');
+    for (const cache of [exact, fixture]) {
+      mkdirSync(cache, { recursive: true });
+      writeFileSync(join(cache, 'toolchain'), 'x'.repeat(4096));
+    }
     setExecutor({ ...getExecutor(), findExecutable: () => null });
     vi.spyOn(runningFrom, 'readRunningProcessesAsync').mockResolvedValue({
       commands: [{ pid: process.pid, line: 'node vitest' }],
@@ -2129,6 +2140,12 @@ describe('the pressure ladder', () => {
         outcome: 'kept',
         bytes: 0,
         detail: expect.stringContaining(`; Stim only reports it: rm -rf ${exact} (when no Exact build runs)`),
+      }),
+      expect.objectContaining({
+        rung: 9,
+        target: `Fixture's shared cache (${fixture})`,
+        outcome: 'kept',
+        detail: expect.stringContaining(`; Stim only reports it: rm -rf ${fixture} (when no Fixture build runs)`),
       }),
     ]);
     expect(pass.actions.filter((action) => action.kind === 'clean-tool-cache')).toEqual([]);

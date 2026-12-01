@@ -319,11 +319,7 @@ export async function regenerableDirProblem(
   const unignored = await gitQuietAsync(root, ['ls-files', '--others', '--exclude-standard', '--', rel], { signal });
   if (unignored === null) return 'git cannot tell whether it ignores every file in it';
   if (unignored.trim()) return 'it holds files git does not ignore';
-  if (
-    processes &&
-    cargoName(basename(path)) &&
-    (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)
-  ) {
+  if (processes && cargoName(basename(path)) && (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)) {
     const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);
     const running = runningFromReason(dirname(path), others);
     if (running) return `its app may be in use: ${running.replace(/ it\b/, ' its app')}`;

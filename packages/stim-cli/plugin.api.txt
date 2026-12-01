@@ -273,6 +273,7 @@
 [project] export type ProjectContractOptions
 [project] export type ProjectContractResult
 [project] export type ProjectPluginAndroidTarget
+[project] export type ProjectPluginCache
 [project] export type ProjectPluginCommand
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
@@ -280,6 +281,7 @@
 [project] export type ProjectPluginIosTarget
 [project] export type ProjectPluginManifest
 [project] export type ProjectPluginModule
+[project] export type ProjectPluginOutput
 [project] export type ProjectPluginTargets
 [project] interface ProjectContractOptions {
 [project] interface ProjectContractOptions { @@1 baseDir: string;
@@ -293,6 +295,10 @@
 [project] interface ProjectPluginAndroidTarget { @@2 debug: ProjectPluginCommand;
 [project] interface ProjectPluginAndroidTarget { @@2 output: "apk";
 [project] interface ProjectPluginAndroidTarget { @@2 release?: ProjectPluginCommand;
+[project] interface ProjectPluginCache {
+[project] interface ProjectPluginCache { @@1 inHome: readonly string[];
+[project] interface ProjectPluginCache { @@1 label: string;
+[project] interface ProjectPluginCache { @@1 note: string;
 [project] interface ProjectPluginFinding {
 [project] interface ProjectPluginFinding { @@1 detail: string;
 [project] interface ProjectPluginFinding { @@1 fix: string | null;
@@ -339,15 +345,30 @@
 [project] interface ProjectPluginIos { @@3 message: string;
 [project] interface ProjectPluginIos { @@3 remedy: string;
 [project] interface ProjectPluginManifest {
+[project] interface ProjectPluginManifest { @@1 caches?: readonly ProjectPluginCache[];
+[project] interface ProjectPluginManifest { @@1 headroomGb?: {
 [project] interface ProjectPluginManifest { @@1 id: string;
 [project] interface ProjectPluginManifest { @@1 markers: readonly string[];
 [project] interface ProjectPluginManifest { @@1 module?: string;
 [project] interface ProjectPluginManifest { @@1 name: string;
+[project] interface ProjectPluginManifest { @@1 outputs?: readonly ProjectPluginOutput[];
 [project] interface ProjectPluginManifest { @@1 targets?: {
 [project] interface ProjectPluginManifest { @@2 android?: ProjectPluginAndroidTarget;
+[project] interface ProjectPluginManifest { @@2 android?: number;
 [project] interface ProjectPluginManifest { @@2 ios?: ProjectPluginIosTarget;
+[project] interface ProjectPluginManifest { @@2 ios?: number;
 [project] interface ProjectPluginModule {
 [project] interface ProjectPluginModule { @@1 createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets | Promise<ProjectPluginTargets>;
+[project] interface ProjectPluginOutput {
+[project] interface ProjectPluginOutput { @@1 beside: readonly string[];
+[project] interface ProjectPluginOutput { @@1 deletedWhole?: boolean;
+[project] interface ProjectPluginOutput { @@1 dir: string;
+[project] interface ProjectPluginOutput { @@1 keptFiles?: readonly string[];
+[project] interface ProjectPluginOutput { @@1 notCopied?: string;
+[project] interface ProjectPluginOutput { @@1 notProfiles?: readonly string[];
+[project] interface ProjectPluginOutput { @@1 ownedEntries?: readonly string[];
+[project] interface ProjectPluginOutput { @@1 unenteredDirs?: readonly string[];
+[project] interface ProjectPluginOutput { @@1 useRecord?: string;
 [project] interface ProjectPluginTargets {
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;
 [project] type Awaitable<T> = T | Promise<T>;

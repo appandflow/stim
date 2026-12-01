@@ -144,17 +144,17 @@ const DETECTION_FILES = [
   'package.swift',
   'app.json',
 ];
-let detection: { from: readonly unknown[]; files: ReadonlySet<string> } | null = null;
+let detectionRead: { from: readonly unknown[]; files: ReadonlySet<string> } | null = null;
 
 /** `DETECTION_FILES` and every marker a project type or plugin manifest declares, Stim ships the plugin enabled or not. */
 function detectionFiles(): ReadonlySet<string> {
   const from = projectOutputs();
-  if (detection?.from !== from)
-    detection = {
+  if (detectionRead?.from !== from)
+    detectionRead = {
       from,
       files: new Set([...DETECTION_FILES, ...from.flatMap(({ markers }) => markers.map((name) => name.toLowerCase()))]),
     };
-  return detection.files;
+  return detectionRead.files;
 }
 const PROJECT_FOLDERS = ['apps', 'examples', 'packages'];
 const PROJECT_FOLDER_ENTRIES = 50;

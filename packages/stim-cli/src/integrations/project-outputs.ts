@@ -95,9 +95,7 @@ export function projectOutputs(): readonly ProjectOutputs[] {
   const enabled = configuredProjectPlugins();
   if (read?.enabled === enabled) return read.outputs;
   const directories = enabled.flatMap(({ reference, package: pkg, project }) =>
-    project && shippedPluginName(reference) === null
-      ? [fromManifest(pkg, project)]
-      : [],
+    project && shippedPluginName(reference) === null ? [fromManifest(pkg, project)] : [],
   );
   const shipped = shippedProjectPlugins(bundled).map(({ package: pkg, project }) => fromManifest(pkg, project));
   read = { enabled, outputs: [...BUILT_IN, ...shipped, ...directories] };

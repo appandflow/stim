@@ -366,7 +366,11 @@ const fileName = (value: unknown): value is string =>
   typeof value === 'string' && value !== '' && value !== '.' && value !== '..' && !NOT_A_FILE_NAME.test(value);
 
 const oneLine = (value: unknown, min: number, max: number): value is string =>
-  typeof value === 'string' && value.length >= min && value.length <= max && value === value.trim() && !/\p{C}/u.test(value);
+  typeof value === 'string' &&
+  value.length >= min &&
+  value.length <= max &&
+  value === value.trim() &&
+  !/\p{C}/u.test(value);
 
 function namesError(value: unknown, at: string, min: number, max: number): string | null {
   return Array.isArray(value) && value.length >= min && value.length <= max && value.every(fileName)
@@ -438,19 +442,22 @@ function projectDataError(block: Record<string, unknown>, version: unknown): str
   if (!keys.length) return null;
   if (version !== PROJECT_API_VERSION)
     return `stimPlugin.project.${keys[0]} needs "stimPlugin": { "kinds": { "project": ${PROJECT_API_VERSION} } }`;
-  const list = (key: 'outputs' | 'caches', check: (entry: unknown, at: string) => string | null): string | null => {
-    const value = block[key];
-    const at = `stimPlugin.project.${key}`;
-    if (value === undefined) return null;
-    if (!Array.isArray(value) || value.length > MAX_DECLARED) return `${at} must be an array of at most ${MAX_DECLARED}`;
-    return value.map((entry, index) => check(entry, `${at}[${index}]`)).find((error) => error !== null) ?? null;
-  };
   return (
-    list('outputs', outputError) ??
-    list('caches', cacheError) ??
+    (block.outputs === undefined ? null : listError(block.outputs, 'stimPlugin.project.outputs', outputError)) ??
+    (block.caches === undefined ? null : listError(block.caches, 'stimPlugin.project.caches', cacheError)) ??
     (block.headroomGb === undefined ? null : headroomError(block.headroomGb, 'stimPlugin.project.headroomGb'))
   );
 }
+
+function listError(value: unknown, at: string, check: (entry: unknown, at: string) => string | null): string | null {
+  if (!Array.isArray(value) || value.length > MAX_DECLARED) return `${at} must be an array of at most ${MAX_DECLARED}`;
+  return value.map((entry, index) => check(entry, `${at}[${index}]`)).find((error) => error !== null) ?? null;
+}
+
+const isOutputs = (value: unknown): value is ProjectPluginOutput[] => listError(value, '', outputError) === null;
+const isCaches = (value: unknown): value is ProjectPluginCache[] => listError(value, '', cacheError) === null;
+const isHeadroom = (value: unknown): value is NonNullable<ProjectPluginManifest['headroomGb']> =>
+  headroomError(value, '') === null;
 
 /**
  * The file `module` names in the plugin directory `dir`, both resolved through symbolic links, or why it is not a file
@@ -575,9 +582,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           markers,
           ...(ios && typeof module === 'string' ? { module } : {}),
           ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}),
-          ...(outputs === undefined ? {} : { outputs: outputs as ProjectPluginOutput[] }),
-          ...(caches === undefined ? {} : { caches: caches as ProjectPluginCache[] }),
-          ...(headroomGb === undefined ? {} : { headroomGb: headroomGb as ProjectPluginManifest['headroomGb'] }),
+          ...(isOutputs(outputs) ? { outputs } : {}),
+          ...(isCaches(caches) ? { caches } : {}),
+          ...(isHeadroom(headroomGb) ? { headroomGb } : {}),
         }
       : null,
   };

@@ -423,7 +423,8 @@ export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
     });
   for (const cache of projectOutputs().flatMap(({ caches }) => caches)) {
     const path = join(homedir(), ...cache.inHome);
-    if (existsSync(path) && !reported.some((each) => each.path === path)) reported.push({ label: cache.label, path, command: `rm -rf ${path} ${cache.note}` });
+    if (existsSync(path) && !reported.some((each) => each.path === path))
+      reported.push({ label: cache.label, path, command: `rm -rf ${path} ${cache.note}` });
   }
   return reported;
 }

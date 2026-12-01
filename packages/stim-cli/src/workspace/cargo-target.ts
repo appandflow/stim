@@ -34,13 +34,13 @@ interface OutputRules {
   notProfiles: ReadonlySet<string>;
 }
 
-let rules: { from: readonly ProjectOutputs[]; rules: OutputRules } | null = null;
+let rulesRead: { from: readonly ProjectOutputs[]; rules: OutputRules } | null = null;
 
 function outputRules(): OutputRules {
   const from = projectOutputs();
-  if (rules?.from === from) return rules.rules;
+  if (rulesRead?.from === from) return rulesRead.rules;
   const declared = from.flatMap((project) => project.outputs.map((output) => ({ project, output })));
-  rules = {
+  rulesRead = {
     from,
     rules: {
       declared,
@@ -49,7 +49,7 @@ function outputRules(): OutputRules {
       notProfiles: new Set(declared.flatMap(({ output }) => output.notProfiles)),
     },
   };
-  return rules.rules;
+  return rulesRead.rules;
 }
 
 /**
@@ -220,7 +220,10 @@ function fingerprintDir(profile: string): boolean {
   }
 }
 
-function profilePaths(target: string, { notProfiles }: OutputRules): { profiles: string[]; extras: Set<string> } | null {
+function profilePaths(
+  target: string,
+  { notProfiles }: OutputRules,
+): { profiles: string[]; extras: Set<string> } | null {
   const profiles: string[] = [];
   const extras = new Set<string>();
   const top = subdirectories(target);
