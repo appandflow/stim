@@ -142,7 +142,6 @@ test('no module is imported in a root of another project type, by any registry m
   const rn = JSON.stringify({ dependencies: { 'react-native': '0.81.0' } });
   const expo = { 'package.json': JSON.stringify({ dependencies: { expo: '57.0.0' } }), 'app.json': '{}' };
   const nativeAndroid = { 'settings.gradle.kts': '', gradlew: '' };
-  const exact = { 'exact.mjs': '', 'app.json': JSON.stringify({ app: { id: 'com.example.exact' } }) };
   const xcodeProject = readFileSync(
     new URL('../../../../test/e2e/native/fixtures/xcode/NativeAcceptance.xcodeproj/project.pbxproj', import.meta.url),
     'utf8',
@@ -158,8 +157,6 @@ test('no module is imported in a root of another project type, by any registry m
     root('native-android-with-marker', { ...nativeAndroid, [MARKER]: '' }),
     root('swift', { 'Package.swift': '' }),
     root('swift-with-marker', { 'Package.swift': '', [MARKER]: '' }),
-    root('exact', exact),
-    root('exact-with-marker', { ...exact, [MARKER]: '' }),
     root('react-native/ios', { [MARKER]: '' }),
     root('expo/android', { [MARKER]: '', 'package.json': '{}' }),
     root('macos-xcode', { 'App.xcodeproj/project.pbxproj': xcodeProject, [MARKER]: '' }),
@@ -494,14 +491,6 @@ test('a plugin with an Android and an iOS target imports no module for an Androi
   if ('load' in android) await android.load(resolved(own));
   expect(existsSync(sentinel)).toBe(false);
 
-  const exact = root('exact', {
-    'exact.mjs': '',
-    'app.json': JSON.stringify({ app: { id: 'com.example.exact' } }),
-    [MARKER]: '',
-  });
-  expect(projectRegistry.selectAndroid(exact)).toMatchObject({ id: 'plugin-project' });
-  const exactDoctors = await projectRegistry.selectDoctor(exact).load();
-  for (const doctor of exactDoctors) await doctor.inspect(doctorContext(exact));
   const swift = root('swift', { 'Package.swift': '', [MARKER]: '' });
   expect(projectRegistry.selectAndroid(swift)).toMatchObject({ id: 'plugin-project' });
   const doctor = projectRegistry.selectDoctor(swift);

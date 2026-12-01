@@ -91,7 +91,7 @@ A plugin is a package that implements a plugin kind: `cache-provider`,
 with the `cache.provider` setting, and a machine lists project plugins in the
 `plugins` setting. Stim bundles the `local` and `tailscale` transports and the
 `agent-device` agent driver; other transports and drivers are not loaded yet.
-Stim also ships the `godot` project plugin, which stays off until the
+Stim also ships the `godot` and `exact` project plugins, each off until the
 `plugins` setting names it.
 Only the `cache-provider` contract is stable in 2.x; the other kinds are
 experimental, and their contracts may change in a minor release.
@@ -261,7 +261,7 @@ the plugin's own module:
   commands and Android-only doctor leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
-  Native, Expo and their conventional native subfolders, Exact, Swift packages,
+  Native, Expo and their conventional native subfolders, Swift packages,
   native Android projects with Gradle settings and a wrapper, and Xcode
   containers, including macOS-only ones and those without a runnable iOS
   scheme. Stim also skips the module when it cannot read files needed for

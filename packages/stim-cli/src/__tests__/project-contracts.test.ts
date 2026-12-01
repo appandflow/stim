@@ -10,7 +10,7 @@ import { analyzeStimVersions } from '../diagnostics/stim-installations.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { createProjectRegistry, type ProjectIntegration } from '../integrations/project-registry.ts';
 import { projectIntegrations, projectRegistry } from '../integrations/projects.ts';
-import { getProject } from '../workspace/config.ts';
+import { getProject, writeConfigSetting } from '../workspace/config.ts';
 import { nativeIosFixture } from './_native-ios-project.ts';
 import { nativeAndroidFixture } from './_native-android-project.ts';
 import { makeExecutor } from './_factories.ts';
@@ -157,6 +157,7 @@ test('doctor in an Exact app notes how stim ios builds and launches it', async (
   mkdirSync(exact);
   writeFileSync(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
   writeFileSync(join(exact, 'exact.mjs'), '');
+  writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   const doctor = doctorOp(() => analyzeStimVersions('1.2.3', '/tools/stim', []), 'linux', {
     findProjectRoot: () => exact,
     selectDoctor: projectRegistry.selectDoctor,

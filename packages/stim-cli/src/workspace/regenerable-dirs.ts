@@ -161,12 +161,12 @@ const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutpu
 /**
  * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a plugin
  * Stim ships, whether `plugins` names it or not, or of a plugin directory `plugins` names, and none of the files by
- * which a built-in integration recognises a folder (an app `package.json`, Exact's `exact.mjs` and `app.json`, a
- * `Package.swift`, Gradle settings and wrapper, an Xcode container). The fixed build-output names are another
+ * which a built-in integration recognises a folder (an app `package.json`, a `Package.swift`, Gradle settings and
+ * wrapper, an Xcode container) or an Exact app's `exact.mjs` and `app.json`. The fixed build-output names are another
  * framework's there: in a Godot project `android/build` is the editable Android build template.
  */
 function* pluginOnlyReads(root: string): DirReads<boolean> {
-  const plugins = projectOutputs().filter(({ plugin }) => plugin !== undefined);
+  const plugins = projectOutputs();
   if (!plugins.length) return false;
   const names = yield* namesIn(root);
   if (!plugins.some(({ markers }) => markers.every((marker) => names.includes(marker)))) return false;

@@ -13,10 +13,7 @@ import {
 import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 useShippedFixture(shipped);
 
 describe('scanEntryValid with a hand-edited scan result', () => {

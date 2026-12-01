@@ -212,18 +212,25 @@ test('each workspace says its stage and how long it has been in it, and the idle
 });
 
 test.each([
-  ['expo', { 'package.json': { dependencies: { expo: '*' } }, 'app.json': { expo: { name: 'app' } } }],
-  ['exact', { 'package.json': { name: 'shop' }, 'app.json': { app: { id: 'com.example.shop' } }, 'exact.mjs': '' }],
-])('status detects the %s framework of an app registered only through a named port', async (kind, files) => {
+  ['expo', { 'package.json': { dependencies: { expo: '*' } }, 'app.json': { expo: { name: 'app' } } }, 'app: ? (expo)'],
+  [
+    'exact',
+    { 'package.json': { name: 'shop' }, 'app.json': { app: { id: 'com.example.shop' } }, 'exact.mjs': '' },
+    'project: Exact (plugin @stim-cli/plugin-exact)',
+  ],
+])('status detects the %s framework of an app registered only through a named port', async (kind, files, line) => {
   const app = join(tmpHome, `${kind}-app`);
   mkdirSync(app);
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(app, name), typeof body === 'string' ? body : JSON.stringify(body));
-  saveConfig(makeConfig({ version: 2, projects: { [app]: { metroPort: null, platforms: {}, ports: { web: 8900 } } } }));
+  saveConfig({
+    ...makeConfig({ version: 2, projects: { [app]: { metroPort: null, platforms: {}, ports: { web: 8900 } } } }),
+    plugins: ['exact'],
+  });
 
   const logs = await runStatus();
 
-  expect(logs).toContainEqual(expect.stringContaining(`app: ? (${kind})`));
+  expect(logs).toContainEqual(expect.stringContaining(line));
 });
 
 const GODOT_ANDROID = { android: { build: { debug: ['godot', '{output}'], output: 'apk' } } };
@@ -326,13 +333,6 @@ test.each([
     2,
     { module: 'plugin.mjs', targets: { ios: {}, ...GODOT_ANDROID } },
     'app: ? (bare)',
-  ],
-  [
-    'an Exact app that also holds the markers of an Android plugin',
-    { 'exact.mjs': '', 'app.json': JSON.stringify({ app: { id: 'com.example.exact' } }) },
-    1,
-    { targets: GODOT_ANDROID },
-    'app: ? (exact)',
   ],
 ])('status shows the app line for %s', async (_, files, kind, declared, line) => {
   const app = join(tmpHome, 'app');
@@ -1065,6 +1065,11 @@ test('status reports detected platforms and the dev server before a run, includi
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'shop' }));
   writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
   writeFileSync(join(root, 'exact.mjs'), '');
+  expect((await runStatusJson()).environments[0]).toMatchObject({ platforms: ['web'], devServer: false });
+  saveConfig({
+    ...makeConfig({ version: 2, projects: { [root]: { label: 'fresh', platforms: {} } } }),
+    plugins: ['exact'],
+  });
   expect((await runStatusJson()).environments[0]).toMatchObject({ platforms: ['ios', 'web'], devServer: false });
 });
 

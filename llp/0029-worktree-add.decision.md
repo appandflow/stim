@@ -101,8 +101,9 @@ carried ones is removed.
 
 The `target/` rule is data: an output a project type declares with a
 `notCopied` reason is left out beside its `beside` files, or when it holds one
-of its `ownedEntries`. The built-in Exact integration declares it, and so can
-a project plugin's manifest (LLP 0023, Project plugin manifest data), read
+of its `ownedEntries`. A project plugin's manifest declares it (LLP 0023,
+Project plugin manifest data), as the shipped `exact` plugin's does for an
+Exact app's `target/`, read
 from every plugin Stim ships whether `plugins` names it or not and from each
 plugin directory `plugins` names. Maintainer decision: "Yes, manifests only",
 2026-11-30

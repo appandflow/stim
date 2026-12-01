@@ -28,24 +28,27 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { runBootedParkedPass, shutDownDeferredIosSim } from '../daemon/booted-parked.ts';
 import { runIdlePass, type IdlePassInput } from '../daemon/idle.ts';
 import type { DaemonLog } from '../daemon/step-timing.ts';
-import { getProject, loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
+import { getProject, loadConfig, saveConfig, upsertProject, writeConfigSetting } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { LOCKED_REASON } from '../workspace/worktree.ts';
 import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { liveClaimOwner, writeDerivedData } from './_factories.ts';
 import { serveShareList, shareRow, type ShareListAnswer } from './_share-list-server.ts';
 
-vi.mock('../integrations/exact-clean.ts', async () => {
+vi.mock('../integrations/plugin-module.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../integrations/plugin-module.ts')>();
   const fs = await import('node:fs');
   const path = await import('node:path');
   return {
-    exactClean: vi.fn<typeof import('../integrations/exact-clean.ts').exactClean>(
-      async (app, { dryRun = false } = {}) => {
-        const remove = [path.join(app, 'target', 'debug')];
+    ...real,
+    pluginOutputMembers: (...args: Parameters<typeof real.pluginOutputMembers>) => ({
+      ...real.pluginOutputMembers(...args),
+      cleanOutput: async (dir: string, { dryRun = false }: { dryRun?: boolean }) => {
+        const remove = [path.join(dir, 'debug')];
         if (!dryRun) for (const entry of remove) fs.rmSync(entry, { recursive: true, force: true });
-        return { status: 'ok', remove, kept: [], held: [] };
+        return { status: 'ok' as const, remove, kept: [], held: [] };
       },
-    ),
+    }),
   };
 });
 
@@ -79,6 +82,7 @@ beforeEach(() => {
   const real = getExecutor();
   setExecutor({ ...real, runFileQuiet: (file) => (file === 'ps' ? '' : null) });
   saveConfig({ version: 2, projects: {}, repos: {} });
+  writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   sims = [];
   tornDown = [];
   vi.spyOn(teardown, 'teardownOwnedIosSim').mockImplementation(async (udid) => {

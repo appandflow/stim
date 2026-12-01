@@ -20,7 +20,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { readCreatedDevices, recordCreatedDevice } from '../devices/created-devices.ts';
 import { createOwnedIosSim } from '../devices/ios.ts';
 import { deleteOwnedIosSimNow, teardownOwnedIosSim } from '../devices/teardown.ts';
-import { EXACT_SIM_TARGET, exactOffloadPlan } from '../integrations/exact-offload.ts';
 import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
@@ -88,7 +87,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'stim-exact-worker-'));
   home = join(root, 'user');
   write(join(home, '.bun-1.4.2', 'bin', 'bun'), '#!/bin/sh\necho 1.4.2\n', 0o755);
-  write(join(home, '.cargo', 'bin', 'rustup'), `#!/bin/sh\necho ${EXACT_SIM_TARGET}\n`, 0o755);
+  write(join(home, '.cargo', 'bin', 'rustup'), '#!/bin/sh\necho aarch64-apple-ios-sim\n', 0o755);
   mkdirSync(join(home, '.cargo', 'hermes-lean-sys'));
   const pins = join(home, '.exact', 'exact2', 'pending');
   write(join(pins, 'scripts', 'app-cli.mjs'), '');
@@ -127,7 +126,7 @@ async function build(
     env = {},
     link = null,
   }: { project?: string; env?: Record<string, string>; link?: string | null } = {},
-): Promise<{ result: Record<string, unknown>; area: string }> {
+): Promise<{ result: Record<string, unknown>; area: string; records: Record<string, unknown>[] }> {
   const client = join(root, 'client');
   const blobs = join(root, 'blobs');
   for (const [path, text] of Object.entries(files))
@@ -139,15 +138,14 @@ async function build(
     const text = readFileSync(join(client, path), 'utf8');
     write(join(blobs, sha256.slice(0, 2), sha256), text);
   }
-  const fromPlan = project
-    ? exactOffloadPlan(join(client, project), { EXACT2: join(home, '.exact', 'exact2', sha) })
-    : null;
-  if (fromPlan && 'unsupported' in fromPlan) throw new Error(fromPlan.unsupported);
-  const planned = fromPlan
-    ? { ...fromPlan, link }
-    : { name: 'shop-app', exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: sha, url: null, env, link };
-  const { name, env: settings, link: sibling, ...pins } = planned;
-  const plugin = { id: 'exact', version: '1.0.0', pins, payload: { env: settings }, checkout: { name, sibling } };
+  const pins = { exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: sha, url: null };
+  const plugin = {
+    id: 'exact',
+    version: '1.0.0',
+    pins,
+    payload: { env },
+    checkout: { name: project ? 'app' : 'shop-app', sibling: link },
+  };
   const area = join(root, 'area');
   mkdirSync(area, { recursive: true });
   const job = {
@@ -179,9 +177,10 @@ async function build(
     return true;
   });
   await runOffloadWorker('build');
-  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
+  const records = lines.map((line) => JSON.parse(line));
+  const result = records.find((each) => each.type === 'result');
   if (result.code === 'worker-crashed') throw new Error(String(result.message));
-  return { result, area };
+  return { result, area, records };
 }
 
 const LAUNCHER = '#!/bin/sh\n# ensureBun("1.4.2")\nenv > env-seen.txt\nexit 3\n';
@@ -211,11 +210,16 @@ exit 1
 });
 
 test('the worker runs Exact without the simulator, the worker caches or Exact settings of its own environment', async () => {
-  const { result, area } = await build(
+  const { result, area, records } = await build(
     { 'exact.mjs': LAUNCHER, 'app.json': JSON.stringify({ env: ['API_URL', 'STORE_ID'] }) },
     { env: { API_URL: 'client-value' } },
   );
-  expect(result).toMatchObject({ ok: false, code: 'exact-build-failed' });
+  expect(JSON.stringify(records)).toContain('Exact Debug with exact.mjs');
+  expect(result).toMatchObject({
+    ok: false,
+    code: 'exact-build-failed',
+    message: 'The Exact build with exact.mjs failed.',
+  });
   expect(lstatSync(join(area, 'src')).isSymbolicLink()).toBe(true);
   const seen = Object.fromEntries(
     readFileSync(join(area, 'checkout', 'shop-app', 'env-seen.txt'), 'utf8')
@@ -287,7 +291,7 @@ test("the app's relative path to exact2 holds a checkout of the pinned commit in
     expect((await build({ 'exact.mjs': LAUNCHER, 'app.json': '{}' }, { link })).result).toMatchObject({
       ok: false,
       code: 'exact-tools',
-      message: /cannot place inside its build area|not an exact2 checkout this machine made/,
+      message: /cannot place inside its build area|not an Exact checkout this machine made/,
     });
 });
 

@@ -16,7 +16,7 @@ import { gcMarkFile, readGcMark, type Config } from '@stim-cli/core/state';
 import { outputMark, outputMarks, refreshCargoHolderMarks } from '../daemon/marks.ts';
 import { readMarkHealth } from '../daemon/mark-health.ts';
 import { refreshKnownMarks } from '../daemon/mark-refresh.ts';
-import { saveConfig } from '../workspace/config.ts';
+import { saveConfig, writeConfigSetting } from '../workspace/config.ts';
 import * as discovery from '../workspace/discovery.ts';
 import * as artifacts from '../stimd/passes/artifacts.ts';
 import { planCargoTargetsAtPressure, trimCargoTargetAction } from '../stimd/passes/cargo-target.ts';
@@ -124,6 +124,7 @@ test('a discovered nested app authorizes only its exact holder Cargo candidates 
 
 test('a discovered target whose Exact ledger is not a unit ledger is refused at pressure, not planned', async () => {
   await refresh();
+  writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   writeFileSync(join(target, '.exact-sweep.json'), '{"units":');
 
   const planned = await plan();

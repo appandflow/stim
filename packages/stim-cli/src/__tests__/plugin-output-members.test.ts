@@ -118,6 +118,28 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
     ]);
   });
 
+  test('a whole delete that dates no other use leaves its recent records to its own cleaner beside the target', async () => {
+    fixtureProject({ ledger: { debug: Date.now() - 1000 } });
+
+    const result = await deleteCargoTarget(target, {});
+
+    expect(result).toMatchObject({ removed: ['debug'], kept: [] });
+    expect(plugin.calls()).toEqual([
+      `cleanOutput ${target} true ${app} none`,
+      `cleanOutput ${target} false ${app} none`,
+    ]);
+  });
+
+  test('the same plugin named by its directory keeps the target on a recent record, before its cleaner', async () => {
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [shipped.dir] }));
+    fixtureProject({ ledger: { debug: Date.now() - 1000 } });
+
+    const result = await deleteCargoTarget(target, {});
+
+    expect(result).toMatchObject({ removed: [], kept: ['Fixture used it in that time'] });
+    expect(plugin.calls()).toEqual([`outputUse ${target}`]);
+  });
+
   test('a Cargo target/ that holds no record of it, and its own target/ in a trim, never load its module', async () => {
     fixtureProject();
     const other = join(base, 'crate', 'target');

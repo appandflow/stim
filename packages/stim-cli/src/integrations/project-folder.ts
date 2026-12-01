@@ -3,10 +3,6 @@ import { dirname, join, resolve } from 'node:path';
 import { projectRootDirectories } from '@stim-cli/core/state';
 import { declaresAppDependency } from '../workspace/project-files.ts';
 
-export function hasExactMarkers(root: string, exists: (path: string) => boolean = existsSync): boolean {
-  return exists(join(root, 'exact.mjs')) && exists(join(root, 'app.json'));
-}
-
 export function hasGradleMarkers(root: string, exists: (path: string) => boolean = existsSync): boolean {
   return (
     ['settings.gradle', 'settings.gradle.kts'].some((name) => exists(join(root, name))) &&
@@ -67,7 +63,6 @@ export function builtInProjectFolder(
       return { type: 'a native folder owned by a React Native or Expo project', nativeOwner: owner };
     }
   }
-  if (hasExactMarkers(root, existsOrThrow)) return { type: 'an Exact project' };
   if (existsOrThrow(join(root, 'Package.swift'))) return { type: 'a Swift package' };
   if (hasGradleMarkers(root, existsOrThrow)) return { type: 'a native Android project' };
   if (hasXcodeContainer(root, readdirSync(root))) return { type: 'an Xcode project' };

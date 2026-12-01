@@ -1,6 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { hasExactMarkers } from './project-folder.ts';
 import { nativeAndroidIntegration } from './native-android-discovery.ts';
 import {
   appProjectProblem,
@@ -26,6 +25,7 @@ import {
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
+  shippedPluginOffAt,
   type ProjectPluginEntry,
 } from './plugin-projects.ts';
 
@@ -91,8 +91,13 @@ const reactNativeProject: ProjectIntegration = {
       application: problem === null,
       ownedRoots: appOwnedRoots(root, manifest.pkg),
       platforms: (resolved) => nativeProjectIntegration(root).platforms(root, resolved),
+      // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
       validate: (operation) =>
-        operation === 'ios' || operation === 'android' || operation === 'dev-server' ? problem : undefined,
+        operation === 'ios' || operation === 'android' || operation === 'dev-server'
+          ? problem?.kind === 'not-an-app'
+            ? { ...problem, ...shippedPluginOffAt(root, bundledProjectIds()) }
+            : problem
+          : undefined,
       ios: async (settings) => (await import('./react-native-ios.ts')).reactNativeIosProject(root, settings),
       android: async (resolved) =>
         (await import('./react-native-android.ts')).reactNativeAndroidProject(root, resolved),
@@ -126,37 +131,6 @@ const swiftPackage: ProjectIntegration = {
   },
 };
 
-const exactApp: ProjectIntegration = {
-  id: 'exact',
-  inspect(root) {
-    if (!hasExactMarkers(root)) return null;
-    return {
-      root: 'explicit',
-      application: true,
-      platforms: () => ['ios'],
-      validate: (operation) => {
-        if (operation === 'ios') return null;
-        if (operation === 'android')
-          return {
-            kind: 'not-an-app',
-            message: `${root} is an Exact app, and Stim runs Exact apps on iOS simulators only.`,
-            remedy:
-              "Run stim ios to build and run it on this workspace's simulator; use Exact's own commands for Android.",
-          };
-        if (operation === 'dev-server')
-          return {
-            kind: 'not-an-app',
-            message: `${root} is an Exact app, which runs without a Metro dev server.`,
-            remedy: "Run stim ios to build and launch it on this workspace's simulator.",
-          };
-        return undefined;
-      },
-      ios: async () => (await import('./exact-ios.ts')).exactIosProject(root),
-      doctor: async () => (await import('./exact-ios.ts')).exactDoctor(),
-    };
-  },
-};
-
 const browserWeb: ProjectIntegration = {
   id: 'browser-web',
   inspect(root) {
@@ -176,7 +150,6 @@ export const projectIntegrations: readonly ProjectIntegration[] = [
   reactNativeProject,
   nativeAndroidIntegration,
   swiftPackage,
-  exactApp,
   pluginProjects,
   browserWeb,
   nativeXcodeProjectIntegration,

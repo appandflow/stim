@@ -34,7 +34,13 @@ export async function readIosBuildPlan(
         const selected = d.projectRegistry.selectIos(root, lexicalStart);
         if ('problem' in selected) return selected;
         moduleBuild = Boolean(selected.iosModulePackage);
-        return { load: (resolved) => selected.load(resolved.settings, scope) };
+        return {
+          load: async (resolved) => {
+            const project = await selected.load(resolved.settings, scope);
+            if (project.offloads) moduleBuild = false;
+            return project;
+          },
+        };
       },
       resolve: async (root, operationContext) => {
         const context = await projectSettingsContextAsync(root, d, {

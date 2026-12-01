@@ -56,9 +56,10 @@ import {
   sourceManifest,
   type NativeTransferFile,
 } from './native-source.ts';
-import { iosPlugin } from '../integrations/ios-plugins.ts';
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
+import { shippedProjectPlugins } from '../integrations/plugin-projects.ts';
+import { bundledProjectIds } from '../integrations/projects.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
@@ -318,11 +319,12 @@ const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 export function offerProblems(offer: BuildOffer, target: BuildTarget, named = false): OffloadProblem[] {
   const problems = toolchainMismatches(target, offer.toolchain);
   if (target.platform === 'ios' && target.plugin && offer.plugin) {
-    const builtIn = iosPlugin(target.plugin.id);
-    const owner = builtIn ? `${builtIn.name}'s` : `the ${target.plugin.id} plugin's`;
+    const { id } = target.plugin;
+    const name = shippedProjectPlugins(bundledProjectIds()).find(({ project }) => project.id === id)?.project.name;
+    const owner = name ? `${name}'s` : `the ${id} plugin's`;
     problems.push(
       ...offer.plugin.missing.map(({ reason, commands }) => ({
-        code: builtIn ? ('exact' as const) : ('plugin' as const),
+        code: 'plugin' as const,
         reason: `${reason} there (install: ${commands.join(' && ')})`,
         commands,
         lead: `install ${owner} ${reason.replace(/^no /, '')}`,

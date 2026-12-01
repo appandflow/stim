@@ -22,6 +22,8 @@ interface ProjectProblem {
 interface ProjectMatch {
   root: 'explicit' | 'candidate' | false;
   application: boolean;
+  /** The folder ends the search for a project root above it: a project of a type Stim serves only once turned on. */
+  stops?: boolean;
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
   iosModulePackage?: string;
@@ -272,6 +274,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
       if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
       if (matches.some((match) => match.root === 'explicit')) return candidates[0] ?? root;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
+      if (matches.some((match) => match.stops)) return candidates[0] ?? null;
     }
     return candidates[0] ?? null;
   }

@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, expect } from 'vitest';
+import { fileURLToPath } from 'node:url';
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest';
 
 export const FIXTURE_MARKER = 'fixture.cfg';
 
@@ -60,4 +61,35 @@ export function useShippedFixture(shipped: { dir: string }): { sentinel: () => s
     rmSync(shipped.dir, { recursive: true, force: true });
   });
   return { sentinel: () => sentinel };
+}
+
+/** The source of the Exact plugin Stim ships, `packages/plugin-exact`. */
+export const EXACT_PLUGIN_DIR: string = fileURLToPath(new URL('../../../plugin-exact', import.meta.url));
+
+/**
+ * Points `STIM_HOME` at a new home whose `plugins` turns on the shipped Exact plugin, for each test of the file that
+ * calls it at its top level.
+ */
+export function useExactPlugin(): void {
+  let home = '';
+  beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), 'stim-exact-home-'));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: ['exact'] }));
+    process.env.STIM_HOME = home;
+  });
+  afterEach(() => {
+    delete process.env.STIM_HOME;
+    rmSync(home, { recursive: true, force: true });
+  });
+}
+
+/** A `../shipped-plugins.ts` mock that ships the fixture at `shipped.dir` and the real Exact plugin. */
+export function shippedFixtureAndExact(shipped: { dir: string }): {
+  shippedPluginDir(name: string): string | null;
+  shippedPluginNames(): string[];
+} {
+  return {
+    shippedPluginDir: (name) => (name === 'fixture' ? shipped.dir : name === 'exact' ? EXACT_PLUGIN_DIR : null),
+    shippedPluginNames: () => ['exact', 'fixture'],
+  };
 }

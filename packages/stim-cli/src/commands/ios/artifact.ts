@@ -635,7 +635,7 @@ export async function acquireIosArtifact(
       fallBack(choice, choice, {
         code: 'no-remote-mac-took-it',
         candidates: asked,
-        remedy: asked.some((each) => each.code === 'exact-tools' || each.code === 'plugin-tools')
+        remedy: asked.some((each) => each.code === 'plugin-tools')
           ? 'Run the install command above on that machine, or rerun with --remote-build local.'
           : busyBuildMachineRemedy(buildMachine, asked),
       });

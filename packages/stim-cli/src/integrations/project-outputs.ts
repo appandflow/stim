@@ -1,13 +1,11 @@
 import { shippedPluginName, type BuildLedgerPlatform } from '@stim-cli/core/state';
 import type { ProjectPluginManifest } from '../project-plugin.ts';
-import { exactOutputMembers } from './exact-output-members.ts';
-import { exactOutputs } from './exact-outputs.ts';
 import { shippedProjectPlugins, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
 
 /** What a project type declares about the files its builds and tools write, as plain data core reads without its code. */
 export interface ProjectOutputs {
-  /** The project integration id it belongs to, as the project registry selects it. */
+  /** The plugin's project type id, `stimPlugin.project.id`. */
   id: string;
   /** The project type's name, as messages print it. */
   name: string;
@@ -17,12 +15,10 @@ export interface ProjectOutputs {
   outputs: readonly ProjectOutput[];
   /** Folders outside the project that the last rung of the pressure ladder reports and never deletes. */
   caches: readonly ProjectCache[];
-  /** What `stim status` prints in parentheses after an app of this type. */
-  statusLabel: string;
   /** The GB a cold local build writes per platform until the project has recorded builds. */
   headroomGb: Partial<Record<BuildLedgerPlatform, number>>;
-  /** The package of the project plugin whose manifest declares it; absent for a project type Stim bundles. */
-  plugin?: string;
+  /** The package of the project plugin whose manifest declares it. */
+  plugin: string;
 }
 
 interface ProjectOutput {
@@ -55,10 +51,6 @@ interface ProjectCache {
   note: string;
 }
 
-const DECLARED_MEMBERS: readonly DeclaredMembers[] = [{ project: exactOutputs, members: exactOutputMembers }];
-
-const BUILT_IN: readonly ProjectOutputs[] = DECLARED_MEMBERS.map(({ project }) => project);
-
 function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOutputs {
   return {
     id: project.id,
@@ -76,7 +68,6 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
       useRecord: output.useRecord ?? null,
     })),
     caches: project.caches ?? [],
-    statusLabel: project.id,
     headroomGb: project.headroomGb ?? {},
     plugin,
   };
@@ -84,11 +75,11 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
 
 let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOutputs[] } | null = null;
 
-// @ref LLP 0023#project-plugin-manifest-data -- built-in data, every shipped manifest named or not, and the plugin directories plugins names
+// @ref LLP 0023#project-plugin-manifest-data -- every shipped manifest named or not, and the plugin directories plugins names
 /**
- * What each project type declares about its files: the types Stim bundles, every plugin Stim ships whether `plugins`
- * names it or not, and each plugin directory `plugins` names, read from manifests without importing any module. The
- * result is the same array until `config.json` or a named manifest changes, so a caller reads it once per pass.
+ * What each project type declares about its files: every plugin Stim ships whether `plugins` names it or not, and
+ * each plugin directory `plugins` names, read from manifests without importing any module. The result is the same
+ * array until `config.json` or a named manifest changes, so a caller reads it once per pass.
  */
 export function projectOutputs(): readonly ProjectOutputs[] {
   const bundled = bundledProjectIds();
@@ -98,7 +89,7 @@ export function projectOutputs(): readonly ProjectOutputs[] {
     project && shippedPluginName(reference) === null ? [fromManifest(pkg, project)] : [],
   );
   const shipped = shippedProjectPlugins(bundled).map(({ package: pkg, project }) => fromManifest(pkg, project));
-  read = { enabled, outputs: [...BUILT_IN, ...shipped, ...directories] };
+  read = { enabled, outputs: [...shipped, ...directories] };
   return read.outputs;
 }
 
@@ -140,13 +131,14 @@ export interface ProjectOutputMembers {
 export interface DeclaredMembers {
   project: ProjectOutputs;
   members: ProjectOutputMembers;
+  /** Whether the plugin ships with Stim, so its code is reviewed with Stim's own. */
+  shipped: boolean;
 }
 
 // @ref LLP 0023#project-plugin-output-members -- only a plugin plugins names has members, and its module loads per call
 /**
- * The code members of each project type that declares outputs: the types Stim bundles, and each plugin `plugins` names
- * whose manifest declares outputs and a module. A plugin's members import its module only when called for a folder its
- * manifest claims.
+ * The code members of each plugin `plugins` names whose manifest declares outputs and a module. A plugin's members
+ * import its module only when called for a folder its manifest claims.
  */
 export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]> {
   const enabled = configuredProjectPlugins().flatMap((entry) =>
@@ -154,13 +146,14 @@ export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]
       ? [{ ...entry, project: entry.project }]
       : [],
   );
-  if (!enabled.length) return DECLARED_MEMBERS;
+  if (!enabled.length) return [];
   const { pluginOutputMembers } = await import('./plugin-module.ts');
-  return [
-    ...DECLARED_MEMBERS,
-    ...enabled.map((entry) => {
-      const project = fromManifest(entry.package, entry.project);
-      return { project, members: pluginOutputMembers(entry, project) };
-    }),
-  ];
+  return enabled.map((entry) => {
+    const project = fromManifest(entry.package, entry.project);
+    return {
+      project,
+      members: pluginOutputMembers(entry, project),
+      shipped: shippedPluginName(entry.reference) !== null,
+    };
+  });
 }

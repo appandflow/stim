@@ -58,9 +58,7 @@ function outputRules(): OutputRules {
  */
 const withoutCode = ({ declared }: OutputRules, members: readonly DeclaredMembers[]) =>
   declared.filter(
-    ({ project }) =>
-      project.plugin !== undefined &&
-      !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
+    ({ project }) => !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
   );
 
 function ownedEntry(target: string, { declared }: OutputRules): { name: string; entry: string } | undefined {
@@ -697,18 +695,24 @@ export async function recentTargetUse(
 /**
  * Why a project plugin's records in `target` keep it from a whole delete that dates no other use: its `outputUse`
  * cannot read them, or they date a use within a day. Null when `target` holds no record of a plugin among `members`.
+ * The records of `beside`, the project whose cleaner the delete goes to, are left to that cleaner, which judges each
+ * unit by them, when its plugin ships with Stim.
  */
 async function recordedUse(
   target: string,
   members: readonly DeclaredMembers[],
   now: number,
+  beside: DeclaredMembers | undefined,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  for (const { project, members: code } of members) {
+  for (const declared of members) {
+    // @ref LLP 0023#project-plugin-output-members -- only a shipped plugin's cleaner judges its own records
+    if (declared === beside && declared.shipped) continue;
+    const { project, members: code } = declared;
     const holds = project.outputs.some(
       ({ useRecord }) => useRecord !== null && lstatSync(join(target, useRecord), { throwIfNoEntry: false }),
     );
-    if (project.plugin === undefined || !holds) continue;
+    if (!holds) continue;
     const use = await code.outputUse(target, { signal });
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= CARGO_PROFILE_IDLE_MS)) return use.recent;
@@ -798,9 +802,11 @@ export async function deleteCargoTarget(
   if ('kept' in admitted) return keep(admitted.kept);
   const { path: target, dev } = admitted;
   const members = await projectOutputMembers();
+  const app = dirname(target);
+  const cleaner = projectBeside(app, basename(target), members);
   const blocked =
     idleMs === undefined
-      ? await recordedUse(target, members, Date.now(), signal)
+      ? await recordedUse(target, members, Date.now(), cleaner, signal)
       : await recentTargetUse(target, members, Date.now(), idleMs, signal);
   if (blocked) return keep(blocked);
   const rules = outputRules();
@@ -813,8 +819,6 @@ export async function deleteCargoTarget(
   const first = await readTargetUse(target, signal);
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
-  const app = dirname(target);
-  const cleaner = projectBeside(app, basename(target), members);
   if (cleaner) {
     const entries = entriesOf(target);
     if (!entries) return keep(`${target} cannot be listed`);

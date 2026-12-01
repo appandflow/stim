@@ -107,7 +107,7 @@ release like the other two.
   Android-only doctor and machine-access requests leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
-  Native, Expo and their conventional native subfolders, Exact, Swift packages,
+  Native, Expo and their conventional native subfolders, Swift packages,
   native Android projects with Gradle settings and a wrapper, and Xcode
   containers, including macOS-only ones and those without a runnable iOS
   scheme. Stim also skips the module when it cannot read files needed for
@@ -286,9 +286,10 @@ release like the other two.
 A `kinds.project` 2 manifest may also state what Stim knows about the files
 of its project type, as data Stim reads without the module: `outputs`
 (`ProjectPluginOutput`), `caches` (`ProjectPluginCache`) and `headroomGb`.
-They are the shape of the data core held for the Exact integration
-(`integrations/project-outputs.ts`), so a plugin can state everything that
-integration states outside its build path.
+They are the shape of the data core held for its built-in Exact integration,
+so a plugin can state everything that integration stated outside its build
+path; the shipped `exact` plugin states it in its manifest (Exact ships as a
+plugin, below).
 
 Maintainer decision: "Yes, manifests only", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)).
@@ -372,8 +373,8 @@ The object `createProjectPlugin(host)` returns may also give two members for
 the output folders its manifest declares: `outputUse(dir)`, the last use of
 each Cargo profile in `dir` read from the project's own records, and
 `cleanOutput(dir, { dryRun })`, the project's own cleaner. They are what the
-built-in Exact integration gives core (`integrations/exact-output-members.ts`):
-Exact's ledger and Exact's `sweep.mjs clean`
+built-in Exact integration gave core, and what the shipped `exact` plugin's
+module now gives: Exact's ledger and Exact's `sweep.mjs clean`
 ([LLP 0005](./0005-cargo-target.decision.md#exact-apps-clean-through-exact)).
 
 Maintainer decision: "I think i am actually fine with machine wide processes
@@ -397,7 +398,13 @@ build may lead stimd to load a plugin".
   A whole delete that dates no other use (the idle stage, `stim gc`'s
   lightening, Desktop's clear item) still reads the records of a `target/`
   that holds them, and keeps it unless `outputUse` succeeds and dates every
-  use more than a day back.
+  use more than a day back. For a plugin shipped with Stim, the records of the
+  project beside the `target/`, whose `cleanOutput` the delete goes to, are
+  left to that cleaner, which judges each unit by them, as Exact's cleaner did
+  before Exact moved into its plugin; a plugin named by its directory keeps
+  the rule above. Limiting this to shipped plugins, whose code is reviewed with
+  Stim's own, is a choice of the pull request for
+  [#6738](https://github.com/appandflow/stim/issues/6738).
   The passes are stimd's maintenance lane, idle stage, dormant reduction and
   pressure ladder, including the ladder a build headroom request from any
   project starts, and `stim gc`, whose report mode dates targets in its own
@@ -406,10 +413,10 @@ build may lead stimd to load a plugin".
   folder holding the output folder is one, or cannot be read to tell.
 - Each call starts a fresh worker and ends it after. Startup and `outputUse`
   have the 30-second limits. Each `cleanOutput` call, dry run and clean alike,
-  has 240 seconds: the 60 the built-in Exact cleaner gives `bun exact.mjs help`
-  plus the 180 it gives `sweep.mjs clean`, from the constants both share
-  (`integrations/output-clean-limits.ts`), so cleaning through a plugin is
-  never cut shorter than through the built-in. The worker
+  has 240 seconds: the 60 the built-in Exact cleaner gave `bun exact.mjs help`
+  plus the 180 it gave `sweep.mjs clean`, so cleaning through a plugin is
+  never cut shorter than through the built-in was. The `exact` plugin gives
+  its two commands 60 and 170 seconds inside that limit. The worker
   gets the same environment without
   `STIM_ACCESS_TICKET`. The host's `root` is the folder holding the output
   folder, its `signal` is the pass's, and its `exec` runs in `root` under the
@@ -434,8 +441,53 @@ build may lead stimd to load a plugin".
   folder holding the output folder; reading the records in a whole delete that
   dates no other use, with a day as the window; a default reason when
   `outputUse` gives an empty `recent`; and the `cleanOutput` limit, the sum of
-  the constants shared with the built-in Exact cleaner (the coordinator's
-  choices, for parity and safety).
+  the built-in Exact cleaner's two limits (the coordinator's choices, for
+  parity and safety).
+
+## Exact ships as a plugin
+
+Stim bundles no Exact integration. Exact apps are served by the plugin it ships
+as `@stim-cli/plugin-exact` (short name `exact`), from the workspace package
+`packages/plugin-exact`, turned on like any shipped plugin by naming it in
+`plugins`. Its manifest declares the markers `exact.mjs` and `app.json`,
+`targets.ios`, the `target/` output, the `~/.cache/exact` cache and an iOS
+headroom of 20 GB; its module gives every `ProjectPluginIos` member, `buildTool`
+(`exact.mjs`), `ios.offload`, coded doctor findings (`exact-tools`),
+`outputUse` and `cleanOutput`, so the plugin does everything the built-in did.
+An Exact folder is no longer a built-in project folder.
+
+Maintainer decision: "Move in one step", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7295635883)).
+
+Maintainer decision: "exact support was kind of unofficial / unstable so fine to break it, as it will require installing the plugin now", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7295643164)).
+
+Maintainer decision: "I would really prefer to get feature parity tho before
+removing and release exact as plugin", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7295818565)).
+
+Maintainer decision: "Real runs on move branch", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
+answering how parity is shown before the move merges: each prerequisite
+feature with sample plugins, then the move run on a real Exact app against a
+baseline from `main`.
+
+Choices of the pull request for
+[#6738](https://github.com/appandflow/stim/issues/6738), not the maintainer's
+words: the module ships as plain ES module JavaScript (`*.mjs`, typechecked
+with `checkJs` against `stim/plugin`) with no build step, so the files the
+build copies are the files tests load; React Native's "not a React Native or
+Expo app" refusal gives way to the command that turns on a shipped plugin
+that is off, when the folder holds that plugin's markers; an Exact folder
+keeps the fixed build-output rules (LLP 0004, Plugin folders get only their
+declared build output); a build machine that lacks Exact's toolchain is named
+`Exact's` in the remedy from the shipped manifest; the module's doctor
+runs its two tool probes at once, each within 20 seconds, to fit the
+30-second member limit; and the module's offload plan keeps its own copy of
+the names a build machine keeps at the top of a build area
+(`job/offload/worker.ts`), so an app whose exact2 path lands on one builds on
+the client as before. A plugin cannot import Stim at runtime, so nothing ties
+the two lists together; a new area entry needs the copy updated.
 
 ## JSON payloads
 

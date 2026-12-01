@@ -20,14 +20,12 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, useExactPlugin, useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 useShippedFixture(shipped);
+useExactPlugin();
 
 const fsHooks = vi.hoisted(
   (): {
@@ -819,6 +817,21 @@ describe.skipIf(process.platform === 'win32')(
       expect(await removablePaths(dir)).toMatchObject({ paths: expect.any(Array) });
     });
 
+    test("a whole delete that dates no other use hands a target its ledger stamped a minute ago to Exact's cleaner, which removes the stale units", async () => {
+      writeFileSync(
+        join(dir, '.exact-sweep.json'),
+        JSON.stringify({ at: Date.now(), units: { 'debug#0123456789abcdef': Date.now() - 60_000 } }),
+      );
+
+      const result = await deleteCargoTarget(dir, {});
+
+      expect(calls.map((call) => call.at(-1))).toEqual(['help', '--json', 'help', '--json']);
+      expect(result.removed).toEqual(['bake/app/development', 'debug']);
+      expect(existsSync(join(dir, 'bake', 'app', 'development'))).toBe(false);
+      expect(existsSync(join(dir, 'debug'))).toBe(false);
+      expect(existsSync(join(dir, 'traces', 'trace-1.json'))).toBe(true);
+    });
+
     test('an unreadable current staging listing keeps the target and never asks Exact', async () => {
       const executor = getExecutor();
       let inspected = false;
@@ -922,7 +935,7 @@ describe.skipIf(process.platform === 'win32')(
       [
         'ends without a report',
         () => ({ status: 137, stdout: '' }),
-        () => "Exact's clean ended without a report: Command failed; what it removed is not known",
+        () => "Exact's clean ended without a report: it exited with 137; what it removed is not known",
       ],
       [
         'reports it failed part way',

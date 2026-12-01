@@ -349,7 +349,8 @@ Stim ships, by package name or short name, or a plugin directory by absolute
 path (a leading ~ is the home folder). A shipped plugin's package name,
 @stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
 the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
-projects for Android. A shipped plugin that is not named stays off, an unknown
+projects for Android, and @stim-cli/plugin-exact (exact), which builds Exact
+apps for iOS. A shipped plugin that is not named stays off, an unknown
 name is a rejected entry, and any other package name is refused.
 
   stim settings set plugins '["godot"]' --scope machine

@@ -167,6 +167,7 @@ async function prepare() {
     projects: {},
     repos: {},
     pool: { iosParkedMax: 1, androidParkedMax: 1 },
+    ...(fixture.framework === 'exact' ? { plugins: ['exact'] } : {}),
   });
   const seedEnv = { ...env, STIM_HOME: home, STIM_POOL_IOS_PARKED_MAX: '1', STIM_POOL_ANDROID_PARKED_MAX: '1' };
   git('worktree', 'add', '--detach', seed, 'HEAD');

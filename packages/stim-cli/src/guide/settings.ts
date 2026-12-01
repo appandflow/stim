@@ -911,8 +911,8 @@ to its app path for every command it starts.
 
 PROJECT PLUGINS ARE MACHINE-LEVEL
 Top-level \`plugins\` in ~/.stim/config.json turns project plugins on: one
-Stim ships, by package name (@stim-cli/plugin-godot) or short name (godot),
-or a plugin directory by absolute path (a leading ~ is the home folder). Each one's package.json
+Stim ships, by package name (@stim-cli/plugin-godot) or short name (godot,
+exact), or a plugin directory by absolute path (a leading ~ is the home folder). Each one's package.json
 declares a project type Stim does not bundle; a folder holding its marker
 files is then a project root that worktree and status handle; android runs
 a build the manifest declares. \`stim guide api\` has the manifest and the rules.
