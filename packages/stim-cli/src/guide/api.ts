@@ -387,8 +387,8 @@ kinds.project 2 adds an iOS target built by the plugin's module:
     "targets": { "ios": {} } }
 
 module must resolve inside the plugin directory. Stim starts a fresh worker
-only for selected iOS runs, plans, builds, doctor checks and offloaded
-builds. Discovery,
+only for selected iOS runs, plans, builds, doctor checks, offloaded builds
+and the output members below. Discovery,
 unrelated commands and Android-only doctor load no module. A built-in project
 excludes the whole folder, including Android-only projects and macOS Xcode
 containers. Stim skips loading if it cannot read project markers. Version 1 and
@@ -417,6 +417,14 @@ Cargo cleaner keeps a declared output whole, warm leaves out one with
 notCopied, and discovery recognises a shipped plugin's markers. A folder of a
 shipped plugin that is off refuses with the stim settings set plugins
 command that turns it on.
+
+The factory may also return outputUse(dir), the last use per Cargo profile
+from the project's records ({ lastUse: { debug: ms }, recent }), and
+cleanOutput(dir, { dryRun }), the project's own cleaner. Only for a plugin
+plugins names, a cleanup pass (stimd or stim gc) loads the module in a fresh
+worker per call: outputUse for a target/ holding the useRecord, cleanOutput
+after a dry run for the idle declared output beside its project. Never in a
+built-in project folder; any failure keeps the folder.
 
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a

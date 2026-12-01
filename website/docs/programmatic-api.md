@@ -256,7 +256,8 @@ the plugin's own module:
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, and on a build machine for a shipped plugin's offloaded build. Plain `stim doctor` can include iOS checks. Discovery, unrelated
+  checks, on a build machine for a shipped plugin's offloaded build, and for
+  the cleanup members below. Plain `stim doctor` can include iOS checks. Discovery, unrelated
   commands and Android-only doctor leave the module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
   regardless of which operations the built-in serves. This includes React
@@ -348,9 +349,9 @@ write. Stim reads this data without loading the module:
   Stim's Cargo cleaner manages. `dir` is a folder directly in the project root
   and `beside` lists 1 to 16 files next to it that make it this project's
   output. Only `dir` and `beside` are required. With `deletedWhole` the folder
-  is build output. Stim keeps a declared folder whole rather than deleting it,
-  and keeps any `target/` that holds the `useRecord` file, because only the
-  plugin's code can read those records. Warm leaves a folder with `notCopied`
+  is build output. Unless the module cleans it (below), Stim keeps a declared
+  folder whole rather than deleting it, and keeps any `target/` that holds the
+  `useRecord` file, because only the plugin's code can read those records. Warm leaves a folder with `notCopied`
   out of a new worktree and prints that reason. A `target/` that holds one of
   the `ownedEntries` with no project beside it stays whole. The cleaner never
   deletes `keptFiles`, never enters `unenteredDirs`, and never trims
@@ -369,6 +370,39 @@ a folder that holds a shipped plugin's markers. If the plugin is off, Stim
 refuses there with `STIM_NO_PROJECT`, and `stim doctor` reports the same. The
 remedy gives the `stim settings set plugins` command that turns the plugin on
 and keeps the entries already set. No plugin code runs for any of this.
+
+#### Cleaning build folders through the plugin
+
+The object `createProjectPlugin(host)` returns can also give two optional
+functions for the declared `outputs`:
+
+```js
+outputUse(dir) {
+  // the newest use of each Cargo profile, from the records in useRecord
+  return { lastUse: { debug: 1764547200000 }, recent: 'My Engine used it today' };
+},
+cleanOutput(dir, { dryRun }) {
+  // what the project's own cleaner removed, or would remove with dryRun
+  return { status: 'ok', remove: [`${dir}/debug`], kept: [], held: [] };
+},
+```
+
+- Stim calls them only for a plugin that `plugins` turns on. A shipped plugin
+  that is off stays data only.
+- `outputUse` runs when a cleanup pass reaches a `target/` that holds the
+  `useRecord` file. Stim keeps each profile used more recently than the pass
+  allows.
+- `cleanOutput` runs when Stim deletes the idle declared folder beside its
+  project: first with `dryRun: true`, then for real.
+- The passes are Stim's background maintenance, the disk pressure steps
+  (including those another project's build starts when the disk is short) and
+  `stim gc`. A pass that meets no such folder loads nothing.
+- Each call runs in a fresh worker with the same 30-second limits. `host.root`
+  is the folder that holds the build folder.
+- Stim never loads the module in a folder it recognises as a built-in
+  project.
+- If the module fails to load, lacks the function, throws, runs too long or
+  returns the wrong shape, Stim keeps the folder.
 
 #### The Godot plugin
 

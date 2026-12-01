@@ -294,7 +294,7 @@ export async function planCargoTargets({
       continue;
     }
     if (bytes === null) plan.blocked.push(why);
-    const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
+    const stale = await staleCargoTargetPaths(dir, await projectOutputMembers(), now, undefined, signal);
     if ('refusal' in stale) {
       plan.skips.push({ target: dir, reason: stale.refusal, workspace });
       continue;
@@ -432,7 +432,7 @@ export async function planCargoTargetsAtPressure({
         refuse('pinned by maintenance.keep');
         continue;
       }
-      const stale = staleCargoTargetPaths(dir, await projectOutputMembers(), now);
+      const stale = await staleCargoTargetPaths(dir, await projectOutputMembers(), now, undefined, signal);
       if ('refusal' in stale) {
         refuse(stale.refusal);
         continue;

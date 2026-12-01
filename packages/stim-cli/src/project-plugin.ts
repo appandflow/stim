@@ -32,8 +32,9 @@ export type ProjectPluginIosTarget = Record<string, never>;
 
 /**
  * The `stimPlugin.project` block of a project plugin's package.json. Stim reads it from disk to detect a project, list
- * its platforms and refuse an operation, and imports `module` only to serve an iOS operation in a root of this type: a
- * folder that holds every marker is a project root of this type. Without `targets` Stim builds and runs nothing there.
+ * its platforms and refuse an operation, and imports `module` only to serve an iOS operation in a root of this type, or,
+ * for a plugin `plugins` names, when a cleanup pass reaches an output folder this block declares: a folder that holds
+ * every marker is a project root of this type. Without `targets` Stim builds and runs nothing there.
  */
 export interface ProjectPluginManifest {
   /** Lowercase letters, digits and hyphens, starting with a letter, at most 40 characters; never the id of a project integration Stim bundles. */
@@ -96,15 +97,18 @@ export interface ProjectPluginCache {
   note: string;
 }
 
-/** What a project plugin's module gets from Stim: one per operation, bound to the project root. */
+/**
+ * What a project plugin's module gets from Stim: one per iOS operation, bound to the project root, and one per
+ * `outputUse` or `cleanOutput` call, bound to the folder that holds the output folder.
+ */
 export interface ProjectPluginHost {
-  /** The project root the operation acts on. */
+  /** The project root the operation acts on, or the folder that holds the output folder. */
   root: string;
-  /** Aborts when the operation is cancelled. */
+  /** Aborts when the operation or the cleanup pass is cancelled. */
   signal: AbortSignal;
   /**
    * Runs `file`, an absolute path or a bare name on `PATH`, with `args` in `root` and no shell, under the operation's
-   * environment with `env` added. Resolves with the exit code (null when a signal ended it) and the output for any
+   * environment (for an output member, the environment of the Stim process running the pass) with `env` added. Resolves with the exit code (null when a signal ended it) and the output for any
    * exit; rejects when the program cannot start, runs longer than `timeoutMs`, or the operation is cancelled.
    */
   exec(
@@ -230,10 +234,50 @@ export interface ProjectPluginIosOffload {
   }): Awaitable<NodeJS.ProcessEnv>;
 }
 
-/** The targets a project plugin's module serves; `ios` when the manifest declares `targets.ios`. */
+/**
+ * What a project plugin's module serves: `ios` when the manifest declares `targets.ios`, and the optional output members
+ * for the folders the manifest's `outputs` declare.
+ */
 export interface ProjectPluginTargets {
   ios?: ProjectPluginIos;
+  /**
+   * When each Cargo profile of the output folder `dir` was last used, read from the project's own records: the entry
+   * `useRecord` names. Stim calls it only when `dir` holds that entry, merges the times with the profiles' modification
+   * times, and keeps the folder when the member fails or returns `unknown`. Default: Stim cannot date the folder and
+   * keeps it.
+   */
+  outputUse?(dir: string): Awaitable<ProjectPluginOutputUse>;
+  /**
+   * Asks the project's own tool to clean the idle output folder `dir`, which is beside the project's `beside` files;
+   * with `dryRun`, lists what it would remove and removes nothing. Stim calls it for a whole delete only: a dry run
+   * first, then the clean. Default: Stim keeps the folder whole.
+   */
+  cleanOutput?(dir: string, options: { dryRun: boolean }): Awaitable<ProjectPluginOutputClean>;
 }
+
+/**
+ * What `outputUse` reports: the time in ms of the newest recorded use of each Cargo profile, keyed by its path relative
+ * to the folder (`debug`, `aarch64-apple-ios/release`), with `recent`, the reason Stim prints when a recorded use keeps
+ * the folder, or why the records cannot be read.
+ */
+export type ProjectPluginOutputUse = { lastUse: Record<string, number>; recent?: string } | { unknown: string };
+
+/**
+ * What `cleanOutput` reports. `ok` removed (or with `dryRun` would remove) the absolute paths in `remove`; `busy` names
+ * the locks or leases in `held`; `refused` and `failed` give `error`, and `failed` lists in `remove` what it had already
+ * removed. `unsupported` means the tool cannot clean this folder and removed nothing; `unknown` means a clean ended
+ * without a report.
+ */
+export type ProjectPluginOutputClean =
+  | {
+      status: 'ok' | 'busy' | 'refused' | 'failed';
+      remove: string[];
+      kept: { path: string; why: string }[];
+      held: string[];
+      error?: string;
+    }
+  | { unsupported: string }
+  | { unknown: string };
 
 /** The ES module a `kinds.project` 2 manifest names in `module`. */
 export interface ProjectPluginModule {

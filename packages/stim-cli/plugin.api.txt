@@ -283,6 +283,8 @@
 [project] export type ProjectPluginManifest
 [project] export type ProjectPluginModule
 [project] export type ProjectPluginOutput
+[project] export type ProjectPluginOutputClean
+[project] export type ProjectPluginOutputUse
 [project] export type ProjectPluginTargets
 [project] interface ProjectContractOptions {
 [project] interface ProjectContractOptions { @@1 baseDir: string;
@@ -400,10 +402,32 @@
 [project] interface ProjectPluginOutput { @@1 unenteredDirs?: readonly string[];
 [project] interface ProjectPluginOutput { @@1 useRecord?: string;
 [project] interface ProjectPluginTargets {
+[project] interface ProjectPluginTargets { @@1 cleanOutput?(dir: string, options: {
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;
+[project] interface ProjectPluginTargets { @@1 outputUse?(dir: string): Awaitable<ProjectPluginOutputUse>;
+[project] interface ProjectPluginTargets { @@1p }): Awaitable<ProjectPluginOutputClean>;
+[project] interface ProjectPluginTargets { @@2p dryRun: boolean;
 [project] type Awaitable<T> = T | Promise<T>;
 [project] type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
 [project] type ProjectPluginIosTarget = Record<string, never>;
+[project] type ProjectPluginOutputClean = {
+[project] type ProjectPluginOutputClean = { @@1 error?: string;
+[project] type ProjectPluginOutputClean = { @@1 held: string[];
+[project] type ProjectPluginOutputClean = { @@1 kept: {
+[project] type ProjectPluginOutputClean = { @@1 remove: string[];
+[project] type ProjectPluginOutputClean = { @@1 status: "ok" | "busy" | "refused" | "failed";
+[project] type ProjectPluginOutputClean = { @@1 }[];
+[project] type ProjectPluginOutputClean = { @@2 path: string;
+[project] type ProjectPluginOutputClean = { @@2 why: string;
+[project] type ProjectPluginOutputClean = { @branch1 @@0 } | {
+[project] type ProjectPluginOutputClean = { @branch1 @@1 unsupported: string;
+[project] type ProjectPluginOutputClean = { @branch2 @@0 } | {
+[project] type ProjectPluginOutputClean = { @branch2 @@1 unknown: string;
+[project] type ProjectPluginOutputUse = {
+[project] type ProjectPluginOutputUse = { @@1 lastUse: Record<string, number>;
+[project] type ProjectPluginOutputUse = { @@1 recent?: string;
+[project] type ProjectPluginOutputUse = { @branch1 @@0 } | {
+[project] type ProjectPluginOutputUse = { @branch1 @@1 unknown: string;
 [transport] declare const TRANSPORT_API_VERSION: 1;
 [transport] declare function runTransportContract(options: TransportContractOptions): Promise<TransportContractResult[]>;
 [transport] export TransportContractOptions

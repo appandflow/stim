@@ -1,5 +1,7 @@
-import { isAbsolute } from 'node:path';
+import { lstatSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { StimContext } from '@stim-cli/core';
 import { isJsonObject, SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
@@ -11,6 +13,8 @@ import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
+import { builtInProjectFolder } from './project-folder.ts';
+import type { OutputClean, OutputUse, ProjectOutputMembers, ProjectOutputs } from './project-outputs.ts';
 import { moduleIosProblem } from './project-registry.ts';
 import {
   containedModule,
@@ -60,7 +64,11 @@ function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKi
   );
 }
 
-function execHost(root: string, { context }: IosOperationScope, signal: AbortSignal) {
+/**
+ * The host's `exec` under `context`: for an iOS operation (`declared`), whose children join its ownership claims, or for an
+ * output member call outside any operation.
+ */
+function execHost(root: string, context: StimContext, signal: AbortSignal, declared: boolean) {
   function execWindow() {
     const controller = new AbortController();
     const childSignal = AbortSignal.any([signal, controller.signal]);
@@ -72,7 +80,7 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
         const child = run(
           childSignal,
           () => {
-            if (operationState(context).declaring.size) fence ??= fenceDeclaredSpawns(context);
+            if (declared && operationState(context).declaring.size) fence ??= fenceDeclaredSpawns(context);
           },
           ...args,
         );
@@ -130,8 +138,7 @@ function execHost(root: string, { context }: IosOperationScope, signal: AbortSig
       const stdout = await getExecutor().runFileAsync(file, [...args], {
         timeoutMs,
         signal: childSignal,
-        context,
-        declareFor: context,
+        ...(declared ? { context, declareFor: context } : {}),
         cleanupOnExit: true,
         cwd: root,
         env: childEnv,
@@ -422,7 +429,7 @@ async function openPluginIos(
   const { context } = scope;
   const runSignal = runCancellationSignal(context);
   const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
-  const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
+  const { exec, invoke, dispose, checkCleanup } = execHost(root, context, signal, true);
   let started: ReturnType<typeof startKitWorker> | undefined;
   const opening = invoke(async () => {
     const { dir, module, version, name } = select();
@@ -592,6 +599,142 @@ export function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalSta
       return found && (!platform || platform === 'ios')
         ? async () => [await pluginOffloadTarget(root, found.source, found.plan)]
         : null;
+    },
+  };
+}
+
+type OutputAnswer<T> = { value: T } | { missing: true } | { unloaded: string } | { failed: string };
+
+// @ref LLP 0023#project-plugin-output-members -- a fresh worker per call, never in a built-in project folder
+/**
+ * Calls the output member `member` of `plugin`'s module in a fresh worker whose host is bound to `root`, the folder
+ * holding the output folder, and ends the worker after. `unloaded` when the module did not start: `root` is a built-in
+ * project folder or cannot be read to tell, or the module did not load; `missing` when it has no such member; `failed`
+ * when the call threw, timed out or returned the wrong shape. A host child whose cleanup is unresolved throws.
+ */
+async function callOutputMember<T>(
+  plugin: PluginMatch,
+  root: string,
+  member: 'outputUse' | 'cleanOutput',
+  args: unknown[],
+  valid: (value: unknown) => value is T,
+  signal: AbortSignal | undefined,
+): Promise<OutputAnswer<T>> {
+  try {
+    const project = builtInProjectFolder(root, root);
+    if (project) return { unloaded: `Stim recognises ${root} as ${project.type}, where it loads no plugin code` };
+  } catch (error) {
+    return { unloaded: `Stim cannot tell the project type at ${root}: ${reason(error)}` };
+  }
+  const found = containedModule(plugin.dir, plugin.project.module ?? '');
+  if ('error' in found) return { unloaded: found.error };
+  const hostSignal = signal ?? new AbortController().signal;
+  const context = processContext(root, hostSignal);
+  const { exec, invoke, dispose, checkCleanup } = execHost(root, context, hostSignal, false);
+  let worker: KitWorker | { unavailable: string } | undefined;
+  try {
+    worker = await invoke(() =>
+      startKitWorker({
+        href: pathToFileURL(found.file).href,
+        factory: 'createProjectPlugin',
+        env: moduleEnv(context.env),
+        project: { id: plugin.project.id, root, signal: hostSignal, memberTimeoutMs: LOAD_TIMEOUT_MS, outputs: true },
+        host: { exec },
+        disposeHost: dispose,
+        timeoutMs: LOAD_TIMEOUT_MS,
+      }),
+    );
+    if ('unavailable' in worker) return { unloaded: `its module did not load: ${worker.unavailable}` };
+    if (!worker.members.includes(member)) return { missing: true };
+    const opened = worker;
+    let value: unknown;
+    try {
+      value = await invoke(() => opened.call(member, ...args));
+    } catch (error) {
+      if (unresolvedCleanup(error)) throw error;
+      return { failed: `its ${member}() failed: ${reason(error)}` };
+    }
+    return valid(value)
+      ? { value }
+      : { failed: `its ${member}() returned ${describe(value)}, which is not what it declares` };
+  } finally {
+    if (worker && !('unavailable' in worker)) await worker.terminate();
+    checkCleanup();
+  }
+}
+
+type ModuleUse = { lastUse: Record<string, number>; recent?: string } | { unknown: string };
+type ModuleClean = Exclude<OutputClean, { unsupported: string } | { unknown: string }>;
+
+const isModuleUse = (value: unknown): value is ModuleUse =>
+  isJsonObject(value) &&
+  (isString(value.unknown) ||
+    (isJsonObject(value.lastUse) &&
+      Object.values(value.lastUse).every((at) => typeof at === 'number' && Number.isFinite(at)) &&
+      (value.recent === undefined || isString(value.recent))));
+
+const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
+const CLEAN_STATUSES: readonly unknown[] = ['ok', 'busy', 'refused', 'failed'];
+
+const isModuleClean = (value: unknown): value is ModuleClean | { unsupported: string } | { unknown: string } =>
+  isJsonObject(value) &&
+  (isString(value.unsupported) ||
+    isString(value.unknown) ||
+    (CLEAN_STATUSES.includes(value.status) &&
+      isStrings(value.remove) &&
+      isStrings(value.held) &&
+      Array.isArray(value.kept) &&
+      value.kept.every((entry) => isJsonObject(entry) && isString(entry.path) && isString(entry.why)) &&
+      (value.error === undefined || isString(value.error))));
+
+/**
+ * The output members of the plugin `plugin`, which `plugins` names, for the outputs its manifest declares (`outputs`).
+ * `outputUse` loads the module only for a folder holding one of those outputs' `useRecord`; `cleanOutput`, which the
+ * whole delete calls only for the plugin's declared output beside its project, loads it on each call. Anything that
+ * keeps the module from answering keeps the folder.
+ */
+export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs): ProjectOutputMembers {
+  const records = outputs.outputs.flatMap(({ useRecord }) => (useRecord === null ? [] : [useRecord]));
+  const recent = `the plugin ${plugin.package} records a use in that time`;
+  return {
+    async outputUse(dir, { signal } = {}): Promise<OutputUse> {
+      const record = records.find((name) => lstatSync(join(dir, name), { throwIfNoEntry: false }));
+      if (record === undefined) return { lastUse: new Map(), recent };
+      const kept = (why: string): OutputUse => ({
+        unknown: `${outputs.name}'s ${record} dates its use, and the plugin ${plugin.package} cannot read it: ${why}`,
+      });
+      const answer = await callOutputMember(plugin, dirname(dir), 'outputUse', [dir], isModuleUse, signal);
+      if ('missing' in answer) return kept('its module has no outputUse()');
+      if ('unloaded' in answer) return kept(answer.unloaded);
+      if ('failed' in answer) return kept(answer.failed);
+      const { value } = answer;
+      return 'unknown' in value
+        ? kept(value.unknown)
+        : { lastUse: new Map(Object.entries(value.lastUse)), recent: value.recent ?? recent };
+    },
+    async cleanOutput(dir, { dryRun = false, signal }): Promise<OutputClean> {
+      const answer = await callOutputMember(
+        plugin,
+        dirname(dir),
+        'cleanOutput',
+        [dir, { dryRun }],
+        isModuleClean,
+        signal,
+      );
+      if ('missing' in answer) return { unsupported: `the plugin ${plugin.package}'s module has no cleanOutput()` };
+      if ('unloaded' in answer) return { unsupported: answer.unloaded };
+      if ('failed' in answer) return dryRun ? { unsupported: answer.failed } : { unknown: answer.failed };
+      const { value } = answer;
+      if ('unsupported' in value) return { unsupported: value.unsupported };
+      if ('unknown' in value) return { unknown: value.unknown };
+      const { status, remove, kept, held, error } = value;
+      return {
+        status,
+        remove,
+        kept: kept.map(({ path, why }) => ({ path, why })),
+        held,
+        ...(error === undefined ? {} : { error }),
+      };
     },
   };
 }

@@ -78,6 +78,8 @@ export {
   type ProjectPluginManifest,
   type ProjectPluginModule,
   type ProjectPluginOutput,
+  type ProjectPluginOutputClean,
+  type ProjectPluginOutputUse,
   type ProjectPluginTargets,
 } from './project-plugin.ts';
 export * from './agent-driver-kit.ts';
