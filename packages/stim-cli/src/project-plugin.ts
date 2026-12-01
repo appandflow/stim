@@ -131,6 +131,61 @@ export interface ProjectPluginIos {
   }): Awaitable<{ app: string | null; diagnostics: string[] }>;
   /** What `stim doctor` reports for a project of this type. Default: no findings. */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
+  /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
+  offload?: ProjectPluginIosOffload;
+}
+
+/**
+ * How a project type's iOS builds go to a build machine. The machine runs the client's own Stim build, so it loads the
+ * plugin from that build and never from a setting of its own. `pins` and `payload` are JSON objects: `pins` travel in
+ * the machine's offer and in the build request, `payload` only in the build request. On the machine, the host's
+ * `root` is the synced project for `project` and `env`, and an empty folder of the machine's for `check`, `tools`
+ * and `source`. `plan` and `check` are required; Stim uses the stated default for any other member the object leaves
+ * out.
+ */
+export interface ProjectPluginIosOffload {
+  /**
+   * What an offloaded build of the project at `root` carries, or why it builds on this machine. `checkout.name` is the
+   * folder a project at its repository root builds in on the machine, a plain ASCII file name. `checkout.sibling` is
+   * the project's relative path to a second checkout it needs beside it, leading `../` segments then plain names, or
+   * null.
+   */
+  plan(
+    root: string,
+    env: NodeJS.ProcessEnv,
+  ): Awaitable<
+    | {
+        pins: Record<string, unknown>;
+        payload: Record<string, unknown>;
+        checkout: { name: string; sibling: string | null };
+      }
+    | { unsupported: string }
+  >;
+  /** Why a build machine refuses `pins` and `payload` (null in an offer), as one sentence; null when it accepts them. */
+  check(pins: Record<string, unknown>, payload: Record<string, unknown> | null): Awaitable<string | null>;
+  /** What the machine lacks of the toolchain `pins` need, each with the commands that install it. Default: nothing. */
+  tools?(pins: Record<string, unknown>, env: NodeJS.ProcessEnv): Awaitable<{ reason: string; commands: string[] }[]>;
+  /**
+   * The machine's own checkout for `pins`, an absolute path, and the commit, 40 hexadecimal digits, that the second
+   * checkout at `checkout.sibling` is placed at from it. Required when `plan` gives a sibling. Default: none.
+   */
+  source?(pins: Record<string, unknown>): Awaitable<{ dir: string; commit: string }>;
+  /** Why the synced project at `root` cannot build with `payload`, which the build then reports; null when it can. Default: null. */
+  project?(
+    root: string,
+    payload: Record<string, unknown>,
+  ): Awaitable<{ code: 'bad-project' | 'bad-request'; message: string } | null>;
+  /**
+   * The environment the build runs with, from the machine's `env`. `source` is the `dir` of `source`, or null without
+   * that member; `sibling` is the placed second checkout, or null. Default: `env`.
+   */
+  env?(input: {
+    root: string;
+    payload: Record<string, unknown>;
+    env: NodeJS.ProcessEnv;
+    source: string | null;
+    sibling: string | null;
+  }): Awaitable<NodeJS.ProcessEnv>;
 }
 
 /** The targets a project plugin's module serves; `ios` when the manifest declares `targets.ios`. */

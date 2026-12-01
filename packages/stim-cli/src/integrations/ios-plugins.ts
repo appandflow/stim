@@ -10,9 +10,9 @@ import {
   type ExactPins,
 } from './exact-offload.ts';
 import { EXACT_CLI, exactIosPlugin } from './exact-plugin.ts';
-import type { IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
+import type { BuiltInIosPluginOffload, BuiltInIosPluginSource } from './plugin-ios.ts';
 
-const EXACT_OFFLOAD: IosPluginOffload<ExactPins, { env: Record<string, string> }> = {
+const EXACT_OFFLOAD: BuiltInIosPluginOffload<ExactPins, { env: Record<string, string> }> = {
   plan(root, env) {
     const planned = exactOffloadPlan(root, env);
     if ('unsupported' in planned) return planned;
@@ -31,7 +31,7 @@ const EXACT_OFFLOAD: IosPluginOffload<ExactPins, { env: Record<string, string> }
   env: exactBuildEnv,
 };
 
-export const EXACT_PLUGIN: IosPluginSource = {
+export const EXACT_PLUGIN: BuiltInIosPluginSource = {
   id: 'exact',
   name: 'Exact',
   version: STIM_VERSION,
@@ -41,6 +41,6 @@ export const EXACT_PLUGIN: IosPluginSource = {
 };
 
 /** The built-in iOS plugin `id` names, or null. */
-export function iosPlugin(id: string): IosPluginSource | null {
+export function iosPlugin(id: string): BuiltInIosPluginSource | null {
   return id === EXACT_PLUGIN.id ? EXACT_PLUGIN : null;
 }

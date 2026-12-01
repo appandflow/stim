@@ -1,7 +1,7 @@
 import nodeModule, { register } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 import { BUILTIN_PREFIX } from './plugin-builtins.ts';
-import type { ProjectPluginIos } from './project-plugin.ts';
+import type { ProjectPluginIos, ProjectPluginIosOffload } from './project-plugin.ts';
 
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
   local: () => import('@stim-cli/transport-local'),
@@ -18,6 +18,15 @@ const PROJECT_MEMBERS = [
   'doctor',
 ] as const satisfies readonly (keyof ProjectPluginIos)[];
 const REQUIRED_PROJECT_MEMBERS: readonly string[] = ['build', 'result'] satisfies readonly (keyof ProjectPluginIos)[];
+const OFFLOAD_MEMBERS = [
+  'plan',
+  'check',
+  'tools',
+  'source',
+  'project',
+  'env',
+] as const satisfies readonly (keyof ProjectPluginIosOffload)[];
+const REQUIRED_OFFLOAD_MEMBERS: readonly string[] = ['plan', 'check'] satisfies readonly (keyof ProjectPluginIosOffload)[];
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
@@ -186,6 +195,14 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         if (isMember(method)) projectMethods.set(name, method);
         else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`ios has no ${name}() function`);
         else if (method !== undefined) throw new Error(`ios.${name} is not a function`);
+      }
+      const { offload } = ios;
+      if (offload !== undefined && !isRecord(offload)) throw new Error('ios.offload is not an object');
+      for (const name of offload ? OFFLOAD_MEMBERS : []) {
+        const method = offload?.[name];
+        if (isMember(method)) projectMethods.set(`offload.${name}`, method.bind(offload));
+        else if (REQUIRED_OFFLOAD_MEMBERS.includes(name)) throw new Error(`ios.offload has no ${name}() function`);
+        else if (method !== undefined) throw new Error(`ios.offload.${name} is not a function`);
       }
       const { cacheIneligible } = ios;
       if (cacheIneligible !== undefined && typeof cacheIneligible !== 'string')
