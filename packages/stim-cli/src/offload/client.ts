@@ -56,6 +56,7 @@ import {
   sourceManifest,
   type NativeTransferFile,
 } from './native-source.ts';
+import { iosPlugin } from '../integrations/ios-plugins.ts';
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
@@ -316,15 +317,18 @@ const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 /** Every reason a machine's offer cannot take this build, in either mode; empty when it can. */
 export function offerProblems(offer: BuildOffer, target: BuildTarget, named = false): OffloadProblem[] {
   const problems = toolchainMismatches(target, offer.toolchain);
-  if (target.platform === 'ios' && target.plugin && offer.plugin)
+  if (target.platform === 'ios' && target.plugin && offer.plugin) {
+    const builtIn = iosPlugin(target.plugin.id);
+    const owner = builtIn ? `${builtIn.name}'s` : `the ${target.plugin.id} plugin's`;
     problems.push(
       ...offer.plugin.missing.map(({ reason, commands }) => ({
-        code: 'exact' as const,
+        code: builtIn ? ('exact' as const) : ('plugin' as const),
         reason: `${reason} there (install: ${commands.join(' && ')})`,
         commands,
-        lead: `install Exact's ${reason.replace(/^no /, '')}`,
+        lead: `install ${owner} ${reason.replace(/^no /, '')}`,
       })),
     );
+  }
   const pods =
     !named && target.platform === 'ios' && !problems.some(({ code }) => code === 'platform')
       ? cocoapodsDifference(target, offer.toolchain)
@@ -434,7 +438,9 @@ function problemCode({ code }: OffloadProblem): string {
       ? 'no-matching-device'
       : code === 'exact'
         ? 'exact-tools'
-        : 'version-mismatch';
+        : code === 'plugin'
+          ? 'plugin-tools'
+          : 'version-mismatch';
 }
 
 export type Reply = { result: unknown } | { error: { code: string; message: string; reason?: BuildRefusalReason } };

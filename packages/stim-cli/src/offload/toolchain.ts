@@ -73,7 +73,8 @@ export interface OffloadProblem {
     | 'disk'
     | 'busy'
     | 'platform'
-    | 'exact';
+    | 'exact'
+    | 'plugin';
   reason: string;
   /** Shell commands that clear it, to run on the remote machine, and what they do, as the end of "On <machine>, ...". */
   commands?: string[];

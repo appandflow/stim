@@ -5,17 +5,19 @@ import {
   closeSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { totalmem } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, posix, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import { isDeepStrictEqual } from 'node:util';
@@ -103,7 +105,12 @@ import { fingerprintEnvName } from '../../fingerprint/env.ts';
 import { FINGERPRINT_SCHEMA, fingerprintInputsRow } from '../../fingerprint/key.ts';
 import { spawnEntry } from '../../spawn-entry.ts';
 import { BuildArtifactCache, validArtifactIdentity } from '../../offload/build-artifact-cache.ts';
-import { pluginOfferParam, pluginStartParam } from '../../integrations/plugin-offload.ts';
+import { processContext } from '../../cli-operation.ts';
+import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
+import { iosPlugin } from '../../integrations/ios-plugins.ts';
+import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
+import type { IosPluginSource } from '../../integrations/plugin-ios.ts';
+import { pluginCheckoutParam, pluginOfferParam, pluginStartParam } from '../../integrations/plugin-offload.ts';
 import { runArtifactQuery, type ArtifactQueryResult } from './artifact-query.ts';
 import { foreignDescendants } from './descendants.ts';
 import { groupProcesses, jobLog, keepTail, serviceLine, type CancelReason } from './job-record.ts';
@@ -121,6 +128,7 @@ const GROUP_POLL_MS = 200;
 const STDERR_DRAIN_MS = 1000;
 
 type Refusal = { error: ProtocolError };
+type PluginMissing = NonNullable<BuildOfferResult['plugin']>['missing'];
 
 interface BuildSocket {
   readonly readyState: number;
@@ -446,6 +454,11 @@ export interface BuildHostOptions {
   finished?: (record: { client: string; repo: string; ok: boolean; error?: ProtocolError; durationMs: number }) => void;
 }
 
+/** Whether a request's `plugin` names a project type this Stim does not build in, which only a shipped plugin can serve. */
+function shippedRequest(value: unknown): value is Record<string, unknown> {
+  return isJsonObject(value) && typeof value.id === 'string' && iosPlugin(value.id) === null;
+}
+
 /** Runs one client's offloaded iOS, Android and macOS builds in its areas under the worker root, for one offload job. */
 export class BuildHost {
   readonly limits: BuildLimits;
@@ -604,9 +617,9 @@ export class BuildHost {
     const warmth = params.warmth === undefined ? undefined : warmthParam(params.warmth);
     if (warmth === null)
       return refusal('bad-request', 'build.offer warmth needs ios, android or macos and a 16-digit hex project id.');
-    const plugin = params.plugin === undefined ? undefined : pluginOfferParam(params.plugin);
-    if (typeof plugin === 'string') return refusal('bad-request', plugin);
-    if (plugin && params.native !== undefined) return refusal('bad-request', plugin.source.offload.malformed.offer);
+    const plugin = params.plugin === undefined ? undefined : await this.offerPlugin(params.plugin, signal);
+    if (plugin && 'error' in plugin) return plugin;
+    if (plugin && params.native !== undefined) return refusal('bad-request', plugin.malformed);
     if (params.artifact !== undefined && (params.native !== 'xcode' || !validArtifactIdentity(params.artifact)))
       return refusal('bad-request', 'An artifact lookup needs a complete native Xcode identity.');
     const query = params.gradleArtifact === undefined ? undefined : gradleArtifactQuery(params.gradleArtifact);
@@ -680,9 +693,94 @@ export class BuildHost {
           project: built !== null && !warmHere && this.builtElsewhere(client, params.repo, built),
         },
         ...(artifact !== undefined ? { artifact } : {}),
-        ...(plugin ? { plugin: { missing: plugin.source.offload.tools(plugin.plugin.pins, this.environment()) } } : {}),
+        ...(plugin ? { plugin: { missing: await plugin.missing() } } : {}),
       },
     };
+  }
+
+  /** The plugin a `build.offer` names, what this machine lacks of its toolchain, and why it refuses a malformed offer. */
+  private async offerPlugin(
+    value: unknown,
+    signal: AbortSignal,
+  ): Promise<{ malformed: string; missing: () => PluginMissing | Promise<PluginMissing> } | Refusal> {
+    if (!shippedRequest(value)) {
+      const parsed = pluginOfferParam(value);
+      if (typeof parsed === 'string') return refusal('bad-request', parsed);
+      const { source, plugin } = parsed;
+      return {
+        malformed: source.offload.malformed.offer,
+        missing: () => source.offload.tools(plugin.pins, this.environment()),
+      };
+    }
+    return this.withShippedPlugin(value, signal, async ({ offload }) => {
+      const pins = offload.pins(value.pins);
+      if (!pins) return refusal('bad-request', offload.malformed.offer);
+      const why = await offload.check?.(pins, null);
+      if (why) return refusal('bad-request', why);
+      const missing = await offload.tools(pins, this.environment());
+      return { malformed: offload.malformed.offer, missing: () => missing };
+    });
+  }
+
+  /**
+   * The plugin build a `build.start` names, read as its plugin reads it; `ios` is whether the request is an iOS build
+   * without a native build, the only kind a plugin builds.
+   */
+  async startPlugin(
+    value: unknown,
+    ios: boolean,
+    signal: AbortSignal,
+  ): Promise<{ plugin: NonNullable<BuildStartParams['plugin']> } | Refusal> {
+    if (!shippedRequest(value)) {
+      const parsed = pluginStartParam(value);
+      if (typeof parsed === 'string') return refusal('bad-request', parsed);
+      return ios ? { plugin: parsed.plugin } : refusal('bad-request', parsed.source.offload.malformed.start);
+    }
+    return this.withShippedPlugin(value, signal, async ({ id, offload }) => {
+      const pins = offload.pins(value.pins);
+      const payload = offload.payload(value.payload);
+      const checkout = pluginCheckoutParam(value.checkout);
+      const { arch = 'all' } = value;
+      if (
+        !pins ||
+        !payload ||
+        !checkout ||
+        typeof value.version !== 'string' ||
+        (arch !== 'arm64' && arch !== 'x86_64' && arch !== 'all') ||
+        !ios
+      )
+        return refusal('bad-request', offload.malformed.start);
+      const why = await offload.check?.(pins, payload);
+      if (why) return refusal('bad-request', why);
+      return { plugin: { id, version: value.version, pins, payload, checkout, arch } };
+    });
+  }
+
+  /**
+   * Runs `use` with the module of the plugin shipped with this Stim build that `value` names, loaded in a new empty
+   * folder, and ends the module and removes the folder when it returns.
+   */
+  private async withShippedPlugin<T>(
+    value: Record<string, unknown>,
+    signal: AbortSignal,
+    use: (source: IosPluginSource) => Promise<T | Refusal>,
+  ): Promise<T | Refusal> {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-plugin-check-')));
+    const context = {
+      ...processContext(root, signal, (_stream, text) => void process.stderr.write(text)),
+      env: this.environment(),
+    };
+    try {
+      return await withIosOperationScope(context, async (scope) => {
+        const source = await loadJobPluginIos(value, root, scope, { project: false });
+        return 'ios' in source ? use(source) : refusal('bad-request', source.message);
+      });
+    } catch (error) {
+      if (signal.aborted) return refusal('build-refused', 'This build connection closed during the request.');
+      return refusal('build-refused', error instanceof Error ? error.message : String(error));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 
   /** Whether another area of `client` built `entry`, so this client's shared caches hold that project's downloads. */
@@ -1873,9 +1971,11 @@ export class BuildSession {
         'An android build needs params.android: variant and abi (string or null), gradleBuildCache, pch and compilerCache.',
       );
     }
-    const plugin = params.plugin === undefined ? undefined : pluginStartParam(params.plugin);
-    if (typeof plugin === 'string') return refusal('bad-request', plugin);
-    if (plugin && (platform !== 'ios' || native)) return refusal('bad-request', plugin.source.offload.malformed.start);
+    const plugin =
+      params.plugin === undefined
+        ? undefined
+        : await this.host.startPlugin(params.plugin, platform === 'ios' && !native, this.transfers.signal);
+    if (plugin && 'error' in plugin) return plugin;
     let macos: BuildStartParams['macos'] = null;
     if (platform === 'macos') {
       const parsed = macosBuildOptions(params);

@@ -560,7 +560,7 @@ was meant to take the run did not (level warn). The msg is the same text the
 placement: and build: phase lines print.
 A build candidate's warmth (artifact, checkout, dependencies or project) is what
 it holds for the build; it ranks ahead of remote.machines order.
-Candidate codes: accepted, unreachable, busy, disk, load, version-mismatch
+Candidate codes: accepted, unreachable, busy, disk, load, plugin-tools, version-mismatch
 (detail lists the toolchain parts: xcode, arch, jdk, ...), no-matching-device,
 declined, memory, no-capacity; with machine eas, why an EAS Simulator was not
 used: eas-named-slot, eas-local-flags, eas-no-agent-device, eas-no-cli,

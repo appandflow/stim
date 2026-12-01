@@ -86,7 +86,10 @@ import { isJsonObject, windowsShortDir, windowsShortDirKey } from '@stim-cli/cor
 import { projectRegistry } from '../../integrations/projects.ts';
 import { EXACT2_MAKING, reservedAreaEntry } from '../../integrations/exact-offload.ts';
 import { iosPlugin } from '../../integrations/ios-plugins.ts';
-import { runPluginIosBuild } from '../../integrations/plugin-ios.ts';
+import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
+import { unresolvedCleanup } from '../../engine/acquire-artifact.ts';
+import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
+import { runPluginIosBuild, type IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { forgetCreatedDeviceAsync, readCreatedDevices } from '../../devices/created-devices.ts';
 import { findStaleLedgerEntries } from '../../commands/gc/ledger.ts';
 import {
@@ -1374,7 +1377,14 @@ function copyPackages(from: string, to: string): void {
  * shares this machine's checkout's objects, and never lands in the app, on one of the area's own entries, or outside
  * the area. Returns why it cannot.
  */
-function placeExact2(area: string, root: string, link: string, checkout: string, commit: string): string | null {
+function placeExact2(
+  area: string,
+  root: string,
+  link: string,
+  checkout: string,
+  commit: string,
+  { named, made }: { named: string; made: string } = { named: 'exact2', made: 'an exact2 checkout' },
+): string | null {
   const realArea = realpathSync(area);
   const at = resolvePath(root, link);
   const top = relative(realArea, at).split(sep)[0] ?? '';
@@ -1390,10 +1400,10 @@ function placeExact2(area: string, root: string, link: string, checkout: string,
     inside(root, realParent) ||
     inside(join(realArea, 'home'), realParent)
   )
-    return `the app names exact2 at ${link}, which this machine cannot place inside its build area`;
+    return `the app names ${named} at ${link}, which this machine cannot place inside its build area`;
   if (lstatSync(at, { throwIfNoEntry: false })) {
     const source = gitQuiet(area, ['config', '--file', join(at, '.git', 'config'), '--get', EXACT2_SOURCE]);
-    if (source === null) return `${at} is not an exact2 checkout this machine made`;
+    if (source === null) return `${at} is not ${made} this machine made`;
     if (source !== checkout) rmSync(at, { recursive: true, force: true });
   }
   const place = () => {
@@ -1489,13 +1499,17 @@ async function deleteLeftoverSimulators(): Promise<void> {
  * probe, which for Exact spawns on a simulator (exact2 `host/apple/build.mjs`) and with no `EXACT_SIM` takes any booted
  * one.
  */
-async function probeSimulator(job: WorkerJob, id: string, root: string): Promise<JobSimulator | string> {
-  note('build', 'creating a simulator for the native-module roster');
+async function probeSimulator(
+  root: string,
+  label: string,
+  purpose = 'for the native-module roster',
+): Promise<JobSimulator | string> {
+  note('build', `creating a simulator ${purpose}`);
   let simulator: JobSimulator;
   try {
-    simulator = await jobSimulator(`${id}-${job.job.slice(0, 8)}`);
+    simulator = await jobSimulator(label);
   } catch (error) {
-    return `could not create a simulator for the native-module roster: ${error instanceof Error ? error.message : String(error)}`;
+    return `could not create a simulator ${purpose}: ${error instanceof Error ? error.message : String(error)}`;
   }
   const { udid, remove } = simulator;
   try {
@@ -1506,14 +1520,15 @@ async function probeSimulator(job: WorkerJob, id: string, root: string): Promise
     );
   } catch (error) {
     await remove();
-    return `could not boot a simulator for the native-module roster: ${error instanceof Error ? error.message : String(error)}`;
+    return `could not boot a simulator ${purpose}: ${error instanceof Error ? error.message : String(error)}`;
   }
   return { udid, remove };
 }
 
 /**
- * Runs the build of the plugin the job names with this machine's toolchain for its pins and the client's payload. An
- * app the plugin builds next to a simulator gets one this build owns; any other runs on none.
+ * Runs the build of the plugin the job names with this machine's toolchain for its pins and the client's payload: the
+ * built-in Exact integration, or a plugin shipped with this Stim build, whose module loads only once the synced
+ * project holds its markers outside any built-in project folder.
  */
 async function compilePlugin(
   job: WorkerJob,
@@ -1522,9 +1537,27 @@ async function compilePlugin(
   log: NdjsonWriter,
   time: Timer,
 ): Promise<Compiled> {
-  const source = iosPlugin(plugin.id);
-  if (!source) return { ok: false, code: 'unsupported-provider', message: `This Stim builds no ${plugin.id} plugin.` };
-  const { id, name, offload } = source;
+  const builtIn = iosPlugin(plugin.id);
+  if (!builtIn) {
+    if (job.platform !== 'ios')
+      return { ok: false, code: 'unsupported-provider', message: `A ${plugin.id} plugin build is an iOS build.` };
+    // @ref LLP 0009#plugin-builds -- the module runs in the job's operation, cancelled with the job
+    return withIosOperationScope(processContext(root, cancelled.signal), async (scope) => {
+      try {
+        const source = await loadJobPluginIos(plugin, root, scope, { project: true });
+        if (!('ios' in source)) return { ok: false, ...source };
+        return await buildPlugin(job, plugin, source, root, log, time);
+      } catch (error) {
+        if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
+        return {
+          ok: false,
+          code: `${plugin.id}-build-failed`,
+          message: error instanceof Error ? error.message : String(error),
+        };
+      }
+    });
+  }
+  const { id, name } = builtIn;
   if (job.platform !== 'ios')
     return { ok: false, code: 'unsupported-provider', message: `An ${name} build is an iOS build.` };
   const selected = projectRegistry.selectIos(root);
@@ -1534,42 +1567,85 @@ async function compilePlugin(
       code: 'provider-mismatch',
       message: `The transferred project did not select the ${name} integration.`,
     };
-  const refused = offload.project(root, plugin.payload);
+  return buildPlugin(job, plugin, builtIn, root, log, time);
+}
+
+/** An app the plugin builds next to a simulator gets one this build owns; any other runs on none. */
+async function buildPlugin(
+  job: WorkerJob,
+  plugin: NonNullable<WorkerJob['plugin']>,
+  source: IosPluginSource,
+  root: string,
+  log: NdjsonWriter,
+  time: Timer,
+): Promise<Compiled> {
+  const { id, name, offload } = source;
+  const refused = await offload.project(root, plugin.payload);
   if (refused) return { ok: false, ...refused };
-  const missing = offload.tools(plugin.pins, process.env);
+  const missing = await offload.tools(plugin.pins, process.env);
   if (missing.length)
     return {
       ok: false,
       code: `${id}-tools`,
       message: `${name}'s toolchain is incomplete here: ${missing.map((problem) => problem.reason).join('; ')}.`,
     };
-  const pinned = offload.source(plugin.pins);
+  const pinned = await offload.source(plugin.pins);
   const { sibling } = plugin.checkout;
-  const unplaced = sibling ? placeExact2(job.area, root, sibling, pinned.dir, pinned.commit) : null;
+  if (sibling && !pinned)
+    return {
+      ok: false,
+      code: `${id}-tools`,
+      message: `The app names a second checkout at ${sibling}, and the ${name} plugin gives none of this machine to place there.`,
+    };
+  const unplaced =
+    sibling && pinned
+      ? placeExact2(
+          job.area,
+          root,
+          sibling,
+          pinned.dir,
+          pinned.commit,
+          source.builtIn ? undefined : { named: `its ${name} checkout`, made: `a ${name} checkout` },
+        )
+      : null;
   if (unplaced) return { ok: false, code: `${id}-tools`, message: `${unplaced}.` };
-  const env = offload.env({
+  const env = await offload.env({
     root,
     payload: plugin.payload,
     env: process.env,
-    source: pinned.dir,
+    source: pinned?.dir ?? null,
     sibling: sibling ? resolvePath(root, sibling) : null,
   });
   let probe: Awaited<ReturnType<typeof probeSimulator>> | null = null;
   let built: Awaited<ReturnType<typeof runPluginIosBuild>>;
   try {
-    probe = (await source.ios.simulator(root)) ? await probeSimulator(job, id, root) : null;
+    const job8 = job.job.slice(0, 8);
+    probe = !(await source.ios.simulator(root))
+      ? null
+      : source.builtIn
+        ? await probeSimulator(root, `${id}-${job8}`)
+        : // @ref LLP 0013#a-build-destination-the-build-creates -- a plugin probe is stim-build-<project id>-<job>
+          await probeSimulator(root, `build-${id}-${job8}`, `for the ${name} build`);
     if (typeof probe === 'string') return { ok: false, code: `${id}-simulator`, message: probe };
-    const configuration = job.configuration === 'Release' ? 'Release' : 'Debug';
-    note('build', `${name} ${configuration}`);
+    const selected = source.builtIn
+      ? { configuration: job.configuration === 'Release' ? 'Release' : 'Debug' }
+      : {
+          configuration: job.configuration,
+          ...(job.scheme === null ? {} : { scheme: job.scheme }),
+          arch: plugin.arch ?? 'all',
+        };
+    note('build', [name, selected.configuration].filter(Boolean).join(' '));
     built = await time('buildMs', () =>
       runPluginIosBuild(source, {
         root,
-        configuration,
+        ...selected,
         simulator: probe && typeof probe !== 'string' ? probe.udid : null,
         env,
         logWriter: log,
         onHeartbeat: (line) => note('build', line),
         estimateMs: null,
+        // @ref LLP 0009#repository-ownership-and-cleanup -- the compiler stays in the worker's own process group, as Exact's does
+        checkExit: !source.builtIn,
       }),
     );
   } finally {

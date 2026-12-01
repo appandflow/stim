@@ -10,10 +10,16 @@ import { fenceDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
-import { pluginIosDoctor } from './plugin-ios.ts';
+import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
 import { moduleIosProblem } from './project-registry.ts';
-import { containedModule, type ProjectPluginHost, type ProjectPluginManifest } from '../project-plugin.ts';
-import { pluginProjectAt, type ProjectPluginEntry } from './plugin-projects.ts';
+import {
+  containedModule,
+  holdsMarkers,
+  type ProjectPluginHost,
+  type ProjectPluginManifest,
+} from '../project-plugin.ts';
+import { shippedPluginNames } from '../shipped-plugins.ts';
+import { pluginProjectAt, readProjectPlugins, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds } from './projects.ts';
 import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
@@ -199,18 +205,19 @@ function describe(value: unknown): string {
   }
 }
 
-function checkedIos(
+type MemberCall = <T>(
+  member: string,
+  args: unknown[],
+  valid: (value: unknown) => value is T,
+  fallback?: () => T,
+) => Promise<T>;
+
+function memberCall(
   worker: KitWorker,
-  cacheIneligible: string,
   fail: (why: string, kind: FailureKind) => Error,
   invoke: ReturnType<typeof execHost>['invoke'],
-): IosPlugin {
-  const call = async <T>(
-    member: keyof Omit<IosPlugin, 'cacheIneligible'>,
-    args: unknown[],
-    valid: (value: unknown) => value is T,
-    fallback?: () => T,
-  ): Promise<T> => {
+): MemberCall {
+  return async (member, args, valid, fallback) => {
     if (fallback && !worker.members.includes(member)) return fallback();
     const value = await invoke(async () => {
       try {
@@ -223,6 +230,13 @@ function checkedIos(
       throw fail(`its ios.${member}() returned ${describe(value)}, which is not what it declares`, { member });
     return value;
   };
+}
+
+function checkedIos(
+  cacheIneligible: string,
+  call: MemberCall,
+  fail: (why: string, kind: FailureKind) => Error,
+): IosPlugin {
   return {
     cacheIneligible,
     configurationProblem: (scheme, configuration) =>
@@ -319,23 +333,141 @@ function checkedIos(
   };
 }
 
-const LOCAL_ONLY: IosPluginOffload = {
-  plan: () => ({
-    unsupported: 'a plugin build does not run on a build machine',
-  }),
-  pins: () => null,
-  payload: () => null,
-  malformed: {
-    offer: 'This Stim offloads no plugin build.',
-    start: 'This Stim offloads no plugin build.',
-  },
-  tools: () => [],
-  source: () => {
-    throw new Error('This Stim offloads no plugin build.');
-  },
-  project: () => null,
-  env: ({ env }) => env,
-};
+function localOnly(unsupported: string): IosPluginOffload {
+  return {
+    plan: () => ({ unsupported }),
+    pins: () => null,
+    payload: () => null,
+    malformed: {
+      offer: 'This Stim offloads no plugin build.',
+      start: 'This Stim offloads no plugin build.',
+    },
+    tools: () => [],
+    source: () => null,
+    project: () => null,
+    env: ({ env }) => env,
+  };
+}
+
+const isPlan = (value: unknown): value is Awaited<ReturnType<IosPluginOffload['plan']>> =>
+  isJsonObject(value) &&
+  (isString(value.unsupported) ||
+    (isJsonObject(value.pins) &&
+      isJsonObject(value.payload) &&
+      isJsonObject(value.checkout) &&
+      isString(value.checkout.name) &&
+      (value.checkout.sibling === null || isString(value.checkout.sibling))));
+const isToolProblems = (value: unknown): value is { reason: string; commands: string[] }[] =>
+  Array.isArray(value) &&
+  value.every(
+    (each) =>
+      isJsonObject(each) && isString(each.reason) && Array.isArray(each.commands) && each.commands.every(isString),
+  );
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** The `offload` member of a module, as the host calls it with the operation's environment and checks its answers. */
+function moduleOffload(name: string, call: MemberCall): IosPluginOffload {
+  return {
+    plan: (root, env) => call('offload.plan', [root, moduleEnv(env)], isPlan),
+    pins: (value) => (isJsonObject(value) ? value : null),
+    payload: (value) => (isJsonObject(value) ? value : null),
+    malformed: {
+      offer: `A ${name} offer needs the pins its plugin plans.`,
+      start: `A ${name} build needs an iOS request with the pins, payload and checkout its plugin plans.`,
+    },
+    check: (pins, payload) =>
+      call('offload.check', [pins, payload], (value): value is string | null => value === null || isString(value)),
+    tools: (pins, env) => call('offload.tools', [pins, moduleEnv(env)], isToolProblems, () => []),
+    source: (pins) =>
+      call(
+        'offload.source',
+        [pins],
+        (value): value is { dir: string; commit: string } =>
+          isJsonObject(value) &&
+          isString(value.dir) &&
+          isAbsolute(value.dir) &&
+          isString(value.commit) &&
+          COMMIT.test(value.commit),
+        () => null,
+      ),
+    project: (root, payload) =>
+      call(
+        'offload.project',
+        [root, payload],
+        (value): value is { code: string; message: string } | null =>
+          value === null ||
+          (isJsonObject(value) &&
+            (value.code === 'bad-project' || value.code === 'bad-request') &&
+            isString(value.message)),
+        () => null,
+      ),
+    env: (input) => call('offload.env', [{ ...input, env: moduleEnv(input.env) }], isEnv, () => input.env),
+  };
+}
+
+interface Opened {
+  dir: string;
+  module: string;
+  version: string;
+  name: string;
+}
+
+async function openPluginIos(
+  plugin: PluginMatch,
+  root: string,
+  scope: IosOperationScope,
+  fail: (why: string, kind?: FailureKind) => Error,
+  select: () => Opened,
+): Promise<IosPluginSource> {
+  const { context } = scope;
+  const runSignal = runCancellationSignal(context);
+  const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
+  const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
+  let started: ReturnType<typeof startKitWorker> | undefined;
+  const opening = invoke(async () => {
+    const { dir, module, version, name } = select();
+    const found = containedModule(dir, module);
+    if ('error' in found) throw fail(found.error);
+
+    started = startKitWorker({
+      href: pathToFileURL(found.file).href,
+      factory: 'createProjectPlugin',
+      env: moduleEnv(context.env),
+      project: { id: plugin.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
+      host: { exec },
+      disposeHost: dispose,
+      timeoutMs: LOAD_TIMEOUT_MS,
+    });
+    return { worker: await started, module, version, name };
+  });
+  scope.own(async () => {
+    const worker = await started;
+    if (worker && !('unavailable' in worker)) await worker.terminate();
+    checkCleanup();
+  });
+  const { worker, module, version, name } = await opening;
+  if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
+  if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
+  const call = memberCall(worker, fail, invoke);
+  return {
+    id: plugin.project.id,
+    name,
+    version,
+    buildTool: module,
+    ios: checkedIos(
+      worker.project.cacheIneligible ??
+        `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
+      call,
+      fail,
+    ),
+    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim
+    offload: !worker.members.includes('offload.plan')
+      ? localOnly('a plugin build does not run on a build machine')
+      : shippedPluginName(plugin.reference) === null
+        ? localOnly('a build machine builds only the plugins shipped with Stim')
+        : moduleOffload(name, call),
+  };
+}
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds
 export async function loadPluginIos(
@@ -353,12 +485,7 @@ export async function loadPluginIos(
     if (plugin.package !== expected) throw fail(`its package.json is named ${plugin.package}, not ${expected}`);
   }
 
-  const { context } = scope;
-  const runSignal = runCancellationSignal(context);
-  const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
-  const { exec, invoke, dispose, checkCleanup } = execHost(root, scope, signal);
-  let started: ReturnType<typeof startKitWorker> | undefined;
-  const opening = invoke(async () => {
+  return openPluginIos(plugin, root, scope, fail, () => {
     const problem = moduleIosProblem(root, plugin.package, lexicalStart);
     if (problem)
       throw Object.assign(new Error(problem.message), {
@@ -379,60 +506,92 @@ export async function loadPluginIos(
       module !== plugin.project.module
     )
       throw fail('the iOS project selection changed; select the project again');
-
-    const found = containedModule(current.dir, module);
-    if ('error' in found) throw fail(found.error);
-
-    started = startKitWorker({
-      href: pathToFileURL(found.file).href,
-      factory: 'createProjectPlugin',
-      env: moduleEnv(context.env),
-      project: { id: current.project.id, root, signal, memberTimeoutMs: LOAD_TIMEOUT_MS },
-      host: { exec },
-      disposeHost: dispose,
-      timeoutMs: LOAD_TIMEOUT_MS,
-    });
-    return { worker: await started, module, version: current.version, name: current.project.name };
+    return { dir: current.dir, module, version: current.version, name: current.project.name };
   });
-  scope.own(async () => {
-    const worker = await started;
-    if (worker && !('unavailable' in worker)) await worker.terminate();
-    checkCleanup();
-  });
-  const { worker, module, version, name } = await opening;
-  if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
-  if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
-  return {
-    id: plugin.project.id,
-    name,
-    version,
-    buildTool: module,
-    ios: checkedIos(
-      worker,
-      worker.project.cacheIneligible ??
-        `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
-      fail,
-      invoke,
-    ),
-    offload: LOCAL_ONLY,
-  };
+}
+
+/**
+ * The plugin shipped with this Stim build that a build machine's job loads for a request naming the iOS project type
+ * `id` at `version`, read from its manifest only; null when this build ships none. The job runs the client's own Stim
+ * build, so its shipped plugins are the client's, and the machine's `plugins` setting plays no part.
+ */
+function shippedIosPlugin(id: unknown, version: unknown): (PluginMatch & { version: string }) | null {
+  // @ref LLP 0009#plugin-builds -- the job finds the plugin in its own build by project id and version
+  for (const { project, ...entry } of readProjectPlugins(shippedPluginNames(), bundledProjectIds()))
+    if (
+      project &&
+      project.id === id &&
+      !entry.problem &&
+      entry.version === version &&
+      project.targets?.ios &&
+      project.module
+    )
+      return { ...entry, project };
+  return null;
+}
+
+/**
+ * Loads, in a build machine's job, the module of the shipped plugin a request names by its project id and version.
+ * `project` is the synced project the build runs in, which must hold the plugin's markers outside any built-in project
+ * folder; without it the module runs in `root`, an empty folder of the machine's, to check a request and the toolchain.
+ */
+export async function loadJobPluginIos(
+  named: { id?: unknown; version?: unknown },
+  root: string,
+  scope: IosOperationScope,
+  { project }: { project: boolean },
+): Promise<IosPluginSource | { code: 'unsupported-provider' | 'provider-mismatch'; message: string }> {
+  const plugin = shippedIosPlugin(named.id, named.version);
+  if (!plugin)
+    return {
+      code: 'unsupported-provider',
+      message: `This Stim build ships no iOS plugin ${String(named.id)} at version ${String(named.version)}.`,
+    };
+  if (project) {
+    const problem = holdsMarkers(root, plugin.project)
+      ? moduleIosProblem(root, plugin.package)
+      : { message: `The transferred project does not hold every marker of the ${plugin.project.name} plugin.` };
+    if (problem) return { code: 'provider-mismatch', message: problem.message };
+  }
+  const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind);
+  const { dir, version } = plugin;
+  const module = plugin.project.module ?? '';
+  return openPluginIos(plugin, root, scope, fail, () => ({ dir, module, version, name: plugin.project.name }));
+}
+
+function failureFinding(title: string, error: unknown): Finding {
+  const remedy = error instanceof Error && 'remedy' in error && isString(error.remedy) ? error.remedy : null;
+  return { level: 'cost', title, detail: reason(error), fix: remedy };
 }
 
 export function pluginIosDoctorFor(plugin: PluginMatch, root: string, lexicalStart: string): ProjectDoctor {
+  let planned: { source: IosPluginSource; plan: Parameters<typeof pluginOffloadTarget>[2] } | null = null;
   return {
     inspect(context) {
       if (context.options.platform === 'android') return [];
       return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
         try {
           const source = await loadPluginIos(plugin, root, scope, lexicalStart);
-          return await pluginIosDoctor(source, () => []).inspect(context);
+          const findings = await source.ios.doctor();
+          const { operation, remoteEnv } = context.options;
+          try {
+            const plan = await pluginOffloadPlan(source, root, operation?.env ?? remoteEnv ?? {});
+            if (!('unsupported' in plan)) planned = { source, plan };
+          } catch (error) {
+            findings.push(failureFinding(`The plugin ${plugin.package} cannot plan a build machine build`, error));
+          }
+          return findings;
         } catch (error) {
-          const remedy = error instanceof Error && 'remedy' in error && isString(error.remedy) ? error.remedy : null;
-          return [
-            { level: 'cost', title: `The plugin ${plugin.package} cannot load`, detail: reason(error), fix: remedy },
-          ];
+          return [failureFinding(`The plugin ${plugin.package} cannot load`, error)];
         }
       });
+    },
+    // @ref LLP 0009#plugin-builds -- doctor asks build machines with the plan its inspection made
+    offloadTargets: ({ options: { platform } }) => {
+      const found = planned;
+      return found && (!platform || platform === 'ios')
+        ? async () => [await pluginOffloadTarget(root, found.source, found.plan)]
+        : null;
     },
   };
 }

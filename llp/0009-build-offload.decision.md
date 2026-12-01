@@ -143,6 +143,48 @@ in a build area's home would outlive that home when the area is evicted. Exact n
 under the exact2 directory it runs from, which Bun resolves through links while Cargo reports the linked path, so a link
 at the app's path fails the build. [LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations).
 
+## Plugin builds
+
+A project plugin's iOS build goes to a build machine only for a plugin shipped
+with Stim whose module declares `ios.offload` (`ProjectPluginIosOffload`). The
+client plans it with that member, sends the pins in the offer and the pins,
+payload and checkout layout in the build request, with the selected scheme and
+configuration and the simulator architecture in `plugin.arch`, and places,
+judges and falls back as for an Exact build. The machine's job runs the client's own Stim build
+(Run the client build), whose build id covers the shipped plugin files, and
+loads the plugin from that build, found by its project id and the version the
+request names. The machine does not list the plugin in its own `plugins`
+setting, and the job never reads that setting.
+
+Maintainer decision: "No, shipped plugins just work", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
+answering whether a build machine must also list a plugin in its own `plugins`
+setting to build a plugin project a client sends it.
+
+The job host loads the module in a new empty folder to check an offer's pins
+and list what the machine lacks of the toolchain, and to check a build
+request's pins and payload. The build loads it only once the synced project
+holds every marker of the plugin outside any built-in project folder
+([LLP 0023](./0023-public-api.decision.md#frozen-and-experimental-plugin-kinds)),
+in an operation the job's cancellation ends, and runs the sequence of an Exact
+build: the project check, the toolchain, the second checkout at the app's
+relative path, placed from the checkout `source` names with the rules of Exact
+builds, the environment, a probe simulator when `simulator` asks for one, then
+`build`, with the request's scheme, configuration and architecture, and
+`result`. The build program runs in the worker's own process group, as Exact's
+does, so the cleanup rules below cover it. Its failures carry `<project id>-tools`, `<project
+id>-simulator` and `<project id>-build-failed`. The client reports a machine
+that lacks the plugin's toolchain with the problem code `plugin`; the built-in
+Exact integration keeps `exact` until it moves into a shipped plugin.
+
+A plugin loaded from a directory always builds on the client, and a request
+that names a plugin the job's build does not ship is refused. Its code would be
+code the machine's owner never chose, and the machine has no copy of it. The
+`offload` member, its required members and defaults, the empty folder, the
+lookup by project id and version, the `plugin.arch` field, the problem code
+`plugin`, and keeping directory plugins on the client are choices of the pull request for
+[#6741](https://github.com/appandflow/stim/issues/6741).
+
 ## Run the client build
 
 An offloaded build runs

@@ -75,7 +75,12 @@ describes hosted parking and adoption.
 An offloaded iOS simulator build names a simulator as its `xcodebuild`
 destination. The worker uses an available iPhone simulator on the client's
 runtime, other than one an offloaded build created (`stim-build-*` or
-`stim-exact-*`), exactly as before. When the runtime is installed and has no
+`stim-exact-*`), exactly as before. The probe simulator a shipped plugin's
+build asks for is `stim-build-<project id>-<job>`, under the prefix every
+released Stim already excludes, so a job on another engine does not take it
+and the name keeps its prefix when a long id is trimmed to fit; Exact's stays
+`stim-exact-<job>`. The plugin probe label is a choice of the pull request for
+[#6741](https://github.com/appandflow/stim/issues/6741). When the runtime is installed and has no
 such simulator, the build creates one, `stim-build-<job> (<model> <runtime>)`,
 in the job's own Stim home, where the created-devices ledger records it. It is
 never booted, so it takes no device slot and stays outside the pool and the

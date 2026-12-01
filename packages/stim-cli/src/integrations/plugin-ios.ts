@@ -91,27 +91,29 @@ export interface IosPluginOffload<
   plan(
     root: string,
     env: NodeJS.ProcessEnv,
-  ): { pins: Pins; payload: Payload; checkout: IosPluginCheckout } | { unsupported: string };
+  ): Awaitable<{ pins: Pins; payload: Payload; checkout: IosPluginCheckout } | { unsupported: string }>;
   /** The pins a request carries as this Stim reads them; null when they are malformed. */
   pins(value: unknown): Pins | null;
   /** The payload a build request carries as this Stim reads it; null when it is malformed. */
   payload(value: unknown): Payload | null;
   /** Why a machine refuses a malformed offer or build request. */
   malformed: { offer: string; start: string };
+  /** Why a machine refuses the pins and payload (null in an offer) that `pins` and `payload` read; null when it accepts them. */
+  check?(pins: Pins, payload: Payload | null): Promise<string | null>;
   /** What this machine lacks of the toolchain `pins` need, each with the commands that install it. */
-  tools(pins: Pins, env: NodeJS.ProcessEnv): Array<{ reason: string; commands: string[] }>;
-  /** This machine's checkout for `pins`, and the commit a second checkout beside the app is placed at. */
-  source(pins: Pins): { dir: string; commit: string };
+  tools(pins: Pins, env: NodeJS.ProcessEnv): Awaitable<Array<{ reason: string; commands: string[] }>>;
+  /** This machine's checkout for `pins`, and the commit a second checkout beside the app is placed at; null for none. */
+  source(pins: Pins): Awaitable<{ dir: string; commit: string } | null>;
   /** Why the synced project at `root` cannot build with `payload`, as a build refusal; null when it can. */
-  project(root: string, payload: Payload): { code: string; message: string } | null;
+  project(root: string, payload: Payload): Awaitable<{ code: string; message: string } | null>;
   /** The environment the build runs with, from this machine's; `sibling` is the placed second checkout, or null. */
   env(input: {
     root: string;
     payload: Payload;
     env: NodeJS.ProcessEnv;
-    source: string;
+    source: string | null;
     sibling: string | null;
-  }): NodeJS.ProcessEnv;
+  }): Awaitable<NodeJS.ProcessEnv>;
 }
 
 export interface IosPluginSource {
@@ -121,22 +123,42 @@ export interface IosPluginSource {
   buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
+  /** A project type built into Stim, whose machine build takes only Debug or Release and no scheme or architecture. */
+  builtIn?: true;
 }
 
-type Planned = Exclude<ReturnType<IosPluginOffload['plan']>, { unsupported: string }>;
+type PlanResult = Awaited<ReturnType<IosPluginOffload['plan']>>;
 
-/** `offload.plan`, with the checkout layout a build machine would refuse turned into a reason to build here. */
-function pluginOffloadPlan(
-  { name, offload }: IosPluginSource,
-  root: string,
-  env: NodeJS.ProcessEnv,
-): Planned | { unsupported: string } {
-  const planned = offload.plan(root, env);
+/** The offload of a project type built into Stim, whose plan answers synchronously. */
+export type BuiltInIosPluginOffload<
+  Pins extends Record<string, unknown> = Record<string, unknown>,
+  Payload extends Record<string, unknown> = Record<string, unknown>,
+> = Omit<IosPluginOffload<Pins, Payload>, 'plan'> & {
+  plan(root: string, env: NodeJS.ProcessEnv): Awaited<ReturnType<IosPluginOffload<Pins, Payload>['plan']>>;
+};
+
+export type BuiltInIosPluginSource = Omit<IosPluginSource, 'offload' | 'builtIn'> & {
+  offload: BuiltInIosPluginOffload;
+  builtIn: true;
+};
+type Planned = Exclude<PlanResult, { unsupported: string }>;
+
+function checkedPlan(name: string, planned: PlanResult): PlanResult {
   if ('unsupported' in planned || pluginCheckoutParam(planned.checkout)) return planned;
   return { unsupported: `${name} asks for a checkout layout a build machine does not place` };
 }
 
-async function pluginOffloadTarget(
+/** `offload.plan`, with the checkout layout a build machine would refuse turned into a reason to build here; synchronous when the plugin's plan is. */
+export function pluginOffloadPlan(
+  { name, offload }: IosPluginSource,
+  root: string,
+  env: NodeJS.ProcessEnv,
+): Awaitable<PlanResult> {
+  const planned = offload.plan(root, env);
+  return planned instanceof Promise ? planned.then((each) => checkedPlan(name, each)) : checkedPlan(name, planned);
+}
+
+export async function pluginOffloadTarget(
   root: string,
   { id, version }: IosPluginSource,
   { pins }: Planned,
@@ -163,6 +185,7 @@ export async function runPluginIosBuild(
     onHeartbeat,
     estimateMs,
     scope,
+    checkExit = scope !== undefined,
   }: {
     root: string;
     scheme?: string;
@@ -174,6 +197,8 @@ export async function runPluginIosBuild(
     onHeartbeat: (line: string) => void;
     estimateMs: number | null;
     scope?: IosOperationScope;
+    /** Whether a build that exits nonzero, on a signal or with a spawn error fails even when `result` names an app. */
+    checkExit?: boolean;
   },
 ): Promise<IosCompileResult> {
   const { argv, env: buildEnv } = await ios.build({ root, scheme, configuration, simulator, arch, env });
@@ -202,7 +227,7 @@ export async function runPluginIosBuild(
     exitCode: run.code,
     error: run.error ? String(run.error) : null,
   });
-  if (app && (!scope || (run.code === 0 && !run.signal && !run.error))) {
+  if (app && (!checkExit || (run.code === 0 && !run.signal && !run.error))) {
     const appPath = isAbsolute(app) ? app : resolve(root, app);
     const bundleId = existsSync(appPath) ? await readBundleId(appPath) : null;
     if (bundleId) return { ...common, ok: true, appPath, bundleId };
@@ -262,12 +287,21 @@ function pluginRecipe(
   const { ios } = source;
   let booting: ReturnType<NonNullable<IosArtifactContext['target']['booted']>> | null = null;
   const boot = () => (booting ??= context.target.booted?.() ?? null);
-  let plan: Planned | { unsupported: string } | null = null;
-  const offloadPlan = () => (plan ??= pluginOffloadPlan(source, root, context.operation?.env ?? {}));
+  let plan: Awaitable<PlanResult> | undefined;
+  let settled: PlanResult | undefined;
+  const offloadPlan = () => {
+    if (!plan) {
+      plan = pluginOffloadPlan(source, root, context.operation?.env ?? {});
+      if (plan instanceof Promise) plan = plan.then((result) => (settled = result));
+      else settled = plan;
+    }
+    return plan;
+  };
   const offloaded = (): Planned => {
-    const planned = offloadPlan();
-    if ('unsupported' in planned) throw new Error(`An ${source.name} offload has no plan: ${planned.unsupported}`);
-    return planned;
+    void offloadPlan();
+    if (!settled) throw new Error(`An ${source.name} offload was not planned yet`);
+    if ('unsupported' in settled) throw new Error(`An ${source.name} offload has no plan: ${settled.unsupported}`);
+    return settled;
   };
   return {
     buildTool: source.buildTool,
@@ -301,9 +335,9 @@ function pluginRecipe(
     expoCache: null,
     offload: {
       uncached: true,
-      context: () => {
+      context: async () => {
         const runtime = context.target.offloadRuntime();
-        const planned = context.target.offloadRefusal || !runtime ? null : offloadPlan();
+        const planned = context.target.offloadRefusal || !runtime ? null : await offloadPlan();
         return {
           runtime,
           unsupported:
@@ -315,17 +349,21 @@ function pluginRecipe(
                 : null),
         };
       },
-      target: () => pluginOffloadTarget(root, source, offloaded()),
+      target: async () => {
+        await offloadPlan();
+        return pluginOffloadTarget(root, source, offloaded());
+      },
       request: (runtime) => {
         const { pins, payload, checkout } = offloaded();
+        const plugin = { id: source.id, version: source.version, pins, payload, checkout };
         return {
           platform: 'ios',
           runtime,
           configuration: context.configuration,
-          scheme: null,
+          scheme: source.builtIn ? null : (context.buildScheme ?? null),
           isExpo: false,
           optimizations: null,
-          plugin: { id: source.id, version: source.version, pins, payload, checkout },
+          plugin: source.builtIn ? plugin : { ...plugin, arch: context.target.arch ?? context.target.keyArch ?? 'all' },
         };
       },
       syncPlan: iosSyncPlan,
@@ -361,7 +399,7 @@ async function pluginBuildPlacement(
   env: NodeJS.ProcessEnv,
 ): Promise<{ refusal: PlanRefusal } | { buildPlacement: { preference: string; reason: string } } | null> {
   if (placementWord(preference) === 'local') return null;
-  const planned = pluginOffloadPlan(source, root, env);
+  const planned = await pluginOffloadPlan(source, root, env);
   if (!('unsupported' in planned)) return null;
   const { buildPlacementCandidates, offloadPlacement } = await import('../offload/client.ts');
   const { machines, localEnabled } = buildPlacementCandidates(preference);
@@ -536,7 +574,7 @@ export async function pluginIosProject(
 
 /** `hostFindings` are the findings the host still computes for this project type, after the plugin's own. */
 export function pluginIosDoctor(
-  source: IosPluginSource,
+  source: BuiltInIosPluginSource,
   hostFindings: (context: DoctorContext) => Finding[],
 ): ProjectDoctor {
   return {
@@ -546,7 +584,7 @@ export function pluginIosDoctor(
     },
     offloadTargets: ({ root, options: { platform, operation, remoteEnv } }) => {
       if (platform && platform !== 'ios') return null;
-      const plan = pluginOffloadPlan(source, root, operation?.env ?? remoteEnv ?? {});
+      const plan = checkedPlan(source.name, source.offload.plan(root, operation?.env ?? remoteEnv ?? {}));
       return 'unsupported' in plan ? null : async () => [await pluginOffloadTarget(root, source, plan)];
     },
   };

@@ -197,6 +197,22 @@ test("an Exact build skips a machine that lacks Exact's toolchain and names the 
   expect(offerProblems(offer({ plugin: { missing }, toolchain: { cocoapods: null } }), EXACT)).toHaveLength(1);
 });
 
+test("a shipped plugin's build skips a machine that lacks its toolchain under the generic plugin code", () => {
+  const FIXTURE: BuildTarget = { ...IOS, runtime: null, plugin: { id: 'fixture', version: '1.2.3', pins: {} } };
+  const missing = [{ reason: 'no fixture tool 1.0', commands: ['install-fixture-tool'] }];
+  const lacking = offer({ plugin: { missing }, toolchain: { cocoapods: null } });
+  expect(offerProblems(lacking, FIXTURE)).toEqual([
+    {
+      code: 'plugin',
+      reason: 'no fixture tool 1.0 there (install: install-fixture-tool)',
+      commands: ['install-fixture-tool'],
+      lead: "install the fixture plugin's fixture tool 1.0",
+    },
+  ]);
+  const { candidates } = pickOffer({ here: IDLE, target: FIXTURE, offers: [{ machine: 'mini', offer: lacking }] });
+  expect(candidates).toEqual([expect.objectContaining({ machine: 'mini', code: 'plugin-tools' })]);
+});
+
 describe('pickOffer for an Xcode the worker does not select', () => {
   const app = (name: string, version: string, build: string, checks: Partial<XcodeApp> = {}): XcodeApp => ({
     path: `/Applications/${name}.app`,

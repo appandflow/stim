@@ -73,6 +73,7 @@ export {
   type ProjectPluginFinding,
   type ProjectPluginHost,
   type ProjectPluginIos,
+  type ProjectPluginIosOffload,
   type ProjectPluginIosTarget,
   type ProjectPluginManifest,
   type ProjectPluginModule,

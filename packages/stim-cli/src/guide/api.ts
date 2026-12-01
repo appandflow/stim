@@ -387,7 +387,8 @@ kinds.project 2 adds an iOS target built by the plugin's module:
     "targets": { "ios": {} } }
 
 module must resolve inside the plugin directory. Stim starts a fresh worker
-only for selected iOS runs, plans, builds and doctor checks. Discovery,
+only for selected iOS runs, plans, builds, doctor checks and offloaded
+builds. Discovery,
 unrelated commands and Android-only doctor load no module. A built-in project
 excludes the whole folder, including Android-only projects and macOS Xcode
 containers. Stim skips loading if it cannot read project markers. Version 1 and
@@ -398,7 +399,8 @@ Only build and result are required; others have neutral defaults. build
 names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
-simulator, build and launch. Plugin iOS builds skip caching and offload.
+simulator, build and launch. Plugin iOS builds skip caching; only a
+shipped plugin's ios.offload sends them to build machines.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker

@@ -263,6 +263,14 @@ its Stim service. A worker without it is skipped, and the placement line names
 the missing piece and the command that installs it. See
 `stim guide lifecycle exact-ios`.
 
+### Plugin apps on the worker
+
+A project plugin shipped with Stim builds its iOS app on the worker when its
+module declares `offload`. The worker runs your Stim release, which carries the
+plugin, so it needs no `plugins` setting of its own. A worker that lacks the
+plugin's toolchain is skipped the same way, with the problem code `plugin`. A
+plugin loaded from a directory always builds on this machine.
+
 ### Stim versions
 
 A build runs your exact Stim release on the worker, which installs it from npm

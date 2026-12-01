@@ -1059,7 +1059,7 @@
 [*] interface NdjsonRecord { @@1 src?: string;
 [*] interface NdjsonRecord { @@1 ts?: number;
 [*] interface OffloadProblem {
-[*] interface OffloadProblem { @@1 code: "unreachable" | "checkout" | "arch" | "xcode" | "macos-sdk" | "simulator-sdk" | "cocoapods" | "bundler" | "runtime" | "jdk" | "android-sdk" | "ndk" | "build-tools" | "compile-sdk" | "disk" | "busy" | "platform" | "exact";
+[*] interface OffloadProblem { @@1 code: "unreachable" | "checkout" | "arch" | "xcode" | "macos-sdk" | "simulator-sdk" | "cocoapods" | "bundler" | "runtime" | "jdk" | "android-sdk" | "ndk" | "build-tools" | "compile-sdk" | "disk" | "busy" | "platform" | "exact" | "plugin";
 [*] interface OffloadProblem { @@1 commands?: string[];
 [*] interface OffloadProblem { @@1 followsFrom?: OffloadProblem["code"];
 [*] interface OffloadProblem { @@1 lead?: string;

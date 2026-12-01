@@ -1374,6 +1374,8 @@ export interface BuildStartParams {
   plugin?: BuildPluginPins & {
     payload: Record<string, unknown>;
     checkout: { name: string; sibling: string | null };
+    /** The simulator artifact architecture a plugin shipped with Stim builds for; the build gets the request's scheme and configuration with it. */
+    arch?: 'arm64' | 'x86_64' | 'all';
   };
 }
 
