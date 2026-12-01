@@ -50,6 +50,7 @@ beforeEach(() => {
   vi.stubEnv('STIM_HOME', home);
   vi.stubEnv('HOME', home);
   vi.spyOn(helperState, 'readHelperHeartbeat').mockImplementation(() => ({ at: Date.now(), ok: true }));
+  vi.spyOn(helperState, 'readHelperRestarts').mockReturnValue([]);
   download = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(
     async () => new Response('missing', { status: 404 }),
   );
