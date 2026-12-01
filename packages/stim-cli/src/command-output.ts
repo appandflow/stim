@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { launchErrorPreview } from './diagnostics/launch-error-preview.ts';
-import { NO_PROJECT_REFUSAL } from './workspace/project.ts';
+import { noProjectRefusal, type NO_PROJECT_REFUSAL } from './workspace/project.ts';
 
 const LABEL_WIDTH = 11;
 
@@ -75,7 +75,7 @@ export function mobileAgentOpenCommand(
 
 export function refuseNoProject(
   { json }: { json: boolean },
-  refusal: typeof NO_PROJECT_REFUSAL = NO_PROJECT_REFUSAL,
+  refusal: typeof NO_PROJECT_REFUSAL = noProjectRefusal(process.cwd()),
 ): void {
   const { code, message, remedy } = refusal;
   console.error(chalk.red(phaseLine('error', `${code}: ${message}`)));

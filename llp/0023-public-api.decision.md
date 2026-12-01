@@ -262,6 +262,91 @@ release like the other two.
 - The list is read again when `config.json` or a named `package.json` changes
   on disk, so stimd follows `stim settings set plugins` without a restart.
 
+## Project plugin manifest data
+
+A `kinds.project` 2 manifest may also state what Stim knows about the files
+of its project type, as data Stim reads without the module: `outputs`
+(`ProjectPluginOutput`), `caches` (`ProjectPluginCache`) and `headroomGb`.
+They are the shape of the data core held for the Exact integration
+(`integrations/project-outputs.ts`), so a plugin can state everything that
+integration states outside its build path.
+
+Maintainer decision: "Yes, manifests only", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)).
+It answered "Should Stim read the manifests (data only, never code) of shipped
+plugins that are not enabled? That keeps an Exact app's build folder
+protected from cleanup and lets Stim tell the user to enable the plugin when
+it sees an Exact app." The chosen option: "Cleanup, discovery and refusal
+hints use the shipped manifests whether or not the plugin is enabled; no
+plugin code ever runs unless enabled."
+
+Maintainer decision: "I think i am actually fine with machine wide processes
+loading plugins, lets avoid when we can, but i don't want to keep stuff in
+core from plugins", 2026-11-28
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247747494)).
+
+Maintainer decision: "I would really prefer to get feature parity tho before
+removing and release exact as plugin", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7295818565)).
+So the data covers everything the built-in Exact integration states outside
+its build path before Exact moves.
+
+- Stim reads the manifest of every plugin it ships, named in `plugins` or not,
+  and of each plugin directory `plugins` names. A shipped plugin that is not
+  named still reserves no id, serves no operation and loads no module; only
+  its data is read. The built-in data and the manifest data together are what
+  the build-output trims and deletes, worktree warm, discovery's detection
+  files, the last rung's cache report and the build headroom default read.
+- `outputs` lists at most 8 build-output folders, each a Cargo `target/` in
+  shape, which the Cargo trims and deletes of
+  [LLP 0005](./0005-cargo-target.decision.md#which-targets-stim-manages)
+  manage: `dir`, a folder directly in the project root; `beside`, 1 to 16
+  files beside it that make it this type's output; and the optional
+  `deletedWhole`, `notCopied`, `ownedEntries`, `keptFiles`, `unenteredDirs`,
+  `notProfiles` and `useRecord`. Every name is a file name, as a marker is.
+  An empty `beside` list is refused: it would claim every folder of that name
+  in any project.
+- `caches` lists at most 8 folders under the home folder (`inHome`, 1 to 8
+  file names) that the last pressure rung reports with `label` and `note`,
+  one line each, and never deletes. Two declarations of one folder report it
+  once.
+- `headroomGb` gives the GB a cold build writes, for `ios` and `android`, above
+  0 and at most 1024. A plugin build takes the value of the plugin that serves
+  it, read from that plugin's manifest; the selection id of every plugin
+  build is the same, so the lookup does not go through it.
+- Every marker of those manifests is a detection file for discovery's safety
+  gate, and discovery recognises a folder holding every marker of a shipped
+  plugin, named or not.
+- When no project is found from a folder and it, or a folder above it, holds
+  every marker of a shipped plugin `plugins` does not name, the
+  `STIM_NO_PROJECT` refusal and `stim doctor` name the plugin and print
+  `stim settings set plugins '[...]' --scope machine` with the entries already
+  set and the plugin's short name. The folder otherwise stays an unknown
+  folder, as the design revision on #6599 (section 7) proposed.
+- No plugin code runs for any of this. Loading cleanup members only for
+  enabled plugins, and none before they exist, is the coordinator's choice
+  under the decisions above, not the maintainer's words. A plugin's declared output beside its
+  project is listed as build output and kept whole by the whole delete, and a
+  `target/` holding a plugin's `useRecord` is kept by the trims and by every
+  whole delete, with or without the use dating, because only the plugin's
+  module reads those records and cleans that folder, and Stim does not load it
+  for cleanup.
+- A folder recognised only through a plugin manifest has no regenerable
+  outputs but those its manifest declares
+  ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
+  The remedy of the enable hint quotes the list for the shell.
+- Choices of the pull request for #6739, not the maintainer's words: the keys
+  live under `kinds.project` 2 (the coordinator's choice, since no release has
+  shipped 2), and a 1 manifest that declares any of them is rejected rather
+  than read without them; an unknown field inside an entry rejects the
+  manifest; the limits above; reading the data from the stim package's
+  shipped plugins at most once per process; keeping a plugin's declared
+  output whole instead of handing it to the remover until a plugin member can
+  clean it; the refusal wording and the printed command, which keeps the
+  entries already set because `stim settings set` replaces the list; and
+  leaving a folder of a shipped plugin that is off an unknown folder for
+  every other command.
+
 ## JSON payloads
 
 Within 2.x a `--json` payload, a `logs --json` record and an API result only

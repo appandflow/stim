@@ -72,7 +72,7 @@ import { installSystemImage } from '../devices/android-image.ts';
 import { detectXcodeMajorAsync } from '../engine/xcode.ts';
 import type { DoctorPlatform, Finding } from '../diagnostics/doctor.ts';
 import { phaseLine, refuseNoProject } from '../command-output.ts';
-import { NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { noProjectRefusal } from '../workspace/project.ts';
 import { compareStimVersions, inspectStimVersions, type StimVersionReport } from '../diagnostics/stim-installations.ts';
 import { measureDisk, measureMemory } from '../daemon/measure.ts';
 import { classifyPressure, diskThresholds } from '../daemon/pressure.ts';
@@ -592,7 +592,10 @@ export async function repairDoctorReport(
     operation.projectRoot,
     platform === 'android' ? undefined : lexicalStart,
   );
-  if (!root) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
+  if (!root) {
+    const refusal = noProjectRefusal(operation.projectRoot);
+    throw Object.assign(new Error(refusal.message), refusal);
+  }
   beforeRepair?.(root);
   operation.signal.throwIfAborted();
   const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart);
@@ -637,7 +640,10 @@ export async function readDoctorReport(
     operation.projectRoot,
     platform === 'android' ? undefined : lexicalStart,
   );
-  if (!found) throw Object.assign(new Error(NO_PROJECT_REFUSAL.message), NO_PROJECT_REFUSAL);
+  if (!found) {
+    const refusal = noProjectRefusal(operation.projectRoot);
+    throw Object.assign(new Error(refusal.message), refusal);
+  }
   const root = found;
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a machine-access request leaves the module unloaded
   const prepared = await prepareDoctor(root, platform, projectRegistry, operation, lexicalStart, requestAccess);

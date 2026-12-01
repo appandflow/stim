@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import type { Config } from '@stim-cli/core/state';
 import { runDormantDependencies } from '../daemon/dependencies.ts';
 import { clearStoppedOutputs, idleStageCandidates, stoppedOutputCandidates } from '../daemon/stages.ts';
+import { existingBuildDirKindsAsync, isBuildDirPath } from '../workspace/regenerable-dirs.ts';
 import { execFileSync } from 'node:child_process';
 import { testContext } from './_context.ts';
 import { loadConfig, saveConfig } from '../workspace/config.ts';
@@ -337,6 +338,51 @@ describe('a discovered checkout in the idle stages', () => {
       [],
     );
   });
+
+  it.each([{ plugins: [] }, { plugins: ['godot'] }])(
+    "keeps an idle Godot checkout's edited android/build template with plugins $plugins",
+    async ({ plugins }) => {
+      const roots = join(base, 'roots');
+      const game = join(roots, 'game');
+      const template = join(game, 'android', 'build');
+      mkdirSync(join(template, 'src'), { recursive: true });
+      mkdirSync(join(game, '.godot', 'imported'), { recursive: true });
+      writeFileSync(join(game, 'project.godot'), 'config_version=5\n');
+      writeFileSync(join(game, '.gitignore'), '.godot/\n/android/\n');
+      writeFileSync(join(template, 'build.gradle'), '// edited');
+      writeFileSync(join(template, 'src', 'GodotApp.java'), '// edited');
+      gitIn(game, 'init', '-q', '-b', 'main');
+      gitIn(game, 'add', '-A');
+      gitIn(game, 'commit', '-q', '-m', 'init');
+      const old = new Date(Date.now() - 30 * day);
+      for (const path of [
+        game,
+        join(game, 'project.godot'),
+        join(game, '.gitignore'),
+        join(game, 'android'),
+        template,
+        join(template, 'src'),
+        join(template, 'build.gradle'),
+        join(template, 'src', 'GodotApp.java'),
+        ...['index', 'HEAD', join('logs', 'HEAD')].map((name) => join(game, '.git', name)),
+      ])
+        utimesSync(path, old, old);
+      mkdirSync(join(base, 'home'), { recursive: true });
+      writeFileSync(
+        join(base, 'home', 'config.json'),
+        JSON.stringify({ maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, plugins }),
+      );
+      const config = loadConfig() ?? fail();
+
+      expect(await existingBuildDirKindsAsync(game)).toEqual({ dirs: [], cargo: [] });
+      expect(isBuildDirPath(template)).toBe(false);
+      for (const candidate of await stoppedOutputCandidates(config, reading, day))
+        await clearStoppedOutputs(candidate, config, day);
+
+      expect(existsSync(join(template, 'build.gradle'))).toBe(true);
+      expect(existsSync(join(template, 'src', 'GodotApp.java'))).toBe(true);
+    },
+  );
 
   function cargoWorkspace(): string {
     const root = join(base, 'roots', 'framework');

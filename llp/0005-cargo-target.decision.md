@@ -50,6 +50,30 @@ are, and Cargo's files in it do not show the rest is build output, so the idle
 stage leaves it and the trims remove only Cargo's profiles from it. Only the dormant
 reduction deletes it whole, under the maintainer decision in the next section.
 
+A project type can declare its own `target/` as data (`outputs`, LLP 0023,
+Project plugin manifest data): the built-in Exact integration does, and so can
+a project plugin, from the manifest of a plugin Stim ships whether `plugins`
+names it or not, or of a plugin directory `plugins` names. A declared output
+with `deletedWhole` beside its `beside` files is the first kind above, listed
+as build output; its `keptFiles`, `unenteredDirs` and `notProfiles` join the
+remover's rules for every `target/`, and a `target/` holding one of its
+`ownedEntries` with no project beside it stays whole, as Exact's does. Stim
+loads no plugin code for cleanup, so a plugin's declared output beside its
+project is kept whole by the whole delete instead of going to the remover or
+to a cleaner, and a `target/` holding a plugin's `useRecord` is kept by the
+trims and by every whole delete, with or without the use dating, since only
+the plugin's module reads that record. A project type's cleaner gets a
+`target/` only when that type declares an output of that folder's name beside
+the app. In a folder recognised only through a plugin manifest, Stim finds no
+Cargo `target/` by itself: only the outputs the manifest declares count
+(LLP 0004, Plugin folders get only their declared build output).
+Maintainer decision: "Yes, manifests only", 2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
+whose chosen option reads "Cleanup, discovery and refusal hints use the
+shipped manifests whether or not the plugin is enabled; no plugin code ever
+runs unless enabled." Keeping a plugin's output whole until a plugin member
+can clean it is a choice of the pull request for #6739.
+
 ## The loss budget for regenerable build output
 
 Regenerable build output (Cargo `incremental/`, stale profiles, workspace build

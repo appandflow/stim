@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { vi } from 'vitest';
 import {
   cargoTargetDirsAsync,
   discoveredBuildDirs,
@@ -10,6 +11,14 @@ import {
   xcodebuildOutputDirs,
 } from '../workspace/regenerable-dirs.ts';
 import { writeDerivedData } from './_factories.ts';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 let root: string;
 
@@ -83,6 +92,18 @@ test('the Cargo target/ of an Exact app is build output; a target/ in any other 
   rmSync(join(root, 'target'), { recursive: true });
   symlinkSync(dir('elsewhere', 'target'), join(root, 'target'));
   expect(discoveredBuildDirs(root)).toEqual([]);
+});
+
+test('the output a shipped plugin that is off declares is build output beside its marker, and nowhere else', () => {
+  dir('target', 'debug');
+  dir('apple', 'target');
+  expect(discoveredBuildDirs(root)).toEqual([]);
+
+  writeFileSync(join(root, FIXTURE_MARKER), '');
+  writeFileSync(join(root, 'apple', 'package.json'), '{}');
+  expect(discoveredBuildDirs(root)).toEqual([join(root, 'target')]);
+  expect(isBuildDirPath(join(root, 'target'))).toBe(true);
+  expect(isBuildDirPath(join(root, 'apple', 'target'))).toBe(false);
 });
 
 test.each([

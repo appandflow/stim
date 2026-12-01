@@ -10,6 +10,14 @@ import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
 import type { BuildLedgerRecord } from '@stim-cli/core/state';
 import { DEFAULT_BUILD_GB, estimateBuildBytes } from '../engine/build-headroom.ts';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 const GB = 1024 ** 3;
 const NOW = Date.parse('2026-11-11T12:00:00.000Z');
@@ -199,4 +207,25 @@ describe('the queued headroom budget of a local compile', () => {
       expect.stringContaining('expected to write about 20 GB (a default for this project type)'),
     );
   });
+
+  test.each([
+    { plugins: ['fixture'], gb: 17 },
+    { plugins: [], gb: DEFAULT_BUILD_GB.native.ios },
+  ])(
+    'a project of a shipped plugin with no recorded build expects $gb GB with plugins $plugins',
+    async ({ plugins, gb }) => {
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ version: 2, daemon: { mode: 'on' }, plugins }));
+      const app = join(home, 'game');
+      mkdirSync(app);
+      writeFileSync(join(app, FIXTURE_MARKER), '');
+      const output = vi.fn<(stream: string, text: string) => void>();
+      vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+      vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+      await createBuildHeadroom({ root: app, platform: 'ios', context: { ...context(app), output } }).begin();
+      expect(output).toHaveBeenCalledWith(
+        'stderr',
+        expect.stringContaining(`expected to write about ${gb} GB (a default for this project type)`),
+      );
+    },
+  );
 });

@@ -25,7 +25,7 @@ import {
 } from '../workspace/paths.ts';
 import { createPortProbe, isMetroRunning, reserveMetroPort } from '../ports.ts';
 import { PORT_INSPECTION_REMEDY, PortInspectionError } from '../listening-ports.ts';
-import { projectProblem, detectIsExpo, findProjectRoot, NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { projectProblem, detectIsExpo, findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import { detectAppIds } from '../workspace/app-id.ts';
 import { remoteCliInvocation } from '../engine/node-cli.ts';
 import { writeAgentDeviceBootHook } from '../engine/agent-device.ts';
@@ -353,7 +353,7 @@ export function startOp(overrides: Partial<StartCommandDeps> = {}): Op {
 
       const root = findProjectRoot(process.cwd());
       if (!root) {
-        return fail(NO_PROJECT_REFUSAL);
+        return fail(noProjectRefusal(process.cwd()));
       }
       const lightened = (await runProcessOperation(root, (context) => restoreLightenedDependencies(root, context)))
         .value;

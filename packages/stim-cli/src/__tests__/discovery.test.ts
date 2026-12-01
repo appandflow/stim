@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
+import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { answered, hungRead } from '../workspace/bounded-read.ts';
@@ -27,6 +28,13 @@ import {
   selectDiscovered,
   type DiscoveryChild,
 } from '../workspace/discovery.ts';
+
+const shipped = vi.hoisted(() => ({ dir: '' }));
+vi.mock('../shipped-plugins.ts', () => ({
+  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
+  shippedPluginNames: () => ['fixture'],
+}));
+useShippedFixture(shipped);
 
 vi.mock('../workspace/protected-locations.ts', () => ({
   isProtectedLocation: () => false,
@@ -298,6 +306,17 @@ describe('discoverCheckouts', () => {
     const found = await discoverCheckouts(config, []);
     expect(found.map(({ path, origin }) => [path, origin])).toEqual([[join(roots, 'app'), 'root']]);
     expect(existsSync(join(base, 'home'))).toBe(false);
+  });
+
+  it('recognises a folder holding the markers of a shipped plugin that no plugins entry turns on', async () => {
+    vi.stubEnv('STIM_HOME', join(base, 'home'));
+    const roots = join(base, 'roots');
+    mkdirSync(join(roots, 'game'), { recursive: true });
+    writeFileSync(join(roots, 'game', FIXTURE_MARKER), '');
+    mkdirSync(join(roots, 'docs'));
+    const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
+    const found = await discoverCheckouts(config, []);
+    expect(found.map(({ path, origin }) => [path, origin])).toEqual([[join(roots, 'game'), 'root']]);
   });
 
   it('starts no folder read while an earlier read is still pending, and finds the child once it settles', async () => {

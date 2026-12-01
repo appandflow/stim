@@ -97,7 +97,19 @@ The clone brings everything, so two steps make it what the plain path gives.
 The warm's own selection decides what counts as carried: `.worktreeexclude`,
 `worktree.exclude`, the entries no warm carries, an Expo native folder without
 a recorded prebuild, an Exact `target/`. Then every ignored entry outside the
-carried ones is removed. This runs whether the warm succeeds, refuses or is
+carried ones is removed.
+
+The `target/` rule is data: an output a project type declares with a
+`notCopied` reason is left out beside its `beside` files, or when it holds one
+of its `ownedEntries`. The built-in Exact integration declares it, and so can
+a project plugin's manifest (LLP 0023, Project plugin manifest data), read
+from every plugin Stim ships whether `plugins` names it or not and from each
+plugin directory `plugins` names. Maintainer decision: "Yes, manifests only",
+2026-11-30
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)).
+That warm reads a plugin that is not turned on is the reading of that
+decision by the pull request for #6739: a worktree of such a project still
+does not copy what its first build would refuse. This runs whether the warm succeeds, refuses or is
 interrupted, so a refused warm leaves the worktree as `git worktree add` alone
 does.
 

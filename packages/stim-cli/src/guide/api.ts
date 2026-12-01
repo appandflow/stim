@@ -407,6 +407,17 @@ the module. On exit Stim ends the worker
 and drains host.exec. The worker shares Stim's OS permissions. Directly
 spawned children are outside host.exec cleanup.
 
+kinds.project 2 also takes data Stim reads without the module: outputs, up
+to 8 Cargo-shaped build folders ({ dir, beside: [1 to 16 files], deletedWhole,
+notCopied, ownedEntries, keptFiles, unenteredDirs, notProfiles, useRecord }),
+caches under the home folder that the disk ladder reports ({ inHome, label,
+note }), and headroomGb ({ ios, android }). Stim reads them from every plugin
+it ships, turned on or not, and from plugin directories plugins names: the
+Cargo cleaner keeps a declared output whole, warm leaves out one with
+notCopied, and discovery recognises a shipped plugin's markers. A folder of a
+shipped plugin that is off refuses with the stim settings set plugins
+command that turns it on.
+
 godot runs that command with --export-debug, or --export-release for
 --variant release. The project needs an export preset named Android in a
 committed export_presets.cfg, with package/unique_name set and arm64-v8a on,

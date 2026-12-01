@@ -68,6 +68,7 @@ export {
   type ProjectContractOptions,
   type ProjectContractResult,
   type ProjectPluginAndroidTarget,
+  type ProjectPluginCache,
   type ProjectPluginCommand,
   type ProjectPluginFinding,
   type ProjectPluginHost,
@@ -76,6 +77,7 @@ export {
   type ProjectPluginIosTarget,
   type ProjectPluginManifest,
   type ProjectPluginModule,
+  type ProjectPluginOutput,
   type ProjectPluginTargets,
 } from './project-plugin.ts';
 export * from './agent-driver-kit.ts';
