@@ -38,7 +38,7 @@ export function diffState(previous, next, at) {
 }
 
 const PRESSURE_IDLE_MESSAGE = /\(pressure level (high|critical|normal):/;
-const CRITICAL_DISK_IDLE_MESSAGE = /under critical disk pressure: (\d+);/;
+const CRITICAL_DISK_IDLE_MESSAGE = /under critical disk pressure: \d+;/;
 
 const parseLines = (text) =>
   text.split('\n').flatMap((line) => {
@@ -57,7 +57,7 @@ export function ladderActions({ daemonText = '', workspaceLogs = [] }) {
   const take = (record, source, hint) => {
     const workspace = record.workspace ?? hint ?? null;
     if (record.event === 'workspace_idle') {
-      const criticalDisk = CRITICAL_DISK_IDLE_MESSAGE.exec(record.msg ?? '');
+      const criticalDisk = CRITICAL_DISK_IDLE_MESSAGE.test(record.msg ?? '');
       found.push({
         ts: record.ts,
         rung: 1,
@@ -66,7 +66,7 @@ export function ladderActions({ daemonText = '', workspaceLogs = [] }) {
         target: workspace,
         bytes: record.freedBytes ?? 0,
         pressure: PRESSURE_IDLE_MESSAGE.exec(record.msg ?? '')?.[1] ?? (criticalDisk ? 'critical' : null),
-        ...(criticalDisk ? { thresholdMinutes: Number(criticalDisk[1]) } : {}),
+        ...(criticalDisk ? { criticalDisk } : {}),
         source,
       });
     } else if (record.event === 'pressure_action' && record.outcome === 'done' && Number.isInteger(record.rung)) {

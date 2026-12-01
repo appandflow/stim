@@ -31,6 +31,7 @@ export const outcome = (label, status, ...evidence) => ({ label, status, evidenc
 
 const MINUTE_MS = 60_000;
 const PRESSURE_IDLE_MS = 2 * MINUTE_MS;
+const CRITICAL_DISK_IDLE_MS = 15 * MINUTE_MS;
 
 // stim status rounds lastActivityAt down to the minute, so real activity may be up to a minute later than it reports.
 export function judgeIdleTiming({
@@ -58,7 +59,7 @@ export function judgeIdleTiming({
     : `the build's status reported ${level ?? 'no'} pressure level`;
   const early = stoppedAtMs < earliest;
   const idleFor = stoppedAtMs - t0;
-  const thresholdMs = (daemonIdle?.thresholdMinutes ?? PRESSURE_IDLE_MS / MINUTE_MS) * MINUTE_MS;
+  const thresholdMs = daemonIdle?.criticalDisk ? Math.min(CRITICAL_DISK_IDLE_MS, windowMs) : PRESSURE_IDLE_MS;
   const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= thresholdMs;
   return {
     ok: !late && (!early || earlyAllowed),

@@ -220,7 +220,7 @@ function daemonIdleOf(actions, entry) {
     (action) =>
       action.kind === 'idle-stage' && action.workspace === entry.workspace.path && action.ts >= entry.commandEndMs,
   );
-  return found ? { atMs: found.ts, pressure: found.pressure, thresholdMinutes: found.thresholdMinutes } : null;
+  return found ? { atMs: found.ts, pressure: found.pressure, criticalDisk: found.criticalDisk === true } : null;
 }
 
 function idleOutcome(ctx, entry, windowMs, actions) {
