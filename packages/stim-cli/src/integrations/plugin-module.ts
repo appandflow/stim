@@ -233,13 +233,19 @@ function memberCall(
 }
 
 const MAX_FINDING_CODE = 64;
+// Matched by isServerFinding in diagnostics/server-setup.ts and by Desktop: server- in Doctor.swift, build-machine- in
+// MachineDetail.swift and WizardTools.swift, not-an-app in AttentionNotices.swift.
+const RESERVED_FINDING_CODE_PREFIXES = ['server-', 'build-machine-'];
+const RESERVED_FINDING_CODES = ['not-an-app'];
 
 function isPluginFindingCode(id: string, code: unknown): boolean {
   return (
     isString(code) &&
     code.length <= MAX_FINDING_CODE &&
     code.startsWith(`${id}-`) &&
-    /^[a-z0-9-]+$/.test(code.slice(id.length + 1))
+    /^[a-z0-9-]+$/.test(code.slice(id.length + 1)) &&
+    !RESERVED_FINDING_CODES.includes(code) &&
+    !RESERVED_FINDING_CODE_PREFIXES.some((prefix) => code.startsWith(prefix))
   );
 }
 

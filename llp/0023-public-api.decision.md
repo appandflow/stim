@@ -181,10 +181,11 @@ release like the other two.
   report; without it Stim names the `module` path. A `doctor` finding may
   carry `code`, which `stim doctor --json` keeps: the plugin's project id, a
   hyphen, then lowercase letters, digits and hyphens, at most 64 characters.
-  The id prefix keeps one plugin's codes apart from another's and from the
-  codes Stim and Desktop match on, `server-*` and `build-machine-*`, except
-  for a plugin whose id is `server` or `build`. A finding with any other
-  code fails the check like any other wrong shape. `doctor` and every
+  The id prefix keeps one plugin's codes apart from another's, and a code
+  that starts with `server-` or `build-machine-` or is `not-an-app` is
+  refused whatever the id, because Stim's server findings and Desktop match
+  on them. A finding with any other code fails the check like any other
+  wrong shape. `doctor` and every
   `host.exec` it awaits share one member limit, so a check that probes tools
   sizes each probe's `timeoutMs` to fit it. `stim status` keeps the
   `project: <name> (plugin <package>)` line and appends `, app: <bundle id>`

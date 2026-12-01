@@ -313,7 +313,8 @@ the plugin's own module:
   report (default: the manifest's `module` path). A finding `doctor` returns
   may carry a `code`, which `stim doctor --json` keeps: the plugin's project
   id, a hyphen, then lowercase letters, digits and hyphens, at most 64
-  characters, such as `godot-tools`. `doctor` and every `host.exec` it awaits
+  characters, such as `godot-tools`, and not starting with `server-` or
+  `build-machine-` or equal to `not-an-app`, which Stim reserves. `doctor` and every `host.exec` it awaits
   share one 30-second member limit, so give each probe a `timeoutMs` that
   keeps their sum under it; a call past the limit, or a finding with another
   code, reports that the plugin failed its doctor check. Once `stim ios` has
