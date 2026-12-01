@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { isJsonObject } from './state/json-file.ts';
 import { projectNodeBin } from './toolchain.ts';
 
 const LOCKFILES = ['pnpm-lock.yaml', 'yarn.lock', 'package-lock.json'] as const;
@@ -32,14 +33,15 @@ const hooks = (name: string) => [`pre${name}`, name, `post${name}`];
  * their `pre` and `post` scripts, and every script those call by name through a package manager, with its `pre` and `post` scripts.
  */
 export function installScripts(dir: string): Record<string, string> {
-  let scripts: unknown;
+  let manifest: unknown;
   try {
-    scripts = (JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { scripts?: unknown } | null)?.scripts;
+    manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   } catch {
     return {};
   }
+  const scripts = isJsonObject(manifest) && isJsonObject(manifest.scripts) ? manifest.scripts : {};
   const text = (name: string) => {
-    const value: unknown = scripts && typeof scripts === 'object' ? Reflect.get(scripts, name) : undefined;
+    const value = Object.hasOwn(scripts, name) ? scripts[name] : undefined;
     return typeof value === 'string' ? value : undefined;
   };
   const kept: Record<string, string> = {};
