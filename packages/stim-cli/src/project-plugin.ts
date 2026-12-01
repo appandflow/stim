@@ -116,6 +116,12 @@ export interface ProjectPluginHost {
 
 /** One line of `stim doctor` that a project plugin reports. */
 export interface ProjectPluginFinding {
+  /**
+   * What `stim doctor --json` names the finding by: a lowercase letter, then lowercase letters, digits and hyphens, at
+   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin shipped with Stim, whose codes are
+   * reviewed with Stim's own, and drops it for any other plugin. Default: none.
+   */
+  code?: string;
   level: 'note' | 'cost';
   title: string;
   detail: string;
@@ -133,6 +139,11 @@ type Awaitable<T> = T | Promise<T>;
 export interface ProjectPluginIos {
   /** Why Stim never caches this project's builds. Default: a sentence naming the plugin and the project type. */
   cacheIneligible?: string;
+  /**
+   * The tool Stim names as running the build, in its progress line and a failed build's report: one line of 1 to 40
+   * characters with no surrounding space, such as `godot`. Default: the manifest's `module` path.
+   */
+  buildTool?: string;
   /**
    * Why the `--scheme` and `--configuration` given cannot build this project; null when they can. Default: null, so
    * every scheme and configuration reaches `build`.
@@ -171,7 +182,12 @@ export interface ProjectPluginIos {
     exitCode: number | null;
     error: string | null;
   }): Awaitable<{ app: string | null; diagnostics: string[] }>;
-  /** What `stim doctor` reports for a project of this type. Default: no findings. */
+  /**
+   * What `stim doctor` reports for a project of this type. Default: no findings. The call, including every
+   * `host.exec` it awaits, has the 30-second limit of any member call, so a check that probes tools gives each probe a
+   * `timeoutMs` that keeps their sum under it. A call past the limit, or one that throws, reports one finding that the
+   * plugin failed its doctor check in place of the plugin's own.
+   */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
   /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
   offload?: ProjectPluginIosOffload;

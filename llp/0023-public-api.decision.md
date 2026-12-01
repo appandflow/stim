@@ -176,6 +176,24 @@ release like the other two.
   `offload` is additive under `kinds.project` 2, which no release has
   shipped; this is a choice of the pull request for
   [#6741](https://github.com/appandflow/stim/issues/6741).
+- `ios.buildTool`, a string read once when the module loads, is the tool
+  Stim names as running the build in its progress line and a failed build's
+  report; without it Stim names the `module` path. A `doctor` finding may
+  carry `code`: a lowercase letter, then lowercase letters, digits and
+  hyphens, at most 64 characters; any other value fails the check like any
+  other wrong shape. Stim keeps the code in `stim doctor --json` only for a
+  plugin shipped with Stim and drops it for any other plugin, the same
+  split as `offload`, which only a shipped plugin uses. Finding codes are
+  one flat namespace that Stim and Desktop match on, and a shipped plugin's
+  codes are reviewed in this repository with Stim's own. `doctor` and every `host.exec` it
+  awaits share one member limit, so a check that probes tools sizes each
+  probe's `timeoutMs` to fit it. `stim status` keeps the
+  `project: <name> (plugin <package>)` line and appends `, app: <bundle id>`
+  when the workspace record holds a bundle id: the one the plugin's
+  `bundleId()` gives before a build, or the one a local `stim ios` run reads
+  from the built app. It reads the record only. Both members are additive
+  under `kinds.project` 2. These are choices of the pull request for
+  [#6767](https://github.com/appandflow/stim/issues/6767).
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains
