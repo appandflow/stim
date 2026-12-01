@@ -311,15 +311,17 @@ the plugin's own module:
 - The optional string `ios.buildTool` is the tool `stim ios` names as
   running the build, in `compiling Debug with <tool>` and a failed build's
   report (default: the manifest's `module` path). A finding `doctor` returns
-  may carry a `code`, which `stim doctor --json` keeps: the plugin's project
-  id, a hyphen, then lowercase letters, digits and hyphens, at most 64
-  characters, such as `godot-tools`, and not starting with `server-` or
-  `build-machine-` or equal to `not-an-app`, which Stim reserves. `doctor` and every `host.exec` it awaits
-  share one 30-second member limit, so give each probe a `timeoutMs` that
-  keeps their sum under it; a call past the limit, or a finding with another
-  code, reports that the plugin failed its doctor check. Once `stim ios` has
-  recorded the app's bundle id, `stim status` prints
-  `project: <name> (plugin <package>), app: <bundle id>`.
+  may carry a `code`: a lowercase letter, then lowercase letters, digits and
+  hyphens, at most 64 characters. `stim doctor --json` keeps it only for a
+  plugin shipped with Stim; for a plugin loaded from a directory the code is
+  dropped. `doctor` and every `host.exec` it awaits share one 30-second
+  member limit, so give each probe a `timeoutMs` that keeps their sum under
+  it; a call past the limit, or a finding with a malformed code, reports that
+  the plugin failed its doctor check.
+- `stim status` prints `project: <name> (plugin <package>)` for a plugin
+  project, followed by `, app: <bundle id>` when the workspace record holds a
+  bundle id: the one `bundleId` gives before a build, or the one a local
+  `stim ios` run reads from the built app.
 - A module that is missing, fails to load, throws or returns the wrong shape
   stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
   When the module fails to load or its `ios` object has the wrong shape, the

@@ -742,19 +742,12 @@ test.each([
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-test.each([
-  ['fixture', 'server-home'],
-  ['fixture', 'fixture-'],
-  ['fixture', 'fixture-Tools'],
-  ['server-service', 'server-service-crash'],
-  ['build-machine', 'build-machine-x'],
-  ['not-an', 'not-an-app'],
-])(
-  'a doctor finding of the plugin %s coded %s, not its id and a hyphen then lowercase letters, digits and hyphens or a code Stim reserves, reports the failed check',
-  async (id, code) => {
+test.each(['-tools', 'fixture_tools', 'Fixture-tools', `fixture-${'x'.repeat(57)}`])(
+  'a doctor finding coded %s, not a lowercase letter then up to 63 lowercase letters, digits and hyphens, reports the failed check',
+  async (code) => {
     setPlugins(
       plugin(
-        id,
+        'fixture',
         `const BUNDLE_ID = 'x';\nconst ios = ${IOS};\nexport const createProjectPlugin = () => ({ ios: { ...ios, doctor: () => [{ code: ${JSON.stringify(code)}, level: 'note', title: 'Coded', detail: 'd', fix: null }] } });\n`,
       ),
     );

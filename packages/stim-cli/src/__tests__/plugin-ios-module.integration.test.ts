@@ -265,16 +265,12 @@ test('a module with only build and result plans, builds with the scheme given, a
   ).toEqual([]);
 });
 
-test('a module that names its build tool and codes a doctor finding: the build names the tool, doctor keeps the code', async () => {
+test('a module that names its build tool: the build progress names that tool, not the module', async () => {
   mockDarwinCompilerHost();
   const root = fixture(`export const createProjectPlugin = (host) => ({ ios: {
     buildTool: 'fixture-cli',
     build: () => ({ argv: [process.execPath, '-e', ''], env: {} }),
     result: () => ({ app: host.root + '/Fixture.app', diagnostics: [] }),
-    doctor: () => [
-      { code: 'fixture-tools', level: 'cost', title: 'No fixture CLI', detail: 'missing', fix: 'Install it.' },
-      { level: 'note', title: 'Fixture app', detail: 'built by fixture-cli', fix: null },
-    ],
   } });`);
   const app = join(root, 'Fixture.app');
   mkdirSync(app);
@@ -287,20 +283,6 @@ test('a module that names its build tool and codes a doctor finding: the build n
   await buildIosOperation({ ...processContext(root), output }, root, { remoteBuild: 'local' });
   expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('compiling Debug with fixture-cli'));
   expect(output).not.toHaveBeenCalledWith('stderr', expect.stringContaining('plugin.mjs'));
-  const [doctor] = await projectRegistry.selectDoctor(root, 'ios').load();
-  expect(
-    await doctor?.inspect({
-      root,
-      options: { platform: 'ios', operation: processContext(root) },
-      settings: {},
-      optimizations: null,
-      platforms: ['ios'],
-      repoRoot: null,
-    }),
-  ).toEqual([
-    { code: 'fixture-tools', level: 'cost', title: 'No fixture CLI', detail: 'missing', fix: 'Install it.' },
-    { level: 'note', title: 'Fixture app', detail: 'built by fixture-cli', fix: null },
-  ]);
 });
 
 test('a doctor member past the member limit reports the plugin failed its check, not a refusal', async () => {

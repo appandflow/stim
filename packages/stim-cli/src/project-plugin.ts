@@ -117,9 +117,9 @@ export interface ProjectPluginHost {
 /** One line of `stim doctor` that a project plugin reports. */
 export interface ProjectPluginFinding {
   /**
-   * What `stim doctor --json` names the finding by: the plugin's project id, a hyphen, then lowercase letters, digits
-   * and hyphens, at most 64 characters in all, such as `godot-tools`; never `not-an-app` or a code starting with
-   * `server-` or `build-machine-`, which Stim reserves. Default: none.
+   * What `stim doctor --json` names the finding by: a lowercase letter, then lowercase letters, digits and hyphens, at
+   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin shipped with Stim, whose codes are
+   * reviewed with Stim's own, and drops it for any other plugin. Default: none.
    */
   code?: string;
   level: 'note' | 'cost';

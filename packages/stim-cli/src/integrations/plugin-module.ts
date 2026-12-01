@@ -232,25 +232,10 @@ function memberCall(
   };
 }
 
-const MAX_FINDING_CODE = 64;
-// Matched by isServerFinding in diagnostics/server-setup.ts and by Desktop: server- in Doctor.swift, build-machine- in
-// MachineDetail.swift and WizardTools.swift, not-an-app in AttentionNotices.swift.
-const RESERVED_FINDING_CODE_PREFIXES = ['server-', 'build-machine-'];
-const RESERVED_FINDING_CODES = ['not-an-app'];
-
-function isPluginFindingCode(id: string, code: unknown): boolean {
-  return (
-    isString(code) &&
-    code.length <= MAX_FINDING_CODE &&
-    code.startsWith(`${id}-`) &&
-    /^[a-z0-9-]+$/.test(code.slice(id.length + 1)) &&
-    !RESERVED_FINDING_CODES.includes(code) &&
-    !RESERVED_FINDING_CODE_PREFIXES.some((prefix) => code.startsWith(prefix))
-  );
-}
+const FINDING_CODE = /^[a-z][a-z0-9-]{0,63}$/;
 
 function checkedIos(
-  id: string,
+  keepsCodes: boolean,
   cacheIneligible: string,
   call: MemberCall,
   fail: (why: string, kind: FailureKind) => Error,
@@ -324,7 +309,7 @@ function checkedIos(
               value.every(
                 (finding) =>
                   isJsonObject(finding) &&
-                  (finding.code === undefined || isPluginFindingCode(id, finding.code)) &&
+                  (finding.code === undefined || (isString(finding.code) && FINDING_CODE.test(finding.code))) &&
                   (finding.level === 'note' || finding.level === 'cost') &&
                   isString(finding.title) &&
                   isString(finding.detail) &&
@@ -334,7 +319,8 @@ function checkedIos(
           )
         ).map(({ code, level, title, detail, fix }) => {
           const finding: Finding = { level, title, detail, fix };
-          if (code !== undefined) finding.code = code;
+          // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a shipped plugin's finding keeps its code
+          if (keepsCodes && code !== undefined) finding.code = code;
           return finding;
         });
       } catch (error) {
@@ -473,7 +459,7 @@ async function openPluginIos(
     version,
     buildTool: worker.project.buildTool ?? module,
     ios: checkedIos(
-      plugin.project.id,
+      shippedPluginName(plugin.reference) !== null,
       worker.project.cacheIneligible ??
         `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
       call,
