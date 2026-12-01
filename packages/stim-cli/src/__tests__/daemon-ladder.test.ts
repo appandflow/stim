@@ -2140,13 +2140,17 @@ describe('the pressure ladder', () => {
         target: `Exact's shared cache (${exact})`,
         outcome: 'kept',
         bytes: 0,
-        detail: expect.stringContaining(`; Stim only reports it: rm -rf ${shellQuoted(exact)} (when no Exact build runs)`),
+        detail: expect.stringContaining(
+          `; Stim only reports it: rm -rf ${shellQuoted(exact)} (when no Exact build runs)`,
+        ),
       }),
       expect.objectContaining({
         rung: 9,
         target: `Fixture's shared cache (${fixture})`,
         outcome: 'kept',
-        detail: expect.stringContaining(`; Stim only reports it: rm -rf ${shellQuoted(fixture)} (when no Fixture build runs)`),
+        detail: expect.stringContaining(
+          `; Stim only reports it: rm -rf ${shellQuoted(fixture)} (when no Fixture build runs)`,
+        ),
       }),
     ]);
     expect(pass.actions.filter((action) => action.kind === 'clean-tool-cache')).toEqual([]);
