@@ -1358,7 +1358,7 @@ export async function runLadder(
       entry.rung <= (input.lastRung ?? 9) &&
       entry.rung !== 5 &&
       entry.rung !== 7 &&
-      // @ref LLP 0001#predictive-disk-cleanup -- a forecast deletes no owned device
+      // @ref LLP 0001#predictive-disk-cleanup -- a forecast runs no dormant stage
       !(input.target && entry.rung === 4),
   )) {
     const relieves = input.only ? rungRelieves.filter((cause) => cause === input.only) : rungRelieves;
