@@ -31,6 +31,7 @@ export const outcome = (label, status, ...evidence) => ({ label, status, evidenc
 
 const MINUTE_MS = 60_000;
 const PRESSURE_IDLE_MS = 2 * MINUTE_MS;
+const CRITICAL_DISK_IDLE_MS = 15 * MINUTE_MS;
 
 // stim status rounds lastActivityAt down to the minute, so real activity may be up to a minute later than it reports.
 export function judgeIdleTiming({
@@ -57,8 +58,9 @@ export function judgeIdleTiming({
     ? `the daemon's log records the idle at ${clock(stoppedAtMs)} with ${level ? `pressure level ${level}` : 'no pressure level named'}`
     : `the build's status reported ${level ?? 'no'} pressure level`;
   const early = stoppedAtMs < earliest;
-  const idleFor = stoppedAtMs - t0;
-  const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= PRESSURE_IDLE_MS;
+  const idleFor = stoppedAtMs - Math.max(commandEndMs, lastActivityMs ?? commandEndMs);
+  const thresholdMs = daemonIdle?.criticalDisk ? Math.min(CRITICAL_DISK_IDLE_MS, windowMs) : PRESSURE_IDLE_MS;
+  const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= thresholdMs;
   return {
     ok: !late && (!early || earlyAllowed),
     early,
@@ -77,7 +79,7 @@ export function judgeIdleTiming({
             `idle before ${clock(earliest)}, the end of the last command plus the window minus one tick; ${
               earlyAllowed
                 ? `allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s`
-                : `not allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s (a pressure idle needs high or critical and 2 minutes)`
+                : `not allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s (a pressure idle needs high or critical and ${Math.round(thresholdMs / MINUTE_MS)} minutes)`
             }`,
           ]
         : []),

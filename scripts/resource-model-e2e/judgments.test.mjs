@@ -162,6 +162,33 @@ describe('idle timing judgment', () => {
     it('fails a pressure record under 2 minutes of idle, judged at the record time rather than the poll time', () => {
       expect(judge({ atMs: base.commandEndMs + 1 * MIN, pressure: 'high' }).ok).toBe(false);
     });
+    it('holds a critical-disk record to 15 minutes of a 60-minute window, not to 2 minutes', () => {
+      const atDisk = (minutes) =>
+        judgeIdleTiming({
+          ...base,
+          windowMs: 60 * MIN,
+          previousPollStartMs: null,
+          idlePollStartMs: pollAt - 2000,
+          idlePollEndMs: pollAt,
+          daemonIdle: { atMs: base.commandEndMs + minutes * MIN, pressure: 'critical', criticalDisk: true },
+        });
+      expect(atDisk(15)).toMatchObject({ ok: true, early: true, earlyAllowed: true });
+      expect(atDisk(5)).toMatchObject({ ok: false, early: true });
+    });
+    it('allows the stop once the workspace could have been idle that long, as status activity is rounded down', () => {
+      const activityMs = base.commandEndMs + 30_000;
+      const verdict = judgeIdleTiming({
+        ...base,
+        windowMs: 60 * MIN,
+        lastActivityMs: base.commandEndMs,
+        readAtMs: base.commandEndMs + 10 * MIN,
+        previousPollStartMs: null,
+        idlePollStartMs: pollAt - 2000,
+        idlePollEndMs: pollAt,
+        daemonIdle: { atMs: activityMs + 15 * MIN + 5000, pressure: 'critical', criticalDisk: true },
+      });
+      expect(verdict).toMatchObject({ ok: true, early: true, earlyAllowed: true });
+    });
     it('judges earliness by the record time: a normal idle the poll saw only after the earliest time still fails', () => {
       const verdict = judgeIdleTiming({
         ...base,
@@ -279,6 +306,12 @@ describe('pressure level of an idle record', () => {
     expect(levelOf('pressure level high: macOS memory pressure has been warning for 10 minutes')).toBe('high');
     expect(levelOf('pressure level critical: macOS memory pressure is critical')).toBe('critical');
     expect(levelOf('idle.minutes is 15')).toBe(null);
+  });
+  it('reads the critical-disk cap as critical, whatever threshold the message names', () => {
+    const [found] = ladderActions({
+      daemonText: idleMsg('idle.minutes, at most 15 under critical disk pressure: 5'),
+    }).actions;
+    expect(found).toMatchObject({ pressure: 'critical', criticalDisk: true });
   });
 });
 

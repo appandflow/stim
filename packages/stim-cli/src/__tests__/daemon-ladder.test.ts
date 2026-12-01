@@ -330,6 +330,41 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(existsSync(outputs)).toBe(!row.stopped);
   });
 
+  test.each([
+    { at: 'high measured before the pass, critical on its volume now', level: 'high' as const, here: 1, other: null },
+    { at: 'critical on its volume', level: 'critical' as const, here: 1, other: null },
+    { at: 'critical on another volume only', level: 'critical' as const, here: 30, other: 1 },
+  ])('a measured stim gc with disk $at caps the idle stage at 15 minutes on that volume only', async (row) => {
+    const { root, udid } = withOutputs('break', 30 * MINUTE_MS);
+    const device = statSync(home).dev;
+    const disk = [
+      { volume: '/', freeMb: row.here * 1024, device },
+      ...(row.other === null ? [] : [{ volume: '/Volumes/X', freeMb: row.other * 1024, device: device + 1 }]),
+    ];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+      measurement: { disk, memory, load1: 0, cores: 8, bootedSimulators: 1, runningEmulators: null, interaction: null },
+      sims,
+      simsError: null,
+      devices: await devicesNow(),
+    }));
+    const stopped = row.here === 1;
+
+    const ladder = await runForcedLadder({
+      levels: [row.level],
+      act: true,
+      why: `stim gc at ${row.level}`,
+      trigger: 'gc',
+      measured: true,
+    });
+
+    const idle = ladder?.levels[0]?.actions.filter((action) => action.kind === 'idle-stage') ?? [];
+    expect(idle.map((action) => [action.target, action.outcome])).toEqual(stopped ? [[root, 'done']] : []);
+    expect(sims.find((sim) => sim.udid === udid)?.state).toBe(stopped ? 'Shutdown' : 'Booted');
+  });
+
   test('a forced stim gc --pressure high with memory normal stops a workspace only past idle.minutes', async () => {
     const recent = withOutputs('recent', 3 * MINUTE_MS);
     const old = withOutputs('old', 70 * MINUTE_MS);

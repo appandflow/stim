@@ -324,7 +324,7 @@ async function runLocal(opts) {
   } catch (error) {
     harnessError = ctx.signal.aborted
       ? 'interrupted'
-      : error instanceof HarnessError
+      : error instanceof HarnessError || error instanceof UsageError
         ? error.message
         : String(error?.stack ?? error);
     ctx.emit('error', harnessError);
