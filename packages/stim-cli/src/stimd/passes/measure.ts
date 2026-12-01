@@ -25,15 +25,17 @@ import { collectWorkspaceOutputs } from '../../commands/gc/workspaces.ts';
 import { cacheUser } from '../../cache/cache-claim.ts';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
 
+/** The paths whose volumes disk pressure reads: the config dir, every registered project, the build worker root and the Metro cache root. */
+export function diskPressurePaths(config: ReturnType<typeof loadConfig>): string[] {
+  return [configDir(), ...Object.keys(config?.projects ?? {}), buildWorkerRoot(config), metroCacheRoot()];
+}
+
 export function measureDisk(): MaintenancePressure['disk'] {
-  return readVolumeSpace([configDir(), ...Object.keys(loadConfig()?.projects ?? {}), buildWorkerRoot(loadConfig())]);
+  return readVolumeSpace(diskPressurePaths(loadConfig()));
 }
 
 export function measureDiskAsync(operation: StimContext): Promise<MaintenancePressure['disk']> {
-  return readVolumeSpaceAsync(
-    [configDir(), ...Object.keys(loadConfig()?.projects ?? {}), buildWorkerRoot(loadConfig())],
-    operation.signal,
-  );
+  return readVolumeSpaceAsync(diskPressurePaths(loadConfig()), operation.signal);
 }
 
 export function lowestFree(disk: MaintenancePressure['disk']): number {
