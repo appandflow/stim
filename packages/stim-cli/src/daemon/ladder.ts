@@ -1354,7 +1354,12 @@ export async function runLadder(
   let freedSinceMeasured = false;
   for (const { rung, relieves: rungRelieves } of rungsFrom(input.fromRung).filter(
     // @ref LLP 0001#rungs-5-7-and-8-only-report -- only stim gc runs the report rungs
-    (entry) => entry.rung <= (input.lastRung ?? 9) && entry.rung !== 5 && entry.rung !== 7,
+    (entry) =>
+      entry.rung <= (input.lastRung ?? 9) &&
+      entry.rung !== 5 &&
+      entry.rung !== 7 &&
+      // @ref LLP 0001#predictive-disk-cleanup -- a forecast deletes no owned device
+      !(input.target && entry.rung === 4),
   )) {
     const relieves = input.only ? rungRelieves.filter((cause) => cause === input.only) : rungRelieves;
     if (!relieves.length) continue;

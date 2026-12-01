@@ -184,11 +184,12 @@ minutes, checked on grant and between resumed candidates. Predictive Cargo
 retry clocks are per device and independent of measured-pressure clocks.
 Measured pressure stays normal. Real pressure stops predictive work, then the
 ordinary scheduler acquires the appropriate turn immediately. Prediction never
-runs rung 9, changes build refusals, or replaces manual pressure policy. Its
-rung 1 leaves a whole Cargo `target/` to rung 3's trims: only measured pressure
-on the target's volume or a forced `stim gc --pressure` deletes one whole, since
-a transient write would otherwise cost a cold Cargo rebuild while the volume
-still has room.
+runs rung 4 (the dormant stage, which deletes owned devices) or rung 9, changes
+build refusals, or replaces manual pressure policy, and its rung 1 leaves a
+whole Cargo `target/` to rung 3's trims. A transient write would otherwise cost
+a device's local data or a cold Cargo rebuild while the volume still has room;
+measured pressure on the volume or a forced `stim gc --pressure` still takes
+both.
 
 Learning currently uses completed saved-output removals and Cargo pressure
 trims. It pairs adjacent same-device free-space probes before a candidate
