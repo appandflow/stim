@@ -435,7 +435,9 @@ once per machine (add exact to the list if plugins already names others):
   stim settings set plugins '["exact"]' --scope machine
 
 While it is off, stim ios, stim android and stim start refuse an Exact app with
-STIM_NO_PROJECT and print that command. Then run from the app's directory:
+STIM_NO_PROJECT and print that command. plugins has no environment override, so
+a CI host that runs stim ci build on an Exact app runs that command first. Then
+run from the app's directory:
 
   stim worktree warm   # once in a new worktree
   stim ios --json

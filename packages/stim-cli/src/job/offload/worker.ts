@@ -1628,7 +1628,7 @@ async function buildPlugin(
       ? await probeSimulator(root, `build-${id}-${job8}`, `for the ${name} build`)
       : null;
     if (typeof probe === 'string') return { ok: false, code: `${id}-simulator`, message: probe };
-    note('build', `${[name, job.configuration].filter(Boolean).join(' ')} with ${source.buildTool}`);
+    note('build', `${name} ${job.configuration ?? 'Debug'} with ${source.buildTool}`);
     built = await time('buildMs', () =>
       runPluginIosBuild(source, {
         root,

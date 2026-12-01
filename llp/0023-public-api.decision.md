@@ -475,9 +475,13 @@ Expo app" refusal gives way to the command that turns on a shipped plugin
 that is off, when the folder holds that plugin's markers; an Exact folder
 keeps the fixed build-output rules (LLP 0004, Plugin folders get only their
 declared build output); a build machine that lacks Exact's toolchain is named
-`Exact's` in the remedy from the shipped manifest; and the module's doctor
+`Exact's` in the remedy from the shipped manifest; the module's doctor
 runs its two tool probes at once, each within 20 seconds, to fit the
-30-second member limit.
+30-second member limit; and the module's offload plan keeps its own copy of
+the names a build machine keeps at the top of a build area
+(`job/offload/worker.ts`), so an app whose exact2 path lands on one builds on
+the client as before. A plugin cannot import Stim at runtime, so nothing ties
+the two lists together; a new area entry needs the copy updated.
 
 ## JSON payloads
 

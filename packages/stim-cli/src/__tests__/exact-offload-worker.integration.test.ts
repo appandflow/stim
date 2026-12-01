@@ -126,7 +126,7 @@ async function build(
     env = {},
     link = null,
   }: { project?: string; env?: Record<string, string>; link?: string | null } = {},
-): Promise<{ result: Record<string, unknown>; area: string }> {
+): Promise<{ result: Record<string, unknown>; area: string; records: Record<string, unknown>[] }> {
   const client = join(root, 'client');
   const blobs = join(root, 'blobs');
   for (const [path, text] of Object.entries(files))
@@ -177,9 +177,10 @@ async function build(
     return true;
   });
   await runOffloadWorker('build');
-  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
+  const records = lines.map((line) => JSON.parse(line));
+  const result = records.find((each) => each.type === 'result');
   if (result.code === 'worker-crashed') throw new Error(String(result.message));
-  return { result, area };
+  return { result, area, records };
 }
 
 const LAUNCHER = '#!/bin/sh\n# ensureBun("1.4.2")\nenv > env-seen.txt\nexit 3\n';
@@ -209,10 +210,11 @@ exit 1
 });
 
 test('the worker runs Exact without the simulator, the worker caches or Exact settings of its own environment', async () => {
-  const { result, area } = await build(
+  const { result, area, records } = await build(
     { 'exact.mjs': LAUNCHER, 'app.json': JSON.stringify({ env: ['API_URL', 'STORE_ID'] }) },
     { env: { API_URL: 'client-value' } },
   );
+  expect(JSON.stringify(records)).toContain('Exact Debug with exact.mjs');
   expect(result).toMatchObject({
     ok: false,
     code: 'exact-build-failed',
