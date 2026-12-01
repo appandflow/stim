@@ -23,13 +23,13 @@ export function dependencyLockfile(root: string, project = '.'): { dir: string; 
 
 // @ref LLP 0031#install-scripts-count-as-text -- follow names after a package-manager call, never a bare word
 const SCRIPT_CALL =
-  /\b(?:(?:npm|pnpm|yarn|bun)\b[^;&|\n]*?[ \t](?:run|run-script)[ \t]+(?:-[\w-]+[ \t]+)*|(?:pnpm|yarn|bun)[ \t]+)([\w:.@/][\w:.@/-]*)/g;
+  /\b(?:(?:npm|pnpm|yarn|bun)\b[^;&|\n]*?[ \t](?:run|run-script)[ \t]+(?:-[\w-]+[ \t]+)*|(?:pnpm|yarn|bun)[ \t]+)["']?([\w:.@/][\w:.@/-]*)/g;
 
 const hooks = (name: string) => [`pre${name}`, name, `post${name}`];
 
 /**
- * The scripts an install runs from the `package.json` in `dir`, by name: `install` and `prepare` with their `pre` and
- * `post` scripts, and every script those call by name through a package manager, with its `pre` and `post` scripts.
+ * The scripts an install runs from the `package.json` in `dir`, by name: `install`, `prepare` and `prepublish` with
+ * their `pre` and `post` scripts, and every script those call by name through a package manager, with its `pre` and `post` scripts.
  */
 export function installScripts(dir: string): Record<string, string> {
   let scripts: unknown;
@@ -44,7 +44,7 @@ export function installScripts(dir: string): Record<string, string> {
   };
   const kept: Record<string, string> = {};
   const seen = new Set<string>();
-  const queue = ['install', 'prepare'].flatMap(hooks);
+  const queue = ['install', 'prepare', 'prepublish'].flatMap(hooks);
   for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
     const script = text(name);
     if (seen.has(name) || script === undefined) continue;

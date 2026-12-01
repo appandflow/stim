@@ -27,6 +27,9 @@ test('an edited install script, or a script it runs, changes the install digest'
     expect(digest({ ...base, postinstall: 'npm run setup && husky' })).not.toBe(digest(base));
     expect(digest({ ...base, setup: 'node fetch.js --v2' })).not.toBe(digest(base));
     expect(digest({ ...base, ios: 'expo run:ios --device' })).toBe(digest(base));
+    const quoted = { ...base, postinstall: 'npm run "setup"' };
+    expect(digest({ ...quoted, setup: 'node fetch.js --v2' })).not.toBe(digest(quoted));
+    expect(digest({ ...base, prepublish: 'node build.js' })).not.toBe(digest(base));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
