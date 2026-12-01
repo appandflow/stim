@@ -5,7 +5,9 @@ import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:p
 import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { machineSettingValue, readDiscoveryScan, type Config } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
-import { projectRegistry } from '../integrations/projects.ts';
+import { shippedProjectPlugins } from '../integrations/plugin-projects.ts';
+import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
+import { holdsMarkers } from '../project-plugin.ts';
 import { answered } from './bounded-read.ts';
 import { isProtectedLocation } from './protected-locations.ts';
 import { absent, scanEntryValid, scanSkipper } from './scan-rules.ts';
@@ -95,11 +97,17 @@ const PROJECT_FOLDERS = ['apps', 'examples', 'packages'];
 const PROJECT_FOLDER_ENTRIES = 50;
 const READ_TIMEOUT_MS = 3000;
 
-/** Whether project detection recognises the folder as a project; `'unknown'` when it could not read what decides that. */
+/**
+ * Whether project detection recognises the folder as a project, or it holds every marker of a plugin Stim ships;
+ * `'unknown'` when it could not read what decides that.
+ */
 function projectState(path: string): boolean | 'unknown' {
   try {
     const { problem } = projectRegistry.selectDoctor(path);
-    return problem === null ? true : problem.kind === 'unreadable' ? 'unknown' : false;
+    if (problem === null) return true;
+    if (problem.kind === 'unreadable') return 'unknown';
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a folder of a shipped plugin is recognised whether plugins names it or not
+    return shippedProjectPlugins(bundledProjectIds()).some(({ project }) => holdsMarkers(path, project));
   } catch {
     return 'unknown';
   }

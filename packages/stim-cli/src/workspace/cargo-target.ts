@@ -5,10 +5,11 @@ import { releaseReserveWhenFull } from '../disk-reserve.ts';
 import { getExecutor } from '../exec.ts';
 import { addSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import {
-  PROJECT_OUTPUTS,
   projectOutputMembers,
+  projectOutputs,
   type DeclaredMembers,
   type OutputClean,
+  type ProjectOutputs,
 } from '../integrations/project-outputs.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
@@ -23,14 +24,42 @@ const CARGO_TRIPLE_FILES = new Set(['CACHEDIR.TAG', '.rustc_info.json', '.cargo-
 /** Cargo 1.97 locks the build and artifact directories separately and takes .cargo-lock for older Cargo. */
 const PROFILE_LOCKS = ['.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock'];
 const CACHEDIR_TAG = 'CACHEDIR.TAG';
-const DECLARED = PROJECT_OUTPUTS.flatMap((project) => project.outputs.map((output) => ({ project, output })));
-const UNENTERED = new Set(DECLARED.flatMap(({ output }) => output.unenteredDirs));
-/** The lock files Cargo and project types take in a `target/`, which a delete leaves in place. */
-const LOCK_FILES = new Set([...PROFILE_LOCKS, ...DECLARED.flatMap(({ output }) => output.keptFiles)]);
-const NOT_PROFILES = new Set(DECLARED.flatMap(({ output }) => output.notProfiles));
 
-function ownedEntry(target: string): { name: string; entry: string } | undefined {
-  for (const { project, output } of DECLARED) {
+/** What the project types' declared outputs (`projectOutputs`) tell the trims and the remover, read once per pass. */
+interface OutputRules {
+  declared: { project: ProjectOutputs; output: ProjectOutputs['outputs'][number] }[];
+  unentered: ReadonlySet<string>;
+  /** The lock files Cargo and project types take in a `target/`, which a delete leaves in place. */
+  lockFiles: ReadonlySet<string>;
+  notProfiles: ReadonlySet<string>;
+}
+
+let rules: { from: readonly ProjectOutputs[]; rules: OutputRules } | null = null;
+
+function outputRules(): OutputRules {
+  const from = projectOutputs();
+  if (rules?.from === from) return rules.rules;
+  const declared = from.flatMap((project) => project.outputs.map((output) => ({ project, output })));
+  rules = {
+    from,
+    rules: {
+      declared,
+      unentered: new Set(declared.flatMap(({ output }) => output.unenteredDirs)),
+      lockFiles: new Set([...PROFILE_LOCKS, ...declared.flatMap(({ output }) => output.keptFiles)]),
+      notProfiles: new Set(declared.flatMap(({ output }) => output.notProfiles)),
+    },
+  };
+  return rules.rules;
+}
+
+/**
+ * The declared outputs whose code Stim does not run: a project plugin's, whose use records and cleaner live in its
+ * module. Stim keeps what they claim instead of reading or cleaning it.
+ */
+const withoutCode = ({ declared }: OutputRules) => declared.filter(({ project }) => project.plugin !== undefined);
+
+function ownedEntry(target: string, { declared }: OutputRules): { name: string; entry: string } | undefined {
+  for (const { project, output } of declared) {
     const entry = output.ownedEntries.find((name) => lstatSync(join(target, name), { throwIfNoEntry: false }));
     if (entry) return { name: project.name, entry };
   }
@@ -74,16 +103,16 @@ function targetEntries(target: string): { output: string[]; kept: string[] } | n
  * because a run may write the project's records into the `target/` and make it look used.
  */
 export async function removablePaths(target: string): Promise<{ paths: string[] } | { kept: string }> {
-  const names = await removableEntries(target);
+  const names = await removableEntries(target, outputRules());
   return names ? { paths: names.map((name) => join(target, name)) } : { kept: `${target} cannot be listed` };
 }
 
 /** The top-level entries of `target` that `removablePaths` lists, or null when `target` cannot be listed. */
-async function removableEntries(target: string): Promise<string[] | null> {
+async function removableEntries(target: string, rules: OutputRules): Promise<string[] | null> {
   const entries = targetEntries(target);
   if (!entries) return null;
   const output: string[] = [];
-  for (const name of entries.output) if (!(await leftAlone(join(target, name)))) output.push(name);
+  for (const name of entries.output) if (!(await leftAlone(join(target, name), rules))) output.push(name);
   return output;
 }
 
@@ -107,15 +136,15 @@ function cleanerKept(name: string, report: OutputClean): string {
  * Whether the remover would leave everything at `path`: it holds nothing but lock files, keypairs and links, and is not
  * an empty directory, which the remover removes.
  */
-async function leftAlone(path: string): Promise<boolean> {
+async function leftAlone(path: string, rules: OutputRules): Promise<boolean> {
   const stat = await lstat(path).catch(() => null);
   if (!stat) return true;
-  if (!stat.isDirectory()) return kept(basename(path));
-  if (UNENTERED.has(basename(path))) return true;
+  if (!stat.isDirectory()) return kept(basename(path), rules);
+  if (rules.unentered.has(basename(path))) return true;
   const names = await readdir(path).catch(() => null);
   if (!names) return true;
   if (!names.length) return false;
-  for (const name of names) if (!(await leftAlone(join(path, name)))) return false;
+  for (const name of names) if (!(await leftAlone(join(path, name), rules))) return false;
   return true;
 }
 
@@ -191,13 +220,13 @@ function fingerprintDir(profile: string): boolean {
   }
 }
 
-function profilePaths(target: string): { profiles: string[]; extras: Set<string> } | null {
+function profilePaths(target: string, { notProfiles }: OutputRules): { profiles: string[]; extras: Set<string> } | null {
   const profiles: string[] = [];
   const extras = new Set<string>();
   const top = subdirectories(target);
   if (!top) return null;
   for (const first of top) {
-    if (NOT_PROFILES.has(first.name) || staging(first.name)) continue;
+    if (notProfiles.has(first.name) || staging(first.name)) continue;
     if (fingerprintDir(join(target, first.name))) {
       profiles.push(first.name);
       continue;
@@ -226,6 +255,17 @@ function newestMtime(profile: string): number | null {
   return newest;
 }
 
+/** Why the use records in `target` cannot be read: a project plugin's records, which only its module reads; null when it holds none. */
+function unreadRecord(target: string, rules: OutputRules): string | null {
+  for (const { project, output } of withoutCode(rules))
+    if (output.useRecord !== null && lstatSync(join(target, output.useRecord), { throwIfNoEntry: false }))
+      return recordReason(project, output.useRecord);
+  return null;
+}
+
+const recordReason = (project: ProjectOutputs, record: string): string =>
+  `${project.name}'s ${record} dates its use, and only the plugin ${project.plugin}'s code, which Stim does not load here, reads it`;
+
 /**
  * What of a Cargo `target/` no build used for a day, as paths relative to it, or why that cannot be told. A profile is
  * in use when a build wrote its directories or a project type's records (`members`) date it that recently; reads leave
@@ -237,7 +277,8 @@ export function staleCargoTargetPaths(
   now: number,
   idleMs: number = CARGO_PROFILE_IDLE_MS,
 ): { paths: string[] } | { refusal: string } {
-  const listed = profilePaths(target);
+  const rules = outputRules();
+  const listed = profilePaths(target, rules);
   if (!listed) return { refusal: `${target} cannot be listed` };
   const recorded: ReadonlyMap<string, number>[] = [];
   for (const { members: code } of members) {
@@ -245,6 +286,8 @@ export function staleCargoTargetPaths(
     if ('unknown' in use) return { refusal: use.unknown };
     recorded.push(use.lastUse);
   }
+  const unread = unreadRecord(target, rules);
+  if (unread) return { refusal: unread };
   const profiles: CargoProfile[] = listed.profiles.map((path) => {
     const written = newestMtime(join(target, path));
     return {
@@ -257,7 +300,7 @@ export function staleCargoTargetPaths(
 
 /** The profile directories of `target/` as absolute paths, or null when it cannot be listed. */
 export function cargoProfileDirs(target: string): string[] | null {
-  return profilePaths(target)?.profiles.map((path) => join(target, path)) ?? null;
+  return profilePaths(target, outputRules())?.profiles.map((path) => join(target, path)) ?? null;
 }
 
 const folded = (path: string): string => (FOLD_CASE ? path.toLowerCase() : path);
@@ -348,11 +391,11 @@ async function sizeOf(path: string, signal?: AbortSignal, lowPriority = false): 
 const plannedBytes = ({ bytes, partial }: DirectorySize): number => (partial ? 0 : bytes);
 
 /** Whether the remover leaves the file `name` in place: a lock file Cargo or a project type takes, or a keypair. */
-const kept = (name: string): boolean => LOCK_FILES.has(name) || isKeypairName(name);
+const kept = (name: string, { lockFiles }: OutputRules): boolean => lockFiles.has(name) || isKeypairName(name);
 
 /** What a removal left that is worth reporting: anything but the lock files it always leaves. */
-const reported = (left: readonly string[]): string[] =>
-  left.filter((path) => !LOCK_FILES.has(basename(path)) && !UNENTERED.has(basename(path)));
+const reported = (left: readonly string[], { lockFiles, unentered }: OutputRules): string[] =>
+  left.filter((path) => !lockFiles.has(basename(path)) && !unentered.has(basename(path)));
 
 /** Raised under the Cargo locks to stop a trim or delete and keep the rest of the target, with the reason as message. */
 class KeepTarget extends Error {}
@@ -367,7 +410,13 @@ class KeepTarget extends Error {}
  * gone counts as removed. Returns the paths it left because of those rules; a directory a build filled again meanwhile
  * stays too. With `keepDir` a directory's contents go but the directory stays.
  */
-async function removeInPlace(path: string, dev: number, signal?: AbortSignal, keepDir = false): Promise<string[]> {
+async function removeInPlace(
+  path: string,
+  dev: number,
+  rules: OutputRules,
+  signal?: AbortSignal,
+  keepDir = false,
+): Promise<string[]> {
   signal?.throwIfAborted();
   const stat = await lstat(path).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return null;
@@ -376,22 +425,23 @@ async function removeInPlace(path: string, dev: number, signal?: AbortSignal, ke
   if (!stat) return [];
   const name = basename(path);
   if (!stat.isDirectory()) {
-    if (kept(name)) return [path];
+    if (kept(name, rules)) return [path];
     await unlink(path).catch((error: unknown) => {
       if (errorCode(error) !== 'ENOENT') throw error;
     });
     return [];
   }
-  if (stat.dev !== dev || UNENTERED.has(name)) return [path];
+  if (stat.dev !== dev || rules.unentered.has(name)) return [path];
   const names = await readdir(path).catch((error: unknown) => {
     if (errorCode(error) === 'ENOENT') return null;
     throw error;
   });
   if (!names) return [];
   const left: string[] = [];
-  if (names.includes(FINGERPRINT)) left.push(...(await removeInPlace(join(path, FINGERPRINT), dev, signal, true)));
+  if (names.includes(FINGERPRINT))
+    left.push(...(await removeInPlace(join(path, FINGERPRINT), dev, rules, signal, true)));
   for (const child of names.toSorted((a, b) => Number(a === FINGERPRINT) - Number(b === FINGERPRINT)))
-    left.push(...(await removeInPlace(join(path, child), dev, signal)));
+    left.push(...(await removeInPlace(join(path, child), dev, rules, signal)));
   if (left.length || keepDir) return left;
   await rmdir(path).catch((error: unknown) => {
     const code = errorCode(error);
@@ -512,6 +562,7 @@ export async function trimCargoTarget(
   if ('kept' in first) return keep(first.kept);
   const { used } = first;
   if (idleOnly && used.length) return keep(`a process uses ${used[0]}, and the cap trims an idle target/ only`);
+  const rules = outputRules();
   const stale = staleCargoTargetPaths(target, await projectOutputMembers(), now, profileIdleMs);
   if ('refusal' in stale) return keep(stale.refusal);
   const profilesAt = (dir: string): string[] =>
@@ -572,7 +623,7 @@ export async function trimCargoTarget(
       idleOnly ? [] : locks,
       async () => {
         await refuseMoved(registeredTarget, admitted);
-        return removeInPlace(dir, dev, signal);
+        return removeInPlace(dir, dev, rules, signal);
       },
       signal,
     );
@@ -582,7 +633,7 @@ export async function trimCargoTarget(
     }
     addSize(result, size);
     result.removed.push(label);
-    const left = reported(done.value);
+    const left = reported(done.value, rules);
     if (left.length) result.kept.push(`${label}: left ${left.join(', ')}`);
   };
   const trim = async (): Promise<void> => {
@@ -666,6 +717,8 @@ function recentEntryUse(
     if ('unknown' in use) return use.unknown;
     if ([...use.lastUse.values()].some((at) => now - at <= idleMs)) return use.recent;
   }
+  const record = withoutCode(outputRules()).find(({ output }) => output.useRecord === name);
+  if (record) return recordReason(record.project, name);
   const profiles = fingerprintDir(path)
     ? [name]
     : inner
@@ -709,7 +762,8 @@ export async function deleteCargoTarget(
   const blocked = idleMs === undefined ? null : recentTargetUse(target, members, Date.now(), idleMs);
   if (blocked) return keep(blocked);
   if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
-  const names = await removableEntries(target);
+  const rules = outputRules();
+  const names = await removableEntries(target, rules);
   if (!names) return keep(`${target} cannot be listed`);
   if (!names.length) return result;
   const first = await readTargetUse(target, signal);
@@ -727,7 +781,17 @@ export async function deleteCargoTarget(
       );
     return cleanThrough(cleaner, app, target, result, signal);
   }
-  const owned = ownedEntry(target);
+  // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole
+  const claimed = withoutCode(rules).find(
+    ({ output }) =>
+      output.dir === basename(target) &&
+      output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
+  );
+  if (claimed)
+    return keep(
+      `it is the ${claimed.output.dir}/ of the ${claimed.project.name} project beside it, which the plugin ${claimed.project.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
+    );
+  const owned = ownedEntry(target, rules);
   if (owned)
     return keep(
       `it holds ${owned.name}'s ${owned.entry} but no ${owned.name} app beside it, so it may be shared by ${owned.name} apps`,
@@ -741,7 +805,7 @@ export async function deleteCargoTarget(
       async () => {
         await refuseMoved(registeredTarget, admitted);
         const left: string[] = [];
-        for (const name of names) left.push(...(await removeInPlace(join(target, name), dev, signal)));
+        for (const name of names) left.push(...(await removeInPlace(join(target, name), dev, rules, signal)));
         return left;
       },
       signal,
@@ -753,7 +817,7 @@ export async function deleteCargoTarget(
   if ('kept' in done) return keep(done.kept);
   result.removed.push(...names);
   for (const name of names) addSize(result, sizes.get(name));
-  const left = reported(done.value);
+  const left = reported(done.value, rules);
   if (left.length) result.kept.push(`left ${left.join(', ')}`);
   await rmdir(target).catch(() => {});
   return result;

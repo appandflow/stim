@@ -52,6 +52,48 @@ export interface ProjectPluginManifest {
     android?: ProjectPluginAndroidTarget;
     ios?: ProjectPluginIosTarget;
   };
+  /** `kinds.project` 2 only: the build-output folders a project of this type owns. At most 8. */
+  outputs?: readonly ProjectPluginOutput[];
+  /** `kinds.project` 2 only: the type's tool caches outside the project that Stim reports and never deletes. At most 8. */
+  caches?: readonly ProjectPluginCache[];
+  /** `kinds.project` 2 only: the GB a cold build of the type writes per platform, until the project has recorded builds. */
+  headroomGb?: { ios?: number; android?: number };
+}
+
+/**
+ * A build-output folder of a project plugin's projects, a Cargo `target/` in shape: Stim's Cargo trims and deletes
+ * manage it. Every name is a file name with no path separator and no glob character. Stim reads it from the manifests
+ * of the plugins it ships, named in `plugins` or not, and of the plugin directories `plugins` names.
+ */
+export interface ProjectPluginOutput {
+  /** The folder, directly in the project root. */
+  dir: string;
+  /** One to 16 files beside the folder that make it this type's output; a folder without them is not this output. */
+  beside: readonly string[];
+  /** Whether the folder is build output Stim may delete whole when idle. Default false. */
+  deletedWhole?: boolean;
+  /** Why warm does not copy the folder into a new worktree, one line. Default: warm copies it. */
+  notCopied?: string;
+  /** Entries the type writes in the folder; a folder holding one with no project beside it stays whole. */
+  ownedEntries?: readonly string[];
+  /** Files in the folder Stim never deletes. */
+  keptFiles?: readonly string[];
+  /** Folders in the folder Stim never enters. */
+  unenteredDirs?: readonly string[];
+  /** Folders in the folder that are not Cargo profiles. */
+  notProfiles?: readonly string[];
+  /** The entry in the folder holding the type's own records of when each profile was last used. */
+  useRecord?: string;
+}
+
+/** A tool cache of a project plugin's type: a folder under the home folder that the last pressure rung reports. */
+export interface ProjectPluginCache {
+  /** One to 8 path segments under the home folder, each a file name. */
+  inHome: readonly string[];
+  /** What the report calls it, one line. */
+  label: string;
+  /** What the report adds after the command that clears it, one line. */
+  note: string;
 }
 
 /** What a project plugin's module gets from Stim: one per operation, bound to the project root. */
@@ -320,6 +362,96 @@ function moduleError(module: unknown, ios: boolean): string | null {
     : `${at} is ${JSON.stringify(module)}; it must be a relative path inside the plugin directory, with plain names separated by /`;
 }
 
+const fileName = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '' && value !== '.' && value !== '..' && !NOT_A_FILE_NAME.test(value);
+
+const oneLine = (value: unknown, min: number, max: number): value is string =>
+  typeof value === 'string' && value.length >= min && value.length <= max && value === value.trim() && !/\p{C}/u.test(value);
+
+function namesError(value: unknown, at: string, min: number, max: number): string | null {
+  return Array.isArray(value) && value.length >= min && value.length <= max && value.every(fileName)
+    ? null
+    : `${at} must be an array of ${min} to ${max} file names, each with no path separator and no glob character`;
+}
+
+const OUTPUT_KEYS = [
+  'dir',
+  'beside',
+  'deletedWhole',
+  'notCopied',
+  'ownedEntries',
+  'keptFiles',
+  'unenteredDirs',
+  'notProfiles',
+  'useRecord',
+];
+const MAX_DECLARED = 8;
+const MAX_NAMES = 32;
+const MAX_HEADROOM_GB = 1024;
+
+function outputError(output: unknown, at: string): string | null {
+  if (!isJsonObject(output)) return `${at} must be an object`;
+  const unknown = unknownKey(output, OUTPUT_KEYS);
+  if (unknown !== undefined) return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know`;
+  if (!fileName(output.dir)) return `${at}.dir must be the name of a folder directly in the project root`;
+  const lists = ['ownedEntries', 'keptFiles', 'unenteredDirs', 'notProfiles'] as const;
+  return (
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- an empty beside list would claim every folder of that name
+    namesError(output.beside, `${at}.beside`, 1, MAX_MARKERS) ??
+    (output.deletedWhole === undefined || typeof output.deletedWhole === 'boolean'
+      ? null
+      : `${at}.deletedWhole must be true or false`) ??
+    (output.notCopied === undefined || oneLine(output.notCopied, 1, 200)
+      ? null
+      : `${at}.notCopied must be one line of 1 to 200 characters`) ??
+    lists
+      .map((key) => (output[key] === undefined ? null : namesError(output[key], `${at}.${key}`, 0, MAX_NAMES)))
+      .find((error) => error !== null) ??
+    (output.useRecord === undefined || fileName(output.useRecord) ? null : `${at}.useRecord must be a file name`)
+  );
+}
+
+function cacheError(cache: unknown, at: string): string | null {
+  if (!isJsonObject(cache)) return `${at} must be an object`;
+  const unknown = unknownKey(cache, ['inHome', 'label', 'note']);
+  if (unknown !== undefined) return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know`;
+  return (
+    namesError(cache.inHome, `${at}.inHome`, 1, MAX_DECLARED) ??
+    (oneLine(cache.label, 1, 80) ? null : `${at}.label must be one line of 1 to 80 characters`) ??
+    (oneLine(cache.note, 0, 120) ? null : `${at}.note must be one line of at most 120 characters`)
+  );
+}
+
+function headroomError(headroom: unknown, at: string): string | null {
+  if (!isJsonObject(headroom)) return `${at} must be an object`;
+  const unknown = unknownKey(headroom, ['ios', 'android']);
+  if (unknown !== undefined) return `${at} declares ${JSON.stringify(unknown)}; ios and android are the platforms`;
+  const bad = Object.entries(headroom).find(
+    ([, gb]) => typeof gb !== 'number' || !Number.isFinite(gb) || gb <= 0 || gb > MAX_HEADROOM_GB,
+  );
+  return bad ? `${at}.${bad[0]} must be a number of GB above 0 and at most ${MAX_HEADROOM_GB}` : null;
+}
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- outputs, caches and headroomGb are kinds.project 2 data, read without the module
+function projectDataError(block: Record<string, unknown>, version: unknown): string | null {
+  const keys = (['outputs', 'caches', 'headroomGb'] as const).filter((key) => block[key] !== undefined);
+  if (!keys.length) return null;
+  if (version !== PROJECT_API_VERSION)
+    return `stimPlugin.project.${keys[0]} needs "stimPlugin": { "kinds": { "project": ${PROJECT_API_VERSION} } }`;
+  const list = (key: 'outputs' | 'caches', check: (entry: unknown, at: string) => string | null): string | null => {
+    const value = block[key];
+    const at = `stimPlugin.project.${key}`;
+    if (value === undefined) return null;
+    if (!Array.isArray(value) || value.length > MAX_DECLARED) return `${at} must be an array of at most ${MAX_DECLARED}`;
+    return value.map((entry, index) => check(entry, `${at}[${index}]`)).find((error) => error !== null) ?? null;
+  };
+  return (
+    list('outputs', outputError) ??
+    list('caches', cacheError) ??
+    (block.headroomGb === undefined ? null : headroomError(block.headroomGb, 'stimPlugin.project.headroomGb'))
+  );
+}
+
 /**
  * The file `module` names in the plugin directory `dir`, both resolved through symbolic links, or why it is not a file
  * inside that directory.
@@ -404,6 +536,14 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                   error: 'error' in declared ? declared.error : null,
                 },
               ]),
+          ...(['outputs', 'caches', 'headroomGb'].some((key) => block[key] !== undefined)
+            ? [
+                {
+                  name: 'stimPlugin.project outputs, caches and headroomGb are well formed',
+                  error: projectDataError(block, version),
+                },
+              ]
+            : []),
           ...(version === PROJECT_API_VERSION && (ios || block.module !== undefined)
             ? [
                 {
@@ -415,7 +555,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
         ]
       : []),
   ];
-  const { id, name, markers, module } = block ?? {};
+  const { id, name, markers, module, outputs, caches, headroomGb } = block ?? {};
   const accepted =
     checks.every((check) => check.error === null) &&
     typeof id === 'string' &&
@@ -435,6 +575,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           markers,
           ...(ios && typeof module === 'string' ? { module } : {}),
           ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}),
+          ...(outputs === undefined ? {} : { outputs: outputs as ProjectPluginOutput[] }),
+          ...(caches === undefined ? {} : { caches: caches as ProjectPluginCache[] }),
+          ...(headroomGb === undefined ? {} : { headroomGb: headroomGb as ProjectPluginManifest['headroomGb'] }),
         }
       : null,
   };

@@ -19,7 +19,7 @@ import {
   findCommandWorkspaceAsync,
   findProjectRoot as findStartRoot,
   projectProblem,
-  NO_PROJECT_REFUSAL,
+  noProjectRefusal,
 } from '../workspace/project.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import { recordWorkspaceUseAsync } from '../workspace/workspace-state.ts';
@@ -263,7 +263,7 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
           });
         if (slot !== undefined) validateDeviceSlot(slot);
         const root = findStartRoot(context.projectRoot);
-        if (!root) throw new StimError(NO_PROJECT_REFUSAL);
+        if (!root) throw new StimError(noProjectRefusal(context.projectRoot));
         beforeUnlock?.(root);
         context.signal.throwIfAborted();
         return releaseWorkspaceLeasesAsync(root, { platform, slot }, context.signal);
@@ -874,7 +874,7 @@ async function start(context: StimContext, options: StimStartOptions): Promise<S
     });
   }
   const root = findStartRoot(context.projectRoot);
-  if (!root) throw new StimError(NO_PROJECT_REFUSAL);
+  if (!root) throw new StimError(noProjectRefusal(context.projectRoot));
   const lightened = await restoreLightenedDependencies(root, context);
   if (lightened) throw new StimError(lightened);
   const problem = projectProblem(root, 'dev-server');

@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { canonicalPath } from '../commands/gc/paths.ts';
-import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
+import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
 import { gitQuietAsync } from './git.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
@@ -133,12 +133,16 @@ function* derivedDataDirs(root: string): DirReads<{ path: string; named: boolean
 }
 
 const CARGO_TARGET = 'target';
-const WHOLE_OUTPUTS = PROJECT_OUTPUTS.flatMap(({ outputs }) => outputs.filter(({ deletedWhole }) => deletedWhole));
+const wholeOutputs = () =>
+  projectOutputs().flatMap(({ outputs }) => outputs.filter(({ deletedWhole }) => deletedWhole));
+
+/** Whether a folder named `name` can be a Cargo `target/` Stim manages: `target`, or a project type's declared output. */
+const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutputs().some(({ dir }) => dir === name);
 
 function* declaredOutputDirs(root: string): DirReads<string[]> {
   const names = yield* namesIn(root);
   const found: string[] = [];
-  for (const output of WHOLE_OUTPUTS) {
+  for (const output of wholeOutputs()) {
     if (!output.beside.every((name) => names.includes(name))) continue;
     const path = join(root, output.dir);
     if (yield* realDirectory(path)) found.push(path);
@@ -269,7 +273,7 @@ function* buildDirPathReads(path: string): DirReads<boolean> {
     const parent = dirname(path);
     return basename(parent) === 'android' || basename(dirname(parent)) === 'android';
   }
-  if (name === CARGO_TARGET) return (yield* wholeCargoTargetDirsReads(dirname(path))).includes(path);
+  if (cargoName(name)) return (yield* wholeCargoTargetDirsReads(dirname(path))).includes(path);
   return name === DERIVED_DATA_NAME && (yield* derivedDataLayout(path));
 }
 
@@ -317,7 +321,7 @@ export async function regenerableDirProblem(
   if (unignored.trim()) return 'it holds files git does not ignore';
   if (
     processes &&
-    basename(path) === CARGO_TARGET &&
+    cargoName(basename(path)) &&
     (await readAsync(cargoTargetDirsReads(dirname(path)))).includes(path)
   ) {
     const others = await othersRunningAsync(await readRunningProcessesAsync(signal), signal);

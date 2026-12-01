@@ -4,7 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { configDir } from '@stim-cli/core';
 import { buildWorkerRoot } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
-import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
+import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, hungRead, Unanswered } from './bounded-read.ts';
 import { declaresAppDependency } from './project-files.ts';
 import { loadConfig } from './config.ts';
@@ -135,7 +135,7 @@ export function scanSkipper(home: string): (path: string) => boolean {
  * except that the Xcode exemption below must hold for every manifest that folds to `package.json`, since which one
  * detection reads depends on the volume.
  */
-const DETECTION_FILES = new Set([
+const DETECTION_FILES = [
   'package.json',
   'settings.gradle',
   'settings.gradle.kts',
@@ -143,8 +143,19 @@ const DETECTION_FILES = new Set([
   'gradlew.bat',
   'package.swift',
   'app.json',
-  ...PROJECT_OUTPUTS.flatMap(({ markers }) => markers.map((name) => name.toLowerCase())),
-]);
+];
+let detection: { from: readonly unknown[]; files: ReadonlySet<string> } | null = null;
+
+/** `DETECTION_FILES` and every marker a project type or plugin manifest declares, Stim ships the plugin enabled or not. */
+function detectionFiles(): ReadonlySet<string> {
+  const from = projectOutputs();
+  if (detection?.from !== from)
+    detection = {
+      from,
+      files: new Set([...DETECTION_FILES, ...from.flatMap(({ markers }) => markers.map((name) => name.toLowerCase()))]),
+    };
+  return detection.files;
+}
 const PROJECT_FOLDERS = ['apps', 'examples', 'packages'];
 const PROJECT_FOLDER_ENTRIES = 50;
 const XCODE_CONTAINER = /\.(xcodeproj|xcworkspace)$/i;
@@ -209,7 +220,8 @@ export async function folderSafety(
   stop?: Stop,
 ): Promise<Safety> {
   if (hungRead() !== null) return 'unreadable';
-  const detection = entries.filter((entry) => DETECTION_FILES.has(folded(entry.name)));
+  const files = detectionFiles();
+  const detection = entries.filter((entry) => files.has(folded(entry.name)));
   if (detection.some((entry) => !entry.isFile())) return 'unsafe';
   if (entries.some((entry) => OWNED_ROOTS.has(folded(entry.name)) && !entry.isDirectory())) return 'unsafe';
   const hasContainer = entries.some((entry) => XCODE_CONTAINER.test(entry.name));

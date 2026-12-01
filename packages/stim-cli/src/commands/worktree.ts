@@ -5,7 +5,7 @@ import { operationState } from '../engine/operation-state.ts';
 import { existsSync, lstatSync, realpathSync, rmSync, statSync } from 'fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { answered } from '../workspace/bounded-read.ts';
-import { PROJECT_OUTPUTS } from '../integrations/project-outputs.ts';
+import { projectOutputs } from '../integrations/project-outputs.ts';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { brokenPodLinks, inspectPodsFlavor } from '../diagnostics/doctor-pods-flavor.ts';
 import { iosConfigurationSetting } from './ios/support.ts';
@@ -245,11 +245,12 @@ function checkNativeDir(
   };
 }
 
-const NOT_COPIED = PROJECT_OUTPUTS.flatMap(({ outputs }) => outputs).filter(({ notCopied }) => notCopied !== null);
-
 function declaredOutputWithheld(root: string, rel: string): string | null {
   const target = join(root, rel);
-  for (const output of NOT_COPIED)
+  const notCopied = projectOutputs()
+    .flatMap(({ outputs }) => outputs)
+    .filter((output) => output.notCopied !== null);
+  for (const output of notCopied)
     if (
       basename(rel) === output.dir &&
       (output.beside.every((name) => existsSync(join(root, dirname(rel), name))) ||

@@ -1,6 +1,9 @@
-import type { BuildLedgerPlatform } from '@stim-cli/core/state';
+import { shippedPluginName, type BuildLedgerPlatform } from '@stim-cli/core/state';
+import type { ProjectPluginManifest } from '../project-plugin.ts';
 import { exactOutputMembers } from './exact-output-members.ts';
 import { exactOutputs } from './exact-outputs.ts';
+import { shippedProjectPlugins, type ProjectPluginEntry } from './plugin-projects.ts';
+import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
 
 /** What a project type declares about the files its builds and tools write, as plain data core reads without its code. */
 export interface ProjectOutputs {
@@ -18,6 +21,8 @@ export interface ProjectOutputs {
   statusLabel: string;
   /** The GB a cold local build writes per platform until the project has recorded builds. */
   headroomGb: Partial<Record<BuildLedgerPlatform, number>>;
+  /** The package of the project plugin whose manifest declares it; absent for a project type Stim bundles. */
+  plugin?: string;
 }
 
 interface ProjectOutput {
@@ -52,7 +57,52 @@ interface ProjectCache {
 
 const DECLARED_MEMBERS: readonly DeclaredMembers[] = [{ project: exactOutputs, members: exactOutputMembers }];
 
-export const PROJECT_OUTPUTS: readonly ProjectOutputs[] = DECLARED_MEMBERS.map(({ project }) => project);
+const BUILT_IN: readonly ProjectOutputs[] = DECLARED_MEMBERS.map(({ project }) => project);
+
+function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOutputs {
+  return {
+    id: project.id,
+    name: project.name,
+    markers: project.markers,
+    outputs: (project.outputs ?? []).map((output) => ({
+      dir: output.dir,
+      beside: output.beside,
+      deletedWhole: output.deletedWhole ?? false,
+      notCopied: output.notCopied ?? null,
+      ownedEntries: output.ownedEntries ?? [],
+      keptFiles: output.keptFiles ?? [],
+      unenteredDirs: output.unenteredDirs ?? [],
+      notProfiles: output.notProfiles ?? [],
+      useRecord: output.useRecord ?? null,
+    })),
+    caches: project.caches ?? [],
+    statusLabel: project.id,
+    headroomGb: project.headroomGb ?? {},
+    plugin,
+  };
+}
+
+let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOutputs[] } | null = null;
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- built-in data, every shipped manifest named or not, and the plugin directories plugins names
+/**
+ * What each project type declares about its files: the types Stim bundles, every plugin Stim ships whether `plugins`
+ * names it or not, and each plugin directory `plugins` names, read from manifests without importing any module. The
+ * result is the same array until `config.json` or a named manifest changes, so a caller reads it once per pass.
+ */
+export function projectOutputs(): readonly ProjectOutputs[] {
+  const bundled = bundledProjectIds();
+  const enabled = configuredProjectPlugins();
+  if (read?.enabled === enabled) return read.outputs;
+  const directories = enabled.flatMap(({ reference, package: pkg, project }) =>
+    project && shippedPluginName(reference) === null
+      ? [fromManifest(pkg, project)]
+      : [],
+  );
+  const shipped = shippedProjectPlugins(bundled).map(({ package: pkg, project }) => fromManifest(pkg, project));
+  read = { enabled, outputs: [...BUILT_IN, ...shipped, ...directories] };
+  return read.outputs;
+}
 
 /** The last use a project type's own records give the parts of an output folder, or why it cannot tell. */
 export type OutputUse =
