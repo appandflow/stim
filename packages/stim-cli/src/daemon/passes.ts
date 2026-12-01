@@ -372,7 +372,7 @@ async function homePasses(
         ? {
             disk: {
               volumes: shortVolumeDevices(measured.measurement.disk, thresholds, 'high'),
-              critical: pressure.disk === 'critical',
+              critical: shortVolumeDevices(measured.measurement.disk, thresholds, 'critical'),
             },
           }
         : {}),
@@ -909,7 +909,15 @@ export async function runForcedLadder({
         await runIdlePass({
           ...reading,
           act,
-          disk: { ...disk, critical: level === 'critical' },
+          disk:
+            level === 'critical'
+              ? {
+                  ...disk,
+                  critical: atMeasuredLevel
+                    ? shortVolumeDevices(measured.measurement.disk, thresholds, 'critical')
+                    : (true as const),
+                }
+              : disk,
           // @ref LLP 0001#the-2-minute-idle-stop-is-for-memory -- a stop frees memory, not disk
           ...(pressure.memory === 'normal' ? {} : { pressure: { level, reasons: [why] } }),
         }),

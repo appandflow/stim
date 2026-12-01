@@ -80,10 +80,10 @@ export interface IdlePassInput {
    * Set while disk raises the level: the idle stage deletes the build outputs of the workspaces it stops that lie on
    * `volumes`, and without `pressure` an agent-device command holds a workspace for 10 minutes, for a workspace whose
    * checkout or Stim workspace folder is on one of `volumes`. Without `volumes`, every volume counts as short. Unset,
-   * the idle stage deletes no output. With `critical`, the disk level is critical and the idle threshold is at most
-   * `CRITICAL_DISK_IDLE_MS`.
+   * the idle stage deletes no output. `critical` names the volumes at the critical level, or `true` for every volume:
+   * for a workspace on one of them the idle threshold is at most `CRITICAL_DISK_IDLE_MS`.
    */
-  disk?: { volumes?: ReadonlySet<number>; critical?: boolean };
+  disk?: { volumes?: ReadonlySet<number>; critical?: ReadonlySet<number> | true };
   /** A workspace the pass never takes: the one the running command belongs to. */
   protectedRoot?: string;
   /** The daemon tick's context, whose reads run without blocking its event loop. */
@@ -101,12 +101,12 @@ const CRITICAL_DISK_IDLE = `${IDLE_SETTING}, at most ${CRITICAL_DISK_IDLE_MS / M
 function thresholdName(input: Pick<IdlePassInput, 'pressure' | 'disk'>): string {
   if (input.pressure)
     return `the ${PRESSURE_IDLE_MS / MINUTE_MS}-minute idle threshold of ${input.pressure.level} pressure`;
-  return input.disk?.critical ? CRITICAL_DISK_IDLE : IDLE_SETTING;
+  return input.disk?.critical !== undefined ? CRITICAL_DISK_IDLE : IDLE_SETTING;
 }
 
 function thresholdWhy(input: Pick<IdlePassInput, 'pressure' | 'disk'>, minutes: number): string {
   if (input.pressure) return `pressure level ${input.pressure.level}: ${input.pressure.reasons.join('; ')}`;
-  return input.disk?.critical ? `${CRITICAL_DISK_IDLE}: ${minutes}` : `${IDLE_SETTING} is ${minutes}`;
+  return input.disk?.critical !== undefined ? `${CRITICAL_DISK_IDLE}: ${minutes}` : `${IDLE_SETTING} is ${minutes}`;
 }
 
 /** Whether the workspace's checkout or its Stim workspace folder lies on one of `volumes`. */
@@ -171,7 +171,7 @@ async function candidate(path: string, project: ProjectRecord, input: IdlePassIn
     hosted: hostedFacts(path),
     pressured: Boolean(input.pressure),
     // @ref LLP 0001#the-idle-stop-waits-an-hour -- critical disk keeps the 15-minute stop
-    diskCritical: input.disk?.critical === true,
+    diskCritical: input.disk?.critical !== undefined,
   });
   if ('kept' in threshold) return { runs: true, kept: threshold.kept };
   const seen = new Set(booted.flatMap((device) => (device.kind === 'android' ? [device.id] : [])));
@@ -482,7 +482,12 @@ export async function runIdlePass(input: IdlePassInput): Promise<DaemonWorkspace
   const { disk, ...elsewhere } = input;
   for (const [path, project] of Object.entries(config.projects)) {
     let entry: DaemonWorkspaceDecision;
-    const here = disk?.volumes && !onDiskVolumes(path, disk.volumes) ? elsewhere : input;
+    const here =
+      disk?.volumes && !onDiskVolumes(path, disk.volumes)
+        ? elsewhere
+        : disk?.critical instanceof Set && !onDiskVolumes(path, disk.critical)
+          ? { ...input, disk: disk.volumes ? { volumes: disk.volumes } : {} }
+          : input;
     try {
       const { candidate: found, decision } = await decide(path, project, here, false);
       if (!found.runs) continue;

@@ -286,8 +286,9 @@ does not reach it. Without one, run the command under \`stim ci run --\`, or
 end the job with \`stim stop\`.
 
   IDLE STOP: once the workspace has had no activity for idle.minutes
-  (default 60, 15 at critical disk; 0 never), the stim-daemon moves it into the idle stage
-  in one pass under its native-run and metro-start locks, after deciding
+  (default 60, at most 15 at critical disk; 0 never), the stim-daemon moves
+  it into the idle stage in one pass under its native-run and metro-start
+  locks, after deciding
   again: it stops the dev server, keeping its port reservation and launch
   records; and shuts the owned simulators and emulators down, ending their log
   collectors. Only under disk pressure does it delete the workspace's
@@ -320,7 +321,7 @@ end the job with \`stim stop\`.
   is activity, so one idle past the threshold, runner alive or not, no longer
   keeps the workspace; under memory or disk pressure its window is 10 minutes), or its activity is unknown (\`guide facts status\`; on Windows, which has
   no ps, the host driver-process probe is skipped), while simctl or adb cannot
-  list its devices (a timed-out list gets one longer retry first), while its owned Chrome or a hosted device runs, while a
+  list its devices (a timed-out list gets a longer retry first), while its owned Chrome or a hosted device runs, while a
   web share of it exists, live or stopped for now (\`guide share\`; stim share stop or its
   expiry ends that), while maintenance.keep pins it, and while a \`stim start\`
   holds its metro-start lock. A dev server whose requests or HMR updates Stim

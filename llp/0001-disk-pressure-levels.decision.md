@@ -1044,10 +1044,11 @@ idle stage's action, as the acting run reports them.
 `idle.minutes` defaults to 60: a workspace with no activity for an hour goes
 idle, its dev server stopped and its owned devices shut down. The 2-minute
 threshold under memory pressure (The 2-minute idle stop is for memory) and
-`idle.dormantDays` do not change. While the disk level is critical, the
-threshold for a workspace on a short volume is 15 minutes, or `idle.minutes`
-when that is lower, in the stim-daemon and in a `stim gc --pressure critical`.
-At high disk pressure it stays `idle.minutes`.
+`idle.dormantDays` do not change. For a workspace on a volume at the critical
+level, the threshold is 15 minutes, or `idle.minutes` when that is lower. That
+holds in the stim-daemon and a measured `stim gc`, and for every volume in a
+forced `stim gc --pressure critical`. On a volume at high it stays
+`idle.minutes`.
 
 Reason: at 15 minutes an ordinary break stopped Metro and the simulator, and the
 next run had to revive both. Memory pressure still stops an idle workspace after
