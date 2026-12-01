@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
+import {
+  OUTPUT_CLEAN_TIMEOUT_MS as CLEAN_TIMEOUT_MS,
+  OUTPUT_DRY_RUN_TIMEOUT_MS as HELP_TIMEOUT_MS,
+} from './output-clean-limits.ts';
 
 const BUN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
-const HELP_TIMEOUT_MS = 60_000;
-/** Exact's clean waits up to 60 seconds for its sweep's lock before it reports busy. */
-const CLEAN_TIMEOUT_MS = 180_000;
 
 /** What Exact's `scripts/sweep.mjs clean <app-dir> --json` printed, version 1 (appandflow/exact#41). */
 export interface ExactCleanReport {

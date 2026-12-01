@@ -382,8 +382,12 @@ build may lead stimd to load a plugin".
   process. No other command reaches them.
 - Never in a built-in project folder: Stim does not load the module when the
   folder holding the output folder is one, or cannot be read to tell.
-- Each call starts a fresh worker and ends it after, with the 30-second limits
-  for startup and for the call, and the same environment without
+- Each call starts a fresh worker and ends it after. Startup and `outputUse`
+  have the 30-second limits; a `cleanOutput` dry run has 60 seconds and a
+  clean 180, the limits the built-in Exact cleaner gives `bun exact.mjs help`
+  and `sweep.mjs clean` (`integrations/output-clean-limits.ts`), so cleaning
+  through a plugin is never cut shorter than through the built-in. The worker
+  gets the same environment without
   `STIM_ACCESS_TICKET`. The host's `root` is the folder holding the output
   folder, its `signal` is the pass's, and its `exec` runs in `root` under the
   environment of the Stim process running the pass, drained when the worker
@@ -404,8 +408,9 @@ build may lead stimd to load a plugin".
   a `target/` then goes to Stim's remover, record included, unless the record
   is among the output's `ownedEntries` or `keptFiles`, as Exact's ledger is); a
   fresh worker per call rather than one per pass; the host bound to the
-  folder holding the output folder; and keeping the 30-second limits, which are
-  shorter than the 60 seconds Exact's cleaner waits for its lock.
+  folder holding the output folder; and the `cleanOutput` limits, one constant
+  shared with the built-in Exact cleaner (the coordinator's choice, for
+  parity).
 
 ## JSON payloads
 

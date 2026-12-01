@@ -24,16 +24,19 @@ vi.mock('../shipped-plugins.ts', () => ({
 const plugin = useOutputPlugin(shipped);
 
 const LIMIT_MS = 750;
+const asked = vi.hoisted((): { startup?: number; call?: number }[] => []);
 vi.mock('../kit-host.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../kit-host.ts')>();
   return {
     ...actual,
-    startKitWorker: (options: Parameters<typeof actual.startKitWorker>[0]) =>
-      actual.startKitWorker({
+    startKitWorker: (options: Parameters<typeof actual.startKitWorker>[0]) => {
+      asked.push({ startup: options.timeoutMs, call: options.project?.memberTimeoutMs });
+      return actual.startKitWorker({
         ...options,
         timeoutMs: LIMIT_MS,
         project: options.project && { ...options.project, memberTimeoutMs: LIMIT_MS },
-      }),
+      });
+    },
   };
 });
 
@@ -50,6 +53,7 @@ function ageTree(path: string, when = new Date(Date.now() - 3 * DAY)): void {
 }
 
 beforeEach(() => {
+  asked.length = 0;
   base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-output-members-')));
   vi.stubEnv('STIM_HOME', join(base, 'home'));
   setFixturePlugin(join(base, 'home'), true);
@@ -99,6 +103,20 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     expect(result.removed).toEqual([]);
     expect(result.kept).toEqual([expect.stringContaining(why)]);
     expect(existsSync(join(target, 'debug', 'deps', 'libx.rlib'))).toBe(true);
+    expect(asked).toEqual([{ startup: 30_000, call: 30_000 }]);
+  });
+
+  test("the dry run and the clean get the limits of Exact's cleaner, and a clean past its limit fails the delete", async () => {
+    plugin.write(`export const createProjectPlugin = () => ({
+  cleanOutput: (dir, { dryRun }) =>
+    dryRun ? { status: 'ok', remove: [dir + '/debug'], kept: [], held: [] } : new Promise(() => {}),
+});\n`);
+
+    await expect(deleteCargoTarget(target, { idleMs: DAY })).rejects.toThrow('cleanOutput() did not finish');
+    expect(asked).toEqual([
+      { startup: 30_000, call: 60_000 },
+      { startup: 30_000, call: 180_000 },
+    ]);
   });
 
   test('a dry run that never answers keeps the whole target/ and stops the program it started', async () => {

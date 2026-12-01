@@ -397,7 +397,8 @@ cleanOutput(dir, { dryRun }) {
 - The passes are Stim's background maintenance, the disk pressure steps
   (including those another project's build starts when the disk is short) and
   `stim gc`. A pass that meets no such folder loads nothing.
-- Each call runs in a fresh worker with the same 30-second limits. `host.root`
+- Each call runs in a fresh worker. Startup and `outputUse` have the 30-second
+  limits; a `cleanOutput` dry run has 60 seconds and a clean 180. `host.root`
   is the folder that holds the build folder.
 - Stim never loads the module in a folder it recognises as a built-in
   project.

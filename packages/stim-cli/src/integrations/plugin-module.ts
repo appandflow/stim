@@ -13,6 +13,7 @@ import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
+import { OUTPUT_CLEAN_TIMEOUT_MS, OUTPUT_DRY_RUN_TIMEOUT_MS } from './output-clean-limits.ts';
 import { builtInProjectFolder } from './project-folder.ts';
 import type { OutputClean, OutputUse, ProjectOutputMembers, ProjectOutputs } from './project-outputs.ts';
 import { moduleIosProblem } from './project-registry.ts';
@@ -608,7 +609,7 @@ type OutputAnswer<T> = { value: T } | { missing: true } | { unloaded: string } |
 // @ref LLP 0023#project-plugin-output-members -- a fresh worker per call, never in a built-in project folder
 /**
  * Calls the output member `member` of `plugin`'s module in a fresh worker whose host is bound to `root`, the folder
- * holding the output folder, and ends the worker after. `unloaded` when the module did not start: `root` is a built-in
+ * holding the output folder, with `callMs` for the call, and ends the worker after. `unloaded` when the module did not start: `root` is a built-in
  * project folder or cannot be read to tell, or the module did not load; `missing` when it has no such member; `failed`
  * when the call threw, timed out or returned the wrong shape. A host child whose cleanup is unresolved, and an abort of
  * `signal`, throw.
@@ -620,6 +621,7 @@ async function callOutputMember<T>(
   args: unknown[],
   valid: (value: unknown) => value is T,
   signal: AbortSignal | undefined,
+  callMs: number,
 ): Promise<OutputAnswer<T>> {
   try {
     const project = builtInProjectFolder(root, root);
@@ -639,7 +641,7 @@ async function callOutputMember<T>(
         href: pathToFileURL(found.file).href,
         factory: 'createProjectPlugin',
         env: moduleEnv(context.env),
-        project: { id: plugin.project.id, root, signal: hostSignal, memberTimeoutMs: LOAD_TIMEOUT_MS, outputs: true },
+        project: { id: plugin.project.id, root, signal: hostSignal, memberTimeoutMs: callMs, outputs: true },
         host: { exec },
         disposeHost: dispose,
         timeoutMs: LOAD_TIMEOUT_MS,
@@ -708,7 +710,15 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
       const kept = (why: string): OutputUse => ({
         unknown: `${outputs.name}'s ${record} dates its use, and the plugin ${plugin.package} cannot read it: ${why}`,
       });
-      const answer = await callOutputMember(plugin, dirname(dir), 'outputUse', [dir], isModuleUse, signal);
+      const answer = await callOutputMember(
+        plugin,
+        dirname(dir),
+        'outputUse',
+        [dir],
+        isModuleUse,
+        signal,
+        LOAD_TIMEOUT_MS,
+      );
       if ('missing' in answer) return kept('its module has no outputUse()');
       if ('unloaded' in answer) return kept(answer.unloaded);
       if ('failed' in answer) return kept(answer.failed);
@@ -725,6 +735,7 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
         [dir, { dryRun }],
         isModuleClean,
         signal,
+        dryRun ? OUTPUT_DRY_RUN_TIMEOUT_MS : OUTPUT_CLEAN_TIMEOUT_MS,
       );
       if ('missing' in answer) return { unsupported: `the plugin ${plugin.package}'s module has no cleanOutput()` };
       if ('unloaded' in answer) return { unsupported: answer.unloaded };
