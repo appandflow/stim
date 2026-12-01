@@ -185,6 +185,7 @@ export async function runPluginIosBuild(
     onHeartbeat,
     estimateMs,
     scope,
+    checkExit = scope !== undefined,
   }: {
     root: string;
     scheme?: string;
@@ -196,6 +197,8 @@ export async function runPluginIosBuild(
     onHeartbeat: (line: string) => void;
     estimateMs: number | null;
     scope?: IosOperationScope;
+    /** Whether a build that exits nonzero, on a signal or with a spawn error fails even when `result` names an app. */
+    checkExit?: boolean;
   },
 ): Promise<IosCompileResult> {
   const { argv, env: buildEnv } = await ios.build({ root, scheme, configuration, simulator, arch, env });
@@ -224,7 +227,7 @@ export async function runPluginIosBuild(
     exitCode: run.code,
     error: run.error ? String(run.error) : null,
   });
-  if (app && (!scope || (run.code === 0 && !run.signal && !run.error))) {
+  if (app && (!checkExit || (run.code === 0 && !run.signal && !run.error))) {
     const appPath = isAbsolute(app) ? app : resolve(root, app);
     const bundleId = existsSync(appPath) ? await readBundleId(appPath) : null;
     if (bundleId) return { ...common, ok: true, appPath, bundleId };

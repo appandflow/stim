@@ -86,7 +86,7 @@ import { isJsonObject, windowsShortDir, windowsShortDirKey } from '@stim-cli/cor
 import { projectRegistry } from '../../integrations/projects.ts';
 import { EXACT2_MAKING, reservedAreaEntry } from '../../integrations/exact-offload.ts';
 import { iosPlugin } from '../../integrations/ios-plugins.ts';
-import { withIosOperationScope, type IosOperationScope } from '../../integrations/ios-operation-scope.ts';
+import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { unresolvedCleanup } from '../../engine/acquire-artifact.ts';
 import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
 import { runPluginIosBuild, type IosPluginSource } from '../../integrations/plugin-ios.ts';
@@ -1546,7 +1546,7 @@ async function compilePlugin(
       try {
         const source = await loadJobPluginIos(plugin, root, scope, { project: true });
         if (!('ios' in source)) return { ok: false, ...source };
-        return await buildPlugin(job, plugin, source, root, log, time, scope);
+        return await buildPlugin(job, plugin, source, root, log, time);
       } catch (error) {
         if (cancelled.signal.aborted || unresolvedCleanup(error)) throw error;
         return {
@@ -1578,7 +1578,6 @@ async function buildPlugin(
   root: string,
   log: NdjsonWriter,
   time: Timer,
-  scope?: IosOperationScope,
 ): Promise<Compiled> {
   const { id, name, offload } = source;
   const refused = await offload.project(root, plugin.payload);
@@ -1645,7 +1644,8 @@ async function buildPlugin(
         logWriter: log,
         onHeartbeat: (line) => note('build', line),
         estimateMs: null,
-        ...(scope ? { scope } : {}),
+        // @ref LLP 0009#repository-ownership-and-cleanup -- the compiler stays in the worker's own process group, as Exact's does
+        checkExit: !source.builtIn,
       }),
     );
   } finally {

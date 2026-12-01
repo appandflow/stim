@@ -285,6 +285,17 @@ test.each(['fixture', 'f'.repeat(40)])(
   },
 );
 
+test("a shipped plugin's build program runs in the worker's own process group, which the host's cleanup covers", async () => {
+  const { result, area } = await build({
+    [MARKER]: '',
+    'build.sh': "#!/bin/sh\nps -o pgid= -p $$ | tr -d ' ' > pgid.txt\nexit 3\n",
+  });
+
+  expect(result).toMatchObject({ ok: false, code: 'fixture-build-failed' });
+  const own = execFileSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).trim();
+  expect(readFileSync(join(area, 'checkout', 'shop-app', 'pgid.txt'), 'utf8').trim()).toBe(own);
+});
+
 test('a shipped plugin build whose compiler cleanup is unverified does not report a settled failure', async () => {
   vi.mocked(runPluginIosBuild).mockRejectedValueOnce(
     Object.assign(new Error('compiler cleanup unverified'), { reportCleanup: true }),
