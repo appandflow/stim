@@ -862,9 +862,13 @@ the dependency pass, and a finished linked worktree of it is still removed
 whole, as for any checkout. That holds for a plugin Stim ships, named in
 `plugins` or not, and for a plugin directory `plugins` names. "Only" means the
 folder also holds none of the files by which a built-in integration recognises
-a folder: an app `package.json`, Exact's `exact.mjs` and `app.json`, a
-`Package.swift`, Gradle settings with a wrapper, or an Xcode container. A
-folder that holds those keeps the built-in rules unchanged.
+a folder (an app `package.json`, a `Package.swift`, Gradle settings with a
+wrapper, or an Xcode container), and is not an Exact app (`exact.mjs` and
+`app.json`), whose builds write those fixed outputs too. A folder that holds
+those keeps the built-in rules unchanged. Exact apps keep them since Exact
+moved into its shipped plugin, a choice of the pull request for
+[#6738](https://github.com/appandflow/stim/issues/6738) that keeps their
+cleanup as it was.
 
 Reason: the fixed names are React Native's and Gradle's. In a Godot 4 project
 `android/build` is the Android build template the editor installs for

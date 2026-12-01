@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { requestNativeRunCancel } from '../engine/native-run.ts';
 import { readClaimSet } from '../ownership-claim.ts';
-import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
 import { runPluginIosBuild } from '../integrations/plugin-ios.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
 
@@ -37,9 +36,8 @@ test.each(['relative', 'absolute'])('uses the project bundle with the %s compile
   });
   const built = await runPluginIosBuild(
     {
-      ...EXACT_PLUGIN,
+      id: 'fixture',
       ios: {
-        ...EXACT_PLUGIN.ios,
         build: () => ({ argv: [process.execPath, '-e', 'console.log(process.argv[1])', app], env: process.env }),
         result: ({ lines }) => ({ app: lines.at(-1) ?? null, diagnostics: [] }),
       },
@@ -90,8 +88,7 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
     import { runProcessOperation } from '../cli-operation.ts';
     import { tryAcquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
     import { withNativeBuildRun } from '../engine/native-run.ts';
-    import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
-    import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
+        import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
     import { runPluginIosBuild } from '../integrations/plugin-ios.ts';
 
     const [root, ready, terminated, descendant, slotMarker, cleanup] = process.argv.slice(1);
@@ -104,9 +101,8 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
       };
     }
     const source = {
-      ...EXACT_PLUGIN,
+      id: 'fixture',
       ios: {
-        ...EXACT_PLUGIN.ios,
         build: () => ({ argv: [process.execPath, '-e', ${JSON.stringify(compiler)}, ready, terminated, descendant], env: process.env }),
         result: ({ lines }) => {
           if (!lines.includes('compiler stdout') || !lines.includes('compiler stderr'))

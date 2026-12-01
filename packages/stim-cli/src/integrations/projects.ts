@@ -25,6 +25,7 @@ import {
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
+  shippedPluginOffAt,
   type ProjectPluginEntry,
 } from './plugin-projects.ts';
 
@@ -90,8 +91,13 @@ const reactNativeProject: ProjectIntegration = {
       application: problem === null,
       ownedRoots: appOwnedRoots(root, manifest.pkg),
       platforms: (resolved) => nativeProjectIntegration(root).platforms(root, resolved),
+      // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
       validate: (operation) =>
-        operation === 'ios' || operation === 'android' || operation === 'dev-server' ? problem : undefined,
+        operation === 'ios' || operation === 'android' || operation === 'dev-server'
+          ? problem?.kind === 'not-an-app'
+            ? { ...problem, ...shippedPluginOffAt(root, bundledProjectIds()) }
+            : problem
+          : undefined,
       ios: async (settings) => (await import('./react-native-ios.ts')).reactNativeIosProject(root, settings),
       android: async (resolved) =>
         (await import('./react-native-android.ts')).reactNativeAndroidProject(root, resolved),

@@ -216,15 +216,24 @@ export function shippedPluginOffRefusal(
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
   for (const root of projectRootDirectories(startDir)) {
-    const off = shippedPluginOff(root, bundled);
-    if (!off) continue;
-    const references = [...configuredReferences().filter((reference) => typeof reference === 'string'), off.name];
-    return {
-      message: `${root} is a ${off.project.name} project, which the plugin ${off.package} shipped with Stim serves, and that plugin is not turned on.`,
-      remedy: `Turn it on with stim settings set plugins ${shellQuote(JSON.stringify(references))} --scope machine, then run this again.`,
-    };
+    const refusal = shippedPluginOffAt(root, bundled);
+    if (refusal) return refusal;
   }
   return null;
+}
+
+/** `shippedPluginOffRefusal` for the folder `root` alone. */
+export function shippedPluginOffAt(
+  root: string,
+  bundled: ReadonlyMap<string, string>,
+): { message: string; remedy: string } | null {
+  const off = shippedPluginOff(root, bundled);
+  if (!off) return null;
+  const references = [...configuredReferences().filter((reference) => typeof reference === 'string'), off.name];
+  return {
+    message: `${root} is ${/^[aeiou]/i.test(off.project.name) ? 'an' : 'a'} ${off.project.name} project, which the plugin ${off.package} shipped with Stim serves, and that plugin is not turned on.`,
+    remedy: `Turn it on with stim settings set plugins ${shellQuote(JSON.stringify(references))} --scope machine, then run this again.`,
+  };
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a match serves only a declared target and yields it to a bundled integration

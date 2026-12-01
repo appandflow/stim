@@ -158,7 +158,7 @@ export async function pluginOffloadTarget(
 }
 
 export async function runPluginIosBuild(
-  { id, ios }: IosPluginSource,
+  { id, ios }: { id: string; ios: Pick<IosPlugin, 'build' | 'result'> },
   {
     root,
     scheme,

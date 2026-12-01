@@ -51,8 +51,8 @@ stage leaves it and the trims remove only Cargo's profiles from it. Only the dor
 reduction deletes it whole, under the maintainer decision in the next section.
 
 A project type can declare its own `target/` as data (`outputs`, LLP 0023,
-Project plugin manifest data): the built-in Exact integration does, and so can
-a project plugin, from the manifest of a plugin Stim ships whether `plugins`
+Project plugin manifest data): a project plugin does, as the shipped `exact`
+plugin does for an Exact app, from the manifest of a plugin Stim ships whether `plugins`
 names it or not, or of a plugin directory `plugins` names. A declared output
 with `deletedWhole` beside its `beside` files is the first kind above, listed
 as build output; its `keptFiles`, `unenteredDirs` and `notProfiles` join the
@@ -353,6 +353,14 @@ findings on #5996 and #6013 were in the staging, roll back, marker and full-disk
 retry code itself; the loss budget above accepts the window that staging closed.
 
 ## Exact apps clean through Exact
+
+The shipped `exact` plugin's `outputUse` and `cleanOutput` implement this
+section since Exact moved out of core
+([#6738](https://github.com/appandflow/stim/issues/6738)), so it holds while
+`plugins` names `exact`. On a machine where it does not, the `target/` its
+manifest declares stays whole (LLP 0023, Project plugin output members). The
+cleaner's two commands share the 240 seconds of one `cleanOutput` call: 60 for
+`bun exact.mjs help` and 170 for the clean, a choice of that pull request.
 
 A whole delete of an Exact app's `target/` (beside `exact.mjs`), from the
 dormant reduction, the idle stage or the build-output pass, runs Exact's own cleaner instead of the remover, after Stim's checks above and

@@ -17,14 +17,14 @@ import { buildMachinesFile } from '@stim-cli/core/state';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
 import { getExecutor } from '../exec.ts';
-import { exactIosProject } from '../integrations/exact-ios.ts';
-import { EXACT_PLUGIN } from '../integrations/ios-plugins.ts';
-import { pluginIosDoctor, pluginIosProject } from '../integrations/plugin-ios.ts';
+import { processContext } from '../cli-operation.ts';
+import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
+import { projectRegistry } from '../integrations/projects.ts';
 import { BuildConnection } from '../offload/client.ts';
 import * as tailnet from '../offload/tailnet.ts';
 import * as volumeBudget from '../stimd/passes/budget.ts';
 import { writeConfigSetting } from '../workspace/config.ts';
-import type { IosArtifactContext } from '../integrations/ios-project.ts';
+import type { IosArtifactContext, IosProject } from '../integrations/ios-project.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
 import { resolveSettings } from '../workspace/settings.ts';
@@ -34,10 +34,20 @@ let root: string;
 let home: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'stim-exact-'));
+  root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-exact-')));
   home = mkdtempSync(join(tmpdir(), 'stim-exact-home-'));
   process.env.STIM_HOME = home;
+  writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
+  writeFileSync(join(root, 'exact.mjs'), '');
+  writeFileSync(join(root, 'app.json'), '{}');
 });
+
+/** Runs `use` with the Exact app at `root` as the shipped exact plugin serves it, in one iOS operation. */
+function withExact<T>(use: (project: IosProject) => Promise<T>): Promise<T> {
+  const selected = projectRegistry.selectIos(root);
+  if (!('load' in selected)) throw new Error(selected.problem.message);
+  return withIosOperationScope(processContext(root), async (scope) => use(await selected.load({}, scope)));
+}
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -88,44 +98,7 @@ function context(
   };
 }
 
-const compile = async (ctx: IosArtifactContext) => (await exactIosProject(root)).artifact(ctx).compile();
-
-test.skipIf(process.platform === 'win32')('labels and invokes an async build once with its real inputs', async () => {
-  exactScript('echo "error: test build failed"\nexit 7');
-  const build = vi.fn<typeof EXACT_PLUGIN.ios.build>(async (input) => {
-    if (input.simulator !== 'SIM-1' || input.env.REQUIRED_SETTING !== 'enabled') {
-      throw new Error('Missing build environment or booted simulator');
-    }
-    return EXACT_PLUGIN.ios.build(input);
-  });
-  const project = await pluginIosProject(root, { ...EXACT_PLUGIN, ios: { ...EXACT_PLUGIN.ios, build } });
-  const recipe = project.artifact({
-    ...context('Release'),
-    operation: testContext({ env: { REQUIRED_SETTING: 'enabled' } }),
-  });
-
-  expect(recipe.buildTool).toBe('exact.mjs');
-  expect(await recipe.compile()).toMatchObject({ ok: false, exitCode: 7 });
-  expect(build).toHaveBeenCalledOnce();
-});
-
-test('does not run host checks when the iOS plugin doctor rejects', async () => {
-  const failure = new Error('plugin doctor failed');
-  const doctor = vi.fn<typeof EXACT_PLUGIN.ios.doctor>(EXACT_PLUGIN.ios.doctor).mockRejectedValueOnce(failure);
-  const hostFindings = vi.fn<() => []>(() => []);
-  const inspector = pluginIosDoctor({ ...EXACT_PLUGIN, ios: { ...EXACT_PLUGIN.ios, doctor } }, hostFindings);
-  await expect(
-    inspector.inspect({
-      root,
-      options: { platform: 'ios' },
-      settings: {},
-      optimizations: null,
-      platforms: ['ios'],
-      repoRoot: null,
-    }),
-  ).rejects.toBe(failure);
-  expect(hostFindings).not.toHaveBeenCalled();
-});
+const compile = (ctx: IosArtifactContext) => withExact((project) => project.artifact(ctx).compile());
 
 test.skipIf(process.platform !== 'darwin')(
   'installs the app Exact reports, building on the booted simulator',
@@ -184,16 +157,17 @@ test.skipIf(process.platform === 'win32')(
     exactScript('echo "error: Cargo has no shop-apple target"\nexit 2');
     const records: unknown[] = [];
     const ctx = context(null);
-    const recipe = (await exactIosProject(root)).artifact({
-      ...ctx,
-      logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
+    await withExact(async (project) => {
+      const recipe = project.artifact({
+        ...ctx,
+        logWriter: () => ({ ...ctx.logWriter(), write: (record) => records.push(record) > 0 }),
+      });
+      expect(recipe.buildTool).toBe('exact.mjs');
+      expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
+        'The Exact integration does not use external builds.',
+      );
+      await recipe.compile();
     });
-
-    expect(recipe.buildTool).toBe('exact.mjs');
-    expect(() => recipe.validateExternal(join(root, 'Other.app'))).toThrow(
-      'The Exact integration does not use external builds.',
-    );
-    await recipe.compile();
     expect(records).toContainEqual(
       expect.objectContaining({ event: 'exact_build', msg: 'error: Cargo has no shop-apple target' }),
     );
@@ -207,7 +181,7 @@ test.each([
 ])('takes the bundle id from app.json app.id before any build: %j', async (manifest, id) => {
   writeFileSync(join(root, 'app.json'), JSON.stringify(manifest));
 
-  expect(await (await exactIosProject(root)).bundleId()).toBe(id);
+  expect(await withExact(async (project) => project.bundleId())).toBe(id);
 });
 
 test('reports an exact.mjs that cannot run', async () => {
@@ -224,7 +198,7 @@ test.skipIf(process.platform === 'win32')(
   async () => {
     exactScript('echo "sim=$EXACT_SIM $*" > ran.txt\nexit 1');
     writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: [] }));
-    expect((await exactIosProject(root)).targets).toContain('hosted');
+    expect(await withExact(async (project) => project.targets)).toContain('hosted');
 
     const shell = testContext({ env: { ...process.env, EXACT_SIM: 'USER-SIM' } });
     expect(await compile({ ...context(null, null), operation: shell })).toMatchObject({ ok: false, exitCode: 1 });
@@ -483,29 +457,31 @@ test.skipIf(process.platform === 'win32')(
     exactScript('[ "$EXACT_SIM" = SIM-2 ] && exit 7\nexit 1');
     let finish: (udid: string) => void = () => {};
     let calls = 0;
-    const recipe = (await exactIosProject(root)).artifact(
-      context(null, () => {
-        calls += 1;
-        return new Promise((resolve) => (finish = (udid) => resolve({ ok: true, udid })));
-      }),
-    );
+    await withExact(async (project) => {
+      const recipe = project.artifact(
+        context(null, () => {
+          calls += 1;
+          return new Promise((resolve) => (finish = (udid) => resolve({ ok: true, udid })));
+        }),
+      );
 
-    await recipe.identity();
-    let admitted = false;
-    const admission = recipe.beforeLocalBuild?.().then(() => (admitted = true));
-    await new Promise(setImmediate);
-    expect(admitted).toBe(false);
-    finish('SIM-2');
-    await admission;
+      await recipe.identity();
+      let admitted = false;
+      const admission = recipe.beforeLocalBuild?.().then(() => (admitted = true));
+      await new Promise(setImmediate);
+      expect(admitted).toBe(false);
+      finish('SIM-2');
+      await admission;
 
-    expect(await recipe.compile()).toMatchObject({ ok: false, exitCode: 7 });
+      expect(await recipe.compile()).toMatchObject({ ok: false, exitCode: 7 });
+    });
     expect(calls).toBe(1);
   },
 );
 
 test("an Exact build is incremental when target/ already holds the simulator's Rust output for its configuration", async () => {
   const incremental = async (configuration: string | null) => {
-    const identity = await (await exactIosProject(root)).artifact(context(configuration)).identity();
+    const identity = await withExact((project) => project.artifact(context(configuration)).identity());
     return 'incremental' in identity ? identity.incremental : undefined;
   };
   const triple = process.arch === 'arm64' ? 'aarch64-apple-ios-sim' : 'x86_64-apple-ios';
@@ -519,15 +495,16 @@ test("an Exact build is incremental when target/ already holds the simulator's R
 
 async function plan(options: IosCommandOptions) {
   const settingsContext = { projectPath: root, gitCommonDir: null, repoRoot: null };
-  const planner = (await exactIosProject(root)).plan;
-  if (!planner) throw new Error('The Exact integration has no plan.');
   const env = { ...process.env };
   delete env.CARGO_TARGET_DIR;
-  return planner(
-    options,
-    { context: settingsContext, settings: resolveSettings(settingsContext) },
-    testContext({ env }),
-  );
+  return withExact(async (project) => {
+    if (!project.plan) throw new Error('The Exact plugin has no plan.');
+    return project.plan(
+      options,
+      { context: settingsContext, settings: resolveSettings(settingsContext) },
+      testContext({ env }),
+    );
+  });
 }
 
 test('plans an uncached build on this machine with the bundle id from app.json', async () => {
@@ -570,7 +547,7 @@ test('refuses to plan the EAS device the run refuses', async () => {
 
 test('an app that declares native modules keeps an automatic placement here and refuses a hosted one', async () => {
   writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, modules: ['camera'] }));
-  expect((await exactIosProject(root)).targets).not.toContain('hosted');
+  expect(await withExact(async (project) => project.targets)).not.toContain('hosted');
   expect(await plan({ remoteBuild: 'local', remote: 'auto' })).toMatchObject({
     placement: expect.stringMatching(/^this machine; an Exact app that declares native modules/),
   });
@@ -590,7 +567,10 @@ test('names why an Exact build that cannot offload stays here, and refuses a nam
   });
   expect(await plan({ remoteBuild: 'mini' })).toMatchObject({
     outcome: null,
-    refusal: { code: 'STIM_OFFLOAD_REFUSED', message: expect.stringContaining('exact.mjs is not readable') },
+    refusal: {
+      code: 'STIM_OFFLOAD_REFUSED',
+      message: expect.stringContaining('exact.mjs does not name its Bun version and exact2 checkout'),
+    },
   });
 });
 

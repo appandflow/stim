@@ -102,35 +102,45 @@ test('RN admission is independent of advertised platforms and composes with Swif
   expect(projectRegistry.projectProblem(dir, 'android')).toBeNull();
 });
 
-test('an Exact app selects the exact integration for iOS and has no dev server, while an Expo app.json stays React Native', () => {
+test('an Exact app needs the shipped exact plugin, which then serves iOS only, while an Expo app.json stays React Native', () => {
   const exact = join(dir, 'exact');
   write(join(exact, 'package.json'), JSON.stringify({ name: 'shop', private: true }));
   write(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, host: { ios: {} } }));
   write(join(exact, 'exact.mjs'));
-  const ios = projectRegistry.selectIos(exact);
-  expect('id' in ios ? ios.id : ios.problem.message).toBe('exact');
-  const devServer = projectRegistry.projectProblem(exact, 'dev-server');
-  expect(devServer?.kind).toBe('not-an-app');
-  expect(devServer?.message).toMatch(/is an Exact app/);
-  expect(devServer?.remedy).toMatch(/stim ios/);
-  expect(projectRegistry.projectProblem(exact, 'android')).toEqual({
+  const detect = (root: string) =>
+    projectRegistry.detectProject(root, {
+      context: { projectPath: root, gitCommonDir: null, repoRoot: null },
+      settings: {},
+    });
+  const off = {
     kind: 'not-an-app',
-    message: `${exact} is an Exact app, and Stim runs Exact apps on iOS simulators only.`,
-    remedy: "Run stim ios to build and run it on this workspace's simulator; use Exact's own commands for Android.",
-  });
+    message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact shipped with Stim serves, and that plugin is not turned on.`,
+    remedy: `Turn it on with stim settings set plugins '["exact"]' --scope machine, then run this again.`,
+  };
+  for (const operation of ['ios', 'android', 'dev-server'] as const)
+    expect(projectRegistry.projectProblem(exact, operation)).toEqual(off);
+  expect(detect(exact)).toEqual({ platforms: [], devServer: false });
+
+  setPlugins('exact');
+  const ios = projectRegistry.selectIos(exact);
+  expect('id' in ios ? [ios.id, ios.iosModulePackage] : ios.problem.message).toEqual([
+    'plugin-project',
+    '@stim-cli/plugin-exact',
+  ]);
+  const iosOnly = {
+    kind: 'not-an-app',
+    message: `The plugin @stim-cli/plugin-exact builds the Exact project at ${exact} for iOS only.`,
+    remedy: "Run stim ios to build and run it on this workspace's simulator. Use Exact's own tools for anything else.",
+  };
+  expect(projectRegistry.projectProblem(exact, 'android')).toEqual(iosOnly);
+  expect(projectRegistry.projectProblem(exact, 'dev-server')).toEqual(iosOnly);
+  expect(detect(exact)).toEqual({ platforms: ['ios'], devServer: false });
 
   const expo = join(dir, 'expo');
   write(join(expo, 'package.json'), JSON.stringify({ dependencies: { expo: '57.0.0' } }));
   write(join(expo, 'app.json'), JSON.stringify({ expo: {} }));
   const expoIos = projectRegistry.selectIos(expo);
   expect('id' in expoIos ? expoIos.id : expoIos.problem.message).toBe('react-native');
-
-  const detect = (root: string) =>
-    projectRegistry.detectProject(root, {
-      context: { projectPath: root, gitCommonDir: null, repoRoot: null },
-      settings: {},
-    });
-  expect(detect(exact)).toEqual({ platforms: ['ios'], devServer: false });
   expect(detect(expo).devServer).toBe(true);
   write(join(expo, 'package.json'), '{ "dependencies": ');
   expect(detect(expo).devServer).toBe(true);
@@ -244,9 +254,9 @@ test('a declared Android target serves android only, and yields it to a bundled 
 test.each([
   [
     'the id of a bundled integration',
-    { ...godot, id: 'exact' },
+    { ...godot, id: 'react-native' },
     { project: 1 },
-    /"exact" is the id of a project integration Stim bundles/,
+    /"react-native" is the id of a project integration Stim bundles/,
   ],
   ['an id that is not lowercase', { ...godot, id: 'Godot' }, { project: 1 }, /stimPlugin\.project\.id is "Godot"/],
   ['a name that spans lines', { ...godot, name: 'Godot\nEngine' }, { project: 1 }, /stimPlugin\.project\.name/],
@@ -447,7 +457,7 @@ test('a shipped plugin is active only when named, by short or package name, and 
       expect.objectContaining({
         reference,
         project: null,
-        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are @stim-cli/plugin-godot, short name godot`,
+        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are @stim-cli/plugin-exact, short name exact; @stim-cli/plugin-godot, short name godot`,
       }),
     ),
     expect.objectContaining({

@@ -9,7 +9,8 @@
     "declaration": false,
     "paths": {
       "stim/plugin": ["../stim-cli/dist/plugin.d.mts"]
-    }
+    },
+    "types": ["node", "vitest/globals"]
   },
-  "include": ["*.mjs"]
+  "include": ["*.mjs", "__tests__/*.ts"]
 }

@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { diskUsageCacheFile, gcMarkFile, readGcMark, type DaemonLadderAction } from '@stim-cli/core/state';
 import * as idleModule from '../daemon/idle.ts';
 import * as marksModule from '../daemon/marks.ts';
@@ -27,14 +27,25 @@ import * as ladderModule from '../daemon/ladder.ts';
 import * as measure from '../daemon/measure.ts';
 import * as processLock from '../engine/workspace-process-lock.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
-import { exactClean } from '../integrations/exact-clean.ts';
 
-vi.mock('../integrations/exact-clean.ts', () => ({
-  exactClean: vi.fn<typeof import('../integrations/exact-clean.ts').exactClean>(),
-}));
+const exactClean = vi.hoisted(() =>
+  vi.fn<
+    (app: string, options: { dryRun?: boolean }) => Promise<import('../integrations/project-outputs.ts').OutputClean>
+  >(),
+);
+vi.mock('../integrations/plugin-module.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../integrations/plugin-module.ts')>();
+  return {
+    ...real,
+    pluginOutputMembers: (...args: Parameters<typeof real.pluginOutputMembers>) => ({
+      ...real.pluginOutputMembers(...args),
+      cleanOutput: (dir: string, options: { dryRun?: boolean }) => exactClean(dirname(dir), options),
+    }),
+  };
+});
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import * as maintenanceRun from '../stimd/passes/run.ts';
-import { loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
+import { loadConfig, saveConfig, upsertProject, writeConfigSetting } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir } from '../workspace/paths.ts';
 import { recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import * as fsUtil from '../fs-util.ts';
@@ -847,10 +858,11 @@ describe.skipIf(process.platform === 'win32')(
     );
 
     test("an idle Exact app's target/ is predicted without running Exact, then cleaned by Exact", async () => {
+      writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
       const root = onlyTarget(cargo('app', 'exact'));
       idleFor(3, root);
       const target = realpathSync(join(root, 'target'));
-      const cleaner = vi.mocked(exactClean).mockImplementation(async (_, { dryRun = false } = {}) => {
+      const cleaner = exactClean.mockImplementation(async (_, { dryRun = false } = {}) => {
         const remove = [join(target, 'debug'), join(target, 'doc')];
         if (!dryRun) for (const path of remove) rmSync(path, { recursive: true, force: true });
         return { status: 'ok', remove, kept: [], held: [] };
@@ -870,6 +882,7 @@ describe.skipIf(process.platform === 'win32')(
     });
 
     test("an idle Exact app's target/ whose ledger stamps a unit in that time is kept, and gc says why", async () => {
+      writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
       const root = onlyTarget(cargo('app', 'exact'));
       writeFileSync(
         join(root, 'target', '.exact-sweep.json'),

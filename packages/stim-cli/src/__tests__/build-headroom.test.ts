@@ -193,21 +193,6 @@ describe('the queued headroom budget of a local compile', () => {
     expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
   });
 
-  test('an Exact app with no recorded build expects the Exact default', async () => {
-    const app = join(home, 'shop');
-    mkdirSync(app);
-    writeFileSync(join(app, 'exact.mjs'), '');
-    writeFileSync(join(app, 'app.json'), '{}');
-    const output = vi.fn<(stream: string, text: string) => void>();
-    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
-    await createBuildHeadroom({ root: app, platform: 'ios', context: { ...context(app), output } }).begin();
-    expect(output).toHaveBeenCalledWith(
-      'stderr',
-      expect.stringContaining('expected to write about 20 GB (a default for this project type)'),
-    );
-  });
-
   test.each([
     { plugins: ['fixture'], gb: 17 },
     { plugins: [], gb: DEFAULT_BUILD_GB.native.ios },

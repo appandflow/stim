@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homeOf, isObject } from './toolchain.mjs';
 
-export const LEDGER = '.exact-sweep.json';
+const LEDGER = '.exact-sweep.json';
 const RECENT = "Exact's ledger stamps a unit in that time";
 const BUN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const HELP_TIMEOUT_MS = 60_000;

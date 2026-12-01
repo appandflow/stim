@@ -1608,7 +1608,7 @@ async function buildPlugin(
     sibling && pinned
       ? placeSibling(job.area, root, sibling, pinned.dir, pinned.commit, {
           named: `its ${name} checkout`,
-          made: `a ${name} checkout`,
+          made: `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name} checkout`,
         })
       : null;
   if (unplaced) return { ok: false, code: `${id}-tools`, message: `${unplaced}.` };

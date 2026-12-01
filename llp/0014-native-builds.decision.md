@@ -11,8 +11,8 @@
 
 Do not infer and rebuild commands from project scripts; `stim test` running a project's own `test` script is the one exception ([LLP 0020](./0020-test-offload.decision.md#the-plain-form-reads-the-test-script)). Bare React Native hosts
 Metro from the project's dependencies. Expo runs its fixed start command. iOS
-and Android use fixed `xcodebuild` and Gradle arguments. An Exact app builds
-with its own `./exact.mjs ios --no-install` (plus `--release` for
+and Android use fixed `xcodebuild` and Gradle arguments. An Exact app builds,
+through the `exact` plugin Stim ships (the plugin passage below), with its own `./exact.mjs ios --no-install` (plus `--release` for
 `--configuration Release`), with `EXACT_SIM` naming the
 workspace's owned simulator, started only once Stim has booted that simulator,
 so Exact never boots or shuts it down. Build-only runs and runs whose
@@ -181,5 +181,5 @@ already explains.
 
 ## Code
 
-- [Exact invocation](../packages/stim-cli/src/integrations/exact-ios.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
+- [Exact invocation](../packages/plugin-exact/exact-plugin.mjs), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).

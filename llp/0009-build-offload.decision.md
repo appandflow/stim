@@ -118,7 +118,8 @@ A simulator build does not need store signing credentials. Syncing every ignored
 
 ## Exact builds
 
-An offloaded Exact
+Exact builds through the `exact` plugin Stim ships, whose `ios.offload` does
+what this section states (Plugin builds, below). An offloaded Exact
 build is keyed by the synced manifest's digest, installed from the fetched
 app and never cached; it carries the values of the settings `app.json` `env`
 declares that the client's environment, `.env.local` or `.env` sets. Its worker needs Exact's own Bun, Rust
@@ -174,8 +175,12 @@ builds, the environment, a probe simulator when `simulator` asks for one, then
 `result`. The build program runs in the worker's own process group, as Exact's
 does, so the cleanup rules below cover it. Its failures carry `<project id>-tools`, `<project
 id>-simulator` and `<project id>-build-failed`. The client reports a machine
-that lacks the plugin's toolchain with the problem code `plugin`; the built-in
-Exact integration keeps `exact` until it moves into a shipped plugin.
+that lacks the plugin's toolchain with the problem code `plugin`, naming the
+plugin's project type (`Exact's`) in the remedy. The published
+`OffloadProblem.code` still lists `exact`, which nothing produces since Exact
+moved into its shipped plugin; removing it narrows a published union and needs
+a `STIM_API_VERSION` bump, so it stays for now, a choice of the pull request
+for [#6738](https://github.com/appandflow/stim/issues/6738).
 
 A plugin loaded from a directory always builds on the client, and a request
 that names a plugin the job's build does not ship is refused. Its code would be

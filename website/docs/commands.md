@@ -122,8 +122,14 @@ Run `stim ios` from the directory that holds the `.xcodeproj` or
 #### Exact apps
 
 An [Exact](https://github.com/expo/exact) app has `exact.mjs` next to
-`app.json`. `stim ios` runs Exact's own build on the owned simulator and
-launches the app without Metro. Exact builds in the checkout's `target/`
+`app.json`. Stim serves it through the `exact` plugin it ships, which stays off
+until you turn it on once per machine (add `exact` to the list if `plugins`
+already names others):
+
+<StimTabs code={`stim settings set plugins '["exact"]' --scope machine`} />
+
+`stim ios` then runs Exact's own build on the owned simulator and launches the
+app without Metro. Exact builds in the checkout's `target/`
 folder, so Stim keeps no artifact cache for it, and a new worktree's first
 build compiles in full. Cleanup can clear `target/` of an idle workspace. See
 `stim guide lifecycle exact-ios`.

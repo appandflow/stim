@@ -20,14 +20,12 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, useExactPlugin, useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 useShippedFixture(shipped);
+useExactPlugin();
 
 const fsHooks = vi.hoisted(
   (): {
@@ -922,7 +920,7 @@ describe.skipIf(process.platform === 'win32')(
       [
         'ends without a report',
         () => ({ status: 137, stdout: '' }),
-        () => "Exact's clean ended without a report: Command failed; what it removed is not known",
+        () => "Exact's clean ended without a report: it exited with 137; what it removed is not known",
       ],
       [
         'reports it failed part way',
