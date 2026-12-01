@@ -277,6 +277,7 @@
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
 [project] export type ProjectPluginIos
+[project] export type ProjectPluginIosOffload
 [project] export type ProjectPluginIosTarget
 [project] export type ProjectPluginManifest
 [project] export type ProjectPluginModule
@@ -315,6 +316,7 @@
 [project] interface ProjectPluginIos { @@1 configurationProblem?(scheme: string | undefined, configuration: string | null | undefined): Awaitable<{
 [project] interface ProjectPluginIos { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginIos { @@1 incremental?(root: string, configuration: string | null, env: NodeJS.ProcessEnv): Awaitable<boolean | undefined>;
+[project] interface ProjectPluginIos { @@1 offload?: ProjectPluginIosOffload;
 [project] interface ProjectPluginIos { @@1 result(run: {
 [project] interface ProjectPluginIos { @@1 simulator?(root: string): Awaitable<{
 [project] interface ProjectPluginIos { @@1 } | null>;
@@ -338,6 +340,34 @@
 [project] interface ProjectPluginIos { @@2p simulator: string | null;
 [project] interface ProjectPluginIos { @@3 message: string;
 [project] interface ProjectPluginIos { @@3 remedy: string;
+[project] interface ProjectPluginIosOffload {
+[project] interface ProjectPluginIosOffload { @@1 check(pins: Record<string, unknown>, payload: Record<string, unknown> | null): Awaitable<string | null>;
+[project] interface ProjectPluginIosOffload { @@1 env?(input: {
+[project] interface ProjectPluginIosOffload { @@1 plan(root: string, env: NodeJS.ProcessEnv): Awaitable<{
+[project] interface ProjectPluginIosOffload { @@1 project?(root: string, payload: Record<string, unknown>): Awaitable<{
+[project] interface ProjectPluginIosOffload { @@1 source?(pins: Record<string, unknown>): Awaitable<{
+[project] interface ProjectPluginIosOffload { @@1 tools?(pins: Record<string, unknown>, env: NodeJS.ProcessEnv): Awaitable<{
+[project] interface ProjectPluginIosOffload { @@1 } | null>;
+[project] interface ProjectPluginIosOffload { @@1 } | {
+[project] interface ProjectPluginIosOffload { @@1 }[]>;
+[project] interface ProjectPluginIosOffload { @@1p }): Awaitable<NodeJS.ProcessEnv>;
+[project] interface ProjectPluginIosOffload { @@2 checkout: {
+[project] interface ProjectPluginIosOffload { @@2 code: "bad-project" | "bad-request";
+[project] interface ProjectPluginIosOffload { @@2 commands: string[];
+[project] interface ProjectPluginIosOffload { @@2 commit: string;
+[project] interface ProjectPluginIosOffload { @@2 dir: string;
+[project] interface ProjectPluginIosOffload { @@2 message: string;
+[project] interface ProjectPluginIosOffload { @@2 payload: Record<string, unknown>;
+[project] interface ProjectPluginIosOffload { @@2 pins: Record<string, unknown>;
+[project] interface ProjectPluginIosOffload { @@2 reason: string;
+[project] interface ProjectPluginIosOffload { @@2 unsupported: string;
+[project] interface ProjectPluginIosOffload { @@2p env: NodeJS.ProcessEnv;
+[project] interface ProjectPluginIosOffload { @@2p payload: Record<string, unknown>;
+[project] interface ProjectPluginIosOffload { @@2p root: string;
+[project] interface ProjectPluginIosOffload { @@2p sibling: string | null;
+[project] interface ProjectPluginIosOffload { @@2p source: string | null;
+[project] interface ProjectPluginIosOffload { @@3 name: string;
+[project] interface ProjectPluginIosOffload { @@3 sibling: string | null;
 [project] interface ProjectPluginManifest {
 [project] interface ProjectPluginManifest { @@1 id: string;
 [project] interface ProjectPluginManifest { @@1 markers: readonly string[];

@@ -360,7 +360,8 @@ const isPlan = (value: unknown): value is Awaited<ReturnType<IosPluginOffload['p
 const isToolProblems = (value: unknown): value is { reason: string; commands: string[] }[] =>
   Array.isArray(value) &&
   value.every(
-    (each) => isJsonObject(each) && isString(each.reason) && Array.isArray(each.commands) && each.commands.every(isString),
+    (each) =>
+      isJsonObject(each) && isString(each.reason) && Array.isArray(each.commands) && each.commands.every(isString),
   );
 const COMMIT = /^[0-9a-f]{40}$/;
 

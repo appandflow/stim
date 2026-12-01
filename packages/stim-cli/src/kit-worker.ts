@@ -26,7 +26,10 @@ const OFFLOAD_MEMBERS = [
   'project',
   'env',
 ] as const satisfies readonly (keyof ProjectPluginIosOffload)[];
-const REQUIRED_OFFLOAD_MEMBERS: readonly string[] = ['plan', 'check'] satisfies readonly (keyof ProjectPluginIosOffload)[];
+const REQUIRED_OFFLOAD_MEMBERS: readonly string[] = [
+  'plan',
+  'check',
+] satisfies readonly (keyof ProjectPluginIosOffload)[];
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;

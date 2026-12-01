@@ -297,7 +297,17 @@ the plugin's own module:
   data directly or in a Promise.
 - `stim ios` boots the workspace's own simulator, runs that build, installs
   the app and launches it as a native process with no Metro. The build is
-  never cached and never runs on a build machine.
+  never cached.
+- A plugin shipped with Stim can send its builds to a build machine with an
+  optional `ios.offload` object (`ProjectPluginIosOffload`). `plan` gives the
+  pins the machine checks its toolchain against, the payload the build reads
+  and the checkout layout, or why the build stays here; `check` refuses a
+  request the plugin cannot build. The optional `tools`, `source`, `project`
+  and `env` list what the machine lacks, name the machine's checkout a second
+  checkout beside the app is placed from, refuse a synced project and set the
+  build's environment. The build machine runs the client's own Stim build, so
+  it loads the plugin from that build and needs no `plugins` setting of its
+  own. A plugin loaded from a directory always builds on this machine.
 - A module that is missing, fails to load, throws or returns the wrong shape
   stops the command with `STIM_NO_PROJECT`, naming the plugin and the reason.
   When the module fails to load or its `ios` object has the wrong shape, the

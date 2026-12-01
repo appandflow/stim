@@ -163,7 +163,18 @@ release like the other two.
   author to `stim doctor --platform ios` in the project folder, which loads
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
-  build is never cached or offloaded.
+  build is never cached.
+- A plugin shipped with Stim whose `ios` declares the optional `offload`
+  object (`ProjectPluginIosOffload`) may build on a build machine
+  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); any other
+  plugin's iOS build stays on the client. `offload` needs `plan` and
+  `check`, and its other members take the defaults their type states. A
+  build machine's job loads the module from its own Stim build without the
+  `plugins` setting, never in a built-in project folder, in the same worker
+  with the same limits and the same environment without `STIM_ACCESS_TICKET`.
+  `offload` is additive under `kinds.project` 2, which no release has
+  shipped; this is a choice of the pull request for
+  [#6741](https://github.com/appandflow/stim/issues/6741).
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains

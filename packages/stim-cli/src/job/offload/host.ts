@@ -702,10 +702,7 @@ export class BuildHost {
   private async offerPlugin(
     value: unknown,
     signal: AbortSignal,
-  ): Promise<
-    | { malformed: string; missing: () => PluginMissing | Promise<PluginMissing> }
-    | Refusal
-  > {
+  ): Promise<{ malformed: string; missing: () => PluginMissing | Promise<PluginMissing> } | Refusal> {
     if (!shippedRequest(value)) {
       const parsed = pluginOfferParam(value);
       if (typeof parsed === 'string') return refusal('bad-request', parsed);
@@ -725,25 +722,29 @@ export class BuildHost {
     });
   }
 
-  /** The plugin build a `build.start` names, read as its plugin reads it, and why the machine refuses a malformed one. */
+  /**
+   * The plugin build a `build.start` names, read as its plugin reads it; `ios` is whether the request is an iOS build
+   * without a native build, the only kind a plugin builds.
+   */
   async startPlugin(
     value: unknown,
+    ios: boolean,
     signal: AbortSignal,
-  ): Promise<{ malformed: string; plugin: NonNullable<BuildStartParams['plugin']> } | Refusal> {
+  ): Promise<{ plugin: NonNullable<BuildStartParams['plugin']> } | Refusal> {
     if (!shippedRequest(value)) {
       const parsed = pluginStartParam(value);
       if (typeof parsed === 'string') return refusal('bad-request', parsed);
-      return { malformed: parsed.source.offload.malformed.start, plugin: parsed.plugin };
+      return ios ? { plugin: parsed.plugin } : refusal('bad-request', parsed.source.offload.malformed.start);
     }
     return this.withShippedPlugin(value, signal, async ({ id, offload }) => {
       const pins = offload.pins(value.pins);
       const payload = offload.payload(value.payload);
       const checkout = pluginCheckoutParam(value.checkout);
-      if (!pins || !payload || !checkout || typeof value.version !== 'string')
+      if (!pins || !payload || !checkout || typeof value.version !== 'string' || !ios)
         return refusal('bad-request', offload.malformed.start);
       const why = await offload.check?.(pins, payload);
       if (why) return refusal('bad-request', why);
-      return { malformed: offload.malformed.start, plugin: { id, version: value.version, pins, payload, checkout } };
+      return { plugin: { id, version: value.version, pins, payload, checkout } };
     });
   }
 
@@ -1963,9 +1964,10 @@ export class BuildSession {
       );
     }
     const plugin =
-      params.plugin === undefined ? undefined : await this.host.startPlugin(params.plugin, this.transfers.signal);
+      params.plugin === undefined
+        ? undefined
+        : await this.host.startPlugin(params.plugin, platform === 'ios' && !native, this.transfers.signal);
     if (plugin && 'error' in plugin) return plugin;
-    if (plugin && (platform !== 'ios' || native)) return refusal('bad-request', plugin.malformed);
     let macos: BuildStartParams['macos'] = null;
     if (platform === 'macos') {
       const parsed = macosBuildOptions(params);
