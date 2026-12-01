@@ -74,6 +74,8 @@ export interface IdlePassInput {
   devices: OwnedDeviceActivity[];
   /** False in `daemon.mode report`: decide and log, act on nothing. */
   act: boolean;
+  /** A person's use of a focused device window that the tick read, which the dry run does not record in state. */
+  focused?: readonly { root: string; at: number }[];
   /** Set while the memory level is high or critical: the idle stage then stops every workspace idle 2 minutes. */
   pressure?: { level: 'high' | 'critical'; reasons: string[] };
   /**
@@ -194,10 +196,15 @@ async function decide(
   const found = await candidate(path, project, input);
   if (!found.runs || 'kept' in found) return { candidate: found, decision: null };
   const now = Date.now();
+  let bootedAgain = false;
   for (const device of found.booted) {
     const key = deviceSlotKey(device.kind, device.slot);
     const record = readDeviceIdleShutdowns(readWorkspaceState(path))[key];
-    if (!input.act || !record || record.bootedAgainAt || !(Date.parse(record.at) < input.now)) continue;
+    if (!record || record.bootedAgainAt || !(Date.parse(record.at) < input.now)) continue;
+    if (!input.act) {
+      bootedAgain = true;
+      continue;
+    }
     let stamped = false;
     await updateWorkspaceStateAsync(path, (state) => {
       const records = readDeviceIdleShutdowns(state);
@@ -228,6 +235,9 @@ async function decide(
     const at = Date.parse(records[deviceSlotKey(device.kind, device.slot)]?.bootedAgainAt ?? '');
     if (Number.isFinite(at)) evidence.activity.push({ basis: 'device booted again', at });
   }
+  if (bootedAgain && !pressured) evidence.activity.push({ basis: 'device booted again', at: now });
+  for (const use of input.focused ?? [])
+    if (use.root === path) evidence.activity.push({ basis: 'Simulator or emulator window', at: use.at });
   return {
     candidate: found,
     decision: decideIdleStop(evidence, { idleMs: found.idleMs, now, setting: thresholdName(input), pressured }),

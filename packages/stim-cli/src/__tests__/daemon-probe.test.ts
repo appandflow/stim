@@ -57,6 +57,22 @@ test('Device Hub in front, or Simulator with no readable current device, names n
   expect(await probeFocusedDeviceUse({ platform: 'darwin', exec: frontmost('com.apple.Terminal', null) })).toBe(null);
 });
 
+test('the input age includes the time the probe spent finding the focused device', async () => {
+  const exec = frontmost('com.apple.iphonesimulator', 'UDID-A');
+  const slow = {
+    ...exec,
+    runFileAsync: async (...args: Parameters<typeof exec.runFileAsync>) => {
+      if (args[0] === 'defaults') vi.setSystemTime(Date.now() + 5000);
+      return exec.runFileAsync(...args);
+    },
+  };
+  expect(await probeFocusedDeviceUse({ platform: 'darwin', exec: slow })).toEqual({
+    platform: 'ios',
+    udid: 'UDID-A',
+    idleMs: 4682 + 5000,
+  });
+});
+
 test('a standalone QEMU window whose arguments name no AVD is no emulator use', async () => {
   const exec = {
     ...getExecutor(),

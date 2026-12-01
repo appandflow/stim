@@ -81,6 +81,8 @@ export function decideIdleStop(
   return { stop: true, idleMs: idle, last };
 }
 
+export const SIMS_UNLISTED = 'its simulators cannot be listed';
+
 /** What the activity pass reads of a workspace before its settings. */
 export interface IdleScopeFacts {
   /** The workspace the running command belongs to. */
@@ -101,7 +103,7 @@ export interface IdleScopeFacts {
  */
 export function idleScope(facts: IdleScopeFacts): { runs: false } | { runs: true; kept: string } | null {
   if (facts.protected) return { runs: false };
-  if (facts.simsError !== null) return { runs: true, kept: `its simulators cannot be listed (${facts.simsError})` };
+  if (facts.simsError !== null) return { runs: true, kept: `${SIMS_UNLISTED} (${facts.simsError})` };
   if (facts.serving) return null;
   if (facts.booted.length > 0) return facts.booted.every(({ deferred }) => deferred) ? { runs: false } : null;
   if (!facts.foreign.length) return { runs: false };
