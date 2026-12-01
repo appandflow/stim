@@ -243,7 +243,12 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.each([
-  ['an unknown name', '@stim-cli/plugin-godt', false, 'the plugins it ships are @stim-cli/plugin-godot'],
+  [
+    'an unknown name',
+    '@stim-cli/plugin-godt',
+    false,
+    'the plugins it ships are @stim-cli/plugin-exact, short name exact; @stim-cli/plugin-godot',
+  ],
   ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
 ])('doctor advises a rejected name entry, %s, without a package.json to correct', async (_, name, clone, reason) => {
   const dir = join(base, 'clone');

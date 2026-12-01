@@ -213,7 +213,11 @@ test('the worker runs Exact without the simulator, the worker caches or Exact se
     { 'exact.mjs': LAUNCHER, 'app.json': JSON.stringify({ env: ['API_URL', 'STORE_ID'] }) },
     { env: { API_URL: 'client-value' } },
   );
-  expect(result).toMatchObject({ ok: false, code: 'exact-build-failed' });
+  expect(result).toMatchObject({
+    ok: false,
+    code: 'exact-build-failed',
+    message: 'The Exact build with exact.mjs failed.',
+  });
   expect(lstatSync(join(area, 'src')).isSymbolicLink()).toBe(true);
   const seen = Object.fromEntries(
     readFileSync(join(area, 'checkout', 'shop-app', 'env-seen.txt'), 'utf8')
