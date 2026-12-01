@@ -3,7 +3,7 @@ import { PEER, type BuildRefusalReason } from '@stim-cli/core/protocol';
 import { PassThrough } from 'node:stream';
 import { JobFrameReader, jobFrame } from '@stim-cli/core/noise-session';
 import { serveOffloadJob } from '../job/offload/serve.ts';
-import { fingerprintInputsRow } from '../fingerprint/key.ts';
+import { FINGERPRINT_SCHEMA, fingerprintInputsRow } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 import { withAmbientContext } from '@stim-cli/core';
@@ -289,7 +289,7 @@ let home: string;
 const machines: FakeMachine[] = [];
 
 const replayInputs = async () => ({
-  schema: 2,
+  schema: FINGERPRINT_SCHEMA,
   sources: [],
   ignored: [],
   env: { set: {}, absent: [] },

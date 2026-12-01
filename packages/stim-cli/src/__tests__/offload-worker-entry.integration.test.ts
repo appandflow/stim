@@ -1,3 +1,4 @@
+import { FINGERPRINT_SCHEMA } from '../fingerprint/key.ts';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -68,7 +69,7 @@ test.skipIf(process.platform === 'win32')(
           compat: 6,
           fingerprint: 'a'.repeat(64),
           fingerprintSources: [],
-          fingerprintSchema: 2,
+          fingerprintSchema: FINGERPRINT_SCHEMA,
           fingerprintEnv: { set: { ASSET_DIR: { path: 'assets' }, LITERAL: 'npm:literal' }, absent: [] },
           fingerprintNative: 'tracked',
           fingerprintLayout: { projectPath: null, gradleRoot: null, module: null },

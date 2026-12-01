@@ -38,8 +38,12 @@ Next build: cache hit expected.`}
 | Metro transform cache    | Transforming the same JavaScript again in each worktree   |
 
 The artifact cache key is a native fingerprint: app config, autolinking, native
-directories, patches and native dependency files, plus platform, configuration
-and CPU architecture. JavaScript edits do not change it. A build that misses
+directories, patches, native dependency files and the text of `package.json`
+install scripts, plus platform, configuration and CPU architecture. JavaScript
+edits do not change it, and neither do files an install script reads; list
+those in `fingerprint.config.js` `extraSources` (or `cache.fingerprintInputs`).
+After editing an install script, reinstall before you build, so the cached
+build matches the new key. A build that misses
 says why before it compiles:
 
 ```text

@@ -282,6 +282,50 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
   return { files: [...files], dirs: [...dirs], row };
 }
 
+// @ref LLP 0031#install-scripts-count-as-text -- follow names after a package-manager call, never a bare word
+const SCRIPT_CALL =
+  /\b(?:(?:npm|pnpm|yarn|bun)\b[^;&|\n]*?[ \t](?:run|run-script)[ \t]+(?:-[\w-]+[ \t]+)*|(?:pnpm|yarn|bun)[ \t]+)["']?([\w:.@/][\w:.@/-]*)/g;
+
+const hooks = (name: string) => [`pre${name}`, name, `post${name}`];
+
+/**
+ * The scripts an install runs from the `package.json` in `dir`, by name: `install`, `prepare` and `prepublish` with
+ * their `pre` and `post` scripts, and every script those call by name through a package manager, with its `pre` and
+ * `post` scripts.
+ */
+function installScripts(dir: string): Record<string, string> {
+  const scripts = field(readJson(join(dir, 'package.json')), 'scripts');
+  const text = (name: string) => {
+    const value = field(scripts, name);
+    return typeof value === 'string' ? value : undefined;
+  };
+  const kept: Record<string, string> = {};
+  const seen = new Set<string>();
+  const queue = ['install', 'prepare', 'prepublish'].flatMap(hooks);
+  for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
+    const script = text(name);
+    if (seen.has(name) || script === undefined) continue;
+    seen.add(name);
+    kept[name] = script;
+    for (const call of script.matchAll(SCRIPT_CALL)) if (call[1]) queue.push(...hooks(call[1]));
+  }
+  return kept;
+}
+
+/**
+ * The `package.json#install-scripts` row: the text of the scripts an install runs from the app and install root
+ * manifests. Files a script reads are not traced.
+ */
+function installScriptsRow(roots: Roots): Input | null {
+  const manifests = [...new Set([roots.project, roots.install])].flatMap((dir) => {
+    const scripts = installScripts(dir);
+    return Object.keys(scripts).length ? [[pathForm(dir, roots), scripts] as const] : [];
+  });
+  return manifests.length
+    ? { name: 'package.json#install-scripts', kind: 'manifest', hash: sha256(canonicalJson(manifests)) }
+    : null;
+}
+
 /** The native subset of each native package directly under a directory of local modules. */
 function moduleDirs(dir: string): string[] {
   let names: string[];
@@ -421,7 +465,13 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
       ([key]) => !MANIFEST_SKIPPED.has(key),
     ),
   );
-  const inputs: Input[] = [...walked.inputs, ...extra.rows, ...(patched.row ? [patched.row] : [])];
+  const scripts = installScriptsRow(roots);
+  const inputs: Input[] = [
+    ...walked.inputs,
+    ...extra.rows,
+    ...(patched.row ? [patched.row] : []),
+    ...(scripts ? [scripts] : []),
+  ];
   if (
     !context.replay &&
     ios &&
