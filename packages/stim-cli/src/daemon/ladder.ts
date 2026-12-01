@@ -400,7 +400,10 @@ async function idleOutputsRung(context: RungContext, _causes: Cause[], tally?: S
           .filter(
             (candidate) =>
               candidate.kind === 'outputs' ||
-              (candidate.kind === 'cargo-target' && Object.hasOwn(context.config.projects, mark.root)),
+              // @ref LLP 0001#predictive-disk-cleanup -- a forecast leaves a whole Cargo target/ to rung 3's trims
+              (candidate.kind === 'cargo-target' &&
+                !context.target &&
+                Object.hasOwn(context.config.projects, mark.root)),
           )
           .map((candidate) => ({ mark, candidate })),
       )
