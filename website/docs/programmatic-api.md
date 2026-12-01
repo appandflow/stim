@@ -436,10 +436,42 @@ the machine need:
 - `godot` on `PATH`, at version 4, with the Android export template of the
   same version installed.
 - The Android SDK path, the JDK path and a debug keystore in Godot's editor
-  settings (Editor Settings, Export, Android), and a release keystore in the
-  preset for `--variant release`.
+  settings (Editor Settings, Export, Android).
+- For `--variant release`, a release keystore. Godot reads
+  `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`, `GODOT_ANDROID_KEYSTORE_RELEASE_USER`
+  and `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD` from the environment of
+  `stim android`. Keystore fields set in the editor's preset are saved in
+  `.godot/export_credentials.cfg`, which is not committed, so the environment
+  variables are the path that works in every checkout. Without a keystore the
+  release export fails and Stim refuses it.
 
 A project in a subfolder is not found from the repository root.
+
+Limits:
+
+- On Stim's Android emulator, Godot 4.7 with the Forward+ or Mobile renderer
+  (both Vulkan) shows a black screen, and the log shows
+  `Couldn't present to Vulkan queue`. Stim still reports the launch as alive,
+  since the process runs. Godot hands its frame pacing library (Swappy) a
+  different Vulkan queue than the one it presents on, because the emulator's
+  gfxstream driver returns a new queue on each request
+  ([godotengine/godot#121035](https://github.com/godotengine/godot/issues/121035)),
+  fixed for Godot 4.8 by
+  [godotengine/godot#121701](https://github.com/godotengine/godot/pull/121701).
+  Either workaround renders: set
+  `display/window/frame_pacing/android/enable_frame_pacing=false` in
+  `project.godot`, or use the Compatibility renderer.
+- The plugin has no iOS target. Godot's official iOS export templates ship a
+  simulator library with only an x86_64 slice
+  ([godotengine/godot#118161](https://github.com/godotengine/godot/issues/118161),
+  [godotengine/godot#122379](https://github.com/godotengine/godot/issues/122379)),
+  and iOS 27 simulators run arm64 only. Godot may drop simulator support
+  altogether
+  ([godotengine/godot#122365](https://github.com/godotengine/godot/pull/122365)).
+- Stim's cleanup, `stim gc` and stimd's passes, never deletes `.godot/`:
+  besides Godot's import cache it holds `export_credentials.cfg` (keystore
+  secrets) and editor state. The manifest
+  declares no build output, so `android/build` stays too.
 
 Stim rereads the list when the setting or a named `package.json` changes.
 `stim plugin list` shows each entry and why Stim rejects one,
