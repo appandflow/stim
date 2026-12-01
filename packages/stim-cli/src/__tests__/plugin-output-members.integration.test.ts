@@ -118,4 +118,23 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     const pid = Number(readFileSync(pidFile, 'utf8'));
     expect(() => process.kill(pid, 0)).toThrow('ESRCH');
   });
+
+  test('an abort of the pass during a dry run stops the delete instead of keeping the target/ for a day', async () => {
+    const started = join(base, 'started');
+    plugin.write(`import { writeFileSync } from 'node:fs';
+export const createProjectPlugin = () => ({
+  cleanOutput: () => {
+    writeFileSync(${JSON.stringify(started)}, '');
+    return new Promise(() => {});
+  },
+});\n`);
+    const controller = new AbortController();
+
+    const deleting = deleteCargoTarget(target, { idleMs: DAY, signal: controller.signal });
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 5000 });
+    controller.abort();
+
+    await expect(deleting).rejects.toMatchObject({ name: 'AbortError' });
+    expect(existsSync(join(target, 'debug', 'deps', 'libx.rlib'))).toBe(true);
+  });
 });

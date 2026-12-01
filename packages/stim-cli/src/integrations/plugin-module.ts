@@ -610,7 +610,8 @@ type OutputAnswer<T> = { value: T } | { missing: true } | { unloaded: string } |
  * Calls the output member `member` of `plugin`'s module in a fresh worker whose host is bound to `root`, the folder
  * holding the output folder, and ends the worker after. `unloaded` when the module did not start: `root` is a built-in
  * project folder or cannot be read to tell, or the module did not load; `missing` when it has no such member; `failed`
- * when the call threw, timed out or returned the wrong shape. A host child whose cleanup is unresolved throws.
+ * when the call threw, timed out or returned the wrong shape. A host child whose cleanup is unresolved, and an abort of
+ * `signal`, throw.
  */
 async function callOutputMember<T>(
   plugin: PluginMatch,
@@ -644,7 +645,10 @@ async function callOutputMember<T>(
         timeoutMs: LOAD_TIMEOUT_MS,
       }),
     );
-    if ('unavailable' in worker) return { unloaded: `its module did not load: ${worker.unavailable}` };
+    if ('unavailable' in worker) {
+      signal?.throwIfAborted();
+      return { unloaded: `its module did not load: ${worker.unavailable}` };
+    }
     if (!worker.members.includes(member)) return { missing: true };
     const opened = worker;
     let value: unknown;
@@ -652,6 +656,7 @@ async function callOutputMember<T>(
       value = await invoke(() => opened.call(member, ...args));
     } catch (error) {
       if (unresolvedCleanup(error)) throw error;
+      signal?.throwIfAborted();
       return { failed: `its ${member}() failed: ${reason(error)}` };
     }
     return valid(value)

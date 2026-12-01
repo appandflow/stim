@@ -400,7 +400,9 @@ build may lead stimd to load a plugin".
   (the coordinator's choice under the two decisions above, recorded on
   [#6599](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367));
   the member names and shapes; dating a `target/` that holds the record with
-  no project beside it, as Exact's ledger dates a shared `target/` today; a
+  no project beside it, as Exact's ledger dates a shared `target/` today (such
+  a `target/` then goes to Stim's remover, record included, unless the record
+  is among the output's `ownedEntries` or `keptFiles`, as Exact's ledger is); a
   fresh worker per call rather than one per pass; the host bound to the
   folder holding the output folder; and keeping the 30-second limits, which are
   shorter than the 60 seconds Exact's cleaner waits for its lock.
