@@ -13,7 +13,7 @@ import { getExecutor } from '../exec.ts';
 import { startKitWorker, type KitWorker } from '../kit-host.ts';
 import { withIosOperationScope, type IosOperationScope } from './ios-operation-scope.ts';
 import { pluginOffloadPlan, pluginOffloadTarget } from './plugin-ios.ts';
-import { OUTPUT_CLEAN_TIMEOUT_MS, OUTPUT_DRY_RUN_TIMEOUT_MS } from './output-clean-limits.ts';
+import { OUTPUT_CLEAN_CALL_TIMEOUT_MS } from './output-clean-limits.ts';
 import { builtInProjectFolder } from './project-folder.ts';
 import type { OutputClean, OutputUse, ProjectOutputMembers, ProjectOutputs } from './project-outputs.ts';
 import { moduleIosProblem } from './project-registry.ts';
@@ -725,7 +725,7 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
       const { value } = answer;
       return 'unknown' in value
         ? kept(value.unknown)
-        : { lastUse: new Map(Object.entries(value.lastUse)), recent: value.recent ?? recent };
+        : { lastUse: new Map(Object.entries(value.lastUse)), recent: value.recent || recent };
     },
     async cleanOutput(dir, { dryRun = false, signal }): Promise<OutputClean> {
       const answer = await callOutputMember(
@@ -735,7 +735,7 @@ export function pluginOutputMembers(plugin: PluginMatch, outputs: ProjectOutputs
         [dir, { dryRun }],
         isModuleClean,
         signal,
-        dryRun ? OUTPUT_DRY_RUN_TIMEOUT_MS : OUTPUT_CLEAN_TIMEOUT_MS,
+        OUTPUT_CLEAN_CALL_TIMEOUT_MS,
       );
       if ('missing' in answer) return { unsupported: `the plugin ${plugin.package}'s module has no cleanOutput()` };
       if ('unloaded' in answer) return { unsupported: answer.unloaded };

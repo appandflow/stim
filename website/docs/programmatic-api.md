@@ -391,14 +391,15 @@ cleanOutput(dir, { dryRun }) {
   that is off stays data only.
 - `outputUse` runs when a cleanup pass reaches a `target/` that holds the
   `useRecord` file. Stim keeps each profile used more recently than the pass
-  allows.
+  allows, and a delete of the whole folder keeps it after any use in the last
+  day.
 - `cleanOutput` runs when Stim deletes the idle declared folder beside its
   project: first with `dryRun: true`, then for real.
 - The passes are Stim's background maintenance, the disk pressure steps
   (including those another project's build starts when the disk is short) and
   `stim gc`. A pass that meets no such folder loads nothing.
 - Each call runs in a fresh worker. Startup and `outputUse` have the 30-second
-  limits; a `cleanOutput` dry run has 60 seconds and a clean 180. `host.root`
+  limits; each `cleanOutput` call, dry run or clean, has 240 seconds. `host.root`
   is the folder that holds the build folder.
 - Stim never loads the module in a folder it recognises as a built-in
   project.

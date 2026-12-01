@@ -376,6 +376,10 @@ build may lead stimd to load a plugin".
   outputs' `useRecord`, and `cleanOutput` for the whole delete of its declared
   output beside its project, after Stim's own checks (no recent use, no process
   in the app), a dry run first. A pass that meets no such folder loads nothing.
+  A whole delete that dates no other use (the idle stage, `stim gc`'s
+  lightening, Desktop's clear item) still reads the records of a `target/`
+  that holds them, and keeps it unless `outputUse` succeeds and dates every
+  use more than a day back.
   The passes are stimd's maintenance lane, idle stage, dormant reduction and
   pressure ladder, including the ladder a build headroom request from any
   project starts, and `stim gc`, whose report mode dates targets in its own
@@ -383,10 +387,11 @@ build may lead stimd to load a plugin".
 - Never in a built-in project folder: Stim does not load the module when the
   folder holding the output folder is one, or cannot be read to tell.
 - Each call starts a fresh worker and ends it after. Startup and `outputUse`
-  have the 30-second limits; a `cleanOutput` dry run has 60 seconds and a
-  clean 180, the limits the built-in Exact cleaner gives `bun exact.mjs help`
-  and `sweep.mjs clean` (`integrations/output-clean-limits.ts`), so cleaning
-  through a plugin is never cut shorter than through the built-in. The worker
+  have the 30-second limits. Each `cleanOutput` call, dry run and clean alike,
+  has 240 seconds: the 60 the built-in Exact cleaner gives `bun exact.mjs help`
+  plus the 180 it gives `sweep.mjs clean`, from the constants both share
+  (`integrations/output-clean-limits.ts`), so cleaning through a plugin is
+  never cut shorter than through the built-in. The worker
   gets the same environment without
   `STIM_ACCESS_TICKET`. The host's `root` is the folder holding the output
   folder, its `signal` is the pass's, and its `exec` runs in `root` under the
@@ -408,9 +413,11 @@ build may lead stimd to load a plugin".
   a `target/` then goes to Stim's remover, record included, unless the record
   is among the output's `ownedEntries` or `keptFiles`, as Exact's ledger is); a
   fresh worker per call rather than one per pass; the host bound to the
-  folder holding the output folder; and the `cleanOutput` limits, one constant
-  shared with the built-in Exact cleaner (the coordinator's choice, for
-  parity).
+  folder holding the output folder; reading the records in a whole delete that
+  dates no other use, with a day as the window; a default reason when
+  `outputUse` gives an empty `recent`; and the `cleanOutput` limit, the sum of
+  the constants shared with the built-in Exact cleaner (the coordinator's
+  choices, for parity and safety).
 
 ## JSON payloads
 

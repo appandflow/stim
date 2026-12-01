@@ -693,6 +693,29 @@ export async function recentTargetUse(
   return null;
 }
 
+// @ref LLP 0023#project-plugin-output-members -- a whole delete reads a named plugin's records even without use dating
+/**
+ * Why a project plugin's records in `target` keep it from a whole delete that dates no other use: its `outputUse`
+ * cannot read them, or they date a use within a day. Null when `target` holds no record of a plugin among `members`.
+ */
+async function recordedUse(
+  target: string,
+  members: readonly DeclaredMembers[],
+  now: number,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  for (const { project, members: code } of members) {
+    const holds = project.outputs.some(
+      ({ useRecord }) => useRecord !== null && lstatSync(join(target, useRecord), { throwIfNoEntry: false }),
+    );
+    if (project.plugin === undefined || !holds) continue;
+    const use = await code.outputUse(target, { signal });
+    if ('unknown' in use) return use.unknown;
+    if ([...use.lastUse.values()].some((at) => now - at <= CARGO_PROFILE_IDLE_MS)) return use.recent;
+  }
+  return null;
+}
+
 function recentWrite(paths: readonly string[], now: number, idleMs: number): string | null {
   for (const path of paths) {
     let written: number;
@@ -746,7 +769,10 @@ async function recentEntryUse(
 }
 
 interface DeleteOptions {
-  /** How long the target must show no use (`recentTargetUse`); left out by a caller that already found it unused. */
+  /**
+   * How long the target must show no use (`recentTargetUse`); left out by a caller that already found it unused, which
+   * still reads a project plugin's records (`recordedUse`).
+   */
   idleMs?: number;
   signal?: AbortSignal;
 }
@@ -772,7 +798,10 @@ export async function deleteCargoTarget(
   if ('kept' in admitted) return keep(admitted.kept);
   const { path: target, dev } = admitted;
   const members = await projectOutputMembers();
-  const blocked = idleMs === undefined ? null : await recentTargetUse(target, members, Date.now(), idleMs, signal);
+  const blocked =
+    idleMs === undefined
+      ? await recordedUse(target, members, Date.now(), signal)
+      : await recentTargetUse(target, members, Date.now(), idleMs, signal);
   if (blocked) return keep(blocked);
   const rules = outputRules();
   const unread = unreadRecord(target, rules, members);

@@ -106,7 +106,7 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     expect(asked).toEqual([{ startup: 30_000, call: 30_000 }]);
   });
 
-  test("the dry run and the clean get the limits of Exact's cleaner, and a clean past its limit fails the delete", async () => {
+  test("the dry run and the clean each get the whole budget of Exact's cleaner, and a clean past it fails the delete", async () => {
     plugin.write(`export const createProjectPlugin = () => ({
   cleanOutput: (dir, { dryRun }) =>
     dryRun ? { status: 'ok', remove: [dir + '/debug'], kept: [], held: [] } : new Promise(() => {}),
@@ -114,8 +114,8 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
 
     await expect(deleteCargoTarget(target, { idleMs: DAY })).rejects.toThrow('cleanOutput() did not finish');
     expect(asked).toEqual([
-      { startup: 30_000, call: 60_000 },
-      { startup: 30_000, call: 180_000 },
+      { startup: 30_000, call: 240_000 },
+      { startup: 30_000, call: 240_000 },
     ]);
   });
 

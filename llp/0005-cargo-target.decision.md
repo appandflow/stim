@@ -59,8 +59,10 @@ as build output; its `keptFiles`, `unenteredDirs` and `notProfiles` join the
 remover's rules for every `target/`, and a `target/` holding one of its
 `ownedEntries` with no project beside it stays whole, as Exact's does. A
 plugin's use records and cleaner are code in its module (LLP 0023, Project
-plugin output members). For a plugin `plugins` names, the trims and the use
-dating read a `target/` holding its `useRecord` through its `outputUse`, and
+plugin output members). For a plugin `plugins` names, the trims, the use
+dating and every whole delete read a `target/` holding its `useRecord`
+through its `outputUse` (a whole delete that dates no other use keeps it
+after a recorded use within a day), and
 the whole delete of its declared output beside its project goes to its
 `cleanOutput` as Exact's goes to Exact's cleaner (Exact apps clean through
 Exact, below); a module that fails keeps the `target/`. For any other plugin

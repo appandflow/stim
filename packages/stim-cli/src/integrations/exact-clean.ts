@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
 import {
   OUTPUT_CLEAN_TIMEOUT_MS as CLEAN_TIMEOUT_MS,
-  OUTPUT_DRY_RUN_TIMEOUT_MS as HELP_TIMEOUT_MS,
+  OUTPUT_CLEANER_LOOKUP_TIMEOUT_MS as HELP_TIMEOUT_MS,
 } from './output-clean-limits.ts';
 
 const BUN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;

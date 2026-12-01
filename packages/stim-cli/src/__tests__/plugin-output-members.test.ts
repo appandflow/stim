@@ -46,8 +46,12 @@ function fixtureProject(options: { ledger?: Record<string, number>; marker?: boo
   if (options.marker !== false) writeFileSync(join(app, OUTPUT_MARKER), '');
   profile('debug');
   profile('release');
-  mkdirSync(join(target, 'fixture-receipts'));
-  writeFileSync(join(target, 'fixture-receipts', 'r.json'), '{}');
+  if (options.marker === false)
+    writeFileSync(join(target, 'CACHEDIR.TAG'), 'Signature: 8a477f597d28d172789f06886806bc55\n');
+  else {
+    mkdirSync(join(target, 'fixture-receipts'));
+    writeFileSync(join(target, 'fixture-receipts', 'r.json'), '{}');
+  }
   if (options.ledger) writeFileSync(join(target, LEDGER), JSON.stringify(options.ledger));
   ageTree(target);
 }
@@ -184,6 +188,51 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
 
     expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({ removed: [], kept: [why] });
     expect(readdirSync(target).toSorted()).toEqual(['debug', 'fixture-receipts', 'release']);
+  });
+
+  test('a recent use its module reports with an empty reason still keeps the target, with the default reason', async () => {
+    plugin.write(
+      `export const createProjectPlugin = () => ({ outputUse: () => ({ lastUse: { debug: Date.now() - 1000 }, recent: '' }) });\n`,
+    );
+    fixtureProject({ ledger: {} });
+
+    expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({
+      removed: [],
+      kept: ['the plugin @stim-cli/plugin-fixture records a use in that time'],
+    });
+  });
+
+  describe('a whole delete that dates no use, of a shared target/ holding its record', () => {
+    test('removes it once the module dates every use a day back', async () => {
+      fixtureProject({ marker: false, ledger: { debug: Date.now() - 2 * DAY } });
+
+      expect(await deleteCargoTarget(target, {})).toMatchObject({ kept: [] });
+      expect(existsSync(join(target, 'debug', 'deps'))).toBe(false);
+      expect(existsSync(join(target, LEDGER))).toBe(false);
+      expect(plugin.calls()).toEqual([`outputUse ${target}`]);
+    });
+
+    test.each([
+      ['a use its records date within a day', null, { debug: Date.now() - 1000 }, 'Fixture used it in that time'],
+      [
+        'a module that fails to import',
+        `throw new Error('broken');\nexport const createProjectPlugin = () => ({});\n`,
+        {},
+        "Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its module did not load: the module did not load: broken",
+      ],
+      [
+        'a module with no outputUse',
+        `export const createProjectPlugin = () => ({});\n`,
+        {},
+        "Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its module has no outputUse()",
+      ],
+    ])('keeps it for %s', async (_, source, ledger, why) => {
+      if (source !== null) plugin.write(source);
+      fixtureProject({ marker: false, ledger });
+
+      expect(await deleteCargoTarget(target, {})).toMatchObject({ removed: [], kept: [why] });
+      expect(existsSync(join(target, 'debug', 'deps', 'libx.rlib'))).toBe(true);
+    });
   });
 
   test('a clean that fails after its dry run fails the delete, since what it removed is not known', async () => {
