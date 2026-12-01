@@ -175,6 +175,20 @@ describe('idle timing judgment', () => {
       expect(atDisk(15)).toMatchObject({ ok: true, early: true, earlyAllowed: true });
       expect(atDisk(5)).toMatchObject({ ok: false, early: true });
     });
+    it('allows the stop once the workspace could have been idle that long, as status activity is rounded down', () => {
+      const activityMs = base.commandEndMs + 30_000;
+      const verdict = judgeIdleTiming({
+        ...base,
+        windowMs: 60 * MIN,
+        lastActivityMs: base.commandEndMs,
+        readAtMs: base.commandEndMs + 10 * MIN,
+        previousPollStartMs: null,
+        idlePollStartMs: pollAt - 2000,
+        idlePollEndMs: pollAt,
+        daemonIdle: { atMs: activityMs + 15 * MIN + 5000, pressure: 'critical', criticalDisk: true },
+      });
+      expect(verdict).toMatchObject({ ok: true, early: true, earlyAllowed: true });
+    });
     it('judges earliness by the record time: a normal idle the poll saw only after the earliest time still fails', () => {
       const verdict = judgeIdleTiming({
         ...base,

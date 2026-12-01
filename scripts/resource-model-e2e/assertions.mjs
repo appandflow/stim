@@ -58,7 +58,7 @@ export function judgeIdleTiming({
     ? `the daemon's log records the idle at ${clock(stoppedAtMs)} with ${level ? `pressure level ${level}` : 'no pressure level named'}`
     : `the build's status reported ${level ?? 'no'} pressure level`;
   const early = stoppedAtMs < earliest;
-  const idleFor = stoppedAtMs - t0;
+  const idleFor = stoppedAtMs - Math.max(commandEndMs, lastActivityMs ?? commandEndMs);
   const thresholdMs = daemonIdle?.criticalDisk ? Math.min(CRITICAL_DISK_IDLE_MS, windowMs) : PRESSURE_IDLE_MS;
   const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= thresholdMs;
   return {
