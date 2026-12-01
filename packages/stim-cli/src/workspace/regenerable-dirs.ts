@@ -157,7 +157,7 @@ const wholeOutputs = () =>
 /** Whether a folder named `name` can be a Cargo `target/` Stim manages: `target`, or a project type's declared output. */
 const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutputs().some(({ dir }) => dir === name);
 
-// @ref LLP 0004#plugin-folders-keep-their-files -- a folder only a plugin manifest recognises has only the outputs that manifest declares
+// @ref LLP 0004#plugin-folders-get-only-their-declared-build-output -- a folder only a plugin manifest recognises has only the outputs that manifest declares
 /**
  * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a plugin
  * Stim ships, whether `plugins` names it or not, or of a plugin directory `plugins` names, and none of the files by

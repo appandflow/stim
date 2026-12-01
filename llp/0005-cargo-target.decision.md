@@ -66,7 +66,7 @@ the plugin's module reads that record. A project type's cleaner gets a
 `target/` only when that type declares an output of that folder's name beside
 the app. In a folder recognised only through a plugin manifest, Stim finds no
 Cargo `target/` by itself: only the outputs the manifest declares count
-(LLP 0004, Plugin folders keep their files).
+(LLP 0004, Plugin folders get only their declared build output).
 Maintainer decision: "Yes, manifests only", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
 whose chosen option reads "Cleanup, discovery and refusal hints use the

@@ -19,8 +19,10 @@ recognises it, or it holds every marker of a plugin Stim ships whether
 `plugins` names it or not (LLP 0023, Project plugin manifest data), itself or
 through a direct child of its `apps`, `examples` or `packages` folder, or as a
 plain Node checkout for one rule only (see "Plain Node checkouts"). A folder
-recognised only through a plugin manifest keeps everything but the outputs
-that manifest declares (see "Plugin folders keep their files"). Discovery registers nothing, writes nothing, recomputes each
+recognised only through a plugin manifest gets no build output except what
+that manifest declares; its dependency folders and a finished linked worktree
+of it follow the usual rules (see "Plugin folders get only their declared
+build output"). Discovery registers nothing, writes nothing, recomputes each
 run and never runs `git fetch`. The full scan only reports what it finds, and
 worktrees in other tools' folders are outside (see "Tool folders and the full
 scan").
@@ -849,13 +851,15 @@ one (so an older engine loses the folders after a write), that unsetting the old
 name removes only the old key, and that the compatibility path is permanent
 rather than ending at a release.
 
-## Plugin folders keep their files
+## Plugin folders get only their declared build output
 
 A folder recognised only through a project plugin manifest gets none of the
 fixed build-output names (`android/build`, `android/app/build`,
 `android/.gradle`, `.build`), no Android `.cxx`, no `.dd` and no Cargo
 `target/` Stim finds by itself: its regenerable outputs are exactly the
-`outputs` its manifest declares. That holds for a plugin Stim ships, named in
+`outputs` its manifest declares. Its `node_modules` and Pods still go through
+the dependency pass, and a finished linked worktree of it is still removed
+whole, as for any checkout. That holds for a plugin Stim ships, named in
 `plugins` or not, and for a plugin directory `plugins` names. "Only" means the
 folder also holds none of the files by which a built-in integration recognises
 a folder: an app `package.json`, Exact's `exact.mjs` and `app.json`, a

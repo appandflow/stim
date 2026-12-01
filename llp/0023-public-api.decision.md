@@ -321,7 +321,7 @@ its build path before Exact moves.
   for cleanup.
 - A folder recognised only through a plugin manifest has no regenerable
   outputs but those its manifest declares
-  ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-keep-their-files)).
+  ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
   The remedy of the enable hint quotes the list for the shell.
 - Choices of the pull request for #6739, not the maintainer's words: the keys
   live under `kinds.project` 2 (the coordinator's choice, since no release has
