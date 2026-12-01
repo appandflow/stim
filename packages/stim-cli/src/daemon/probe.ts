@@ -48,7 +48,8 @@ async function read(exec: Executor, file: string, args: string[], signal?: Abort
 }
 
 /**
- * The Simulator or emulator window a person used within the last two minutes: the HID idle time is under two
+ * The Simulator or emulator window a person used within the last two minutes, with the input's age when the probe
+ * returns: the HID idle time is under two
  * minutes and the frontmost app is Simulator.app (its focused device from `CurrentDeviceUDID` when readable),
  * Xcode 27's Device Hub, which records no readable focused device, or an emulator's `qemu-system-*` window (its AVD
  * from the process arguments, or none when they cannot be read and the window is the Android SDK emulator's). These
@@ -64,6 +65,8 @@ export async function probeFocusedDeviceUse({
     (await read(exec, 'ioreg', ['-r', '-c', 'IOHIDSystem', '-k', 'HIDIdleTime', '-d', '1'], signal)) ?? '',
   );
   if (idleMs === null || idleMs >= RECENT_INPUT_MS) return null;
+  const sampledAt = Date.now();
+  const since = () => idleMs + Date.now() - sampledAt;
   const asn = (await read(exec, 'lsappinfo', ['front'], signal))?.trim();
   if (!asn) return null;
   const front = parseFrontApp(
@@ -74,16 +77,16 @@ export async function probeFocusedDeviceUse({
       signal,
     )) ?? '',
   );
-  if (front.bundleId === DEVICE_HUB_BUNDLE_ID) return { platform: 'ios', udid: null, idleMs };
+  if (front.bundleId === DEVICE_HUB_BUNDLE_ID) return { platform: 'ios', udid: null, idleMs: since() };
   if (front.bundleId === SIMULATOR_BUNDLE_ID) {
     const udid = (
       await read(exec, 'defaults', ['read', 'com.apple.iphonesimulator', 'CurrentDeviceUDID'], signal)
     )?.trim();
-    return { platform: 'ios', udid: udid || null, idleMs };
+    return { platform: 'ios', udid: udid || null, idleMs: since() };
   }
   if (front.pid !== null && /(?:^|\/)qemu-system-[^/]*$/.test(front.executable ?? '')) {
     const avdName = parseAvdName((await read(exec, 'ps', ['-o', 'args=', '-p', String(front.pid)], signal)) ?? '');
-    if (avdName || SDK_EMULATOR.test(front.executable ?? '')) return { platform: 'android', avdName, idleMs };
+    if (avdName || SDK_EMULATOR.test(front.executable ?? '')) return { platform: 'android', avdName, idleMs: since() };
   }
   return null;
 }
