@@ -11,6 +11,7 @@ import {
 } from '@stim-cli/core/state';
 import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
+import { shellQuote } from '../workspace/discovery-report.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 
 export const PLUGINS_SETTING = 'plugins';
@@ -220,7 +221,7 @@ export function shippedPluginOffRefusal(
     const references = [...configuredReferences().filter((reference) => typeof reference === 'string'), off.name];
     return {
       message: `${root} is a ${off.project.name} project, which the plugin ${off.package} shipped with Stim serves, and that plugin is not turned on.`,
-      remedy: `Turn it on with stim settings set plugins '${JSON.stringify(references)}' --scope machine, then run this again.`,
+      remedy: `Turn it on with stim settings set plugins ${shellQuote(JSON.stringify(references))} --scope machine, then run this again.`,
     };
   }
   return null;

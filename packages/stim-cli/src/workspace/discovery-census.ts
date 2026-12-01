@@ -24,6 +24,7 @@ import { scanDescends } from './scan-rules.ts';
 import {
   ARTIFACT_DIRS,
   existingBuildDirsReads,
+  appManifestText,
   signatureHeads,
   type DirRead,
   type DirReads,
@@ -137,6 +138,9 @@ class Unreadable extends Error {
 const absent = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
+/** A `package.json` longer than this reads as no app manifest, which keeps more of a checkout. */
+const APP_MANIFEST_BYTES = 1024 * 1024;
+
 interface Reader {
   names: (path: string) => Promise<string[]>;
   directory: (path: string) => Promise<boolean>;
@@ -183,12 +187,14 @@ function boundedReader(io: CensusIo, deadline: number, signal: AbortSignal, time
     signature,
     info,
     head,
-    answer: (request) =>
+    answer: async (request) =>
       'names' in request
         ? names(request.names)
         : 'directory' in request
           ? directory(request.directory)
-          : signature(request.signature),
+          : 'signature' in request
+            ? signature(request.signature)
+            : appManifestText((await head(request.appManifest, APP_MANIFEST_BYTES)) ?? ''),
   };
 }
 

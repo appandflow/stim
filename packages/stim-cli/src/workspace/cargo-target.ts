@@ -116,11 +116,13 @@ async function removableEntries(target: string, rules: OutputRules): Promise<str
   return output;
 }
 
-/** The project type whose output files `app` holds beside its `target/`, each of any kind: a link counts too. */
-const projectBeside = (app: string, members: readonly DeclaredMembers[]): DeclaredMembers | undefined =>
+/** The project type whose output files `app` holds beside its output folder `dir`, each of any kind: a link counts too. */
+const projectBeside = (app: string, dir: string, members: readonly DeclaredMembers[]): DeclaredMembers | undefined =>
   members.find(({ project }) =>
-    project.outputs.some(({ beside }) =>
-      beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
+    project.outputs.some(
+      (output) =>
+        output.dir === dir &&
+        output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
     ),
   );
 
@@ -764,8 +766,10 @@ export async function deleteCargoTarget(
   const members = await projectOutputMembers();
   const blocked = idleMs === undefined ? null : recentTargetUse(target, members, Date.now(), idleMs);
   if (blocked) return keep(blocked);
-  if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
   const rules = outputRules();
+  const unread = unreadRecord(target, rules);
+  if (unread) return keep(unread);
+  if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
   const names = await removableEntries(target, rules);
   if (!names) return keep(`${target} cannot be listed`);
   if (!names.length) return result;
@@ -773,7 +777,7 @@ export async function deleteCargoTarget(
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
   const app = dirname(target);
-  const cleaner = projectBeside(app, members);
+  const cleaner = projectBeside(app, basename(target), members);
   if (cleaner) {
     const entries = entriesOf(target);
     if (!entries) return keep(`${target} cannot be listed`);

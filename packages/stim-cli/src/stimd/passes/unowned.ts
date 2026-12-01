@@ -14,6 +14,7 @@ import { STAGING as STAGED } from '../../commands/gc/gradle-versions.ts';
 import { runOperationFile } from '../../engine/operation-exec.ts';
 import { formatBytes, measuredDirectorySizeAsync } from '../../fs-util.ts';
 import { projectOutputs } from '../../integrations/project-outputs.ts';
+import { shellQuoted } from '../../workspace/git.ts';
 import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
 
 const SIZE_TIMEOUT_MS = 300_000;
@@ -424,7 +425,7 @@ export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
   for (const cache of projectOutputs().flatMap(({ caches }) => caches)) {
     const path = join(homedir(), ...cache.inHome);
     if (existsSync(path) && !reported.some((each) => each.path === path))
-      reported.push({ label: cache.label, path, command: `rm -rf ${path} ${cache.note}` });
+      reported.push({ label: cache.label, path, command: `rm -rf ${shellQuoted(path)} ${cache.note}` });
   }
   return reported;
 }
