@@ -58,7 +58,8 @@ export function judgeIdleTiming({
     : `the build's status reported ${level ?? 'no'} pressure level`;
   const early = stoppedAtMs < earliest;
   const idleFor = stoppedAtMs - t0;
-  const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= PRESSURE_IDLE_MS;
+  const thresholdMs = (daemonIdle?.thresholdMinutes ?? PRESSURE_IDLE_MS / MINUTE_MS) * MINUTE_MS;
+  const earlyAllowed = early && (level === 'high' || level === 'critical') && idleFor >= thresholdMs;
   return {
     ok: !late && (!early || earlyAllowed),
     early,
@@ -77,7 +78,7 @@ export function judgeIdleTiming({
             `idle before ${clock(earliest)}, the end of the last command plus the window minus one tick; ${
               earlyAllowed
                 ? `allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s`
-                : `not allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s (a pressure idle needs high or critical and 2 minutes)`
+                : `not allowed: ${pressureNote} and the workspace had been idle ${Math.round(idleFor / 1000)} s (a pressure idle needs high or critical and ${Math.round(thresholdMs / MINUTE_MS)} minutes)`
             }`,
           ]
         : []),

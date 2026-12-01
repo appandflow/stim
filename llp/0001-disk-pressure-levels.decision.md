@@ -1058,8 +1058,10 @@ threshold under memory pressure (The 2-minute idle stop is for memory) and
 `idle.dormantDays` do not change. For a workspace on a volume at the critical
 level, the threshold is 15 minutes, or `idle.minutes` when that is lower. That
 holds in the stim-daemon and a measured `stim gc`, and for every volume in a
-forced `stim gc --pressure critical`. On a volume at high it stays
-`idle.minutes`.
+forced `stim gc --pressure critical`. A measured `stim gc` reads the critical
+volumes from the sample it takes just before the idle stage, so a volume that
+turned critical after the run measured high counts too (#6740). On a volume at
+high it stays `idle.minutes`.
 
 Reason: at 15 minutes an ordinary break stopped Metro and the simulator, and the
 next run had to revive both. Memory pressure still stops an idle workspace after
