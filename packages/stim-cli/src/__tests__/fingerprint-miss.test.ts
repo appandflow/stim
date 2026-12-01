@@ -42,6 +42,15 @@ describe('the miss explanation of the own key', () => {
     expect(JSON.stringify(reason)).not.toContain('"b"');
   });
 
+  test('an added install scripts row reads as a package.json scripts change', () => {
+    const reason = explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: before }, [
+      ...before,
+      row('package.json#install-scripts', 'manifest', 'a'),
+    ]);
+    expect(reason.summary).toBe('package.json install scripts changed');
+    expect(reason.changes.map((change) => change.category)).toEqual(['package-scripts']);
+  });
+
   test.each([
     ['another schema', { schema: FINGERPRINT_SCHEMA + 1, inputs: before }],
     ['the source list of the key Stim used before', [{ type: 'dir', filePath: 'ios', hash: 'a', reasons: [] }]],

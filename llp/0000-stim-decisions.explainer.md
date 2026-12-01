@@ -128,3 +128,4 @@ govern the workflow.
 - [LLP 0027](./0027-workspace-services.decision.md) covers workspace services: how Stim starts, idles, revives and tears them down.
 - [LLP 0028](./0028-stim-home-layout.decision.md) covers folder names in the Stim home: the `*.noindex` churn folders and how an existing home renames them.
 - [LLP 0030](./0030-command-progress.decision.md) covers the progress lines a long-running command prints on stderr, and how an acting gc streams them from stimd.
+- [LLP 0031](./0031-fingerprint-install-scripts.decision.md) covers the install scripts the native build key counts as text, and the worker reinstall when they change.

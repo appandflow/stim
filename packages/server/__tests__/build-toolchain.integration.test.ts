@@ -89,7 +89,9 @@ test('dependency warmth requires the requested install; directories and pruned s
   const modules = join(checkout, 'node_modules');
   const lockfile = 'lockfile fixture';
   const sha = (text: string) => createHash('sha256').update(text).digest('hex');
-  const marker = sha(lockfile + JSON.stringify(['install', '--frozen-lockfile']) + 'node path');
+  const marker = sha(
+    lockfile + JSON.stringify(['install', '--frozen-lockfile']) + 'node path' + JSON.stringify([{}, {}]),
+  );
   mkdirSync(modules, { recursive: true });
   mkdirSync(join(checkout, project), { recursive: true });
   mkdirSync(join(area, 'macos'), { recursive: true });
@@ -146,7 +148,7 @@ test('dependency warmth requires the requested install; directories and pruned s
   writeFileSync(join(checkout, 'standalone', 'package-lock.json'), 'standalone lockfile');
   writeFileSync(
     join(area, `dependencies-${sha('standalone').slice(0, 16)}`),
-    sha('standalone lockfile' + JSON.stringify(['ci']) + 'node path'),
+    sha('standalone lockfile' + JSON.stringify(['ci']) + 'node path' + JSON.stringify([{}, {}])),
   );
   expect(await warmth({ repo: 'app', lockfile: sha('standalone lockfile'), dependencies: standalone })).toHaveProperty(
     'dependencies',

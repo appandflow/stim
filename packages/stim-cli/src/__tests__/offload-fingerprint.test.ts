@@ -1,3 +1,4 @@
+import { FINGERPRINT_SCHEMA } from '../fingerprint/key.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,7 +33,7 @@ const start = {
   stimBuild: 'b1',
   compat: 6,
   fingerprint: 'a'.repeat(64),
-  fingerprintSchema: 2,
+  fingerprintSchema: FINGERPRINT_SCHEMA,
   fingerprintNative: 'tracked',
   fingerprintEnv: { set: {}, absent: [] },
   fingerprintLayout: { projectPath: null, gradleRoot: null, module: null },

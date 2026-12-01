@@ -511,7 +511,8 @@ describe('package.json#install-scripts', () => {
   test.each([
     ['a step added to postinstall', { ...base, postinstall: `${base.postinstall} && husky` }, {}],
     ['a script postinstall runs by name', { ...base, 'setup:native': 'node fetch.js --v2' }, {}],
-    ['a prepare script', { ...base, prepare: 'husky' }, {}],
+    ['a postprepare script', { ...base, postprepare: 'husky' }, {}],
+    ['the pre hook of a script postinstall runs', { ...base, 'presetup:native': 'node clean.js' }, {}],
     ['the install root postinstall', base, { postinstall: 'patch-package' }],
   ])('%s changes the row', (_, scripts, root) => {
     expect(scriptsRow(scripts, root)).not.toBe(scriptsRow(base));

@@ -22,7 +22,7 @@ export { dropInExecStart, quoteUnitWord, unitLines, unitWords, type UnitLine } f
 export { artifactIn, resolveArtifact, type StoreArtifactOptions } from './artifact-store.ts';
 export { storeArtifactAsync, type AsyncStoreArtifactOptions } from './artifact-store-async.ts';
 export { compiledHelper } from './compiled-helper.ts';
-export { dependencyInstall, dependencyLockfile, reusableDependencies } from './dependency-install.ts';
+export { dependencyInstall, dependencyLockfile, installScripts, reusableDependencies } from './dependency-install.ts';
 export {
   createMetroBridge,
   createMetroLinks,
