@@ -2824,8 +2824,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   for idle.minutes, the stim-daemon shuts its owned simulators and emulators
   down together with its dev server, in the idle stage (\`guide metro\`, IDLE
   STOP), whether or not a dev server runs. Its build outputs stay unless disk
-  is short on their volume, and go at idle.dormantDays or over
-  maintenance.workspaceOutputsMaxGb. A device stays booted while it is
+  is short on their volume, and go at idle.dormantDays or when all
+  workspaces' outputs together pass maintenance.workspaceOutputsMaxGb. A device stays booted while it is
   driven, locked or leased, while a build runs in its workspace, while a web
   share of its workspace is live (\`guide share\`), and while its activity is
   unknown. Activity is the workspace's Stim commands and native
