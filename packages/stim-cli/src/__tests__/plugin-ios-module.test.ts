@@ -603,6 +603,16 @@ test.each([
     MODULE_REMEDY,
   ],
   [
+    'a build tool name that is not one line',
+    (at: string) =>
+      write(
+        join(at, 'plugin.mjs'),
+        `const BUNDLE_ID = 'x';\nexport const createProjectPlugin = () => ({ ios: { ...${IOS}, buildTool: 'fixture\\nrm' } });\n`,
+      ),
+    /ios\.buildTool is not one line of 1 to 40 characters/,
+    MODULE_REMEDY,
+  ],
+  [
     'a member that returns the wrong shape',
     (at: string) =>
       write(
@@ -731,3 +741,25 @@ test.each([
   expect(failure.message).toMatch(reason);
   await new Promise((resolve) => setImmediate(resolve));
 });
+
+test.each(['server-home', 'fixture-', 'fixture-Tools'])(
+  'a doctor finding coded %s, not the plugin id and a hyphen then lowercase letters, digits and hyphens, reports the failed check',
+  async (code) => {
+    setPlugins(
+      plugin(
+        'fixture',
+        `const BUNDLE_ID = 'x';\nconst ios = ${IOS};\nexport const createProjectPlugin = () => ({ ios: { ...ios, doctor: () => [{ code: ${JSON.stringify(code)}, level: 'note', title: 'Coded', detail: 'd', fix: null }] } });\n`,
+      ),
+    );
+    const own = root('fixture', { [MARKER]: '' });
+    const [doctor] = await projectRegistry.selectDoctor(own, 'ios').load();
+    expect(await doctor?.inspect(doctorContext(own, 'ios'))).toEqual([
+      {
+        level: 'cost',
+        title: 'A project plugin failed its doctor check',
+        detail: expect.stringMatching(/its ios\.doctor\(\) returned .*, which is not what it declares/),
+        fix: null,
+      },
+    ]);
+  },
+);

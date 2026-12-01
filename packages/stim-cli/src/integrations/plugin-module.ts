@@ -232,7 +232,19 @@ function memberCall(
   };
 }
 
+const MAX_FINDING_CODE = 64;
+
+function isPluginFindingCode(id: string, code: unknown): boolean {
+  return (
+    isString(code) &&
+    code.length <= MAX_FINDING_CODE &&
+    code.startsWith(`${id}-`) &&
+    /^[a-z0-9-]+$/.test(code.slice(id.length + 1))
+  );
+}
+
 function checkedIos(
+  id: string,
   cacheIneligible: string,
   call: MemberCall,
   fail: (why: string, kind: FailureKind) => Error,
@@ -306,6 +318,7 @@ function checkedIos(
               value.every(
                 (finding) =>
                   isJsonObject(finding) &&
+                  (finding.code === undefined || isPluginFindingCode(id, finding.code)) &&
                   (finding.level === 'note' || finding.level === 'cost') &&
                   isString(finding.title) &&
                   isString(finding.detail) &&
@@ -313,12 +326,11 @@ function checkedIos(
               ),
             () => [],
           )
-        ).map(({ level, title, detail, fix }) => ({
-          level,
-          title,
-          detail,
-          fix,
-        }));
+        ).map(({ code, level, title, detail, fix }) => {
+          const finding: Finding = { level, title, detail, fix };
+          if (code !== undefined) finding.code = code;
+          return finding;
+        });
       } catch (error) {
         return [
           {
@@ -453,8 +465,9 @@ async function openPluginIos(
     id: plugin.project.id,
     name,
     version,
-    buildTool: module,
+    buildTool: worker.project.buildTool ?? module,
     ios: checkedIos(
+      plugin.project.id,
       worker.project.cacheIneligible ??
         `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
       call,

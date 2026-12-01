@@ -162,7 +162,7 @@ function pluginProject(path: string, bundleId: string | null | undefined): Retur
 function appLine(path: string, { bundleId, isExpo }: ProjectRecord): string {
   const plugin = pluginProject(path, bundleId);
   return plugin
-    ? `  project: ${plugin.name} (plugin ${plugin.package})`
+    ? `  project: ${plugin.name} (plugin ${plugin.package})${bundleId ? `, app: ${bundleId}` : ''}`
     : `  app: ${bundleId ?? '?'} (${appKind(path, isExpo)})`;
 }
 

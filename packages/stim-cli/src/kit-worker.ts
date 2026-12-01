@@ -55,7 +55,7 @@ export type KitReply =
       moduleId: string | null;
       members: string[];
       moduleMembers: string[];
-      project?: { cacheIneligible?: string };
+      project?: { cacheIneligible?: string; buildTool?: string };
     }
   | { type: 'failed'; message: string }
   | { type: 'result'; seq: number; value: unknown }
@@ -181,7 +181,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     return post({ type: 'failed', message: `the module did not load: ${reason(error)}` });
   }
   let instance: Record<string, unknown>;
-  let projectMetadata: { cacheIneligible?: string } | undefined;
+  let projectMetadata: { cacheIneligible?: string; buildTool?: string } | undefined;
   const projectMethods = new Map<string, Member>();
   try {
     const factoryInput = project
@@ -210,7 +210,20 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       const { cacheIneligible } = ios;
       if (cacheIneligible !== undefined && typeof cacheIneligible !== 'string')
         throw new Error('ios.cacheIneligible is not a string');
-      projectMetadata = cacheIneligible === undefined ? {} : { cacheIneligible };
+      const { buildTool } = ios;
+      if (
+        buildTool !== undefined &&
+        (typeof buildTool !== 'string' ||
+          !buildTool ||
+          buildTool.length > 40 ||
+          buildTool !== buildTool.trim() ||
+          /\p{C}/u.test(buildTool))
+      )
+        throw new Error('ios.buildTool is not one line of 1 to 40 characters with no surrounding space');
+      projectMetadata = {
+        ...(cacheIneligible === undefined ? {} : { cacheIneligible }),
+        ...(buildTool === undefined ? {} : { buildTool }),
+      };
       instance = ios;
     } else {
       if (!isRecord(made) || typeof made[idMember] !== 'string')

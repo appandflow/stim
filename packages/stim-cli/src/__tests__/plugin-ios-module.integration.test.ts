@@ -265,6 +265,73 @@ test('a module with only build and result plans, builds with the scheme given, a
   ).toEqual([]);
 });
 
+test('a module that names its build tool and codes a doctor finding: the build names the tool, doctor keeps the code', async () => {
+  mockDarwinCompilerHost();
+  const root = fixture(`export const createProjectPlugin = (host) => ({ ios: {
+    buildTool: 'fixture-cli',
+    build: () => ({ argv: [process.execPath, '-e', ''], env: {} }),
+    result: () => ({ app: host.root + '/Fixture.app', diagnostics: [] }),
+    doctor: () => [
+      { code: 'fixture-tools', level: 'cost', title: 'No fixture CLI', detail: 'missing', fix: 'Install it.' },
+      { level: 'note', title: 'Fixture app', detail: 'built by fixture-cli', fix: null },
+    ],
+  } });`);
+  const app = join(root, 'Fixture.app');
+  mkdirSync(app);
+  writeFileSync(
+    join(app, 'Info.plist'),
+    '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.stim.fixture</string></dict></plist>',
+  );
+
+  const output = vi.fn<ReturnType<typeof processContext>['output']>();
+  await buildIosOperation({ ...processContext(root), output }, root, { remoteBuild: 'local' });
+  expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('compiling Debug with fixture-cli'));
+  expect(output).not.toHaveBeenCalledWith('stderr', expect.stringContaining('plugin.mjs'));
+  const [doctor] = await projectRegistry.selectDoctor(root, 'ios').load();
+  expect(
+    await doctor?.inspect({
+      root,
+      options: { platform: 'ios', operation: processContext(root) },
+      settings: {},
+      optimizations: null,
+      platforms: ['ios'],
+      repoRoot: null,
+    }),
+  ).toEqual([
+    { code: 'fixture-tools', level: 'cost', title: 'No fixture CLI', detail: 'missing', fix: 'Install it.' },
+    { level: 'note', title: 'Fixture app', detail: 'built by fixture-cli', fix: null },
+  ]);
+});
+
+test('a doctor member past the member limit reports the plugin failed its check, not a refusal', async () => {
+  const root = fixture(
+    `export const createProjectPlugin = () => ({ ios: { ...${ios}, doctor: () => new Promise(() => {}) } });`,
+  );
+  kit.timeoutMs = 750;
+  try {
+    const [doctor] = await projectRegistry.selectDoctor(root, 'ios').load();
+    expect(
+      await doctor?.inspect({
+        root,
+        options: { platform: 'ios', operation: processContext(root) },
+        settings: {},
+        optimizations: null,
+        platforms: ['ios'],
+        repoRoot: null,
+      }),
+    ).toEqual([
+      {
+        level: 'cost',
+        title: 'A project plugin failed its doctor check',
+        detail: expect.stringContaining('doctor() did not finish within 750ms'),
+        fix: null,
+      },
+    ]);
+  } finally {
+    kit.timeoutMs = undefined;
+  }
+});
+
 test.each([
   { flag: undefined, selected: 'Shared' },
   { flag: 'App', selected: 'App' },
