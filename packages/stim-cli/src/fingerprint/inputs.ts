@@ -232,15 +232,31 @@ export function patches(roots: Roots): { files: string[]; dirs: string[]; row: I
     }
     const script = field(field(manifest, 'scripts'), 'postinstall');
     if (typeof script === 'string' && script.includes('patch-package')) {
-      const apply =
-        /^\s*patch-package((?:[ \t]+(?:--error-on-fail|--error-on-warn|--patch-dir(?:=|[ \t]+)(?:"[^"$`\\\r\n]*"|'[^'$`\\\r\n]*'|[A-Za-z0-9_./-]+)))*)[ \t]*$/.exec(
-          script,
-        );
-      const flags = [...script.matchAll(/(?:^|[ \t])--patch-dir(?==|[ \t]|$)/g)];
-      const flag = /(?:^|[ \t])--patch-dir(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_./-]+))(?=[ \t]|$)/.exec(
-        script,
+      const segments = script.split(process.platform === 'win32' ? '&&' : /&&|;/);
+      const at = segments.findIndex((segment) =>
+        /^\s*patch-package((?:[ \t]+(?:--error-on-fail|--error-on-warn|--patch-dir(?:=|[ \t]+)(?:"[^"$`\\\r\n]*"|'[^'$`\\\r\n]*'|[A-Za-z0-9_./-]+)))*)[ \t]*$/.test(
+          segment,
+        ),
       );
-      if (!apply || flags.length > 1)
+      const invocation = segments[at] ?? '';
+      const flags = [...invocation.matchAll(/(?:^|[ \t])--patch-dir(?==|[ \t]|$)/g)];
+      const flag = /(?:^|[ \t])--patch-dir(?:=|[ \t]+)(?:"([^"]*)"|'([^']*)'|([A-Za-z0-9_./-]+))(?=[ \t]|$)/.exec(
+        invocation,
+      );
+      if (
+        at < 0 ||
+        flags.length > 1 ||
+        segments.some((segment, index) => index !== at && /patch-package|--patch-dir/.test(segment)) ||
+        segments
+          .slice(0, at)
+          .some(
+            (segment) =>
+              /[^A-Za-z0-9 \t_@:./=,+-]/.test(segment) ||
+              segment
+                .split(/[ \t]+/)
+                .some((word) => ['cd', 'chdir', 'pushd', 'popd', 'source', 'eval', '.'].includes(word)),
+          )
+      )
         return {
           uncertain: `the patch-package invocation in ${join(dir, 'package.json')} cannot be safely interpreted`,
         };

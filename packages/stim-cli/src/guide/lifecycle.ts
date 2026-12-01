@@ -2174,8 +2174,8 @@ THE BUILD CACHE HAS THREE LEVELS
   neither is sent to a build worker as a fingerprint input.
   Stim can cache patch-package postinstalls only when they invoke patch-package
   directly to apply patches, with a literal patch directory and supported error
-  flags. Wrappers, compound commands and other modes make the fingerprint
-  uncertain; use a direct apply invocation to enable caching and offload.
+  flags, alone or as one step of a && or ; chain (&& on Windows) with no
+  directory change before it. Other forms make the fingerprint uncertain.
   On Windows, use a double-quoted literal path without environment expansion.
 
   On the first build after this change, older build-cache entries miss. If a
