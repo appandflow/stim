@@ -2682,7 +2682,7 @@ async function runStimdInner(
     if (emptyTicks >= lifetime.idleTicks(EMPTY_TICKS_BEFORE_EXIT)) {
       await checkEngine();
       // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an op admitted during the engine check keeps stimd running
-      if (!hasActiveCommands()) {
+      if (!hasActiveCommands() && lastContact === contactSince) {
         shutdown('nothing runs in this Stim home');
         break;
       }
