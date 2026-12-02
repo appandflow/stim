@@ -991,8 +991,39 @@ describe.skipIf(process.platform === 'win32')(
         expect(await exitsAfterTwoQuietTicks()).toBe(true);
       });
 
-      test('a client hello during the engine check before the idle exit does', async () => {
+      let netListening = false;
+      test.each([
+        [
+          'a client hello',
+          () =>
+            new Promise<void>((done, fail) => {
+              const socket = connect(stimdSocket());
+              socket.once('error', fail);
+              socket.once('data', () => {
+                socket.destroy();
+                done();
+              });
+              socket.write(`${JSON.stringify({ kind: 'cli', build: stimdBuildId() })}\n`);
+            }),
+        ],
+        [
+          'a net thread that starts listening, past tickMs',
+          async () => {
+            netListening = true;
+            await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+          },
+        ],
+      ])('%s during the engine check before the idle exit does', async (_, during) => {
+        netListening = false;
         writeFileSync(workspaceStateFile(quietWorkspace()), '{}');
+        const createNetThread = net.createNetThread;
+        vi.spyOn(net, 'createNetThread').mockImplementation((...args) => {
+          const thread = createNetThread(...args);
+          return {
+            ...thread,
+            running: () => (netListening ? { shareOnly: false, loopbackOnly: true, port: null } : thread.running()),
+          };
+        });
         let release: ((next: null) => void) | undefined;
         vi.spyOn(engineFollow, 'followEngine').mockReturnValue({
           engine: { root: join(home, 'engine'), build: 'b0b0b0b0b0b0' },
@@ -1010,22 +1041,20 @@ describe.skipIf(process.platform === 'win32')(
           await runStimd({ mode: 'on' });
           exited = true;
         })();
-        await vi.advanceTimersByTimeAsync(6 * MINUTE_MS);
-        await vi.waitFor(() => expect(release).toBeDefined());
-        await new Promise<void>((done) => {
-          const socket = connect(stimdSocket());
-          socket.once('data', () => {
-            socket.destroy();
-            done();
-          });
-          socket.write(`${JSON.stringify({ kind: 'cli', build: stimdBuildId() })}\n`);
-        });
-        release?.(null);
-        await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
-        await vi.waitFor(() => expect(ticks()).toHaveLength(3));
-        await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
-        await vi.waitFor(() => expect(exited).toBe(true));
-        await daemon;
+        try {
+          await vi.advanceTimersByTimeAsync(6 * MINUTE_MS);
+          await vi.waitFor(() => expect(release).toBeDefined());
+          await during();
+          release?.(null);
+          await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+          await vi.waitFor(() => expect(ticks()).toHaveLength(3));
+        } finally {
+          netListening = false;
+          release?.(null);
+          process.emit('SIGTERM', 'SIGTERM');
+          await vi.waitFor(() => expect(exited).toBe(true));
+          await daemon;
+        }
       });
 
       test.each([

@@ -1425,7 +1425,7 @@ async function runStimdInner(
   };
   let heldSwitch = false;
   const hasActiveCommands = () => ops.size > 0 || gcRequests.size > 0;
-  const contactedOrBusy = () => hasActiveCommands() || Date.now() - lastContact < tickMs;
+  const contactedOrBusy = () => hasActiveCommands() || net.running() !== null || Date.now() - lastContact < tickMs;
   const pinned = (): boolean =>
     Boolean(backgroundFailure) ||
     cleanups.pending() ||

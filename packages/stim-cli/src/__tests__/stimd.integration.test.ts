@@ -1789,7 +1789,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
     async (_name, first, tickDelayMs, exits) => {
       normalMeasurement('normal', tickDelayMs);
       const contacting = new AbortController();
-      const running = runStimd({ mode: 'on', tickMs: 1000 }).finally(() => {
+      const running = runStimd({ mode: 'on', tickMs: 1000, slowTickMs: tickDelayMs ? 1000 : undefined }).finally(() => {
         contacting.abort();
       });
       await listening();
