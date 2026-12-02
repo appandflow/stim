@@ -460,14 +460,15 @@ test('a cancelled child whose pipes close after the stalled event loop resumes i
 test.each([
   ['keeps output the leader wrote before exiting that was not read yet', '', 'x'.repeat(16 * 1024)],
   [
-    'leaves out a write a detached descendant makes after the leader exited',
-    `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => process.stdout.write("late"), 250)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref();`,
-    '{"ok":true}',
+    'returns once a child the leader left holding its stdout is stopped, not at the timeout',
+    `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();`,
+    'ready',
   ],
 ])(
   'cleanup at leader exit %s',
   async (_, helper, expected) => {
     resetExecutor();
+    const started = Date.now();
     const output = await getExecutor().runFileAsync(
       process.execPath,
       ['-e', `${helper} process.stdout.write(${JSON.stringify(expected)})`],
@@ -478,12 +479,12 @@ test.each([
         untrimmed: true,
         onSpawn: (child) => {
           child.stdout?.pause();
-          child.once('exit', () => child.stdout?.resume());
+          child.once('exit', () => setTimeout(() => child.stdout?.resume(), 300));
         },
       },
     );
     expect(output).toBe(expected);
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(Date.now() - started).toBeLessThan(10_000);
   },
   30_000,
 );
