@@ -204,6 +204,7 @@ export function observeDetachedChildren(observer: DetachedChildObserver | null):
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 const REPORT_CHILD_EXIT_CAP_MS = 15_000;
+const EXIT_OUTPUT_DRAIN_MS = 1000;
 
 // Windows PowerShell 5.1 took up to 9.5 s to start on a fresh GitHub-hosted runner and 2.2 s to exit after
 // its child closed (#4102), so a contained child's budget covers only the child, between these markers.
@@ -513,19 +514,20 @@ function reportChild(
           }
         }
       }
-      child.stdin?.destroy();
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      const awaitClose = async () => {
+      const awaitClose = async (ms = groupExitBudgetMs(REPORT_CHILD_EXIT_CAP_MS)) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
           nativeClosed,
           new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, groupExitBudgetMs(REPORT_CHILD_EXIT_CAP_MS));
+            timer = setTimeout(resolve, ms);
           }),
         ]);
         clearTimeout(timer);
       };
+      if (cancelReason === 'exit' && !ended) await awaitClose(EXIT_OUTPUT_DRAIN_MS);
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       if (!ended) {
         await awaitClose();
         if (!ended) await new Promise<void>((resolve) => setImmediate(resolve));
