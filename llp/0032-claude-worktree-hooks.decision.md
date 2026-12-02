@@ -2,37 +2,60 @@
 
 **Type:** Decision
 **Status:** Active
-**Systems:** Worktrees
+**Systems:** Worktrees, Doctor
 **Author:** Claude
 **Date:** 2026-12-01
 **Related:** LLP 0029
 
 Maintainer decision: "Decision: Stim offers an option to install Claude Code worktree hooks. The skill and `stim guide agent` never tell an agent to avoid its harness's worktree tool. Without the hooks, the guide keeps today's path: use the harness worktree, then `stim worktree warm`.", 2026-12-01 ([comment](https://github.com/appandflow/stim/issues/6788#issuecomment-7333577826)).
 
-## A person opts a checkout in
+The maintainer then decided, relayed by the coordinating session on
+2026-12-01 and not yet quoted on the issue, that installing the hooks is part
+of `stim doctor`, that doctor reports them for a checkout with a `.claude/`
+folder or when it runs inside Claude Code, that only the interactive repair
+writes them, that the hook command names `stim` by absolute path, and that the
+scope is Claude Code only.
 
-`stim worktree claude-hooks install` writes a `WorktreeCreate` and a
-`WorktreeRemove` hook to the source checkout's `.claude/settings.local.json`.
-Nothing else installs them: no doctor repair, setting or default does, because
-an agent running a generic repair would otherwise turn them on for a person
-who never asked. The project's local settings keep them to that checkout;
-user settings would run them in every repository, Stim or not.
+## Doctor reports the hooks
 
-The write keeps every other key of the file and is atomic. It refuses when the
-file already has a worktree hook Stim did not write: Claude Code takes the
-path from the first hook that prints one, so two create hooks would race.
-Installing twice changes nothing. `stim worktree claude-hooks uninstall`
-removes only the entries Stim wrote.
+Doctor reports a note when Claude Code is in use for the checkout and its
+worktree hooks are not Stim's: the source checkout has a `.claude/` folder, or
+doctor runs in a shell Claude Code started, which sets `CLAUDECODE=1`. A
+`CLAUDE.md` alone does not count. The note says what the hooks do and that
+`stim doctor --fix` in a terminal installs them. A hook that names a `node` or
+`stim` that no longer exists is reported too.
 
-## The hooks run stim
+Only `stim doctor --fix` in a terminal writes the hooks, after asking. Doctor
+asks through the same confirmation as its other source checkout repairs; an
+agent's run has no terminal, so it reports and never edits Claude Code
+settings. There is no separate install command and no uninstall: removing the
+two entries from the settings file turns the hooks off.
 
-Each hook's command runs `stim` when it is on `PATH` and `npx --yes stim`
-otherwise, with the hook input on stdin: `stim worktree claude-hooks create`
-and `stim worktree claude-hooks remove`. Reason: a hook cannot assume a
-global install (AGENTS.md invariant 1), and the path of the `stim` that ran
-`install` can be an npx cache entry that later disappears. Each hook has a
-600-second timeout, since a warm on a checkout that cannot clone copies its
-dependencies.
+The hooks go in the source checkout's `.claude/settings.local.json`, which
+keeps them to that checkout; user settings would run them in every repository.
+The write keeps every other key, keeps the file's mode, and replaces the file
+in one rename.
+
+### One worktree provider
+
+Claude Code runs every `WorktreeCreate` hook in the settings files it merges,
+so a second provider would create a worktree Claude Code never uses. Doctor
+reads the local and shared project settings and the user settings, and when
+any of them has a worktree hook Stim did not write, it reports that file and
+the repair writes nothing.
+
+## The hooks run stim by absolute path
+
+Each hook command changes to the source checkout, then runs the absolute path
+of the `node` running doctor with the path of the `stim` entry that is running
+doctor and `worktree claude-hooks create` or `worktree claude-hooks remove`,
+with the hook input on stdin. The entry is the path the shell ran, so a global
+install's launcher survives upgrades; the `stim` on `PATH` can be an older
+copy that has no hook commands. Doctor reports the hooks again when any of the
+three paths no longer exists. Reason: Claude Code runs hooks with the Claude app's
+environment, whose `PATH` can find another `node` or `stim`, or none. Each hook
+has a 600-second timeout, since a warm on a checkout that cannot clone copies
+its dependencies.
 
 ## The create hook adds a warm worktree beside the checkout
 
@@ -41,15 +64,19 @@ from `cwd`, and runs `stim worktree add -b worktree-<name> <path>` from it.
 The path is `<checkout>.worktrees/<name>`, beside the checkout, with each `/`
 of the name turned into `+` so that one name's folder never holds another's.
 The branch keeps the `/`: `stim worktree remove` counts every commit of a
-branch whose name has a `+` as unpushed. The worktree is outside every repository, as
-Claude Code advises, and on the checkout's volume, so the clone path of LLP
-0029 applies. The branch is new and recorded as Stim's, so removal deletes it
-when it has no commits of its own. Progress goes to stderr and the real path
-is the only stdout line, which Claude Code takes as the worktree.
+branch whose name has a `+` as unpushed. The worktree is outside every
+repository, as Claude Code advises, and on the checkout's volume, so the clone
+path of LLP 0029 applies. The branch is new and recorded as Stim's, so removal
+deletes it when it has no commits of its own. Progress goes to stderr and the
+real path is the only stdout line, which Claude Code takes as the worktree.
 
-The hook does not lock the worktree. Claude Code locks only the worktrees
-its git path creates, and the Claude desktop app refuses to remove a
-worktree locked with `git worktree lock`.
+A path or branch that already exists fails the hook with `git worktree add`'s
+refusal. The hook never hands back an existing folder, because it cannot tell
+a finished worktree from one another hook call is still creating.
+
+The hook does not lock the worktree. Claude Code locks only the worktrees its
+git path creates, and the Claude desktop app refuses to remove a worktree
+locked with `git worktree lock`.
 
 ### The worktree starts from the source checkout
 
@@ -60,16 +87,11 @@ hook input names no base, so Stim picks this one. It needs no network and
 cannot refuse, where `--refresh` refuses a dirty or diverged checkout and would
 fail the worktree.
 
-### A name Claude Code reuses
-
-When the path is already a linked worktree of the repository, the hook prints
-it and changes nothing, as Claude Code resumes its own worktree of the same
-name. Any other existing path or branch fails the hook with `git worktree
-add`'s refusal.
-
 ## The remove hook runs worktree remove
 
-The hook reads `worktree_path` and runs `stim worktree remove` on it, which
+The hook reads `worktree_path` and runs `stim worktree remove` on it from the
+source checkout, where the hook command changes to, since Windows cannot
+delete a working directory and Stim operations never change theirs. Removal
 stops the workspace, parks its devices, archives its logs, and deletes the
 folder and the branch Stim created. It never passes `--force`: uncommitted or
 unpushed work makes it refuse, and the hook then exits 1 with the folder kept.

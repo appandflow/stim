@@ -77,18 +77,23 @@ lockfile mismatch, run your install command.
 ### Claude Code worktrees
 
 Claude Code can create a session's worktree with a `WorktreeCreate` hook
-instead of Git, and remove it with a `WorktreeRemove` hook. To have Stim do
-both for a checkout, run this once in it:
+instead of Git, and remove it with a `WorktreeRemove` hook. When the checkout
+has a `.claude/` folder, or you run doctor inside Claude Code, `stim doctor`
+reports whether Stim's hooks are installed. To install them, run this in a
+terminal and answer yes to the Claude Code hooks step:
 
-<StimTabs code={`stim worktree claude-hooks install`} />
+<StimTabs code={`stim doctor --fix`} />
 
-It writes the two hooks to the source checkout's `.claude/settings.local.json`
-and refuses when that file already has worktree hooks of its own. A new
-worktree then comes from `stim worktree add`, already warm, at
-`<checkout>.worktrees/<name>` beside the checkout, on a new branch
-`worktree-<name>` at the source checkout's commit. Removing it runs
-`stim worktree remove`, which refuses uncommitted or unpushed work and keeps
-the folder. `stim worktree claude-hooks uninstall` takes the hooks out.
+Doctor writes the two hooks to the source checkout's
+`.claude/settings.local.json`, naming `node` and `stim` by absolute path,
+since Claude Code runs hooks with its own environment. It writes nothing when
+an agent runs it, and nothing when a Claude Code settings file already has
+worktree hooks of its own. A new worktree then comes from
+`stim worktree add`, already warm, at `<checkout>.worktrees/<name>` beside the
+checkout, on a new branch `worktree-<name>` at the source checkout's commit.
+Removing it runs `stim worktree remove`, which refuses uncommitted or unpushed
+work and keeps the folder. To turn the hooks off, delete the two entries from
+that file.
 
 Claude Code calls these hooks for its `EnterWorktree` tool, `--worktree`,
 subagents with `isolation: "worktree"` and worktrees the Claude desktop app

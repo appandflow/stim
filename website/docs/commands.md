@@ -57,6 +57,10 @@ Reports what can make builds slow or broken: missing or stale dependencies,
 CocoaPods state, cache conflicts, device capacity, remote machine problems. It
 changes nothing unless you pass `--fix`. Doctor, `worktree warm`, `start`,
 `ios` and `android` run project code, such as the project's config files.
+When the checkout has a `.claude/` folder, or doctor runs inside Claude Code,
+it also reports whether Claude Code creates worktrees through Stim, and
+`--fix` in a terminal offers to install the hooks that make it do so. See
+[worktrees](./worktrees.md#claude-code-worktrees).
 
 ### `guide`
 
@@ -389,22 +393,6 @@ reclaims the environment and keeps the files. Git branches with commits of
 their own stay. On Windows it refuses when run from inside the worktree,
 because Windows cannot delete a working directory; run it from the parent
 folder with the worktree path.
-
-### `worktree claude-hooks`
-
-```bash
-stim worktree claude-hooks install
-stim worktree claude-hooks uninstall
-```
-
-`install` writes Claude Code `WorktreeCreate` and `WorktreeRemove` hooks to
-the source checkout's `.claude/settings.local.json`, and refuses when that file
-already has worktree hooks Stim did not write. Each hook runs `stim`, or
-`npx --yes stim` when `stim` is not on `PATH`: `claude-hooks create` reads the
-hook input, creates a warm worktree at `<checkout>.worktrees/<name>` on branch
-`worktree-<name>` with `stim worktree add`, and prints its path;
-`claude-hooks remove` runs `stim worktree remove` on it. `uninstall` takes
-out only the hooks Stim wrote. See [worktrees](./worktrees.md#claude-code-worktrees).
 
 ### `worktree list`
 
