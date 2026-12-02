@@ -298,11 +298,10 @@ preparation, `git status --short` may show only the draft
    Do not wait for the rest of the `CI` run. For 1.34.0 the slowest gate job
    finished 9 minutes after the push.
 
-   The push run is cancelled when another pull request lands on `main` before
-   it finishes (its concurrency group is the branch), and it may be missing
-   when the push did not start `CI`. Then run the same jobs on a throwaway
-   branch at the same commit, and repeat the check with the dispatched run
-   once it appears in `gh run list --workflow ci.yml --branch release-ci/X.Y.Z`.
+   The push run may be missing when the push did not start `CI`. Then run the
+   same jobs on a throwaway branch at the same commit, and repeat the check
+   with the dispatched run once it appears in
+   `gh run list --workflow ci.yml --branch release-ci/X.Y.Z`.
    `-f full=false` keeps the dispatched run to the Linux jobs; a stable release
    starts the `Full suite` below on the same branch anyway.
 
@@ -547,12 +546,12 @@ npm install --global stim@next
   carries. When the packages' version or `.github/next-version` changed
   between the selected commit and the head, it publishes nothing, so a
   version commit waits for its own gate. The npm provenance names the
-  workflow run's commit (`GITHUB_SHA`), a first-parent descendant of the
-  published commit whenever the walk went back; the version's `g<sha>` names
-  the commit the tarballs were built from. The job runs no tests of its own. CI runs every push to `main` to completion,
-  so each commit gets a result; a push's own jobs are still running when it
-  starts the job, so that commit usually waits for the hourly schedule or a
-  dispatch.
+  workflow run's commit (`GITHUB_SHA`), which can differ from the published
+  commit; the version's `g<sha>` names the commit the tarballs were built
+  from. The job runs no tests of its own. CI runs every push to `main` to
+  completion, so each commit gets a result; a push's own jobs are still
+  running when it starts the job, so that commit usually waits for the hourly
+  schedule or a dispatch.
 - **Guards.** The job runs only on `main` of this repository, refuses a
   version without the `-next.` suffix and publishes only with `--tag next`.
   It never touches `latest`, so the stable dist-tag logic in section 1 is

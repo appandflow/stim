@@ -39,6 +39,14 @@ test('the walk passes over commits CI skipped, cancelled, failed or is still run
   expect(await select(commits, gates)).toEqual({ sha: commits[4].sha });
 });
 
+test('the walk follows first parents, so a merged branch commit that passed is not selected', async () => {
+  const [merge, mainParent] = history(2);
+  const branch = { sha: 'b'.repeat(40), parents: [mainParent.parents[0]], date: merge.date };
+  merge.parents.push(branch.sha);
+  const gates = { [branch.sha]: ci('success'), [mainParent.sha]: ci('success') };
+  expect(await select([merge, branch, mainParent], gates)).toEqual({ sha: mainParent.sha });
+});
+
 test('a rerun that passed replaces the cancelled run of the same job', async () => {
   const commits = history(2);
   const gates = {
