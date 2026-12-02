@@ -1457,32 +1457,77 @@ function realGitFakeSimctl(simctlList: string) {
   return { deleted };
 }
 
-test('against a real repo: a locked worktree is refused before its owned sim is torn down, even with --force', async () => {
-  const base = canon(mkdtempSync(join(tmpdir(), 'stim test remove (locked) ')));
-  const errs: string[] = [];
-  const originalError = console.error;
-  try {
-    const { repo, wt, git } = realRepoWithWorktree(base);
-    git(`git worktree lock --reason "on a usb disk" "${wt}"`);
-    upsertProject(wt, { platforms: { ios: { deviceUdid: 'U1', owned: true, deviceName: 'stim-x' } } });
-    const sims = realGitFakeSimctl(simctlJson([{ udid: 'U1', name: 'stim-x', state: 'Shutdown', isAvailable: true }]));
+test.each([
+  {
+    name: 'an unattributed lock, run from outside',
+    reason: 'on a usb disk',
+    from: 'base',
+    refusal: 'git has it locked (on a usb disk).',
+    unlock: 'source',
+  },
+  {
+    name: "a Claude Code session's lock, run from the worktree root",
+    reason: 'claude session 7f3e-1 (pid 4242 start Mon Dec  1 10:00:00 2026)',
+    from: 'root',
+    refusal: 'Claude Code session 7f3e-1 (pid 4242) has it locked while it works there.',
+    unlock: 'git worktree unlock .',
+  },
+  {
+    name: 'a lock with no reason, run from a subfolder',
+    reason: null,
+    from: 'subfolder',
+    refusal: 'git has it locked.',
+    unlock: 'git worktree unlock ..',
+  },
+  {
+    name: "a Claude Code subagent's lock, run from outside",
+    reason: 'claude agent a1b2 (pid 77)',
+    from: 'base',
+    refusal: 'Claude Code agent a1b2 (pid 77) has it locked while it works there.',
+    unlock: 'source',
+  },
+])(
+  'against a real repo: $name is refused before its owned sim is torn down, even with --force, and the printed unlock works',
+  async ({ reason, from, refusal, unlock }) => {
+    const base = canon(mkdtempSync(join(tmpdir(), 'stim test remove (locked) ')));
+    const errs: string[] = [];
+    const originalError = console.error;
+    const originalCwd = process.cwd();
+    try {
+      const { repo, wt, git } = realRepoWithWorktree(base);
+      git(reason === null ? `git worktree lock "${wt}"` : `git worktree lock --reason "${reason}" "${wt}"`);
+      upsertProject(wt, { platforms: { ios: { deviceUdid: 'U1', owned: true, deviceName: 'stim-x' } } });
+      const sims = realGitFakeSimctl(
+        simctlJson([{ udid: 'U1', name: 'stim-x', state: 'Shutdown', isAvailable: true }]),
+      );
+      mkdirSync(join(wt, 'sub'));
+      const cwd = from === 'root' ? wt : from === 'subfolder' ? join(wt, 'sub') : base;
+      process.chdir(cwd);
 
-    console.error = (m) => errs.push(String(m));
-    const run = captureAction(removeOp);
-    await run(wt, { force: true });
-    console.error = originalError;
+      console.error = (m) => errs.push(String(m));
+      const run = captureAction(removeOp);
+      await run(wt, { force: true });
+      console.error = originalError;
+      process.chdir(originalCwd);
 
-    expect(process.exitCode).toBe(1);
-    expect(sims.deleted).toEqual([]);
-    expect(existsSync(wt)).toBe(true);
-    expect(getProject(wt)?.platforms?.ios).toMatchObject({ deviceUdid: 'U1', owned: true });
-    expect(errs.join('\n')).toMatch(/locked/);
-    expect(errs.join('\n')).toContain(`git -C ${quoted(repo)} worktree unlock ${quoted(wt)}`);
-  } finally {
-    console.error = originalError;
-    rmSync(base, { recursive: true, force: true });
-  }
-}, 30_000);
+      expect(process.exitCode).toBe(1);
+      expect(sims.deleted).toEqual([]);
+      expect(existsSync(wt)).toBe(true);
+      expect(getProject(wt)?.platforms?.ios).toMatchObject({ deviceUdid: 'U1', owned: true });
+      const printed = errs.join('\n');
+      expect(printed).toContain(refusal);
+      const command = unlock === 'source' ? `git -C ${quoted(repo)} worktree unlock ${quoted(wt)}` : unlock;
+      expect(printed).toContain(command);
+      git(command, cwd);
+      expect(git('git worktree list --porcelain')).not.toMatch(/^locked/m);
+    } finally {
+      console.error = originalError;
+      process.chdir(originalCwd);
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
 
 function worktreeWithIgnoredTrees(base: string) {
   const made = realRepoWithWorktree(base);
