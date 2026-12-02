@@ -29,33 +29,39 @@ const commitStamp = (date) => new Date(date).toISOString().replace(/\D/g, '').sl
 async function selectNextCommit({ commits, checkRunsAt, nextVersion, log = () => {} }) {
   const next = nextVersion?.match(/-next\.(\d{14})\.g([0-9a-f]{7})$/);
   const bySha = new Map(commits.map((commit) => [commit.sha, commit]));
-  let commit = commits[0];
-  for (let walked = 0; commit && walked < WALK_LIMIT; walked += 1) {
-    if (next && commit.sha.startsWith(next[2])) {
-      return { reason: `next already carries ${commit.sha} and no newer commit on main passed its gate` };
-    }
+  const chain = [];
+  for (let commit = commits[0]; commit && chain.length < WALK_LIMIT; commit = bySha.get(commit.parents[0])) {
+    chain.push(commit);
+  }
+  const nextIndex = next ? chain.findIndex((commit) => commit.sha.startsWith(next[2])) : -1;
+  for (const [index, commit] of chain.entries()) {
     const checkRuns = await checkRunsAt(commit.sha);
     if (gatePassed(checkRuns)) {
-      if (next && commitStamp(commit.date) <= next[1]) {
+      if (next && nextIndex === -1 && commitStamp(commit.date) <= next[1]) {
         return { reason: `${commit.sha} passed its gate but is not newer than next (${nextVersion})` };
       }
       return { sha: commit.sha };
     }
+    if (index === nextIndex) {
+      return { reason: `next already carries ${commit.sha} and no newer commit on main passed its gate` };
+    }
     log(`${commit.sha} has not passed its gate (${gateState(checkRuns)})`);
-    commit = bySha.get(commit.parents[0]);
   }
-  return { reason: `none of the newest ${WALK_LIMIT} commits on main passed its gate` };
+  return { reason: `none of the newest ${chain.length} commits on main passed its gate` };
 }
 
 function versionFilesProblem(head, selected) {
-  const version = JSON.parse(head[VERSION_FILES[0]]).version;
-  if (version.includes('-')) {
-    return `main carries the release candidate ${version}, which owns the next dist-tag`;
+  const version = (files) => JSON.parse(files[VERSION_FILES[0]]).version;
+  if (version(head).includes('-')) {
+    return `main carries the release candidate ${version(head)}, which owns the next dist-tag`;
   }
-  const changed = VERSION_FILES.filter((path) => head[path] !== selected[path]);
-  return changed.length
-    ? `${changed.join(' and ')} changed after the selected commit, and that change has not passed its gate`
-    : null;
+  if (version(head) !== version(selected)) {
+    return `main moved from ${version(selected)} to ${version(head)} after the selected commit, and that change has not passed its gate`;
+  }
+  if (head[VERSION_FILES[1]] !== selected[VERSION_FILES[1]]) {
+    return `${VERSION_FILES[1]} changed after the selected commit, and that change has not passed its gate`;
+  }
+  return null;
 }
 
 async function main() {

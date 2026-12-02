@@ -1,6 +1,6 @@
 import { selectNextCommit, versionFilesProblem, WALK_LIMIT } from './next-publish-commit.mjs';
 
-const sha = (n) => n.toString(16).padStart(40, 'a');
+const sha = (n) => n.toString(16).padStart(7, '0').padEnd(40, 'a');
 const history = (count) =>
   Array.from({ length: count }, (_, i) => ({
     sha: sha(count - i),
@@ -8,7 +8,7 @@ const history = (count) =>
     date: new Date(Date.UTC(2026, 11, 1, 0, count - i)).toISOString(),
   }));
 const ci = (conclusion, names = ['test (node 22)', 'test (node 24)', 'published runtime (node 22.12.0)']) =>
-  names.map((name, id) => ({ id, name, status: 'completed', conclusion }));
+  names.map((name, id) => ({ id, name, status: conclusion ? 'completed' : 'in_progress', conclusion }));
 const select = (commits, gates, nextVersion) =>
   selectNextCommit({ commits, checkRunsAt: async (s) => gates[s] ?? [], nextVersion });
 const nextAt = (commit) => `2.4.0-next.${commit.date.replace(/\D/g, '').slice(0, 14)}.g${commit.sha.slice(0, 7)}`;
@@ -55,10 +55,17 @@ test('the walk stops at the commit next already carries', async () => {
   });
 });
 
-test('a passing commit that next already carries is not published again', async () => {
+test('the passing commit next carries is selected again so a half-published version can be completed', async () => {
   const commits = history(3);
-  expect(await select(commits, { [commits[0].sha]: ci('success') }, nextAt(commits[0]))).toMatchObject({
-    reason: expect.stringContaining('next already carries'),
+  const gates = { [commits[0].sha]: ci('cancelled'), [commits[1].sha]: ci('success') };
+  expect(await select(commits, gates, nextAt(commits[1]))).toEqual({ sha: commits[1].sha });
+});
+
+test('a passing child that shares its committer second with the commit next carries is selected', async () => {
+  const commits = history(3);
+  commits[0].date = commits[1].date;
+  expect(await select(commits, { [commits[0].sha]: ci('success') }, nextAt(commits[1]))).toEqual({
+    sha: commits[0].sha,
   });
 });
 
@@ -85,6 +92,12 @@ const files = (version, nextVersion = null) => ({
 test.each([
   ['the same version files', files('2.3.0'), files('2.3.0'), null],
   [
+    'a manifest edit that keeps the version',
+    { ...files('2.3.0'), 'packages/stim-cli/package.json': JSON.stringify({ version: '2.3.0', private: false }) },
+    files('2.3.0'),
+    null,
+  ],
+  [
     'a release candidate at the head',
     files('2.3.0-rc.1'),
     files('2.2.0'),
@@ -94,7 +107,7 @@ test.each([
     'an untested version commit after the selected commit',
     files('2.3.0'),
     files('2.3.0-rc.1'),
-    expect.stringContaining('package.json'),
+    expect.stringContaining('moved from 2.3.0-rc.1 to 2.3.0'),
   ],
   [
     'a major declared after the selected commit',

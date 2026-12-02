@@ -529,10 +529,10 @@ npm install --global stim@next
   minor bump. Delete the file in the candidate version commit of that release.
 - **Throttle.** The job waits until `NEXT_THROTTLE_MINUTES` (5) after the
   current `next` was published, then selects a commit from the head of `main`
-  at that moment. GitHub keeps one run active and one pending, so under
-  constant merges a commit reaches `next` within about the throttle plus one
-  publish. An hourly schedule is a safety net, and Actions -> Release -> Run
-  workflow on `main` publishes without waiting.
+  at that moment. GitHub keeps one run active and one pending. A commit
+  reaches `next` at the first run after its CI passes: the next push, the
+  hourly schedule, or Actions -> Release -> Run workflow on `main`, which
+  publishes without waiting.
 - **Gate.** A commit passes when the CI jobs `test (node 22)`,
   `test (node 24)` and `published runtime (node 22.12.0)` passed on it, or a
   `merge gate` check did, which only a merge queue run leaves; `main` has no
@@ -540,12 +540,16 @@ npm install --global stim@next
   `scripts/next-publish-commit.mjs` walks first parents back from the head,
   over commits whose jobs CI skipped (a change only to paths its `push`
   trigger excludes, such as `website/docs/` or `apps/desktop/`), cancelled,
-  failed or is still running, and publishes the first that passed. It stops
-  at the commit `next` already carries, after 50 commits, and when a version
-  file (`packages/stim-cli/package.json` or `.github/next-version`) changed
-  between that commit and the head, so a version commit waits for its own
-  gate. It never publishes a commit older than the one `next` carries. The
-  job runs no tests of its own. CI runs every push to `main` to completion,
+  failed or is still running, and publishes the first that passed. The walk
+  ends at the commit `next` already carries, which it selects again when that
+  commit passed so a publish that stopped after one package completes, and
+  after 50 commits. It never publishes a commit older than the one `next`
+  carries. When the packages' version or `.github/next-version` changed
+  between the selected commit and the head, it publishes nothing, so a
+  version commit waits for its own gate. The npm provenance names the
+  workflow run's commit (`GITHUB_SHA`), a first-parent descendant of the
+  published commit whenever the walk went back; the version's `g<sha>` names
+  the commit the tarballs were built from. The job runs no tests of its own. CI runs every push to `main` to completion,
   so each commit gets a result; a push's own jobs are still running when it
   starts the job, so that commit usually waits for the hourly schedule or a
   dispatch.
