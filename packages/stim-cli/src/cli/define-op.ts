@@ -459,7 +459,7 @@ function showHelp(usage: string[], op: Op, error: boolean): number {
 
 const variadicArgument = (op: Op): boolean => /\.\.\.[\]>]$/.test(op.arguments);
 
-function checkArity(op: Op, operands: string[], program: boolean): void {
+function checkArity(op: Op, operands: string[], program: boolean, options: Readonly<Record<string, unknown>>): void {
   const declared = op.arguments ? op.arguments.split(' ') : [];
   declared.forEach((arg, index) => {
     if (arg.startsWith('<') && operands[index] === undefined)
@@ -469,10 +469,12 @@ function checkArity(op: Op, operands: string[], program: boolean): void {
     const s = declared.length === 1 ? '' : 's';
     const name = program ? '' : ` for '${op.name}'`;
     const extra = operands.slice(declared.length);
-    const hint =
-      'platform' in op.options && extra.length === 1 && /^(ios|android)$/.test(extra[0] ?? '')
+    const platform = 'platform' in op.options && extra.length === 1 && /^(ios|android)$/.test(extra[0] ?? '');
+    const hint = !platform
+      ? ''
+      : options.platform === undefined
         ? ` Pass a platform as --platform ${extra[0]}.`
-        : '';
+        : ' --platform takes one platform; leave it out to check every platform.';
     throw new CliUsageError(
       `error: too many arguments${name}. Expected ${declared.length} argument${s} but got ${operands.length}: ${operands.join(', ')}.${hint}`,
     );
@@ -543,7 +545,7 @@ export async function runCli(op: Op, args: string[], context: CliContext): Promi
     }
     if (parsed.unknown !== undefined) throw unknownOption(path, current, parsed.unknown);
     if (!current.run) return help(path, current, true);
-    checkArity(current, parsed.operands, context.root === true && current === op);
+    checkArity(current, parsed.operands, context.root === true && current === op, parsed.options);
     await context.before?.(path.slice(context.root ? 1 : 0).map((each) => each.name));
     const beforeDash = parsed.dashed ?? parsed.operands.length;
     await current.run({ args: parsed.operands, options: parsed.options, parent, version: context.version, beforeDash });
