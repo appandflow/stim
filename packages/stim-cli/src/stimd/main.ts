@@ -1425,6 +1425,8 @@ async function runStimdInner(
   };
   let heldSwitch = false;
   const hasActiveCommands = () => ops.size > 0 || gcRequests.size > 0;
+  const quietSince = (since: number) => lastContact === since && Date.now() - lastContact >= tickMs;
+  const mayExitIdle = (since: number) => !hasActiveCommands() && lastContact === since;
   const pinned = (): boolean =>
     Boolean(backgroundFailure) ||
     cleanups.pending() ||
@@ -2659,8 +2661,7 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle =
-      !alive && !pending && !wentDormant && lastContact === contactSince && Date.now() - lastContact >= tickMs;
+    const idle = !alive && !pending && !wentDormant && quietSince(contactSince);
     emptyTicks = countIdleTicks(idle, logsRunning(), emptyTicks);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));
@@ -2682,7 +2683,7 @@ async function runStimdInner(
     if (emptyTicks >= lifetime.idleTicks(EMPTY_TICKS_BEFORE_EXIT)) {
       await checkEngine();
       // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an op admitted during the engine check keeps stimd running
-      if (!hasActiveCommands() && lastContact === contactSince) {
+      if (mayExitIdle(contactSince)) {
         shutdown('nothing runs in this Stim home');
         break;
       }
