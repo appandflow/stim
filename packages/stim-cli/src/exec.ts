@@ -524,7 +524,10 @@ function reportChild(
         ]);
         clearTimeout(timer);
       };
-      if (cancelReason === 'exit' && !ended) await awaitClose(EXIT_OUTPUT_DRAIN_MS);
+      if (cancelReason === 'exit' && !ended) {
+        await awaitClose(EXIT_OUTPUT_DRAIN_MS);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
       child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();

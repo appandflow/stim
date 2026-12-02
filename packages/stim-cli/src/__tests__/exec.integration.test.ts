@@ -457,16 +457,18 @@ test('a cancelled child whose pipes close after the stalled event loop resumes i
   ).resolves.toBeUndefined();
 }, 30_000);
 
-test('cleanup at leader exit keeps the output still buffered in its pipes', async () => {
+test('cleanup at leader exit keeps output the child wrote before exiting but the parent had not read yet', async () => {
   resetExecutor();
-  const outputs = await Promise.all(
-    Array.from({ length: 40 }, () =>
-      getExecutor().runFileAsync('git', ['--version'], {
-        timeoutMs: 60_000,
-        signal: new AbortController().signal,
-        cleanupOnExit: true,
-      }),
-    ),
-  );
-  expect(outputs.filter((output) => !output.startsWith('git version'))).toEqual([]);
+  const payload = 'x'.repeat(16 * 1024);
+  const output = await getExecutor().runFileAsync(process.execPath, ['-e', `process.stdout.write('${payload}')`], {
+    timeoutMs: 60_000,
+    signal: new AbortController().signal,
+    cleanupOnExit: true,
+    untrimmed: true,
+    onSpawn: (child) => {
+      child.stdout?.pause();
+      child.once('exit', () => setTimeout(() => child.stdout?.resume(), 300));
+    },
+  });
+  expect(output).toBe(payload);
 }, 30_000);
