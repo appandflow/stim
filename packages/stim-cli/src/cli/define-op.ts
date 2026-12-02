@@ -468,8 +468,13 @@ function checkArity(op: Op, operands: string[], program: boolean): void {
   if (operands.length > declared.length && !variadicArgument(op)) {
     const s = declared.length === 1 ? '' : 's';
     const name = program ? '' : ` for '${op.name}'`;
+    const extra = operands.slice(declared.length);
+    const hint =
+      'platform' in op.options && extra.length === 1 && /^(ios|android)$/.test(extra[0] ?? '')
+        ? ` Pass a platform as --platform ${extra[0]}.`
+        : '';
     throw new CliUsageError(
-      `error: too many arguments${name}. Expected ${declared.length} argument${s} but got ${operands.length}: ${operands.join(', ')}.`,
+      `error: too many arguments${name}. Expected ${declared.length} argument${s} but got ${operands.length}: ${operands.join(', ')}.${hint}`,
     );
   }
 }
