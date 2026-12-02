@@ -1042,7 +1042,9 @@ describe.skipIf(process.platform === 'win32')(
           exited = true;
         })();
         try {
-          await vi.advanceTimersByTimeAsync(6 * MINUTE_MS);
+          await vi.advanceTimersByTimeAsync(MINUTE_MS);
+          await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+          await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
           await vi.waitFor(() => expect(release).toBeDefined());
           await during();
           release?.(null);
