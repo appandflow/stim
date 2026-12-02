@@ -1038,6 +1038,7 @@ export interface WorktreeEntry {
   branch?: string;
   prunable?: boolean;
   locked?: boolean;
+  lockedReason?: string;
   bare?: boolean;
 }
 
@@ -1095,6 +1096,7 @@ function parseWorktrees(out: string): WorktreeEntry[] {
       current.prunable = true;
     } else if (line === 'locked' || line.startsWith('locked ')) {
       current.locked = true;
+      if (line.length > 'locked '.length) current.lockedReason = line.slice('locked '.length);
     } else if (line === 'bare') {
       current.bare = true;
     }
