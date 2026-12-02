@@ -79,6 +79,7 @@ import { classifyPressure, diskThresholds } from '../daemon/pressure.ts';
 import { inspectBuildMachines, type BuildMachinesInspection } from '../offload/build-machines.ts';
 import { doctorIo, keyConfirmer, type GeneratedTickets } from '../offload/tailnet.ts';
 import { confirmInTerminal } from './device-provision.ts';
+import { claudeHooksFindings, repairClaudeHooks } from '../diagnostics/doctor-claude-hooks.ts';
 import { inspectHostedAgentDriver } from '../device-host/agent-driver.ts';
 import { readServerSetup } from '../diagnostics/server-setup-probe.ts';
 import { isServerFinding, serverSetupFindings } from '../diagnostics/server-setup.ts';
@@ -551,6 +552,14 @@ async function repairDoctorProject(
         );
     }
   }
+  try {
+    await repairClaudeHooks({ root, env, confirm: source.confirm, note });
+  } catch (error) {
+    note(
+      phaseLine('claude', `Claude Code hooks repair failed: ${error instanceof Error ? error.message : String(error)}`),
+    );
+    exitCode = 1;
+  }
   const sourceOperation = operation ?? source.operation;
   for (const doctor of doctors) {
     if (!doctor.repairSource || !sourceOperation) continue;
@@ -696,6 +705,7 @@ async function assembleDoctorReport(
     doctors.map((doctor) => doctor.inspect),
   );
   findings.unshift(...(await checkWorktreeStorageLayout(context)));
+  findings.push(...claudeHooksFindings(root, env));
   if (selected.problem)
     findings.unshift({
       level: 'cost',
@@ -892,7 +902,7 @@ export function doctorOp(
       fix: {
         flags: '--fix',
         description:
-          'repair the sandbox allowance when the report names it, remove stopped stimd launchd jobs whose Stim home no longer exists (macOS), and stale Android .cxx configurations in a React Native or Expo checkout; install the Android system image stim android would install on its first emulator run; add linked worktrees nested in a checkout to its .watchmanconfig ignore_dirs; in a terminal, after asking about each step and its cost, bring the source checkout to a state worktrees can clone (reinstall a stale or missing dependency tree, run pod install --clean-install and, for a conflict with a gitignored Podfile.lock, pod update of only the named pods, and run the prebuild Stim has no current record of, without compiling); ask each remote machine in remote.machines for build and device-host approval. Stop native builds first. Generated CMake output must be ignored and untracked; custom launcher settings and source files are preserved.',
+          'repair the sandbox allowance when the report names it, remove stopped stimd launchd jobs whose Stim home no longer exists (macOS), and stale Android .cxx configurations in a React Native or Expo checkout; install the Android system image stim android would install on its first emulator run; add linked worktrees nested in a checkout to its .watchmanconfig ignore_dirs; in a terminal, after asking about each step and its cost, bring the source checkout to a state worktrees can clone (reinstall a stale or missing dependency tree, run pod install --clean-install and, for a conflict with a gitignored Podfile.lock, pod update of only the named pods, and run the prebuild Stim has no current record of, without compiling, and, where the checkout has a .claude folder or doctor runs in Claude Code, write the Claude Code worktree hooks that create and remove its worktrees with Stim); ask each remote machine in remote.machines for build and device-host approval. Stop native builds first. Generated CMake output must be ignored and untracked; custom launcher settings and source files are preserved.',
       },
     },
     run: async ({ options: opts, version }) => {

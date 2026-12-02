@@ -74,6 +74,34 @@ lockfile mismatch, run your install command.
   refreshed source checkout's commit, even when you run it from another
   worktree.
 
+### Claude Code worktrees
+
+Claude Code can create a session's worktree with a `WorktreeCreate` hook
+instead of Git, and remove it with a `WorktreeRemove` hook. When the checkout
+has a `.claude/` folder, or you run doctor inside Claude Code, `stim doctor`
+reports whether Stim's hooks are installed. To install them, run this in a
+terminal and answer yes to the Claude Code hooks step:
+
+<StimTabs code={`stim doctor --fix`} />
+
+Doctor writes the two hooks to the source checkout's
+`.claude/settings.local.json`, naming `node` and `stim` by absolute path,
+since Claude Code runs hooks with its own environment, and keeps that file out
+of Git. It writes nothing when an agent runs it, nothing when a Claude Code
+settings file already has worktree hooks of its own, and nothing on Windows,
+where Claude Code may run hooks in PowerShell. A new worktree then comes from
+`stim worktree add`, already warm, at `<checkout>.worktrees/<name>` beside the
+checkout, on a new branch `worktree-<name>` at the source checkout's commit.
+Removing it runs `stim worktree remove`, which refuses uncommitted or unpushed
+work and keeps the folder. To turn the hooks off, delete the two entries from
+that file.
+
+Claude Code calls these hooks for its `EnterWorktree` tool, `--worktree`,
+subagents with `isolation: "worktree"` and worktrees the Claude desktop app
+creates. The desktop app runs a `WorktreeCreate` hook only in a session a
+person starts, and gives no worktree to a session Claude starts or forks while
+the hook is installed.
+
 ## Work in parallel
 
 Each worktree is its own workspace, so stopping one leaves the others running.

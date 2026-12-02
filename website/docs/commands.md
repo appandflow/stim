@@ -57,6 +57,10 @@ Reports what can make builds slow or broken: missing or stale dependencies,
 CocoaPods state, cache conflicts, device capacity, remote machine problems. It
 changes nothing unless you pass `--fix`. Doctor, `worktree warm`, `start`,
 `ios` and `android` run project code, such as the project's config files.
+When the checkout has a `.claude/` folder, or doctor runs inside Claude Code,
+it also reports whether Claude Code creates worktrees through Stim, and
+`--fix` in a terminal offers to install the hooks that make it do so. See
+[worktrees](./worktrees.md#claude-code-worktrees).
 
 ### `guide`
 

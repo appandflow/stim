@@ -72,6 +72,8 @@ a seed belongs to this workflow.
 
   # Both copy missing ignored state from the source checkout; neither
   # installs dependencies.
+  # With Claude Code, stim doctor --fix in a terminal offers hooks that
+  # make Claude Code create and remove worktrees with Stim.
   # In a monorepo, enter the app directory before starting the dev server.
 
   # Optional: bring the SOURCE CHECKOUT up to date first, then copy that.
