@@ -352,38 +352,30 @@ jobs:
           echo "head of main: $sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      - name: The head passed its required checks
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Select the newest commit on main that passed its gate
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ steps.head.outputs.sha }}
+          HEAD_SHA: ${{ steps.head.outputs.sha }}
         run: |
-          passed() {
-            local conclusion
-            conclusion=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs" -f check_name="$1" \
-              --jq '.check_runs | sort_by(.id) | last | .conclusion // ""')
-            [ "$conclusion" = success ]
-          }
-          if passed 'merge gate'; then
-            echo "merge gate passed on $SHA"
-          elif passed 'test (node 22)' && passed 'test (node 24)' && passed 'published runtime (node 22.12.0)'; then
-            echo "$SHA bypassed the merge queue; the CI release-gate jobs passed"
-          else
-            echo "::notice::$SHA has no passing merge gate or CI release gate yet; not publishing it"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
+          next=$(npm view stim dist-tags.next) || { echo "::error::could not read stim's next dist-tag"; exit 1; }
+          NEXT_VERSION="$next" node scripts/next-publish-commit.mjs
 
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         if: steps.gate.outputs.skip != 'true'
         with:
-          ref: ${{ steps.head.outputs.sha }}
+          ref: ${{ steps.gate.outputs.sha }}
           persist-credentials: false
 
       - name: Compute the next version
         id: version
         if: steps.gate.outputs.skip != 'true'
         env:
-          SHA: ${{ steps.head.outputs.sha }}
+          SHA: ${{ steps.gate.outputs.sha }}
         run: |
           base=$(node -p "require('./packages/stim-cli/package.json').version")
           if [[ "$base" == *-* ]]; then
@@ -541,7 +533,7 @@ jobs:
         if: always() && steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          SHA: ${{ steps.head.outputs.sha }}
+          SHA: ${{ steps.gate.outputs.sha }}
         run: |
           {
             echo "## stim@$VERSION"
