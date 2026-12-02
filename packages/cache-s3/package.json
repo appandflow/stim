@@ -1,6 +1,6 @@
 {
   "name": "@stim-cli/cache-s3",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Optional S3-compatible file, native artifact cache provider for Stim.",
   "license": "MIT",
   "repository": {
