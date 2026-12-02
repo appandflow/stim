@@ -1,12 +1,12 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { quotedPath } from '@stim-cli/core';
+import { quotedPath, type StimContext } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
 import { gitQuietAsync } from '../workspace/git.ts';
-import { gitCommonDirAsync, listWorktrees, sourceCheckoutOf } from '../workspace/worktree.ts';
+import { gitCommonDirAsync, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 import type { Finding } from './doctor.ts';
 
 const SETTINGS = join('.claude', 'settings.local.json');
@@ -98,10 +98,10 @@ function hooksState(
 }
 
 /** The source checkout whose Claude Code settings the hooks belong in, when Claude Code is in use there. */
-function claudeCheckout(root: string, env: NodeJS.ProcessEnv): string | null {
+async function claudeCheckout(root: string, env: NodeJS.ProcessEnv, operation?: StimContext): Promise<string | null> {
   // @ref LLP 0032#macos-and-linux-only -- the hook command is POSIX shell, which Claude Code on Windows may not run
   if (process.platform === 'win32') return null;
-  const checkout = sourceCheckoutOf(listWorktrees(root));
+  const checkout = await resolveSourceCheckoutAsync(root, { env, signal: operation?.signal, declareFor: operation });
   if ('refusal' in checkout) return null;
   const usesClaude =
     env.CLAUDECODE === '1' || statSync(join(checkout.path, '.claude'), { throwIfNoEntry: false })?.isDirectory();
@@ -109,8 +109,12 @@ function claudeCheckout(root: string, env: NodeJS.ProcessEnv): string | null {
 }
 
 // @ref LLP 0032#doctor-reports-the-hooks -- a .claude folder or a Claude Code shell, and no Stim hooks yet
-export function claudeHooksFindings(root: string, env: NodeJS.ProcessEnv): Finding[] {
-  const checkout = claudeCheckout(root, env);
+export async function claudeHooksFindings(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  operation?: StimContext,
+): Promise<Finding[]> {
+  const checkout = await claudeCheckout(root, env, operation);
   if (!checkout) return [];
   let inspected: ReturnType<typeof hooksState>;
   try {
@@ -165,7 +169,7 @@ export async function repairClaudeHooks({
   confirm: ((question: string) => Promise<boolean>) | null;
   note: (message: string) => void;
 }): Promise<void> {
-  const checkout = confirm ? claudeCheckout(root, env) : null;
+  const checkout = confirm ? await claudeCheckout(root, env) : null;
   if (!confirm || !checkout) return;
   const before = hooksState(checkout, root, env);
   if (before.state !== 'missing' && before.state !== 'stale') return;
