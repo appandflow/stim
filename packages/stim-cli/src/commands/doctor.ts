@@ -251,7 +251,7 @@ const DISCOVERY_TITLE = 'Checkouts Stim does not fully manage';
 
 function verdict(findings: readonly Finding[]): string {
   const costs = findings.filter((finding) => finding.level === 'cost');
-  if (!costs.length) return `${findings.length} note(s), none to fix`;
+  if (!costs.length) return `${findings.length} note(s)`;
   return `${costs.length} to fix: ${costs.map((finding) => finding.title).join('; ')}`;
 }
 
