@@ -96,11 +96,13 @@ async function main() {
   };
 
   const head = process.env.HEAD_SHA;
-  const commits = (await api(`commits?sha=${head}&per_page=${WALK_LIMIT}`)).map((c) => ({
-    sha: c.sha,
-    parents: c.parents.map((p) => p.sha),
-    date: c.commit.committer.date,
-  }));
+  const page = new Map((await api(`commits?sha=${head}&per_page=${WALK_LIMIT}`)).map((c) => [c.sha, c]));
+  const commits = [];
+  for (let sha = head; sha && commits.length < WALK_LIMIT;) {
+    const c = page.get(sha) ?? (await api(`commits/${sha}`));
+    commits.push({ sha: c.sha, parents: c.parents.map((p) => p.sha), date: c.commit.committer.date });
+    sha = commits.at(-1).parents[0];
+  }
   console.log(`head of main: ${head}; next: ${process.env.NEXT_VERSION || 'none'}`);
   const selected = await selectNextCommit({
     commits,
