@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import chalk from 'chalk';
-import type { StimContext } from '@stim-cli/core';
+import { quotedPath, type StimContext } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
@@ -62,7 +62,15 @@ const createOp: Op = defineOp({
       const { addWorktreeTarget } = await import('./worktree.ts');
       // @ref LLP 0032#the-worktree-starts-from-the-source-checkout -- no commit-ish, so the source HEAD
       const added = await addWorktreeTarget({ cwd: root, path, branch: `worktree-${name}`, operation: context });
-      if (added.exitCode) return 1;
+      if (added.exitCode) {
+        // @ref LLP 0032#the-create-hook-adds-a-warm-worktree-beside-the-checkout -- a failed add names what it kept
+        if (existsSync(path))
+          context.output(
+            'stderr',
+            `Kept ${path}. Remove it before using this name again: stim worktree remove ${quotedPath(path)}\n`,
+          );
+        return 1;
+      }
       context.output('stdout', `${realpathSync(path)}\n`);
       return 0;
     }),

@@ -86,9 +86,10 @@ terminal and answer yes to the Claude Code hooks step:
 
 Doctor writes the two hooks to the source checkout's
 `.claude/settings.local.json`, naming `node` and `stim` by absolute path,
-since Claude Code runs hooks with its own environment. It writes nothing when
-an agent runs it, and nothing when a Claude Code settings file already has
-worktree hooks of its own. A new worktree then comes from
+since Claude Code runs hooks with its own environment, and keeps that file out
+of Git. It writes nothing when an agent runs it, nothing when a Claude Code
+settings file already has worktree hooks of its own, and nothing on Windows,
+where Claude Code may run hooks in PowerShell. A new worktree then comes from
 `stim worktree add`, already warm, at `<checkout>.worktrees/<name>` beside the
 checkout, on a new branch `worktree-<name>` at the source checkout's commit.
 Removing it runs `stim worktree remove`, which refuses uncommitted or unpushed

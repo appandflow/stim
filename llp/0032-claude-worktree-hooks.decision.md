@@ -33,14 +33,19 @@ two entries from the settings file turns the hooks off.
 
 The hooks go in the source checkout's `.claude/settings.local.json`, which
 keeps them to that checkout; user settings would run them in every repository.
-The write keeps every other key, keeps the file's mode, and replaces the file
-in one rename.
+The repair reads the file again after the yes, so an edit made while doctor
+asked is kept, and it writes nothing when the hooks changed meanwhile. The
+write keeps every other key, keeps the file's mode, and replaces the file in
+one rename. The file names this machine's paths, so the repair leaves a file
+git tracks alone, and adds it to the repository's `info/exclude` when git
+does not ignore it, as Claude Code does when it creates the file.
 
 ### One worktree provider
 
 Claude Code runs every `WorktreeCreate` hook in the settings files it merges,
 so a second provider would create a worktree Claude Code never uses. Doctor
-reads the local and shared project settings and the user settings, and when
+reads the local and shared settings of the source checkout and of the project
+folder doctor runs in, such as a monorepo app, and the user settings, and when
 any of them has a worktree hook Stim did not write, it reports that file and
 the repair writes nothing.
 
@@ -51,7 +56,9 @@ of the `node` running doctor with the path of the `stim` entry that is running
 doctor and `worktree claude-hooks create` or `worktree claude-hooks remove`,
 with the hook input on stdin. The entry is the path the shell ran, so a global
 install's launcher survives upgrades; the `stim` on `PATH` can be an older
-copy that has no hook commands. Doctor reports the hooks again when any of the
+copy that has no hook commands. When the launcher runs the engine in a node of
+its own, the entry is the engine's versioned file, and doctor reports the hooks
+stale after the next engine update. Doctor reports the hooks again when any of the
 three paths no longer exists. Reason: Claude Code runs hooks with the Claude app's
 environment, whose `PATH` can find another `node` or `stim`, or none. Each hook
 has a 600-second timeout, since a warm on a checkout that cannot clone copies
@@ -72,7 +79,10 @@ real path is the only stdout line, which Claude Code takes as the worktree.
 
 A path or branch that already exists fails the hook with `git worktree add`'s
 refusal. The hook never hands back an existing folder, because it cannot tell
-a finished worktree from one another hook call is still creating.
+a finished worktree from one another hook call is still creating. When
+`worktree add` fails after making the folder, as when a `post-checkout` hook
+fails, the hook keeps it and prints the `stim worktree remove` command for it:
+Claude Code got no path, so it never calls the remove hook for that folder.
 
 The hook does not lock the worktree. Claude Code locks only the worktrees its
 git path creates, and the Claude desktop app refuses to remove a worktree
@@ -96,6 +106,16 @@ stops the workspace, parks its devices, archives its logs, and deletes the
 folder and the branch Stim created. It never passes `--force`: uncommitted or
 unpushed work makes it refuse, and the hook then exits 1 with the folder kept.
 It exits 0 only when the folder is gone.
+
+Claude Code's `ExitWorktree` cannot check a hook-made worktree for changes, so
+it asks for `discard_changes: true` before it calls the remove hook. Stim's
+refusal of uncommitted or unpushed work still holds then.
+
+## macOS and Linux only
+
+The hook command is POSIX shell. On Windows Claude Code runs hooks in Git Bash
+when it finds it and in PowerShell otherwise, which runs neither the quoting
+nor `&&` of that command, so doctor reports and installs nothing on Windows.
 
 ## What Claude Code does with the hooks
 

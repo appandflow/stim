@@ -42,18 +42,18 @@ const commandsOf = (value: Settings, event: string): string[] =>
   (value.hooks[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command));
 const codes = () => claudeHooksFindings(root, env).map((finding) => finding.code);
 
-async function repair(answer: boolean | null) {
+async function repair(answer: boolean | null | ((question: string) => Promise<boolean>), project = root) {
   const questions: string[] = [];
   const notes: string[] = [];
   await repairClaudeHooks({
-    root,
+    root: project,
     env,
     confirm:
       answer === null
         ? null
         : async (question) => {
             questions.push(question);
-            return answer;
+            return typeof answer === 'function' ? answer(question) : answer;
           },
     note: (line) => notes.push(line),
   });
@@ -224,4 +224,59 @@ test('the create hook adds a warm worktree beside the checkout and prints only i
   expect(removed.code).toBe(0);
   expect(existsSync(path)).toBe(false);
   expect(git(root, 'branch', '--list', 'worktree-feat/probe')).toBe('');
+}, 60_000);
+
+test('the repair keeps an edit made while it asked, and git ignores the file it writes', async () => {
+  write(root, '.gitignore', 'node_modules/\n');
+  git(root, 'commit', '-qam', 'stop ignoring local settings');
+  mkdirSync(join(root, '.claude'));
+
+  await repair(async () => {
+    write(root, '.claude/settings.local.json', JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+    return true;
+  });
+
+  expect(settings().permissions).toEqual({ allow: ['Bash(ls)'] });
+  expect(commandsOf(settings(), 'WorktreeCreate')).toHaveLength(1);
+  expect(readFileSync(join(root, '.git/info/exclude'), 'utf-8')).toContain('/.claude/settings.local.json\n');
+  expect(git(root, 'check-ignore', '.claude/settings.local.json')).toBe('.claude/settings.local.json');
+});
+
+test('the repair leaves a settings file git tracks alone', async () => {
+  write(root, '.claude/settings.local.json', '{}\n');
+  git(root, 'add', '-f', '.claude/settings.local.json');
+  git(root, 'commit', '-qm', 'track local settings');
+
+  const { questions, notes } = await repair(true);
+
+  expect(questions).toEqual([]);
+  expect(notes.join('\n')).toContain('git tracks it');
+  expect(readFileSync(settingsPath, 'utf-8')).toBe('{}\n');
+});
+
+test("a worktree hook in a monorepo app's own settings stops the repair", async () => {
+  const app = join(root, 'src');
+  write(
+    app,
+    '.claude/settings.json',
+    JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: [{ type: 'command', command: 'my-vcs new' }] }] } }),
+  );
+
+  expect(claudeHooksFindings(app, { ...env, CLAUDECODE: '1' }).map((finding) => finding.code)).toEqual([
+    'claude-worktree-hooks-foreign',
+  ]);
+  env.CLAUDECODE = '1';
+  expect((await repair(true, app)).questions).toEqual([]);
+});
+
+test('a create hook whose worktree add fails after making the folder names how to remove it', async () => {
+  write(root, '.git/hooks/post-checkout', '#!/bin/sh\nexit 1\n');
+  chmodSync(join(root, '.git/hooks/post-checkout'), 0o755);
+
+  const created = await runHook(base, 'create', { cwd: root, name: 'broken' });
+
+  const path = join(base, 'app.worktrees', 'broken');
+  expect(created.code).toBe(1);
+  expect(created.stdout).toBe('');
+  expect(created.stderr).toContain(`stim worktree remove '${path}'`);
 }, 60_000);

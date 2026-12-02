@@ -5,7 +5,8 @@ import { quotedPath } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
-import { listWorktrees, sourceCheckoutOf } from '../workspace/worktree.ts';
+import { gitQuietAsync } from '../workspace/git.ts';
+import { gitCommonDirAsync, listWorktrees, sourceCheckoutOf } from '../workspace/worktree.ts';
 import type { Finding } from './doctor.ts';
 
 const SETTINGS = join('.claude', 'settings.local.json');
@@ -76,20 +77,30 @@ function stimHooksState(settings: Json): 'installed' | 'missing' | 'stale' {
 }
 
 // @ref LLP 0032#one-worktree-provider -- Claude Code merges hooks from these files, so any of them can compete
-function settingsFiles(checkout: string, env: NodeJS.ProcessEnv): { local: string; all: string[] } {
+function settingsFiles(checkout: string, project: string, env: NodeJS.ProcessEnv): { local: string; all: string[] } {
   const local = join(checkout, SETTINGS);
   const user = join(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'settings.json');
-  return { local, all: [local, join(checkout, '.claude', 'settings.json'), user] };
+  const projects = [...new Set([checkout, project])];
+  return {
+    local,
+    all: [...projects.flatMap((dir) => [join(dir, SETTINGS), join(dir, '.claude', 'settings.json')]), user],
+  };
 }
 
-function hooksState(checkout: string, env: NodeJS.ProcessEnv): { state: HooksState; local: string; foreign: string[] } {
-  const { local, all } = settingsFiles(checkout, env);
+function hooksState(
+  checkout: string,
+  project: string,
+  env: NodeJS.ProcessEnv,
+): { state: HooksState; local: string; foreign: string[] } {
+  const { local, all } = settingsFiles(checkout, project, env);
   const foreign = foreignHookFiles(all);
   return { state: foreign.length ? 'foreign' : stimHooksState(readSettings(local)), local, foreign };
 }
 
 /** The source checkout whose Claude Code settings the hooks belong in, when Claude Code is in use there. */
 function claudeCheckout(root: string, env: NodeJS.ProcessEnv): string | null {
+  // @ref LLP 0032#macos-and-linux-only -- the hook command is POSIX shell, which Claude Code on Windows may not run
+  if (process.platform === 'win32') return null;
   const checkout = sourceCheckoutOf(listWorktrees(root));
   if ('refusal' in checkout) return null;
   const usesClaude =
@@ -103,7 +114,7 @@ export function claudeHooksFindings(root: string, env: NodeJS.ProcessEnv): Findi
   if (!checkout) return [];
   let inspected: ReturnType<typeof hooksState>;
   try {
-    inspected = hooksState(checkout, env);
+    inspected = hooksState(checkout, root, env);
   } catch (error) {
     return [
       {
@@ -156,9 +167,14 @@ export async function repairClaudeHooks({
 }): Promise<void> {
   const checkout = confirm ? claudeCheckout(root, env) : null;
   if (!confirm || !checkout) return;
-  const { state, local: path } = hooksState(checkout, env);
-  if (state !== 'missing' && state !== 'stale') return;
-  let settings = readSettings(path);
+  const before = hooksState(checkout, root, env);
+  if (before.state !== 'missing' && before.state !== 'stale') return;
+  const path = before.local;
+  // @ref LLP 0032#doctor-reports-the-hooks -- the file holds this machine's paths, so git must not track it
+  if ((await gitQuietAsync(checkout, ['ls-files', '--', SETTINGS]))?.trim()) {
+    note(phaseLine('claude', `kept ${path}: git tracks it, and the hooks name this machine's paths`));
+    return;
+  }
   const accepted = await confirm(
     `Write Claude Code worktree hooks to ${path}? Claude Code will then create this checkout's worktrees with stim worktree add and remove them with stim worktree remove. The Claude desktop app then gives no worktree to a session Claude starts or forks.`,
   );
@@ -166,6 +182,12 @@ export async function repairClaudeHooks({
     note(phaseLine('claude', 'skipped the worktree hooks'));
     return;
   }
+  const after = hooksState(checkout, root, env);
+  if (after.state !== 'missing' && after.state !== 'stale') {
+    note(phaseLine('claude', `kept ${path}: its worktree hooks changed while doctor asked`));
+    return;
+  }
+  let settings = readSettings(path);
   for (const event of HOOK_EVENTS)
     settings = withGroups(settings, event, [
       { hooks: [{ type: 'command', command: hookCommand(event, checkout, env), timeout: HOOK_TIMEOUT_SECONDS }] },
@@ -177,4 +199,12 @@ export async function repairClaudeHooks({
   chmodSync(tmp, mode);
   renameSync(tmp, path);
   note(phaseLine('claude', `wrote worktree hooks to ${path}`));
+  if ((await gitQuietAsync(checkout, ['check-ignore', '-q', '--', SETTINGS])) !== null) return;
+  const common = await gitCommonDirAsync(checkout);
+  if (!common) return;
+  const exclude = join(common, 'info', 'exclude');
+  mkdirSync(dirname(exclude), { recursive: true });
+  const text = existsSync(exclude) ? readFileSync(exclude, 'utf-8') : '';
+  writeFileSync(exclude, `${text}${text && !text.endsWith('\n') ? '\n' : ''}/${SETTINGS}\n`);
+  note(phaseLine('claude', `added /${SETTINGS} to ${exclude} so git ignores it`));
 }
