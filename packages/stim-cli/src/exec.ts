@@ -514,20 +514,23 @@ function reportChild(
           }
         }
       }
-      if (cancelReason === 'exit') await drainReadable(child, () => ended);
-      child.stdin?.destroy();
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      const awaitClose = async () => {
+      const awaitClose = async (ms = groupExitBudgetMs(REPORT_CHILD_EXIT_CAP_MS)) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
           nativeClosed,
           new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, groupExitBudgetMs(REPORT_CHILD_EXIT_CAP_MS));
+            timer = setTimeout(resolve, ms);
           }),
         ]);
         clearTimeout(timer);
       };
+      if (cancelReason === 'exit' && !ended) {
+        await awaitClose(EXIT_OUTPUT_DRAIN_MS);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      child.stdin?.destroy();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
       if (!ended) {
         await awaitClose();
         if (!ended) await new Promise<void>((resolve) => setImmediate(resolve));
@@ -557,23 +560,6 @@ function reportChild(
     if (callerSignal.aborted) abort();
   }
   return { cancel, closed, left: () => left };
-}
-
-async function drainReadable(child: ChildProcess, closed: () => boolean): Promise<void> {
-  let read = 0;
-  const count = (chunk: Buffer) => {
-    read += chunk.length;
-  };
-  child.stdout?.on('data', count);
-  child.stderr?.on('data', count);
-  const deadline = performance.now() + EXIT_OUTPUT_DRAIN_MS;
-  let before: number;
-  do {
-    before = read;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  } while (!closed() && read !== before && performance.now() < deadline);
-  child.stdout?.off('data', count);
-  child.stderr?.off('data', count);
 }
 
 export async function spawnManagedCapture(
