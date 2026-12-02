@@ -1336,6 +1336,11 @@ function bareSourceOnDisk(commonDir: string): string | null {
   }
 }
 
+/** The source checkout of the repository at `commonDir`, read from disk: see `mainCheckoutCounterpart`. */
+export function sourceCheckoutOnDisk(commonDir: string): string | null {
+  return basename(commonDir) === '.git' ? dirname(commonDir) : bareSourceOnDisk(commonDir);
+}
+
 /**
  * `root`'s folder in the source checkout of its repository, read from disk: the main checkout, or for a bare
  * repository the worktree on its HEAD branch. Null when `root` is in the source checkout, when no source checkout
@@ -1344,11 +1349,9 @@ function bareSourceOnDisk(commonDir: string): string | null {
 export function mainCheckoutCounterpart(
   root: string,
   location: { path: string; commonDir: string } | null = gitLocationOnDisk(root),
+  main: string | null = location && sourceCheckoutOnDisk(location.commonDir),
 ): string | null {
-  if (!location) return null;
-  const main =
-    basename(location.commonDir) === '.git' ? dirname(location.commonDir) : bareSourceOnDisk(location.commonDir);
-  if (!main || main === location.path) return null;
+  if (!location || !main || main === location.path) return null;
   try {
     return join(main, relative(location.path, realpathSync.native(root)));
   } catch {

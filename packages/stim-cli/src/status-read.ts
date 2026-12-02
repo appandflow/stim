@@ -52,6 +52,7 @@ import {
   mainCheckoutCounterpart,
   nativeCanonicalPath,
   repoRoot,
+  sourceCheckoutOnDisk,
 } from './workspace/worktree.ts';
 import { inPrivacyProtectedFolder, readWorktreeGit } from './workspace/git-summary.ts';
 import { readWorkspaceState, type WorkspaceState } from './workspace/workspace-state.ts';
@@ -835,9 +836,10 @@ function linkedWorktrees(paths: string[]): {
     const repository = basename(common) === '.git' ? dirname(common) : common;
     return linkedWorktreesOnDisk(common).map((entry) => Object.assign(entry, { repository }));
   });
+  const sources = new Map(commonDirs.map((common) => [common, sourceCheckoutOnDisk(common)]));
   const mainCheckouts = new Map(
     locations.flatMap(({ path, location }) => {
-      const main = location && mainCheckoutCounterpart(path, location);
+      const main = location && mainCheckoutCounterpart(path, location, sources.get(location.commonDir) ?? null);
       return main ? [[path, main] as const] : [];
     }),
   );
