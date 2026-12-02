@@ -80,7 +80,7 @@ export function repositoryDoctorRuns(
   const shared = (main && projects[main]?.doctorRuns) || {};
   const runs: NonNullable<ProjectRecord['doctorRuns']> = {};
   for (const platform of ['ios', 'android'] as const) {
-    const candidates = [own[platform], shared[platform]].filter((run) => run !== undefined);
+    const candidates = [own[platform], shared[platform]].filter((run) => run != null);
     const run =
       candidates.find(current) ?? candidates.toSorted((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0))[0];
     if (run) runs[platform] = run;
@@ -476,9 +476,12 @@ export async function guideStatus({
   if (projectRoot) {
     const platforms = projectRegistry.selectDoctor(projectRoot).platforms;
     let runs: NonNullable<ProjectRecord['doctorRuns']> | null = null;
+    let own: ProjectRecord['doctorRuns'];
     try {
+      const projects = loadConfig()?.projects ?? {};
+      own = projects[projectRoot]?.doctorRuns;
       runs = repositoryDoctorRuns(
-        loadConfig()?.projects ?? {},
+        projects,
         projectRoot,
         mainCheckoutCounterpart(projectRoot),
         (run) => doctorDueReason(run, running, now) === null,
@@ -489,7 +492,8 @@ export async function guideStatus({
     if (runs) {
       for (const platform of platforms) {
         const run = runs[platform];
-        if (run) recorded.push(run);
+        const ownRun = own?.[platform];
+        if (ownRun) recorded.push(ownRun);
         const reason = doctorDueReason(run, running, now);
         if (reason) doctor.push({ platform, reason });
       }

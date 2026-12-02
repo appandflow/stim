@@ -136,6 +136,16 @@ test.each([
   expect(status?.match(/Doctor is due for ios \((.+?)\)/)?.[1] ?? null).toBe(due);
 });
 
+test('guideStatus in a linked worktree keeps its own older-major doctor run as an upgrade leftover', async () => {
+  const app = linkedWorktreeApp();
+  upsertProject(app.main, { doctorRuns: { ios: run('2.0.0'), android: run('2.0.0') } });
+  upsertProject(app.worktree, { doctorRuns: { ios: run('1.40.0', 1) } });
+  const { fetch } = fakeFetch('2.0.0');
+  const status = await guideStatus({ projectRoot: app.worktree, running: '2.0.0', now: NOW, fetch });
+  expect(status).not.toContain('Doctor is due');
+  expect(status).toContain('doctor last ran with stim 1.40.0');
+});
+
 test('checkForUpdate treats an error status or a body without a version as no answer', async () => {
   for (const response of [
     { ok: false, json: async () => ({ version: '9.0.0' }) },

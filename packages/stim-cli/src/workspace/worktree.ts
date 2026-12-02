@@ -1311,7 +1311,7 @@ export function gitLocationOnDisk(start: string): { path: string; commonDir: str
 
 /**
  * `root`'s folder in the main checkout of its repository, read from disk: null when `root` is in the main checkout,
- * in a worktree of a bare repository, or outside git.
+ * in a worktree of a repository whose Git directory is not named `.git` (bare, or `--separate-git-dir`), or outside git.
  */
 export function mainCheckoutCounterpart(
   root: string,
