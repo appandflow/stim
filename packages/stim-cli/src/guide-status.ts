@@ -424,7 +424,7 @@ function renderGuideStatus({ leftovers, doctor, updates }: GuideStatusFacts): st
     );
   if (doctor.length) {
     const named = doctor.map((due) => `${due.platform} (${due.reason})`).join(' and ');
-    const command = doctor.length === 1 ? `stim doctor --platform ${doctor[0]?.platform}` : 'stim doctor';
+    const command = `stim doctor --platform ${doctor.length === 1 ? doctor[0]?.platform : '<ios|android>'}`;
     lines.push(`  Doctor is due for ${named}.`, `  Run before native work:  ${command}`);
   }
   for (const update of updates) lines.push(`  ${update}`);

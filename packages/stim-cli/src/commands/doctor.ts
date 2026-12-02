@@ -1008,10 +1008,10 @@ export function doctorOp(
       console.log(chalk.bold(`\n${DISCOVERY_TITLE}`));
       for (const line of discoverySection(report.discovery, process.env)) console.log(chalk.dim(line));
 
-      const serverOnly = findings.every(isServerFinding);
+      const projectCosts = findings.some((finding) => finding.level === 'cost' && !isServerFinding(finding));
       console.log(
         chalk.dim(
-          `\n${findings.length} finding(s), ${verdict(findings)}.${serverOnly ? '' : ' Fix relevant "costs time" findings before copying the source checkout into a native worktree.'}${findings.some(isServerFinding) ? ' Doctor reports stim-server problems and never changes a server.' : ''}`,
+          `\n${findings.length} finding(s), ${verdict(findings)}.${projectCosts ? ' Fix relevant "costs time" findings before copying the source checkout into a native worktree.' : ''}${findings.some(isServerFinding) ? ' Doctor reports stim-server problems and never changes a server.' : ''}`,
         ),
       );
       finish();

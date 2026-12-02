@@ -102,6 +102,12 @@ test('guideStatus reads the project at cwd and skips doctor lines outside a proj
   expect(await guideStatus({ projectRoot: notApp, running: '1.4.0', now: NOW, fetch })).toBe(null);
 });
 
+test('guideStatus asks for one platform at a time when both are due', async () => {
+  const { fetch } = fakeFetch('1.4.0');
+  const status = await guideStatus({ projectRoot: appRoot(), running: '1.4.0', now: NOW, fetch });
+  expect(status).toContain('Run before native work:  stim doctor --platform <ios|android>');
+});
+
 test('checkForUpdate treats an error status or a body without a version as no answer', async () => {
   for (const response of [
     { ok: false, json: async () => ({ version: '9.0.0' }) },
