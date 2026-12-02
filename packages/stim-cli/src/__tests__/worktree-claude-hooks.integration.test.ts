@@ -40,7 +40,8 @@ interface Settings {
 const settings = (): Settings => JSON.parse(readFileSync(settingsPath, 'utf-8'));
 const commandsOf = (value: Settings, event: string): string[] =>
   (value.hooks[event] ?? []).flatMap((group) => group.hooks.map((hook) => hook.command));
-const codes = () => claudeHooksFindings(root, env).map((finding) => finding.code);
+const codes = async () => (await claudeHooksFindings(root, env)).map((finding) => finding.code);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 async function repair(answer: boolean | null | ((question: string) => Promise<boolean>), project = root) {
   const questions: string[] = [];
@@ -117,16 +118,16 @@ afterEach(() => {
 });
 
 test('doctor reports the hooks only for a .claude folder or a Claude Code shell', async () => {
-  expect(codes()).toEqual([]);
+  expect(await codes()).toEqual([]);
   expect((await repair(true)).questions).toEqual([]);
   expect(existsSync(settingsPath)).toBe(false);
 
   env.CLAUDECODE = '1';
-  expect(codes()).toEqual(['claude-worktree-hooks-missing']);
+  expect(await codes()).toEqual(['claude-worktree-hooks-missing']);
 
   delete env.CLAUDECODE;
   mkdirSync(join(root, '.claude'));
-  expect(claudeHooksFindings(join(root, 'src'), env).map((finding) => finding.code)).toEqual([
+  expect((await claudeHooksFindings(join(root, 'src'), env)).map((finding) => finding.code)).toEqual([
     'claude-worktree-hooks-missing',
   ]);
 });
@@ -150,12 +151,14 @@ test('the repair writes the hooks only after a yes in a terminal, keeping the re
   ] as const) {
     expect(commandsOf(settings(), event)).toEqual([
       expect.stringMatching(
-        new RegExp(`^cd '${realpathSync(root)}' && '${process.execPath}' '/[^']+' worktree claude-hooks ${action}$`),
+        new RegExp(
+          `^cd '${escapeRegExp(realpathSync(root))}' && '${escapeRegExp(process.execPath)}' '/[^']+' worktree claude-hooks ${action}$`,
+        ),
       ),
     ]);
   }
   expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
-  expect(codes()).toEqual([]);
+  expect(await codes()).toEqual([]);
   expect((await repair(true)).questions).toEqual([]);
 });
 
@@ -172,10 +175,10 @@ test('a hook naming a node or stim that is gone is reported and rewritten', asyn
     }),
   );
 
-  expect(codes()).toEqual(['claude-worktree-hooks-stale']);
+  expect(await codes()).toEqual(['claude-worktree-hooks-stale']);
   await repair(true);
   expect(commandsOf(settings(), 'WorktreeCreate')).toEqual([expect.not.stringContaining('/gone/')]);
-  expect(codes()).toEqual([]);
+  expect(await codes()).toEqual([]);
 });
 
 test('a worktree hook in another settings file Claude Code reads stops the repair', async () => {
@@ -184,7 +187,7 @@ test('a worktree hook in another settings file Claude Code reads stops the repai
   });
   write(root, '.claude/settings.json', shared);
 
-  const [finding] = claudeHooksFindings(root, env);
+  const [finding] = await claudeHooksFindings(root, env);
   expect(finding?.code).toBe('claude-worktree-hooks-foreign');
   expect(finding?.detail).toContain(join(root, '.claude', 'settings.json'));
   expect((await repair(true)).questions).toEqual([]);
@@ -192,7 +195,7 @@ test('a worktree hook in another settings file Claude Code reads stops the repai
 
   rmSync(join(root, '.claude', 'settings.json'));
   write(join(base, 'claude-user'), 'settings.json', shared);
-  expect(codes()).toEqual(['claude-worktree-hooks-foreign']);
+  expect(await codes()).toEqual(['claude-worktree-hooks-foreign']);
 });
 
 test('the create hook adds a warm worktree beside the checkout and prints only its path; remove keeps unsaved work', async () => {
@@ -262,7 +265,7 @@ test("a worktree hook in a monorepo app's own settings stops the repair", async 
     JSON.stringify({ hooks: { WorktreeCreate: [{ hooks: [{ type: 'command', command: 'my-vcs new' }] }] } }),
   );
 
-  expect(claudeHooksFindings(app, { ...env, CLAUDECODE: '1' }).map((finding) => finding.code)).toEqual([
+  expect((await claudeHooksFindings(app, { ...env, CLAUDECODE: '1' })).map((finding) => finding.code)).toEqual([
     'claude-worktree-hooks-foreign',
   ]);
   env.CLAUDECODE = '1';

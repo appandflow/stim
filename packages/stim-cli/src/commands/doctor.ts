@@ -711,7 +711,7 @@ async function assembleDoctorReport(
     doctors.map((doctor) => doctor.inspect),
   );
   findings.unshift(...(await checkWorktreeStorageLayout(context)));
-  findings.push(...claudeHooksFindings(root, env));
+  findings.push(...(await claudeHooksFindings(root, env, operation)));
   if (selected.problem)
     findings.unshift({
       level: 'cost',
