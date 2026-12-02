@@ -58,6 +58,9 @@ its root once the work is merged or abandoned. It releases the simulator, Metro
 and slots; leftover worktrees fill the disk. If you finish before the pull
 request merges, end your final report with the worktree path and that command so
 whoever merges can run it. Stim's cleanup is the safety net, not the plan.
+A harness may lock a worktree it made while its session works there; follow the
+remedy remove prints. If the harness removed the folder itself, still run
+stim worktree remove <path> to reclaim its simulator, port and record.
 
 OWNERSHIP
 

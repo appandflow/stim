@@ -32,6 +32,7 @@ import { countErrorsSinceMarker } from './diagnostics/error-index.ts';
 import { workspaceLogErrorIndex, workspaceLogsDir } from './workspace/paths.ts';
 import { readSupervisorState } from './commands/stop.ts';
 import { projectRegistry } from './integrations/projects.ts';
+import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
 import { detectTutorial, findServerWorkspace, readAppJson } from './workspace/project.ts';
 import { listAllIosSimsAsync, parseSimctlList } from './devices/ios.ts';
 import {
@@ -48,8 +49,10 @@ import {
   gitCommonDirOnDisk,
   gitLocationOnDisk,
   linkedWorktreesOnDisk,
+  mainCheckoutCounterpart,
   nativeCanonicalPath,
   repoRoot,
+  sourceCheckoutOnDisk,
 } from './workspace/worktree.ts';
 import { inPrivacyProtectedFolder, readWorktreeGit } from './workspace/git-summary.ts';
 import { readWorkspaceState, type WorkspaceState } from './workspace/workspace-state.ts';
@@ -179,10 +182,15 @@ function applyHostedAndroidStates(
   }
 }
 
-function doctorRunTimes(proj: ProjectRecord): EnvironmentState['doctorRuns'] {
+function doctorRunTimes(
+  projects: Record<string, ProjectRecord>,
+  path: string,
+  mainCheckouts: Map<string, string>,
+): EnvironmentState['doctorRuns'] {
+  const recorded = repositoryDoctorRuns(projects, path, mainCheckouts.get(path) ?? null);
   const runs: NonNullable<EnvironmentState['doctorRuns']> = {};
   for (const platform of ['ios', 'android'] as const) {
-    const at = proj.doctorRuns?.[platform]?.at;
+    const at = recorded[platform]?.at;
     if (typeof at === 'string') runs[platform] = { at };
   }
   return Object.keys(runs).length ? runs : undefined;
@@ -334,13 +342,14 @@ function heldTestSlots(): Pick<StatusCapacity, 'tests'> {
 async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: string): Promise<StatusSnapshot> {
   const cfg = loadConfig();
   const projects = Object.entries(cfg?.projects || {});
+  const records = Object.fromEntries(projects);
   const iosReads = projects.map(([path]) => probes.hostedIos(hostedIosPlacements(readWorkspaceState(path))));
   const androidReads = projects.map(([path]) =>
     probes.hostedAndroid(hostedAndroidPlacements(readWorkspaceState(path))),
   );
   const macosReads = projects.map(([path]) => probes.hostedMacos(readMacosRecord(path)));
   const cwdRoot = findServerWorkspace(cwd)?.root ?? null;
-  const { worktrees, commonDirs, checkouts } = linkedWorktrees([cwd, ...projects.map(([path]) => path)]);
+  const { worktrees, commonDirs, checkouts, mainCheckouts } = linkedWorktrees([cwd, ...projects.map(([path]) => path)]);
   const checkoutRead = verifiedCheckoutRoots([...new Set(checkouts.values())]);
   checkoutRead.catch(() => {});
   const orphanWorktrees = unprovisionedWorktrees(
@@ -525,7 +534,7 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
       if (workspaceHiddenSetting(proj.settings)) state.hidden = true;
       const tutorial = detectTutorial(readAppJson(path));
       if (tutorial) state.tutorial = tutorial;
-      const doctorRuns = doctorRunTimes(proj);
+      const doctorRuns = doctorRunTimes(records, path, mainCheckouts);
       if (doctorRuns) state.doctorRuns = doctorRuns;
     }
     const physicalDevices = physicalDeviceStates(leaseFiles, parseWorkspaceLeases(saved?.deviceLeases), {
@@ -816,6 +825,7 @@ function linkedWorktrees(paths: string[]): {
   worktrees: WorktreeFacts[];
   commonDirs: string[];
   checkouts: Map<string, string>;
+  mainCheckouts: Map<string, string>;
 } {
   const locations = paths.map((path) => ({ path, location: gitLocationOnDisk(path) }));
   const commonDirs = [...new Set(locations.flatMap(({ location }) => location?.commonDir ?? []))];
@@ -826,7 +836,14 @@ function linkedWorktrees(paths: string[]): {
     const repository = basename(common) === '.git' ? dirname(common) : common;
     return linkedWorktreesOnDisk(common).map((entry) => Object.assign(entry, { repository }));
   });
-  return { worktrees, commonDirs, checkouts };
+  const sources = new Map(commonDirs.map((common) => [common, sourceCheckoutOnDisk(common)]));
+  const mainCheckouts = new Map(
+    locations.flatMap(({ path, location }) => {
+      const main = location && mainCheckoutCounterpart(path, location, sources.get(location.commonDir) ?? null);
+      return main ? [[path, main] as const] : [];
+    }),
+  );
+  return { worktrees, commonDirs, checkouts, mainCheckouts };
 }
 
 function workspaceBuilds(

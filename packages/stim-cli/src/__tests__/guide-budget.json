@@ -1,14 +1,14 @@
 {
   "unit": "bytes of UTF-8 text printed by stim guide without the status block; the skill is the file size",
-  "skill": 1000,
+  "skill": 1125,
   "index": 2112,
-  "reactNativePath": 13177,
+  "reactNativePath": 13523,
   "defaults": {
     "section": 10000,
     "topic": 16000
   },
   "topics": {
-    "agent": 4230,
+    "agent": 4460,
     "errors": 5000,
     "api": 30850,
     "metro": 27786,
@@ -28,7 +28,7 @@
     "agent phone": 1000,
     "facts payloads": 40000,
     "facts gc": 26690,
-    "facts status": 53284,
+    "facts status": 53301,
     "facts stats": 10500,
     "lifecycle hosted-android": 12500,
     "lifecycle hosted-ios": 23750,

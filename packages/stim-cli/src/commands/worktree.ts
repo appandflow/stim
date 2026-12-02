@@ -1944,6 +1944,52 @@ async function archiveBeforeRemoval(
   }
 }
 
+// Claude Code's worktree tool locks the worktree its session or subagent works in with the reason
+// `claude session|agent <id> (pid <pid>[ start <time>])`, and blocks `git -C <shared checkout>` from that session.
+const CLAUDE_CODE_LOCK = /^claude (session|agent) (.+) \(pid (\d+)(?: start .+)?\)$/;
+
+function inWorktreeRepository(root: string, cwd: string): boolean {
+  const top = nativeCanonicalPath(root);
+  let dir = nativeCanonicalPath(cwd);
+  if (!isPathPrefix(top, dir)) return false;
+  for (; dir !== top && dirname(dir) !== dir; dir = dirname(dir)) if (existsSync(join(dir, '.git'))) return false;
+  return true;
+}
+
+function refuseLockedWorktree(
+  path: string,
+  reason: string | undefined,
+  source: string,
+  operation: StimContext | undefined,
+  output: RemovalOutput,
+): void {
+  const fromInside = inWorktreeRepository(path, operation?.cwd ?? process.cwd())
+    ? `git worktree unlock ${shellQuoted(path)}`
+    : null;
+  const fromSource = `git -C ${shellQuoted(source)} worktree unlock ${shellQuoted(path)}`;
+  const claude = reason === undefined ? null : CLAUDE_CODE_LOCK.exec(reason);
+  if (claude) {
+    output.error(
+      chalk.red(
+        `Refusing to remove ${path}: Claude Code ${claude[1]} ${claude[2]} (pid ${claude[3]}) has it locked while it works there.`,
+      ),
+    );
+    output.error(
+      chalk.dim(
+        fromInside
+          ? `If this is that ${claude[1]}, unlock it, then retry: ${fromInside}`
+          : `From that ${claude[1]}, run git worktree unlock ${shellQuoted(path)} in the worktree, then retry. Once it has ended, unlock it from here, then retry: ${fromSource}`,
+      ),
+    );
+  } else {
+    output.error(
+      chalk.red(`Refusing to remove ${path}: git has it locked${reason === undefined ? '' : ` (${reason})`}.`),
+    );
+    output.error(chalk.dim(`Unlock it, then retry: ${fromInside ?? fromSource}`));
+  }
+  output.fail();
+}
+
 export async function removeWorktreeTarget(target: string | undefined, opts: RemoveOptions = {}): Promise<boolean> {
   let removed = false;
   await runRemove(target, opts, () => {
@@ -2174,11 +2220,7 @@ async function removeOrRefuse(
   }
   path = entry.path;
   if (entry.locked) {
-    output.error(chalk.red(`Refusing to remove ${path}: git has it locked.`));
-    output.error(
-      chalk.dim(`Unlock it, then retry: git -C ${shellQuoted(source.path)} worktree unlock ${shellQuoted(path)}`),
-    );
-    output.fail();
+    refuseLockedWorktree(path, entry.lockedReason, source.path, opts.operation, output);
     return;
   }
   if (refusedLocation(worktrees, path, output)) return;

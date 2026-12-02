@@ -1,7 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { getConfigDir, getProject, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
+import { getConfigDir, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
+import { mainCheckoutCounterpart } from './workspace/worktree.ts';
+import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
 import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
 import { loadServerCli } from './server-cli.ts';
@@ -457,15 +459,24 @@ export async function guideStatus({
   if (projectRoot) {
     const platforms = projectRegistry.selectDoctor(projectRoot).platforms;
     let runs: NonNullable<ProjectRecord['doctorRuns']> | null = null;
+    let own: ProjectRecord['doctorRuns'];
     try {
-      runs = getProject(projectRoot)?.doctorRuns ?? {};
+      const projects = loadConfig()?.projects ?? {};
+      own = projects[projectRoot]?.doctorRuns;
+      runs = repositoryDoctorRuns(
+        projects,
+        projectRoot,
+        mainCheckoutCounterpart(projectRoot),
+        (run) => doctorDueReason(run, running, now) === null,
+      );
     } catch {
       // A corrupt config refuses every stateful command with its remedy; the guide still prints.
     }
     if (runs) {
       for (const platform of platforms) {
         const run = runs[platform];
-        if (run) recorded.push(run);
+        const ownRun = own?.[platform];
+        if (ownRun) recorded.push(ownRun);
         const reason = doctorDueReason(run, running, now);
         if (reason) doctor.push({ platform, reason });
       }
