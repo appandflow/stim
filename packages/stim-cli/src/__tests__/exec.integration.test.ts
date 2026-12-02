@@ -457,34 +457,87 @@ test('a cancelled child whose pipes close after the stalled event loop resumes i
   ).resolves.toBeUndefined();
 }, 30_000);
 
+async function outputAtLeaderExit(
+  args: string[],
+  file: string = process.execPath,
+): Promise<{ output: string; ms: number }> {
+  resetExecutor();
+  const started = Date.now();
+  const output = await getExecutor().runFileAsync(file, args, {
+    timeoutMs: 60_000,
+    signal: new AbortController().signal,
+    cleanupOnExit: true,
+    untrimmed: true,
+    onSpawn: (child) => {
+      child.stdout?.pause();
+      child.once('exit', () => setTimeout(() => child.stdout?.resume(), 300));
+    },
+  });
+  return { output, ms: Date.now() - started };
+}
+
 test.each([
-  ['keeps output the leader wrote before exiting that was not read yet', '', 'x'.repeat(16 * 1024)],
+  [
+    'keeps output split between Node and the OS pipe when the leader exits',
+    `process.stdout.write('x'.repeat(96 * 1024))`,
+    'x'.repeat(96 * 1024),
+  ],
   [
     'returns once a child the leader left holding its stdout is stopped, not at the timeout',
-    `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref();`,
+    `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'ignore'] }).unref(); process.stdout.write('ready')`,
     'ready',
   ],
 ])(
   'cleanup at leader exit %s',
-  async (_, helper, expected) => {
-    resetExecutor();
-    const started = Date.now();
-    const output = await getExecutor().runFileAsync(
-      process.execPath,
-      ['-e', `${helper} process.stdout.write(${JSON.stringify(expected)})`],
-      {
-        timeoutMs: 60_000,
-        signal: new AbortController().signal,
-        cleanupOnExit: true,
-        untrimmed: true,
-        onSpawn: (child) => {
-          child.stdout?.pause();
-          child.once('exit', () => setTimeout(() => child.stdout?.resume(), 300));
-        },
-      },
-    );
+  async (_, script, expected) => {
+    const { output, ms } = await outputAtLeaderExit(['-e', script]);
     expect(output).toBe(expected);
-    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(ms).toBeLessThan(10_000);
+  },
+  30_000,
+);
+
+const detachedWriter = (code: string) =>
+  `require('node:child_process').spawn(process.execPath, ['-e', '${code}'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref();`;
+
+test.skipIf(process.platform === 'win32')(
+  'cleanup at leader exit leaves out a write a detached descendant makes after the leader was reaped',
+  async () => {
+    const { output } = await outputAtLeaderExit([
+      '-e',
+      `${detachedWriter(`const t = setInterval(() => { try { process.kill(' + process.pid + ', 0) } catch { clearInterval(t); setTimeout(() => process.stdout.write("late"), 50) } }, 5)`)} process.stdout.write('{"ok":true}')`,
+    ]);
+    expect(output).toBe('{"ok":true}');
+  },
+  30_000,
+);
+
+test.skipIf(process.platform === 'win32')(
+  'cleanup at leader exit does not keep reading a detached descendant its reads unblock',
+  async () => {
+    const { output } = await outputAtLeaderExit([
+      '-e',
+      `process.stdout.write('{"ok":true}'); const h = require('node:child_process').spawn(process.execPath, ['-e', 'process.stderr.write("go"); process.stdout.write("y".repeat(8 << 20))'], { detached: true, stdio: ['ignore', 'inherit', 'pipe'] }); h.unref(); h.stderr.once('data', () => { h.stderr.destroy(); setTimeout(() => {}, 100) })`,
+    ]);
+    expect(output.startsWith('{"ok":true}')).toBe(true);
+    expect(output.length).toBeLessThan(1 << 20);
+  },
+  30_000,
+);
+
+test.skipIf(process.platform !== 'darwin')(
+  'cleanup at leader exit keeps output beyond one exit read when the leader raised its socket buffer',
+  async () => {
+    const { output } = await outputAtLeaderExit(
+      [
+        '-MSocket',
+        '-e',
+        'setsockopt(STDOUT, SOL_SOCKET, SO_SNDBUF, pack("i", 4 << 20)) or die $!; $| = 1; print "x" x (3 << 20), "end"',
+      ],
+      '/usr/bin/perl',
+    );
+    expect(output.length).toBe((3 << 20) + 3);
+    expect(output.endsWith('end')).toBe(true);
   },
   30_000,
 );

@@ -4,7 +4,8 @@ import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readSync, rmSync } from 'node:fs';
+import type { Readable } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -159,7 +160,7 @@ export interface ExecOptions {
   detachedSilent?: boolean;
   /** `runFileAsync` only: put the Windows child tree in a kill-on-close Job Object. */
   containProcessTree?: boolean;
-  /** `runFileAsync` with a cancellation signal: begin verified tree cleanup at leader exit, before inherited pipes close. */
+  /** `runFileAsync` with a cancellation signal: at leader exit, keep only the output its pipes already hold (POSIX; Windows waits up to 1 s for them to close) and begin verified tree cleanup, before inherited pipes close. */
   cleanupOnExit?: boolean;
   /**
    * Exact values replaced with `***` in every string field of a thrown error.
@@ -205,6 +206,31 @@ export function observeDetachedChildren(observer: DetachedChildObserver | null):
 const MAX_BUFFER = 64 * 1024 * 1024;
 const REPORT_CHILD_EXIT_CAP_MS = 15_000;
 const EXIT_OUTPUT_DRAIN_MS = 1000;
+const EXIT_READ_BYTES = 1024 * 1024;
+
+// Node has no public way to read what a child pipe holds without waiting for EOF, which a process outside
+// the group can hold back. libuv gives the child its stdio as a nonblocking Unix stream socketpair, and one
+// read of a stream socket returns what is queued, up to its size (1 MiB is above the default socket buffers
+// on macOS and Linux), so a single read takes what the pipe held without chasing a writer it unblocks. The
+// stream then ends the way Node's onStreamRead ends it on EOF. A read that fills the buffer may have left
+// output queued, so that stream keeps reading until the close-wait. A process that escaped the group and
+// writes between the leader's exit and its exit event still lands in the output.
+function endAtExit(stream: Readable | null): void {
+  if (!stream || stream.destroyed || stream.readableEnded) return;
+  const handle: { fd?: number; readStop(): number } | undefined = Reflect.get(stream, '_handle');
+  const fd = handle?.fd;
+  if (!handle || fd === undefined || fd < 0) return;
+  const chunk = Buffer.allocUnsafe(EXIT_READ_BYTES);
+  let read = 0;
+  try {
+    read = readSync(fd, chunk);
+  } catch {}
+  if (read > 0) stream.push(Buffer.from(chunk.subarray(0, read)));
+  if (read === EXIT_READ_BYTES || stream.destroyed) return;
+  handle.readStop();
+  stream.push(null);
+  stream.read(0);
+}
 
 // Windows PowerShell 5.1 took up to 9.5 s to start on a fresh GitHub-hosted runner and 2.2 s to exit after
 // its child closed (#4102), so a contained child's budget covers only the child, between these markers.
@@ -395,8 +421,12 @@ function reportChild(
     throw error;
   };
   let cancelled: Promise<void> | undefined;
-  const cancel = (reason?: CancelReason) =>
-    (cancelled ??= (async () => {
+  const cancel = (reason?: CancelReason) => {
+    if (reason === 'exit' && !cancelled && !ended && process.platform !== 'win32') {
+      endAtExit(child.stdout);
+      endAtExit(child.stderr);
+    }
+    return (cancelled ??= (async () => {
       cancelledAt = performance.now();
       cancelReason =
         reason ??
@@ -548,6 +578,7 @@ function reportChild(
       if (!compilerGrace || (error instanceof Error && 'reportCleanup' in error)) throw error;
       refuse(`Could not settle the compiler group for ${named}: ${String(error)}.`, 'unverified');
     }));
+  };
   if (report) trackReportResource(context, closed, cancel, signal, undefined, cleanupSettled);
   else {
     const abort = () => {
