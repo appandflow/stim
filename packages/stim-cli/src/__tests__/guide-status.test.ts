@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { daemonClaimRoot, legacyDaemonSocket, UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
@@ -100,6 +101,67 @@ test('guideStatus reads the project at cwd and skips doctor lines outside a proj
   mkdirSync(notApp);
   writeFileSync(join(notApp, 'package.json'), JSON.stringify({ name: 'monorepo' }));
   expect(await guideStatus({ projectRoot: notApp, running: '1.4.0', now: NOW, fetch })).toBe(null);
+});
+
+function linkedWorktreeApp(): { main: string; worktree: string } {
+  const repo = join(home, 'repo');
+  const main = join(repo, 'apps', 'app');
+  mkdirSync(main, { recursive: true });
+  writeFileSync(join(main, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+  git('init', '-q', '-b', 'main');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  git('worktree', 'add', '-q', '-b', 'feature', join(home, 'feature'));
+  return { main: realpathSync.native(main), worktree: realpathSync.native(join(home, 'feature', 'apps', 'app')) };
+}
+
+const run = (version: string, daysAgo = 0) => ({
+  at: new Date(NOW.getTime() - daysAgo * DAY).toISOString(),
+  version,
+});
+
+test.each([
+  { name: 'a current run', main: run('1.4.0'), own: undefined, due: null },
+  { name: 'a stale run', main: run('1.3.0'), own: undefined, due: 'last run with stim 1.3.0' },
+  { name: 'a newer stale run while its own run is current', main: run('1.3.0'), own: run('1.4.0', 1), due: null },
+])('guideStatus in a linked worktree whose main checkout has $name', async ({ main, own, due }) => {
+  const app = linkedWorktreeApp();
+  if (main) upsertProject(app.main, { doctorRuns: { ios: main, android: main } });
+  if (own) upsertProject(app.worktree, { doctorRuns: { ios: own, android: own } });
+  const { fetch } = fakeFetch('1.4.0');
+  const status = await guideStatus({ projectRoot: app.worktree, running: '1.4.0', now: NOW, fetch });
+  expect(status?.match(/Doctor is due for ios \((.+?)\)/)?.[1] ?? null).toBe(due);
+});
+
+test('guideStatus in a worktree of a bare repository takes doctor from the worktree on its HEAD branch', async () => {
+  const seed = join(home, 'seed');
+  mkdirSync(join(seed, 'apps', 'app'), { recursive: true });
+  writeFileSync(join(seed, 'apps', 'app', 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-q', '-m', 'init');
+  const bare = join(home, 'repo.git');
+  execFileSync('git', ['clone', '-q', '--bare', seed, bare], { stdio: 'ignore' });
+  git(bare, 'worktree', 'add', '-q', join(home, 'main'), 'main');
+  git(bare, 'worktree', 'add', '-q', '-b', 'feature', join(home, 'feature'));
+  const app = (name: string) => realpathSync.native(join(home, name, 'apps', 'app'));
+  upsertProject(app('main'), { doctorRuns: { ios: run('1.4.0'), android: run('1.4.0') } });
+  const { fetch } = fakeFetch('1.4.0');
+  expect(await guideStatus({ projectRoot: app('feature'), running: '1.4.0', now: NOW, fetch })).toBe(null);
+});
+
+test('guideStatus in a linked worktree keeps its own older-major doctor run as an upgrade leftover', async () => {
+  const app = linkedWorktreeApp();
+  upsertProject(app.main, { doctorRuns: { ios: run('2.0.0'), android: run('2.0.0') } });
+  upsertProject(app.worktree, { doctorRuns: { ios: run('1.40.0', 1) } });
+  const { fetch } = fakeFetch('2.0.0');
+  const status = await guideStatus({ projectRoot: app.worktree, running: '2.0.0', now: NOW, fetch });
+  expect(status).not.toContain('Doctor is due');
+  expect(status).toContain('doctor last ran with stim 1.40.0');
 });
 
 test('checkForUpdate treats an error status or a body without a version as no answer', async () => {

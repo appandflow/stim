@@ -1311,6 +1311,56 @@ export function gitLocationOnDisk(start: string): { path: string; commonDir: str
   }
 }
 
+/**
+ * The worktree that has a bare repository's HEAD branch checked out, read from disk: the source checkout
+ * `selectSourceCheckout` picks, or null when no single live worktree has that branch.
+ */
+function bareSourceOnDisk(commonDir: string): string | null {
+  try {
+    const head = branchOf(readFileSync(join(commonDir, 'HEAD'), 'utf-8').trim());
+    if (!head) return null;
+    const admin = join(commonDir, 'worktrees');
+    const matches = readdirSync(admin).flatMap((id) => {
+      try {
+        if (branchOf(readFileSync(join(admin, id, 'HEAD'), 'utf-8').trim()) !== head) return [];
+        return [
+          realpathSync.native(
+            dirname(resolve(admin, id, nativePath(readFileSync(join(admin, id, 'gitdir'), 'utf-8').trim()))),
+          ),
+        ];
+      } catch {
+        return [];
+      }
+    });
+    return matches.length === 1 ? (matches[0] ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The source checkout of the repository at `commonDir`, read from disk: see `mainCheckoutCounterpart`. */
+export function sourceCheckoutOnDisk(commonDir: string): string | null {
+  return basename(commonDir) === '.git' ? dirname(commonDir) : bareSourceOnDisk(commonDir);
+}
+
+/**
+ * `root`'s folder in the source checkout of its repository, read from disk: the main checkout, or for a bare
+ * repository the worktree on its HEAD branch. Null when `root` is in the source checkout, when no source checkout
+ * can be named (a detached or ambiguous bare HEAD), or outside git.
+ */
+export function mainCheckoutCounterpart(
+  root: string,
+  location: { path: string; commonDir: string } | null = gitLocationOnDisk(root),
+  main: string | null = location && sourceCheckoutOnDisk(location.commonDir),
+): string | null {
+  if (!location || !main || main === location.path) return null;
+  try {
+    return join(main, relative(location.path, realpathSync.native(root)));
+  } catch {
+    return null;
+  }
+}
+
 export type SourceCheckout = { path: string } | { refusal: string };
 
 export function selectSourceCheckout(entries: WorktreeEntry[], bareHead: string | null): SourceCheckout {
