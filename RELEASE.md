@@ -511,8 +511,8 @@ preparation, `git status --short` may show only the draft
 ## Prerelease channel
 
 Every push to `main` also starts the `Release` workflow's `next-publish` job,
-which publishes the head of `main` to the `next` dist-tag. Testers install it
-with:
+which publishes the newest commit on `main` that passed its gate to the `next`
+dist-tag. Testers install it with:
 
 ```bash
 npm install --global stim@next
@@ -528,25 +528,33 @@ npm install --global stim@next
   instead; the workflow refuses a file that is not `X.Y.0` or is below the
   minor bump. Delete the file in the candidate version commit of that release.
 - **Throttle.** The job waits until `NEXT_THROTTLE_MINUTES` (5) after the
-  current `next` was published, then publishes whatever is the head of `main`
+  current `next` was published, then selects a commit from the head of `main`
   at that moment. GitHub keeps one run active and one pending, so under
   constant merges a commit reaches `next` within about the throttle plus one
-  publish. A head already published is skipped. An hourly schedule is a
-  safety net, and Actions -> Release -> Run workflow on `main` publishes
-  without waiting.
-- **Gate.** The job publishes a head on which the CI jobs `test (node 22)`,
-  `test (node 24)` and `published runtime (node 22.12.0)` passed. It also
-  accepts a passing `merge gate` check on that commit, which only a merge
-  queue run leaves; `main` has no merge queue, so pull requests land by
-  auto-merge and the CI jobs decide. It runs no tests of its own. Those CI
-  jobs are still running when the push starts the job, so a push usually
-  waits for the hourly schedule or a dispatch.
+  publish. An hourly schedule is a safety net, and Actions -> Release -> Run
+  workflow on `main` publishes without waiting.
+- **Gate.** A commit passes when the CI jobs `test (node 22)`,
+  `test (node 24)` and `published runtime (node 22.12.0)` passed on it, or a
+  `merge gate` check did, which only a merge queue run leaves; `main` has no
+  merge queue, so pull requests land by auto-merge and the CI jobs decide.
+  `scripts/next-publish-commit.mjs` walks first parents back from the head,
+  over commits whose jobs CI skipped (a change only to paths its `push`
+  trigger excludes, such as `website/docs/` or `apps/desktop/`), cancelled,
+  failed or is still running, and publishes the first that passed. It stops
+  at the commit `next` already carries, after 50 commits, and when a version
+  file (`packages/stim-cli/package.json` or `.github/next-version`) changed
+  between that commit and the head, so a version commit waits for its own
+  gate. It never publishes a commit older than the one `next` carries. The
+  job runs no tests of its own. CI runs every push to `main` to completion,
+  so each commit gets a result; a push's own jobs are still running when it
+  starts the job, so that commit usually waits for the hourly schedule or a
+  dispatch.
 - **Guards.** The job runs only on `main` of this repository, refuses a
   version without the `-next.` suffix and publishes only with `--tag next`.
   It never touches `latest`, so the stable dist-tag logic in section 1 is
   unaffected.
 - **Release candidates.** A candidate also publishes to `next`. While the
-  packages on `main` carry a prerelease version (from the candidate's version
+  packages at the head of `main` carry a prerelease version (from the candidate's version
   commit until the stable one), the job publishes nothing, so `next` stays on
   the candidate and its `smoke` check of `dist-tags.next` is not raced. A
   channel run that resolved `main` before the candidate's version commit can
