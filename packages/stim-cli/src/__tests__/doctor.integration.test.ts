@@ -1998,6 +1998,58 @@ test.each(['win32', 'linux'] as const)('doctor --platform ios on a %s host runs 
   expect(titles).toContain(`iOS runs on a remote Mac or through EAS on this ${host} host`);
 });
 
+test('plain doctor names what to fix on its first and last lines, around the checkout listing', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-'));
+  const home = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-home-'));
+  process.env.STIM_HOME = home;
+  const cwd = process.cwd();
+  const logs: string[] = [];
+  const originalLog = console.log;
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'app', dependencies: { 'react-native': '*' } }));
+  writeFileSync(join(project, 'package-lock.json'), '{}');
+  mkdirSync(join(project, 'ios'));
+  setExecutor({
+    run: () => '',
+    runQuiet: () => null,
+    runFile: (_file: string, args: string[]) =>
+      args.some((arg) => arg.endsWith('fingerprint-precompute.mjs')) ? '[]' : '',
+    runFileQuiet: () => null,
+    spawn: () => {
+      throw new Error('unexpected spawn');
+    },
+  });
+  const doctor = doctorOp(() => testStimVersions, 'linux');
+  console.log = (msg) => logs.push(String(msg));
+  process.chdir(project);
+  try {
+    await runCli(doctor, ['--platform', 'ios'], { version: '1.2.3' });
+  } finally {
+    process.chdir(cwd);
+    console.log = originalLog;
+    resetExecutor();
+    delete process.env.STIM_HOME;
+    rmSync(home, { recursive: true, force: true });
+    rmSync(project, { recursive: true, force: true });
+  }
+  const missing = 'The source checkout has no installed dependencies';
+  const listing = logs.findIndex((line) => line.includes('Checkouts Stim does not fully manage'));
+  expect(logs.slice(0, 2).join('\n')).toMatch(new RegExp(`result +\\d+ to fix: .*${missing}`));
+  expect(listing).toBeGreaterThan(1);
+  expect(logs.at(-1)).toContain(missing);
+});
+
+test('doctor with a positional platform points at --platform', async () => {
+  await expect(
+    runCli(
+      doctorOp(() => testStimVersions),
+      ['ios'],
+      { version: '1.2.3' },
+    ),
+  ).rejects.toThrow(
+    "error: too many arguments for 'doctor'. Expected 0 arguments but got 1: ios. Pass a platform as --platform ios.",
+  );
+});
+
 test('on win32 doctor flags CR bytes in ios/.xcode.env whatever core.autocrlf says', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-xcode-env-crlf-'));
   const gitCalls: string[][] = [];

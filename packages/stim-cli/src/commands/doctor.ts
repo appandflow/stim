@@ -250,6 +250,12 @@ function canonicalOrSelf(path: string): string {
 
 const DISCOVERY_TITLE = 'Checkouts Stim does not fully manage';
 
+function verdict(findings: readonly Finding[]): string {
+  const costs = findings.filter((finding) => finding.level === 'cost');
+  if (!costs.length) return `${findings.length} note(s)`;
+  return `${costs.length} to fix: ${costs.map((finding) => finding.title).join('; ')}`;
+}
+
 function discoverySection(report: DiscoveryReport, env: NodeJS.ProcessEnv): string[] {
   const lines =
     report.scan.status === 'absent' && isScopedHome(env)
@@ -976,6 +982,8 @@ export function doctorOp(
           '',
           DISCOVERY_TITLE,
           ...discoverySection(report.discovery, process.env),
+          '',
+          `Doctor (${doctorTarget(opts.platform)}): PASS, 0 findings.`,
         ];
         for (const [index, line] of lines.entries()) {
           if (index === 1) console.log(chalk.green(line));
@@ -988,6 +996,7 @@ export function doctorOp(
 
       const ordered = findings.toSorted((a, b) => (a.level === b.level ? 0 : a.level === 'cost' ? -1 : 1));
       console.log(chalk.bold(`Doctor (${doctorTarget(opts.platform)})`));
+      console.log(chalk.yellow(phaseLine('result', verdict(findings))));
       for (const line of [...stimVersionLines(stim), ...pressureLines(report.pressure), ...maintenanceLines])
         console.log(chalk.dim(line));
       if (toolchain) {
@@ -1009,10 +1018,10 @@ export function doctorOp(
       console.log(chalk.bold(`\n${DISCOVERY_TITLE}`));
       for (const line of discoverySection(report.discovery, process.env)) console.log(chalk.dim(line));
 
-      const serverOnly = findings.every(isServerFinding);
+      const projectCosts = findings.some((finding) => finding.level === 'cost' && !isServerFinding(finding));
       console.log(
         chalk.dim(
-          `\n${findings.length} finding(s).${serverOnly ? '' : ' Fix relevant "costs time" findings before copying the source checkout into a native worktree.'}${findings.some(isServerFinding) ? ' Doctor reports stim-server problems and never changes a server.' : ''}`,
+          `\n${findings.length} finding(s), ${verdict(findings)}.${projectCosts ? ' Fix relevant "costs time" findings before copying the source checkout into a native worktree.' : ''}${findings.some(isServerFinding) ? ' Doctor reports stim-server problems and never changes a server.' : ''}`,
         ),
       );
       finish();

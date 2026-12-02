@@ -426,8 +426,13 @@ function renderGuideStatus({ leftovers, doctor, updates }: GuideStatusFacts): st
     );
   if (doctor.length) {
     const named = doctor.map((due) => `${due.platform} (${due.reason})`).join(' and ');
-    const command = doctor.length === 1 ? `stim doctor --platform ${doctor[0]?.platform}` : 'stim doctor';
-    lines.push(`  Doctor is due for ${named}.`, `  Run before native work:  ${command}`);
+    const commands = doctor.map((due) => `stim doctor --platform ${due.platform}`);
+    lines.push(
+      `  Doctor is due for ${named}.`,
+      ...(commands.length === 1
+        ? [`  Run before native work:  ${commands[0]}`]
+        : ['  Run before native work, for the platform you build:', ...commands.map((command) => `    ${command}`)]),
+    );
   }
   for (const update of updates) lines.push(`  ${update}`);
   if (!lines.length) return null;
