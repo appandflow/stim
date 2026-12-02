@@ -1948,6 +1948,14 @@ async function archiveBeforeRemoval(
 // `claude session|agent <id> (pid <pid>[ start <time>])`, and blocks `git -C <shared checkout>` from that session.
 const CLAUDE_CODE_LOCK = /^claude (session|agent) (.+) \(pid (\d+)(?: start .+)?\)$/;
 
+function inWorktreeRepository(root: string, cwd: string): boolean {
+  const top = nativeCanonicalPath(root);
+  let dir = nativeCanonicalPath(cwd);
+  if (!isPathPrefix(top, dir)) return false;
+  for (; dir !== top && dirname(dir) !== dir; dir = dirname(dir)) if (existsSync(join(dir, '.git'))) return false;
+  return true;
+}
+
 function refuseLockedWorktree(
   path: string,
   reason: string | undefined,
@@ -1955,7 +1963,7 @@ function refuseLockedWorktree(
   operation: StimContext | undefined,
   output: RemovalOutput,
 ): void {
-  const fromInside = isPathPrefix(nativeCanonicalPath(path), nativeCanonicalPath(operation?.cwd ?? process.cwd()))
+  const fromInside = inWorktreeRepository(path, operation?.cwd ?? process.cwd())
     ? `git worktree unlock ${shellQuoted(path)}`
     : null;
   const fromSource = `git -C ${shellQuoted(source)} worktree unlock ${shellQuoted(path)}`;

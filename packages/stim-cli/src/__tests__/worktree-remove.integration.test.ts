@@ -1480,6 +1480,13 @@ test.each([
     unlock: 'target',
   },
   {
+    name: "a Claude Code session's lock, run from a repository nested in the worktree",
+    reason: 'claude session 7f3e-1 (pid 4242)',
+    from: 'nested',
+    refusal: 'Claude Code session 7f3e-1 (pid 4242) has it locked while it works there.',
+    unlock: 'source',
+  },
+  {
     name: "a Claude Code subagent's lock, run from outside",
     reason: 'claude agent a1b2 (pid 77)',
     from: 'base',
@@ -1501,7 +1508,8 @@ test.each([
         simctlJson([{ udid: 'U1', name: 'stim-x', state: 'Shutdown', isAvailable: true }]),
       );
       mkdirSync(join(wt, 'sub'));
-      const cwd = from === 'root' ? wt : from === 'subfolder' ? join(wt, 'sub') : base;
+      git('git init -q nested', wt);
+      const cwd = from === 'base' ? base : from === 'root' ? wt : join(wt, from === 'subfolder' ? 'sub' : 'nested');
       process.chdir(cwd);
 
       console.error = (m) => errs.push(String(m));
@@ -1529,7 +1537,7 @@ test.each([
         .split('\n\n')
         .filter((block) => block.includes('\nlocked'))
         .map((block) => block.split('\n')[0]);
-      expect(locked).toEqual([`worktree ${other}`]);
+      expect(locked).toEqual([`worktree ${other.replaceAll('\\', '/')}`]);
     } finally {
       console.error = originalError;
       process.chdir(originalCwd);
