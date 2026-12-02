@@ -2048,6 +2048,13 @@ test('doctor with a positional platform points at --platform', async () => {
   ).rejects.toThrow(
     "error: too many arguments for 'doctor'. Expected 0 arguments but got 1: ios. Pass a platform as --platform ios.",
   );
+  await expect(
+    runCli(
+      doctorOp(() => testStimVersions),
+      ['--platform', 'ios', 'android'],
+      { version: '1.2.3' },
+    ),
+  ).rejects.toThrow('got 1: android. --platform takes one platform; leave it out to check every platform.');
 });
 
 test('on win32 doctor flags CR bytes in ios/.xcode.env whatever core.autocrlf says', async () => {
