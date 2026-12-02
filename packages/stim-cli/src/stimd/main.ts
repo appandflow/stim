@@ -2484,6 +2484,7 @@ async function runStimdInner(
     }
     markSegment('tick passes');
     const tickStarted = performance.now();
+    const contactSince = lastContact;
     const replying = tickReplies;
     tickReplies = [];
     const maintaining = lane.running();
@@ -2658,7 +2659,8 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle = !alive && !pending && !wentDormant && Date.now() - lastContact >= tickMs;
+    const idle =
+      !alive && !pending && !wentDormant && lastContact === contactSince && Date.now() - lastContact >= tickMs;
     emptyTicks = countIdleTicks(idle, logsRunning(), emptyTicks);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));
