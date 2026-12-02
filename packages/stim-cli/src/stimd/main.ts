@@ -1658,6 +1658,7 @@ async function runStimdInner(
     let buffer = Buffer.alloc(0);
     let framed = false;
     let kind: unknown;
+    let contacts = true;
     socket.on('error', () => drop(socket));
     socket.on('close', () => {
       markSegment('connection closed');
@@ -1709,12 +1710,13 @@ async function runStimdInner(
           // compat end
           framed = true;
           kind = message.kind;
+          contacts = message.net !== true;
           if (kind === 'desktop') maybeUpdate('Stim Desktop connected', ASKED_MS);
-          lastContact = Date.now();
+          if (contacts) lastContact = Date.now();
           reply({ op: 'hello', kind: 'stimd', pid: process.pid, build, version: identity.version });
           continue;
         }
-        lastContact = Date.now();
+        if (contacts) lastContact = Date.now();
         const { op } = message;
         markSegment(typeof op === 'string' ? `op ${op.slice(0, 40)}` : 'op');
         if (refusesSealedOperation(sealed, op)) {
@@ -2484,7 +2486,6 @@ async function runStimdInner(
     }
     markSegment('tick passes');
     const tickStarted = performance.now();
-    const contactSince = lastContact;
     const replying = tickReplies;
     tickReplies = [];
     const maintaining = lane.running();
@@ -2659,7 +2660,7 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle = !alive && !pending && !wentDormant && Date.now() - contactSince >= tickMs;
+    const idle = !alive && !pending && !wentDormant && Date.now() - lastContact >= tickMs;
     emptyTicks = countIdleTicks(idle, logsRunning(), emptyTicks);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));
