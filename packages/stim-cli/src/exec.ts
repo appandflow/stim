@@ -204,6 +204,7 @@ export function observeDetachedChildren(observer: DetachedChildObserver | null):
 
 const MAX_BUFFER = 64 * 1024 * 1024;
 const REPORT_CHILD_EXIT_CAP_MS = 15_000;
+const EXIT_OUTPUT_DRAIN_MS = 1000;
 
 // Windows PowerShell 5.1 took up to 9.5 s to start on a fresh GitHub-hosted runner and 2.2 s to exit after
 // its child closed (#4102), so a contained child's budget covers only the child, between these markers.
@@ -513,6 +514,7 @@ function reportChild(
           }
         }
       }
+      if (cancelReason === 'exit') await drainReadable(child, () => ended);
       child.stdin?.destroy();
       child.stdout?.destroy();
       child.stderr?.destroy();
@@ -555,6 +557,23 @@ function reportChild(
     if (callerSignal.aborted) abort();
   }
   return { cancel, closed, left: () => left };
+}
+
+async function drainReadable(child: ChildProcess, closed: () => boolean): Promise<void> {
+  let read = 0;
+  const count = (chunk: Buffer) => {
+    read += chunk.length;
+  };
+  child.stdout?.on('data', count);
+  child.stderr?.on('data', count);
+  const deadline = performance.now() + EXIT_OUTPUT_DRAIN_MS;
+  let before: number;
+  do {
+    before = read;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  } while (!closed() && read !== before && performance.now() < deadline);
+  child.stdout?.off('data', count);
+  child.stderr?.off('data', count);
 }
 
 export async function spawnManagedCapture(

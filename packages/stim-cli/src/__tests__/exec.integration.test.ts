@@ -456,3 +456,34 @@ test('a cancelled child whose pipes close after the stalled event loop resumes i
     }),
   ).resolves.toBeUndefined();
 }, 30_000);
+
+test.each([
+  ['keeps output the leader wrote before exiting that was not read yet', '', 'x'.repeat(16 * 1024)],
+  [
+    'leaves out a write a detached descendant makes after the leader exited',
+    `require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => process.stdout.write("late"), 250)'], { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }).unref();`,
+    '{"ok":true}',
+  ],
+])(
+  'cleanup at leader exit %s',
+  async (_, helper, expected) => {
+    resetExecutor();
+    const output = await getExecutor().runFileAsync(
+      process.execPath,
+      ['-e', `${helper} process.stdout.write(${JSON.stringify(expected)})`],
+      {
+        timeoutMs: 60_000,
+        signal: new AbortController().signal,
+        cleanupOnExit: true,
+        untrimmed: true,
+        onSpawn: (child) => {
+          child.stdout?.pause();
+          child.once('exit', () => child.stdout?.resume());
+        },
+      },
+    );
+    expect(output).toBe(expected);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  },
+  30_000,
+);
