@@ -9,6 +9,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCacheRoot, metroCacheRoot } from '@stim-cli/core';
@@ -24,6 +25,7 @@ import {
   readMaintenanceState,
   readStimdBoots,
   stimdClaimRoot,
+  stimdSocket,
   type DaemonMode,
   type DaemonPressure,
 } from '@stim-cli/core/state';
@@ -36,7 +38,7 @@ import * as idlePass from '../daemon/idle.ts';
 import * as ladder from '../daemon/ladder.ts';
 import * as measure from '../daemon/measure.ts';
 import * as reclaim from '../daemon/reclaim.ts';
-import { ensureStimd } from '../daemon/client.ts';
+import { ensureStimd, stimdBuildId } from '../daemon/client.ts';
 import { acquireDisk, HARD_FLOOR, LADDER, LANE } from '../daemon/disk-owner.ts';
 import { createMaintenanceLane, runDiskPass, runHomePasses } from '../daemon/passes.ts';
 import * as fsUtil from '../fs-util.ts';
@@ -987,6 +989,74 @@ describe.skipIf(process.platform === 'win32')(
       ])('%s does not', async (_, setup) => {
         setup();
         expect(await exitsAfterTwoQuietTicks()).toBe(true);
+      });
+
+      let netListening = false;
+      test.each([
+        [
+          'a client hello',
+          () =>
+            new Promise<void>((done, fail) => {
+              const socket = connect(stimdSocket());
+              socket.once('error', fail);
+              socket.once('data', () => {
+                socket.destroy();
+                done();
+              });
+              socket.write(`${JSON.stringify({ kind: 'cli', build: stimdBuildId() })}\n`);
+            }),
+        ],
+        [
+          'a net thread that starts listening, past tickMs',
+          async () => {
+            netListening = true;
+            await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+          },
+        ],
+      ])('%s during the engine check before the idle exit does', async (_, during) => {
+        netListening = false;
+        writeFileSync(workspaceStateFile(quietWorkspace()), '{}');
+        const createNetThread = net.createNetThread;
+        vi.spyOn(net, 'createNetThread').mockImplementation((...args) => {
+          const thread = createNetThread(...args);
+          return {
+            ...thread,
+            running: () => (netListening ? { shareOnly: false, loopbackOnly: true, port: null } : thread.running()),
+          };
+        });
+        let release: ((next: null) => void) | undefined;
+        vi.spyOn(engineFollow, 'followEngine').mockReturnValue({
+          engine: { root: join(home, 'engine'), build: 'b0b0b0b0b0b0' },
+          record: () => {},
+          admit: async () => null,
+          check: () =>
+            release || !existsSync(daemonNdjsonFile()) || ticks().length < 2
+              ? Promise.resolve(null)
+              : new Promise((resolve) => (release = resolve)),
+          selecting: async () => undefined,
+          release: () => {},
+        });
+        let exited = false;
+        const daemon = (async () => {
+          await runStimd({ mode: 'on' });
+          exited = true;
+        })();
+        try {
+          await vi.advanceTimersByTimeAsync(MINUTE_MS);
+          await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+          await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+          await vi.waitFor(() => expect(release).toBeDefined());
+          await during();
+          release?.(null);
+          await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+          await vi.waitFor(() => expect(ticks()).toHaveLength(3));
+        } finally {
+          netListening = false;
+          release?.(null);
+          process.emit('SIGTERM', 'SIGTERM');
+          await vi.waitFor(() => expect(exited).toBe(true));
+          await daemon;
+        }
       });
 
       test.each([

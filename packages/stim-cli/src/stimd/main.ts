@@ -1425,6 +1425,7 @@ async function runStimdInner(
   };
   let heldSwitch = false;
   const hasActiveCommands = () => ops.size > 0 || gcRequests.size > 0;
+  const contactedOrBusy = () => hasActiveCommands() || net.running() !== null || Date.now() - lastContact < tickMs;
   const pinned = (): boolean =>
     Boolean(backgroundFailure) ||
     cleanups.pending() ||
@@ -1658,6 +1659,7 @@ async function runStimdInner(
     let buffer = Buffer.alloc(0);
     let framed = false;
     let kind: unknown;
+    let contacts = true;
     socket.on('error', () => drop(socket));
     socket.on('close', () => {
       markSegment('connection closed');
@@ -1709,12 +1711,13 @@ async function runStimdInner(
           // compat end
           framed = true;
           kind = message.kind;
+          contacts = message.net !== true;
           if (kind === 'desktop') maybeUpdate('Stim Desktop connected', ASKED_MS);
-          lastContact = Date.now();
+          if (contacts) lastContact = Date.now();
           reply({ op: 'hello', kind: 'stimd', pid: process.pid, build, version: identity.version });
           continue;
         }
-        lastContact = Date.now();
+        if (contacts) lastContact = Date.now();
         const { op } = message;
         markSegment(typeof op === 'string' ? `op ${op.slice(0, 40)}` : 'op');
         if (refusesSealedOperation(sealed, op)) {
@@ -2484,7 +2487,6 @@ async function runStimdInner(
     }
     markSegment('tick passes');
     const tickStarted = performance.now();
-    const contactSince = lastContact;
     const replying = tickReplies;
     tickReplies = [];
     const maintaining = lane.running();
@@ -2659,7 +2661,7 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle = !alive && !pending && !wentDormant && Date.now() - contactSince >= tickMs;
+    const idle = !alive && !pending && !wentDormant && Date.now() - lastContact >= tickMs;
     emptyTicks = countIdleTicks(idle, logsRunning(), emptyTicks);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));
@@ -2681,7 +2683,7 @@ async function runStimdInner(
     if (emptyTicks >= lifetime.idleTicks(EMPTY_TICKS_BEFORE_EXIT)) {
       await checkEngine();
       // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an op admitted during the engine check keeps stimd running
-      if (!hasActiveCommands()) {
+      if (!contactedOrBusy()) {
         shutdown('nothing runs in this Stim home');
         break;
       }

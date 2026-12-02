@@ -1993,7 +1993,7 @@ function openNet(timeoutMs: number): Promise<Socket | null> {
     socket.once('close', () => finish(false));
     socket.once('connect', () => {
       // compat C26 permanent
-      const first = { kind: 'cli', build: stimdBuildId() };
+      const first = { kind: 'cli', build: stimdBuildId(), net: true };
       // compat end
       socket.write(`${JSON.stringify(first)}\n${JSON.stringify({ op: 'net.connect' })}\n`);
     });

@@ -1781,14 +1781,15 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
   }
 
   test.each([
-    ['a probe', { kind: 'probe' }, true],
-    ['a client hello', { kind: 'cli', build: stimdBuildId() }, false],
+    ['a probe', { kind: 'probe' }, 0, true],
+    ['a client hello', { kind: 'cli', build: stimdBuildId() }, 0, false],
+    ['a client hello during ticks longer than tickMs', { kind: 'cli', build: stimdBuildId() }, 1500, false],
   ])(
     '%s: an idle stimd that is contacted every 30 ms exits %s',
-    async (_name, first, exits) => {
-      normalMeasurement();
+    async (_name, first, tickDelayMs, exits) => {
+      normalMeasurement('normal', tickDelayMs);
       const contacting = new AbortController();
-      const running = runStimd({ mode: 'on', tickMs: 1000 }).finally(() => {
+      const running = runStimd({ mode: 'on', tickMs: 1000, slowTickMs: tickDelayMs ? 1000 : undefined }).finally(() => {
         contacting.abort();
       });
       await listening();
@@ -1812,10 +1813,11 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
     60_000,
   );
 
-  function normalMeasurement(level: 'normal' | 'warning' = 'normal'): void {
+  function normalMeasurement(level: 'normal' | 'warning' = 'normal', delayMs = 0): void {
     const measureTick = measure.measureTick;
     const normal = vi.spyOn(measure, 'measureTick').mockImplementation(async (...args) => {
       const measured = await measureTick(...args);
+      if (delayMs) await new Promise((done) => setTimeout(done, delayMs));
       return {
         ...measured,
         measurement: {
