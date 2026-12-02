@@ -139,7 +139,13 @@ test.each([
   try {
     if (read) {
       vi.spyOn(BuildWorkerRoot.prototype, 'serve').mockImplementation(() => {
-        read.mockReturnValue({ ...approved, build: [] });
+        read.mockReturnValue({
+          ...approved,
+          build: approved.build.map((entry) => ({
+            ...entry,
+            capabilities: entry.capabilities.filter((capability) => capability !== 'build'),
+          })),
+        });
       });
     } else if (state === 'removing') {
       vi.spyOn(BuildWorkerRoot.prototype, 'removing').mockReturnValue(true);
