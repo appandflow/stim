@@ -1,4 +1,5 @@
 import { listOp } from './worktree-list.ts';
+import { claudeHooksOp } from './worktree-claude-hooks.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runProcessOperation } from '../cli-operation.ts';
 import { operationState } from '../engine/operation-state.ts';
@@ -2600,7 +2601,7 @@ export const addOp: Op = defineOp({
 const worktree: Op = defineOp({
   name: 'worktree',
   description: 'Add, warm, remove and list Git worktrees',
-  commands: [addOp, warmOp, removeOp, listOp],
+  commands: [addOp, warmOp, removeOp, listOp, claudeHooksOp],
 });
 
 export default worktree;

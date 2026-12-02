@@ -72,6 +72,8 @@ a seed belongs to this workflow.
 
   # Both copy missing ignored state from the source checkout; neither
   # installs dependencies.
+  # Opt-in: stim worktree claude-hooks install makes Claude Code create
+  # and remove this checkout's worktrees with Stim.
   # In a monorepo, enter the app directory before starting the dev server.
 
   # Optional: bring the SOURCE CHECKOUT up to date first, then copy that.

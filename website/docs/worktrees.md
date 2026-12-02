@@ -74,6 +74,28 @@ lockfile mismatch, run your install command.
   refreshed source checkout's commit, even when you run it from another
   worktree.
 
+### Claude Code worktrees
+
+Claude Code can create a session's worktree with a `WorktreeCreate` hook
+instead of Git, and remove it with a `WorktreeRemove` hook. To have Stim do
+both for a checkout, run this once in it:
+
+<StimTabs code={`stim worktree claude-hooks install`} />
+
+It writes the two hooks to the source checkout's `.claude/settings.local.json`
+and refuses when that file already has worktree hooks of its own. A new
+worktree then comes from `stim worktree add`, already warm, at
+`<checkout>.worktrees/<name>` beside the checkout, on a new branch
+`worktree-<name>` at the source checkout's commit. Removing it runs
+`stim worktree remove`, which refuses uncommitted or unpushed work and keeps
+the folder. `stim worktree claude-hooks uninstall` takes the hooks out.
+
+Claude Code calls these hooks for its `EnterWorktree` tool, `--worktree`,
+subagents with `isolation: "worktree"` and worktrees the Claude desktop app
+creates. The desktop app runs a `WorktreeCreate` hook only in a session a
+person starts, and gives no worktree to a session Claude starts or forks while
+the hook is installed.
+
 ## Work in parallel
 
 Each worktree is its own workspace, so stopping one leaves the others running.
