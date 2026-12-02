@@ -1470,14 +1470,14 @@ test.each([
     reason: 'claude session 7f3e-1 (pid 4242 start Mon Dec  1 10:00:00 2026)',
     from: 'root',
     refusal: 'Claude Code session 7f3e-1 (pid 4242) has it locked while it works there.',
-    unlock: 'git worktree unlock .',
+    unlock: 'target',
   },
   {
     name: 'a lock with no reason, run from a subfolder',
     reason: null,
     from: 'subfolder',
     refusal: 'git has it locked.',
-    unlock: 'git worktree unlock ..',
+    unlock: 'target',
   },
   {
     name: "a Claude Code subagent's lock, run from outside",
@@ -1487,7 +1487,7 @@ test.each([
     unlock: 'source',
   },
 ])(
-  'against a real repo: $name is refused before its owned sim is torn down, even with --force, and the printed unlock works',
+  'against a real repo: $name is refused before its owned sim is torn down, even with --force, and the printed unlock clears only its lock',
   async ({ reason, from, refusal, unlock }) => {
     const base = canon(mkdtempSync(join(tmpdir(), 'stim test remove (locked) ')));
     const errs: string[] = [];
@@ -1516,10 +1516,20 @@ test.each([
       expect(getProject(wt)?.platforms?.ios).toMatchObject({ deviceUdid: 'U1', owned: true });
       const printed = errs.join('\n');
       expect(printed).toContain(refusal);
-      const command = unlock === 'source' ? `git -C ${quoted(repo)} worktree unlock ${quoted(wt)}` : unlock;
+      const command =
+        unlock === 'source'
+          ? `git -C ${quoted(repo)} worktree unlock ${quoted(wt)}`
+          : `git worktree unlock ${quoted(wt)}`;
       expect(printed).toContain(command);
-      git(command, cwd);
-      expect(git('git worktree list --porcelain')).not.toMatch(/^locked/m);
+      const other = join(base, 'other');
+      git(`git worktree add -q "${other}" -b other`);
+      git(`git worktree lock "${other}"`);
+      git(command, other);
+      const locked = git('git worktree list --porcelain')
+        .split('\n\n')
+        .filter((block) => block.includes('\nlocked'))
+        .map((block) => block.split('\n')[0]);
+      expect(locked).toEqual([`worktree ${other}`]);
     } finally {
       console.error = originalError;
       process.chdir(originalCwd);

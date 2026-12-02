@@ -99,8 +99,8 @@ untracked or unpushed work and initialized submodules. `--force` removes them
 anyway and discards that work. A Git-locked worktree, one that contains another
 worktree, and the one your running Stim comes from are protected even with
 `--force`. Claude Code locks a worktree it created while its session works
-there; Stim names that lock and prints the `git worktree unlock` command to run
-from inside the worktree before you retry.
+there; Stim names that lock and prints the `git worktree unlock` command for
+that session to run before it retries.
 
 Run from the source checkout, it reclaims the Stim environment and leaves the
 checkout. If you or your agent's harness deleted a worktree, pass its path to

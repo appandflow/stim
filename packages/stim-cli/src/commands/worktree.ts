@@ -1945,7 +1945,7 @@ async function archiveBeforeRemoval(
 }
 
 // Claude Code's worktree tool locks the worktree its session or subagent works in with the reason
-// `claude session|agent <id> (pid <pid>[ start <time>])`, and blocks `git -C` into the shared checkout from that session.
+// `claude session|agent <id> (pid <pid>[ start <time>])`, and blocks `git -C <shared checkout>` from that session.
 const CLAUDE_CODE_LOCK = /^claude (session|agent) (.+) \(pid (\d+)(?: start .+)?\)$/;
 
 function refuseLockedWorktree(
@@ -1955,10 +1955,8 @@ function refuseLockedWorktree(
   operation: StimContext | undefined,
   output: RemovalOutput,
 ): void {
-  const here = nativeCanonicalPath(operation?.cwd ?? process.cwd());
-  const root = nativeCanonicalPath(path);
-  const fromInside = isPathPrefix(root, here)
-    ? `git worktree unlock ${shellQuoted(relative(here, root) || '.')}`
+  const fromInside = isPathPrefix(nativeCanonicalPath(path), nativeCanonicalPath(operation?.cwd ?? process.cwd()))
+    ? `git worktree unlock ${shellQuoted(path)}`
     : null;
   const fromSource = `git -C ${shellQuoted(source)} worktree unlock ${shellQuoted(path)}`;
   const claude = reason === undefined ? null : CLAUDE_CODE_LOCK.exec(reason);
@@ -1972,7 +1970,7 @@ function refuseLockedWorktree(
       chalk.dim(
         fromInside
           ? `If this is that ${claude[1]}, unlock it, then retry: ${fromInside}`
-          : `From that ${claude[1]}, run git worktree unlock . in the worktree's root, then retry. Once it has ended, unlock it from here, then retry: ${fromSource}`,
+          : `From that ${claude[1]}, run git worktree unlock ${shellQuoted(path)} in the worktree, then retry. Once it has ended, unlock it from here, then retry: ${fromSource}`,
       ),
     );
   } else {
