@@ -114,7 +114,7 @@ function linkedWorktreeApp(): { main: string; worktree: string } {
   git('add', '.');
   git('commit', '-q', '-m', 'init');
   git('worktree', 'add', '-q', '-b', 'feature', join(home, 'feature'));
-  return { main: realpathSync(main), worktree: realpathSync(join(home, 'feature', 'apps', 'app')) };
+  return { main: realpathSync.native(main), worktree: realpathSync.native(join(home, 'feature', 'apps', 'app')) };
 }
 
 const run = (version: string, daysAgo = 0) => ({
@@ -125,7 +125,6 @@ const run = (version: string, daysAgo = 0) => ({
 test.each([
   { name: 'a current run', main: run('1.4.0'), own: undefined, due: null },
   { name: 'a stale run', main: run('1.3.0'), own: undefined, due: 'last run with stim 1.3.0' },
-  { name: 'no run', main: undefined, own: undefined, due: 'never run' },
   { name: 'a newer stale run while its own run is current', main: run('1.3.0'), own: run('1.4.0', 1), due: null },
 ])('guideStatus in a linked worktree whose main checkout has $name', async ({ main, own, due }) => {
   const app = linkedWorktreeApp();

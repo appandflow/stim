@@ -32,7 +32,7 @@ import { countErrorsSinceMarker } from './diagnostics/error-index.ts';
 import { workspaceLogErrorIndex, workspaceLogsDir } from './workspace/paths.ts';
 import { readSupervisorState } from './commands/stop.ts';
 import { projectRegistry } from './integrations/projects.ts';
-import { repositoryDoctorRuns } from './guide-status.ts';
+import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
 import { detectTutorial, findServerWorkspace, readAppJson } from './workspace/project.ts';
 import { listAllIosSimsAsync, parseSimctlList } from './devices/ios.ts';
 import {
