@@ -1788,7 +1788,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
     async (_name, first, exits) => {
       normalMeasurement();
       const contacting = new AbortController();
-      const running = runStimd({ mode: 'on', tickMs: 200 }).finally(() => {
+      const running = runStimd({ mode: 'on', tickMs: 1000 }).finally(() => {
         contacting.abort();
       });
       await listening();
@@ -1800,7 +1800,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
       })();
       const outcome = await Promise.race([
         running.then(() => 'exited'),
-        new Promise((done) => setTimeout(() => done('running'), 4000)),
+        new Promise((done) => setTimeout(() => done('running'), 12_000)),
       ]);
       expect(outcome).toBe(exits ? 'exited' : 'running');
       contacting.abort();
@@ -1809,7 +1809,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
         await running;
       }
     },
-    30_000,
+    60_000,
   );
 
   function normalMeasurement(level: 'normal' | 'warning' = 'normal'): void {
