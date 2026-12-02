@@ -1092,6 +1092,44 @@ test('status reports when doctor last ran per platform, and nothing before it ha
   expect((await runStatusJson()).environments[0].doctorRuns).toEqual({ ios: { at: '2026-10-09T12:00:00.000Z' } });
 });
 
+test('status reports for a linked worktree the newer doctor run of it and its main checkout', async () => {
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'stim-test-doctor-')));
+  try {
+    const repo = join(base, 'repo');
+    const main = join(repo, 'apps', 'mobile');
+    mkdirSync(main, { recursive: true });
+    writeFileSync(join(main, 'package.json'), '{}');
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+    git('init', '-q', '-b', 'main');
+    git('add', '.');
+    git('commit', '-qm', 'init');
+    git('worktree', 'add', '-q', '-b', 'feature', join(base, 'feature'));
+    const worktree = join(base, 'feature', 'apps', 'mobile');
+    const run = (at: string) => ({ at, version: '1' });
+    saveConfig(
+      makeConfig({
+        version: 2,
+        projects: {
+          [main]: {
+            label: 'main',
+            platforms: {},
+            doctorRuns: { ios: run('2026-10-09T12:00:00.000Z'), android: run('2026-10-01T12:00:00.000Z') },
+          },
+          [worktree]: { label: 'feature', platforms: {}, doctorRuns: { android: run('2026-10-05T12:00:00.000Z') } },
+        },
+      }),
+    );
+    const environment = (await runStatusJson()).environments.find((e: { path: string }) => e.path === worktree);
+    expect(environment.doctorRuns).toEqual({
+      ios: { at: '2026-10-09T12:00:00.000Z' },
+      android: { at: '2026-10-05T12:00:00.000Z' },
+    });
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('a running build reports what its build tool is doing only while it compiles', async () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-proj-'));
   const claim = tryAcquireClaim({

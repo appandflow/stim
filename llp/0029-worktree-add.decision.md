@@ -327,6 +327,23 @@ four calls at a time. On a checkout of 19,021 tracked files the step adds about
 0.74 s for them alone. On this repository, 3,811 tracked files, it adds about
 0.2 s.
 
+## A doctor run counts for the repository
+
+A linked worktree takes `stim doctor`'s record from the same folder of the
+repository's main checkout as well as its own, for each platform: the STATUS
+block of `stim guide agent` reports doctor due only when neither run is
+current for the running Stim, and `stim status` reports the newer run. Stim
+finds the main checkout from the `.git` file and `commondir` on disk, without
+running Git, so a worktree another tool created and warmed is covered. A
+worktree of a bare repository has no main checkout and keeps its own record.
+Reason: each new worktree reported doctor as never run, so every parallel
+agent ran a full doctor pass of about 40 seconds before its first build, on
+the machine and toolchain the main checkout had just checked. Project state
+that can differ in a worktree, its dependencies and Pods, is what the warm's
+carry checks report.
+
+Maintainer decision: "Expected scope: a doctor run should count for the repository, not only for the checkout path it ran in.", 2026-12-02 (#6787).
+
 ## Not decided
 
 - Writing the clones' stat data into the copied index directly, which would

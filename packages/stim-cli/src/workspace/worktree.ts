@@ -1309,6 +1309,24 @@ export function gitLocationOnDisk(start: string): { path: string; commonDir: str
   }
 }
 
+/**
+ * `root`'s folder in the main checkout of its repository, read from disk: null when `root` is in the main checkout,
+ * in a worktree of a bare repository, or outside git.
+ */
+export function mainCheckoutCounterpart(
+  root: string,
+  location: { path: string; commonDir: string } | null = gitLocationOnDisk(root),
+): string | null {
+  if (!location || basename(location.commonDir) !== '.git') return null;
+  const main = dirname(location.commonDir);
+  if (main === location.path) return null;
+  try {
+    return join(main, relative(location.path, realpathSync.native(root)));
+  } catch {
+    return null;
+  }
+}
+
 export type SourceCheckout = { path: string } | { refusal: string };
 
 export function selectSourceCheckout(entries: WorktreeEntry[], bareHead: string | null): SourceCheckout {
