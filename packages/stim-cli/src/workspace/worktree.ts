@@ -1310,16 +1310,45 @@ export function gitLocationOnDisk(start: string): { path: string; commonDir: str
 }
 
 /**
- * `root`'s folder in the main checkout of its repository, read from disk: null when `root` is in the main checkout,
- * in a worktree of a repository whose Git directory is not named `.git` (bare, or `--separate-git-dir`), or outside git.
+ * The worktree that has a bare repository's HEAD branch checked out, read from disk: the source checkout
+ * `selectSourceCheckout` picks, or null when no single live worktree has that branch.
+ */
+function bareSourceOnDisk(commonDir: string): string | null {
+  try {
+    const head = branchOf(readFileSync(join(commonDir, 'HEAD'), 'utf-8').trim());
+    if (!head) return null;
+    const admin = join(commonDir, 'worktrees');
+    const matches = readdirSync(admin).flatMap((id) => {
+      try {
+        if (branchOf(readFileSync(join(admin, id, 'HEAD'), 'utf-8').trim()) !== head) return [];
+        return [
+          realpathSync.native(
+            dirname(resolve(admin, id, nativePath(readFileSync(join(admin, id, 'gitdir'), 'utf-8').trim()))),
+          ),
+        ];
+      } catch {
+        return [];
+      }
+    });
+    return matches.length === 1 ? (matches[0] ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `root`'s folder in the source checkout of its repository, read from disk: the main checkout, or for a bare
+ * repository the worktree on its HEAD branch. Null when `root` is in the source checkout, when no source checkout
+ * can be named (a detached or ambiguous bare HEAD), or outside git.
  */
 export function mainCheckoutCounterpart(
   root: string,
   location: { path: string; commonDir: string } | null = gitLocationOnDisk(root),
 ): string | null {
-  if (!location || basename(location.commonDir) !== '.git') return null;
-  const main = dirname(location.commonDir);
-  if (main === location.path) return null;
+  if (!location) return null;
+  const main =
+    basename(location.commonDir) === '.git' ? dirname(location.commonDir) : bareSourceOnDisk(location.commonDir);
+  if (!main || main === location.path) return null;
   try {
     return join(main, relative(location.path, realpathSync.native(root)));
   } catch {

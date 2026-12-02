@@ -330,15 +330,17 @@ four calls at a time. On a checkout of 19,021 tracked files the step adds about
 ## A doctor run counts for the repository
 
 A linked worktree takes `stim doctor`'s record from the same folder of the
-repository's main checkout as well as its own, for each platform: the STATUS
+repository's source checkout as well as its own, for each platform: the STATUS
 block of `stim guide agent` reports doctor due only when neither run is
-current for the running Stim, and `stim status` reports the newer run. Stim
-finds the main checkout from the `.git` file and `commondir` on disk, without
-running Git, so a worktree another tool created and warmed is covered. A
-worktree of a repository whose Git directory is not named `.git` (bare, or
-made with `--separate-git-dir`) keeps only its own record: nothing on disk
-names its main checkout. The upgrade notice of LLP 0015 still reads only the
-worktree's own record.
+current for the running Stim, and `stim status` reports the newer run. The
+source checkout is the main checkout, or for a bare repository the one
+worktree on the branch its `HEAD` names, as `stim worktree add` picks it.
+Stim reads it from the `.git` file, `commondir` and the worktree records on
+disk, without running Git, so a worktree another tool created and warmed is
+covered. When no single source checkout can be named (a detached or
+ambiguous bare `HEAD`, or a main checkout made with `--separate-git-dir`),
+the worktree keeps only its own record. The upgrade notice of LLP 0015 still
+reads only the worktree's own record.
 Reason: each new worktree reported doctor as never run, so every parallel
 agent ran a full doctor pass of about 40 seconds before its first build, on
 the machine and toolchain the main checkout had just checked. Project state

@@ -135,6 +135,25 @@ test.each([
   expect(status?.match(/Doctor is due for ios \((.+?)\)/)?.[1] ?? null).toBe(due);
 });
 
+test('guideStatus in a worktree of a bare repository takes doctor from the worktree on its HEAD branch', async () => {
+  const seed = join(home, 'seed');
+  mkdirSync(join(seed, 'apps', 'app'), { recursive: true });
+  writeFileSync(join(seed, 'apps', 'app', 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '.');
+  git(seed, 'commit', '-q', '-m', 'init');
+  const bare = join(home, 'repo.git');
+  execFileSync('git', ['clone', '-q', '--bare', seed, bare], { stdio: 'ignore' });
+  git(bare, 'worktree', 'add', '-q', join(home, 'main'), 'main');
+  git(bare, 'worktree', 'add', '-q', '-b', 'feature', join(home, 'feature'));
+  const app = (name: string) => realpathSync.native(join(home, name, 'apps', 'app'));
+  upsertProject(app('main'), { doctorRuns: { ios: run('1.4.0'), android: run('1.4.0') } });
+  const { fetch } = fakeFetch('1.4.0');
+  expect(await guideStatus({ projectRoot: app('feature'), running: '1.4.0', now: NOW, fetch })).toBe(null);
+});
+
 test('guideStatus in a linked worktree keeps its own older-major doctor run as an upgrade leftover', async () => {
   const app = linkedWorktreeApp();
   upsertProject(app.main, { doctorRuns: { ios: run('2.0.0'), android: run('2.0.0') } });
