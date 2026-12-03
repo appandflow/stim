@@ -27,6 +27,8 @@ interface ProjectMatch {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
   iosModulePackage?: string;
+  /** The match's `doctor` imports plugin code. */
+  doctorLoadsModule?: boolean;
   recognizesWithoutIos?: boolean;
   recognizesWithoutModule?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
@@ -220,7 +222,9 @@ function doctorSelection(
         ? []
         : Promise.all(
             [...providers.values()].flatMap(({ match, operations: served }) =>
-              match.doctor && !(withoutModules && match.iosModulePackage) ? [match.doctor(served)] : [],
+              match.doctor && !(withoutModules && (match.iosModulePackage || match.doctorLoadsModule))
+                ? [match.doctor(served)]
+                : [],
             ),
           ),
   };
@@ -250,6 +254,8 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     const matches = inspect(root, resolve(lexicalStart ?? from));
     if (lexicalStart === null) {
       for (const match of matches) {
+        // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- an unverified project path loads no plugin code
+        if (match.doctorLoadsModule) delete match.doctor;
         if (match.iosModulePackage && !match.iosModuleRefusal)
           match.iosModuleRefusal = {
             problem: {
@@ -393,7 +399,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     platform?: 'ios' | 'android',
     lexicalStart?: string | null,
   ): ReturnType<ProjectRegistry['selectDoctor']> {
-    const { root, matches } = inspectRoot(from, platform === 'android' ? undefined : lexicalStart);
+    const { root, matches } = inspectRoot(from, lexicalStart);
     return doctorSelection(root, matches, platform, ownedRootProblem(root, matches));
   }
 

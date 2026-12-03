@@ -32,9 +32,10 @@ export type ProjectPluginIosTarget = Record<string, never>;
 
 /**
  * The `stimPlugin.project` block of a project plugin's package.json. Stim reads it from disk to detect a project, list
- * its platforms and refuse an operation, and imports `module` only to serve an iOS operation in a root of this type, or,
- * for a plugin `plugins` names, when a cleanup pass reaches an output folder this block declares: a folder that holds
- * every marker is a project root of this type. Without `targets` Stim builds and runs nothing there.
+ * its platforms and refuse an operation, and imports `module` only to serve an iOS operation or a `stim doctor` in a
+ * root of this type that the plugin serves, or, for a plugin `plugins` names, when a cleanup pass reaches an output
+ * folder this block declares: a folder that holds every marker is a project root of this type. Without `targets` Stim
+ * builds and runs nothing there.
  */
 export interface ProjectPluginManifest {
   /** Lowercase letters, digits and hyphens, starting with a letter, at most 40 characters; never the id of a project integration Stim bundles. */
@@ -45,7 +46,8 @@ export interface ProjectPluginManifest {
   markers: readonly string[];
   /**
    * `kinds.project` 2 only, and required by `targets.ios`: the plugin's ES module, a relative path of plain segments
-   * that resolves, symbolic links followed, to a file inside the plugin directory.
+   * that resolves, symbolic links followed, to a file inside the plugin directory. A plugin without `targets.ios` may
+   * name one for the top-level `doctor` and the output members.
    */
   module?: string;
   /** The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios`. */
@@ -98,8 +100,8 @@ export interface ProjectPluginCache {
 }
 
 /**
- * What a project plugin's module gets from Stim: one per iOS operation, bound to the project root, and one per
- * `outputUse` or `cleanOutput` call, bound to the folder that holds the output folder.
+ * What a project plugin's module gets from Stim: one per iOS operation or top-level `doctor` call, bound to the project
+ * root, and one per `outputUse` or `cleanOutput` call, bound to the folder that holds the output folder.
  */
 export interface ProjectPluginHost {
   /** The project root the operation acts on, or the folder that holds the output folder. */
@@ -187,10 +189,10 @@ export interface ProjectPluginIos {
     error: string | null;
   }): Awaitable<{ app: string | null; diagnostics: string[] }>;
   /**
-   * What `stim doctor` reports for a project of this type. Default: no findings. The call, including every
-   * `host.exec` it awaits, has the 30-second limit of any member call, so a check that probes tools gives each probe a
-   * `timeoutMs` that keeps their sum under it. A call past the limit, or one that throws, reports one finding that the
-   * plugin failed its doctor check in place of the plugin's own.
+   * What `stim doctor` reports for a project of this type when it checks iOS, after the top-level `doctor`. Default: no
+   * findings. The call, including every `host.exec` it awaits, has the 30-second limit of any member call, so a check
+   * that probes tools gives each probe a `timeoutMs` that keeps their sum under it. A call past the limit, or one that
+   * throws, reports one finding that the plugin failed its doctor check in place of the plugin's own.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
   /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
@@ -251,11 +253,17 @@ export interface ProjectPluginIosOffload {
 }
 
 /**
- * What a project plugin's module serves: `ios` when the manifest declares `targets.ios`, and the optional output members
- * for the folders the manifest's `outputs` declare.
+ * What a project plugin's module serves: `ios` when the manifest declares `targets.ios`, the optional top-level
+ * `doctor`, and the optional output members for the folders the manifest's `outputs` declare.
  */
 export interface ProjectPluginTargets {
   ios?: ProjectPluginIos;
+  /**
+   * What every `stim doctor` that checks a platform this plugin serves in the project reports, before `ios.doctor`.
+   * Default: no findings. Stim never calls it in a built-in project folder or for a machine-access request. It has the
+   * 30-second limit and the failure finding of `ios.doctor`, and its host is bound to the project root.
+   */
+  doctor?(): Awaitable<ProjectPluginFinding[]>;
   /**
    * When each Cargo profile of the output folder `dir` was last used, read from the project's own records: the entry
    * `useRecord` names. Stim calls it only when `dir` holds that entry, merges the times with the profiles' modification
@@ -466,12 +474,11 @@ function readTargets(
 
 const MODULE_SEGMENT = /^(?!\.\.?$)[^\\/:*?"<>|\p{C}]+$/u;
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module is a relative path of plain segments, and only targets.ios needs one
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module is a relative path of plain segments, which targets.ios needs
 function moduleError(module: unknown, ios: boolean): string | null {
   const at = 'stimPlugin.project.module';
   if (module === undefined)
     return ios ? `${at} is missing; stimPlugin.project.targets.ios is built by the module it names` : null;
-  if (!ios) return `${at} names a module, and only stimPlugin.project.targets.ios uses one`;
   return typeof module === 'string' && module.split('/').every((segment) => MODULE_SEGMENT.test(segment))
     ? null
     : `${at} is ${JSON.stringify(module)}; it must be a relative path inside the plugin directory, with plain names separated by /`;
@@ -669,7 +676,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           ...(version === PROJECT_API_VERSION && (ios || block.module !== undefined)
             ? [
                 {
-                  name: 'stimPlugin.project.module names the module of targets.ios',
+                  name: 'stimPlugin.project.module names a module in the plugin directory',
                   error: moduleError(block.module, ios),
                 },
               ]
@@ -695,7 +702,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           id,
           name,
           markers,
-          ...(ios && typeof module === 'string' ? { module } : {}),
+          ...(version === PROJECT_API_VERSION && typeof module === 'string' ? { module } : {}),
           ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}),
           ...(isOutputs(outputs) ? { outputs } : {}),
           ...(isCaches(caches) ? { caches } : {}),

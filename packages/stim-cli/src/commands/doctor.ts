@@ -913,8 +913,8 @@ export function doctorOp(
     },
     run: async ({ options: opts, version }) => {
       const cwd = process.cwd();
-      const lexicalStart = opts.platform === 'android' ? undefined : verifiedProjectPwd(cwd);
-      const root = registry.findProjectRoot(cwd, lexicalStart);
+      const lexicalStart = verifiedProjectPwd(cwd);
+      const root = registry.findProjectRoot(cwd, opts.platform === 'android' ? undefined : lexicalStart);
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;

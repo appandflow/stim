@@ -30,6 +30,8 @@ export interface KitWorker {
   subscribe(member: string, listener: (value: unknown) => void): Promise<() => Promise<void>>;
   /** Why an event the module emitted could not cross the thread boundary. */
   failures: string[];
+  /** Whether the worker has stopped: it was terminated, aborted or exited, or a project member call ran past its limit. */
+  readonly ended: boolean;
   terminate(): Promise<void>;
 }
 
@@ -105,8 +107,17 @@ export async function startKitWorker({
   host?: Record<string, unknown>;
   /** Aborts and drains project host work on shutdown. For other kits, runs after the worker exits. */
   disposeHost?: () => Promise<string[] | void>;
-  /** With `outputs`, the factory's object gives the output members and needs no `ios`. */
-  project?: { id: string; root: string; signal?: AbortSignal; memberTimeoutMs?: number; outputs?: true };
+  /**
+   * With `topLevel`, the factory's object gives its top-level members (`doctor` and the output members) and needs no
+   * `ios`. `memberTimeoutMs` as a function is read at each call.
+   */
+  project?: {
+    id: string;
+    root: string;
+    signal?: AbortSignal;
+    memberTimeoutMs?: number | (() => number);
+    topLevel?: true;
+  };
   timeoutMs?: number;
 }): Promise<KitWorker | { unavailable: string }> {
   const failures: string[] = [];
@@ -144,7 +155,7 @@ export async function startKitWorker({
           id: project.id,
           root: project.root,
           signal: controller?.signal,
-          ...(project.outputs ? { outputs: true } : {}),
+          ...(project.topLevel ? { topLevel: true } : {}),
         },
       },
     });
@@ -208,8 +219,9 @@ export async function startKitWorker({
         },
       });
       if (project && message.type === 'call') {
-        const ms = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
-        timer = setTimeout(() => void stop(new Error(`${message.member}() did not finish within ${ms}ms`)), ms);
+        const limit = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
+        const ms = typeof limit === 'function' ? limit() : limit;
+        timer = setTimeout(() => void stop(new Error(`the call did not finish within ${ms}ms`)), ms);
       }
       try {
         worker.postMessage(message);
@@ -295,6 +307,9 @@ export async function startKitWorker({
     moduleMembers: first.moduleMembers,
     ...(first.project === undefined ? {} : { project: first.project }),
     failures,
+    get ended() {
+      return died !== null;
+    },
     call: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args })),
     callModule: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args, module: true })),
     async subscribe(member, listener) {

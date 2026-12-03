@@ -269,6 +269,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
           : null;
       }
       const android = androidMatch?.project.targets?.android;
+      const androidModule = android && androidMatch?.project.module !== undefined ? androidMatch : undefined;
       const served = [...(ios ? (['ios'] as const) : []), ...(android ? (['android'] as const) : [])];
       const problemFor = (match: ProjectPluginMatch) => {
         const { name, targets } = match.project;
@@ -309,9 +310,20 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                 ]);
                 return pluginIosProject(root, await loadPluginIos(ios, root, scope, lexicalStart), scope);
               },
+            }
+          : {}),
+        // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
+        ...(ios || androidModule
+          ? {
+              doctorLoadsModule: true,
               doctor: async (operations) => {
-                if (!operations?.includes('ios')) return { inspect: () => [] };
-                return (await import('./plugin-module.ts')).pluginIosDoctorFor(ios, root, lexicalStart);
+                const iosServed = ios && operations?.includes('ios') ? ios : null;
+                const topLevel =
+                  androidModule && operations?.includes('android') && androidModule.dir !== iosServed?.dir
+                    ? androidModule
+                    : null;
+                if (!iosServed && !topLevel) return { inspect: () => [] };
+                return (await import('./plugin-module.ts')).pluginDoctorFor(iosServed, topLevel, root, lexicalStart);
               },
             }
           : {}),

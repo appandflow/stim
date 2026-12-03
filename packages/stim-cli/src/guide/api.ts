@@ -389,8 +389,8 @@ kinds.project 2 adds an iOS target built by the plugin's module:
 
 module must resolve inside the plugin directory. Stim starts a fresh worker
 only for selected iOS runs, plans, builds, doctor checks, offloaded builds
-and the output members below. Discovery,
-unrelated commands and Android-only doctor load no module. A built-in project
+and the doctor and output members below. Discovery and
+unrelated commands load no module. A built-in project
 excludes the whole folder, including Android-only projects and macOS Xcode
 containers. Stim skips loading if it cannot read project markers. Version 1 and
 manifest-only Android targets still yield per operation.
@@ -418,6 +418,12 @@ Cargo cleaner keeps a declared output whole, warm leaves out one with
 notCopied, and discovery recognises a shipped plugin's markers. A folder of a
 shipped plugin that is off refuses with the stim settings set plugins
 command that turns it on.
+
+A 2 manifest may name module without targets.ios. The factory may return a
+top-level doctor(), with or without ios: a stim doctor that checks a
+platform the plugin serves there reports it, ios.doctor only an iOS doctor. Same 30-second
+limits and code rule; never in a built-in project folder or for a machine
+access request.
 
 The factory may also return outputUse(dir), the last use per Cargo profile
 from the project's records ({ lastUse: { debug: ms }, recent }), and

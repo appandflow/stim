@@ -18,6 +18,9 @@ export const BUILTIN_PLUGINS: Readonly<Record<string, BuiltinPlugin>> = {
 
 export const BUILTIN_PREFIX = 'builtin:';
 
+/** The member key of a project plugin's top-level `doctor` in an iOS worker, where `doctor` is `ios.doctor`. */
+export const TOP_LEVEL_DOCTOR = 'top.doctor';
+
 /** The built-in a `builtin:<name>` reference names; undefined for anything else. */
 export function builtinPlugin(reference: string): BuiltinPlugin | undefined {
   const name = reference.startsWith(BUILTIN_PREFIX) ? reference.slice(BUILTIN_PREFIX.length) : '';

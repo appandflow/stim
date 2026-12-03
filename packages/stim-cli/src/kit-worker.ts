@@ -1,6 +1,6 @@
 import nodeModule, { register } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
-import { BUILTIN_PREFIX } from './plugin-builtins.ts';
+import { BUILTIN_PREFIX, TOP_LEVEL_DOCTOR } from './plugin-builtins.ts';
 import type { ProjectPluginIos, ProjectPluginIosOffload, ProjectPluginTargets } from './project-plugin.ts';
 
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
@@ -31,7 +31,16 @@ const REQUIRED_OFFLOAD_MEMBERS: readonly string[] = [
   'check',
 ] satisfies readonly (keyof ProjectPluginIosOffload)[];
 
-const OUTPUT_MEMBERS = ['outputUse', 'cleanOutput'] as const satisfies readonly (keyof ProjectPluginTargets)[];
+const TOP_LEVEL_MEMBERS = [
+  'doctor',
+  'outputUse',
+  'cleanOutput',
+] as const satisfies readonly (keyof ProjectPluginTargets)[];
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a malformed top-level doctor fails only a doctor call
+const notAFunction = (name: string) => () => {
+  throw new Error(`${name} is not a function`);
+};
 
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
@@ -156,7 +165,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     moduleCapabilities: string[];
     idMember: string;
     hostMembers: string[];
-    project?: { id: string; root: string; signal: AbortSignal; outputs?: true };
+    project?: { id: string; root: string; signal: AbortSignal; topLevel?: true };
   };
   const post = (reply: KitReply) => port.postMessage(reply);
   const host = hostMembers.length > 0 ? hostProxy(port, hostMembers) : null;
@@ -192,11 +201,12 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         ? { ...input, host }
         : input;
     const made: unknown = await (module[factory] as Member)(factoryInput);
-    if (project?.outputs) {
+    if (project?.topLevel) {
       if (!isRecord(made)) throw new Error('returned no object');
-      for (const name of OUTPUT_MEMBERS) {
+      for (const name of TOP_LEVEL_MEMBERS) {
         const method = made[name];
         if (isMember(method)) projectMethods.set(name, method.bind(made));
+        else if (method !== undefined && name === 'doctor') projectMethods.set(name, notAFunction(name));
         else if (method !== undefined) throw new Error(`${name} is not a function`);
       }
       projectMetadata = {};
@@ -210,6 +220,9 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`ios has no ${name}() function`);
         else if (method !== undefined) throw new Error(`ios.${name} is not a function`);
       }
+      const doctor = isRecord(made) ? made.doctor : undefined;
+      if (isMember(doctor)) projectMethods.set(TOP_LEVEL_DOCTOR, doctor.bind(made));
+      else if (doctor !== undefined) projectMethods.set(TOP_LEVEL_DOCTOR, notAFunction('doctor'));
       const { offload } = ios;
       if (offload !== undefined && !isRecord(offload)) throw new Error('ios.offload is not an object');
       for (const name of offload ? OFFLOAD_MEMBERS : []) {
