@@ -54,6 +54,15 @@ test('a rule with after answers only once each listed command ran earlier, with 
   expect(matchRule(afterSet, ['ios'], '.', [{ ...help, argv: ['settings', 'set', '--version'] }])?.exit).toBe(1);
 });
 
+test('a rule with after reads help in an earlier call as the parser logged it', () => {
+  const rules = [rule({ argv: ['ios'], after: [{ argv: ['logs'] }] }), rule({ argv: ['ios'], exit: 1 })];
+  const grep = { argv: ['logs', '--grep', '--help'], exitCode: 0, kind: 'scripted' as const };
+  expect(matchRule(rules, ['ios'], '.', [{ ...grep, help: false }])?.exit).toBeUndefined();
+  expect(matchRule(rules, ['ios'], '.', [{ ...grep, help: true }])?.exit).toBe(1);
+  expect(matchRule(rules, ['ios'], '.', [grep])?.exit).toBe(1);
+  expect(matchRule(rules, ['ios'], '.', [{ ...grep, argv: ['logs', '--', '--help'] }])?.exit).toBeUndefined();
+});
+
 test('a rule with includes answers only when argv holds each word, an --option=value counting as two', () => {
   const rules = [
     rule({ argv: ['share'], prefix: true, includes: ['--control'], exit: 0 }),

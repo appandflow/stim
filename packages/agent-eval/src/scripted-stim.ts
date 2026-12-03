@@ -40,7 +40,7 @@ const probed = homeReadable();
 
 const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).href);
 
-async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; stderr: Buffer }> {
+async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> & { stdout: Buffer; stderr: Buffer }> {
   if (isBlanked(config.blank, argv))
     return { kind: 'blanked', exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
   const real = (words: string[]) => {
@@ -55,12 +55,20 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode'> & { stdou
   const rule = matchRule(config.rules, argv, cwdRelative, history);
   const reader = optionsRule(config.rules, argv, rule);
   const { help, refusal } = reader ? await readOptions(parser, reader, argv) : { help: false, refusal: null };
-  if (reader?.options && help) return { kind: 'scripted', ...real(shownInstead(reader, argv)) };
+  const read = reader?.options ? { help } : {};
+  if (reader?.options && help) return { kind: 'scripted', ...read, ...real(shownInstead(reader, argv)) };
   if (!rule)
-    return { kind: 'unscripted', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(unscriptedMessage(argv)) };
-  if (refusal) return { kind: 'refused', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
+    return {
+      kind: 'unscripted',
+      ...read,
+      exitCode: 1,
+      stdout: Buffer.alloc(0),
+      stderr: Buffer.from(unscriptedMessage(argv)),
+    };
+  if (refusal) return { kind: 'refused', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
   return {
     kind: 'scripted',
+    ...read,
     exitCode: rule.exit ?? 0,
     stdout: Buffer.from(rule.stdout ?? ''),
     stderr: Buffer.from(rule.stderr ?? ''),
@@ -84,6 +92,7 @@ const record: Invocation = {
   self: process.argv[1] ?? '',
   ...(probed === undefined ? {} : { homeReadable: probed }),
   ...(process.env.STIM_EVAL_HOOK ? { hook: true } : {}),
+  ...(result.help === undefined ? {} : { help: result.help }),
 };
 appendFileSync(config.log, `${JSON.stringify(record)}\n`);
 process.exitCode = result.exitCode;

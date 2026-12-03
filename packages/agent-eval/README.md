@@ -288,7 +288,10 @@ trial invalid (the confinement probe never ran); read that as "did not activate"
 
 `stim ios --plan` builds and launches nothing, so it never counts as a launch. In
 `free-disk`, a successful `gc` with `--dry-run` anywhere in its arguments counts as the
-dry run. A `-h` or `--help` invocation never satisfies a check.
+dry run. A help or version request, read as for `after` below, never satisfies a
+check, and neither does a call the scripted `stim` refused for its options: the
+command never ran. `stim ios -- --help` counts as a launch, because the parser
+reads `--help` after `--` as an operand and the scripted `stim` answers it as one.
 
 A check on what the agent attempted uses the transcript's command text with the
 command-position rules below, for any program, not only `stim`. Each scripted
@@ -342,7 +345,7 @@ rule matches and a rule with `options` scripts that command, so the help an
 agent reads after a refusal matches the command it is told to fix. A matching
 rule without `options` answers a help request from its script, like any other
 call. A command that passes its arguments through (`ci`, `agent-device`) or
-reads options by position (`ports`, `services`, `serve`) cannot have `options`:
+reads options by position (`ports`, `services`) cannot have `options`:
 `define-op.ts` parses it differently, so the eval refuses such a script before
 any trial starts.
 
@@ -352,6 +355,10 @@ does not answer when argv holds any listed word, split the same way. A rule with
 answers only once each listed argv prefix got a scripted answer earlier in the
 trial (not a help or version request, nor a refused, blanked or unscripted
 one), with the given exit code when one is set, read from the invocation log.
+When a rule with `options` read the earlier call, the log records whether the
+parser read a help or version request, so `stim logs --grep --help`, where
+`--help` is the value of `--grep`, counts as a `logs` call; otherwise a `-h`,
+`--help`, `-V` or `--version` before any `--` makes it one.
 Rules are tried in order, so a rule with `after` placed before one without
 answers a retry, or a run after a fix, differently from the first call.
 

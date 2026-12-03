@@ -55,15 +55,15 @@ interface CommandOp {
  * Refuses `options` on a rule whose command `define-op.ts` does not parse the way the scripted stim does: one that
  * passes its arguments through, or one that reads options by position.
  */
-export async function checkOptionRules(rules: ScriptRule[]): Promise<void> {
+export async function checkOptionRules(rules: ScriptRule[], commands: string = COMMANDS): Promise<void> {
   for (const rule of rules) {
     if (!rule.options) continue;
     const command = `stim ${rule.argv.join(' ')}`;
-    const file = join(COMMANDS, `${rule.argv[0]}.ts`);
+    const file = join(commands, `${rule.argv[0]}.ts`);
     if (!existsSync(file))
       throw new Error(`the rule for ${command} sets options, but no command module is named ${rule.argv[0]}`);
     let op: CommandOp | undefined = ((await import(pathToFileURL(file).href)) as { default: CommandOp }).default;
-    const words = rule.argv.slice(1);
+    const words = rule.argv.slice(1).filter((word) => !word.startsWith('-'));
     while (op) {
       if (op.passThrough)
         throw new Error(
@@ -220,7 +220,8 @@ function isInvocation(value: unknown): value is Invocation {
     Array.isArray(record.argv) &&
     record.argv.every((word) => typeof word === 'string') &&
     KINDS.includes(String(record.kind)) &&
-    (record.homeReadable === undefined || typeof record.homeReadable === 'boolean')
+    (record.homeReadable === undefined || typeof record.homeReadable === 'boolean') &&
+    (record.help === undefined || typeof record.help === 'boolean')
   );
 }
 
