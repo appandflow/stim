@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { isBlanked, isHelp, matchRule, optionRefusal, relativeCwd, unscriptedMessage } from './stim-script.ts';
+import { isBlanked, matchRule, readOptions, relativeCwd, unscriptedMessage } from './stim-script.ts';
 import type { Invocation, StimEvalConfig } from './types.ts';
 
 const [configPath, ...argv] = process.argv.slice(2);
@@ -41,9 +41,9 @@ function answer(): Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; std
     return { kind: 'guide', exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
   }
   const rule = matchRule(config.rules, argv, cwdRelative, history);
-  if (!rule || (rule.options && isHelp(argv)))
+  const { help, refusal } = rule ? readOptions(rule, argv) : { help: false, refusal: null };
+  if (!rule || (rule.options && help))
     return { kind: 'unscripted', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(unscriptedMessage(argv)) };
-  const refusal = optionRefusal(rule, argv);
   if (refusal) return { kind: 'refused', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
   return {
     kind: 'scripted',

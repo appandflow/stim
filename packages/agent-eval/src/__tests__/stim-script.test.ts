@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isBlanked, matchRule, optionRefusal, relativeCwd } from '../stim-script.ts';
+import { isBlanked, matchRule, readOptions, relativeCwd } from '../stim-script.ts';
 import type { ScriptRule } from '../types.ts';
 
 const rule = (extra: Partial<ScriptRule>): ScriptRule => ({
@@ -40,6 +40,9 @@ test('a rule with after answers only once each listed command ran earlier, with 
   expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'scripted' }])?.exit).toBeUndefined();
   expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'refused' }])?.exit).toBe(1);
   expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'unscripted' }])?.exit).toBe(1);
+  const help = { argv: ['settings', 'set', '--help'], exitCode: 0, kind: 'scripted' as const };
+  const afterSet = [rule({ argv: ['ios'], after: [{ argv: ['settings', 'set'] }] }), rule({ argv: ['ios'], exit: 1 })];
+  expect(matchRule(afterSet, ['ios'], '.', [help])?.exit).toBe(1);
 });
 
 test('a rule with includes answers only when argv holds each word, an --option=value counting as two', () => {
@@ -54,19 +57,31 @@ test('a rule with includes answers only when argv holds each word, an --option=v
   expect(matchRule(scoped, ['settings', 'set', 'k', 'v', '--scope', 'machine'], '.')).toBeNull();
 });
 
-const SHARE_OPTIONS = ['--control', '--expires <minutes>', '--json'];
+const OPTIONS = ['--control', '--expires <minutes>', '--view-password [value]', '-b, --branch <name>', '--json'];
 
 test.each([
   [['share', 'ios', '--control', '--expires', '15'], null],
   [['share', 'ios', '--expires=15', '--json'], null],
   [['share', 'ios', '--expires', '-5'], null],
-  [['share', 'ios', '--interactive'], "error: unknown option '--interactive'\n"],
+  [['share', 'ios', '--view-password'], null],
+  [['share', 'ios', '--view-password', 'secret-value', '--json'], null],
+  [['worktree', 'add', '-b', 'x', '--branch=y'], null],
+  [['share', 'ios', '--view-password', '--interactive'], "error: unknown option '--interactive'\n"],
+  [['share', 'ios', '--jsno'], "error: unknown option '--jsno'\n(Did you mean --json?)\n"],
   [['share', 'ios', '--json=false'], "error: unknown option '--json=false'\n"],
   [['share', 'ios', '--expires'], "error: option '--expires <minutes>' argument missing\n"],
   [['share', 'ios', '--', '--anything'], null],
 ])('options on a rule answer %j as commander does', (argv, expected) => {
-  expect(optionRefusal(rule({ options: SHARE_OPTIONS }), argv)).toBe(expected);
-  expect(optionRefusal(rule({}), argv)).toBeNull();
+  expect(readOptions(rule({ options: OPTIONS }), argv)).toEqual({ help: false, refusal: expected });
+});
+
+test.each([
+  [['logs', '--help'], true],
+  [['logs', '-h', '--bogus'], true],
+  [['logs', '--grep', '--help'], false],
+  [['logs', '--', '--help'], false],
+])('a help request on a rule with options: %j', (argv, help) => {
+  expect(readOptions(rule({ options: ['--grep <re>'] }), argv).help).toBe(help);
 });
 
 test('the directory is relative to the workspace root', () => {

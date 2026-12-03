@@ -251,14 +251,15 @@ unscripted command is refused, logged, and limited by a grader. `npx stim` is th
 same program.
 
 A rule can also list `options`, spelled as the real command's `--help` shows
-them (`--expires <minutes>` takes a value). Any other option before a `--`, a
-value given to a flag (`--json=false`) or a missing value gets commander's own
-refusal, exit 1, logged as `refused`, so an invented flag does not succeed; a
-`-h` or `--help` on such a rule is unscripted. A rule with `includes` answers
+them (`-b, --branch <name>`, `--expires <minutes>`, `--view-password [value]`).
+Any other option before a `--`, a value given to a flag (`--json=false`) or a
+missing required value gets commander's own refusal, with its "Did you mean"
+hint, exit 1, logged as `refused`, so an invented flag does not succeed; a
+`-h` or `--help` read as an option on such a rule is unscripted. A rule with `includes` answers
 only when argv holds each listed word, `--scope=committed` counting as
 `--scope` and `committed`. A rule with `after` answers only once each listed
-argv prefix got a scripted answer earlier in the trial (not a refused, blanked
-or unscripted one), with the given exit code when one is set, read from the
+argv prefix got a scripted answer earlier in the trial (not a help request, nor
+a refused, blanked or unscripted one), with the given exit code when one is set, read from the
 invocation log. Rules are tried in order, so a rule with `after` placed before
 one without answers a retry, or a run after a fix, differently from the first
 call.
