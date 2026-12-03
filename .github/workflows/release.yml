@@ -307,9 +307,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    outputs:
-      name: ${{ steps.plugin.outputs.name }}
-      version: ${{ steps.plugin.outputs.version }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -375,28 +373,21 @@ jobs:
           NAME: ${{ steps.plugin.outputs.name }}
           VERSION: ${{ steps.plugin.outputs.version }}
         run: |
-          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
-            echo "$NAME@$VERSION is already published"
+          if published=$(npm view "$NAME@$VERSION" dist.integrity 2>/dev/null) && [ -n "$published" ]; then
+            packed="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/plugin.tgz" | base64 -w0)"
+            if [ "$published" != "$packed" ]; then
+              echo "::error::$NAME@$VERSION is already on npm with other contents ($published, this tag packs $packed). Release a new version."
+              exit 1
+            fi
+            echo "$NAME@$VERSION is already published with these contents"
           else
             npm publish "$RUNNER_TEMP/plugin.tgz" --provenance --access public
           fi
-
-  plugin-smoke:
-    needs: plugin-publish
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      NAME: ${{ needs.plugin-publish.outputs.name }}
-      VERSION: ${{ needs.plugin-publish.outputs.version }}
-      npm_config_prefer_online: 'true'
-    steps:
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Smoke-test the registry
+      - name: Wait until npm serves the version, its tarball and latest
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+          VERSION: ${{ steps.plugin.outputs.version }}
+          npm_config_prefer_online: 'true'
         run: |
           budget=900
 

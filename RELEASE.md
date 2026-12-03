@@ -632,15 +632,17 @@ before its first tag.
    which refuses a tag whose version the manifest does not carry and a version
    below the plugin's `latest`, since publishing it would move `latest` back.
    It packs the package with pnpm, checks the packed name and version and that
-   no `workspace:` range remains, skips a version npm already has, and
-   publishes with no `--tag`, so npm applies `latest` and itself refuses a
-   version below the highest one it has. Its `plugin-smoke` job waits, up to
-   15 minutes per check, for the version, its tarball and `latest` to be
-   served. Find the run with `gh run list --workflow Release --limit 1`.
+   no `workspace:` range remains, and publishes with no `--tag`, so npm
+   applies `latest` and itself refuses a version below the highest one it
+   has. A version npm already has is skipped when its `dist.integrity` equals
+   the packed tarball's, and refused when it differs. The job then waits, up
+   to 15 minutes per check, until npm serves the version, its tarball and
+   `latest`. Find the run with `gh run list --workflow Release --limit 1`.
 
-   Plugin publish jobs share one concurrency group, so two tags run one after
-   the other. GitHub keeps only one pending run in a group and cancels an
-   older pending one, so push one plugin tag at a time and wait for its run.
+   Plugin publish jobs share one concurrency group, held until npm serves
+   the new `latest`, so two tags run one after the other. GitHub keeps only
+   one pending run in a group and cancels an older pending one, so push one
+   plugin tag at a time and wait for its run.
 
 5. **Check the published tarball** from a scratch directory:
 
@@ -653,7 +655,7 @@ before its first tag.
 Never move or force-push a published plugin tag. A broken plugin version is
 fixed by a new version. Re-running the workflow of an older plugin tag after a
 newer version of that plugin shipped fails: the tag check refuses a version
-below `latest`, and `plugin-smoke` would not find `latest` on it.
+below `latest`, and the wait for `latest` would not find it.
 
 ## Stim Host releases
 
