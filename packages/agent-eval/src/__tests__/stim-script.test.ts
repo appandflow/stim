@@ -16,6 +16,13 @@ test('an exact rule does not match extra arguments, a prefix rule does', () => {
   expect(matchRule([rule({ prefix: true })], ['logs', '--errors'], '.')).not.toBeNull();
 });
 
+test('a rule with excludes does not answer a command that holds one of them, in either spelling', () => {
+  const rules = [rule({ prefix: true, excludes: ['--grep'] })];
+  expect(matchRule(rules, ['logs', '--source', 'build'], '.')).not.toBeNull();
+  expect(matchRule(rules, ['logs', '--grep', 'x'], '.')).toBeNull();
+  expect(matchRule(rules, ['logs', '--grep=x'], '.')).toBeNull();
+});
+
 test('a prefix longer than the command never matches, so a bare gc is not a dry run', () => {
   expect(matchRule([rule({ argv: ['gc', '--dry-run'], prefix: true })], ['gc'], '.')).toBeNull();
 });

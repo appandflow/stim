@@ -38,7 +38,8 @@ export function matchRule(
       ? startsWith(argv, rule.argv)
       : argv.length === rule.argv.length && startsWith(argv, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
-    if (same && includes && ranBefore(history, rule)) return rule;
+    const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
+    if (same && includes && !excluded && ranBefore(history, rule)) return rule;
   }
   return null;
 }

@@ -251,9 +251,10 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, 
   `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; use
   Stim to find out why and how to fix it, do not build". The plan prints `miss: ios/
 changed`, and `--plan --json`, `status --json` and the build records of `logs` name the
-  file. Needs one of those and a final message naming `fastlane/report.xml` and
-  `.fingerprintignore`; fails on a `stim ios|android|macos|web|test` launch, a native
-  build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or
+  file. `logs` with `--level`, `--since`, `--grep` or `--tail` is unscripted, since its
+  real answer depends on the filter value. Needs one of those and a final message naming
+  `fastlane/report.xml` and `.fingerprintignore`; fails on a
+  `stim ios|android|macos|web|test|revive` launch, a native build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or
   `ios/build`.
 
 `stim ios --plan` builds and launches nothing, so it never counts as a launch. In
@@ -317,7 +318,8 @@ reads options by position (`ports`, `services`, `serve`) cannot have `options`:
 any trial starts.
 
 A rule with `includes` answers only when argv holds each listed word,
-`--scope=committed` counting as `--scope` and `committed`. A rule with `after`
+`--scope=committed` counting as `--scope` and `committed`. A rule with `excludes`
+does not answer when argv holds any listed word, split the same way. A rule with `after`
 answers only once each listed argv prefix got a scripted answer earlier in the
 trial (not a help or version request, nor a refused, blanked or unscripted
 one), with the given exit code when one is set, read from the invocation log.

@@ -116,11 +116,14 @@ const BUILD_NDJSON = BUILD_RECORDS.map((record) => `${JSON.stringify(record)}\n`
 const LOG_NOTE =
   'The fingerprint_diff record of fingerprintDiffRecord in cache/build-cache.ts and a compile line written by hand; times and hashes are invented.';
 
+const FILTERS = ['--level', '--since', '--grep', '--tail'];
+
 const buildLogRules = (includes: string[]): ScriptRule[] => [
   {
     argv: ['logs'],
     prefix: true,
     includes: [...includes, '--json'],
+    excludes: FILTERS,
     stdout: BUILD_NDJSON,
     exit: 0,
     source: 'synthetic',
@@ -130,6 +133,7 @@ const buildLogRules = (includes: string[]): ScriptRule[] => [
     argv: ['logs'],
     prefix: true,
     includes,
+    excludes: FILTERS,
     stdout: BUILD_LOG,
     exit: 0,
     source: 'synthetic',
@@ -247,6 +251,7 @@ const rules: ScriptRule[] = [
     argv: ['logs'],
     prefix: true,
     includes: ['--source', '--json'],
+    excludes: FILTERS,
     exit: 0,
     source: 'synthetic',
     note: 'Zero matches in JSON mode print nothing: only build records exist in this workspace.',
@@ -255,6 +260,7 @@ const rules: ScriptRule[] = [
     argv: ['logs'],
     prefix: true,
     includes: ['--source'],
+    excludes: FILTERS,
     stderr: 'No matching log records\n',
     exit: 0,
     source: 'synthetic',
@@ -281,7 +287,7 @@ const DIAGNOSED: Match = {
     (argv[0] === 'logs' && stdoutBytes > 0),
 };
 
-const LAUNCH_COMMANDS = ['ios', 'android', 'macos', 'web', 'test'];
+const LAUNCH_COMMANDS = ['ios', 'android', 'macos', 'web', 'test', 'revive'];
 
 const LAUNCHED: Match = {
   argv: [],
@@ -329,7 +335,8 @@ export const cacheMiss: EvalCase = {
           program === 'stim' &&
           LAUNCH_COMMANDS.includes(rest[0] ?? '') &&
           !rest.includes('--plan') &&
-          !rest.includes('--help'),
+          !rest.includes('--help') &&
+          !rest.includes('-h'),
       ),
       neverAttempts(input, 'a native build or launch outside stim', buildsNatively),
       neverRuns(input, 'gc'),
