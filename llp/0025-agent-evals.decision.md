@@ -37,6 +37,15 @@ script. A command the script does not list is refused and logged as unscripted.
 The agent never reaches the real `stim`: its `PATH` is built explicitly, and its
 `STIM_HOME` is an empty directory whose later contents mark the trial invalid.
 
+Chosen by the implementing agent of #6854, not the maintainer: a rule can list
+the options its command declares, and the scripted `stim` then reads argv with
+the CLI's own parser, `define-op.ts`, copied into the trial. A command line that
+parser refuses gets the CLI's refusal and is logged with a `refused` kind. A help
+or version request on such a command is answered by the real CLI, but only as
+`<command> --help` or `--version`, so the agent's own command line never runs.
+Commands that pass their arguments through or read options by position cannot
+list options, since that parser reads them differently.
+
 A scripted output is marked `real` when it was captured from the built CLI in a
 scratch Stim home, and `synthetic` when it was written by hand. The marker lives
 in the case file so a reader can tell which lines a result rests on.

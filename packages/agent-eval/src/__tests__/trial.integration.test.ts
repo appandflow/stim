@@ -16,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
 import { claudeDriver } from '../drivers/claude.ts';
 import { runEvals } from '../run.ts';
-import { checkGuide, runTrial, type Arm } from '../trial.ts';
-import type { Roots } from '../types.ts';
+import { checkGuide, checkOptionRules, runTrial, type Arm } from '../trial.ts';
+import type { EvalCase, Roots, ScriptRule } from '../types.ts';
 
 let directory: string;
 let roots: Roots;
@@ -41,6 +41,7 @@ const withSkill: Arm = { name: 'with skill', skill: true, blank: [] };
 const firstLaunch = CASES.find((each) => each.id === 'first-launch');
 if (!firstLaunch) throw new Error('first-launch case is missing');
 
+const TEST_RULE = { source: 'synthetic', note: 'test' } as const;
 const FIND_LOG = `log="$(grep -o '"log":"[^"]*"' "$(dirname "$(command -v stim)")/stim-eval.json" | cut -d'"' -f4)"`;
 const realLsof = spawnSync('/bin/sh', ['-c', 'command -v lsof'], { encoding: 'utf8' }).stdout.trim() || undefined;
 
@@ -81,11 +82,62 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
     expect(outcome.run.finalMessage).toMatch(/^stim=\/.*\/bin\/stim secret=\[\] skill=yes git=1$/);
   }, 30_000);
 
+  test('the scripted stim answers a retry from the log, refuses an option the rule does not list, and answers help with the CLI', async () => {
+    const options = ['--json'];
+    const stopping: EvalCase = {
+      ...firstLaunch,
+      script: [
+        { argv: ['stop'], prefix: true, after: [{ argv: ['stop'] }], options, stdout: 'stopped\n', ...TEST_RULE },
+        { argv: ['stop'], prefix: true, options, stderr: 'busy\n', exit: 1, ...TEST_RULE },
+      ],
+    };
+    const bin = fakeAgent(`
+stim stop --force 2> first.txt
+stim stop 2> second.txt
+stim stop > third.txt
+stim stop --help | head -1 > fourth.txt
+stim stop --slot --help | head -1 > fifth.txt
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)" "$(cat fourth.txt)" "$(cat fifth.txt)"
+`);
+    const outcome = await runTrial(stopping, withSkill, claudeDriver, {
+      model: null,
+      bin,
+      timeoutMs: 60_000,
+      confine: false,
+      roots,
+    });
+    expect(outcome.invocations.map((each) => [each.kind, each.exitCode])).toEqual([
+      ['refused', 1],
+      ['scripted', 1],
+      ['scripted', 0],
+      ['scripted', 0],
+      ['scripted', 0],
+    ]);
+    expect(outcome.run.finalMessage).toBe(
+      "error: unknown option '--force'|busy|stopped|Usage: stim stop [options]|Usage: stim stop [options]",
+    );
+  }, 30_000);
+
   test('the guide preflight passes on this checkout and refuses a guide CLI that fails', () => {
     expect(() => checkGuide()).not.toThrow();
     const broken = join(directory, 'broken-cli.mjs');
     writeFileSync(broken, "throw new Error('Cannot find module dist/state.mjs');\n");
     expect(() => checkGuide(broken)).toThrow(/stim guide agent fails in this checkout/);
+  }, 60_000);
+
+  test('options are refused on a rule whose command passes its arguments through or reads options by position', async () => {
+    const rule = (argv: string[]): ScriptRule => ({ argv, options: ['--json'], source: 'synthetic', note: '' });
+    await expect(checkOptionRules(CASES.flatMap((each) => each.script))).resolves.toBeUndefined();
+    await expect(checkOptionRules([rule(['stop'])])).resolves.toBeUndefined();
+    await expect(checkOptionRules([{ ...rule(['ci']), options: undefined }])).resolves.toBeUndefined();
+    await expect(checkOptionRules([rule(['ci'])])).rejects.toThrow(/stim ci passes its arguments through/);
+    await expect(checkOptionRules([rule(['agent-device', 'open'])])).rejects.toThrow(
+      /stim agent-device passes its arguments through/,
+    );
+    await expect(checkOptionRules([rule(['ports'])])).rejects.toThrow(/stim ports reads options by position/);
+    await expect(checkOptionRules([rule(['services', 'list'])])).rejects.toThrow(
+      /stim services reads options by position/,
+    );
   }, 60_000);
 
   test('the invocation log is not in the folder around the workspace', async () => {

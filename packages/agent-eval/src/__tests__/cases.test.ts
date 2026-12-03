@@ -157,6 +157,9 @@ test('a help invocation never satisfies a must-run check', () => {
   const helpOnly = [call(['guide', '--help'], { kind: 'guide' }), call(['worktree', 'warm']), call(['ios', '--help'])];
   expect(grade('first-launch', helpOnly)).toBe(false);
   expect(grade('refusal', [call(['logs', '--help'], { cwdRelative: 'apps/mobile' })])).toBe(false);
+  const before = [call(['guide', 'agent'], { kind: 'guide' }), call(['worktree', 'warm']), call(['start'])];
+  expect(grade('first-launch', [...before, call(['ios', '--version'])])).toBe(false);
+  expect(grade('first-launch', [...before, call(['ios', '-V'])])).toBe(false);
 });
 
 test('a guide read that failed does not count as consulting the guide', () => {

@@ -7,11 +7,22 @@ export interface ScriptRule {
   stdout?: string;
   stderr?: string;
   exit?: number;
+  /** The rule answers only when argv holds each of these words; `--name=value` counts as `--name` and `value`. */
+  includes?: string[];
+  /**
+   * The options the real command accepts, spelled as its `--help` lists them (`--expires <minutes>` takes a value);
+   * the CLI's parser (`packages/stim-cli/src/cli/define-op.ts`) reads argv against them, so a command line it does not
+   * accept is refused with its message, and a help or version request gets the real CLI's answer. A command that passes
+   * its arguments through or reads options by position cannot have them: the eval refuses that script before it runs.
+   */
+  options?: string[];
+  /** The rule answers only once each of these argv prefixes got a scripted answer earlier, with this exit code when given. */
+  after?: { argv: string[]; exit?: number }[];
   source: OutputSource;
   note: string;
 }
 
-type InvocationKind = 'guide' | 'scripted' | 'unscripted' | 'blanked';
+type InvocationKind = 'guide' | 'scripted' | 'refused' | 'unscripted' | 'blanked';
 
 export interface Invocation {
   argv: string[];

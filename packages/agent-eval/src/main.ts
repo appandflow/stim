@@ -10,7 +10,7 @@ import { runEvals } from './run.ts';
 import { trapSignals } from './interrupt.ts';
 import { prepareResultsRoot, requireConfined } from './roots.ts';
 import { readablePaths } from './drivers/shared.ts';
-import { checkGuide, REPO_ROOT, type Arm } from './trial.ts';
+import { checkGuide, checkOptionRules, REPO_ROOT, type Arm } from './trial.ts';
 import type { AgentDriver, Roots } from './types.ts';
 
 const USAGE = `usage: pnpm --filter @stim-cli/agent-eval run eval [options]
@@ -79,6 +79,7 @@ export async function main(argv: string[], roots: Roots): Promise<number> {
   else if (values.without !== undefined) throw new Error('--without is skill or guide:<words>');
 
   checkGuide();
+  await checkOptionRules(CASES.filter((each) => wanted.includes(each.id)).flatMap((each) => each.script));
   const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
   const startedAt = new Date().toISOString();
   const readable = readablePaths();

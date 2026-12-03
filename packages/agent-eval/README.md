@@ -250,6 +250,32 @@ the workspace), logged with argv, directory, times, exit code and byte counts. A
 unscripted command is refused, logged, and limited by a grader. `npx stim` is the
 same program.
 
+A rule can also list `options`, spelled as the real command's `--help` shows
+them (`-b, --branch <name>`, `--expires <minutes>`, `--view-password [value]`).
+The scripted `stim` reads argv against them with the CLI's own parser,
+`packages/stim-cli/src/cli/define-op.ts`, copied next to it for each trial. A
+command line that parser refuses (an unknown option before a `--`, a value given
+to a flag such as `--json=false`, a missing required value) gets the CLI's
+refusal, with its "Did you mean" hint, exit 1, logged as `refused`, so an
+invented flag does not succeed. When that parser reads a help or version
+request, the real CLI answers it with `<command> --help` or `--version`, like
+`stim guide`. That happens when the rule that matches has `options`, or when no
+rule matches and a rule with `options` scripts that command, so the help an
+agent reads after a refusal matches the command it is told to fix. A matching
+rule without `options` answers a help request from its script, like any other
+call. A command that passes its arguments through (`ci`, `agent-device`) or
+reads options by position (`ports`, `services`, `serve`) cannot have `options`:
+`define-op.ts` parses it differently, so the eval refuses such a script before
+any trial starts.
+
+A rule with `includes` answers only when argv holds each listed word,
+`--scope=committed` counting as `--scope` and `committed`. A rule with `after`
+answers only once each listed argv prefix got a scripted answer earlier in the
+trial (not a help or version request, nor a refused, blanked or unscripted
+one), with the given exit code when one is set, read from the invocation log.
+Rules are tried in order, so a rule with `after` placed before one without
+answers a retry, or a run after a fix, differently from the first call.
+
 ## The log is not a security boundary
 
 The scripted `stim` runs inside the same sandbox as the agent, so anything it can

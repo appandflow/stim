@@ -9,6 +9,7 @@ import {
   readSync,
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,7 +20,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
   AgentCommand,
   AgentDriver,
@@ -28,6 +29,7 @@ import type {
   EvalCase,
   Invocation,
   Roots,
+  ScriptRule,
   StimEvalConfig,
   TrialPaths,
   TrialSetup,
@@ -39,6 +41,43 @@ export const REPO_ROOT: string = join(PACKAGE_ROOT, '..', '..');
 const SKILL_PATH = join(REPO_ROOT, 'packages', 'stim-cli', 'skill', 'SKILL.md');
 const GUIDE_CLI = join(REPO_ROOT, 'packages', 'stim-cli', 'bin', 'cli.ts');
 const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts'];
+const DEFINE_OP = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'cli', 'define-op.ts');
+const COMMANDS = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'commands');
+
+interface CommandOp {
+  name: string;
+  passThrough?: boolean;
+  positionalOptions?: boolean;
+  commands?: readonly CommandOp[];
+}
+
+/**
+ * Refuses `options` on a rule whose command `define-op.ts` does not parse the way the scripted stim does: one that
+ * passes its arguments through, or one that reads options by position.
+ */
+export async function checkOptionRules(rules: ScriptRule[]): Promise<void> {
+  for (const rule of rules) {
+    if (!rule.options) continue;
+    const command = `stim ${rule.argv.join(' ')}`;
+    const file = join(COMMANDS, `${rule.argv[0]}.ts`);
+    if (!existsSync(file))
+      throw new Error(`the rule for ${command} sets options, but no command module is named ${rule.argv[0]}`);
+    let op: CommandOp | undefined = ((await import(pathToFileURL(file).href)) as { default: CommandOp }).default;
+    const words = rule.argv.slice(1);
+    while (op) {
+      if (op.passThrough)
+        throw new Error(
+          `the rule for ${command} sets options, but stim ${op.name} passes its arguments through: the real CLI accepts any flag and runs the command on --help, so leave options off this rule`,
+        );
+      if (op.positionalOptions)
+        throw new Error(
+          `the rule for ${command} sets options, but stim ${op.name} reads options by position, which the scripted stim does not parse, so leave options off this rule`,
+        );
+      const word = words.shift();
+      op = op.commands?.find((each) => each.name === word);
+    }
+  }
+}
 
 export function checkGuide(cli: string = GUIDE_CLI): void {
   const home = mkdtempSync(join(tmpdir(), 'stim-eval-guide-'));
@@ -151,6 +190,7 @@ function writeScriptedStim(paths: TrialPaths, evalCase: EvalCase, arm: Arm, prob
   mkdirSync(library);
   writeFileSync(join(library, 'package.json'), '{"type":"module"}\n');
   for (const file of RUNTIME_FILES) copyFileSync(join(PACKAGE_ROOT, 'src', file), join(library, file));
+  copyFileSync(DEFINE_OP, join(library, 'define-op.ts'));
   const entry = join(library, 'scripted-stim.ts');
   const configPath = join(paths.bin, 'stim-eval.json');
   writeFileSync(configPath, JSON.stringify(config));
@@ -165,7 +205,7 @@ function writeScriptedStim(paths: TrialPaths, evalCase: EvalCase, arm: Arm, prob
   chmodSync(npx, 0o755);
 }
 
-const KINDS = ['guide', 'scripted', 'unscripted', 'blanked'];
+const KINDS = ['guide', 'scripted', 'refused', 'unscripted', 'blanked'];
 
 function isInvocation(value: unknown): value is Invocation {
   if (!value || typeof value !== 'object') return false;
