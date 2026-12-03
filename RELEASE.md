@@ -17,8 +17,11 @@ packages/stim-cli  stim                CLI, server, CI and public APIs
 packages/cache-s3  @stim-cli/cache-s3  optional S3-compatible cache provider
 ```
 
-Both published packages carry the same version. The other workspace packages
-are private and keep their own builds for repository consumers.
+Both published packages carry the same version. The project plugins
+`packages/plugin-<name>` (`@stim-cli/plugin-<name>`) publish on their own
+version lines through their own tags; see [Releasing a plugin](#releasing-a-plugin).
+The other workspace packages are private and keep their own builds for
+repository consumers.
 
 Run every command from the repo root unless a step says otherwise. Each
 package ships its own README in its own tarball; the root README is a landing
@@ -577,6 +580,74 @@ for the details; this repository's variable `DESKTOP_NEXT_PAUSED` set to `true` 
 pauses the npm channel. A stable `desktop-v*` release is unaffected and never waits for a
 next build: only the short appcast publish of each workflow takes turns.
 
+## Releasing a plugin
+
+Each project plugin in `packages/plugin-<name>` publishes as
+`@stim-cli/plugin-<name>` with its own version, independent of Stim's and of
+the other plugins. A release is one plugin at one version. Plugins have no
+`next` channel and no release candidates: every plugin publish lands on
+`latest`. A package that npm does not have yet (`npm view
+@stim-cli/plugin-<name>` prints `E404`) needs the
+[first publication of a plugin](./docs/release-recovery.md#first-publication-of-a-plugin)
+before its first tag.
+
+1. **Decide the version** from the plugin's commits since its last tag:
+
+   ```bash
+   git fetch --tags
+   name=godot
+   npm view "@stim-cli/plugin-$name" version
+   git log "plugin-$name-v$(npm view "@stim-cli/plugin-$name" version)..origin/main" --oneline -- "packages/plugin-$name"
+   ```
+
+   A change to the manifest's `stimPlugin.kinds` integer, or one that makes
+   the plugin need a newer Stim, is at least a minor.
+
+2. **Bump it** in a pull request from `main`:
+
+   ```bash
+   node scripts/plugin-release-prep.mjs <name> X.Y.Z
+   ```
+
+   The script rewrites only the `version` line of
+   `packages/plugin-<name>/package.json`. It refuses a version that is not
+   `X.Y.Z`, one that does not come after the current version, a private
+   package and a package whose name is not `@stim-cli/plugin-<name>`. The
+   lockfile does not move. Title the pull request
+   `chore: @stim-cli/plugin-<name> X.Y.Z` and merge it once its checks pass.
+
+3. **Tag the merge commit and push the tag:**
+
+   ```bash
+   release_commit=$(gh pr view <version-pr> --json mergeCommit --jq .mergeCommit.oid)
+   git fetch origin
+   git tag -a "plugin-<name>-vX.Y.Z" -m "plugin-<name>-vX.Y.Z" "$release_commit"
+   git push origin "plugin-<name>-vX.Y.Z"
+   ```
+
+4. **The `Release` workflow publishes it.** The tag starts the
+   `plugin-publish` job in the `release` environment, with the same npm trusted
+   publisher as Stim and `--provenance`. It refuses a tag that is not on
+   `main`, then runs `node scripts/plugin-release-prep.mjs --tag` on the tag,
+   which refuses a tag whose version the manifest does not carry and a version
+   below the plugin's `latest`, since publishing it would move `latest` back.
+   It packs the package with pnpm, checks the packed name and version and that
+   no `workspace:` range remains, skips a version npm already has, and
+   publishes to `latest`. Its `plugin-smoke` job waits, up to 15 minutes per
+   check, for the version, its tarball and `latest` to be served. Find the run
+   with `gh run list --workflow Release --limit 1`.
+
+5. **Check the published tarball** from a scratch directory:
+
+   ```bash
+   cd /tmp && npm pack "@stim-cli/plugin-<name>@X.Y.Z" --dry-run
+   ```
+
+   It lists exactly `package.json` and the `files` of the plugin's manifest.
+
+Never move or force-push a published plugin tag. A broken plugin version is
+fixed by a new version.
+
 ## Stim Host releases
 
 `stim service install` installs the Stim Host app on a hosting Mac
@@ -679,5 +750,6 @@ locally, ad hoc signed unless `FSEVENTS_SIGNING_IDENTITY` is set.
   before, and it is the only place a `workspace:` range would be caught by hand.
 - Hold the tag or the publish for a nightly run. Only the `Full suite` run on
   the release commit (section 4, step 4) gates a stable version.
-- Publish one package at a new version and leave the others behind. The shared
-  version is the compatibility statement; a partial release makes it a lie.
+- Publish `stim` or `@stim-cli/cache-s3` at a new version and leave the other
+  behind. The shared version is the compatibility statement; a partial release
+  makes it a lie. Plugins are the exception: each has its own version.

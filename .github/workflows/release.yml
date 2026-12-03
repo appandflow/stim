@@ -3,7 +3,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'plugin-*-v*']
     branches: [main]
   schedule:
     - cron: '23 * * * *'
@@ -296,6 +296,140 @@ jobs:
           wait_for "npx stim@$version --version" cli_runs
           wait_for "npx stim@$version ci --version" ci_runs
           wait_for "npx stim@$version serve --version" server_runs
+
+  plugin-publish:
+    if: inputs.stage == '' && startsWith(github.ref, 'refs/tags/plugin-')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      name: ${{ steps.plugin.outputs.name }}
+      version: ${{ steps.plugin.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_REF_NAME is not on main. Tag a commit from main."
+            exit 1
+          fi
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2.0.2
+        with:
+          cache: false
+          install: false
+      - name: The tag names a plugin package at its version, not below latest
+        id: plugin
+        run: |
+          name=$(node scripts/plugin-release-prep.mjs --tag "$GITHUB_REF_NAME" | sed -n 's/^name=//p')
+          [ -n "$name" ] || exit 1
+          err_log="$(mktemp)"
+          if latest=$(npm view "$name" dist-tags.latest 2>"$err_log"); then
+            :
+          elif grep -q 'code E404' "$err_log"; then
+            latest=
+          else
+            echo "::error::npm view $name failed and did not report E404: $(cat "$err_log")"
+            exit 1
+          fi
+          node scripts/plugin-release-prep.mjs --tag "$GITHUB_REF_NAME" --latest "${latest:-0.0.0}" >> "$GITHUB_OUTPUT"
+      - name: Pack the tarball with pnpm
+        env:
+          PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          tarball=$(cd "$PLUGIN_DIR" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs" | tail -1)
+          mv "$tarball" "$RUNNER_TEMP/plugin.tgz"
+          tar -tzf "$RUNNER_TEMP/plugin.tgz"
+          tar -xzOf "$RUNNER_TEMP/plugin.tgz" package/package.json > "$RUNNER_TEMP/plugin.package.json"
+      - name: The packed manifest names the tag version and no workspace range
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+          VERSION: ${{ steps.plugin.outputs.version }}
+        run: |
+          if grep -n '"workspace:' "$RUNNER_TEMP/plugin.package.json"; then
+            echo "::error::$NAME packed an unsubstituted workspace: range"; exit 1
+          fi
+          node -e '
+            const manifest = require(process.argv[1]);
+            if (manifest.name !== process.env.NAME || manifest.version !== process.env.VERSION || manifest.private) {
+              console.log(`packed ${manifest.name}@${manifest.version} private=${manifest.private}, expected ${process.env.NAME}@${process.env.VERSION}`);
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/plugin.package.json"
+      - name: Publish the plugin
+        env:
+          NAME: ${{ steps.plugin.outputs.name }}
+          VERSION: ${{ steps.plugin.outputs.version }}
+        run: |
+          if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
+            echo "$NAME@$VERSION is already published"
+          else
+            npm publish "$RUNNER_TEMP/plugin.tgz" --provenance --access public --tag latest
+          fi
+
+  plugin-smoke:
+    needs: plugin-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      NAME: ${{ needs.plugin-publish.outputs.name }}
+      VERSION: ${{ needs.plugin-publish.outputs.version }}
+      npm_config_prefer_online: 'true'
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Smoke-test the registry
+        run: |
+          budget=900
+
+          wait_for() {
+            local what="$1"
+            shift
+            local deadline=$((SECONDS + budget))
+            local delay=10
+            until "$@"; do
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::$what: still failing after ${budget}s"
+                return 1
+              fi
+              echo "$what: not yet; retrying in ${delay}s"
+              sleep "$delay"
+              delay=$((delay * 2 > 60 ? 60 : delay * 2))
+            done
+            echo "$what: ok"
+          }
+
+          version_visible() {
+            [ "$(npm view "$NAME@$VERSION" version 2>/dev/null)" = "$VERSION" ]
+          }
+
+          tarball_served() {
+            local url
+            url=$(npm view "$NAME@$VERSION" dist.tarball 2>/dev/null) && [ -n "$url" ] && curl -fsSL --max-time 60 -o /dev/null "$url"
+          }
+
+          latest_set() {
+            [ "$(npm view "$NAME" dist-tags.latest 2>/dev/null)" = "$VERSION" ]
+          }
+
+          wait_for "$NAME@$VERSION version" version_visible
+          wait_for "$NAME@$VERSION tarball" tarball_served
+          wait_for "$NAME dist-tag latest -> $VERSION" latest_set
 
   next-publish:
     if: inputs.stage == '' && github.repository == 'appandflow/stim' && github.ref == 'refs/heads/main' && vars.NEXT_PAUSED != 'true'
