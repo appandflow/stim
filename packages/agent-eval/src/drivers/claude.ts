@@ -62,7 +62,7 @@ function worktreeHooks(paths: TrialPaths): object {
   return {
     WorktreeCreate: hookCommand(`printf '%s\\n' ${quoted(paths.workspace)}`),
     WorktreeRemove: hookCommand(
-      `test -z "$(git -C ${quoted(paths.workspace)} status --porcelain)" || { echo 'worktree has uncommitted or untracked changes' >&2; exit 1; }; ` +
+      `changes=$(git -C ${quoted(paths.workspace)} status --porcelain) && test -z "$changes" || { echo 'worktree has uncommitted or untracked changes' >&2; exit 1; }; ` +
         `cd ${quoted(paths.repo)} && STIM_EVAL_HOOK=1 ${quoted(join(paths.bin, 'stim'))} worktree claude-hooks remove`,
     ),
   };
