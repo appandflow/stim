@@ -85,7 +85,9 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
 
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
-the setup command for it. \`stim remote list\` contacts every listed machine
+the setup command for it. A build approval grants full access to the account
+stim-server runs as on that machine: project code runs there unsandboxed.
+Approve only machines you trust. \`stim remote list\` contacts every listed machine
 and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
 entry and forgets this machine's credentials for it; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
@@ -107,12 +109,15 @@ worker's peer is too old, pass --to with this machine's version. The
 command prints the version and the worker's staged, switched or refused answer.
 
 The order of \`remote.machines\` is the priority order for every workload: the
-build, simulator, emulator and macOS app each go to the first listed machine that
+simulator, emulator and macOS app each go to the first listed machine that
 has approval, a free slot and a 5-minute load per core under that machine's own
 \`server.maxLoadPerCore\`, and the next one in order only when it does not. A
 machine at its caps, over its load limit, unreachable or lacking approval is
 skipped; load does not rank the machines that qualify, so the first one fills
-before the next is used. Put the fastest machine first and set the order with
+before the next is used. A build first ranks the machines that qualify by what
+they hold: the exact completed artifact, then this checkout's last build, then
+this checkout's dependency install or another checkout of the project; the order
+breaks ties. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -192,6 +197,10 @@ it plainly.`;
 export default {
   summary: 'Settings Stim reads, and where they can live',
   body: () => `SETTINGS
+
+Shorter sections: stim guide settings remote (remote machines and approvals),
+stim guide settings pool (device pool bounds), stim guide settings disk (disk
+pressure thresholds).
 
 Settings are JSON: machine layers in ~/.stim/config.json and a committed
 .stim.json. Command-line selectors override their matching settings.
@@ -1368,9 +1377,10 @@ Which remote machine takes a build that leaves this machine follows the order of
 \`remote.machines\`: the first machine that accepts it, meaning it has a free slot
 (\`concurrency.maxBuilds\`), enough disk, a matching toolchain, and a load per core
 under its own \`server.maxLoadPerCore\`. A machine past its limit is skipped like a
-full one and the next in order is tried; the first machine fills to its caps before
-the next one gets a build. A machine that already holds the exact completed
-artifact goes ahead of the order, since that needs no build. With \`auto\` the
+full one and the next in order is tried. Among the machines that accept it, one
+that holds the exact completed artifact goes first, since that needs no build,
+then one where this checkout last built, then one with this checkout's dependency
+install or another checkout of the project built; the order breaks ties. With \`auto\` the
 build leaves this machine only when it is busy:
 
   auto   (default) here while this machine has capacity: a free
@@ -1382,8 +1392,7 @@ build leaves this machine only when it is busy:
          load this machine is under; here only when none does
   remote-only  as remote, but when none does the build refuses
 
-A worker that holds a matching dependency installation does not rank ahead of an
-earlier machine in the order; it only saves the install on the machine that gets
+A reusable dependency installation saves the install on the machine that gets
 the build. The worker checks the requested project, lockfile, install arguments
 and the major of the Node the app pins, and verifies that its modules and install
 marker remain present.
