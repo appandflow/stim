@@ -559,6 +559,13 @@ message that names Godot. What the project and the machine need for Android:
 
 A project in a subfolder is not found from the repository root.
 
+`stim doctor` in the project runs the plugin's module, which reads the presets
+in `export_presets.cfg` and reports what would make `stim android` or
+`stim macos` fail: `godot` missing from `PATH` or not Godot 4, the export
+templates of its version missing for a preset that uses them, no preset named
+`Android` or `macOS`, and the frame pacing setting below. A project with only
+an Android preset gets no macOS findings.
+
 Limits:
 
 - On Stim's Android emulator, Godot 4.6 and 4.7 with the Forward+ or Mobile renderer
@@ -572,7 +579,8 @@ Limits:
   [godotengine/godot#121701](https://github.com/godotengine/godot/pull/121701).
   Either workaround renders: set
   `display/window/frame_pacing/android/enable_frame_pacing=false` in
-  `project.godot`, or use the Compatibility renderer.
+  `project.godot`, or use the Compatibility renderer. `stim doctor` reports
+  the setting for Godot 4.4 to 4.7, the versions that have it.
 - The plugin has no iOS target. Godot's official iOS export templates ship a
   simulator library with only an x86_64 slice
   ([godotengine/godot#118161](https://github.com/godotengine/godot/issues/118161),

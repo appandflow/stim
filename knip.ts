@@ -54,6 +54,12 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
       // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
       ignoreDependencies: ['stim'],
     },
+    'packages/plugin-godot': {
+      // Stim imports the module by the path its manifest's `module` names.
+      entry: ['godot-plugin.mjs!'],
+      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
+      ignoreDependencies: ['stim'],
+    },
     'packages/agent-eval': {
       entry: ['src/scripted-stim.ts!', 'src/__tests__/entry.ts'],
     },
