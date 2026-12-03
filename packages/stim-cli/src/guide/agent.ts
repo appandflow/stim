@@ -42,8 +42,8 @@ task needs their uncommitted changes.
 
 Run doctor only when STATUS says it is due for the platform you build, or to
 diagnose a toolchain problem. A worktree check belongs in the linked worktree.
-Warm, start and native builds run project code. If stim on PATH is not the installation you
-intend to use, fix PATH.
+Warm, start and native builds run project code. If stim on PATH is not the
+installation you intend to use, fix PATH.
 
 Then choose the guide for the app or task. Read only the matching route.
 
@@ -176,9 +176,10 @@ RULES DURING THE LOOP
   change does not need one.
 - Never leave a fix in node_modules or ios/Pods: maintenance deletes them in
   idle workspaces without looking for edits, and the build cache counts a
-  package by name and version only. Make it a committed patch (pnpm patch,
-  yarn patch or patch-package), which is hashed, or compile an uncommitted
-  edit here with ios or android --no-build-cache --remote-build local.
+  package by name and version only. Edit there only to try a change, built
+  with ios or android --no-build-cache --remote-build local. The fix ships as
+  a committed patch (pnpm patch, yarn patch, patch-package, or a Podfile
+  post_install hook for Pods), which is hashed.
 - For stale Metro transforms or file-map state, use stim start --reset-cache.
   It restarts only this app's owned Metro and keeps devices and other apps'
   caches.
@@ -275,7 +276,8 @@ HOSTED IOS AND ANDROID
 
 For ios --remote <machine|auto>, read guide lifecycle hosted-ios; for android
 --remote <machine|auto>, guide lifecycle hosted-android. Stop before switching
-between a local simulator and a hosting Mac. Hosted Debug requires the local
+between a local simulator and a hosting Mac, or between hosting Macs. Hosted
+Android logcat arrives through stim logs. Hosted Debug requires the local
 Metro, run by stimd; restart a missing or older one with stim stop; stim start.
 A named Mac never falls back here; auto can use the local device queue when no
 host admits. Follow the placement reason and the reported device.
@@ -292,8 +294,9 @@ Otherwise Stim selects the workspace device from the platform and slot:
   stim agent-device press @e3
   stim agent-device scroll down --slot tablet --platform android
 
-Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session, or
-the remote config of a hosted or EAS Simulator session. --platform is needed
+Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session;
+for a hosted session the remote config and session, for an EAS Simulator
+session only its remote config. --platform is needed
 only when the slot has both. It revives an idle-stopped workspace first. A
 hosted single-action command that fails with SESSION_NOT_FOUND is retried once
 after reopening the app, so take a fresh snapshot before a coordinate gesture;
