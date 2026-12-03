@@ -610,11 +610,18 @@ three builds offload jobs used most recently in the last 24 hours.
 ### `plugin`
 
 ```bash
+stim plugin add <package>[@<version>]
+stim plugin remove <plugin>
+stim plugin update [<plugin>]
 stim plugin list
 stim plugin test <plugin>
 ```
 
-Lists the plugins Stim loads and tests one against the plugin contract. See
+`add` installs a project plugin from npm into a folder Stim owns and turns it
+on; it takes the full package name, such as `@stim-cli/plugin-godot`, never
+the short name. `remove` takes it out, `update` moves installs to the latest
+version this Stim can load, `list` shows the plugins Stim loads, and `test`
+checks one against the plugin contract. See
 [plugins](./programmatic-api.md#plugins).
 
 ## Structured output and exit codes

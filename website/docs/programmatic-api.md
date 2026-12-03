@@ -147,19 +147,34 @@ that type.
 ```
 
 The machine setting `plugins` turns project plugins on. An entry is a plugin
-Stim ships, or a plugin directory by absolute path. A shipped plugin's
-package name, such as `@stim-cli/plugin-godot`, is its id, and the name after
-`@stim-cli/plugin-`, `godot`, is its short form; either names the plugin. Any
-other package is named by its directory for now:
+installed from npm, a plugin Stim ships, or a plugin directory by absolute
+path. A plugin's package name, such as `@stim-cli/plugin-godot`, is its id, and
+the name after `@stim-cli/plugin-`, `godot`, is its short form; either names
+the plugin. `stim plugin add` installs a package from npm and writes
+`<package>@<version>` into the list:
+
+<StimTabs code="stim plugin add @stim-cli/plugin-godot" />
+
+It takes the full package name, optionally with `@<version>` to pin one, and
+refuses a short name. It runs `npm install` with install scripts off and your
+own npm configuration, so a private registry or proxy set there applies. A
+package that is not a project plugin Stim accepts installs nothing. The install
+lives in `~/.stim/plugins/`, read-only, one version per package.
+`stim plugin update` moves installs to the latest version, and keeps the
+installed one when the latest needs a newer Stim, saying to run
+`stim engine update`. `stim plugin remove` deletes an install and its entry.
+A plugin directory is named by its path:
 
 <StimTabs code={`stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine`} />
 
 The setting is a list: read it first with `stim settings get plugins` and
 write the whole list back to keep the entries already there. A shipped plugin
 that is not named stays off, and naming one twice, in either form, rejects
-the second entry. A name Stim does not ship is written anyway and reported as
-rejected by `stim plugin list` and `stim doctor`, as is a directory whose
-manifest Stim does not accept.
+the second entry. A package with no install is written anyway and reported as
+rejected by `stim plugin list` and `stim doctor`, with the `stim plugin add`
+command, as is a directory whose manifest Stim does not accept. Until the
+plugins stop shipping inside `stim`, `godot` or `exact` with no install uses
+the shipped copy.
 
 A folder that holds every marker as a file is then a project root of that
 type:

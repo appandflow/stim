@@ -263,7 +263,16 @@ try {
     writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [name] }));
     assert.deepEqual(
       plugin('list', '--json').plugins.find((each) => each.name === name),
-      { name, source: 'machine', kinds: { project: 2 }, selectedBy: ['plugins'], accepted: true },
+      {
+        name,
+        source: 'machine',
+        kinds: { project: 2 },
+        selectedBy: ['plugins'],
+        accepted: true,
+        package: '@stim-cli/plugin-godot',
+        install: 'shipped',
+        version: JSON.parse(readFileSync(join(repositoryRoot, 'packages/plugin-godot/package.json'), 'utf8')).version,
+      },
       `the built package resolves the shipped plugin ${name}`,
     );
   }

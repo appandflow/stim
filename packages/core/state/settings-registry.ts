@@ -20,7 +20,7 @@ export const SETTING_SCOPES: readonly SettingScope[] = ['machine', 'workspace', 
 export type SettingType =
   | { kind: 'string'; pattern?: string; patternHelp?: string }
   | { kind: 'path'; absolute?: boolean; relative?: boolean; patternHelp?: string }
-  | { kind: 'strings'; absolutePaths?: boolean; shippedPluginNames?: boolean }
+  | { kind: 'strings'; absolutePaths?: boolean; pluginPackages?: boolean }
   | { kind: 'number'; integer?: boolean; minimum?: number; exclusiveMinimum?: number; maximum?: number }
   | { kind: 'boolean' }
   | { kind: 'choice'; choices: readonly string[] }
@@ -42,6 +42,34 @@ export function shippedPluginName(entry: string): string | null {
     ? entry.slice(SHIPPED_PLUGIN_PACKAGE_PREFIX.length)
     : entry;
   return SHIPPED_PLUGIN_NAME.test(name) ? name : null;
+}
+
+/** An npm package name, scoped or not, as npm accepts it for a new package. */
+const PLUGIN_PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+
+/** An exact semver version, as npm writes it in a lockfile. */
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/** A `plugins` entry that names an npm package: `<package>`, `<package>@<version>` or a short name. */
+export interface PluginPackageEntry {
+  package: string;
+  version: string | null;
+}
+
+/** Whether a `plugins` entry is a plugin directory, by absolute path or one under `~`. */
+export function isPluginPathEntry(entry: string): boolean {
+  return isAbsolute(entry) || /^~(?:[\\/]|$)/.test(entry);
+}
+
+/** The package and optional exact version a `plugins` entry names, or null when it is a path or not a package name. */
+export function parsePluginPackageEntry(entry: string): PluginPackageEntry | null {
+  if (isPluginPathEntry(entry)) return null;
+  const at = entry.indexOf('@', 1);
+  const name = at === -1 ? entry : entry.slice(0, at);
+  const version = at === -1 ? null : entry.slice(at + 1);
+  if (name.length > 214 || !PLUGIN_PACKAGE_NAME.test(name)) return null;
+  if (version !== null && (version.length > 64 || !EXACT_VERSION.test(version))) return null;
+  return { package: name, version };
 }
 
 /**
@@ -704,11 +732,11 @@ export const SETTINGS: readonly SettingDefinition[] = [
   { key: 'cache.options', type: OBJECT, scopes: PROJECT, description: 'Options passed to the cache provider' },
   {
     key: 'plugins',
-    type: { kind: 'strings', absolutePaths: true, shippedPluginNames: true },
+    type: { kind: 'strings', absolutePaths: true, pluginPackages: true },
     scopes: MACHINE,
     default: [],
     description:
-      'Project plugins to turn on: a plugin shipped with Stim by its package name, such as @stim-cli/plugin-godot, or its short name, godot, or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only for an iOS run, plan, build or doctor in such a folder, and never in a folder a bundled integration recognises as an app',
+      'Project plugins to turn on: <package>@<version>, which stim plugin add writes for a plugin it installed from npm; <package> or the short name, such as godot for @stim-cli/plugin-godot, for that installed version, or for the copy shipped with Stim when none is installed; or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only for an iOS run, plan, build or doctor in such a folder, and never in a folder a bundled integration recognises as an app',
   },
   {
     key: 'iosSimulatorApp',
@@ -1375,12 +1403,11 @@ export function settingValueError(definition: SettingDefinition | string, value:
   }
   if (type.kind === 'strings' && type.absolutePaths) {
     const entries = Array.isArray(value) ? value : [];
-    const named = (entry: string) =>
-      type.shippedPluginNames === true && !entry.startsWith('stim-plugin-') && shippedPluginName(entry) !== null;
-    const relative = entries.find((entry) => !isAbsolute(entry) && !/^~(?:[\\/]|$)/.test(entry) && !named(entry));
+    const named = (entry: string) => type.pluginPackages === true && parsePluginPackageEntry(entry) !== null;
+    const relative = entries.find((entry) => !isPluginPathEntry(entry) && !named(entry));
     if (relative !== undefined)
-      return type.shippedPluginNames
-        ? `an array of absolute paths (a leading ~ is the home folder) or plugins shipped with Stim, as <name> or @stim-cli/plugin-<name>, not ${JSON.stringify(relative)}; another package is named by its directory, because no install location for packages is decided`
+      return type.pluginPackages
+        ? `an array of absolute plugin directories (a leading ~ is the home folder) or npm plugin packages, as <package>, <package>@<version> or a short name such as godot, not ${JSON.stringify(relative)}`
         : `an array of absolute paths (a leading ~ is the home folder), not ${JSON.stringify(relative)}`;
     const broad = entries.find((entry) => {
       if (named(entry)) return false;

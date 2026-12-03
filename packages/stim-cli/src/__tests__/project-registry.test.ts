@@ -582,7 +582,7 @@ test('a shipped plugin is active only when named, by short or package name, and 
       expect.objectContaining({
         reference,
         project: null,
-        problem: `This Stim ships no plugin named ${reference}; the plugins it ships are @stim-cli/plugin-exact, short name exact; @stim-cli/plugin-godot, short name godot`,
+        problem: `${reference} is not installed; install it with stim plugin add ${reference}`,
       }),
     ),
     expect.objectContaining({

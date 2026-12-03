@@ -268,9 +268,8 @@ release like the other two.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
-  directory or a plugin shipped with Stim, by package name or short name; any
-  other package name is not accepted, because no install location for one is
-  decided.
+  directory or a plugin shipped with Stim, by package name or short name, or
+  a package `stim plugin add` installed (Plugins installed from npm).
 - A plugin shipped with Stim is a directory inside the published `stim`
   package, `dist/plugins/<name>`, that holds what a third-party plugin
   directory holds, its `package.json` manifest and any module, read by the
@@ -286,8 +285,8 @@ release like the other two.
   `godot`. A shipped plugin that is not named is off, so it reserves no id;
   one that is named takes its project id like any entry, in list order. A
   name the package does not ship is an entry `stim plugin list` reports as
-  rejected. Third-party packages stay directory-only until an install
-  location for them is decided.
+  rejected. Third-party packages are installed as Plugins installed from npm
+  describes.
   Maintainer decision: "Lets use our monorepo for opt in plugins godot and
   exact", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247760019)).
@@ -585,6 +584,110 @@ the names a build machine keeps at the top of a build area
 (`job/offload/worker.ts`), so an app whose exact2 path lands on one builds on
 the client as before. A plugin cannot import Stim at runtime, so nothing ties
 the two lists together; a new area entry needs the copy updated.
+
+## Plugins installed from npm
+
+`stim plugin add <package>[@<version>]` installs a project plugin from npm into
+`$STIM_HOME/plugins/<package with / as +>@<version>/`, a folder Stim owns: a
+`package.json` Stim writes, npm's lockfile, the package under
+`node_modules`, and `install.json` with the package, version, the lockfile's
+integrity for the package and the install time. It runs one
+`npm install <package>@<version>` in a staging folder, with the Node beside
+Stim and the user's own npm configuration (registry, scopes, proxy, auth).
+Stim passes only the flags its checks depend on: `--ignore-scripts
+--omit=dev --save=true --save-exact`, local mode (`--global=false
+--location=project`) and `--package-lock=true`, since `install.json` reads
+the lockfile, which npm does not write under `save=false`. Trust in
+npm, its registry and the packages it resolves is npm's: Stim does not audit
+signatures, pin a registry, or refuse git, URL or alias dependencies.
+
+Before an install is placed, its package's `package.json` must be the package
+asked for, at an exact version the lockfile holds, and a project plugin this
+Stim accepts, with any iOS module the manifest names inside the package.
+A folder under `$STIM_HOME/plugins` is an install only when its
+`install.json` records the package and version its name holds. Stim never
+deletes or replaces any other folder there, such as a plugin directory a user
+keeps under that name; `add` refuses when one holds the install's name.
+A checked install is made read-only and renamed into place under the
+`plugins.lock` claim in `$STIM_HOME`, which serialises add, remove and update
+and sweeps staging folders a killed run left. A pin moves only when the
+project plugin resolver, run on the list before and after the change, rejects
+neither the new entry nor any entry it accepted before, such as one whose
+project id the new version would take; otherwise the pin and the installed
+version stay and the command says why. Adding the version already installed
+keeps the working folder.
+
+- `add` refuses a short name such as `godot` and prints the full package
+  name. It writes `"<package>@<version>"` into `plugins`, in place of an entry
+  that already names the package by any form, and removes the package's other
+  install, so a machine holds one version per package.
+- An entry is a directory, `<package>@<version>`, `<package>`, or a short
+  name: the package name without `@stim-cli/plugin-`, or the whole name of
+  another package. The last two name the installed version, the newest by
+  semver when a failed run left two. Until the
+  plugins stop shipping inside `stim`, a `<package>` or short name with no
+  install falls back to the shipped copy; any other entry with no install is
+  a rejected entry whose problem names the `stim plugin add` command.
+- `update` moves each installed package, or the named one, to npm's `latest`,
+  even when that is older than the installed or pinned version.
+  When that version speaks a project integer this Stim does not, the installed
+  version stays and the result says to run `stim engine update`. Any other
+  refusal for one install also keeps it, and `update` goes on with the rest.
+- `remove` takes any form, deletes the matching installs and takes the
+  entries that name the package out of `plugins`; with `@<version>` it
+  takes that pinned entry, that install, and the unpinned entries that
+  resolved to it.
+- Doctor reports an entry with no usable install (missing, or a record,
+  lockfile or manifest that disagrees with its folder) as `plugin-ref` with
+  the reinstall command, and an install no entry names as `plugin-install`.
+  Doctor never deletes an install.
+- Any package name may be added. The trust that shipped plugins have
+  (finding codes, the cleaner bypass, build-machine builds) still keys on the
+  copy shipped inside `stim` here; an npm install gets it when the trust
+  rule moves to Stim-installed plugins.
+
+Maintainer decision: "lets cancel release and can we first make plugins only installed via npm and not included in stim package", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
+
+Maintainer decision: "lets not support short names for installs I dont like it, for other places once plugin is installed its fine", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
+
+Maintainer decision: "Go with all four", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)),
+which chose a folder Stim owns under `~/.stim/plugins`, recorded with package
+and version in `plugins`, plus `stim plugin remove|update`.
+
+Maintainer decision: "package@version, pin allowed", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
+
+Maintainer decision: "Any package, all features", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
+
+Maintainer decision: "Keep current, explain", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
+
+Maintainer decision: "what are concerns? If npm is unsafe then its not really our problem no?", 2026-12-02
+([comment](https://github.com/appandflow/stim/pull/6843#issuecomment-7365845784)).
+
+Maintainer decision: "can we just use npm install", 2026-12-02
+([comment](https://github.com/appandflow/stim/pull/6843#issuecomment-7365845784)).
+These two supersede the earlier choices of this pull request to isolate npm
+from user configuration, pin the public registry, refuse git and URL
+dependencies and foreign `resolved` entries, and check registry signatures.
+
+Maintainer decision on `update` following `latest`, downgrades and pinned
+entries included: "Keep as is", 2026-12-02 ([comment](https://github.com/appandflow/stim/pull/6843#issuecomment-7365845784)).
+
+Choices of the pull request for
+[#6831](https://github.com/appandflow/stim/issues/6831), not the maintainer's
+words: the folder layout and `install.json` fields; one version per package
+(a coordinator choice on #6599); refusing a short name only for the plugins
+this Stim ships, since no other table of short names exists yet; the exact
+version form only, no ranges or tags; `update` following `latest` only;
+`list` reading no registry, so it shows the install facts but no available
+version; the `plugin-install` finding code; the `STIM_PLUGIN_REFUSED` refusal
+code; and running npm through Stim's exec wrapper with `npmEnv` rather than
+the server's `release-install` runner, which spawns children itself.
 
 ## JSON payloads
 

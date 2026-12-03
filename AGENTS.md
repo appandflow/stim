@@ -18,7 +18,7 @@ worktree add -> cd -> start -> ios|android -> logs --errors -> stop -> worktree 
 
 The command surface is `doctor`, `worktree add|warm|remove|list|claude-hooks`, `start`, `stop`,
 `ios`, `android`, `macos`, `web`, `reload`, `revive`, `agent-device`, `share [stop|list]`, `ports [get|stop|release|reverse]`, `services [start|stop|env]`, `device lock|unlock|provision|location|permission|push|network`, `logs`, `remote add|list|remove|update`, `settings [get|set|unset]`,
-`status`, `stats`, `test`, `gc`, `guide`, `plugin list|test`, `serve`, `pair`, `pairings`, `service`, `setup`, `ci`, and `engine status|use|install|update|rollback|uninstall`. Do not add commands or flags without an explicit product decision.
+`status`, `stats`, `test`, `gc`, `guide`, `plugin add|remove|update|list|test`, `serve`, `pair`, `pairings`, `service`, `setup`, `ci`, and `engine status|use|install|update|rollback|uninstall`. Do not add commands or flags without an explicit product decision.
 Projects can wrap Stim when they need custom behavior.
 
 Runtime state belongs under `$STIM_HOME/workspaces/`, not in the project

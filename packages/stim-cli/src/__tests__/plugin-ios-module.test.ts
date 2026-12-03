@@ -811,6 +811,7 @@ test('a shipped plugin whose package name is not the one its entry names is refu
           reference: 'fixture',
           dir: at,
           package: '@stim-cli/plugin-other',
+          source: 'shipped',
           project,
         },
         dir,

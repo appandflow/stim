@@ -119,7 +119,15 @@ test('a project plugin with no entry module is listed, tested and reported from 
       expect.objectContaining({ source: 'builtin' }),
       expect.objectContaining({ source: 'builtin' }),
       expect.objectContaining({ source: 'builtin' }),
-      { name: good, source: 'machine', kinds: { project: 1 }, selectedBy: ['plugins'], accepted: true },
+      {
+        name: good,
+        source: 'machine',
+        kinds: { project: 1 },
+        selectedBy: ['plugins'],
+        accepted: true,
+        package: 'stim-plugin-godot',
+        install: 'directory',
+      },
       {
         name: taken,
         source: 'machine',
@@ -127,6 +135,8 @@ test('a project plugin with no entry module is listed, tested and reported from 
         selectedBy: ['plugins'],
         accepted: false,
         reason: expect.stringContaining('"react-native" is the id of a project integration Stim bundles'),
+        package: 'stim-plugin-godot',
+        install: 'directory',
       },
     ],
   });
@@ -244,31 +254,41 @@ test.skipIf(process.platform === 'win32')(
 
 test.each([
   [
-    'an unknown name',
+    'a package that is not installed',
     '@stim-cli/plugin-godt',
     false,
-    'the plugins it ships are @stim-cli/plugin-exact, short name exact; @stim-cli/plugin-godot',
+    'is not installed; install it with stim plugin add @stim-cli/plugin-godt',
+    'stim plugin remove @stim-cli/plugin-godt',
   ],
-  ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
-])('doctor advises a rejected name entry, %s, without a package.json to correct', async (_, name, clone, reason) => {
-  const dir = join(base, 'clone');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, 'package.json'),
-    JSON.stringify({
-      name: 'stim-plugin-godot',
-      stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
-    }),
-  );
-  writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: clone ? [dir, name] : [name] }));
-  const settings = await readSettingsContext(base, process.env);
-  const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
-  expect(rest).toEqual([]);
-  expect(finding).toMatchObject({ code: 'plugin-ref', title: `plugins names ${name}, which this Stim cannot load` });
-  expect(finding?.detail).toContain(reason);
-  expect(finding?.fix).toContain(`take this ${name} entry out of the list`);
-  expect(finding?.fix).not.toMatch(/package\.json|name a plugin this Stim ships/i);
-});
+  [
+    'a shipped name whose id an earlier directory holds',
+    'godot',
+    true,
+    'is the id of the plugin at',
+    'take this godot entry out of the list',
+  ],
+])(
+  'doctor advises a rejected name entry, %s, without a package.json to correct',
+  async (_, name, clone, reason, fix) => {
+    const dir = join(base, 'clone');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'stim-plugin-godot',
+        stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+      }),
+    );
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: clone ? [dir, name] : [name] }));
+    const settings = await readSettingsContext(base, process.env);
+    const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
+    expect(rest).toEqual([]);
+    expect(finding).toMatchObject({ code: 'plugin-ref', title: `plugins names ${name}, which this Stim cannot load` });
+    expect(finding?.detail).toContain(reason);
+    expect(finding?.fix).toContain(fix);
+    expect(finding?.fix).not.toMatch(/package\.json|name a plugin this Stim ships/i);
+  },
+);
 
 test('a directory with no entry module is read directly only when it declares the project kind', async () => {
   const transport = join(base, 'transport');
@@ -295,14 +315,14 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       expect(exitCode).toBe(0);
       expect(payload).toMatchObject({
         plugins: expect.arrayContaining([
-          {
+          expect.objectContaining({
             name: locked,
             source: 'machine',
             kinds: {},
             selectedBy: ['plugins'],
             accepted: false,
             reason: expect.stringContaining('has no readable package.json: EACCES'),
-          },
+          }),
         ]),
       });
     } finally {
