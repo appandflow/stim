@@ -60,6 +60,20 @@ required evidence is missing is inconclusive, neither a pass nor a failure, so
 judged by code. No model judges a trial; a judge arrives only where code cannot
 decide.
 
+## Guidance changes run the affected cases
+
+The implementing agent wrote this rule in #6836 from a request the maintainer
+made in a session; the maintainer has not stated it in these words. A pull
+request that changes `guide agent`, the skill or a printed remedy agents act on
+runs the affected cases on Claude with three trials and shows the table, after
+copying a changed remedy into the cases that print it; one that adds an
+agent-facing workflow or safety rule adds a case or says why code cannot grade
+it. Pull requests use one agent and the default run cap, and the whole suite
+runs only before a stable release, which keeps the cost within the
+subscription limits. The runs stay manual; CI never starts one. AGENTS.md
+invariant 1 and `RELEASE.md` carry the rule.
+[#6836](https://github.com/appandflow/stim/issues/6836).
+
 ## The measurement is not a security boundary
 
 The reviewers and the implementing agent chose this; the maintainer has not stated it

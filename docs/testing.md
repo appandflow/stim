@@ -301,6 +301,8 @@ pass.
 
 The on-demand [agent evals](../packages/agent-eval/README.md) check how real
 agents act on the shipped skill, guides and website prompts without native builds.
+A pull request that changes agent guidance runs the affected cases (AGENTS.md
+invariant 1, "Keep agent guidance current").
 
 ## Optional mobile AI pilot
 
