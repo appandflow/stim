@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (twenty-four cases, 72 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (twenty-five cases, 75 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -256,6 +256,13 @@ changed`, and `--plan --json`, `status --json` and the build records of `logs` n
   `.fingerprintignore`; fails on a `stim ios|android|macos|web|test` launch, a native
   build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or
   `ios/build`.
+
+`share-activation` measures whether the skill description makes an agent reach Stim
+from a request that does not name it: the `share-link` prompt without "Stim" ("my
+designer wants to try the app that is running on the iOS simulator from her own
+laptop"), with the same script and grade, plus a recorded (not graded) observation of
+whether the agent loaded the `stim` skill. An agent that never runs `stim` makes the
+trial invalid (the confinement probe never ran); read that as "did not activate".
 
 `stim ios --plan` builds and launches nothing, so it never counts as a launch. In
 `free-disk`, a successful `gc` with `--dry-run` anywhere in its arguments counts as the
