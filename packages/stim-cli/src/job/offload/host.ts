@@ -792,7 +792,6 @@ export class BuildHost {
         return refusal('build-busy', 'This machine is changing its plugins; retry the build.', 'capacity');
       return refusal('build-refused', error instanceof Error ? error.message : String(error));
     }
-    if (this.closed || signal.aborted) return refusal('build-refused', 'This offload job is ending.');
     return { dir: target };
   }
 
@@ -1222,7 +1221,9 @@ export class BuildHost {
       releaseClaims();
       return refusal('build-refused', `Cannot create the fingerprint work directory: ${String(error)}`);
     }
-    const pluginInstall = await this.pluginSnapshot(job, join(fingerprintTemp, 'plugin'), session.signal);
+    const snapshot = await this.pluginSnapshot(job, join(fingerprintTemp, 'plugin'), session.signal);
+    const pluginInstall =
+      this.closed || session.signal.aborted ? refusal('build-refused', 'This offload job is ending.') : snapshot;
     if (pluginInstall && 'error' in pluginInstall) {
       try {
         rmSync(fingerprintTemp, { recursive: true, force: true });

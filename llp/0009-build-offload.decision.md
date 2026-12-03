@@ -191,8 +191,9 @@ The host's checks of an offer and of a start load the module from the
 install folder itself. An install folder holds one package and version, and
 the store deletes it or renames a whole checked install of that version into
 its place, so a store change during that load either fails it, which refuses
-the request, or checks with another copy of the same version. Nothing a
-check loads reaches the build, which loads its own checked copy.
+the request, or checks with another copy of the same version. The start's
+check puts the pins and payload that module normalises into the job record,
+but the build's code comes only from its own checked copy.
 
 A machine whose owner has no such install answers the offer with a plugin
 problem that says what it has, what the commands fix and the commands, loads

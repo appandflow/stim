@@ -363,13 +363,16 @@ test('pinning another version replaces the install, and remove takes the entries
   expect(readdirNames(join(home, 'plugins'))).toEqual([]);
 });
 
-test('a build copy of an install is writable, two copies taken at once both land, and a copy that is not the install wanted is not left', async () => {
+test('a build copy of an install is writable, two copies taken at once both land, a .staging- folder of the user is kept, and a copy that is not the install wanted is not left', async () => {
   publish('@acme/stim-plugin', ['1.0.0']);
   setPlugins([]);
   await addPlugin('@acme/stim-plugin', storeOptions());
   const source = installDir('@acme/stim-plugin', '1.0.0');
   const wanted = { package: '@acme/stim-plugin', version: '1.0.0', integrity: 'sha512-@acme/stim-plugin@1.0.0' };
   const ctx = { ...processContext(base), env: process.env };
+  const dev = join(home, 'plugins', '.staging-dev');
+  mkdirSync(dev);
+  writeFileSync(join(dev, 'package.json'), '{}');
 
   expect(
     await Promise.all([
@@ -383,6 +386,7 @@ test('a build copy of an install is writable, two copies taken at once both land
     );
     accessSync(join(base, copy, 'plugin', 'install.json'), constants.W_OK);
   }
+  expect(readFileSync(join(dev, 'package.json'), 'utf8')).toBe('{}');
 
   expect(
     await snapshotPluginInstall(source, join(base, 'c', 'plugin'), { ...wanted, integrity: 'sha512-other' }, ctx),

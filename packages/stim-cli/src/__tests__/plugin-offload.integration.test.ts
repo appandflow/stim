@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
+import { configDir } from '@stim-cli/core';
 import type { BuildStartParams } from '@stim-cli/core/protocol';
 import { processContext } from '../cli-operation.ts';
 import { createOwnedIosSim, ownedSimName } from '../devices/ios.ts';
@@ -32,6 +33,7 @@ import { resolveOptimizations } from '../optimizations.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { setWritable } from '../engine-store/tree.ts';
 import { removePlugin } from '../plugin-store.ts';
+import { withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import { installPlugin } from './_shipped-plugin.ts';
 
 const fixture = vi.hoisted(() => ({ dir: '' }));
@@ -774,6 +776,46 @@ else {
     await host.close();
   }
 });
+
+test('a build of an install while the plugin store is busy is turned away for capacity, so the client moves on', async () => {
+  write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: [installed()] }));
+  const worker = join(root, 'worker.mjs');
+  writeFileSync(worker, WORKER);
+  const host = new BuildHost({ worker, env: process.env, limits: { minFreeBytes: 0 } });
+  const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+  try {
+    session.sync({ repo: 'repo', files: [], done: true });
+    const answer = await withWorkspaceProcessLock(
+      configDir(),
+      'plugins',
+      () =>
+        session.start({
+          repo: 'repo',
+          project: '',
+          platform: 'ios',
+          runtime: 'iOS-27-0',
+          stimBuild: 'b1',
+          compat: 6,
+          fingerprint: 'a'.repeat(64),
+          plugin: INSTALLED,
+        }),
+      { external: true },
+    );
+    expect(answer).toEqual({
+      error: {
+        code: 'build-busy',
+        message: 'This machine is changing its plugins; retry the build.',
+        reason: 'capacity',
+      },
+    });
+    expect(
+      readdirSync(machineHome(), { recursive: true }).filter((path) => /fingerprint-work[\\/]./.test(String(path))),
+    ).toEqual([]);
+  } finally {
+    session.close();
+    await host.close();
+  }
+}, 30_000);
 
 const ADD = 'stim plugin add stim-plugin-fixture@1.2.3';
 const ADD_FIX = 'add stim-plugin-fixture 1.2.3';
