@@ -440,10 +440,15 @@ idle stage, the build-output pass or `stim gc`, goes to that cleaner, which
 removes only the real directories Godot rebuilds from the project's files:
 `imported/` (the import cache), `exported/` (export-time conversions),
 `shader_cache/` and `mono/` (C# build output). A link of one of those names
-stays, and so does `imported/` when `project.godot` sets
-`editor/import/reimport_missing_imported_files=false`: Godot then trusts its
-file cache in `editor/` and does not rebuild a missing imported file, so an
-export packs it empty and still succeeds (seen with Godot 4.7.2). Everything else stays, among it `export_credentials.cfg`, where the
+stays. `imported/` stays too when `project.godot`, or an `override.cfg`
+beside it, mentions `reimport_missing_imported_files` anywhere, or either
+file exists and cannot be read. With that setting off, Godot trusts its file
+cache in `editor/` and does not rebuild a missing imported file, so an export
+packs it empty and still succeeds (seen with Godot 4.7.2). Godot writes a
+setting to `project.godot` only when it differs from its default, so the key
+appearing almost always means it is off; the cleaner does not parse the value,
+since Godot accepts spacing, comments and forms such as `=0` a parser would
+miss. Everything else stays, among it `export_credentials.cfg`, where the
 editor writes the export presets' keystore paths, users and passwords and the
 script encryption key, which exist nowhere else, and `editor/`, the editor's
 state. Without the plugin installed by Stim, and for a `godot` entry loaded
@@ -458,12 +463,13 @@ member decision in LLP 0023 (Frozen and experimental plugin kinds), "Yes,
 allow it", 2026-12-01, whose option unlocks "cleanup of `.godot/imported` and
 caches while keeping `export_credentials.cfg` and editor state." Choices of the
 pull request for #6780, not the maintainer's words: the four directory names,
-keeping `imported/` when reimport of missing files is off,
+keeping `imported/` whenever either file mentions the setting or cannot be read,
 and declaring `.godot` whole-deleted so its delete reaches the cleaner rather
 than nested outputs (`dir` sits directly in the project root). The cleaner
 adds no check of its own for an open editor beyond Stim's process check before
 a whole delete: following the maintainer's rule for cleanup findings, the worst
-case is a reimport of regenerable output.
+case is a reimport of regenerable output, since `imported/` stays wherever
+Godot might not rebuild it.
 
 ## Leftovers of the staged trim
 

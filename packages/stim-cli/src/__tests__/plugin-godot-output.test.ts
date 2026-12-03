@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -93,17 +94,43 @@ describe.skipIf(process.platform === 'win32')('the .godot folder of a Godot proj
     expect(readdirSync(outside)).toEqual(['keep']);
   });
 
-  test('with reimport of missing imported files turned off, the cleaner keeps imported/, which Godot would not rebuild', async () => {
-    plugins([installKnownPlugin('godot', home)]);
-    writeFileSync(
-      join(godot, '..', 'project.godot'),
-      'config_version=5\n\n[editor]\n\nimport/reimport_missing_imported_files=false\n',
-    );
+  test.each([
+    {
+      case: 'the canonical form',
+      file: 'project.godot',
+      text: '[editor]\n\nimport/reimport_missing_imported_files=false\n',
+    },
+    {
+      case: 'a spaced form',
+      file: 'project.godot',
+      text: '[editor]\n  import/reimport_missing_imported_files = false\n',
+    },
+    {
+      case: 'a trailing comment',
+      file: 'project.godot',
+      text: '[editor]\nimport/reimport_missing_imported_files=false ; off\n',
+    },
+    {
+      case: 'the key in override.cfg only',
+      file: 'override.cfg',
+      text: '[editor]\nimport/reimport_missing_imported_files=0\n',
+    },
+    { case: 'an unreadable project.godot', file: 'project.godot', text: 'config_version=5\n', mode: 0 },
+    { case: 'neither file mentioning it', file: 'override.cfg', text: '[display]\nwindow/size/mode=2\n', keeps: false },
+  ])(
+    'the cleaner keeps imported/ only when Godot may not rebuild it: $case',
+    async ({ file, text, mode, keeps = true }) => {
+      plugins([installKnownPlugin('godot', home)]);
+      const path = join(godot, '..', file);
+      writeFileSync(path, text);
+      if (mode !== undefined) chmodSync(path, mode);
 
-    expect(await deleteCargoTarget(godot, {})).toMatchObject({ removed: ['exported', 'shader_cache', 'mono'] });
-    expect(readdirSync(godot).toSorted()).toEqual(['editor', 'export_credentials.cfg', 'imported', 'uid_cache.bin']);
-    expect(existsSync(join(godot, 'imported', 'icon.svg-1.ctex'))).toBe(true);
-  });
+      expect(await deleteCargoTarget(godot, {})).toMatchObject({
+        removed: keeps ? ['exported', 'shader_cache', 'mono'] : ['imported', 'exported', 'shader_cache', 'mono'],
+      });
+      expect(existsSync(join(godot, 'imported', 'icon.svg-1.ctex'))).toBe(keeps);
+    },
+  );
 
   test.each([
     { case: 'not installed', entries: () => [] },

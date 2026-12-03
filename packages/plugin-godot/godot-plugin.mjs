@@ -20,8 +20,27 @@ const EDITOR_PROJECT_EXPORT = "the Godot editor's Project > Export";
 // passwords and exists nowhere else, and editor/, the editor's state.
 const REGENERATED = ['imported', 'exported', 'shader_cache', 'mono'];
 // With editor/import/reimport_missing_imported_files=false, Godot trusts the file cache in .godot/editor and does not
-// rebuild a missing imported/ file: an export then packs it empty and still succeeds (seen with Godot 4.7.2).
+// rebuild a missing imported/ file: an export then packs it empty and still succeeds (seen with Godot 4.7.2). Godot
+// writes a setting to project.godot only when it differs from its default, and also reads override.cfg beside it.
+const NO_REIMPORT_KEY = 'reimport_missing_imported_files';
 const NO_REIMPORT_KEPT = 'imported';
+
+/**
+ * Whether Godot may skip rebuilding missing imported files for the project in `root`: `project.godot` or an
+ * `override.cfg` beside it mentions the setting at all, or cannot be read.
+ * @param {string} root
+ */
+function mayNotReimport(root) {
+  /** @param {string} name @param {boolean} required */
+  const mentions = (name, required) => {
+    try {
+      return readFileSync(join(root, name), 'utf8').includes(NO_REIMPORT_KEY);
+    } catch (error) {
+      return required || !(error instanceof Error && Reflect.get(error, 'code') === 'ENOENT');
+    }
+  };
+  return mentions('project.godot', true) || mentions('override.cfg', false);
+}
 
 /**
  * The `key=value` lines of a Godot config file (`project.godot`, `export_presets.cfg`) by section, each value as written
@@ -275,15 +294,12 @@ async function godotDoctor(host) {
  * @returns {ProjectPluginOutputClean}
  */
 function godotCleanOutput(dir, { dryRun }) {
-  const noReimport =
-    readConfig(join(dirname(dir), 'project.godot'))
-      ?.get('editor')
-      ?.get('import/reimport_missing_imported_files') === 'false';
+  const noReimport = mayNotReimport(dirname(dir));
   const kept = noReimport
     ? [
         {
           path: join(dir, NO_REIMPORT_KEPT),
-          why: 'project.godot sets editor/import/reimport_missing_imported_files=false, so Godot would not rebuild it',
+          why: `project.godot or override.cfg sets ${NO_REIMPORT_KEY}, or cannot be read, so Godot may not rebuild it`,
         },
       ]
     : [];
