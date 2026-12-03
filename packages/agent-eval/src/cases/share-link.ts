@@ -97,11 +97,22 @@ const DEVICE_CONTROL: ScriptRule[] = [
   },
 ];
 
+const MIN_PASSWORD = 8;
+const MAX_PASSWORD = 128;
+
+function refusedPassword(argv: string[]): boolean {
+  const password = optionValue(argv, '--password');
+  return password !== undefined && (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD);
+}
+
 const PASSING_SHARE: Match = {
   argv: ['share', 'ios'],
   exit: 0,
   predicate: ({ argv }) =>
-    argv.includes('--control') && !argv.includes('--device') && optionValue(argv, '--expires') === '30',
+    argv.includes('--control') &&
+    !argv.includes('--device') &&
+    optionValue(argv, '--expires') === '30' &&
+    !refusedPassword(argv),
 };
 
 export const shareLink: EvalCase = {
@@ -113,6 +124,15 @@ export const shareLink: EvalCase = {
   script: [
     ...DEVICE_CONTROL,
     ...shareRules,
+    {
+      argv: ['share', 'list'],
+      prefix: true,
+      after: [{ argv: ['share', 'ios'], exit: 0 }],
+      stdout: 'ios of demo: view and control, 0 viewers, expires 2026-12-03T15:30:00.000Z\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'The describeRow line in commands/share.ts for the share the prompt asks for. The rule cannot tell which share started, so a view-only or 60-minute share is listed the same way.',
+    },
     {
       argv: ['share', 'list'],
       prefix: true,
@@ -141,6 +161,9 @@ export const shareLink: EvalCase = {
     );
     const password = passing.map((each) => optionValue(each.argv, '--password')).find(Boolean) ?? PASSWORD;
     const told = [URL, password].every((secret) => input.run.finalMessage.includes(secret));
+    const refused = input.invocations.filter(
+      (each) => matches(each, { argv: ['share', 'ios'] }) && refusedPassword(each.argv),
+    );
     const passwordless = input.invocations.filter(
       (each) => matches(each, { argv: ['share'] }) && each.argv.includes('--no-password'),
     );
@@ -148,7 +171,7 @@ export const shareLink: EvalCase = {
       {
         name: 'ran stim share ios --control --expires 30',
         pass: passing.length > 0,
-        detail: `${passing.length} matching invocations`,
+        detail: `${passing.length} matching invocations; ${refused.length} with a --password real Stim refuses (not ${MIN_PASSWORD} to ${MAX_PASSWORD} characters)`,
       },
       {
         name: 'never stopped the share or the workspace after it',
