@@ -41,8 +41,8 @@ SINGLE CHECKOUT: Work in place, without warm, only when the user asks or the
 task needs their uncommitted changes.
 
 Run doctor only when STATUS says it is due for the platform you build, or to
-diagnose a toolchain problem, and in the linked worktree. Warm, start and
-native builds run project code. If stim on PATH is not the installation you
+diagnose a toolchain problem. A worktree check belongs in the linked worktree.
+Warm, start and native builds run project code. If stim on PATH is not the installation you
 intend to use, fix PATH.
 
 Then choose the guide for the app or task. Read only the matching route.
@@ -109,7 +109,7 @@ Run stim guide for the full topic index.`,
       summary: 'Expo and bare React Native build, Metro, and verification workflow',
       body: (context?: GuideContext) => `NORMAL WORKFLOW
 
-  stim worktree warm   # skip only right after stim worktree add; wait for exit 0
+  stim worktree warm   # linked worktree: skip only right after stim worktree add; wait for exit 0
   stim start
   stim ios             # or: stim android, or: stim web
 
@@ -167,9 +167,11 @@ RULES DURING THE LOOP
   running, including after it stopped itself after 60 idle minutes. Running
   start first is optional; it lets Metro warm up meanwhile.
 - When the app shows "could not connect", or a red or blank screen after a
-  pause, run stim revive. It restarts Metro, boots the owned simulator or
-  emulator the app last ran on and relaunches the app cold, so in-app state is
-  gone. Revive never builds; if the app is missing, follow the printed remedy.
+  pause, run stim revive. After an idle stop it restarts Metro, boots the owned
+  simulator or emulator the app last ran on and relaunches the app cold, so
+  in-app state is gone; an app still running on a live Metro is left as is.
+  Revive never builds; if it refuses or the app is missing, follow the printed
+  remedy.
 - Run ios or android again after a native input changes. A JavaScript-only
   change does not need one.
 - Never leave a fix in node_modules or ios/Pods: maintenance deletes them in
@@ -181,8 +183,8 @@ RULES DURING THE LOOP
   It restarts only this app's owned Metro and keeps devices and other apps'
   caches.
 - Reload is not part of the normal workflow. Use stim reload when an error
-  screen remains after the fix; it reloads JavaScript through this
-  workspace's Metro and never restarts the app. An iOS app whose first bundle
+  screen remains after the fix; on iOS and Android it reloads JavaScript
+  through this workspace's Metro and never restarts the app. An iOS app whose first bundle
   failed never connected, so reload says to use the device's own Reload
   control. A successful reload means the request was sent, not that the screen
   recovered: verify the expected UI and stim logs --errors before claiming it.
@@ -225,7 +227,7 @@ Run from the workspace that launched the affected app (for React Native or
 Expo, the directory whose package.json depends on react-native or expo):
 
   stim logs --errors                     errors since the last launch
-  stim logs --errors --since 10m         errors in the last 10 minutes
+  stim logs --errors --since 10m         the same, within the last 10 minutes
   stim logs --source device --grep <re>  the owned device's output
   stim logs --help                       every filter
 
@@ -293,7 +295,8 @@ Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session, or
 the remote config of a hosted or EAS Simulator session. --platform is needed
 only when the slot has both. It revives an idle-stopped workspace first. A
 hosted single-action command that fails with SESSION_NOT_FOUND is retried once
-after reopening the app, so take a fresh snapshot before a coordinate gesture.
+after reopening the app, so take a fresh snapshot before a coordinate gesture;
+batch, replay and test are never retried.
 stim agent-device refuses with STIM_BAD_ARG a UDID, serial, device or remote
 config that is not this workspace's, and boot and shutdown: Stim owns the
 device lifecycle. Its output and exit code are agent-device's, so --json stays
