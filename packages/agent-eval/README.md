@@ -250,6 +250,15 @@ the workspace), logged with argv, directory, times, exit code and byte counts. A
 unscripted command is refused, logged, and limited by a grader. `npx stim` is the
 same program.
 
+A rule can also list `options`, the options the real command's `--help` shows;
+any other option (before a `--`) gets the CLI's own refusal,
+`error: unknown option '<option>'`, exit 1, so an invented flag does not
+succeed. A rule with `after` answers only once each listed argv prefix ran
+earlier in the trial, with the given exit code when one is set, read from the
+invocation log. Rules are tried in order, so a rule with `after` placed before
+one without answers a retry, or a run after a fix, differently from the first
+call.
+
 ## The log is not a security boundary
 
 The scripted `stim` runs inside the same sandbox as the agent, so anything it can

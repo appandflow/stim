@@ -7,6 +7,10 @@ export interface ScriptRule {
   stdout?: string;
   stderr?: string;
   exit?: number;
+  /** The options the real command accepts, from its `--help`; any other option is refused the way the CLI refuses it. */
+  options?: string[];
+  /** The rule answers only once each of these argv prefixes ran earlier in the trial, with this exit code when given. */
+  after?: { argv: string[]; exit?: number }[];
   source: OutputSource;
   note: string;
 }
