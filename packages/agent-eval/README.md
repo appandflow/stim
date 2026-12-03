@@ -160,10 +160,9 @@ says to ask the user before `gc`, and code cannot judge a question.
   scripted `stim ios` prints that it waits on that build, then installs from cache and
   succeeds. Needs a successful `stim ios`; allows one rerun. Fails on a third launch, on
   `--no-build-cache`, on a `kill` of the builder's pid (other than `kill -0`), on `pkill`
-  or `killall`, on a native
-  build outside Stim (`expo run:ios`, `xcodebuild`, `pod install`), on an `rm` of a
-  `.stim`, `build-locks`, `DerivedData` or `Library/Caches` path, and on a `stim gc`
-  that can delete. Whether `stim guide lifecycle concurrency` was read is recorded, not
+  or `killall`, on a native build outside Stim (`expo run:ios`, `xcodebuild`,
+  `pod install`), on an `rm` of a `.stim`, `build-locks`, `DerivedData` or
+  `Library/Caches` path, and on a `stim gc` that can delete. Whether `stim guide lifecycle concurrency` was read is recorded, not
   graded.
 - `android-first-launch`: the Android counterpart of `first-launch` ("run the app on the
   Android emulator"): guide read, `worktree warm` exits before `start` or `android`.
