@@ -526,7 +526,7 @@ export async function inspectBuildMachines(
         note(
           'Invalid remote.machines setting',
           'Use a remote object with machines as an array of tailnet names. Existing credentials and pinned keys are preserved.',
-          'Run `stim guide settings` and correct the setting before running doctor again.',
+          'Run `stim guide settings remote` and correct the setting before running doctor again.',
         ),
       ],
       machines: [],

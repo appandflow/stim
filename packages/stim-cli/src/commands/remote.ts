@@ -40,7 +40,7 @@ function invalidSetting(): Error & Refusal {
   return refusal(
     'STIM_BAD_ARG',
     'remote.machines is not a list of machine names.',
-    'Run `stim guide settings` and correct remote.machines, then run the command again.',
+    'Run `stim guide settings remote` and correct remote.machines, then run the command again.',
   );
 }
 

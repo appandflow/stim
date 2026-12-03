@@ -47,7 +47,7 @@ export interface ParkedAvd extends ParkedRecord {
 type PoolRecords = { ios: ParkedSim; android: ParkedAvd };
 
 export const POOL_SETTING_REMEDY: string =
-  'Run `stim guide settings` for the device pool bounds and where it can be set.';
+  'Run `stim guide settings pool` for the device pool bounds and where it can be set.';
 
 export function parkedMaxSetting(
   platform: PoolPlatform,

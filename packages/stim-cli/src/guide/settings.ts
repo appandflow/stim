@@ -1,6 +1,194 @@
 import { ANDROID_AVD_CONFIG_HELP } from '../workspace/settings.ts';
 import { REMOVED_SETTINGS, SETTINGS, SETTINGS_SCHEMA_URL, UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
 
+const DISK_PRESSURE = `DISK PRESSURE THRESHOLDS ARE MACHINE-LEVEL AND ON BY DEFAULT
+In ~/.stim/config.json, or the environment, which overrides the file:
+
+  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 40
+  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 20
+  disk.hardFloorGb        STIM_DISK_HARD_FLOOR_GB        default 5
+
+Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
+under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
+android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
+threshold off. They apply in every Stim home, STIM_HOME ones included. A value
+of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
+has no threshold to set: it never refuses, and the ladder's memory level is
+fixed. See \`guide lifecycle budget\` for the ladder.`;
+
+const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL TOO
+\`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may
+leave behind for a later workspace to adopt. It is machine-level for the same
+reason: the disk they sit on is the whole machine's. A parked simulator keeps
+its apps and data, so it can hold gigabytes until \`stim gc\` at high (oldest first, until the level clears) or critical (all) deletes it.
+
+  {
+    "pool": { "iosParkedMax": 3 }
+  }
+
+in ~/.stim/config.json, or STIM_POOL_IOS_PARKED_MAX in the environment, which
+overrides the file. Absent means 3. \`0\` turns parking and adoption off:
+\`worktree remove\` deletes the simulator, \`ios\` never adopts, and a pool
+that already exists stays where it is until \`gc\`. A value that is
+not a whole number 0 or more is refused by name on \`worktree remove\` and
+\`ios\`, and warned about by \`status\`, \`gc\` and \`doctor\`.
+
+\`pool.bootedGraceMinutes\` (or STIM_POOL_BOOTED_GRACE_MINUTES) is how many
+minutes \`worktree remove\` keeps a simulator that is booted booted as it
+parks it, and \`stop\` keeps the workspace's own owned simulator booted, while
+memory pressure is normal and a device slot is free, so the next adoption or
+\`ios\` skips the boot. Absent means 15; \`0\` shuts it down at park and at
+\`stop\`.
+When \`STIM_HOME\` is set it is 0 unless the variable is set. See
+\`guide lifecycle pool\`.
+
+Android uses \`pool.androidParkedMax\` or STIM_POOL_ANDROID_PARKED_MAX with
+these same defaults and validation rules. \`android\` validates that bound;
+\`worktree remove\`, \`status\`, \`gc\` and \`doctor\` check the applicable
+platform bounds. Android adoption matches the system image and AVD creation
+settings, preserves the APK, and clears app data before launch. See
+\`guide lifecycle pool\` for cleanup and the system state that remains.
+
+The host also uses these bounds for hosted iOS and Android parking on stop,
+separately from its local pool and across all hosted clients per platform.
+It adopts only a compatible device of the same client, clears app data and
+removes other apps. Parked devices persist across a clean stim-server restart;
+eviction, adoption-time reconciliation and revocation delete them through
+owned-device teardown. See guide lifecycle hosted-ios.
+
+When STIM_HOME is set, parking and adoption are OFF unless
+the corresponding STIM_POOL_IOS_PARKED_MAX or STIM_POOL_ANDROID_PARKED_MAX
+is set too. A redirected home is a scoped config --
+test suites and the end-to-end harness use one -- and a scoped config must not
+leave simulators on the machine it cannot account for. A redirected home that
+wants a pool says so with the variable.`;
+
+const REMOTE_MACHINES = `REMOTE MACHINES AND PHONE APP
+When the user mentions slow builds, a busy machine, a full disk or device limit, or
+wanting updates away from the desk, tell them about Stim Desktop > Settings >
+Connections > This machine uses > Add, or \`stim remote add <machine>\` in their terminal (another
+machine on the tailnet that builds for this one, or a Mac that also hosts simulators) or Connections > Using this machine > Add > Pair a Phone (the Stim phone
+app). Stim Desktop also suggests these itself, at most once a day and never
+during a build. Agents only tell the user: they never run \`stim setup\`,
+never edit \`remote.*\`, \`server.*\` or \`hosting.*\` for the user, and never
+approve requests.
+
+REMOTE MACHINES ARE MACHINE-LEVEL
+\`remote.machines\` names the remote machines this machine may build on and host owned
+simulator sessions on, by MagicDNS name with an optional serve port (default
+7443). Name each node and port once. From any directory:
+
+  stim remote add janics-mac-mini
+  stim remote list
+  stim remote remove janics-mac-mini
+  stim remote update janics-mac-mini [--channel next | --to <version>]
+
+\`stim remote add\` appends the machine to the machine-scope list, keeping the
+entries already there, asks it for build and device-host approval and prints
+the setup command for it. \`stim remote list\` contacts every listed machine
+and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
+entry and forgets this machine's credentials for it; the remote machine keeps
+its approval until a person there runs the \`stim pairings revoke\`
+command it prints. Each takes --json. \`stim settings set remote.machines\`
+replaces the whole list. Each machine in \`stim remote list --json\` carries
+serverKeyFingerprint (the pinned stim-server key, or null before the first
+answer), reachability (reachable, unreachable, key-changed or unknown, from
+this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
+a person on that machine runs to withdraw its approvals.
+
+\`stim remote update <machine>\` updates an approved machine to the newest
+release on its channel whose peer is at least this caller's. --channel next
+includes prereleases for this request without changing the worker's channel.
+--to <version> asks for exactly that published release; an unpublished
+one, or --to with --channel, is STIM_BAD_ARG. The worker refuses a pin, a
+downgrade, or a target at or below its newest build marked bad after a crash
+loop. Run \`stim engine update\` on a pinned worker to resume updates. If the
+worker's peer is too old, pass --to with this machine's version. The
+command prints the version and the worker's staged, switched or refused answer.
+
+The order of \`remote.machines\` is the priority order for every workload: the
+build, simulator, emulator and macOS app each go to the first listed machine that
+has approval, a free slot and a 5-minute load per core under that machine's own
+\`server.maxLoadPerCore\`, and the next one in order only when it does not. A
+machine at its caps, over its load limit, unreachable or lacking approval is
+skipped; load does not rank the machines that qualify, so the first one fills
+before the next is used. Put the fastest machine first and set the order with
+one command; \`stim doctor\` prints it as \`placement order\` and gives each
+machine a \`priority\` in its JSON:
+
+  stim settings set remote.machines '["fast-mini","slow-mini"]'
+
+A host reports its own load limit in its device offer; a stim-server older than
+that does not, and this machine's \`server.maxLoadPerCore\` stands in for it.
+
+REMOTE MACHINES ON THE LOCAL NETWORK
+A machine on the same local network, without Tailscale, is named
+\`local:<host>\`: its private IPv4 address or host name, with an optional
+stim-server port (default 7787). On the worker, a person first chooses where
+stim-server listens with the machine setting \`server.lanAddresses\`, a list of
+network interface names or private IPv4 addresses. It defaults to [], which
+listens on no local network address; wildcard, loopback, public and IPv6
+addresses are refused, and the running server applies a change within seconds.
+An interface name follows the interface onto whatever private network it
+joins, so name the address on a machine that moves between networks, and an
+interface only on a worker that stays put. Then the person runs the setup
+command \`stim remote add\` prints here:
+
+  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
+  stim remote add local:10.0.0.92                           # on this machine
+
+Every connection runs Stim's Noise handshake, so plain WebSocket carries it
+without TLS, and the address never identifies anyone. Nothing on a local network
+vouches for the worker's key, so \`stim setup\` prints the worker's server
+key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
+the fingerprint the worker answered with and pins the key only after they
+confirm it matches. Until then the entry reports key-unconfirmed and is not
+used. Agents never answer that question. The printed setup command carries the
+ticket, which is a credential: whoever spends it first, after setup stores it,
+gets the approval, and on a local network that takes only the ticket and a
+route to the worker, not tailnet membership. Agents show it only to the user.
+Offloaded builds and hosted Debug and
+Release runs work there. Agent control of hosted iOS and Android Debug runs
+goes through a loopback port of this workspace's Metro supervisor, which
+carries it over its own authenticated connection; Release runs and hosted macOS
+apps there report agent control as none.
+\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
+when Tailscale is not running and \`server.lanAddresses\` is set.
+
+Automatic membership is separate from approval. In Desktop Settings > Remote
+Machines, use Builds enabled and Simulators enabled for this machine or a
+configured remote. The equivalent machine settings list the excluded members;
+both default to []:
+
+  stim settings set remote.buildPoolDisabled '["local"]'
+  stim settings set remote.devicePoolDisabled '["janics-mac-mini"]'
+  stim settings unset remote.buildPoolDisabled
+
+Use local for this machine and exact remote.machines entries for remotes, including
+case and port. Names are not trimmed; unmatched entries exclude nothing. Copy the
+configured name or use Desktop's switches. Each pool
+must retain local or at least one configured remote already approved for that role.
+Offline approved members count as configured members, but placement still requires
+an available compatible host. A remote that tailscale status reports as running an
+OS other than macOS is never a device-pool member or hosting candidate, since it
+cannot host; an unknown OS counts as able to host. Settings refuses removing the
+last member, including removing it from remote.machines. Disabling does not unpair a machine or stop a run.
+
+These settings apply only to new automatic work requested by this machine. They do not
+change which work other requesters send to a host. Named placement and --remote-build
+local bypass membership; the default device placement without --remote auto remains
+local. Existing local and hosted device sessions keep their owner. Cache hits remain
+usable without compiling. If local is excluded, automatic placement cannot fall back
+to a local compile or boot; unavailable hosts and unsupported offloads refuse. Excluding
+local alone does not trigger billed EAS fallback; an existing explicit EAS opt-in still
+requires the physical device cap or queue condition. Restore membership before retrying or choose
+an explicit placement. Build and simulator memberships are independent.
+
+A remote machine is used for a capability only after it grants that approval. Build
+and device-host approvals are separate: a machine in the list that never granted
+one is not an error, it is not used for that capability, and doctor reports
+it plainly.`;
+
 export default {
   summary: 'Settings Stim reads, and where they can live',
   body: () => `SETTINGS
@@ -667,20 +855,7 @@ per-platform caps stay unlimited at 0, and concurrency.testWorkers at 0 keeps
 the per-run worker formula. See \`guide lifecycle concurrency\` for
 what each cap does.
 
-DISK PRESSURE THRESHOLDS ARE MACHINE-LEVEL AND ON BY DEFAULT
-In ~/.stim/config.json, or the environment, which overrides the file:
-
-  disk.minFreeGb          STIM_DISK_MIN_FREE_GB          default 40
-  disk.criticalFreeGb     STIM_DISK_CRITICAL_FREE_GB     default 20
-  disk.hardFloorGb        STIM_DISK_HARD_FLOOR_GB        default 5
-
-Under disk.minFreeGb on a volume Stim writes to the pressure level is high,
-under disk.criticalFreeGb critical, and under disk.hardFloorGb start, ios and
-android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
-threshold off. They apply in every Stim home, STIM_HOME ones included. A value
-of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
-has no threshold to set: it never refuses, and the ladder's memory level is
-fixed. See \`guide lifecycle budget\` for the ladder.
+${DISK_PRESSURE}
 
 DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
 debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
@@ -921,52 +1096,7 @@ a build the manifest declares. \`stim guide api\` has the manifest and the rules
 
   stim settings set plugins '["godot"]' --scope machine
 
-THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL TOO
-\`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may
-leave behind for a later workspace to adopt. It is machine-level for the same
-reason: the disk they sit on is the whole machine's. A parked simulator keeps
-its apps and data, so it can hold gigabytes until \`stim gc\` at high (oldest first, until the level clears) or critical (all) deletes it.
-
-  {
-    "pool": { "iosParkedMax": 3 }
-  }
-
-in ~/.stim/config.json, or STIM_POOL_IOS_PARKED_MAX in the environment, which
-overrides the file. Absent means 3. \`0\` turns parking and adoption off:
-\`worktree remove\` deletes the simulator, \`ios\` never adopts, and a pool
-that already exists stays where it is until \`gc\`. A value that is
-not a whole number 0 or more is refused by name on \`worktree remove\` and
-\`ios\`, and warned about by \`status\`, \`gc\` and \`doctor\`.
-
-\`pool.bootedGraceMinutes\` (or STIM_POOL_BOOTED_GRACE_MINUTES) is how many
-minutes \`worktree remove\` keeps a simulator that is booted booted as it
-parks it, and \`stop\` keeps the workspace's own owned simulator booted, while
-memory pressure is normal and a device slot is free, so the next adoption or
-\`ios\` skips the boot. Absent means 15; \`0\` shuts it down at park and at
-\`stop\`.
-When \`STIM_HOME\` is set it is 0 unless the variable is set. See
-\`guide lifecycle pool\`.
-
-Android uses \`pool.androidParkedMax\` or STIM_POOL_ANDROID_PARKED_MAX with
-these same defaults and validation rules. \`android\` validates that bound;
-\`worktree remove\`, \`status\`, \`gc\` and \`doctor\` check the applicable
-platform bounds. Android adoption matches the system image and AVD creation
-settings, preserves the APK, and clears app data before launch. See
-\`guide lifecycle pool\` for cleanup and the system state that remains.
-
-The host also uses these bounds for hosted iOS and Android parking on stop,
-separately from its local pool and across all hosted clients per platform.
-It adopts only a compatible device of the same client, clears app data and
-removes other apps. Parked devices persist across a clean stim-server restart;
-eviction, adoption-time reconciliation and revocation delete them through
-owned-device teardown. See guide lifecycle hosted-ios.
-
-When STIM_HOME is set, parking and adoption are OFF unless
-the corresponding STIM_POOL_IOS_PARKED_MAX or STIM_POOL_ANDROID_PARKED_MAX
-is set too. A redirected home is a scoped config --
-test suites and the end-to-end harness use one -- and a scoped config must not
-leave simulators on the machine it cannot account for. A redirected home that
-wants a pool says so with the variable.
+${DEVICE_POOL}
 
 SETUP TICKETS
 A remote machine approves this one when a person there runs
@@ -995,131 +1125,7 @@ the peer, the serve route, stim-server, or compatibility. Tell the user its
 message and remedy; the remedies run on the remote machine or in Tailscale, so
 agents do not run them. \`stim guide facts payloads\` lists the codes.
 
-REMOTE MACHINES AND PHONE APP
-When the user mentions slow builds, a busy machine, a full disk or device limit, or
-wanting updates away from the desk, tell them about Stim Desktop > Settings >
-Connections > This machine uses > Add, or \`stim remote add <machine>\` in their terminal (another
-machine on the tailnet that builds for this one, or a Mac that also hosts simulators) or Connections > Using this machine > Add > Pair a Phone (the Stim phone
-app). Stim Desktop also suggests these itself, at most once a day and never
-during a build. Agents only tell the user: they never run \`stim setup\`,
-never edit \`remote.*\`, \`server.*\` or \`hosting.*\` for the user, and never
-approve requests.
-
-REMOTE MACHINES ARE MACHINE-LEVEL
-\`remote.machines\` names the remote machines this machine may build on and host owned
-simulator sessions on, by MagicDNS name with an optional serve port (default
-7443). Name each node and port once. From any directory:
-
-  stim remote add janics-mac-mini
-  stim remote list
-  stim remote remove janics-mac-mini
-  stim remote update janics-mac-mini [--channel next | --to <version>]
-
-\`stim remote add\` appends the machine to the machine-scope list, keeping the
-entries already there, asks it for build and device-host approval and prints
-the setup command for it. \`stim remote list\` contacts every listed machine
-and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
-entry and forgets this machine's credentials for it; the remote machine keeps
-its approval until a person there runs the \`stim pairings revoke\`
-command it prints. Each takes --json. \`stim settings set remote.machines\`
-replaces the whole list. Each machine in \`stim remote list --json\` carries
-serverKeyFingerprint (the pinned stim-server key, or null before the first
-answer), reachability (reachable, unreachable, key-changed or unknown, from
-this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
-a person on that machine runs to withdraw its approvals.
-
-\`stim remote update <machine>\` updates an approved machine to the newest
-release on its channel whose peer is at least this caller's. --channel next
-includes prereleases for this request without changing the worker's channel.
---to <version> asks for exactly that published release; an unpublished
-one, or --to with --channel, is STIM_BAD_ARG. The worker refuses a pin, a
-downgrade, or a target at or below its newest build marked bad after a crash
-loop. Run \`stim engine update\` on a pinned worker to resume updates. If the
-worker's peer is too old, pass --to with this machine's version. The
-command prints the version and the worker's staged, switched or refused answer.
-
-The order of \`remote.machines\` is the priority order for every workload: the
-build, simulator, emulator and macOS app each go to the first listed machine that
-has approval, a free slot and a 5-minute load per core under that machine's own
-\`server.maxLoadPerCore\`, and the next one in order only when it does not. A
-machine at its caps, over its load limit, unreachable or lacking approval is
-skipped; load does not rank the machines that qualify, so the first one fills
-before the next is used. Put the fastest machine first and set the order with
-one command; \`stim doctor\` prints it as \`placement order\` and gives each
-machine a \`priority\` in its JSON:
-
-  stim settings set remote.machines '["fast-mini","slow-mini"]'
-
-A host reports its own load limit in its device offer; a stim-server older than
-that does not, and this machine's \`server.maxLoadPerCore\` stands in for it.
-
-REMOTE MACHINES ON THE LOCAL NETWORK
-A machine on the same local network, without Tailscale, is named
-\`local:<host>\`: its private IPv4 address or host name, with an optional
-stim-server port (default 7787). On the worker, a person first chooses where
-stim-server listens with the machine setting \`server.lanAddresses\`, a list of
-network interface names or private IPv4 addresses. It defaults to [], which
-listens on no local network address; wildcard, loopback, public and IPv6
-addresses are refused, and the running server applies a change within seconds.
-An interface name follows the interface onto whatever private network it
-joins, so name the address on a machine that moves between networks, and an
-interface only on a worker that stays put. Then the person runs the setup
-command \`stim remote add\` prints here:
-
-  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
-  stim remote add local:10.0.0.92                           # on this machine
-
-Every connection runs Stim's Noise handshake, so plain WebSocket carries it
-without TLS, and the address never identifies anyone. Nothing on a local network
-vouches for the worker's key, so \`stim setup\` prints the worker's server
-key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
-the fingerprint the worker answered with and pins the key only after they
-confirm it matches. Until then the entry reports key-unconfirmed and is not
-used. Agents never answer that question. The printed setup command carries the
-ticket, which is a credential: whoever spends it first, after setup stores it,
-gets the approval, and on a local network that takes only the ticket and a
-route to the worker, not tailnet membership. Agents show it only to the user.
-Offloaded builds and hosted Debug and
-Release runs work there. Agent control of hosted iOS and Android Debug runs
-goes through a loopback port of this workspace's Metro supervisor, which
-carries it over its own authenticated connection; Release runs and hosted macOS
-apps there report agent control as none.
-\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
-when Tailscale is not running and \`server.lanAddresses\` is set.
-
-Automatic membership is separate from approval. In Desktop Settings > Remote
-Machines, use Builds enabled and Simulators enabled for this machine or a
-configured remote. The equivalent machine settings list the excluded members;
-both default to []:
-
-  stim settings set remote.buildPoolDisabled '["local"]'
-  stim settings set remote.devicePoolDisabled '["janics-mac-mini"]'
-  stim settings unset remote.buildPoolDisabled
-
-Use local for this machine and exact remote.machines entries for remotes, including
-case and port. Names are not trimmed; unmatched entries exclude nothing. Copy the
-configured name or use Desktop's switches. Each pool
-must retain local or at least one configured remote already approved for that role.
-Offline approved members count as configured members, but placement still requires
-an available compatible host. A remote that tailscale status reports as running an
-OS other than macOS is never a device-pool member or hosting candidate, since it
-cannot host; an unknown OS counts as able to host. Settings refuses removing the
-last member, including removing it from remote.machines. Disabling does not unpair a machine or stop a run.
-
-These settings apply only to new automatic work requested by this machine. They do not
-change which work other requesters send to a host. Named placement and --remote-build
-local bypass membership; the default device placement without --remote auto remains
-local. Existing local and hosted device sessions keep their owner. Cache hits remain
-usable without compiling. If local is excluded, automatic placement cannot fall back
-to a local compile or boot; unavailable hosts and unsupported offloads refuse. Excluding
-local alone does not trigger billed EAS fallback; an existing explicit EAS opt-in still
-requires the physical device cap or queue condition. Restore membership before retrying or choose
-an explicit placement. Build and simulator memberships are independent.
-
-A remote machine is used for a capability only after it grants that approval. Build
-and device-host approvals are separate: a machine in the list that never granted
-one is not an error, it is not used for that capability, and doctor reports
-it plainly.
+${REMOTE_MACHINES}
 
 PAUSE INCOMING WORK
 On the worker machine, an operator can temporarily refuse new incoming builds or
@@ -1983,4 +1989,18 @@ ${[...REMOVED_SETTINGS]
       `  \`${key}\`${removed.env ? ` (${removed.env}${removed.refuses ? ', refused' : ''})` : ''}\n    ${removed.key ? `replaced by ${removed.replacement}` : removed.replacement}; stim settings unset ${key} --scope <layer>`,
   )
   .join('\n')}`,
+  sections: {
+    remote: {
+      summary: 'Add, order and approve remote machines, on a tailnet or the local network',
+      body: () => REMOTE_MACHINES,
+    },
+    pool: {
+      summary: 'Parked simulator and emulator bounds and the booted grace period',
+      body: () => DEVICE_POOL,
+    },
+    disk: {
+      summary: 'Free-space thresholds for disk pressure and the hard floor',
+      body: () => DISK_PRESSURE,
+    },
+  },
 };

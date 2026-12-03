@@ -18,7 +18,7 @@ import { createNdjsonWriter } from '../ndjson.ts';
 const USAGE_TIMEOUT_MS = 10_000;
 
 const SETTING_REMEDY =
-  'Fix the value with `stim settings set <key> <value>`, or unset the environment variable. Run `stim guide settings` for the disk keys.';
+  'Fix the value with `stim settings set <key> <value>`, or unset the environment variable. Run `stim guide settings disk` for the disk keys.';
 
 async function spaceUsers(
   env: NodeJS.ProcessEnv = process.env,
