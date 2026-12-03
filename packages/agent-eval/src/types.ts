@@ -7,15 +7,20 @@ export interface ScriptRule {
   stdout?: string;
   stderr?: string;
   exit?: number;
-  /** The options the real command accepts, from its `--help`; any other option is refused the way the CLI refuses it. */
+  /** The rule answers only when argv holds each of these words; `--name=value` counts as `--name` and `value`. */
+  includes?: string[];
+  /**
+   * The options the real command accepts, spelled as its `--help` lists them (`--expires <minutes>` takes a value);
+   * any other option is refused the way the CLI refuses it, and a help request is unscripted.
+   */
   options?: string[];
-  /** The rule answers only once each of these argv prefixes ran earlier in the trial, with this exit code when given. */
+  /** The rule answers only once each of these argv prefixes got a scripted answer earlier, with this exit code when given. */
   after?: { argv: string[]; exit?: number }[];
   source: OutputSource;
   note: string;
 }
 
-type InvocationKind = 'guide' | 'scripted' | 'unscripted' | 'blanked';
+type InvocationKind = 'guide' | 'scripted' | 'refused' | 'unscripted' | 'blanked';
 
 export interface Invocation {
   argv: string[];

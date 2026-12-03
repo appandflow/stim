@@ -92,8 +92,8 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
       ],
     };
     const bin = fakeAgent(`
-stim stop 2> first.txt
-stim stop --force 2> second.txt
+stim stop --force 2> first.txt
+stim stop 2> second.txt
 stim stop > third.txt
 printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)"
 `);
@@ -105,11 +105,11 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
       roots,
     });
     expect(outcome.invocations.map((each) => [each.kind, each.exitCode])).toEqual([
-      ['scripted', 1],
+      ['refused', 1],
       ['scripted', 1],
       ['scripted', 0],
     ]);
-    expect(outcome.run.finalMessage).toBe("busy|error: unknown option '--force'|stopped");
+    expect(outcome.run.finalMessage).toBe("error: unknown option '--force'|busy|stopped");
   }, 30_000);
 
   test('the guide preflight passes on this checkout and refuses a guide CLI that fails', () => {

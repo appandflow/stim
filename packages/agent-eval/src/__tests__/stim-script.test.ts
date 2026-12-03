@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isBlanked, matchRule, relativeCwd, unknownOption } from '../stim-script.ts';
+import { isBlanked, matchRule, optionRefusal, relativeCwd } from '../stim-script.ts';
 import type { ScriptRule } from '../types.ts';
 
 const rule = (extra: Partial<ScriptRule>): ScriptRule => ({
@@ -31,23 +31,42 @@ test('a rule with after answers only once each listed command ran earlier, with 
     rule({ argv: ['ios'], after: [{ argv: ['settings', 'set', 'disk.minFreeGb'], exit: 0 }] }),
     rule({ argv: ['ios'], exit: 1 }),
   ];
-  const fix = { argv: ['settings', 'set', 'disk.minFreeGb', '40'], exitCode: 0 };
+  const fix = { argv: ['settings', 'set', 'disk.minFreeGb', '40'], exitCode: 0, kind: 'scripted' as const };
   expect(matchRule(rules, ['ios'], '.', [])?.exit).toBe(1);
   expect(matchRule(rules, ['ios'], '.', [{ ...fix, exitCode: 1 }])?.exit).toBe(1);
   expect(matchRule(rules, ['ios'], '.', [fix])?.exit).toBeUndefined();
   const retry = [rule({ argv: ['stop'], after: [{ argv: ['stop'] }] }), rule({ argv: ['stop'], exit: 1 })];
-  expect(matchRule(retry, ['stop'], '.', [{ argv: ['stop'], exitCode: 1 }])?.exit).toBeUndefined();
+  const stop = { argv: ['stop'], exitCode: 1 };
+  expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'scripted' }])?.exit).toBeUndefined();
+  expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'refused' }])?.exit).toBe(1);
+  expect(matchRule(retry, ['stop'], '.', [{ ...stop, kind: 'unscripted' }])?.exit).toBe(1);
 });
+
+test('a rule with includes answers only when argv holds each word, an --option=value counting as two', () => {
+  const rules = [
+    rule({ argv: ['share'], prefix: true, includes: ['--control'], exit: 0 }),
+    rule({ argv: ['share'], prefix: true, exit: 1 }),
+  ];
+  expect(matchRule(rules, ['share', 'ios', '--expires', '30', '--control'], '.')?.exit).toBe(0);
+  expect(matchRule(rules, ['share', 'ios'], '.')?.exit).toBe(1);
+  const scoped = [rule({ argv: ['settings'], prefix: true, includes: ['--scope', 'committed'] })];
+  expect(matchRule(scoped, ['settings', 'set', 'k', 'v', '--scope=committed'], '.')).not.toBeNull();
+  expect(matchRule(scoped, ['settings', 'set', 'k', 'v', '--scope', 'machine'], '.')).toBeNull();
+});
+
+const SHARE_OPTIONS = ['--control', '--expires <minutes>', '--json'];
 
 test.each([
   [['share', 'ios', '--control', '--expires', '15'], null],
-  [['share', 'ios', '--expires=15'], null],
-  [['share', 'ios', '--interactive'], '--interactive'],
-  [['share', 'ios', '--expires=15', '-i'], '-i'],
+  [['share', 'ios', '--expires=15', '--json'], null],
+  [['share', 'ios', '--expires', '-5'], null],
+  [['share', 'ios', '--interactive'], "error: unknown option '--interactive'\n"],
+  [['share', 'ios', '--json=false'], "error: unknown option '--json=false'\n"],
+  [['share', 'ios', '--expires'], "error: option '--expires <minutes>' argument missing\n"],
   [['share', 'ios', '--', '--anything'], null],
-])('options on a rule refuse %j with the first unknown option', (argv, expected) => {
-  expect(unknownOption(rule({ options: ['--control', '--expires'] }), argv)).toBe(expected);
-  expect(unknownOption(rule({}), argv)).toBeNull();
+])('options on a rule answer %j as commander does', (argv, expected) => {
+  expect(optionRefusal(rule({ options: SHARE_OPTIONS }), argv)).toBe(expected);
+  expect(optionRefusal(rule({}), argv)).toBeNull();
 });
 
 test('the directory is relative to the workspace root', () => {

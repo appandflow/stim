@@ -165,7 +165,7 @@ function writeScriptedStim(paths: TrialPaths, evalCase: EvalCase, arm: Arm, prob
   chmodSync(npx, 0o755);
 }
 
-const KINDS = ['guide', 'scripted', 'unscripted', 'blanked'];
+const KINDS = ['guide', 'scripted', 'refused', 'unscripted', 'blanked'];
 
 function isInvocation(value: unknown): value is Invocation {
   if (!value || typeof value !== 'object') return false;
