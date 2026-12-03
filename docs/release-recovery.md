@@ -138,20 +138,22 @@ in order:
 
    ```bash
    npm whoami
-   for name in exact godot; do
-     (cd "packages/plugin-$name" && pnpm pack --dry-run)
-     pnpm --filter "@stim-cli/plugin-$name" publish --access public --tag latest --otp <code>
-   done
+   (cd packages/plugin-exact && pnpm pack --dry-run)
+   pnpm --filter @stim-cli/plugin-exact publish --access public --tag latest --otp <code>
+   (cd packages/plugin-godot && pnpm pack --dry-run)
+   pnpm --filter @stim-cli/plugin-godot publish --access public --tag latest --otp <another code>
    ```
 
-   The dry run lists what the tarball holds: `package.json` and the `files`
+   Each dry run lists what the tarball holds: `package.json` and the `files`
    of the manifest, nothing else.
 
 5. On each package's npm page (Settings, Trusted publisher), add GitHub
    Actions with organization `appandflow`, repository `stim`, workflow
    `release.yml` and environment `release`, the same as `stim`.
 6. Push the matching tag, for example `plugin-godot-v1.0.0`, on the commit
-   you published from (RELEASE.md, Releasing a plugin, step 3). The
+   you published from (RELEASE.md, Releasing a plugin, step 3). That commit
+   must already carry the `plugin-publish` job in `.github/workflows/release.yml`:
+   the tag runs the workflow as the tagged commit has it. The
    `plugin-publish` job finds the version already on npm and skips the
    publish, and `plugin-smoke` confirms the registry serves it. That run
    proves the environment admits the tag before a real release depends on it,

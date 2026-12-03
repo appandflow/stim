@@ -646,7 +646,9 @@ before its first tag.
    It lists exactly `package.json` and the `files` of the plugin's manifest.
 
 Never move or force-push a published plugin tag. A broken plugin version is
-fixed by a new version.
+fixed by a new version. Re-running the workflow of an older plugin tag after a
+newer version of that plugin shipped fails: the tag check refuses a version
+below `latest`, and `plugin-smoke` would not find `latest` on it.
 
 ## Stim Host releases
 
