@@ -16,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
 import { claudeDriver } from '../drivers/claude.ts';
 import { runEvals } from '../run.ts';
-import { checkGuide, runTrial, type Arm } from '../trial.ts';
-import type { EvalCase, Roots } from '../types.ts';
+import { checkGuide, checkOptionRules, runTrial, type Arm } from '../trial.ts';
+import type { EvalCase, Roots, ScriptRule } from '../types.ts';
 
 let directory: string;
 let roots: Roots;
@@ -123,6 +123,21 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     const broken = join(directory, 'broken-cli.mjs');
     writeFileSync(broken, "throw new Error('Cannot find module dist/state.mjs');\n");
     expect(() => checkGuide(broken)).toThrow(/stim guide agent fails in this checkout/);
+  }, 60_000);
+
+  test('options are refused on a rule whose command passes its arguments through or reads options by position', async () => {
+    const rule = (argv: string[]): ScriptRule => ({ argv, options: ['--json'], source: 'synthetic', note: '' });
+    await expect(checkOptionRules(CASES.flatMap((each) => each.script))).resolves.toBeUndefined();
+    await expect(checkOptionRules([rule(['stop'])])).resolves.toBeUndefined();
+    await expect(checkOptionRules([{ ...rule(['ci']), options: undefined }])).resolves.toBeUndefined();
+    await expect(checkOptionRules([rule(['ci'])])).rejects.toThrow(/stim ci passes its arguments through/);
+    await expect(checkOptionRules([rule(['agent-device', 'open'])])).rejects.toThrow(
+      /stim agent-device passes its arguments through/,
+    );
+    await expect(checkOptionRules([rule(['ports'])])).rejects.toThrow(/stim ports reads options by position/);
+    await expect(checkOptionRules([rule(['services', 'list'])])).rejects.toThrow(
+      /stim services reads options by position/,
+    );
   }, 60_000);
 
   test('the invocation log is not in the folder around the workspace', async () => {
