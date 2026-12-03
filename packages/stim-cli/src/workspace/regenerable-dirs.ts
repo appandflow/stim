@@ -191,7 +191,7 @@ function* declaredOutputDirs(root: string): DirReads<string[]> {
     const path = join(root, output.dir);
     if (yield* realDirectory(path)) found.push(path);
   }
-  return found;
+  return [...new Set(found)];
 }
 
 const CACHEDIR_TAG = 'CACHEDIR.TAG';

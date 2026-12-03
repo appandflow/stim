@@ -75,7 +75,16 @@
             "override.cfg": "[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"{bundleId}\"\n"
           }
         }
-      }
+      },
+      "outputs": [
+        {
+          "dir": ".godot",
+          "beside": [
+            "project.godot"
+          ],
+          "deletedWhole": true
+        }
+      ]
     }
   }
 }

@@ -1,7 +1,7 @@
-/** @import { ProjectPluginFinding, ProjectPluginHost, ProjectPluginTargets } from 'stim/plugin' */
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
+/** @import { ProjectPluginFinding, ProjectPluginHost, ProjectPluginOutputClean, ProjectPluginTargets } from 'stim/plugin' */
+import { accessSync, constants, existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 
 // The doctor call and the host.exec it awaits share Stim's 30-second member limit.
 const VERSION_TIMEOUT_MS = 20_000;
@@ -15,6 +15,32 @@ const TEMPLATE = { Android: (mode) => `android_${mode}.apk`, macOS: () => 'macos
 // screen on the Android Emulator, fixed in 4.8.
 const FRAME_PACING_MINORS = { first: 4, last: 7 };
 const EDITOR_PROJECT_EXPORT = "the Godot editor's Project > Export";
+// What Godot rebuilds in .godot from the project's files: the import cache, export-time conversions, the shader cache
+// and C# build output. The rest stays, among it export_credentials.cfg, which holds the export presets' keystore
+// passwords and exists nowhere else, and editor/, the editor's state.
+const REGENERATED = ['imported', 'exported', 'shader_cache', 'mono'];
+// With editor/import/reimport_missing_imported_files=false, Godot trusts the file cache in .godot/editor and does not
+// rebuild a missing imported/ file: an export then packs it empty and still succeeds (seen with Godot 4.7.2). Godot
+// writes a setting to project.godot only when it differs from its default, and also reads override.cfg beside it.
+const NO_REIMPORT_KEY = 'reimport_missing_imported_files';
+const NO_REIMPORT_KEPT = 'imported';
+
+/**
+ * Whether Godot may skip rebuilding missing imported files for the project in `root`: `project.godot` or an
+ * `override.cfg` beside it mentions the setting at all, or cannot be read.
+ * @param {string} root
+ */
+function mayNotReimport(root) {
+  /** @param {string} name @param {boolean} required */
+  const mentions = (name, required) => {
+    try {
+      return readFileSync(join(root, name), 'utf8').includes(NO_REIMPORT_KEY);
+    } catch (error) {
+      return required || !(error instanceof Error && Reflect.get(error, 'code') === 'ENOENT');
+    }
+  };
+  return mentions('project.godot', true) || mentions('override.cfg', false);
+}
 
 /**
  * The `key=value` lines of a Godot config file (`project.godot`, `export_presets.cfg`) by section, each value as written
@@ -261,9 +287,43 @@ async function godotDoctor(host) {
 }
 
 /**
+ * Removes, or with `dryRun` lists, the folders of the idle `.godot` folder `dir` that Godot regenerates, never through a
+ * link.
+ * @param {string} dir
+ * @param {{ dryRun: boolean }} options
+ * @returns {ProjectPluginOutputClean}
+ */
+function godotCleanOutput(dir, { dryRun }) {
+  const noReimport = mayNotReimport(dirname(dir));
+  const kept = noReimport
+    ? [
+        {
+          path: join(dir, NO_REIMPORT_KEPT),
+          why: `project.godot or override.cfg sets ${NO_REIMPORT_KEY}, or cannot be read, so Godot may not rebuild it`,
+        },
+      ]
+    : [];
+  const remove = REGENERATED.filter((name) => !(noReimport && name === NO_REIMPORT_KEPT))
+    .map((name) => join(dir, name))
+    .filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  if (dryRun) return { status: 'ok', remove, kept, held: [] };
+  /** @type {string[]} */
+  const removed = [];
+  for (const path of remove) {
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      return { status: 'failed', remove: removed, kept, held: [], error: `${path}: ${firstLine(error)}` };
+    }
+    removed.push(path);
+  }
+  return { status: 'ok', remove: removed, kept, held: [] };
+}
+
+/**
  * @param {ProjectPluginHost} host
  * @returns {ProjectPluginTargets}
  */
 export function createProjectPlugin(host) {
-  return { doctor: () => godotDoctor(host) };
+  return { doctor: () => godotDoctor(host), cleanOutput: godotCleanOutput };
 }

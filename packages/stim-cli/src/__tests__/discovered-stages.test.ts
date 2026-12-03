@@ -376,7 +376,10 @@ describe('a discovered checkout in the idle stages', () => {
       );
       const config = loadConfig() ?? fail();
 
-      expect(await existingBuildDirKindsAsync(game)).toEqual({ dirs: [], cargo: [] });
+      expect(await existingBuildDirKindsAsync(game)).toEqual({
+        dirs: [join(game, '.godot')],
+        cargo: [join(game, '.godot')],
+      });
       expect(isBuildDirPath(template)).toBe(false);
       for (const candidate of await stoppedOutputCandidates(config, reading, day))
         await clearStoppedOutputs(candidate, config, day);

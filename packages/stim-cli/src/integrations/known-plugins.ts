@@ -52,7 +52,7 @@ export const KNOWN_PLUGINS: readonly KnownPlugin[] = [
     id: 'godot',
     title: 'Godot',
     markers: ['project.godot'],
-    keepWhole: [],
+    keepWhole: [{ dir: '.godot', beside: ['project.godot'], deletedWhole: true }],
   },
 ];
 

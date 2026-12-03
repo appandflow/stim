@@ -857,7 +857,9 @@ A folder recognised only through a project plugin manifest gets none of the
 fixed build-output names (`android/build`, `android/app/build`,
 `android/.gradle`, `.build`), no Android `.cxx`, no `.dd` and no Cargo
 `target/` Stim finds by itself: its regenerable outputs are exactly the
-`outputs` its manifest declares. Its `node_modules` and Pods still go through
+`outputs` its manifest declares. For a Godot project that is `.godot`, which
+only the Godot plugin's cleaner empties of what Godot rebuilds
+([LLP 0005](./0005-cargo-target.decision.md#godot-projects-clean-through-the-godot-plugin)). Its `node_modules` and Pods still go through
 the dependency pass, and a finished linked worktree of it is still removed
 whole, as for any checkout. That holds for a plugin of this repository,
 installed or not, and for any other plugin `plugins` turns on. "Only" means the

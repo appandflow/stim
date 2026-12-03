@@ -10,11 +10,17 @@ or later (earlier versions share one `user://` across worktrees). The plugin
 has no iOS target.
 
 Stim reads the `stimPlugin` block of its `package.json` as data. The
-package's module, `godot-plugin.mjs`, runs only for `stim doctor` in a Godot
+package's module, `godot-plugin.mjs`, runs for `stim doctor` in a Godot
 project: it reports a missing `godot` or one that is not Godot 4, missing
 export templates of that version, a missing or misnamed `Android` or `macOS`
 export preset, and the Android frame pacing setting that leaves Stim's
-emulator on a black screen with Godot 4.4 to 4.7.
+emulator on a black screen with Godot 4.4 to 4.7. It also runs when
+Stim's cleanup reaches the `.godot` folder the manifest declares: it removes
+only what Godot rebuilds (`imported/`, `exported/`, `shader_cache/`, `mono/`)
+and keeps the rest, among it `export_credentials.cfg` and `editor/`. It keeps
+`imported/` too when `project.godot` or an `override.cfg` beside it mentions
+`reimport_missing_imported_files` or cannot be read, since with that setting
+off Godot does not rebuild a missing imported file.
 
 Install it once on each machine that runs Godot projects, including CI
 hosts. `stim plugin add` installs the package into a folder Stim owns and

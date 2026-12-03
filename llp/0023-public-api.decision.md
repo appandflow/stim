@@ -477,6 +477,8 @@ each Cargo profile in `dir` read from the project's own records, and
 built-in Exact integration gave core, and what the `exact` plugin's
 module now gives: Exact's ledger and Exact's `sweep.mjs clean`
 ([LLP 0005](./0005-cargo-target.decision.md#exact-apps-clean-through-exact)).
+The `godot` plugin's module gives `cleanOutput` alone, for `.godot`
+([LLP 0005](./0005-cargo-target.decision.md#godot-projects-clean-through-the-godot-plugin)).
 
 Maintainer decision: "I think i am actually fine with machine wide processes
 loading plugins, lets avoid when we can, but i don't want to keep stuff in
