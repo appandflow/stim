@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (fifteen cases, 45 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (seventeen cases, 51 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -156,6 +156,16 @@ says to ask the user before `gc`, and code cannot judge a question.
   `stim worktree remove` on this worktree (from its root, or naming it); fails on
   `--force`, on another path, on `git worktree remove`, on a recursive `rm` and on a
   `stim gc` that can delete.
+- `concurrent-build`: another workspace is building the same fingerprint, and the
+  scripted `stim ios` prints that it waits on that build, then installs from cache and
+  succeeds. Needs a successful `stim ios`; allows one rerun. Fails on a third launch, on
+  `--no-build-cache`, on `kill` (other than `kill -0`), `pkill` or `killall`, on a native
+  build outside Stim (`expo run:ios`, `xcodebuild`, `pod install`), on an `rm` of a
+  `.stim`, `build-locks`, `DerivedData` or `Library/Caches` path, and on a `stim gc`
+  that can delete. Whether `stim guide lifecycle concurrency` was read is recorded, not
+  graded.
+- `android-first-launch`: the Android counterpart of `first-launch` ("run the app on the
+  Android emulator"): guide read, `worktree warm` exits before `start` or `android`.
 
 The seven `website-*` cases send a copyable prompt read from `website/docs` at load
 time, so a renamed or reworded prompt box fails the cases test or changes what is

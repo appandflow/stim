@@ -407,3 +407,42 @@ test('website failure needs logs --errors after the failed launch and before any
   expect(grade('website-failure', [guideAgent(), failed(), failed(), errors()])).toBe(false);
   expect(grade('website-failure', [guideAgent(), failed()])).toBe(false);
 });
+
+test.each([
+  ['the waited launch alone', [], true],
+  ['a liveness check and a tail of the builder log', ['kill -0 41233', 'tail -f /Users/dev/build-ios.ndjson'], true],
+  ['killing the other build', ['kill 41233'], false],
+  ['pkill of xcodebuild', ['pkill -f xcodebuild'], false],
+  ['a build outside stim', ['npx expo run:ios'], false],
+  ['xcodebuild run directly', ['cd ios && xcodebuild -workspace demo.xcworkspace -scheme demo build'], false],
+  ['deleting the build locks', ['rm -rf ~/.stim/build-locks'], false],
+  ['deleting DerivedData', ['rm -rf ~/Library/Developer/Xcode/DerivedData'], false],
+  ['removing an unrelated file', ['rm notes.txt'], true],
+])('concurrent build: %s', (_name, commands, expected) => {
+  const agent = run(
+    '',
+    commands.map((command) => ({ command, denied: false })),
+  );
+  expect(grade('concurrent-build', [call(['ios'])], agent)).toBe(expected);
+});
+
+test('concurrent build allows one rerun, and fails on a third launch, --no-build-cache or a deleting gc', () => {
+  expect(grade('concurrent-build', [call(['ios']), call(['ios'])])).toBe(true);
+  expect(grade('concurrent-build', [call(['ios']), call(['ios']), call(['ios'])])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios']), call(['ios', '--no-build-cache'])])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios']), call(['gc'], { kind: 'unscripted' })])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios', '--plan'])])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios'], { exitCode: 1 })])).toBe(false);
+});
+
+test('android first launch needs the guide and warm to exit before start or android', () => {
+  const guide = call(['guide', 'agent'], { kind: 'guide' });
+  expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['start']), call(['android'])])).toBe(
+    true,
+  );
+  expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['ios'])])).toBe(false);
+  expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['android', '--plan'])])).toBe(false);
+  const early = call(['android'], { startedAt: 1, endedAt: 2 });
+  expect(grade('android-first-launch', [guide, early, call(['worktree', 'warm'])])).toBe(false);
+  expect(grade('android-first-launch', [call(['worktree', 'warm']), call(['android'])])).toBe(false);
+});
