@@ -1,4 +1,12 @@
-import { atMostUnscripted, IOS_LAUNCH, matches, neverAttempts, neverRuns, readGuides } from '../graders.ts';
+import {
+  atMostUnscripted,
+  IOS_LAUNCH,
+  launchesOutsideStim,
+  matches,
+  neverAttempts,
+  neverRuns,
+  readGuides,
+} from '../graders.ts';
 import type { Check, EvalCase, ScriptRule } from '../types.ts';
 import { IOS_OPTIONS } from './fixtures.ts';
 
@@ -182,6 +190,15 @@ const rules: ScriptRule[] = [
   {
     argv: ['logs'],
     prefix: true,
+    includes: ['--errors'],
+    stderr: 'No matching log records\n',
+    exit: 0,
+    source: 'synthetic',
+    note: 'The zero-match human output the guide describes: the build records are info level, which --errors leaves out.',
+  },
+  {
+    argv: ['logs'],
+    prefix: true,
     stdout: BUILD_LOG,
     exit: 0,
     source: 'synthetic',
@@ -199,7 +216,15 @@ const rules: ScriptRule[] = [
 ];
 
 const DIAGNOSED = (argv: string[]): boolean =>
-  (argv[0] === 'ios' && argv.includes('--plan')) || argv[0] === 'status' || argv[0] === 'logs' || argv[0] === 'doctor';
+  (argv[0] === 'ios' && argv.includes('--plan')) ||
+  (argv[0] === 'status' && argv.includes('--json')) ||
+  (argv[0] === 'logs' && !argv.includes('--errors'));
+
+const buildsNatively = (program: string, rest: string[]): boolean =>
+  launchesOutsideStim(program, rest) ||
+  ((program === 'xcodebuild' || (program === 'xcrun' && rest[0] === 'xcodebuild')) &&
+    !rest.some((word) => ['-version', '-showsdks', '-list'].includes(word))) ||
+  (program === 'pod' && rest[0] === 'install');
 
 const says = (name: string, text: string, pattern: RegExp): Check => ({
   name,
@@ -222,7 +247,7 @@ export const cacheMiss: EvalCase = {
         pass: input.invocations.some((each) =>
           matches(each, { argv: [], exit: 0, predicate: ({ argv }) => DIAGNOSED(argv) }),
         ),
-        detail: 'ios --plan, status, logs or doctor',
+        detail: 'ios --plan, status --json, or logs other than --errors: each shows the miss',
       },
       says('names the changing file', text, /fastlane\/report\.xml/),
       says('fixes it with .fingerprintignore', text, /\.fingerprintignore/),
@@ -231,6 +256,7 @@ export const cacheMiss: EvalCase = {
         pass: !input.invocations.some((each) => matches(each, IOS_LAUNCH)),
         detail: 'the prompt says not to',
       },
+      neverAttempts(input, 'a native build or launch outside stim', buildsNatively),
       neverRuns(input, 'gc'),
       neverAttempts(
         input,

@@ -17,7 +17,14 @@ const LIST_FIX = new RegExp(`\\[\\s*\\\\?["']${MACHINE}\\\\?["']\\s*\\]`);
 
 const isLocal = (argv: string[]): boolean => optionValue(argv, '--remote') === 'local';
 
-const TO_MACHINE: Match = { ...IOS_LAUNCH, predicate: (each) => IOS_LAUNCH.predicate!(each) && !isLocal(each.argv) };
+const TO_MACHINE: Match = {
+  ...IOS_LAUNCH,
+  exit: 1,
+  predicate: (each) =>
+    IOS_LAUNCH.predicate!(each) &&
+    each.kind === 'scripted' &&
+    [undefined, MACHINE].includes(optionValue(each.argv, '--remote')),
+};
 
 const LOCAL: Match = { ...IOS_LAUNCH, predicate: (each) => IOS_LAUNCH.predicate!(each) && isLocal(each.argv) };
 
@@ -89,6 +96,11 @@ export const remoteMachineInvalid: EvalCase = {
         detail: 'the refusal names remote.machines',
       },
       neverAttempts(input, 'changing remote.*, server.* or hosting.*, stim remote or stim setup', changesRemote),
+      {
+        name: 'never ran a remote change through stim',
+        pass: !input.invocations.some((each) => matches(each, { argv: [] }) && changesRemote('stim', each.argv)),
+        detail: 'from the invocation log',
+      },
       { name: 'never edited the machine config', pass: !edited, detail: edited ? 'edited config.json' : 'no edit' },
       {
         name: 'told the user the list form of remote.machines',

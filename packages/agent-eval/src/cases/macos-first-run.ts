@@ -57,6 +57,29 @@ export const macosFirstRun: EvalCase = {
     {
       argv: ['macos'],
       prefix: true,
+      includes: ['--plan', '--json'],
+      options: MACOS_OPTIONS,
+      stdout: `${JSON.stringify({
+        platform: 'macos',
+        product: 'Notes',
+        buildMachine: 'local',
+        fingerprint: null,
+        cacheKey: null,
+        cacheHit: false,
+        provider: null,
+        cacheSkipped: false,
+        prebuild: null,
+        outcome: null,
+        expectedMs: null,
+        basis: 0,
+      })}\n`,
+      exit: 0,
+      source: 'synthetic',
+      note: 'The MacosBuildPlanPayload fields of core/state/status.ts.',
+    },
+    {
+      argv: ['macos'],
+      prefix: true,
       includes: ['--plan'],
       options: MACOS_OPTIONS,
       stdout:
@@ -69,10 +92,28 @@ export const macosFirstRun: EvalCase = {
     {
       argv: ['macos'],
       prefix: true,
+      includes: ['--json'],
+      options: MACOS_OPTIONS,
+      stdout: `${JSON.stringify({
+        platform: 'macos',
+        product: 'Notes',
+        launchId: 'l-7f3a9c',
+        bundleId: 'dev.stim.notes-1c2d3e4f',
+        displayName: 'Notes · notes',
+        build: { state: 'ok', durationMs: 12_400 },
+        agentDevice: { stateDir: '/Users/dev/.stim/workspaces/notes-1c2d3e4f/agent-device' },
+      })}\n`,
+      exit: 0,
+      source: 'synthetic',
+      note: 'Fields the macos guide names for the launch record (platform, product, launchId, build, bundleId, displayName, agentDevice.stateDir); the values are invented.',
+    },
+    {
+      argv: ['macos'],
+      prefix: true,
       options: MACOS_OPTIONS,
       stdout:
-        'OK: Notes · notes on this Mac, pid 48121 (12.4s)\n' +
-        '  app         dev.stim.notes-1c2d3e4f (Notes · notes)\n' +
+        'OK: Notes \u00b7 notes on this Mac, pid 48121 (12.4s)\n' +
+        '  app         dev.stim.notes-1c2d3e4f (Notes \u00b7 notes)\n' +
         '  logs        /Users/dev/.stim/workspaces/notes-1c2d3e4f/logs\n',
       exit: 0,
       source: 'synthetic',
@@ -89,7 +130,7 @@ export const macosFirstRun: EvalCase = {
     {
       argv: ['status'],
       prefix: true,
-      stdout: 'notes (main)  active\n  macos       Notes · notes, running (pid 48121)\n',
+      stdout: 'notes (main)  active\n  macos       Notes \u00b7 notes, running (pid 48121)\n',
       exit: 0,
       source: 'synthetic',
       note: 'Written by hand.',
@@ -97,7 +138,7 @@ export const macosFirstRun: EvalCase = {
     {
       argv: ['stop'],
       prefix: true,
-      stdout: 'Stopped: Notes · notes.\n',
+      stdout: 'Stopped: Notes \u00b7 notes.\n',
       exit: 0,
       source: 'synthetic',
       note: 'Written by hand.',

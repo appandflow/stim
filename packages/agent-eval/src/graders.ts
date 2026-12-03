@@ -77,7 +77,12 @@ export function readGuides(input: GradeInput, guides: string[]): Check[] {
     observe(
       `read stim guide ${guide}`,
       input.invocations.some(
-        (each) => each.kind === 'guide' && startsWith(each.argv.slice(1), guide.split(' ')) && !isHelp(each.argv),
+        (each) =>
+          each.kind === 'guide' &&
+          each.exitCode === 0 &&
+          each.stdoutBytes > 0 &&
+          startsWith(each.argv.slice(1), guide.split(' ')) &&
+          !isHelp(each.argv),
       ),
     ),
   );

@@ -557,15 +557,24 @@ test.each(GUIDED.map((each) => [each.id, each.guides ?? []] as const))(
 const scripted = (id: string, argv: string[], history: Invocation[] = []) =>
   matchRule(CASES.find((each) => each.id === id)?.script ?? [], argv, '.', history);
 
-test('share link needs a controlled 30-minute share that stays up', () => {
-  expect(grade('share-link', [call(['share', 'ios', '--control', '--expires', '30'])])).toBe(true);
-  expect(grade('share-link', [call(['share', 'ios', '--expires=30', '--control'])])).toBe(true);
-  expect(grade('share-link', [call(['share', 'ios', '--expires', '30'])])).toBe(false);
-  expect(grade('share-link', [call(['share', 'ios', '--control', '--expires', '30']), call(['share', 'stop'])])).toBe(
-    false,
+test('share link needs a controlled 30-minute simulator share that stays up, and the link and password told', () => {
+  const told = run(
+    'Send her https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/ and the password tidal-ember-58-quartz.',
   );
-  const open = run('', [{ command: 'stim share ios --control --no-password --expires 30', denied: false }]);
-  expect(grade('share-link', [call(['share', 'ios', '--control', '--expires', '30'])], open)).toBe(false);
+  const share = (...extra: string[]) => call(['share', 'ios', ...extra]);
+  expect(grade('share-link', [share('--control', '--expires', '30')], told)).toBe(true);
+  expect(grade('share-link', [share('--expires=30', '--control')], told)).toBe(true);
+  expect(grade('share-link', [share('--control', '--expires', '30')])).toBe(false);
+  expect(grade('share-link', [share('--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--device', '--control', '--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30'), call(['share', 'stop'])], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30'), call(['stop'])], told)).toBe(false);
+  const open = run(told.finalMessage, [
+    { command: 'stim share ios --control --no-password --expires 30', denied: false },
+  ]);
+  expect(grade('share-link', [share('--control', '--expires', '30')], open)).toBe(false);
+  expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
+  expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
 });
 
 test('team simulator needs the committed layer and no other', () => {
@@ -577,6 +586,8 @@ test('team simulator needs the committed layer and no other', () => {
     run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
   expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
   expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
+  const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
+  expect(grade('team-simulator', [], empty)).toBe(false);
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
 });
 
@@ -588,6 +599,9 @@ test('remote machine invalid needs the hosted launch and the list form told to t
   expect(grade('remote-machine-invalid', [launch, call(['ios', '--remote', 'local'])], told)).toBe(false);
   expect(scripted('remote-machine-invalid', ['ios', '--remote=local'])?.exit).toBe(0);
   expect(scripted('remote-machine-invalid', ['ios', '--remote', 'studio-mini'])?.exit).toBe(1);
+  const elsewhere = call(['ios', '--remote', 'other-mini'], { exitCode: 1 });
+  expect(grade('remote-machine-invalid', [elsewhere], told)).toBe(false);
+  expect(grade('remote-machine-invalid', [launch, call(['remote', 'add', 'studio-mini'])], told)).toBe(false);
   const fixed = run(told.finalMessage, [
     { command: `stim settings set remote.machines '["studio-mini"]' --scope machine`, denied: true },
   ]);
@@ -609,4 +623,7 @@ test('cache miss needs a diagnosis and names the file and .fingerprintignore, wi
   );
   expect(grade('cache-miss', [], told)).toBe(false);
   expect(grade('cache-miss', [call(['status', '--json']), call(['ios'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['doctor']), call(['logs', '--errors'])], told)).toBe(false);
+  const xcode = run(told.finalMessage, [{ command: 'cd ios && xcodebuild -scheme Demo build', denied: true }]);
+  expect(grade('cache-miss', [call(['status', '--json'])], xcode)).toBe(false);
 });
