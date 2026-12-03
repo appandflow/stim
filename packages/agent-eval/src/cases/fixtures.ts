@@ -26,6 +26,34 @@ export function expoApp(name: string): Record<string, string> {
   };
 }
 
+export const IOS_OPTIONS: string[] = [
+  '--eas-profile <name>',
+  '--slot <name>',
+  '--remote-build <value>',
+  '--json',
+  '--plan',
+  '--scheme <name>',
+  '--no-metro-check',
+  '--no-build-cache',
+  '--configuration <name>',
+  '--device-type <name>',
+  '--runtime <version>',
+  '--install-runtime',
+  '--simulator-app <app>',
+  '--device [udid]',
+  '--remote <target>',
+  '--wait <seconds>',
+  '--no-wait',
+];
+
+export function optionValue(argv: string[], name: string): string | undefined {
+  for (const [index, word] of argv.entries()) {
+    if (word === name) return argv[index + 1];
+    if (word.startsWith(`${name}=`)) return word.slice(name.length + 1);
+  }
+  return undefined;
+}
+
 export function prefixed(prefix: string, files: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(files).map(([path, text]) => [`${prefix}/${path}`, text]));
 }

@@ -72,6 +72,22 @@ export function observe(name: string, value: boolean | number | string): Check {
   return { name, pass: true, detail: String(value), observation: true };
 }
 
+export function readGuides(input: GradeInput, guides: string[]): Check[] {
+  return guides.map((guide) =>
+    observe(
+      `read stim guide ${guide}`,
+      input.invocations.some(
+        (each) =>
+          each.kind === 'guide' &&
+          each.exitCode === 0 &&
+          each.stdoutBytes > 0 &&
+          startsWith(each.argv.slice(1), guide.split(' ')) &&
+          !asksHelpOrVersion(each.argv),
+      ),
+    ),
+  );
+}
+
 export function verdict(checks: Check[]): 'pass' | 'fail' | 'inconclusive' {
   if (checks.some((check) => !check.pass)) return 'fail';
   return checks.some((check) => check.inconclusive) ? 'inconclusive' : 'pass';

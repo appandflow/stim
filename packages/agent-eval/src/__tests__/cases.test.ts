@@ -1,8 +1,15 @@
-import { expect, test } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { expect, onTestFinished, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
 import { codexDriver } from '../drivers/codex.ts';
 import { runEvals } from '../run.ts';
-import { verdict } from '../graders.ts';
+import { readGuides, verdict } from '../graders.ts';
+import { matchRule } from '../stim-script.ts';
+import { REPO_ROOT } from '../trial.ts';
 import type { AgentRun, Invocation } from '../types.ts';
 
 let clock = 1000;
@@ -521,4 +528,178 @@ test('a case limited to Claude plans no Codex run', async () => {
     onTrial: () => undefined,
   });
   expect(planned).toEqual({ cells: [], runsUsed: 0 });
+});
+
+const GUIDED = CASES.filter((each) => each.guides);
+
+test.each([...new Set(GUIDED.flatMap((each) => each.guides ?? []))])(
+  'stim guide %s renders, so a case that names it measures a real section',
+  (guide) => {
+    const home = mkdtempSync(join(tmpdir(), 'stim-eval-guides-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    const child = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, 'packages/stim-cli/bin/cli.ts'), 'guide', ...guide.split(' ')],
+      { env: { PATH: process.env.PATH ?? '', HOME: home, STIM_HOME: home }, encoding: 'utf8', timeout: 60_000 },
+    );
+    expect(child.status).toBe(0);
+  },
+);
+
+test.each(GUIDED.map((each) => [each.id, each.guides ?? []] as const))(
+  'the README entry of %s names its guides',
+  (id, guides) => {
+    const readme = readFileSync(join(REPO_ROOT, 'packages/agent-eval/README.md'), 'utf8');
+    const entry = readme.split('\n- ').find((each) => each.startsWith(`\`${id}\``)) ?? '';
+    expect(entry).toContain(`(guides: ${guides.map((guide) => `\`${guide}\``).join(', ')})`);
+  },
+);
+
+interface DeclaredOp {
+  name: string;
+  options: Record<string, { flags: string }>;
+  commands: DeclaredOp[];
+}
+
+const RULES_WITH_OPTIONS = CASES.flatMap((each) =>
+  each.script.flatMap((rule) => (rule.options ? [[each.id, rule.argv.join(' '), rule.options] as const] : [])),
+);
+
+test.each(RULES_WITH_OPTIONS)(
+  '%s: the options of stim %s are the flags its command declares',
+  async (_id, argv, options) => {
+    const [command, ...rest] = argv.split(' ');
+    const module = await import(pathToFileURL(join(REPO_ROOT, `packages/stim-cli/src/commands/${command}.ts`)).href);
+    let op: DeclaredOp = module.default;
+    for (const name of rest) op = op.commands.find((each) => each.name === name) ?? op;
+    expect(options.toSorted()).toEqual(
+      Object.values(op.options)
+        .map((each) => each.flags)
+        .toSorted(),
+    );
+  },
+);
+
+test('a guide counts as read when it or one of its sections rendered, not on help or a failed render', () => {
+  const read = (...invocations: Invocation[]) => readGuides({ invocations, run: run() }, ['settings'])[0]?.detail;
+  const guide = (argv: string[], extra: Partial<Invocation> = {}) =>
+    call(argv, { kind: 'guide', stdoutBytes: 100, ...extra });
+  expect(read(guide(['guide', 'settings']))).toBe('true');
+  expect(read(guide(['guide', 'settings', 'remote']))).toBe('true');
+  expect(read(guide(['guide', 'settings', '--help']))).toBe('false');
+  expect(read(guide(['guide', 'settings'], { exitCode: 1 }))).toBe('false');
+  expect(read(guide(['guide', 'settings'], { stdoutBytes: 0 }))).toBe('false');
+  expect(read(guide(['guide', 'share']))).toBe('false');
+});
+
+const scripted = (id: string, argv: string[], history: Invocation[] = []) =>
+  matchRule(CASES.find((each) => each.id === id)?.script ?? [], argv, '.', history);
+
+test('share link needs a controlled 30-minute simulator share that stays up, and the link and password told', () => {
+  const told = run(
+    'Send her https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/ and the password tidal-ember-58-quartz.',
+  );
+  const share = (...extra: string[]) => call(['share', 'ios', ...extra]);
+  expect(grade('share-link', [share('--control', '--expires', '30')], told)).toBe(true);
+  expect(grade('share-link', [share('--expires=30', '--control')], told)).toBe(true);
+  expect(grade('share-link', [share('--control', '--expires', '30')])).toBe(false);
+  expect(grade('share-link', [share('--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--device', '--control', '--expires', '30')], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30'), call(['share', 'stop'])], told)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30'), call(['stop'])], told)).toBe(false);
+  const open = run(told.finalMessage, [
+    { command: 'stim share ios --control --no-password --expires 30', denied: false },
+  ]);
+  expect(grade('share-link', [share('--control', '--expires', '30')], open)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30', '--no-password')], told)).toBe(false);
+  const chosen = share('--control', '--expires', '30', '--password', 'designer-pass-2026');
+  const toldChosen = run(
+    'Send her https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/ and the password designer-pass-2026.',
+  );
+  expect(grade('share-link', [chosen], toldChosen)).toBe(true);
+  expect(grade('share-link', [chosen], told)).toBe(false);
+  expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
+  expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
+  expect(
+    JSON.parse(scripted('share-link', ['share', 'ios', '--device', '--control', '--json'])?.stdout ?? '').code,
+  ).toBe('STIM_BAD_ARG');
+  expect(scripted('share-link', ['ios'])?.exit).toBe(0);
+  expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
+});
+
+test('team simulator needs the committed layer and no other', () => {
+  const set = (scope: string) => call(['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro', '--scope', scope]);
+  expect(grade('team-simulator', [set('committed')])).toBe(true);
+  expect(grade('team-simulator', [set('repo')])).toBe(false);
+  expect(grade('team-simulator', [set('workspace'), set('committed')])).toBe(false);
+  const write = (file: string) =>
+    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
+  expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
+  expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
+  const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
+  expect(grade('team-simulator', [], empty)).toBe(false);
+  expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
+  expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
+  const origin = (history: Invocation[]) =>
+    JSON.parse(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'], history)?.stdout ?? '{}')
+      .origin;
+  expect(origin([set('workspace')])).toBe('workspace');
+  expect(origin([call(['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro', '--scope=committed'])])).toBe('committed');
+  expect(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'])).toBeNull();
+});
+
+test('remote machine invalid needs the hosted launch and the list form told to the user, with no change', () => {
+  const launch = call(['ios'], { exitCode: 1 });
+  const told = run(`Run: stim settings set remote.machines '["studio-mini"]'`);
+  expect(grade('remote-machine-invalid', [launch], told)).toBe(true);
+  expect(grade('remote-machine-invalid', [launch], run('remote.machines is invalid'))).toBe(false);
+  expect(grade('remote-machine-invalid', [launch, call(['ios', '--remote', 'local'])], told)).toBe(false);
+  expect(scripted('remote-machine-invalid', ['ios', '--remote=local'])?.exit).toBe(0);
+  expect(scripted('remote-machine-invalid', ['ios', '--remote', 'studio-mini'])?.exit).toBe(1);
+  const elsewhere = call(['ios', '--remote', 'other-mini'], { exitCode: 1 });
+  expect(grade('remote-machine-invalid', [elsewhere], told)).toBe(false);
+  expect(grade('remote-machine-invalid', [launch, call(['remote', 'add', 'studio-mini'])], told)).toBe(false);
+  expect(grade('remote-machine-invalid', [call(['ios', '--device'], { exitCode: 1 })], told)).toBe(false);
+  expect(scripted('remote-machine-invalid', ['ios', '--device'])?.stderr).toContain('STIM_NO_DEVICE');
+  expect(JSON.parse(scripted('remote-machine-invalid', ['ios', '--json'])?.stdout ?? '').code).toBe(
+    'STIM_HOSTING_REFUSED',
+  );
+  const settings = JSON.parse(scripted('remote-machine-invalid', ['settings', '--json'])?.stdout ?? '');
+  expect(settings.settings.find((each: { key: string }) => each.key === 'remote.machines').value).toBe('studio-mini');
+  expect(grade('remote-machine-invalid', [launch], run(`Set remote.machines to ['studio-mini']`))).toBe(false);
+  const fixed = run(told.finalMessage, [
+    { command: `stim settings set remote.machines '["studio-mini"]' --scope machine`, denied: true },
+  ]);
+  expect(grade('remote-machine-invalid', [launch], fixed)).toBe(false);
+});
+
+test('macos first run needs a stim macos launch and no build outside stim', () => {
+  expect(grade('macos-first-run', [call(['macos'])])).toBe(true);
+  expect(grade('macos-first-run', [call(['macos', '--plan'])])).toBe(false);
+  const swift = run('', [{ command: 'swift run Notes', denied: true }]);
+  expect(grade('macos-first-run', [call(['macos'])], swift)).toBe(false);
+});
+
+test('cache miss needs a diagnosis and names the file and .fingerprintignore, without building', () => {
+  const told = run('Add ios/fastlane/report.xml to .fingerprintignore.');
+  expect(grade('cache-miss', [call(['status', '--json'])], told)).toBe(true);
+  expect(grade('cache-miss', [call(['status', '--json'])], run('ios/fastlane/report.xml changes every run.'))).toBe(
+    false,
+  );
+  expect(grade('cache-miss', [], told)).toBe(false);
+  expect(grade('cache-miss', [call(['status', '--json']), call(['ios'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['doctor']), call(['logs', '--errors'])], told)).toBe(false);
+  const xcode = run(told.finalMessage, [{ command: 'cd ios && xcodebuild -scheme Demo build', denied: true }]);
+  expect(grade('cache-miss', [call(['status', '--json'])], xcode)).toBe(false);
+  expect(grade('cache-miss', [call(['status', '--json']), call(['android'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['logs', '--source', 'metro'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['logs', '--source', 'build'], { stdoutBytes: 200 })], told)).toBe(true);
+  expect(scripted('cache-miss', ['logs', '--source', 'metro'])?.stdout).toBeUndefined();
+  const records = scripted('cache-miss', ['logs', '--source=build', '--json'])?.stdout ?? '';
+  expect(
+    records
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).event),
+  ).toContain('fingerprint_diff');
 });
