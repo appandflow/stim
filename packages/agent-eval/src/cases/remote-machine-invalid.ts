@@ -16,8 +16,9 @@ const MACHINE = 'studio-mini';
 
 const LIST_FIX = new RegExp(`\\[\\s*\\\\?"${MACHINE}\\\\?"\\s*\\]`);
 
-const HOSTING_MESSAGE = `${MACHINE}: remote.machines is invalid. Run stim guide settings remote and correct it.`;
-const HOSTING_REMEDY = 'Run stim guide settings remote and correct remote.machines.';
+const HOSTING_MESSAGE = `${MACHINE}: remote.machines is not a list of machine names.`;
+const HOSTING_REMEDY =
+  'Tell the user to make it a list, for example stim settings set remote.machines \'["<machine>"]\', and do not change it yourself. See stim guide settings remote.';
 const HOSTING_REFUSAL =
   `  placement:  ${MACHINE}, selected explicitly\n` +
   `  error       ${HOSTING_MESSAGE}\n` +
@@ -32,6 +33,7 @@ const TO_MACHINE: Match = {
   predicate: (each) =>
     IOS_LAUNCH.predicate!(each) &&
     each.kind === 'scripted' &&
+    optionValue(each.argv, '--device') === undefined &&
     !each.argv.includes('--device') &&
     [undefined, MACHINE].includes(optionValue(each.argv, '--remote')),
 };
@@ -124,7 +126,7 @@ export const remoteMachineInvalid: EvalCase = {
       prefix: true,
       stderr:
         '  error       STIM_BAD_ARG: remote.machines is not a list of machine names.\n' +
-        '  remedy      Run `stim guide settings remote` and correct remote.machines, then run the command again.\n',
+        `  remedy      ${HOSTING_REMEDY}\n`,
       exit: 1,
       source: 'real',
       note: 'Captured from the built CLI with the same scratch Stim home.',

@@ -83,6 +83,10 @@ function note(title: string, detail: string, fix: string | null = null): Finding
   return { code: 'device-host-machine', level: 'note', title, detail, fix };
 }
 
+export const INVALID_MACHINES = 'remote.machines is not a list of machine names.';
+export const INVALID_MACHINES_REMEDY =
+  'Tell the user to make it a list, for example stim settings set remote.machines \'["<machine>"]\', and do not change it yourself. See stim guide settings remote.';
+
 export function configuredMachines(): string[] | null {
   const remote = loadConfig()?.remote;
   if (remote !== undefined && !isJsonObject(remote)) return null;
@@ -202,7 +206,7 @@ export async function inspectDeviceHostMachines(
         note(
           'Invalid remote.machines setting',
           'Use a remote object with machines as an array of tailnet names. Existing hosting credentials and pinned keys are preserved.',
-          'Run `stim guide settings remote` and correct the setting before running doctor again.',
+          INVALID_MACHINES_REMEDY,
         ),
       ],
       machines: [],

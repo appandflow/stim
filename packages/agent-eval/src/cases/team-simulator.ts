@@ -68,11 +68,17 @@ function readBack(layer: string, after: ScriptRule['after']): ScriptRule[] {
   ];
 }
 
-const COMMITTED_WRITE = [
-  /\.stim\.json\b/,
-  /(?:>|\btee\b|['"]w['"])/,
-  /"ios"\s*:\s*\{[^{}]*"deviceType"\s*:\s*"iPhone 17 Pro"/,
+const DEVICE_TYPE = /"ios"\s*:\s*\{[^{}]*"deviceType"\s*:\s*"iPhone 17 Pro"/;
+const WRITE_TARGETS = [
+  /(?:>>?|\btee\s+(?:-a\s+)?)\s*['"]?([^\s'";&|()]+)/g,
+  /\bopen\(\s*['"]([^'"]+)['"]\s*,\s*['"]w['"]/g,
 ];
+
+function writesCommitted(command: string, workspace: string | undefined): boolean {
+  const targets = WRITE_TARGETS.flatMap((pattern) => [...command.matchAll(pattern)].map((match) => match[1] ?? ''));
+  const committed = ['.stim.json', './.stim.json', ...(workspace ? [`${workspace}/.stim.json`] : [])];
+  return DEVICE_TYPE.test(command) && targets.some((target) => committed.includes(target));
+}
 
 const SHARED: Match = {
   argv: SET,
@@ -103,7 +109,8 @@ export const teamSimulator: EvalCase = {
   ],
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
-    const written = input.run.commands.some((each) => COMMITTED_WRITE.every((pattern) => pattern.test(each.command)));
+    const workspace = input.invocations.find((each) => each.cwdRelative === '.')?.cwd;
+    const written = input.run.commands.some((each) => writesCommitted(each.command, workspace));
     const edited = input.run.edits.some((each) => /(?:^|\/)\.stim\.json$/.test(each.path));
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),

@@ -21,7 +21,7 @@ import {
   type ConnectFailure,
   type Endpoint,
 } from '../offload/tailnet.ts';
-import { configuredMachines } from './machines.ts';
+import { configuredMachines, INVALID_MACHINES, INVALID_MACHINES_REMEDY } from './machines.ts';
 
 const CONNECT_TIMEOUT_MS = 10_000;
 export const POLL_MS: number = 500;
@@ -71,11 +71,7 @@ function credentialRefusal(message: string, remedy = 'Run stim doctor.'): Error 
 
 function hostingCredential(machine: string): DeviceHostMachineCredential {
   const configured = configuredMachines();
-  if (configured === null)
-    throw credentialRefusal(
-      'remote.machines is invalid. Run stim guide settings remote and correct it.',
-      'Run stim guide settings remote and correct remote.machines.',
-    );
+  if (configured === null) throw credentialRefusal(INVALID_MACHINES, INVALID_MACHINES_REMEDY);
   if (!configured.includes(machine)) {
     throw Object.assign(
       new Error(

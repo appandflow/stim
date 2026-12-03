@@ -16,10 +16,10 @@ of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
 has no threshold to set: it never refuses, and the ladder's memory level is
 fixed. See \`guide lifecycle budget\` for the ladder.`;
 
-const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL TOO
+const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL
 \`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may
-leave behind for a later workspace to adopt. It is machine-level for the same
-reason: the disk they sit on is the whole machine's. A parked simulator keeps
+leave behind for a later workspace to adopt. It is machine-level because the
+disk they sit on is the whole machine's. A parked simulator keeps
 its apps and data, so it can hold gigabytes until \`stim gc\` at high (oldest first, until the level clears) or critical (all) deletes it.
 
   {
@@ -63,7 +63,7 @@ test suites and the end-to-end harness use one -- and a scoped config must not
 leave simulators on the machine it cannot account for. A redirected home that
 wants a pool says so with the variable.`;
 
-const REMOTE_MACHINES = `REMOTE MACHINES AND PHONE APP
+const REMOTE_INTRO = `REMOTE MACHINES AND PHONE APP
 When the user mentions slow builds, a busy machine, a full disk or device limit, or
 wanting updates away from the desk, tell them about Stim Desktop > Settings >
 Connections > This machine uses > Add, or \`stim remote add <machine>\` in their terminal (another
@@ -72,7 +72,9 @@ app). Stim Desktop also suggests these itself, at most once a day and never
 during a build. Agents only tell the user: they never run \`stim setup\`,
 never edit \`remote.*\`, \`server.*\` or \`hosting.*\` for the user, and never
 approve requests.
+`;
 
+const REMOTE_MACHINES = `${REMOTE_INTRO}
 REMOTE MACHINES ARE MACHINE-LEVEL
 \`remote.machines\` names the remote machines this machine may build on and host owned
 simulator sessions on, by MagicDNS name with an optional serve port (default
@@ -86,15 +88,21 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
 the setup command for it. A person on that machine runs that command in its
-terminal; until then the entry stays pending. A build approval grants full
+terminal, or pastes it in Stim Desktop there under Settings > Connections > Using
+this machine > Add > Machine to Build or Run Simulators Here (stim guide settings
+setup); until then the entry stays pending. A build approval grants full
 access to the account stim-server runs as on that machine: project code runs
 there unsandboxed. A device-host approval runs this machine's apps there, and a
 macOS app runs unsandboxed. Approve only machines you trust. \`stim remote list\` contacts every listed machine
 and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
-entry and forgets this machine's credentials for it; the remote machine keeps
+entry and forgets this machine's credentials for it, or keeps both when the
+credentials are unreadable; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
 command it prints. Each takes --json. \`stim settings set remote.machines\`
-replaces the whole list. Each machine in \`stim remote list --json\` carries
+replaces the whole list. When remote.machines is not a list, \`stim remote\` and
+every placement on a remote machine refuse; tell the user to run \`stim settings
+set remote.machines '["<machine>"]'\` with their machines, and do not change it
+yourself: \`stim remote add\` refuses the same way until it is a list. Each machine in \`stim remote list --json\` carries
 serverKeyFingerprint (the pinned stim-server key, or null before the first
 answer), reachability (reachable, unreachable, key-changed or unknown, from
 this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
@@ -112,18 +120,25 @@ command prints the version and the worker's staged, switched or refused answer.
 
 The order of \`remote.machines\` is the priority order: the
 simulator, emulator and macOS app each go to the first listed machine that
-has approval, a free slot and a 5-minute load per core under that machine's own
-\`server.maxLoadPerCore\`, and the next one in order only when it does not; a
+has approval, a free slot, a 5-minute load per core under that machine's own
+\`server.maxLoadPerCore\`, normal memory pressure and a device it can make for
+the request, and the next one in order only when it does not; a
 machine the build preference names (--remote-build, STIM_REMOTE_BUILD or
 remote.build) goes ahead of the list. A
 machine at its caps, over its load limit, unreachable or lacking approval is
 skipped; load does not rank the machines that qualify, so the first one fills
-before the next is used. A build goes first to a machine that holds the exact
-completed artifact, with no slot or load check. A fresh build ranks the machines
-that qualify by what they hold: this checkout's last build, then this checkout's
-dependency install or another checkout of the project; the order breaks ties.
+before the next is used. A build machine must also pass the toolchain, plugin,
+CocoaPods and disk checks (stim guide settings build-toolchain). A build goes
+first to a machine that holds the exact completed artifact, which skips the
+slot, load, toolchain, plugin, CocoaPods and disk checks (a SwiftPM app keeps
+the toolchain check). A fresh build ranks the machines that qualify by what
+they hold: this checkout's last build, then this checkout's dependency install
+or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
-device or app and --remote-build <machine> for the build. Put the fastest machine first and set the order with
+device or app and --remote-build <machine> for the build. A project plugin's
+macOS app always builds and runs here: auto and remote launch it here (or
+refuse with STIM_HOSTING_REFUSED when remote.devicePoolDisabled excludes
+local), and remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -132,39 +147,7 @@ machine a \`priority\` in its JSON:
 A host reports its own load limit in its device offer; a stim-server older than
 that does not, and this machine's \`server.maxLoadPerCore\` stands in for it.
 
-REMOTE MACHINES ON THE LOCAL NETWORK
-A machine on the same local network, without Tailscale, is named
-\`local:<host>\`: its private IPv4 address or host name, with an optional
-stim-server port (default 7787). On the worker, a person first chooses where
-stim-server listens with the machine setting \`server.lanAddresses\`, a list of
-network interface names or private IPv4 addresses. It defaults to [], which
-listens on no local network address; wildcard, loopback, public and IPv6
-addresses are refused, and the running server applies a change within seconds.
-An interface name follows the interface onto whatever private network it
-joins, so name the address on a machine that moves between networks, and an
-interface only on a worker that stays put. Then the person runs the setup
-command \`stim remote add\` prints here:
-
-  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
-  stim remote add local:10.0.0.92                           # on this machine
-
-Every connection runs Stim's Noise handshake, so plain WebSocket carries it
-without TLS, and the address never identifies anyone. Nothing on a local network
-vouches for the worker's key, so \`stim setup\` prints the worker's server
-key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
-the fingerprint the worker answered with and pins the key only after they
-confirm it matches. Until then the entry reports key-unconfirmed and is not
-used. Agents never answer that question. The printed setup command carries the
-ticket, which is a credential: whoever spends it first, after setup stores it,
-gets the approval, and on a local network that takes only the ticket and a
-route to the worker, not tailnet membership. Agents show it only to the user.
-Offloaded builds and hosted Debug and
-Release runs work there. Agent control of hosted iOS and Android Debug runs
-goes through a loopback port of this workspace's Metro supervisor, which
-carries it over its own authenticated connection; Release runs and hosted macOS
-apps there report agent control as none.
-\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
-when Tailscale is not running and \`server.lanAddresses\` is set.
+A machine on the same local network without Tailscale: stim guide settings remote-lan.
 
 Automatic membership is separate from approval. In Desktop Settings > Remote
 Machines, use Builds enabled and Simulators enabled for this machine or a
@@ -200,94 +183,41 @@ and device-host approvals are separate: a machine in the list that never granted
 one is not an error, it is not used for that capability, and doctor reports
 it plainly.`;
 
-export default {
-  summary: 'Settings Stim reads, and where they can live',
-  body: () => `SETTINGS
+const REMOTE_LAN = `REMOTE MACHINES ON THE LOCAL NETWORK
+A machine on the same local network, without Tailscale, is named
+\`local:<host>\`: its private IPv4 address or host name, with an optional
+stim-server port (default 7787). On the worker, a person first chooses where
+stim-server listens with the machine setting \`server.lanAddresses\`, a list of
+network interface names or private IPv4 addresses. It defaults to [], which
+listens on no local network address; wildcard, loopback, public and IPv6
+addresses are refused, and the running server applies a change within seconds.
+An interface name follows the interface onto whatever private network it
+joins, so name the address on a machine that moves between networks, and an
+interface only on a worker that stays put. Then the person runs the setup
+command \`stim remote add\` prints here:
 
-Shorter sections: stim guide settings remote (remote machines and approvals),
-stim guide settings pool (device pool bounds), stim guide settings disk (disk
-pressure thresholds).
+  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
+  stim remote add local:10.0.0.92                           # on this machine
 
-Settings are JSON: machine layers in ~/.stim/config.json and a committed
-.stim.json. Command-line selectors override their matching settings.
+Every connection runs Stim's Noise handshake, so plain WebSocket carries it
+without TLS, and the address never identifies anyone. Nothing on a local network
+vouches for the worker's key, so \`stim setup\` prints the worker's server
+key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
+the fingerprint the worker answered with and pins the key only after they
+confirm it matches. Until then the entry reports key-unconfirmed and is not
+used. Agents never answer that question. The printed setup command carries the
+ticket, which is a credential: whoever spends it first, after setup stores it,
+gets the approval, and on a local network that takes only the ticket and a
+route to the worker, not tailnet membership. Agents show it only to the user.
+Offloaded builds and hosted Debug and
+Release runs work there. Agent control of hosted iOS and Android Debug runs
+goes through a loopback port of this workspace's Metro supervisor, which
+carries it over its own authenticated connection; Release runs and hosted macOS
+apps there report agent control as none.
+\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
+when Tailscale is not running and \`server.lanAddresses\` is set.`;
 
-  stim settings --json            every setting: effective value, origin
-                                  (workspace, repo, committed, machine, env,
-                                  default), and each layer's value
-  stim settings get <key> [--scope <layer>] [--json]
-  stim settings set <key> <value> --scope <layer> [--json]
-  stim settings unset <key> --scope <layer> [--json]
-
-<layer> is machine, workspace (this project's entry), repo (this repository's
-git common dir), or committed (.stim.json). Each key accepts only the layers
-Stim reads it from; --scope may be omitted when a key has one layer. Strings
-and choices are passed as-is; booleans, numbers, arrays, and objects as JSON
-(\`'["node_modules"]'\`). A value of the wrong shape, a layer the key is not
-read from, or an unknown key refuses with STIM_BAD_ARG naming the expected
-shape, before anything is written. Writes to the machine file take its lock
-and replace it atomically; a committed write keeps the file's other keys and
-indentation. Run \`stim settings\` from the app directory: workspace and
-committed resolve from the nearest package.json or Package.swift, repo from its Git
-repository. From a monorepo web package that resolves to its worktree's app
-(see stim guide ports), workspace and committed are that app's entry and
-.stim.json. worktree.exclude and worktree.defaultBranch are read only from
-the repo layer and the repository root's .stim.json.
-
-android.keystorePassword is sensitive: its value prints as ******** in every
-output, and a committed .stim.json takes only an \`env:\` or \`file:\`
-reference, never the password itself.
-
-The JSON Schema for .stim.json ships in the stim package as
-dist/settings.schema.json. Point an editor at it with a top-level
-"$schema": "${SETTINGS_SCHEMA_URL}"; Stim ignores
-that key. $defs.machine describes the machine settings, and every setting
-carries its dotted key, layers, and environment override under "x-stim".
-
-Resolution order, first match wins:
-  1. workspace       ~/.stim/config.json, under this project's entry
-  2. repo            ~/.stim/config.json, under this repo's git common dir
-  3. committed       .stim.json beside the app's package.json or Package.swift
-  4. machine         ~/.stim/config.json, top-level optimizations,
-                     ios.deviceType, ios.runtime, android.systemImage,
-                     android.deviceProfile, idle.minutes and
-                     archive.enabled; idle.dormantDays and idle.sourceDormantDays are machine-only
-  5. Stim default
-An environment override, where a setting has one, wins over every layer.
-
-The committed file is plain JSON and travels with the app. Each monorepo app
-reads its own file, never an ancestor's runtime settings. A single-app repository
-still uses its root file. Existing machine project/repository overrides keep
-their precedence. Move root runtime settings into each relevant app when
-upgrading; relative profile/config/provider paths resolve from the app directory.
-
-Worktree copying is repository-wide: worktree warm reads worktree.exclude and
-worktree.defaultBranch from the source checkout's root .stim.json, not from
-individual apps. Keep those rules at the repository root; runtime files and
-worktree-copy policy are separate scopes.
-
-An app's .stim.json can contain:
-
-  {
-    "ios": {
-      "deviceType": "iPhone 17 Pro",
-      "runtime": "26.2",
-      "simslimProfile": ".simslim/dev.json"
-    },
-    "android": { "variant": "productionDebug" }
-  }
-
-ARCHIVE SETTINGS
-${SETTINGS.filter((setting) => setting.key.startsWith('archive.'))
-  .map(
-    (setting) =>
-      `  ${setting.key}: ${setting.description}; default ${setting.default}; layers ${setting.scopes.join(', ')}; ${setting.env}`,
-  )
-  .join('\n')}
-Sizes use binary GB/MB. Archive ages and caps accept 0 to keep none.
-STIM_HOME makes archive.enabled false unless STIM_ARCHIVE_ENABLED is set.
-See stim guide cleanup archive for retention and explicit deletion.
-
-KEYS STIM READS
+const IOS = `IOS SETTINGS
   ios.deviceType        e.g. "iPhone 17 Pro" -- the simulator model this
                         workspace's owned sim is created as, spelled exactly as
                         \`xcrun simctl list devicetypes\` names it, and one an
@@ -335,8 +265,10 @@ KEYS STIM READS
                         --remote: "local" here, even when a lower layer says
                         otherwise; "auto" here, and on an approved Mac from
                         remote.machines when this machine is full or busy;
-                        "remote" on the first approved Mac in remote.machines
-                        order with room, here only when none takes it;
+                        "remote" on an approved Mac with room: the one the
+                        build preference names (--remote-build,
+                        STIM_REMOTE_BUILD or remote.build) first, then
+                        remote.machines order, here only when none takes it;
                         "remote-only" the same but never here; a named
                         approved Mac exactly that Mac; "proxy" or "eas" a
                         remote device backend. Unset runs here. A --device run
@@ -409,7 +341,9 @@ KEYS STIM READS
                         host's non-internal IPv4 interfaces en0 first, then the
                         remaining en* by index -- react-native-xcode.sh's own
                         heuristic, so Stim and a plain Xcode run pick the same
-                        interface.
+                        interface.`;
+
+const ANDROID = `ANDROID DEVICE SETTINGS
   android.systemImage   e.g. "system-images;android-36;google_apis;arm64-v8a"
                         -- the sdkmanager package id the owned AVD is created
                         from. Readable from the machine layer too, so one
@@ -506,6 +440,13 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         and hw.audioOutput for that headless launch. With
                         androidEmulatorApp "stim-desktop" on macOS, -gpu host
                         overrides hw.gpu.mode the same way.
+  android.remote        where the emulator runs, with the same words as
+                        ios.remote: "local", "auto", "remote", "remote-only",
+                        a named approved Mac in remote.machines, "proxy" or
+                        "eas". Unset runs here. A --device run ignores it. See
+                        lifecycle hosted-android.`;
+
+const ANDROID_BUILD = `ANDROID BUILD SETTINGS
   android.gradleRoot    directory holding gradlew and settings.gradle(.kts),
                         relative to the app; default "android". It may sit
                         outside the app but not outside the repository:
@@ -582,38 +523,9 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         bare string (or \`pass:<password>\`) is the literal
                         password, handed to apksigner through its
                         environment, never its command line. Unset means
-                        the debug keystore's fixed "android".
-  android.remote        where the emulator runs, with the same words as
-                        ios.remote: "local", "auto", "remote", "remote-only",
-                        a named approved Mac in remote.machines, "proxy" or
-                        "eas". Unset runs here. A --device run ignores it. See
-                        lifecycle hosted-android.
-  remote.easFallback    true lets "auto" or "remote" (ios.remote, android.remote
-                        or --remote) run the simulator or emulator on a
-                        billed EAS Simulator when this machine is at a
-                        device cap (concurrency.maxDevices or a per-platform
-                        cap, or has runs queued) and no
-                        remote.machines entry takes the run, instead of waiting
-                        or refusing with STIM_AT_CAPACITY. Default false. A
-                        busy machine with a free slot never uses it. Stim checks
-                        first that the run could use --remote eas (eas-cli
-                        with simulator commands, eas simulator:availability,
-                        agent-device, the default slot, a reachable Metro);
-                        otherwise it waits or refuses as before. Machine or
-                        project scope; a committed value opts in everyone who
-                        runs the app. Only the user enables it. See lifecycle
-                        hosted-ios.
-  remote.easMaxDurationMinutes
-                        Minutes after which EAS stops each EAS Simulator session
-                        Stim creates (--remote eas or the easFallback), so a
-                        session nobody ended stops billing. A positive integer;
-                        default 30. Machine scope only. stop and gc
-                        still end a session sooner; a run after the cap expires
-                        replaces the stopped session. Stim passes it to eas sim
-                        as --max-duration-minutes. EAS rejects a value above the
-                        account plan's session limit, so raise it only as far
-                        as the plan allows. A run reuses a live session without
-                        checking its remaining time.
+                        the debug keystore's fixed "android".`;
+
+const METRO = `METRO SETTINGS
   metro.tunnel          selects how a remote device reaches this workspace's
                         Metro after remote intent exists. Plain \`start\` stays
                         local. For Expo and bare React Native, "auto" (default)
@@ -688,42 +600,9 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         URLs must encode spaces and omit fragments. doctor
                         validates the shape and platform but cannot discover
                         runtime entry-point or dev-menu overrides or auto-fix
-                        them. See \`guide metro\` for warmup behavior.
-  idle.minutes          minutes without activity before the workspace goes
-                        idle (default 60, at most 15 at critical disk;
-                        0 never). Activity is a Stim command, a Metro
-                        bundle, manifest or HMR request, an
-                        agent-device action, an input stim-server forwarded to
-                        one of its devices, a stim device lock, or a person
-                        using its frontmost Simulator, Device Hub or emulator
-                        window; device logs, in-app logs, dev server output
-                        and log file times are not. Idle, the stim-daemon
-                        stops the dev server with its port kept and shuts the
-                        owned simulators and emulators down; its build
-                        outputs stay unless disk is short on their volume.
-                        \`stim revive\` resumes it. 0 also turns the dormant stage
-                        off for the workspace. Machine or project layers.
-                        See \`guide lifecycle budget\`.
-  idle.dormantDays      days without activity before a workspace goes
-                        dormant and is reduced to its minimal size: its
-                        regenerable build outputs and owned devices are
-                        deleted (the parked pool stays), its logs archived,
-                        and for a linked worktree its node_modules and
-                        ios/Pods deleted for the next Stim command to restore
-                        (default 1; fractions allowed; 0 never). Every level
-                        of \`stim gc\` and the stim-daemon apply it.
-                        Machine layer. See \`guide lifecycle budget\`.
-  idle.sourceDormantDays
-                        days without activity before a source (main)
-                        checkout's node_modules and ios/Pods are deleted, at
-                        any level, after those of linked worktrees (default
-                        7; fractions allowed; 0 never). Activity is a Stim
-                        command, a source file write, a git write or a commit
-                        in the checkout or any workspace in it, a process
-                        working in it, an agent session, and a \`stim worktree
-                        warm\` copying from it when the warmed app has a Stim
-                        workspace in the source. Machine layer. See \`guide
-                        cleanup disk\`.
+                        them. See \`guide metro\` for warmup behavior.`;
+
+const PROJECT = `MACOS, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
   macos.product         the explicit Swift Package executable product built in
                         Debug by stim macos
   macos.infoPlist       development Info.plist relative to Package.swift,
@@ -739,9 +618,12 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
   macos.remote          where stim macos launches the app, with the words of
                         ios.remote except "eas" and "proxy": "local" here;
                         "auto" here unless this machine is busy, then an
-                        approved Mac in remote.machines; "remote" on the
-                        first approved Mac in order with room, here only when
-                        none takes it; "remote-only" the same but never here,
+                        approved Mac in remote.machines; "remote" on an
+                        approved Mac with room: the one the build preference
+                        names (--remote-build, STIM_REMOTE_BUILD or
+                        remote.build) first, then remote.machines order, here
+                        only when none takes it; the build itself follows
+                        remote.build (stim guide settings builds); "remote-only" the same but never here,
                         which keeps the app from taking focus on this Mac; a
                         named Mac exactly that Mac. The --remote flag
                         overrides it. A recorded hosted app keeps its Mac
@@ -807,36 +689,38 @@ ${ANDROID_AVD_CONFIG_HELP.map((line) => `                          ${line}`).joi
                         same directory. Options in a layer naming another
                         provider, or in a lower layer naming none, are
                         ignored. Keep secrets out of the committed file: read
-                        them from the environment or the machine layers.
+                        them from the environment or the machine layers.`;
 
-Each setting takes its documented type: string, array of strings, number,
-boolean, or object. ios.remote, android.remote, macos.remote and remote.build
-accept placement words (local, auto, remote, remote-only) or tailnet machine
-names, and ios.remote and android.remote also the backend names. metro.tunnel, web.viewport,
-optimizations.android.compilerCache and optimizations.android.pch take only
-their listed choices. A value of the wrong
-type or outside those choices is refused by name on every command that resolves
-settings, \`stim ios\` included, so a wrong shape never falls back to a default
-silently. \`stim doctor\` reports it as a finding
-instead of refusing. The exception is \`optimizations.android.casToolchain\`:
-an invalid value warns and falls back to ccache, or no compiler cache when
-\`compilerCache\` is \`none\`. \`doctor\` also reports the invalid setting.
+const EAS = `EAS SIMULATOR SETTINGS
+  remote.easFallback    true lets "auto" or "remote" (ios.remote, android.remote
+                        or --remote) run the simulator or emulator on a
+                        billed EAS Simulator when this machine is at a
+                        device cap (concurrency.maxDevices or a per-platform
+                        cap, or has runs queued) and no
+                        remote.machines entry takes the run, instead of waiting
+                        or refusing with STIM_AT_CAPACITY. Default false. A
+                        busy machine with a free slot never uses it. Stim checks
+                        first that the run could use --remote eas (eas-cli
+                        with simulator commands, eas simulator:availability,
+                        agent-device, the default slot, a reachable Metro);
+                        otherwise it waits or refuses as before. Machine or
+                        project scope; a committed value opts in everyone who
+                        runs the app. Only the user enables it. See lifecycle
+                        hosted-ios.
+  remote.easMaxDurationMinutes
+                        Minutes after which EAS stops each EAS Simulator session
+                        Stim creates (--remote eas or the easFallback), so a
+                        session nobody ended stops billing. A positive integer;
+                        default 30. Machine scope only. stop and gc
+                        still end a session sooner; a run after the cap expires
+                        replaces the stopped session. Stim passes it to eas sim
+                        as --max-duration-minutes. EAS rejects a value above the
+                        account plan's session limit, so raise it only as far
+                        as the plan allows. A run reuses a live session without
+                        checking its remaining time.`;
 
-Anything else is IGNORED, and Stim warns about it by name on every run that
-resolves settings. If you see such a warning, the key was either renamed or
-removed -- check this list rather than assuming it still applies.
-
-\`stim doctor\` checks the settings themselves on every run, whatever
---platform says, because a rotted machine setting is not a native-platform
-problem. It reports, as notes naming the key, the file it came from, and the
-line that clears it: a setting whose path no longer exists, a setting that needs
-a companion the config does not supply, a key Stim no longer reads, and a
-config file that is not a valid JSON object. It skips the \`projects\`
-registry, where an entry for a deleted checkout is normal and \`gc\` owns the
-cleanup.
-
-CONCURRENCY LIMITS ARE MACHINE-LEVEL, NOT A PER-PROJECT SETTING
-The caps above are not in the layered settings -- they are not per-project,
+const MACHINE = `CONCURRENCY LIMITS ARE MACHINE-LEVEL, NOT A PER-PROJECT SETTING
+The concurrency caps are not in the layered settings -- they are not per-project,
 because the resource they share (cores, RAM, booted simulators) is the whole
 machine's. They live under a top-level \`concurrency\` key in
 ~/.stim/config.json, set with \`stim settings set\` or by hand:
@@ -870,38 +754,134 @@ per-platform caps stay unlimited at 0, and concurrency.testWorkers at 0 keeps
 the per-run worker formula. See \`guide lifecycle concurrency\` for
 what each cap does.
 
-${DISK_PRESSURE}
+PROJECT PLUGINS ARE MACHINE-LEVEL
+Top-level \`plugins\` in ~/.stim/config.json turns project plugins on: one
+\`stim plugin add <package>\` installed from npm (it writes
+<package>@<version>), by package name (@stim-cli/plugin-godot) or short name
+(godot, exact), or a plugin directory by absolute path (a leading ~ is the
+home folder). Each one's package.json
+declares a project type Stim does not bundle; a folder holding its marker
+files is then a project root that worktree and status handle; android runs
+a build the manifest declares. \`stim guide api\` has the manifest and the rules.
 
-DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
-debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
-for one command. While on, the CLI writes debug records to
-STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, exec with the program name,
-duration and exit status but never arguments, remote_connect and
-remote_request with durations and codes); stim-server writes server.ndjson there
-with request timings; errors still reach the service log. A build worker
-also records each offloaded build's start, cancel reason, the process group
-running at the cancel, signals, exit with the worker process's last stderr
-lines, and claim release in server.ndjson. The file rotates at about 8 MiB and keeps one previous
-generation, and nothing is sent anywhere. Keys named like a secret are redacted.
-  stim settings set debug.logs true --scope machine
-See \`guide logs\` for reading the files.
+  stim plugin add @stim-cli/plugin-godot
 
-ENGINE UPDATES ARE MACHINE-LEVEL
-engine.autoUpdate  default off. Whether stimd moves the machine engine (stim
-engine install) to the newest version in its major on its channel by itself:
-once a day, when Stim Desktop connects, when a phone needs a newer engine, and
-at most once an hour while a crash-looping build is held. Under off, stim
-guide names a newer stim. A new major is never automatic. Exits that a fault of the Stim home caused, such as a config.json that does not parse or a full disk, do not mark the build bad or roll the engine back; stimd stops with the file or disk to fix. A stimd killed with no record has an unknown cause: it never rolls the engine back and holds only after five in 10 minutes. Without a previous engine (an npm or global install) the hold only stops automatic detached restarts; a command falls back to a stimd of its own, an attached stimd is never refused, and stim doctor --fix clears the hold. on turns it on for every
-engine; auto for one Stim Desktop installed or a service runs. A person's
-stim engine use or rollback pins the engine and stops it until stim engine
-update, and it never moves to a build at or below one that crash-looped.
-Three abnormal stimd exits of a build within 10 minutes mark the build bad
-and point the engine back at its previous build (stim engine status shows
-"crash loop in <version>"); the next newer build resumes updates.
-On and auto also update an installed Stim Host at each stimd start.
-  stim settings set engine.autoUpdate on --scope machine
+WEB SHARE EXPOSURE
+Three machine settings choose how \`stim share\` is reached; \`guide share\` has the
+reverse proxy setup:
+  share.exposure   auto (default), tailscale or proxy. auto uses a Tailscale
+                   Funnel route when the tailscale command is installed and
+                   logged in, else proxy. proxy never runs tailscale serve or
+                   tailscale funnel
+  share.publicUrl  the https address your reverse proxy serves, optionally with
+                   a path prefix the proxy keeps, such as
+                   https://demo.example.com
+  share.port       the loopback port proxy mode binds (default 7790), so the
+                   proxy can name it
 
-THE STIM DAEMON IS MACHINE-LEVEL AND ON BY DEFAULT
+DEVICE RECORDINGS CAN BE TURNED OFF
+stim-server records the screens of owned simulators, emulators and the
+Stim-owned Chrome page while an automation tool drives them or a paired client
+watches them, so the phone app can scrub back through them. It keeps the last
+15 minutes of footage per device under $STIM_HOME/workspaces/<id>/recordings/,
+on this machine only, and serves it only to paired clients. \`recording.enabled\`
+turns it off:
+
+  stim settings set recording.enabled false --scope machine
+
+It is a boolean, true by default, set at machine, repo or workspace scope; the
+workspace layer wins, then repo, then machine. STIM_RECORDING (true, false, 1
+or 0) overrides every layer; stim-server reads it from its own environment when
+it starts. Turning it off takes effect at once: \`stim settings set\` deletes
+the recordings of every workspace it turns off, and stim-server stops recording
+them within seconds, as soon as \`stim status\` shows recording.enabled false
+for them. Turning it back on records from then on. See \`guide cleanup\` for
+how recordings are removed otherwise.
+
+HIDE A WORKSPACE IN THE APPS
+\`workspace.hidden\` is a boolean, false by default, set only at workspace
+scope, so it needs no --scope. Run it from the workspace:
+
+  stim settings set workspace.hidden true
+  stim settings unset workspace.hidden
+
+\`stim status --json\` then reports hidden: true on that environment, and
+clients that read it list the workspace under Hidden. The next start, ios,
+android, web, macos, reload, revive, logs or worktree warm in the workspace clears it, so
+a workspace in use is never hidden. \`worktree remove\` drops it with the
+workspace.`;
+
+const VIEWERS = `THE IOS SIMULATOR APP IS MACHINE-LEVEL
+Top-level \`iosSimulatorApp\` in ~/.stim/config.json selects the macOS app that
+displays Stim's owned local iOS simulator after boot. It is not a project
+setting. Unset, it is \`"stim-desktop"\` while Stim Desktop is installed and
+\`"xcode"\` otherwise. \`"xcode"\` opens the selected Xcode's Device Hub on Xcode 27,
+or Simulator on older Xcode. On Xcode 27 (confirmed on 27A266a), quitting
+Device Hub by default shuts down every booted simulator on the machine,
+including ones it never opened a window for and ones other workspaces or
+agents are using; never quit it to free memory or clean up. To use an
+installed Siniulator instead:
+
+  { "iosSimulatorApp": "siniulator" }
+
+To show the booted simulator in Stim Desktop and open no simulator window:
+
+  { "iosSimulatorApp": "stim-desktop" }
+
+To boot the simulator with no viewer at all, for agents and other headless
+runs:
+
+  { "iosSimulatorApp": "none" }
+
+Stim Desktop keeps the current page and shows a launch card. Clicking Show
+opens the workspace that owns the simulator and focuses that device.
+It only displays the simulator; it never boots or shuts it down.
+When Stim Desktop is not running, Stim starts it without the command's
+\`STIM_HOME\`, so it reads the same Stim home as when you open it yourself.
+It shows only devices from that home: under another \`STIM_HOME\`, pick
+\`--simulator-app xcode\` to see the simulator.
+
+Override the preference for one local launch with
+\`stim ios --simulator-app siniulator\`, \`stim ios --simulator-app stim-desktop\`,
+\`stim ios --simulator-app xcode\`, or \`stim ios --simulator-app none\`.
+The flag also opens an already running owned simulator without rebooting it.
+It leaves the saved preference unchanged and refuses physical or remote targets.
+
+Stim still creates and boots its owned simulator. An invalid value refuses
+before boot. Opening a window remains best-effort, so install Siniulator or
+Stim Desktop before selecting it. By default, closing a Siniulator device
+window shuts down that simulator. Enable "Leave simulator running after window
+is closed" in Siniulator Settings if Stim should keep it running. See \`guide lifecycle simslim\` for
+window behavior.
+
+THE ANDROID EMULATOR APP IS MACHINE-LEVEL
+Top-level \`androidEmulatorApp\` in ~/.stim/config.json selects how an owned
+Android emulator that Stim boots on macOS is displayed. Unset, it is
+\`"stim-desktop"\` while Stim Desktop is installed and \`"emulator"\`
+otherwise. \`"emulator"\` opens the emulator's own window. To boot it
+headlessly and show it in Stim Desktop:
+
+  { "androidEmulatorApp": "stim-desktop" }
+
+Stim then starts the emulator with \`-no-window -gpu host\` and opens
+\`stim-desktop://open?serial=<serial>\` in the background. Stim Desktop shows a
+launch card and opens the emulator only when Show is clicked. It reads
+frames and sends input over the emulator's gRPC endpoint. The setting applies
+only when Stim boots the emulator: one that is already running keeps its
+current display until it next boots, and physical devices are unaffected.
+Like the iOS viewer, it starts Stim Desktop without the command's
+\`STIM_HOME\`. An invalid value refuses before boot. On Linux and Windows the
+setting has no effect.
+
+Stim finds Stim Desktop by its bundle id, dev.stim.desktop, in Launch Services.
+A command Stim Desktop runs skips that lookup: Desktop sets \`STIM_DESKTOP_APP\`
+to its app path for every command it starts.
+\`stim settings\` shows that default as \`(default: Stim Desktop installed)\`,
+\`settings get\` prints it on stderr, and \`--json\` adds
+\`"defaultReason": "Stim Desktop installed"\`. A set value always wins; set
+\`"xcode"\` or \`"emulator"\` to keep the device windows.`;
+
+const DAEMON = `THE STIM DAEMON IS MACHINE-LEVEL AND ON BY DEFAULT
 daemon.mode STIM_DAEMON  default on. One setting governs every pass Stim runs
 on its own: the idle and dormant stages, the pressure ladder, the reclaim for a
 run waiting to boot, and automatic maintenance.
@@ -999,7 +979,36 @@ device setup, runtime installation, app transfers and launches. Existing session
 After the command ends, run stim serve outside the agent command to accept
 new work on a persistent stimd.
 
-AUTOMATIC MAINTENANCE IS MACHINE-LEVEL
+ENGINE UPDATES ARE MACHINE-LEVEL
+engine.autoUpdate  default off. Whether stimd moves the machine engine (stim
+engine install) to the newest version in its major on its channel by itself:
+once a day, when Stim Desktop connects, when a phone needs a newer engine, and
+at most once an hour while a crash-looping build is held. Under off, stim
+guide names a newer stim. A new major is never automatic. Exits that a fault of the Stim home caused, such as a config.json that does not parse or a full disk, do not mark the build bad or roll the engine back; stimd stops with the file or disk to fix. A stimd killed with no record has an unknown cause: it never rolls the engine back and holds only after five in 10 minutes. Without a previous engine (an npm or global install) the hold only stops automatic detached restarts; a command falls back to a stimd of its own, an attached stimd is never refused, and stim doctor --fix clears the hold. on turns it on for every
+engine; auto for one Stim Desktop installed or a service runs. A person's
+stim engine use or rollback pins the engine and stops it until stim engine
+update, and it never moves to a build at or below one that crash-looped.
+Three abnormal stimd exits of a build within 10 minutes mark the build bad
+and point the engine back at its previous build (stim engine status shows
+"crash loop in <version>"); the next newer build resumes updates.
+On and auto also update an installed Stim Host at each stimd start.
+  stim settings set engine.autoUpdate on --scope machine
+
+DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
+debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
+for one command. While on, the CLI writes debug records to
+STIM_HOME/logs/debug/cli.ndjson (run_start, run_end, exec with the program name,
+duration and exit status but never arguments, remote_connect and
+remote_request with durations and codes); stim-server writes server.ndjson there
+with request timings; errors still reach the service log. A build worker
+also records each offloaded build's start, cancel reason, the process group
+running at the cancel, signals, exit with the worker process's last stderr
+lines, and claim release in server.ndjson. The file rotates at about 8 MiB and keeps one previous
+generation, and nothing is sent anywhere. Keys named like a secret are redacted.
+  stim settings set debug.logs true --scope machine
+See \`guide logs\` for reading the files.`;
+
+const MAINTENANCE = `AUTOMATIC MAINTENANCE IS MACHINE-LEVEL
 Automatic maintenance runs in daemon.mode: it removes what gc would under the
 caps below, measures sizes at most hourly and waits while the one-minute load
 is above 4 per core while every volume's disk level is normal (at high or critical load defers
@@ -1029,665 +1038,133 @@ ${SETTINGS.filter((setting) => setting.key.startsWith('maintenance.') || /^cache
 Maintenance reads the sysctl pressure level on macOS for status, with no memory
 signal when sysctl fails, and os.freemem() on other platforms.
 
-THE IOS SIMULATOR APP IS MACHINE-LEVEL
-Top-level \`iosSimulatorApp\` in ~/.stim/config.json selects the macOS app that
-displays Stim's owned local iOS simulator after boot. It is not a project
-setting. Unset, it is \`"stim-desktop"\` while Stim Desktop is installed and
-\`"xcode"\` otherwise. \`"xcode"\` opens the selected Xcode's Device Hub on Xcode 27,
-or Simulator on older Xcode. On Xcode 27 (confirmed on 27A266a), quitting
-Device Hub by default shuts down every booted simulator on the machine,
-including ones it never opened a window for and ones other workspaces or
-agents are using; never quit it to free memory or clean up. To use an
-installed Siniulator instead:
+IDLE AND DORMANT SETTINGS
+  idle.minutes          minutes without activity before the workspace goes
+                        idle (default 60, at most 15 at critical disk;
+                        0 never). Activity is a Stim command, a Metro
+                        bundle, manifest or HMR request, an
+                        agent-device action, an input stim-server forwarded to
+                        one of its devices, a stim device lock, or a person
+                        using its frontmost Simulator, Device Hub or emulator
+                        window; device logs, in-app logs, dev server output
+                        and log file times are not. Idle, the stim-daemon
+                        stops the dev server with its port kept and shuts the
+                        owned simulators and emulators down; its build
+                        outputs stay unless disk is short on their volume.
+                        \`stim revive\` resumes it. 0 also turns the dormant stage
+                        off for the workspace. Machine or project layers.
+                        See \`guide lifecycle budget\`.
+  idle.dormantDays      days without activity before a workspace goes
+                        dormant and is reduced to its minimal size: its
+                        regenerable build outputs and owned devices are
+                        deleted (the parked pool stays), its logs archived,
+                        and for a linked worktree its node_modules and
+                        ios/Pods deleted for the next Stim command to restore
+                        (default 1; fractions allowed; 0 never). Every level
+                        of \`stim gc\` and the stim-daemon apply it.
+                        Machine layer. See \`guide lifecycle budget\`.
+  idle.sourceDormantDays
+                        days without activity before a source (main)
+                        checkout's node_modules and ios/Pods are deleted, at
+                        any level, after those of linked worktrees (default
+                        7; fractions allowed; 0 never). Activity is a Stim
+                        command, a source file write, a git write or a commit
+                        in the checkout or any workspace in it, a process
+                        working in it, an agent session, and a \`stim worktree
+                        warm\` copying from it when the warmed app has a Stim
+                        workspace in the source. Machine layer. See \`guide
+                        cleanup disk\`.`;
 
-  { "iosSimulatorApp": "siniulator" }
+const STORAGE = `TEMPORARY STORAGE
+Large temporary copies for iOS app preparation, release JS/APK
+swaps, and the doctor fingerprint checkout select a writable directory on the
+relevant filesystem. App/APK preparation uses the artifact volume. Worktree
+warm copies directly to the destination and does not use temporary storage.
+A system temporary directory on that
+volume is preferred, then a writable ancestor of the relevant path outside
+the shared build cache. Staging is private and outside Git working trees, so
+ignored secrets cannot enter Git status or git add. If no safe location
+exists, the operation refuses.
 
-To show the booted simulator in Stim Desktop and open no simulator window:
+Set STIM_TMPDIR or top-level tempDir in $STIM_HOME/config.json (default
+~/.stim/config.json) to override placement. STIM_TMPDIR takes precedence.
+The value must be an absolute directory outside Git working trees; missing
+directories are created privately. An override is used even on another volume.
+Doctor reports cross-volume copy costs and invalid temporary settings; it
+creates no directories for this placement check. Unset the override to restore
+automatic selection. An example machine setting:
 
-  { "iosSimulatorApp": "stim-desktop" }
+  { "tempDir": "/Volumes/SSD/stim-tmp" }
 
-To boot the simulator with no viewer at all, for agents and other headless
-runs:
+Small tool-response and entitlement files still use the system temporary
+directory. Build-cache storage stages beside its destination independently of
+tempDir. Keeping build output and its cache on different volumes still requires
+a full copy. iOS build output lives under STIM_HOME/workspaces; Android APKs
+live under the project's android/app/build/outputs/apk. Doctor compares these
+locations with the cache, using resolved symlinks and filesystem device IDs.
+It checks the current layout; arbitrary provider-returned paths and future
+mount changes cannot be predicted. Same-volume placement permits cloning when
+the filesystem supports it; it does not prove cloning occurred. On macOS,
+cp -c can silently fall back to copying and exit successfully.
 
-  { "iosSimulatorApp": "none" }
-
-Stim Desktop keeps the current page and shows a launch card. Clicking Show
-opens the workspace that owns the simulator and focuses that device.
-It only displays the simulator; it never boots or shuts it down.
-When Stim Desktop is not running, Stim starts it without the command's
-\`STIM_HOME\`, so it reads the same Stim home as when you open it yourself.
-It shows only devices from that home: under another \`STIM_HOME\`, pick
-\`--simulator-app xcode\` to see the simulator.
-
-Override the preference for one local launch with
-\`stim ios --simulator-app siniulator\`, \`stim ios --simulator-app stim-desktop\`,
-\`stim ios --simulator-app xcode\`, or \`stim ios --simulator-app none\`.
-The flag also opens an already running owned simulator without rebooting it.
-It leaves the saved preference unchanged and refuses physical or remote targets.
-
-Stim still creates and boots its owned simulator. An invalid value refuses
-before boot. Opening a window remains best-effort, so install Siniulator or
-Stim Desktop before selecting it. By default, closing a Siniulator device
-window shuts down that simulator. Enable "Leave simulator running after window
-is closed" in Siniulator Settings if Stim should keep it running. See \`guide lifecycle simslim\` for
-window behavior.
-
-THE ANDROID EMULATOR APP IS MACHINE-LEVEL
-Top-level \`androidEmulatorApp\` in ~/.stim/config.json selects how an owned
-Android emulator that Stim boots on macOS is displayed. Unset, it is
-\`"stim-desktop"\` while Stim Desktop is installed and \`"emulator"\`
-otherwise. \`"emulator"\` opens the emulator's own window. To boot it
-headlessly and show it in Stim Desktop:
-
-  { "androidEmulatorApp": "stim-desktop" }
-
-Stim then starts the emulator with \`-no-window -gpu host\` and opens
-\`stim-desktop://open?serial=<serial>\` in the background. Stim Desktop shows a
-launch card and opens the emulator only when Show is clicked. It reads
-frames and sends input over the emulator's gRPC endpoint. The setting applies
-only when Stim boots the emulator: one that is already running keeps its
-current display until it next boots, and physical devices are unaffected.
-Like the iOS viewer, it starts Stim Desktop without the command's
-\`STIM_HOME\`. An invalid value refuses before boot. On Linux and Windows the
-setting has no effect.
-
-Stim finds Stim Desktop by its bundle id, dev.stim.desktop, in Launch Services.
-A command Stim Desktop runs skips that lookup: Desktop sets \`STIM_DESKTOP_APP\`
-to its app path for every command it starts.
-\`stim settings\` shows that default as \`(default: Stim Desktop installed)\`,
-\`settings get\` prints it on stderr, and \`--json\` adds
-\`"defaultReason": "Stim Desktop installed"\`. A set value always wins; set
-\`"xcode"\` or \`"emulator"\` to keep the device windows.
-
-PROJECT PLUGINS ARE MACHINE-LEVEL
-Top-level \`plugins\` in ~/.stim/config.json turns project plugins on: one
-\`stim plugin add <package>\` installed from npm (it writes
-<package>@<version>), by package name (@stim-cli/plugin-godot) or short name
-(godot, exact), or a plugin directory by absolute path (a leading ~ is the
-home folder). Each one's package.json
-declares a project type Stim does not bundle; a folder holding its marker
-files is then a project root that worktree and status handle; android runs
-a build the manifest declares. \`stim guide api\` has the manifest and the rules.
-
-  stim plugin add @stim-cli/plugin-godot
-
-${DEVICE_POOL}
-
-SETUP TICKETS
-A remote machine approves this one when a person there runs
-\`stim setup\` with this machine's setup ticket (32 random bytes, 43
-base64url characters) in STIM_SETUP_TICKET. Stim Desktop's Add wizard makes the
-ticket and sets STIM_ACCESS_TICKET for one \`doctor --fix\` run; without it,
-\`stim remote add <machine>\` or \`doctor --fix\` makes one and prints the setup
-command to run on the worker. On a worker Mac with Stim Desktop, the person can
-instead paste that command in Settings > Connections > Using this machine >
-Add > Machine to Build or Run Simulators Here and answer each grant there; the
-same setup runs with the same rules and installs nothing. Only the Desktop that
-started the worker's server gets this; the terminal command still approves too.
-Agents never set STIM_ACCESS_TICKET, never run \`stim setup\`, never edit
-\`remote.*\`, \`server.*\` or \`hosting.*\` for the user, and never approve requests.
-Until setup approves, the worker answers unknown-secret and the entry stays
-pending; every \`stim remote list\` or doctor run tries again. The first connection after approval pins
-the worker's stim-server key in build-machines.json or device-host-machines.json,
-and every later connection must prove that key; the tailnet node and address
-never decide who the worker is. With --fix, a pending entry is replaced when
-STIM_ACCESS_TICKET names another ticket.
-Approved doctor entries under remoteMachines and deviceHosts include host
-{ name, screenRecording, accessibility } when the worker reports it.
-A remote machine doctor cannot use carries a diagnosis { layer, code, title,
-message, remedy } naming the first layer that failed: Tailscale on this machine,
-the peer, the serve route, stim-server, or compatibility. Tell the user its
-message and remedy; the remedies run on the remote machine or in Tailscale, so
-agents do not run them. \`stim guide facts payloads\` lists the codes.
-
-${REMOTE_MACHINES}
-
-PAUSE INCOMING WORK
-On the worker machine, an operator can temporarily refuse new incoming builds or
-hosted sessions without revoking any clients:
-
-  stim settings set server.buildsPaused true
-  stim settings set server.devicesPaused true
-
-Both machine settings default to false. The running server reads changes without
-restarting and rechecks admission after an earlier offer. Running builds and
-existing iOS, Android and macOS hosted sessions continue; attach, cached artifact
-retrieval and stop remain available. Local CLI builds and devices are unaffected.
-These settings apply to every requesting machine, including explicit placement.
-Desktop's pool switches instead affect only that requester's automatic placement.
-Set either setting to false to resume that capability. A pause does not make the
-machine idle: wait for existing work to finish or stop the relevant sessions before
-benchmarking. Agents change these settings only when the user asks them to.
-
-KEEP A WORKER AWAKE
-A worker that sleeps stops answering the machines that build or host simulators on it,
-paired phones and share links. On the worker machine:
-
-  stim settings set server.keepAwake true
-
-It defaults to false. On macOS the running server then prevents idle system sleep
-(caffeinate -s, so only on AC power; the display may still sleep) while it accepts
-connections from other machines: its Tailscale or server.lanAddresses listener is up and
-it is not a --loopback-only server. It lets go when the setting turns false, when those
-listeners go away, and when it stops, and it reads the setting without a restart.
-\`stim service status\` prints a keep awake line, and /health carries keepAwake
-with held and, when not held, a reason (off, unsupported, loopback-only, not-listening,
-failed). A failed caffeinate is not restarted by itself: restart stim serve to retry. Turning
-the setting off and on also works, but the server polls the setting every 5 seconds, so
-wait more than 5 seconds between the two and confirm with \`stim service status\`. On Linux and Windows the setting has no effect and the status says so. Agents
-change this setting only when the user asks them to.
-
-DEVICE HOSTING
-Only \`stim remote add\` and \`doctor --fix\` ask for device-host access: they
-make a setup ticket and print the command. A person approves by running \`stim setup\` on the
-worker with that ticket: one ticket, one expiry, one record per capability for
-the key that holds the ticket, with a per-grant Y/n question (Enter approves) in a
-terminal or \`--yes\` otherwise, or in Stim Desktop on the worker (see SETUP
-TICKETS). Agents never run \`stim setup\` or approve requests. Setup never changes TCC or enables Funnel; an SSH-driven
-run is not offered. Without a terminal or --yes, setup refuses before installing
-unless every chosen capability already has a matching approval. Desktop reuse
-requires an existing tailnet route. Ctrl-C or SIGTERM completes the journal,
-releases the setup claim and exits 1; a typed N also exits 1. Hosting grants
-include no read, control or build capability.
-
-TEST ACCESS
-\`stim setup --test\` records a separate test approval for the machine holding
-the ticket. Its Y/n question describes the authority meant for worker test
-runs, which stim test lacks. The record lives in test-clients.json and never
-comes with read, control, build or device-host, and \`stim pairings grant\`
-never grants it. Approval is terminal-only: Stim Desktop's in-app approval
-refuses --test. A Linux worker may approve it; a Windows worker refuses it.
-Setup refuses --test against a running server whose /health has no
-busy.tests, which predates it, and names the update. Agents never run
-\`stim setup\` or approve requests. Test clients can request managed worker
-engine updates.
-On a remote Mac that hosts, Stim Desktop > Settings > Connections > Using this
-machine > Running here lists the simulators, emulators and apps approved machines
-run there, below the machines using it. Stop asks for confirmation, ends the session and deletes
-or parks its device on that Mac. Parked sessions remain listed without Stop. The list
-refreshes every five seconds and stays hidden when the local server does not
-support it.
-$STIM_HOME/device-host-machines.json stores a private token and pinned tailnet
-node. Doctor never prints the token; it reports each machine under deviceHosts
-in JSON. Desktop uses placement set by config or agents, such as
-stim settings set ios.remote auto --scope machine (or android.remote; workspace,
-repo and committed scopes override the machine default),
-or per run stim ios --remote auto / stim ios --remote <machine>.
-New Desktop runs pass no --remote flag; recorded hosted sessions keep their
-machine until stim stop. Only devices outside this machine show "on <machine>"
-on tiles, workspace pages, viewer toolbars and sidebar rows, with the reason
-as hover text.
-Stim sends tokens only to the pinned node's own tailnet address,
-with its MagicDNS name for TLS and Host routing. A changed node refuses
-access, and uncertain replies or unreadable credentials preserve the pin.
-An invalid remote.machines setting reports an error and preserves every saved credential.
-\`stim remote remove\` forgets the credentials of the machine it removes, and
-\`doctor --fix\` forgets those of entries removed from remote.machines otherwise.
-Build cache entries a machine built stay hits only while an approved
-credential pins its key; after removal or a key change the next build replaces them.
-If the hosting credentials are unreadable, \`stim remote remove\` keeps the
-entry and credentials. Use a compatible Stim version, restore read access, or
-restore the file from a trusted backup, then retry.
-For a replaced machine, run \`stim remote remove <machine>\`, then
-\`stim remote add <machine>\` to request a new approval. A definite revoked or
-lapsed request can be requested again with \`stim remote add\` or --fix.
-An in-progress approval inspection reports busy rather than replacing its
-pending token. \`stim macos --remote <placement>\` or \`macos.remote\` runs a macOS
-app on an approved remote Mac (stim guide macos), and \`ios.remote\` and
-\`android.remote\` place simulators and emulators on them. To view or control a hosted macOS app, a person
-on that Mac approves Screen & System Audio Recording and Device Control and Data
-Access (Accessibility on macOS 26 and earlier) for Stim Host, the app
-\`stim service install\` runs the server under.
-
-On a remote Mac that hosts, \`hosting.agentDriver\` names the tool it starts so a
-client's coding agent can drive the macOS apps, iOS simulators and Android emulators it hosts for that client.
-The default, \`none\`, starts nothing. For macOS, \`agent-device\` starts its
-shared daemon only when that agent-device can lease a single app (its
-\`macos-app\` lease backend); otherwise agent control reports \`none\` with a
-notice, and no client is handed the Mac's desktop. STIM_AGENT_DEVICE_BIN in
-stim-server's environment names an agent-device binary to use instead of
-~/.local/bin/agent-device. Hosted iOS uses one daemon per simulator, pinned by
-its UDID policy. Hosted Android uses one daemon per emulator, pinned by its
-serial policy. Both machines need agent-device 0.21.30 or later. See guide lifecycle
-hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while
-the setting is \`none\`.
-
-REMOTE BUILDS
-The same \`remote.machines\` list names the machines that may build for this one:
+CACHE LOCATIONS ARE MACHINE-LEVEL
+The shared build cache and Metro transform cache default to living under
+~/.stim. To relocate them (say, to an external disk), set a top-level
+\`caches\` key in ~/.stim/config.json (\`stim settings set caches.buildCache
+<path>\`, or by hand) -- absolute paths:
 
   {
-    "remote": { "machines": ["janics-mac-mini"] }
+    "caches": { "buildCache": "/Volumes/SSD/stim/build-cache",
+                "metroCache": "/Volumes/SSD/stim/metro-cache" }
   }
 
-\`stim remote add <machine>\`, run in any directory, makes a setup ticket for
-that machine and prints the \`stim setup\` command a person runs on that
-machine to approve this one, under the approval rule above; \`doctor --fix\`,
-run in an app directory, does the same for every named machine. The next
-\`stim remote list\` or doctor run pins the worker's stim-server key in $STIM_HOME/build-machines.json. A build grant is full access
-to the account stim-server runs as: project code runs there unsandboxed, so it
-can grant itself read and control. Revoking it does not undo what that code
-already did. Grant it only to machines you trust.
-Stim connects to a named machine only while its name still belongs to the pinned
-node and never sends the token to another node. \`doctor\` reports each
-remote machine's build pairing state and, for an approved one, asks it for one build
-offer and lists every reason it would not take this app's iOS build: no
-answer, an incompatible Stim build, CPU, Xcode, simulator SDK or CocoaPods, no
-Bundler for an app whose Gemfile.lock pins CocoaPods, no installed simulator
-runtime that \`stim ios\` builds for here, low disk, or busy. With Package.swift
-and no platform selection on a Mac, it also checks the macOS Xcode and SDK.
-On Linux or Windows, stim ios refuses a simulator here and --remote-build
-local; auto and remote build only on an enabled paired Mac.
-A client with no Xcode and no simulator SDK, such as Linux or Windows, has no
-Xcode to match: the Mac's own Xcode, simulator SDK and CocoaPods are the
-build's toolchain, the client leaves pod install to it, and \`stim ios --remote
-<mac> --remote-build <mac>\` runs the app on that Mac's hosted simulator. When
-that pod install, or a file it generates there, changes only fingerprint
-sources in the iOS project, the Mac builds and stores the app under its own
-fingerprint after pod install, and the client stores it under that key. The
-client's own fingerprint does not compute that key, so each run offloads and
-runs pod install on the Mac again; with cache reads on, the Mac then reuses the
-app it built under that key instead of compiling. A stale Podfile.lock is worth
-regenerating on a Mac and committing.
-Any other difference, such as the app config, fails with fingerprint-mismatch.
-A client with an Xcode still needs the same one, and there a worker pod install
-that changes the fingerprint fails with fingerprint-mismatch.
-The worker runs this machine's exact Stim build for the job, so the two can run
-different releases: it installs a published release from npm the first time,
-and takes a build from a checkout or stim engine use <path> only while its
-server.acceptClientBuilds is true. A worker on an older peer is refused with
-peer-too-old, whose message names the update.
+caches.buildCache and caches.metroCache are the keys; STIM_BUILD_CACHE /
+STIM_METRO_CACHE in the environment override the file.
+The CLI and both cache packages resolve these identically, so every process
+finds the same store regardless of shell profile. A relative path in the file
+is ignored. A relative STIM_HOME, STIM_BUILD_CACHE or STIM_METRO_CACHE makes
+every command refuse with STIM_RELATIVE_PATH; Metro and the Expo build-cache
+provider, which must not break the bundler, ignore it with a warning and use
+the next source.
+The Metro value is a PARENT root. The sanitized package name is appended below
+it, so apps remain separately reportable and prunable. Earlier releases used an
+overridden Metro root as one flat store. A new registration replaces that legacy
+parent entry and marks the named layout. If an older package registers it again,
+current gc ignores the exact unmarked legacy parent while a marked child exists.
+A marked store that later becomes another override parent remains visible but is
+report-only while its marked child exists. Root-level legacy files remain
+untouched for manual cleanup.
 
-\`remote.build\` (machine scope, default auto) selects placement for
-\`ios\`, \`android\` and \`macos\`. \`--remote-build <local|auto|remote|remote-only|name>\`
-overrides STIM_REMOTE_BUILD, which overrides the setting. A blank environment
-value is unset. \`doctor\` flags an invalid value in the machine config or in
-STIM_REMOTE_BUILD before a build refuses on it. Trimmed placement words are case-insensitive. Machine names match
-configured names case-insensitively, with port 7443 when omitted; reports use
-the configured entry.
+REGISTER A CACHE WITH GC
+There is no 'cache' command. A cache registers itself from code instead, once,
+and every 'gc' report shows it from then on, tagged (registered):
 
-  local        builds only on this machine for this invocation
-  auto         (default) here while this machine has capacity, a remote
-               machine from remote.machines when it does not; only enabled
-               automatic pool members count
-  remote       on a remote machine that accepts the build, warm ones first,
-               here only when none does
-  remote-only  the same, never here: when no remote machine accepts the build
-               it refuses with STIM_OFFLOAD_REFUSED
-  name         requires a matching entry in remote.machines, already paired and
-               approved for builds; ignores this machine's load/slot gating
+  import { register } from 'stim/cache-manifest';
+  register({ dir: '<dir>', name: '<what to call it>', entriesDepth: 2 });
 
-A name never prompts for pairing, tries another remote machine or falls back here.
-remote-only refuses instead of building here for a build that cannot leave this
-machine (device, an unknown simulator runtime, the build cache off), and when no
-pairing or approval exists.
-Any refusal or failure is STIM_OFFLOAD_REFUSED with the remote machine and reason.
-Device, --remote, Android CAS compiler builds, builds with the build cache off, and an unknown simulator runtime cannot build there
-and refuse on a cache miss, with a remedy to rerun with --remote-build local or
-auto. An iOS simulator Release or other non-Debug build can: the remote machine
-bundles the JS of the synced checkout into the app.
-An iOS offload leaves out *.p8, *.p12, *.mobileprovision and *.provisionprofile, which a
-simulator build never reads, unless an Xcode project, xcconfig, Podfile, podspec or
-shell script names the file. The rule is by name, so a tracked file is left out too.
-.env files, google-services.json, GoogleService-Info.plist and every other gitignored
-file are still sent.
-An Android release variant can too. A release offload leaves out keystores
-(*.keystore, *.jks, *.p12, *.pfx) other than debug.keystore and those under an APK's
-src/*/assets or src/*/res, and keystore.properties. A release build type signed with
-debug.keystore, as the React Native and Expo templates are, is signed there. Any
-other signing config builds as an unsigned APK, which this machine zipaligns and signs
-with android.keystore, or android/app/debug.keystore when that is unset; it needs the
-Android SDK build-tools and refuses without them. Gradle scripts that read a missing
-key or password while configuring fail there. A release offload refuses before
-uploading anything when the android.keystore or android.keystorePassword file has
-another name inside the repository, or a .properties, credentials.json or Gradle file
-sets a signing password. The remote machine's stim-server must have this release's
-Android release support, and it always rebundles the JS of the synced checkout. Any of
-these falls back to a local build unless a machine was named.
-A debug offload leaves out those same signing files unless a build.gradle or
-build.gradle.kts names one, because a script can need it to configure, and it is never
-refused over them. All other gitignored files the fingerprint reads, and .env files,
-are sent as before.
-An APK built on a remote machine has no asset list, so its JS cannot be swapped: a
-later run with the same fingerprint builds again there.
-Invalid values, unlisted names and unpaired names refuse
-at setup before consulting the cache; they create no build record or failed-run
-stats. A listed paired name with a cache hit compiles nothing, contacts no worker
-and records buildMachine with builtOn absent. Build failures retain the selected
-value; builtOn is here or the configured machine entry when compilation ran.
-Prebuild and pod install still run on this machine before a named offload; stim ios
-and stim android check the machine's toolchain first. A refusal
-starts no local xcodebuild, Gradle or SwiftPM compile.
-A React Native offload sends the tracked and untracked files, and the gitignored
-files the native fingerprint hashes or the Expo config reads, such as .env.local
-and other Expo .env files, secrets included. It also sends the values of the
-environment variables the build reads from this shell, and every variable when
-project code enumerates process.env, secrets included; only Stim's own secrets,
-toolchain and home paths, Stim settings overrides, and shell-session names stay
-here. Nothing under node_modules and no build output the fingerprint ignores is
-sent. Each machine evaluates the fingerprint with the project's pinned Node, or
-else the one running Stim; another Node refuses only if the fingerprints
-differ. A fingerprint-mismatch refusal names the sources that differ, the files
-pod install or prebuild rewrote there, and differing Nodes, the likely
-cause when only evaluated config differs.
-Run stim remote add <machine> to ask for build access if not approved. A person
-on the worker approves it by running the stim setup command it printed, with
-its ticket and expiry. Check stim settings get remote.machines,
-or rerun with --remote-build auto or --remote-build local. Ctrl-C cancels
-the remote build without a local xcodebuild, Gradle or SwiftPM compile.
+entriesDepth is how far below dir one entry sits (default 1, a flat store).
+Pass 2 for a root with a layer of grouping above the entries -- a Metro
+FileStore shards across 256 directories, a build cache is keyed
+<platform>/<key> -- or the age sweep removes a whole shard or
+platform instead of one entry. Pass prune: 'atomic' for a cache whose index
+references its own data (an LLVM CAS): it is then left alone by age trimming
+and emptied whole only by 'gc --pressure critical'.
+Registration is idempotent and keyed on the directory.
+dir must be absolute (a leading ~ is expanded) and dedicated to the cache.
+register throws for a path that is or contains the home directory, the system
+temporary directory, the Stim config directory or a filesystem root, and gc
+never prunes or empties such a directory.
 
-Copyable agent prompt:
-  Run stim ios --remote-build janics-mac-mini. If it refuses, report the
-  STIM_OFFLOAD_REFUSED reason and remedy; do not retry with another placement.
-
-A build that leaves this machine goes to a remote machine that accepts it,
-meaning it has a free slot (\`concurrency.maxBuilds\`), enough disk, a matching
-toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machine
-past its limit is skipped like a full one. A machine that holds the exact
-completed artifact goes first and skips the capacity, toolchain, plugin and
-CocoaPods checks (a SwiftPM app keeps the toolchain check), since
-that needs no build. Among the machines that accept a fresh build, one where this
-checkout last built goes first, then one with this checkout's dependency install
-or another checkout of the project built; \`remote.machines\` order breaks ties.
-With \`auto\` the
-build leaves this machine only when it is busy:
-
-  auto   (default) here while this machine has capacity: a free
-         \`concurrency.maxBuilds\` slot (always, with no build limit) and a
-         load per core under \`server.maxLoadPerCore\`. Otherwise on the
-         best-ranked remote machine that accepts the build. A machine too old to
-         report its load counts only while every slot here is busy.
-  remote on the best-ranked remote machine that accepts the build, whatever
-         load this machine is under; here only when none does
-  remote-only  as remote, but when none does the build refuses
-
-A reusable dependency installation saves the install on the machine that gets
-the build. The worker checks the requested project, lockfile, install arguments
-and the major of the Node the app pins, and verifies that its modules and install
-marker remain present.
-
-The worker installs dependencies with the lockfile nearest the app: the first
-pnpm-lock.yaml, yarn.lock or package-lock.json in its directory or above it in
-the checkout, in the directory that holds it. An app with its own lockfile
-inside a larger repository installs its own dependencies there. In a pnpm
-workspace the worker installs every workspace package, as \`pnpm install\` does
-locally, because a native build can run a script of a package the app does not
-depend on.
-
-The worker runs the dependency install, prebuild, pods and xcodebuild with the
-Node the app pins, in its directory or the nearest one above it in the
-checkout, first on PATH, chosen as for Metro (see \`stim guide metro\`). On
-every offloaded iOS build, pinned or not, it writes the first node on its PATH
-(the pinned Node when it put one first) as NODE_BINARY in the iOS project's
-.xcode.env.local, replacing any export NODE_BINARY= line already there. Offloaded
-React Native and Expo Android builds keep a separate Gradle home for each
-selected Node executable and version, so a warm daemon cannot use a previous
-Node. Each Node choice starts with cold Gradle dependencies and can retain
-another warm daemon; switching back reuses its cache. The caches go with their
-repository area. Native Gradle projects keep their existing home.
-When no installed Node fits the pin, the steps run on the worker's node
-and a deps-failed or prebuild-failed reason names the pin and that Node's
-version. A change of the pinned Node's major reinstalls the dependencies.
-
-Load per core is the 5-minute load average divided by the CPU count; a machine's
-native builds are its Stim runs in prebuild, pods or compile on that machine, not
-the ones it offloaded.
-\`server.maxLoadPerCore\` (default 2) is also the busy threshold for
-automatic iOS, Android and macOS placement. It is the load per core at which a
-machine counts as saturated: each machine applies its own value, and a remote
-machine past it is skipped like a full one. \`stim status\` shows this machine's
-load per core against it, as \`capacity.load\` in JSON.
-
-Device builds,
-\`--remote eas|proxy\` builds, Android builds with the Apple Clang CAS compiler cache,
-and iOS/Android runs with the build cache off, always build here. Hosted iOS
-builds can use a separate --remote-build, targeting the hosting Mac's
-architecture and runtime.
-macOS uses matching Xcode and macOS SDK (not when --remote-build and --remote name the
-same Mac; see stim guide macos), with a per-client SwiftPM dependency
-cache on the worker. It skips JavaScript dependencies, prebuild and pods; see
-stim guide macos. Completed caching requires macos.artifactInputs and a locally
-verified compile; remote output is not published under an unverified client key.
-An offloaded iOS/Android build first runs prebuild (and \`pod install\` for iOS) here,
-then asks every paired machine what it can build. It takes one whose Stim
-build matches this Mac and, for iOS and macOS, CPU matches the target simulator, with enough disk, that does not decline,
-preferring one that built this checkout, then the project, then
-remote.machines order, and moves to the next one when a machine that offered
-fails the sync or refuses to start the build.
-After a local and configured-provider miss, native Xcode simulator builds can
-reuse an exact completed archive from an enabled paired worker. Its full key
-includes source, Xcode, SDK, architecture and target options. A hit skips sync
-and compilation even while the worker is busy or this machine has room. Missing or
-corrupt archives follow normal placement. Off mode and an explicit local build
-do not query peer caches. Older workers continue normal placement. This peer
-lookup also covers declared native Gradle worker APKs when the worker supports
-native-gradle-peer-cache. It rechecks current private inputs against the saved
-receipt at offer and fetch for the requested source, resolved variant, ABI and
-build options. With a known local JDK, lookup also requires native-gradle-peer-jdk
-and rechecks on that exact JDK major; older workers use normal build placement.
-Caller fingerprints stay null; worker keys stay worker-scoped.
-React Native and Expo development builds also query enabled paired workers
-with react-native-peer-cache after local and configured-provider misses. Their
-post-mutation fingerprint, native build choices and compatible toolchain must
-match. Completed archives survive worker checkout changes or removal; hits
-need no source upload or build slot. Disabled remote artifact reads skip this
-lookup. Release and physical-device builds keep their existing paths.
-SwiftPM, compiler and dependency caches use their existing paths.
-For iOS the machine's Xcode and simulator SDK must match. Its offer reports the
-developerDir xcode-select prints and the Xcode apps in /Applications (version,
-build, and license and first-launch checks while no Xcode works), so doctor's
-fix for no usable Xcode is the exact command to run there: sudo xcode-select -s
-<the Xcode with this machine's build, else the newest>/Contents/Developer when
-the Command Line Tools or another Xcode is selected, sudo xcodebuild -license
-accept and sudo xcodebuild -runFirstLaunch for the checks that fail, or xcodes
-install <version> with no Xcode app. A runtime the machine lacks gets
-xcodebuild -downloadPlatform iOS -buildVersion <version>, or a pointer to the
-Xcode problem when xcode-select is the cause. A stim-server that reports no
-developerDir keeps the prose fix. A runtime with no iPhone simulator gets one
-per build. A missing or different global CocoaPods
-keeps auto, remote and remote-only placement from choosing the machine for a project that does not
-pin it, unless the machine already holds the exact artifact; the placement line
-says why and doctor shows the install command. A named --remote-build still
-sends the build, and a pod install that fails there reports "pod install failed"
-with the fix on that machine. When the app's Gemfile.lock, in ios/ or the project
-root, pins CocoaPods, both machines run that version through
-bundler, so the machine needs Bundler on its stim-server PATH and
-installs the pinned gems itself on the first build. This Mac's side of the
-comparison runs \`pod --version\` in the directory pod install runs in. The comparison selects
-the app's .ruby-version when installed, otherwise rvm's or rbenv's default Ruby, and only when neither exists the GEM_HOME, GEM_PATH and Ruby-related PATH entries of the machine's login shell (read once with $SHELL -lic), unless the caller already sets GEM_HOME, with pod install's UTF-8 locale defaults. pod install, including the Bundler run, uses the same environment.
-For Android its CPU may differ, since the APK's ABIs come from the NDK, so an
-x86_64 Linux or Windows machine running stim-server can build for an Apple silicon Mac. Its JDK major
-version must match this machine's, which can be an installed JDK that is not the
-worker's default: its offer lists \`jdks\`, and a build sent with the build-jdk
-feature runs with JAVA_HOME at the one of that major. A major no installed JDK
-has gets the install command for the worker's OS as doctor's fix. A nearby major
-never counts (Gradle, AGP and Kotlin support and the shared build cache assume
-one JDK). A client with no JDK sends no major, so the worker's default JDK is
-the build's JDK and doctor notes it; with no Android SDK either, \`stim android
---remote <machine> --remote-build <machine>\` runs the app on that machine's
-hosted emulator. Also, its Android SDK must hold the NDK, build-tools and
-compile platform that the project's React Native version names in
-gradle/libs.versions.toml; Gradle and AGP come from the synced project. A
-package the SDK lacks is a note, not a blocker, when its offer reports the SDK
-licenses accepted (\`licenses/android-sdk-license\`) and the app's
-Gradle root's gradle.properties does not set android.builder.sdkDownload=false:
-Gradle downloads the package on the first build there (the NDK is about 1-2 GB).
-Otherwise it blocks, and doctor's fix is the sdkmanager commands to run on that
-machine; a stim-server that does not report its licenses keeps that rule. When
-no machine takes the build in auto placement, the run prints one line with each machine's
-reason, such as \`janics-mac-mini: busy (load at or above 2/core; load
-8.2/core, 2 builds) -> building here\`, and compiles here. It sends the files
-\`git ls-files -co --exclude-standard\` lists (the machine keeps only files it
-lacks, so an unignored secret such as \`.env\` is sent too), builds with
-Stim's own code there, refuses unless the fingerprint there equals this one,
-and brings the \`.app\` or APK back. An Android build there uses this machine's
-variant, target ABI, Gradle build cache, PCH and compiler cache choices, so
-the APK matches the ABI-narrowed cache key. Stim checks the archive's sha256
-and fingerprints this checkout again before it stores the app under the
-post-mutation key and installs it the usual way, so an APK is still compared
-with the installed one before an install is skipped.
-While a machine builds, Stim pings it every 15 seconds and treats a minute of
-silence as a dropped connection while it waits for the build. When the
-connection drops without a close, Stim reconnects to the same pinned machine
-for up to 3 minutes and takes the running build back; the machine keeps it
-running for 5 minutes without a connection, then cancels it. When that machine's
-stim-server restarted in between and no longer holds the build, or the connection drops while the source syncs and no other
-machine can take the build, Stim waits for the machine to answer (up to 3 minutes) and starts the same build again
-there, up to twice, before the run falls back or refuses. With auto, a drop while the
-app is fetched still builds here. Interrupting the run with Ctrl-C closes the
-connection, which cancels the build there; a run killed another way, or
-interrupted while it reconnects, leaves it until those 5 minutes pass. With auto, a failure after a machine took the build prints \`offload failed: <reason>
--> building here\` and compiles here. The run's lastBuilds entry and
-\`--json\` facts record the reason as offloadFallback. Offloading holds no
-local build slot; that fallback takes one. \`stim stats\` keeps where each
-compiling build ran and why (\`guide facts stats\`).
-An offloaded app lands only in this machine's build cache, not in a remote cache
-provider. A project whose xcodebuild changes its own fingerprinted inputs
-fails the offload fingerprint check: auto builds here; a named placement refuses.
-
-On a remote machine that builds for others, stim-server keeps each client's checkouts, dependencies,
-DerivedData, compilation cache, ccache and Gradle home under
-\`server.workerRoot\` (absolute; default $STIM_HOME/build-worker), one area
-and Stim home per client and repository, and one Gradle home per client. It
-runs as many offloaded builds at once as \`server.maxOffloadedBuilds\` allows
-(default 0, no limit of its own). Offloaded builds share the worker's build
-cap with its own native builds: \`concurrency.maxBuilds\` on the worker, derived
-as max(1, floor(CPU cores / 6)) when 0, so a worker with fewer than 12 cores
-runs one build at a time; set \`concurrency.maxBuilds\` there to allow more. It
-declines a build while that volume has less than 10 GB free, while that many
-offloaded builds run, while its own native builds and the offloaded ones fill
-that cap, or while its load per core is at or above its
-\`server.maxLoadPerCore\`, and reports the reason in its offer. It boots and
-installs nothing. While an offloaded build runs there, it holds one of that
-machine's \`concurrency.maxBuilds\` slots, so a local Stim build there waits for it
-and counts it as busy; the slot is freed when the build ends, is cancelled or
-its process is gone. Android builds there run on the JDK in stim-server's
-JAVA_HOME (else the macOS default JDK) with the SDK in its ANDROID_HOME (else
-~/Library/Android/sdk, or ~/Android/Sdk on Linux). The client's Gradle daemon follows
-Gradle's idle policy (normally 3 hours; Gradle can expire it sooner) and never
-holds a build slot. Each Android build clears only Stim's old generated timeout
-line in the selected owned Gradle home, preserving other properties and inactive
-homes. Existing daemons keep their startup timeout until they exit.
-While none of the client's builds runs, stim-server stops it sooner
-when a build is cancelled or the client is revoked. The low-memory sweep waits
-until no offloaded build is running and the machine has less than 2 GB of
-memory available. Deleting the client's directory under the worker root stops it too.
-The worker removes repository areas of approved clients by itself: any area with
-no build or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
-0 turns this off) and, while its volume has less than 50 GB free, the least
-recently used until it has that much, sparing areas used in the last 3 hours
-unless the volume is under its 10 GB floor. It keeps each client's most recently used
-area and retains an area with a running or unfetched build, a bundle a hosted
-session can take, an open connection sending it a manifest, a running Gradle
-daemon, or a held or unresolved claim; its log names each removal and why an
-area stays. When a client removes a checkout (\`guide cleanup\`), each worker
-that built it drops its area at once under those retain rules; one that does not
-answer within 5 seconds, or runs an older Stim, keeps it until the age limit.
-A client revoked there loses its areas at the next pass, unless the
-worker cannot read its approvals.
-The next build of a removed area starts cold.
-\`stim service status\` prints a \`worker root:\` line with the root's size
-as last measured, about every 6 hours (not measured on Windows).
-\`stim service install [--serve]\` on a remote machine keeps stim-server
-running as a login LaunchAgent on macOS, a systemd user service on Linux
-(\`sudo loginctl enable-linger <user>\` keeps it running after logout; install
-prints that command and never runs it), or a logon scheduled task on Windows; \`--path-prepend <dir>\` and \`--env KEY=VALUE\`
-pin a PATH entry or variable, such as a private CocoaPods, that stim-server's
-toolchain discovery does not find.
-A macOS or Linux service installed while the Stim engine is installed runs the
-engine's \`bin/stimd\`, so it follows the engine (a Windows task runs the build
-it was installed with, #5602). A service installed before the engine keeps
-running the build it names until \`stim service install\` (or \`stim setup\`)
-runs once; once the engine is installed, \`stim doctor\` and \`stim service
-status\` report it as stale with that command.
-The engine switch then works: \`stim engine update\` there moves it
-to the newest release on the engine's channel and \`stim engine rollback\`
-back to the previous build, each switching once running builds and hosted
-native steps have drained; a shim service's job restarts stimd on the new
-build (systemd after 30 s). A client machine approved for builds or device
-hosting there can ask for an update over its tailnet connection
-(\`stim remote update <mac>\`): an npm release always, and its own packed
-build only while \`server.acceptClientBuilds\` is true on that machine
-(default false). That update is refused while a person's \`stim engine
-rollback\` or \`use\` pins the engine, for a version at or below a build that
-crash-looped, and for a service that does not run the engine.
-Install waits up to 45 seconds for the port, and first stops the
-service's stimd an engine switch left serving it outside the job. If stopping the old job
-or starting the new one fails, install restores the previous plist or unit and attempts
-to restart a previously running service; if it cannot, it prints the
-launchctl bootout/bootstrap or systemctl --user daemon-reload/restart remedy. A running service does not prove readiness; check \`stim service status\`
-and its reported log. The server listens before it touches the Stim home; a
-read-only child process reads the Stim home, server and recording directories,
-and until it returns \`/health\` answers 503 with \`startup.state\` pending.
-A read that does not return within 10 seconds, plus up to one second to stop
-the child, leaves the server listening and degraded, with the reason in
-\`/health\` and \`stim service status\`, and no status followers,
-watchers, native helpers or recorder; it reads again every 30 seconds and
-serves once a read returns. It preserves claims and recordings; it does not
-restore an inaccessible volume or grant filesystem access.
-
-STIM-SERVER SETUP CHECKS (stim doctor)
-\`stim doctor\` reads this machine's stim setup in any app directory and
-reports problems as findings with the exact command or step; it never stops,
-starts, updates or reconfigures a server. It reads the installed service (the
-LaunchAgent on macOS, the systemd user unit on Linux), the process list, each
-server's \`/health\` on 127.0.0.1 (1.5 seconds at most) and the net thread
-through stimd's socket, and does nothing beyond the process list when no
-service, server process or stimd socket exists. Findings carry a code that starts with \`server-\`;
-a \`cost\` finding is shown as a problem and reaches Stim Desktop's needs-attention
-list, a \`note\` finding only the doctor report:
-  server-multiple        cost: several servers serve one Stim home (the service,
-                         Stim Desktop's bundled server, a server started by hand);
-                         it names the one to keep (the service, else the one inside
-                         stimd) and how to stop each other
-  server-service-crash   cost: the service is installed but not running, or keeps
-                         exiting (run count and last exit code, the log path and
-                         \`stim engine rollback\` when the engine has a
-                         previous build); note: it restarted but runs now
-  server-service-override   note: a systemd drop-in sets ExecStart=, so the unit
-                         does not run the engine, or KillMode=, so stimd
-                         keeps the successor handover; it names the drop-in
-  server-service-stale   note: launchd runs an outdated LaunchAgent definition, or
-                         a systemd unit lacks KillMode=process or names node
-                         while the engine store has the shim; run
-                         \`stim service install\` once
-  server-desktop-authority  cost: the server stimd's socket reaches (not Desktop's own)
-                         sends no desktopApi or a lower one than this stim's, so
-                         Desktop cannot run actions through it; update it
-  server-version         note: a server's stim differs from this one; update an
-                         engine service with \`stim engine update\`, others with
-                         \`stim service install\`, or \`stim remote update <mac>\`
-  server-home            note: a server serves another Stim home than this stim's
-  server-leftover        note: servers started by hand, with pid, home and port
-  server-keep-awake      note: this Mac serves approved build or device-host clients
-                         with server.keepAwake off
-  server-tailscale       cost: Tailscale is off or signed out while a service has a tailnet
-                         route or approved clients depend on the tailnet
-  server-tailscale-route cost/note: no tailscale serve route reaches the server, or the
-                         route install recorded points at another port; it prints the
-                         exact tailscale serve --bg --https=<port> command
-  server-funnel          cost: a public Tailscale Funnel route reaches stim-server, or one is
-                         open while a share has no password (tailscale funnel --https=<port> off)
-  server-share-proxy     note: share.exposure resolves to proxy with share.publicUrl unset
-  server-tcp-lowat       note: on a Linux share host net.ipv4.tcp_notsent_lowat is unlimited;
-                         advice to set 16384, never changed by doctor
-  server-service-paths   cost/note: the service file names a launcher, node, server script or
-                         directory that no longer exists
-  server-socket-permissions  cost: stimd's socket (run/stimd.sock) is not mode 600 or its
-                         directory is not mode 700 and owned by this user (it answers
-                         without pairing or a key)
-  server-macos-permission  cost/note: the server's host app lacks Screen Recording or device
-                         control, or macOS blocks the Android SDK or AVDs on an external
-                         volume (Files & Folders > Removable Volumes); read from /health,
-                         a read of the volume and the service log, never a TCC change
-  server-linger          cost/note: a systemd user service stops at logout; run
-                         sudo loginctl enable-linger <user>
-The doctor toolchain section also lists, for each installed service, where it finds each
-tool the way the server does at start: tool discovery over launchd's default PATH with the
-service's own node, with its --env entries and --path-prepend directories. The tailscale checks read \`tailscale
-status --json\` and \`tailscale serve status --json\` (3 seconds each) only when a service,
-server process or socket exists. A build machine in build-machines.json that no longer proves
-its pinned stim-server key is the existing build-machine finding with state key-changed, and one
-that left the tailnet is not-on-tailnet; doctor adds nothing for them.
+ARCHIVE SETTINGS
+${SETTINGS.filter((setting) => setting.key.startsWith('archive.'))
+  .map(
+    (setting) =>
+      `  ${setting.key}: ${setting.description}; default ${setting.default}; layers ${setting.scopes.join(', ')}; ${setting.env}`,
+  )
+  .join('\n')}
+Sizes use binary GB/MB. Archive ages and caps accept 0 to keep none.
+STIM_HOME makes archive.enabled false unless STIM_ARCHIVE_ENABLED is set.
+See stim guide cleanup archive for retention and explicit deletion.
 
 THE GC WORKTREE GRACE PERIOD IS MACHINE-LEVEL
 \`gc.worktreeGraceMinutes\` is how long \`gc\` waits before it removes
@@ -1703,87 +1180,9 @@ pull request was merged or closed.
 in ~/.stim/config.json, or STIM_GC_WORKTREE_GRACE_MINUTES in the environment,
 which overrides the file. Absent means 120. \`0\` removes a finished worktree at
 once. A value that is not a whole number 0 or more is warned about by \`gc\`,
-which then uses 120. See \`guide cleanup\` for what else keeps a worktree.
+which then uses 120. See \`guide cleanup\` for what else keeps a worktree.`;
 
-WEB SHARE EXPOSURE
-Three machine settings choose how \`stim share\` is reached; \`guide share\` has the
-reverse proxy setup:
-  share.exposure   auto (default), tailscale or proxy. auto uses a Tailscale
-                   Funnel route when the tailscale command is installed and
-                   logged in, else proxy. proxy never runs tailscale serve or
-                   tailscale funnel
-  share.publicUrl  the https address your reverse proxy serves, optionally with
-                   a path prefix the proxy keeps, such as
-                   https://demo.example.com
-  share.port       the loopback port proxy mode binds (default 7790), so the
-                   proxy can name it
-
-DEVICE RECORDINGS CAN BE TURNED OFF
-stim-server records the screens of owned simulators, emulators and the
-Stim-owned Chrome page while an automation tool drives them or a paired client
-watches them, so the phone app can scrub back through them. It keeps the last
-15 minutes of footage per device under $STIM_HOME/workspaces/<id>/recordings/,
-on this machine only, and serves it only to paired clients. \`recording.enabled\`
-turns it off:
-
-  stim settings set recording.enabled false --scope machine
-
-It is a boolean, true by default, set at machine, repo or workspace scope; the
-workspace layer wins, then repo, then machine. STIM_RECORDING (true, false, 1
-or 0) overrides every layer; stim-server reads it from its own environment when
-it starts. Turning it off takes effect at once: \`stim settings set\` deletes
-the recordings of every workspace it turns off, and stim-server stops recording
-them within seconds, as soon as \`stim status\` shows recording.enabled false
-for them. Turning it back on records from then on. See \`guide cleanup\` for
-how recordings are removed otherwise.
-
-HIDE A WORKSPACE IN THE APPS
-\`workspace.hidden\` is a boolean, false by default, set only at workspace
-scope, so it needs no --scope. Run it from the workspace:
-
-  stim settings set workspace.hidden true
-  stim settings unset workspace.hidden
-
-\`stim status --json\` then reports hidden: true on that environment, and
-clients that read it list the workspace under Hidden. The next start, ios,
-android, web, macos, reload, revive, logs or worktree warm in the workspace clears it, so
-a workspace in use is never hidden. \`worktree remove\` drops it with the
-workspace.
-
-STIM NEEDS NO PROJECT CHANGES TO RUN
-Nothing above is required to use Stim. The performance caches that used to
-be setup steps are supplied by Stim on the command lines it composes itself:
-
-  xcodebuild   COMPILATION_CACHE_ENABLE_CACHING / COMPILATION_CACHE_CAS_PATH /
-               SWIFT_ENABLE_COMPILE_CACHE / CLANG_ENABLE_PREFIX_MAPPING /
-               CLANG_OTHER_PREFIX_MAPPINGS, plus SWIFT_ENABLE_PREFIX_MAPPING /
-               SWIFT_OTHER_PREFIX_MAPPINGS on a Swift 6.4+ toolchain -- so no
-               Podfile post_install block (Xcode 26+ only, and skipped when the
-               project configured ccache, which defeats it)
-               Debug builds for the iOS simulator also get
-               DEBUG_INFORMATION_FORMAT=dwarf, which skips the dSYM bundle;
-               Release and device builds keep the project's setting
-  gradlew      --build-cache -- so no org.gradle.caching=true in a committed
-               gradle.properties. Debug builds add
-               -PreactNativeArchitectures=<target ABI> when the owned
-               emulator system image or physical device proves the ABI;
-               unknown targets and local Release builds stay universal. The same run
-               carries the ccache launcher and CCACHE_BASEDIR /
-               CCACHE_NOHASHDIR when ccache is on PATH -- so no
-               externalNativeBuild cmake arguments in a committed
-               build.gradle.
-  start        a shared Metro FileStore, APPENDED to whatever the project
-               configured -- so no metro.config.js. On a bare project Stim
-               hosts Metro itself and adds it to the config it loaded; on Expo
-               SDK 54+ the child loads Stim's config adapter through
-               EXPO_OVERRIDE_METRO_CONFIG. Expo SDK 53 and older run with
-               their normal Metro cache.
-
-Each of those prints one dim line saying it happened. There is no setup skill
-and no init command; \`stim doctor\` reports the project-side settings as
-things you need only if you ALSO build outside Stim.
-
-OPTIMIZATION SWITCHES
+const OPTIMIZATIONS = `OPTIMIZATION SWITCHES
 Put an optimizations object at the TOP LEVEL of $STIM_HOME/config.json
 (default ~/.stim/config.json) to set machine defaults. Merge it into the
 existing file; preserve the project and device records. No project changes
@@ -1909,87 +1308,617 @@ from inside that process that the store is in the config Metro loaded. Only the
 second one means transforms are being shared. A bare project writes
 \`cache_store_added\` directly, because there Stim adds the store itself.
 
-TEMPORARY STORAGE
-Large temporary copies for iOS app preparation, release JS/APK
-swaps, and the doctor fingerprint checkout select a writable directory on the
-relevant filesystem. App/APK preparation uses the artifact volume. Worktree
-warm copies directly to the destination and does not use temporary storage.
-A system temporary directory on that
-volume is preferred, then a writable ancestor of the relevant path outside
-the shared build cache. Staging is private and outside Git working trees, so
-ignored secrets cannot enter Git status or git add. If no safe location
-exists, the operation refuses.
+STIM NEEDS NO PROJECT CHANGES TO RUN
+No setting is required to use Stim. The performance caches that used to
+be setup steps are supplied by Stim on the command lines it composes itself:
 
-Set STIM_TMPDIR or top-level tempDir in $STIM_HOME/config.json (default
-~/.stim/config.json) to override placement. STIM_TMPDIR takes precedence.
-The value must be an absolute directory outside Git working trees; missing
-directories are created privately. An override is used even on another volume.
-Doctor reports cross-volume copy costs and invalid temporary settings; it
-creates no directories for this placement check. Unset the override to restore
-automatic selection. An example machine setting:
+  xcodebuild   COMPILATION_CACHE_ENABLE_CACHING / COMPILATION_CACHE_CAS_PATH /
+               SWIFT_ENABLE_COMPILE_CACHE / CLANG_ENABLE_PREFIX_MAPPING /
+               CLANG_OTHER_PREFIX_MAPPINGS, plus SWIFT_ENABLE_PREFIX_MAPPING /
+               SWIFT_OTHER_PREFIX_MAPPINGS on a Swift 6.4+ toolchain -- so no
+               Podfile post_install block (Xcode 26+ only, and skipped when the
+               project configured ccache, which defeats it)
+               Debug builds for the iOS simulator also get
+               DEBUG_INFORMATION_FORMAT=dwarf, which skips the dSYM bundle;
+               Release and device builds keep the project's setting
+  gradlew      --build-cache -- so no org.gradle.caching=true in a committed
+               gradle.properties. Debug builds add
+               -PreactNativeArchitectures=<target ABI> when the owned
+               emulator system image or physical device proves the ABI;
+               unknown targets and local Release builds stay universal. The same run
+               carries the ccache launcher and CCACHE_BASEDIR /
+               CCACHE_NOHASHDIR when ccache is on PATH -- so no
+               externalNativeBuild cmake arguments in a committed
+               build.gradle.
+  start        a shared Metro FileStore, APPENDED to whatever the project
+               configured -- so no metro.config.js. On a bare project Stim
+               hosts Metro itself and adds it to the config it loaded; on Expo
+               SDK 54+ the child loads Stim's config adapter through
+               EXPO_OVERRIDE_METRO_CONFIG. Expo SDK 53 and older run with
+               their normal Metro cache.
 
-  { "tempDir": "/Volumes/SSD/stim-tmp" }
+Each of those prints one dim line saying it happened. There is no setup skill
+and no init command; \`stim doctor\` reports the project-side settings as
+things you need only if you ALSO build outside Stim.`;
 
-Small tool-response and entitlement files still use the system temporary
-directory. Build-cache storage stages beside its destination independently of
-tempDir. Keeping build output and its cache on different volumes still requires
-a full copy. iOS build output lives under STIM_HOME/workspaces; Android APKs
-live under the project's android/app/build/outputs/apk. Doctor compares these
-locations with the cache, using resolved symlinks and filesystem device IDs.
-It checks the current layout; arbitrary provider-returned paths and future
-mount changes cannot be predicted. Same-volume placement permits cloning when
-the filesystem supports it; it does not prove cloning occurred. On macOS,
-cp -c can silently fall back to copying and exit successfully.
+const SETUP = `SETUP TICKETS
+A remote machine approves this one when a person there runs
+\`stim setup\` with this machine's setup ticket (32 random bytes, 43
+base64url characters) in STIM_SETUP_TICKET. Stim Desktop's Add wizard makes the
+ticket and sets STIM_ACCESS_TICKET for one \`doctor --fix\` run; without it,
+\`stim remote add <machine>\` or \`doctor --fix\` makes one and prints the setup
+command to run on the worker. On a worker Mac with Stim Desktop, the person can
+instead paste that command in Settings > Connections > Using this machine >
+Add > Machine to Build or Run Simulators Here and answer each grant there; the
+same setup runs with the same rules and installs nothing. Only the Desktop that
+started the worker's server gets this; the terminal command still approves too.
+Agents never set STIM_ACCESS_TICKET, never run \`stim setup\`, never edit
+\`remote.*\`, \`server.*\` or \`hosting.*\` for the user, and never approve requests.
+Until setup approves, the worker answers unknown-secret and the entry stays
+pending; every \`stim remote list\` or doctor run tries again. The first connection after approval pins
+the worker's stim-server key in build-machines.json or device-host-machines.json,
+and every later connection must prove that key; the tailnet node and address
+never decide who the worker is. With --fix, a pending entry is replaced when
+STIM_ACCESS_TICKET names another ticket.
+Approved doctor entries under remoteMachines and deviceHosts include host
+{ name, screenRecording, accessibility } when the worker reports it.
+A remote machine doctor cannot use carries a diagnosis { layer, code, title,
+message, remedy } naming the first layer that failed: Tailscale on this machine,
+the peer, the serve route, stim-server, or compatibility. Tell the user its
+message and remedy; the remedies run on the remote machine or in Tailscale, so
+agents do not run them. \`stim guide facts payloads\` lists the codes.
 
-CACHE LOCATIONS ARE MACHINE-LEVEL TOO
-The shared build cache and Metro transform cache default to living under
-~/.stim. To relocate them (say, to an external disk), set a top-level
-\`caches\` key in ~/.stim/config.json (\`stim settings set caches.buildCache
-<path>\`, or by hand) -- absolute paths:
+DEVICE HOSTING
+Only \`stim remote add\` and \`doctor --fix\` ask for device-host access: they
+make a setup ticket and print the command. A person approves by running \`stim setup\` on the
+worker with that ticket: one ticket, one expiry, one record per capability for
+the key that holds the ticket, with a per-grant Y/n question (Enter approves) in a
+terminal or \`--yes\` otherwise, or in Stim Desktop on the worker (see SETUP
+TICKETS). Agents never run \`stim setup\` or approve requests. Setup never changes TCC or enables Funnel; an SSH-driven
+run is not offered. Without a terminal or --yes, setup refuses before installing
+unless every chosen capability already has a matching approval. Desktop reuse
+requires an existing tailnet route. Ctrl-C or SIGTERM completes the journal,
+releases the setup claim and exits 1; a typed N also exits 1. Hosting grants
+include no read, control or build capability.
+
+TEST ACCESS
+\`stim setup --test\` records a separate test approval for the machine holding
+the ticket. Its Y/n question describes the authority meant for worker test
+runs, which stim test lacks. The record lives in test-clients.json and never
+comes with read, control, build or device-host, and \`stim pairings grant\`
+never grants it. Approval is terminal-only: Stim Desktop's in-app approval
+refuses --test. A Linux worker may approve it; a Windows worker refuses it.
+Setup refuses --test against a running server whose /health has no
+busy.tests, which predates it, and names the update. Agents never run
+\`stim setup\` or approve requests. Test clients can request managed worker
+engine updates.
+On a remote Mac that hosts, Stim Desktop > Settings > Connections > Using this
+machine > Running here lists the simulators, emulators and apps approved machines
+run there, below the machines using it. Stop asks for confirmation, ends the session and deletes
+or parks its device on that Mac. Parked sessions remain listed without Stop. The list
+refreshes every five seconds and stays hidden when the local server does not
+support it.
+$STIM_HOME/device-host-machines.json stores a private token and pinned tailnet
+node. Doctor never prints the token; it reports each machine under deviceHosts
+in JSON. Desktop uses placement set by config or agents, such as
+stim settings set ios.remote auto --scope machine (or android.remote; workspace,
+repo and committed scopes override the machine default),
+or per run stim ios --remote auto / stim ios --remote <machine>.
+New Desktop runs pass no --remote flag; recorded hosted sessions keep their
+machine until stim stop. Only devices outside this machine show "on <machine>"
+on tiles, workspace pages, viewer toolbars and sidebar rows, with the reason
+as hover text.
+Stim sends tokens only to the pinned node's own tailnet address,
+with its MagicDNS name for TLS and Host routing. A changed node refuses
+access, and uncertain replies or unreadable credentials preserve the pin.
+An invalid remote.machines setting reports an error and preserves every saved credential.
+\`stim remote remove\` forgets the credentials of the machine it removes, and
+\`doctor --fix\` forgets those of entries removed from remote.machines otherwise.
+Build cache entries a machine built stay hits only while an approved
+credential pins its key; after removal or a key change the next build replaces them.
+If the hosting credentials are unreadable, \`stim remote remove\` keeps the
+entry and credentials. Use a compatible Stim version, restore read access, or
+restore the file from a trusted backup, then retry.
+For a replaced machine, run \`stim remote remove <machine>\`, then
+\`stim remote add <machine>\` to request a new approval. A definite revoked or
+lapsed request can be requested again with \`stim remote add\` or --fix.
+An in-progress approval inspection reports busy rather than replacing its
+pending token. \`stim macos --remote <placement>\` or \`macos.remote\` runs a macOS
+app on an approved remote Mac (stim guide macos), and \`ios.remote\` and
+\`android.remote\` place simulators and emulators on them. To view or control a hosted macOS app, a person
+on that Mac approves Screen & System Audio Recording and Device Control and Data
+Access (Accessibility on macOS 26 and earlier) for Stim Host, the app
+\`stim service install\` runs the server under.
+
+On a remote Mac that hosts, \`hosting.agentDriver\` names the tool it starts so a
+client's coding agent can drive the macOS apps, iOS simulators and Android emulators it hosts for that client.
+The default, \`none\`, starts nothing. For macOS, \`agent-device\` starts its
+shared daemon only when that agent-device can lease a single app (its
+\`macos-app\` lease backend); otherwise agent control reports \`none\` with a
+notice, and no client is handed the Mac's desktop. STIM_AGENT_DEVICE_BIN in
+stim-server's environment names an agent-device binary to use instead of
+~/.local/bin/agent-device. Hosted iOS uses one daemon per simulator, pinned by
+its UDID policy. Hosted Android uses one daemon per emulator, pinned by its
+serial policy. Both machines need agent-device 0.21.30 or later. See guide lifecycle
+hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while
+the setting is \`none\`.`;
+
+const BUILDS = `REMOTE BUILDS
+The \`remote.machines\` list (stim guide settings remote) also names the machines that may build for this one:
 
   {
-    "caches": { "buildCache": "/Volumes/SSD/stim/build-cache",
-                "metroCache": "/Volumes/SSD/stim/metro-cache" }
+    "remote": { "machines": ["janics-mac-mini"] }
   }
 
-caches.buildCache and caches.metroCache are the keys; STIM_BUILD_CACHE /
-STIM_METRO_CACHE in the environment override the file.
-The CLI and both cache packages resolve these identically, so every process
-finds the same store regardless of shell profile. A relative path in the file
-is ignored. A relative STIM_HOME, STIM_BUILD_CACHE or STIM_METRO_CACHE makes
-every command refuse with STIM_RELATIVE_PATH; Metro and the Expo build-cache
-provider, which must not break the bundler, ignore it with a warning and use
-the next source.
-The Metro value is a PARENT root. The sanitized package name is appended below
-it, so apps remain separately reportable and prunable. Earlier releases used an
-overridden Metro root as one flat store. A new registration replaces that legacy
-parent entry and marks the named layout. If an older package registers it again,
-current gc ignores the exact unmarked legacy parent while a marked child exists.
-A marked store that later becomes another override parent remains visible but is
-report-only while its marked child exists. Root-level legacy files remain
-untouched for manual cleanup.
+\`stim remote add <machine>\`, run in any directory, makes a setup ticket for
+that machine and prints the \`stim setup\` command a person runs on that
+machine to approve this one, under the approval rule in stim guide settings remote; \`doctor --fix\`,
+run in an app directory, does the same for every named machine. The next
+\`stim remote list\` or doctor run pins the worker's stim-server key in $STIM_HOME/build-machines.json. A build grant is full access
+to the account stim-server runs as: project code runs there unsandboxed, so it
+can grant itself read and control. Revoking it does not undo what that code
+already did. Grant it only to machines you trust.
+Stim connects to a named machine only while its name still belongs to the pinned
+node and never sends the token to another node. \`doctor\` reports each
+remote machine's build pairing state and, for an approved one, asks it for one build
+offer and lists every reason it would not take this app's iOS build: no
+answer, an incompatible Stim build, CPU, Xcode, simulator SDK or CocoaPods, no
+Bundler for an app whose Gemfile.lock pins CocoaPods, no installed simulator
+runtime that \`stim ios\` builds for here, low disk, or busy. With Package.swift
+and no platform selection on a Mac, it also checks the macOS Xcode and SDK.
+On Linux or Windows, stim ios refuses a simulator here and --remote-build
+local; auto and remote build only on an enabled paired Mac.
+A client with no Xcode and no simulator SDK, such as Linux or Windows, has no
+Xcode to match: the Mac's own Xcode, simulator SDK and CocoaPods are the
+build's toolchain, the client leaves pod install to it, and \`stim ios --remote
+<mac> --remote-build <mac>\` runs the app on that Mac's hosted simulator. When
+that pod install, or a file it generates there, changes only fingerprint
+sources in the iOS project, the Mac builds and stores the app under its own
+fingerprint after pod install, and the client stores it under that key. The
+client's own fingerprint does not compute that key, so each run offloads and
+runs pod install on the Mac again; with cache reads on, the Mac then reuses the
+app it built under that key instead of compiling. A stale Podfile.lock is worth
+regenerating on a Mac and committing.
+Any other difference, such as the app config, fails with fingerprint-mismatch.
+A client with an Xcode still needs the same one, and there a worker pod install
+that changes the fingerprint fails with fingerprint-mismatch.
+The worker runs this machine's exact Stim build for the job, so the two can run
+different releases: it installs a published release from npm the first time,
+and takes a build from a checkout or stim engine use <path> only while its
+server.acceptClientBuilds is true. A worker on an older peer is refused with
+peer-too-old, whose message names the update.
 
-REGISTER A CACHE WITH GC
-There is no 'cache' command. A cache registers itself from code instead, once,
-and every 'gc' report shows it from then on, tagged (registered):
+\`remote.build\` (machine scope, default auto) selects placement for
+\`ios\`, \`android\` and \`macos\`. \`--remote-build <local|auto|remote|remote-only|name>\`
+overrides STIM_REMOTE_BUILD, which overrides the setting. A blank environment
+value is unset. \`doctor\` flags an invalid value in the machine config or in
+STIM_REMOTE_BUILD before a build refuses on it. Trimmed placement words are case-insensitive. Machine names match
+configured names case-insensitively, with port 7443 when omitted; reports use
+the configured entry.
 
-  import { register } from 'stim/cache-manifest';
-  register({ dir: '<dir>', name: '<what to call it>', entriesDepth: 2 });
+  local        builds only on this machine for this invocation
+  auto         (default) here while this machine has capacity, a remote
+               machine from remote.machines when it does not; only enabled
+               automatic pool members count
+  remote       on a remote machine that accepts the build, warm ones first,
+               here only when none does
+  remote-only  the same, never here: when no remote machine accepts the build
+               it refuses with STIM_OFFLOAD_REFUSED
+  name         requires a matching entry in remote.machines, already paired and
+               approved for builds; ignores this machine's load/slot gating
 
-entriesDepth is how far below dir one entry sits (default 1, a flat store).
-Pass 2 for a root with a layer of grouping above the entries -- a Metro
-FileStore shards across 256 directories, a build cache is keyed
-<platform>/<key> -- or the age sweep removes a whole shard or
-platform instead of one entry. Pass prune: 'atomic' for a cache whose index
-references its own data (an LLVM CAS): it is then left alone by age trimming
-and emptied whole only by 'gc --pressure critical'.
-Registration is idempotent and keyed on the directory.
-dir must be absolute (a leading ~ is expanded) and dedicated to the cache.
-register throws for a path that is or contains the home directory, the system
-temporary directory, the Stim config directory or a filesystem root, and gc
-never prunes or empties such a directory.
+A name never prompts for pairing, tries another remote machine or falls back here.
+remote-only refuses instead of building here for a build that cannot leave this
+machine (device, an unknown simulator runtime, the build cache off), and when no
+pairing or approval exists.
+Any refusal or failure is STIM_OFFLOAD_REFUSED with the remote machine and reason.
+Device, --remote, Android CAS compiler builds, builds with the build cache off, and an unknown simulator runtime cannot build there
+and refuse on a cache miss, with a remedy to rerun with --remote-build local or
+auto. An iOS simulator Release or other non-Debug build can: the remote machine
+bundles the JS of the synced checkout into the app.
+An iOS offload leaves out *.p8, *.p12, *.mobileprovision and *.provisionprofile, which a
+simulator build never reads, unless an Xcode project, xcconfig, Podfile, podspec or
+shell script names the file. The rule is by name, so a tracked file is left out too.
+.env files, google-services.json, GoogleService-Info.plist and every other gitignored
+file are still sent.
+An Android release variant can too. A release offload leaves out keystores
+(*.keystore, *.jks, *.p12, *.pfx) other than debug.keystore and those under an APK's
+src/*/assets or src/*/res, and keystore.properties. A release build type signed with
+debug.keystore, as the React Native and Expo templates are, is signed there. Any
+other signing config builds as an unsigned APK, which this machine zipaligns and signs
+with android.keystore, or android/app/debug.keystore when that is unset; it needs the
+Android SDK build-tools and refuses without them. Gradle scripts that read a missing
+key or password while configuring fail there. A release offload refuses before
+uploading anything when the android.keystore or android.keystorePassword file has
+another name inside the repository, or a .properties, credentials.json or Gradle file
+sets a signing password. The remote machine's stim-server must have this release's
+Android release support, and it always rebundles the JS of the synced checkout. Any of
+these falls back to a local build unless a machine was named.
+A debug offload leaves out those same signing files unless a build.gradle or
+build.gradle.kts names one, because a script can need it to configure, and it is never
+refused over them. All other gitignored files the fingerprint reads, and .env files,
+are sent as before.
+An APK built on a remote machine has no asset list, so its JS cannot be swapped: a
+later run with the same fingerprint builds again there.
+Invalid values, unlisted names and unpaired names refuse
+at setup before consulting the cache; they create no build record or failed-run
+stats. A listed paired name with a cache hit compiles nothing, contacts no worker
+and records buildMachine with builtOn absent. Build failures retain the selected
+value; builtOn is here or the configured machine entry when compilation ran.
+Prebuild and pod install still run on this machine before a named offload; stim ios
+and stim android check the machine's toolchain first. A refusal
+starts no local xcodebuild, Gradle or SwiftPM compile.
+A React Native offload sends the tracked and untracked files, and the gitignored
+files the native fingerprint hashes or the Expo config reads, such as .env.local
+and other Expo .env files, secrets included. It also sends the values of the
+environment variables the build reads from this shell, and every variable when
+project code enumerates process.env, secrets included; only Stim's own secrets,
+toolchain and home paths, Stim settings overrides, and shell-session names stay
+here. Nothing under node_modules and no build output the fingerprint ignores is
+sent. Each machine evaluates the fingerprint with the project's pinned Node, or
+else the one running Stim; another Node refuses only if the fingerprints
+differ. A fingerprint-mismatch refusal names the sources that differ, the files
+pod install or prebuild rewrote there, and differing Nodes, the likely
+cause when only evaluated config differs.
+Run stim remote add <machine> to ask for build access if not approved. A person
+on the worker approves it by running the stim setup command it printed, with
+its ticket and expiry. Check stim settings get remote.machines,
+or rerun with --remote-build auto or --remote-build local. Ctrl-C cancels
+the remote build without a local xcodebuild, Gradle or SwiftPM compile.
 
-REMOVED SETTINGS
+Copyable agent prompt:
+  Run stim ios --remote-build janics-mac-mini. If it refuses, report the
+  STIM_OFFLOAD_REFUSED reason and remedy; do not retry with another placement.`;
+
+const BUILD_RANKING = `REMOTE BUILD RANKING AND NODE
+A build that leaves this machine goes to a remote machine that accepts it,
+meaning it has a free slot (\`concurrency.maxBuilds\`), enough disk, a matching
+toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machine
+past its limit is skipped like a full one. A machine that holds the exact
+completed artifact goes first and skips the capacity, toolchain, plugin and
+CocoaPods checks (a SwiftPM app keeps the toolchain check), since
+that needs no build. Among the machines that accept a fresh build, one where this
+checkout last built goes first, then one with this checkout's dependency install
+or another checkout of the project built; \`remote.machines\` order breaks ties.
+With \`auto\` the
+build leaves this machine only when it is busy:
+
+  auto   (default) here while this machine has capacity: a free
+         \`concurrency.maxBuilds\` slot (always, with no build limit) and a
+         load per core under \`server.maxLoadPerCore\`. Otherwise on the
+         best-ranked remote machine that accepts the build. A machine too old to
+         report its load counts only while every slot here is busy.
+  remote on the best-ranked remote machine that accepts the build, whatever
+         load this machine is under; here only when none does
+  remote-only  as remote, but when none does the build refuses
+
+A reusable dependency installation saves the install on the machine that gets
+the build. The worker checks the requested project, lockfile, install arguments
+and the major of the Node the app pins, and verifies that its modules and install
+marker remain present.
+
+The worker installs dependencies with the lockfile nearest the app: the first
+pnpm-lock.yaml, yarn.lock or package-lock.json in its directory or above it in
+the checkout, in the directory that holds it. An app with its own lockfile
+inside a larger repository installs its own dependencies there. In a pnpm
+workspace the worker installs every workspace package, as \`pnpm install\` does
+locally, because a native build can run a script of a package the app does not
+depend on.
+
+The worker runs the dependency install, prebuild, pods and xcodebuild with the
+Node the app pins, in its directory or the nearest one above it in the
+checkout, first on PATH, chosen as for Metro (see \`stim guide metro\`). On
+every offloaded iOS build, pinned or not, it writes the first node on its PATH
+(the pinned Node when it put one first) as NODE_BINARY in the iOS project's
+.xcode.env.local, replacing any export NODE_BINARY= line already there. Offloaded
+React Native and Expo Android builds keep a separate Gradle home for each
+selected Node executable and version, so a warm daemon cannot use a previous
+Node. Each Node choice starts with cold Gradle dependencies and can retain
+another warm daemon; switching back reuses its cache. The caches go with their
+repository area. Native Gradle projects keep their existing home.
+When no installed Node fits the pin, the steps run on the worker's node
+and a deps-failed or prebuild-failed reason names the pin and that Node's
+version. A change of the pinned Node's major reinstalls the dependencies.
+
+Load per core is the 5-minute load average divided by the CPU count; a machine's
+native builds are its Stim runs in prebuild, pods or compile on that machine, not
+the ones it offloaded.
+\`server.maxLoadPerCore\` (default 2) is also the busy threshold for
+automatic iOS, Android and macOS placement. It is the load per core at which a
+machine counts as saturated: each machine applies its own value, and a remote
+machine past it is skipped like a full one. \`stim status\` shows this machine's
+load per core against it, as \`capacity.load\` in JSON.`;
+
+const BUILD_TOOLCHAIN = `REMOTE BUILD TOOLCHAINS AND FALLBACK
+Device builds,
+\`--remote eas|proxy\` builds, Android builds with the Apple Clang CAS compiler cache,
+and iOS/Android runs with the build cache off, always build here. Hosted iOS
+builds can use a separate --remote-build, targeting the hosting Mac's
+architecture and runtime.
+macOS uses matching Xcode and macOS SDK (not when --remote-build and --remote name the
+same Mac; see stim guide macos), with a per-client SwiftPM dependency
+cache on the worker. It skips JavaScript dependencies, prebuild and pods; see
+stim guide macos. Completed caching requires macos.artifactInputs and a locally
+verified compile; remote output is not published under an unverified client key.
+An offloaded iOS/Android build first runs prebuild (and \`pod install\` for iOS) here,
+then asks every paired machine what it can build. It takes one whose Stim
+build matches this Mac and, for iOS and macOS, CPU matches the target simulator, with enough disk, that does not decline,
+preferring one that built this checkout, then the project, then
+remote.machines order, and moves to the next one when a machine that offered
+fails the sync or refuses to start the build.
+After a local and configured-provider miss, native Xcode simulator builds can
+reuse an exact completed archive from an enabled paired worker. Its full key
+includes source, Xcode, SDK, architecture and target options. A hit skips sync
+and compilation even while the worker is busy or this machine has room. Missing or
+corrupt archives follow normal placement. Off mode and an explicit local build
+do not query peer caches. Older workers continue normal placement. This peer
+lookup also covers declared native Gradle worker APKs when the worker supports
+native-gradle-peer-cache. It rechecks current private inputs against the saved
+receipt at offer and fetch for the requested source, resolved variant, ABI and
+build options. With a known local JDK, lookup also requires native-gradle-peer-jdk
+and rechecks on that exact JDK major; older workers use normal build placement.
+Caller fingerprints stay null; worker keys stay worker-scoped.
+React Native and Expo development builds also query enabled paired workers
+with react-native-peer-cache after local and configured-provider misses. Their
+post-mutation fingerprint, native build choices and compatible toolchain must
+match. Completed archives survive worker checkout changes or removal; hits
+need no source upload or build slot. Disabled remote artifact reads skip this
+lookup. Release and physical-device builds keep their existing paths.
+SwiftPM, compiler and dependency caches use their existing paths.
+For iOS the machine's Xcode and simulator SDK must match. Its offer reports the
+developerDir xcode-select prints and the Xcode apps in /Applications (version,
+build, and license and first-launch checks while no Xcode works), so doctor's
+fix for no usable Xcode is the exact command to run there: sudo xcode-select -s
+<the Xcode with this machine's build, else the newest>/Contents/Developer when
+the Command Line Tools or another Xcode is selected, sudo xcodebuild -license
+accept and sudo xcodebuild -runFirstLaunch for the checks that fail, or xcodes
+install <version> with no Xcode app. A runtime the machine lacks gets
+xcodebuild -downloadPlatform iOS -buildVersion <version>, or a pointer to the
+Xcode problem when xcode-select is the cause. A stim-server that reports no
+developerDir keeps the prose fix. A runtime with no iPhone simulator gets one
+per build. A missing or different global CocoaPods
+keeps auto, remote and remote-only placement from choosing the machine for a project that does not
+pin it, unless the machine already holds the exact artifact; the placement line
+says why and doctor shows the install command. A named --remote-build still
+sends the build, and a pod install that fails there reports "pod install failed"
+with the fix on that machine. When the app's Gemfile.lock, in ios/ or the project
+root, pins CocoaPods, both machines run that version through
+bundler, so the machine needs Bundler on its stim-server PATH and
+installs the pinned gems itself on the first build. This Mac's side of the
+comparison runs \`pod --version\` in the directory pod install runs in. The comparison selects
+the app's .ruby-version when installed, otherwise rvm's or rbenv's default Ruby, and only when neither exists the GEM_HOME, GEM_PATH and Ruby-related PATH entries of the machine's login shell (read once with $SHELL -lic), unless the caller already sets GEM_HOME, with pod install's UTF-8 locale defaults. pod install, including the Bundler run, uses the same environment.
+For Android its CPU may differ, since the APK's ABIs come from the NDK, so an
+x86_64 Linux or Windows machine running stim-server can build for an Apple silicon Mac. Its JDK major
+version must match this machine's, which can be an installed JDK that is not the
+worker's default: its offer lists \`jdks\`, and a build sent with the build-jdk
+feature runs with JAVA_HOME at the one of that major. A major no installed JDK
+has gets the install command for the worker's OS as doctor's fix. A nearby major
+never counts (Gradle, AGP and Kotlin support and the shared build cache assume
+one JDK). A client with no JDK sends no major, so the worker's default JDK is
+the build's JDK and doctor notes it; with no Android SDK either, \`stim android
+--remote <machine> --remote-build <machine>\` runs the app on that machine's
+hosted emulator. Also, its Android SDK must hold the NDK, build-tools and
+compile platform that the project's React Native version names in
+gradle/libs.versions.toml; Gradle and AGP come from the synced project. A
+package the SDK lacks is a note, not a blocker, when its offer reports the SDK
+licenses accepted (\`licenses/android-sdk-license\`) and the app's
+Gradle root's gradle.properties does not set android.builder.sdkDownload=false:
+Gradle downloads the package on the first build there (the NDK is about 1-2 GB).
+Otherwise it blocks, and doctor's fix is the sdkmanager commands to run on that
+machine; a stim-server that does not report its licenses keeps that rule. When
+no machine takes the build in auto placement, the run prints one line with each machine's
+reason, such as \`janics-mac-mini: busy (load at or above 2/core; load
+8.2/core, 2 builds) -> building here\`, and compiles here. It sends the files
+\`git ls-files -co --exclude-standard\` lists (the machine keeps only files it
+lacks, so an unignored secret such as \`.env\` is sent too), builds with
+Stim's own code there, refuses unless the fingerprint there equals this one,
+and brings the \`.app\` or APK back. An Android build there uses this machine's
+variant, target ABI, Gradle build cache, PCH and compiler cache choices, so
+the APK matches the ABI-narrowed cache key. Stim checks the archive's sha256
+and fingerprints this checkout again before it stores the app under the
+post-mutation key and installs it the usual way, so an APK is still compared
+with the installed one before an install is skipped.
+While a machine builds, Stim pings it every 15 seconds and treats a minute of
+silence as a dropped connection while it waits for the build. When the
+connection drops without a close, Stim reconnects to the same pinned machine
+for up to 3 minutes and takes the running build back; the machine keeps it
+running for 5 minutes without a connection, then cancels it. When that machine's
+stim-server restarted in between and no longer holds the build, or the connection drops while the source syncs and no other
+machine can take the build, Stim waits for the machine to answer (up to 3 minutes) and starts the same build again
+there, up to twice, before the run falls back or refuses. With auto, a drop while the
+app is fetched still builds here. Interrupting the run with Ctrl-C closes the
+connection, which cancels the build there; a run killed another way, or
+interrupted while it reconnects, leaves it until those 5 minutes pass. With auto, a failure after a machine took the build prints \`offload failed: <reason>
+-> building here\` and compiles here. The run's lastBuilds entry and
+\`--json\` facts record the reason as offloadFallback. Offloading holds no
+local build slot; that fallback takes one. \`stim stats\` keeps where each
+compiling build ran and why (\`guide facts stats\`).
+An offloaded app lands only in this machine's build cache, not in a remote cache
+provider. A project whose xcodebuild changes its own fingerprinted inputs
+fails the offload fingerprint check: auto builds here; a named placement refuses.`;
+
+const WORKER = `BUILD WORKERS
+On a remote machine that builds for others, stim-server keeps each client's checkouts, dependencies,
+DerivedData, compilation cache, ccache and Gradle home under
+\`server.workerRoot\` (absolute; default $STIM_HOME/build-worker), one area
+and Stim home per client and repository, and one Gradle home per client. It
+runs as many offloaded builds at once as \`server.maxOffloadedBuilds\` allows
+(default 0, no limit of its own). Offloaded builds share the worker's build
+cap with its own native builds: \`concurrency.maxBuilds\` on the worker, derived
+as max(1, floor(CPU cores / 6)) when 0, so a worker with fewer than 12 cores
+runs one build at a time; set \`concurrency.maxBuilds\` there to allow more. It
+declines a build while that volume has less than 10 GB free, while that many
+offloaded builds run, while its own native builds and the offloaded ones fill
+that cap, or while its load per core is at or above its
+\`server.maxLoadPerCore\`, and reports the reason in its offer. It boots and
+installs nothing. While an offloaded build runs there, it holds one of that
+machine's \`concurrency.maxBuilds\` slots, so a local Stim build there waits for it
+and counts it as busy; the slot is freed when the build ends, is cancelled or
+its process is gone. Android builds there run on the JDK in stim-server's
+JAVA_HOME (else the macOS default JDK) with the SDK in its ANDROID_HOME (else
+~/Library/Android/sdk, or ~/Android/Sdk on Linux). The client's Gradle daemon follows
+Gradle's idle policy (normally 3 hours; Gradle can expire it sooner) and never
+holds a build slot. Each Android build clears only Stim's old generated timeout
+line in the selected owned Gradle home, preserving other properties and inactive
+homes. Existing daemons keep their startup timeout until they exit.
+While none of the client's builds runs, stim-server stops it sooner
+when a build is cancelled or the client is revoked. The low-memory sweep waits
+until no offloaded build is running and the machine has less than 2 GB of
+memory available. Deleting the client's directory under the worker root stops it too.
+The worker removes repository areas of approved clients by itself: any area with
+no build or cached artifact fetch for \`server.workerAreaMaxAgeDays\` (default 7,
+0 turns this off) and, while its volume has less than 50 GB free, the least
+recently used until it has that much, sparing areas used in the last 3 hours
+unless the volume is under its 10 GB floor. It keeps each client's most recently used
+area and retains an area with a running or unfetched build, a bundle a hosted
+session can take, an open connection sending it a manifest, a running Gradle
+daemon, or a held or unresolved claim; its log names each removal and why an
+area stays. When a client removes a checkout (\`guide cleanup\`), each worker
+that built it drops its area at once under those retain rules; one that does not
+answer within 5 seconds, or runs an older Stim, keeps it until the age limit.
+A client revoked there loses its areas at the next pass, unless the
+worker cannot read its approvals.
+The next build of a removed area starts cold.
+\`stim service status\` prints a \`worker root:\` line with the root's size
+as last measured, about every 6 hours (not measured on Windows).
+\`stim service install [--serve]\` on a remote machine keeps stim-server
+running as a login LaunchAgent on macOS, a systemd user service on Linux
+(\`sudo loginctl enable-linger <user>\` keeps it running after logout; install
+prints that command and never runs it), or a logon scheduled task on Windows; \`--path-prepend <dir>\` and \`--env KEY=VALUE\`
+pin a PATH entry or variable, such as a private CocoaPods, that stim-server's
+toolchain discovery does not find.
+A macOS or Linux service installed while the Stim engine is installed runs the
+engine's \`bin/stimd\`, so it follows the engine (a Windows task runs the build
+it was installed with, #5602). A service installed before the engine keeps
+running the build it names until \`stim service install\` (or \`stim setup\`)
+runs once; once the engine is installed, \`stim doctor\` and \`stim service
+status\` report it as stale with that command.
+The engine switch then works: \`stim engine update\` there moves it
+to the newest release on the engine's channel and \`stim engine rollback\`
+back to the previous build, each switching once running builds and hosted
+native steps have drained; a shim service's job restarts stimd on the new
+build (systemd after 30 s). A client machine approved for builds or device
+hosting there can ask for an update over its tailnet connection
+(\`stim remote update <mac>\`): an npm release always, and its own packed
+build only while \`server.acceptClientBuilds\` is true on that machine
+(default false). That update is refused while a person's \`stim engine
+rollback\` or \`use\` pins the engine, for a version at or below a build that
+crash-looped, and for a service that does not run the engine.
+Install waits up to 45 seconds for the port, and first stops the
+service's stimd an engine switch left serving it outside the job. If stopping the old job
+or starting the new one fails, install restores the previous plist or unit and attempts
+to restart a previously running service; if it cannot, it prints the
+launchctl bootout/bootstrap or systemctl --user daemon-reload/restart remedy. A running service does not prove readiness; check \`stim service status\`
+and its reported log. The server listens before it touches the Stim home; a
+read-only child process reads the Stim home, server and recording directories,
+and until it returns \`/health\` answers 503 with \`startup.state\` pending.
+A read that does not return within 10 seconds, plus up to one second to stop
+the child, leaves the server listening and degraded, with the reason in
+\`/health\` and \`stim service status\`, and no status followers,
+watchers, native helpers or recorder; it reads again every 30 seconds and
+serves once a read returns. It preserves claims and recordings; it does not
+restore an inaccessible volume or grant filesystem access.
+
+PAUSE INCOMING WORK
+On the worker machine, an operator can temporarily refuse new incoming builds or
+hosted sessions without revoking any clients:
+
+  stim settings set server.buildsPaused true
+  stim settings set server.devicesPaused true
+
+Both machine settings default to false. The running server reads changes without
+restarting and rechecks admission after an earlier offer. Running builds and
+existing iOS, Android and macOS hosted sessions continue; attach, cached artifact
+retrieval and stop remain available. Local CLI builds and devices are unaffected.
+These settings apply to every requesting machine, including explicit placement.
+Desktop's pool switches instead affect only that requester's automatic placement.
+Set either setting to false to resume that capability. A pause does not make the
+machine idle: wait for existing work to finish or stop the relevant sessions before
+benchmarking. Agents change these settings only when the user asks them to.
+
+KEEP A WORKER AWAKE
+A worker that sleeps stops answering the machines that build or host simulators on it,
+paired phones and share links. On the worker machine:
+
+  stim settings set server.keepAwake true
+
+It defaults to false. On macOS the running server then prevents idle system sleep
+(caffeinate -s, so only on AC power; the display may still sleep) while it accepts
+connections from other machines: its Tailscale or server.lanAddresses listener is up and
+it is not a --loopback-only server. It lets go when the setting turns false, when those
+listeners go away, and when it stops, and it reads the setting without a restart.
+\`stim service status\` prints a keep awake line, and /health carries keepAwake
+with held and, when not held, a reason (off, unsupported, loopback-only, not-listening,
+failed). A failed caffeinate is not restarted by itself: restart stim serve to retry. Turning
+the setting off and on also works, but the server polls the setting every 5 seconds, so
+wait more than 5 seconds between the two and confirm with \`stim service status\`. On Linux and Windows the setting has no effect and the status says so. Agents
+change this setting only when the user asks them to.`;
+
+const SERVER_CHECKS = `STIM-SERVER SETUP CHECKS (stim doctor)
+\`stim doctor\` reads this machine's stim setup in any app directory and
+reports problems as findings with the exact command or step; it never stops,
+starts, updates or reconfigures a server. It reads the installed service (the
+LaunchAgent on macOS, the systemd user unit on Linux), the process list, each
+server's \`/health\` on 127.0.0.1 (1.5 seconds at most) and the net thread
+through stimd's socket, and does nothing beyond the process list when no
+service, server process or stimd socket exists. Findings carry a code that starts with \`server-\`;
+a \`cost\` finding is shown as a problem and reaches Stim Desktop's needs-attention
+list, a \`note\` finding only the doctor report:
+  server-multiple        cost: several servers serve one Stim home (the service,
+                         Stim Desktop's bundled server, a server started by hand);
+                         it names the one to keep (the service, else the one inside
+                         stimd) and how to stop each other
+  server-service-crash   cost: the service is installed but not running, or keeps
+                         exiting (run count and last exit code, the log path and
+                         \`stim engine rollback\` when the engine has a
+                         previous build); note: it restarted but runs now
+  server-service-override   note: a systemd drop-in sets ExecStart=, so the unit
+                         does not run the engine, or KillMode=, so stimd
+                         keeps the successor handover; it names the drop-in
+  server-service-stale   note: launchd runs an outdated LaunchAgent definition, or
+                         a systemd unit lacks KillMode=process or names node
+                         while the engine store has the shim; run
+                         \`stim service install\` once
+  server-desktop-authority  cost: the server stimd's socket reaches (not Desktop's own)
+                         sends no desktopApi or a lower one than this stim's, so
+                         Desktop cannot run actions through it; update it
+  server-version         note: a server's stim differs from this one; update an
+                         engine service with \`stim engine update\`, others with
+                         \`stim service install\`, or \`stim remote update <mac>\`
+  server-home            note: a server serves another Stim home than this stim's
+  server-leftover        note: servers started by hand, with pid, home and port
+  server-keep-awake      note: this Mac serves approved build or device-host clients
+                         with server.keepAwake off
+  server-tailscale       cost: Tailscale is off or signed out while a service has a tailnet
+                         route or approved clients depend on the tailnet
+  server-tailscale-route cost/note: no tailscale serve route reaches the server, or the
+                         route install recorded points at another port; it prints the
+                         exact tailscale serve --bg --https=<port> command
+  server-funnel          cost: a public Tailscale Funnel route reaches stim-server, or one is
+                         open while a share has no password (tailscale funnel --https=<port> off)
+  server-share-proxy     note: share.exposure resolves to proxy with share.publicUrl unset
+  server-tcp-lowat       note: on a Linux share host net.ipv4.tcp_notsent_lowat is unlimited;
+                         advice to set 16384, never changed by doctor
+  server-service-paths   cost/note: the service file names a launcher, node, server script or
+                         directory that no longer exists
+  server-socket-permissions  cost: stimd's socket (run/stimd.sock) is not mode 600 or its
+                         directory is not mode 700 and owned by this user (it answers
+                         without pairing or a key)
+  server-macos-permission  cost/note: the server's host app lacks Screen Recording or device
+                         control, or macOS blocks the Android SDK or AVDs on an external
+                         volume (Files & Folders > Removable Volumes); read from /health,
+                         a read of the volume and the service log, never a TCC change
+  server-linger          cost/note: a systemd user service stops at logout; run
+                         sudo loginctl enable-linger <user>
+The doctor toolchain section also lists, for each installed service, where it finds each
+tool the way the server does at start: tool discovery over launchd's default PATH with the
+service's own node, with its --env entries and --path-prepend directories. The tailscale checks read \`tailscale
+status --json\` and \`tailscale serve status --json\` (3 seconds each) only when a service,
+server process or socket exists. A build machine in build-machines.json that no longer proves
+its pinned stim-server key is the existing build-machine finding with state key-changed, and one
+that left the tailnet is not-on-tailnet; doctor adds nothing for them.`;
+
+const REMOVED = `REMOVED SETTINGS
 The keys and environment variables below are no longer read. Get and set refuse
 them as unknown settings; unset removes them from every layer, or just --scope.
 start, ios, android, web, macos, revive and gc refuse old environment variables
@@ -2005,11 +1934,140 @@ ${[...REMOVED_SETTINGS]
     ([key, removed]) =>
       `  \`${key}\`${removed.env ? ` (${removed.env}${removed.refuses ? ', refused' : ''})` : ''}\n    ${removed.key ? `replaced by ${removed.replacement}` : removed.replacement}; stim settings unset ${key} --scope <layer>`,
   )
-  .join('\n')}`,
+  .join('\n')}`;
+
+export default {
+  summary: 'Settings Stim reads, and where they can live',
+  preamble: () => `SETTINGS
+
+Settings are JSON: machine layers in ~/.stim/config.json and a committed
+.stim.json. Command-line selectors override their matching settings.
+
+  stim settings --json            every setting: effective value, origin
+                                  (workspace, repo, committed, machine, env,
+                                  default), and each layer's value
+  stim settings get <key> [--scope <layer>] [--json]
+  stim settings set <key> <value> --scope <layer> [--json]
+  stim settings unset <key> --scope <layer> [--json]
+
+<layer> is machine, workspace (this project's entry), repo (this repository's
+git common dir), or committed (.stim.json). Each key accepts only the layers
+Stim reads it from; --scope may be omitted when a key has one layer. Strings
+and choices are passed as-is; booleans, numbers, arrays, and objects as JSON
+(\`'["node_modules"]'\`). A value of the wrong shape, a layer the key is not
+read from, or an unknown key refuses with STIM_BAD_ARG naming the expected
+shape, before anything is written. Writes to the machine file take its lock
+and replace it atomically; a committed write keeps the file's other keys and
+indentation. Run \`stim settings\` from the app directory: workspace and
+committed resolve from the nearest package.json or Package.swift, repo from its Git
+repository. From a monorepo web package that resolves to its worktree's app
+(see stim guide ports), workspace and committed are that app's entry and
+.stim.json. worktree.exclude and worktree.defaultBranch are read only from
+the repo layer and the repository root's .stim.json.
+
+android.keystorePassword is sensitive: its value prints as ******** in every
+output, and a committed .stim.json takes only an \`env:\` or \`file:\`
+reference, never the password itself.
+
+The JSON Schema for .stim.json ships in the stim package as
+dist/settings.schema.json. Point an editor at it with a top-level
+"$schema": "${SETTINGS_SCHEMA_URL}"; Stim ignores
+that key. $defs.machine describes the machine settings, and every setting
+carries its dotted key, layers, and environment override under "x-stim".
+
+Resolution order, first match wins:
+  1. workspace       ~/.stim/config.json, under this project's entry
+  2. repo            ~/.stim/config.json, under this repo's git common dir
+  3. committed       .stim.json beside the app's package.json or Package.swift
+  4. machine         ~/.stim/config.json, top-level optimizations,
+                     ios.deviceType, ios.runtime, android.systemImage,
+                     android.deviceProfile, idle.minutes and
+                     archive.enabled; idle.dormantDays and idle.sourceDormantDays are machine-only
+  5. Stim default
+An environment override, where a setting has one, wins over every layer.
+
+The committed file is plain JSON and travels with the app. Each monorepo app
+reads its own file, never an ancestor's runtime settings. A single-app repository
+still uses its root file. Existing machine project/repository overrides keep
+their precedence. Move root runtime settings into each relevant app when
+upgrading; relative profile/config/provider paths resolve from the app directory.
+
+Worktree copying is repository-wide: worktree warm reads worktree.exclude and
+worktree.defaultBranch from the source checkout's root .stim.json, not from
+individual apps. Keep those rules at the repository root; runtime files and
+worktree-copy policy are separate scopes.
+
+An app's .stim.json can contain:
+
+  {
+    "ios": {
+      "deviceType": "iPhone 17 Pro",
+      "runtime": "26.2",
+      "simslimProfile": ".simslim/dev.json"
+    },
+    "android": { "variant": "productionDebug" }
+  }
+
+Each setting takes its documented type: string, array of strings, number,
+boolean, or object. ios.remote, android.remote, macos.remote and remote.build
+accept placement words (local, auto, remote, remote-only) or tailnet machine
+names, and ios.remote and android.remote also the backend names. metro.tunnel, web.viewport,
+optimizations.android.compilerCache and optimizations.android.pch take only
+their listed choices. A value of the wrong
+type or outside those choices is refused by name on every command that resolves
+settings, \`stim ios\` included, so a wrong shape never falls back to a default
+silently. \`stim doctor\` reports it as a finding
+instead of refusing. The exception is \`optimizations.android.casToolchain\`:
+an invalid value warns and falls back to ccache, or no compiler cache when
+\`compilerCache\` is \`none\`. \`doctor\` also reports the invalid setting.
+
+Anything else is IGNORED, and Stim warns about it by name on every run that
+resolves settings. If you see such a warning, the key was either renamed or
+removed -- check stim guide settings removed rather than assuming it still applies.
+
+\`stim doctor\` checks the settings themselves on every run, whatever
+--platform says, because a rotted machine setting is not a native-platform
+problem. It reports, as notes naming the key, the file it came from, and the
+line that clears it: a setting whose path no longer exists, a setting that needs
+a companion the config does not supply, a key Stim no longer reads, and a
+config file that is not a valid JSON object. It skips the \`projects\`
+registry, where an entry for a deleted checkout is normal and \`gc\` owns the
+cleanup.
+
+${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET or approve requests; see stim guide settings setup.`,
   sections: {
-    remote: {
-      summary: 'Add, order and approve remote machines, on a tailnet or the local network',
-      body: (): string => REMOTE_MACHINES,
+    ios: {
+      summary:
+        'ios.* keys: simulator model and runtime, scheme, configuration, project path, slimming, signing, lanHost',
+      body: (): string => IOS,
+    },
+    android: {
+      summary: 'android.* device keys: system image, device profile, data partition, AVD config, android.remote',
+      body: (): string => ANDROID,
+    },
+    'android-build': {
+      summary: 'android.* build keys: Gradle root and module, variant, artifact and offload inputs, keystore',
+      body: (): string => ANDROID_BUILD,
+    },
+    metro: {
+      summary: 'metro.* keys: tunnel, command, ngrok and public URLs, port, warmup URLs',
+      body: (): string => METRO,
+    },
+    project: {
+      summary: 'macos.*, services, web.*, worktree.* and cache.* keys',
+      body: (): string => PROJECT,
+    },
+    eas: {
+      summary: 'remote.easFallback and remote.easMaxDurationMinutes for billed EAS Simulators',
+      body: (): string => EAS,
+    },
+    machine: {
+      summary: 'concurrency.* caps, project plugins, share.*, recording.enabled, workspace.hidden',
+      body: (): string => MACHINE,
+    },
+    viewers: {
+      summary: 'iosSimulatorApp and androidEmulatorApp: which app shows owned devices',
+      body: (): string => VIEWERS,
     },
     pool: {
       summary: 'Parked simulator and emulator bounds and the booted grace period',
@@ -2018,6 +2076,58 @@ ${[...REMOVED_SETTINGS]
     disk: {
       summary: 'Free-space thresholds for disk pressure and the hard floor',
       body: (): string => DISK_PRESSURE,
+    },
+    daemon: {
+      summary: 'daemon.* modes, engine.autoUpdate, debug.logs',
+      body: (): string => DAEMON,
+    },
+    maintenance: {
+      summary: 'automatic maintenance, maintenance.* and caches.* caps, idle.* stages',
+      body: (): string => MAINTENANCE,
+    },
+    storage: {
+      summary: 'tempDir, cache locations, registering a cache with gc, archive.*, gc.worktreeGraceMinutes',
+      body: (): string => STORAGE,
+    },
+    optimizations: {
+      summary: 'optimizations.* switches, and the caches Stim supplies with no project change',
+      body: (): string => OPTIMIZATIONS,
+    },
+    remote: {
+      summary: 'Add, order and approve remote machines, and pool membership',
+      body: (): string => REMOTE_MACHINES,
+    },
+    'remote-lan': {
+      summary: 'A remote machine on the local network without Tailscale: server.lanAddresses and key confirmation',
+      body: (): string => REMOTE_LAN,
+    },
+    setup: {
+      summary: 'setup tickets, device-host and test approvals, hosting.agentDriver',
+      body: (): string => SETUP,
+    },
+    builds: {
+      summary: 'remote.build placement words, what an offload sends, and what cannot leave this machine',
+      body: (): string => BUILDS,
+    },
+    'build-ranking': {
+      summary: 'which remote machine takes a build, dependency installs, Node, load per core',
+      body: (): string => BUILD_RANKING,
+    },
+    'build-toolchain': {
+      summary: 'Xcode, CocoaPods, JDK and SDK matching, peer caches, reconnects and fallback',
+      body: (): string => BUILD_TOOLCHAIN,
+    },
+    worker: {
+      summary: 'server.* on a build worker: worker root, service install, pause, keep awake',
+      body: (): string => WORKER,
+    },
+    'server-checks': {
+      summary: "the server- findings stim doctor reports about this machine's stim-server",
+      body: (): string => SERVER_CHECKS,
+    },
+    removed: {
+      summary: 'keys and environment variables Stim no longer reads, and how to clear them',
+      body: (): string => REMOVED,
     },
   },
 };
