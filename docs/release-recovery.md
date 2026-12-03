@@ -103,6 +103,80 @@ diff, create the `@stim-cli` npm organization, publish every package
 manually in dependency order, then configure each package's trusted
 publisher as above -- all before pushing the first tag.
 
+## First publication of a plugin
+
+A project plugin (`packages/plugin-<name>`, RELEASE.md
+[Releasing a plugin](../RELEASE.md#releasing-a-plugin)) is a new package the
+first time it ships, so it follows the bootstrap above: trusted publishing can
+only be configured for a package npm already has. Two npm rules shape the
+order ([trusted publishers](https://docs.npmjs.com/trusted-publishers/)): a
+new trusted publisher configuration expires unless its first publish succeeds
+within 2 days, and its "Allowed actions" must include direct `npm publish`,
+which the workflow uses. So the hand publish below is a placeholder `0.0.0`,
+and the workflow publishes the real first version, `1.0.0`, with provenance,
+which also validates the configuration. The first plugin tag also needs the
+repository to admit `plugin-*` tags. A maintainer does this once, in order,
+starting only when `main` carries a publishable manifest at the first version
+for each package, which this check run from an up-to-date `main` checkout
+confirms (it prints the package, or names what blocks the tag):
+
+```bash
+node scripts/plugin-release-prep.mjs --tag plugin-exact-v1.0.0
+node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
+```
+
+1. Add `refs/tags/plugin-*` to the `release tags` ruleset (Settings, Rules,
+   Rulesets), which restricts who can create, update and delete those tags,
+   as it does for the other release tags. The `Release` workflow checks that
+   a tag is on `main`, but a tag can carry a modified workflow, so only the
+   ruleset keeps the `release` environment from such a tag.
+2. Check that every `plugin-*` tag already on the remote points at an
+   approved commit on `main`, and delete any that does not:
+
+   ```bash
+   git fetch origin main --tags
+   git ls-remote --tags origin 'refs/tags/plugin-*' | while read -r sha ref; do
+     commit=$(git rev-parse "$sha^{commit}")
+     git merge-base --is-ancestor "$commit" origin/main && echo "on main: $ref $commit" || echo "NOT on main: $ref $commit"
+   done
+   ```
+
+3. Add the tag pattern `plugin-*` to the `release` environment's deployment
+   branches and tags (Settings, Environments, `release`). Until it is there,
+   the environment rejects the `plugin-publish` job of a plugin tag.
+4. Publish a placeholder `0.0.0` of each new package by hand. It holds only a
+   manifest with no `stimPlugin` block, so no Stim reads it as a plugin. 2FA
+   is on, so each publish prompts for an OTP:
+
+   ```bash
+   npm whoami
+   for name in exact godot; do
+     mkdir -p "/tmp/plugin-$name-placeholder"
+     printf '{"name":"@stim-cli/plugin-%s","version":"0.0.0","description":"Placeholder that reserves the name; the first release is 1.0.0.","license":"MIT","repository":{"type":"git","url":"git+https://github.com/appandflow/stim.git","directory":"packages/plugin-%s"}}\n' "$name" "$name" > "/tmp/plugin-$name-placeholder/package.json"
+   done
+   (cd /tmp/plugin-exact-placeholder && npm publish --access public --otp <code>)
+   (cd /tmp/plugin-godot-placeholder && npm publish --access public --otp <another code>)
+   ```
+
+5. On each package's npm page (Settings, Trusted publisher), add GitHub
+   Actions with organization `appandflow`, repository `stim`, workflow
+   `release.yml` and environment `release`, the same as `stim`, and under
+   "Allowed actions" allow `npm publish` as well as `npm stage publish`.
+6. Within 2 days, push `plugin-<name>-v1.0.0` for each package (RELEASE.md,
+   Releasing a plugin, step 3) on a commit of `main` whose manifest carries
+   `1.0.0` and that already has the `plugin-publish` job: the tag runs the
+   workflow as the tagged commit has it. Push one tag, wait for its run, then
+   push the other ([Releasing a plugin](../RELEASE.md#releasing-a-plugin)).
+   The run publishes `1.0.0` to `latest` with provenance. If it fails after
+   the 2 days, delete the expired trusted publisher, add it again and re-run
+   the job.
+7. Deprecate each placeholder so installs never pick it:
+
+   ```bash
+   npm deprecate '@stim-cli/plugin-exact@0.0.0' 'placeholder; install 1.0.0 or later' --otp <code>
+   npm deprecate '@stim-cli/plugin-godot@0.0.0' 'placeholder; install 1.0.0 or later' --otp <another code>
+   ```
+
 ## Provenance publish rejected (E422)
 
 Every package.json must carry a `repository` field matching this repo; a
