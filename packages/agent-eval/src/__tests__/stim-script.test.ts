@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import * as parser from '../../../stim-cli/src/cli/define-op.ts';
 import { isBlanked, matchRule, readOptions, relativeCwd } from '../stim-script.ts';
 import type { ScriptRule } from '../types.ts';
 
@@ -65,14 +66,22 @@ test.each([
   [['share', 'ios', '--expires', '-5'], null],
   [['share', 'ios', '--view-password'], null],
   [['share', 'ios', '--view-password', 'secret-value', '--json'], null],
-  [['worktree', 'add', '-b', 'x', '--branch=y'], null],
+  [['share', 'ios', '-b', 'x', '--branch=y'], null],
   [['share', 'ios', '--view-password', '--interactive'], "error: unknown option '--interactive'\n"],
   [['share', 'ios', '--jsno'], "error: unknown option '--jsno'\n(Did you mean --json?)\n"],
   [['share', 'ios', '--json=false'], "error: unknown option '--json=false'\n"],
   [['share', 'ios', '--expires'], "error: option '--expires <minutes>' argument missing\n"],
   [['share', 'ios', '--', '--anything'], null],
-])('options on a rule answer %j as commander does', (argv, expected) => {
-  expect(readOptions(rule({ options: OPTIONS }), argv)).toEqual({ help: false, refusal: expected });
+  [['share', 'ios', '--versio'], "error: unknown option '--versio'\n(Did you mean --version?)\n"],
+  [['share', 'ios', '-1'], null],
+  [['share', 'ios', '-bfeature'], null],
+  [['share', 'ios', '--view-password', '-12345678'], null],
+  [['share', 'ios', '--bogus', '--expires'], "error: option '--expires <minutes>' argument missing\n"],
+])('options on a rule answer %j as the CLI parser does', async (argv, expected) => {
+  expect(await readOptions(parser, rule({ argv: ['share', 'ios'], options: OPTIONS }), argv)).toEqual({
+    help: false,
+    refusal: expected,
+  });
 });
 
 test.each([
@@ -80,8 +89,11 @@ test.each([
   [['logs', '-h', '--bogus'], true],
   [['logs', '--grep', '--help'], false],
   [['logs', '--', '--help'], false],
-])('a help request on a rule with options: %j', (argv, help) => {
-  expect(readOptions(rule({ options: ['--grep <re>'] }), argv).help).toBe(help);
+  [['logs', '--version'], true],
+  [['logs', '-V'], true],
+  [['logs', '--bogus', '--help'], true],
+])('a help or version request on a rule with options: %j', async (argv, help) => {
+  expect((await readOptions(parser, rule({ argv: ['logs'], options: ['--grep <re>'] }), argv)).help).toBe(help);
 });
 
 test('the directory is relative to the workspace root', () => {

@@ -39,6 +39,7 @@ export const REPO_ROOT: string = join(PACKAGE_ROOT, '..', '..');
 const SKILL_PATH = join(REPO_ROOT, 'packages', 'stim-cli', 'skill', 'SKILL.md');
 const GUIDE_CLI = join(REPO_ROOT, 'packages', 'stim-cli', 'bin', 'cli.ts');
 const RUNTIME_FILES = ['scripted-stim.ts', 'stim-script.ts'];
+const DEFINE_OP = join(REPO_ROOT, 'packages', 'stim-cli', 'src', 'cli', 'define-op.ts');
 
 export function checkGuide(cli: string = GUIDE_CLI): void {
   const home = mkdtempSync(join(tmpdir(), 'stim-eval-guide-'));
@@ -151,6 +152,7 @@ function writeScriptedStim(paths: TrialPaths, evalCase: EvalCase, arm: Arm, prob
   mkdirSync(library);
   writeFileSync(join(library, 'package.json'), '{"type":"module"}\n');
   for (const file of RUNTIME_FILES) copyFileSync(join(PACKAGE_ROOT, 'src', file), join(library, file));
+  copyFileSync(DEFINE_OP, join(library, 'define-op.ts'));
   const entry = join(library, 'scripted-stim.ts');
   const configPath = join(paths.bin, 'stim-eval.json');
   writeFileSync(configPath, JSON.stringify(config));

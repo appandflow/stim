@@ -11,7 +11,8 @@ export interface ScriptRule {
   includes?: string[];
   /**
    * The options the real command accepts, spelled as its `--help` lists them (`--expires <minutes>` takes a value);
-   * any other option is refused the way the CLI refuses it, and a help request is unscripted.
+   * the CLI's parser (`packages/stim-cli/src/cli/define-op.ts`) reads argv against them, so a command line it does not
+   * accept is refused with its message, and a help or version request is unscripted.
    */
   options?: string[];
   /** The rule answers only once each of these argv prefixes got a scripted answer earlier, with this exit code when given. */

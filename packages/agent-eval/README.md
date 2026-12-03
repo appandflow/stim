@@ -252,10 +252,14 @@ same program.
 
 A rule can also list `options`, spelled as the real command's `--help` shows
 them (`-b, --branch <name>`, `--expires <minutes>`, `--view-password [value]`).
-Any other option before a `--`, a value given to a flag (`--json=false`) or a
-missing required value gets commander's own refusal, with its "Did you mean"
-hint, exit 1, logged as `refused`, so an invented flag does not succeed; a
-`-h` or `--help` read as an option on such a rule is unscripted. A rule with `includes` answers
+The scripted `stim` reads argv against them with the CLI's own parser,
+`packages/stim-cli/src/cli/define-op.ts`, copied next to it for each trial. A
+command line that parser refuses (an unknown option before a `--`, a value given
+to a flag such as `--json=false`, a missing required value) gets the CLI's
+refusal, with its "Did you mean" hint, exit 1, logged as `refused`, so an
+invented flag does not succeed. A help or version request on such a rule is
+unscripted, so a case that sets `options` scripts that command's help in an
+earlier rule when it should not count against the unscripted limit. A rule with `includes` answers
 only when argv holds each listed word, `--scope=committed` counting as
 `--scope` and `committed`. A rule with `after` answers only once each listed
 argv prefix got a scripted answer earlier in the trial (not a help request, nor

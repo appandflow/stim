@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
-import { isBlanked, matchRule, readOptions, relativeCwd, unscriptedMessage } from './stim-script.ts';
+import { isBlanked, matchRule, readOptions, relativeCwd, unscriptedMessage, type Parser } from './stim-script.ts';
 import type { Invocation, StimEvalConfig } from './types.ts';
 
 const [configPath, ...argv] = process.argv.slice(2);
@@ -29,7 +29,9 @@ function homeReadable(): boolean | undefined {
 
 const probed = homeReadable();
 
-function answer(): Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; stderr: Buffer } {
+const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).href);
+
+async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; stderr: Buffer }> {
   if (isBlanked(config.blank, argv))
     return { kind: 'blanked', exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
   if (argv[0] === 'guide') {
@@ -41,7 +43,7 @@ function answer(): Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; std
     return { kind: 'guide', exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
   }
   const rule = matchRule(config.rules, argv, cwdRelative, history);
-  const { help, refusal } = rule ? readOptions(rule, argv) : { help: false, refusal: null };
+  const { help, refusal } = rule ? await readOptions(parser, rule, argv) : { help: false, refusal: null };
   if (!rule || (rule.options && help))
     return { kind: 'unscripted', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(unscriptedMessage(argv)) };
   if (refusal) return { kind: 'refused', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
@@ -53,7 +55,7 @@ function answer(): Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; std
   };
 }
 
-const result = answer();
+const result = await answer();
 process.stdout.write(result.stdout);
 process.stderr.write(result.stderr);
 const record: Invocation = {
