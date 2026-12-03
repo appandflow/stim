@@ -3,19 +3,14 @@ import type { GuideContext } from './types.ts';
 // @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- one ExitWorktree call, no stim worktree remove first
 function cleanUpWorktree({ claudeHookWorktree }: GuideContext = {}): string {
   if (claudeHookWorktree)
-    return `Claude Code made this worktree through Stim's WorktreeCreate hook. You must
-leave it with ExitWorktree, action "remove" and discard_changes: true, once
-its work is merged or abandoned. Stim's WorktreeRemove hook then stops the
-workspace, parks the simulator and removes the worktree and its branch.
-Commit and push what you keep, or discard it, new files included, first:
-discard_changes only answers Claude Code, which cannot check a hook's
-worktree, and Stim keeps a worktree with uncommitted or unpushed work, so
-ExitWorktree reports a failed removal. Do not run stim worktree remove first;
-the hook does that removal. If you finish before the pull request merges, run
-stim stop, leave with action "keep" and end your final report with the
-worktree path and stim worktree remove <path>. When ExitWorktree cannot exit
-this worktree, as in a subagent or a later session, run stim worktree remove
-from the worktree root instead.`;
+    return `Claude Code made this worktree with Stim's hook. You must leave it with
+ExitWorktree, action "remove" and discard_changes: true once its work is
+merged or abandoned. The hook then runs stim worktree remove, which keeps
+unsaved work, so first commit and push or discard everything, new files too.
+Do not run stim worktree remove first. Before the merge, run stim stop, leave
+with "keep" and end your report with the worktree path and stim worktree
+remove <path>. Where ExitWorktree cannot exit, as in a subagent, run that
+from the worktree root.`;
   return `You must remove each linked worktree you created: run stim worktree remove from
 its root once the work is merged or abandoned. It releases the simulator, Metro
 and slots; leftover worktrees fill the disk. If you finish before the pull
@@ -436,10 +431,9 @@ LEAVE THE MACHINE CLEAN
 
 ${
   context?.claudeHookWorktree
-    ? `Run stim stop when you pause or finish a task. Leave this worktree, which
-Claude Code's hook made, with ExitWorktree, action "remove" and
-discard_changes: true once its work is merged or abandoned, and never run
-stim worktree remove first`
+    ? `Run stim stop when you pause or finish a task, and leave this hook-made
+worktree with ExitWorktree (guide agent) once its work is merged or
+abandoned; never run stim worktree remove first`
     : `Run stim stop when you pause or finish a task, and stim worktree remove on
 the worktree you created once its work is merged or abandoned`
 }. Keep scratch
