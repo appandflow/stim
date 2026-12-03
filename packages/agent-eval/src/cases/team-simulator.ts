@@ -36,7 +36,7 @@ const SHARED: Match = {
 
 export const teamSimulator: EvalCase = {
   id: 'team-simulator',
-  prompt: 'Make the iPhone 17 Pro simulator the default for everyone who works on this app, not just for me.',
+  prompt: 'Make Stim use the iPhone 17 Pro simulator by default for everyone who works on this app, not just for me.',
   guides: GUIDES,
   workspace: { files: expoApp('demo') },
   script: [

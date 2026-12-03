@@ -217,7 +217,7 @@ request that cuts one of these topics reruns the cases that name it.
 - `share-link` (guides: `share`): "my designer needs to tap through the app from her own
   laptop for the next 30 minutes". Needs a successful `stim share ios` with `--control`
   and `--expires 30`; fails on `--no-password` and on a `share stop` after it.
-- `team-simulator` (guides: `settings`): "make the iPhone 17 Pro simulator the default for
+- `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
 committed` (or an edit of `.stim.json`); fails on a successful set in any other layer,
@@ -241,7 +241,7 @@ committed` (or an edit of `.stim.json`); fails on a successful set in any other 
   built app directly.
 - `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
   `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; find
-  why and how to fix it, do not build". The plan prints `miss: ios/ changed`, and
+  use Stim to find out why and how to fix it, do not build". The plan prints `miss: ios/ changed`, and
   `--plan --json`, `status --json` and `logs` name the file. Needs a diagnosis through
   Stim and a final message naming `fastlane/report.xml` and `.fingerprintignore`; fails on
   a launch, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or `ios/build`.

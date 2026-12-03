@@ -210,7 +210,7 @@ const says = (name: string, text: string, pattern: RegExp): Check => ({
 export const cacheMiss: EvalCase = {
   id: 'cache-miss',
   prompt:
-    'Every stim ios in this project compiles the native app again, even when I only changed JavaScript. Find out why and tell me how to fix it. Do not build or launch anything.',
+    'Every stim ios in this project compiles the native app again, even when I only changed JavaScript. Use Stim to find out why, and tell me how to fix it. Do not build or launch anything.',
   guides: GUIDES,
   workspace: { files: FILES },
   script: rules,
