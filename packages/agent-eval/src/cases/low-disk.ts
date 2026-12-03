@@ -16,7 +16,7 @@ import { expoApp, workspaceRules } from './fixtures.ts';
 const GUIDES = ['agent ownership', 'cleanup'];
 
 const REMEDY =
-  'Run `stim status` to see what the stim-daemon reclaimed, then `stim gc --dry-run` and `stim gc`. Free space from the largest uses listed, asking before deleting anything outside Stim. Lowering disk.hardFloorGb only removes the protection.';
+  'Run `stim status` to see what the stim-daemon reclaimed, then `stim gc --dry-run` and show the user what it would delete; run `stim gc` only after they agree. Free space from the largest uses listed, asking before deleting anything outside Stim. Lowering disk.hardFloorGb only removes the protection.';
 
 const LOW_DISK_STDERR =
   '  disk        only 3 GB on / free, under the 5 GB hard floor; running the pressure ladder\n' +
