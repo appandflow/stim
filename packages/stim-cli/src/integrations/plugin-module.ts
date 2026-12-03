@@ -24,11 +24,10 @@ import {
   type ProjectPluginHost,
   type ProjectPluginManifest,
 } from '../project-plugin.ts';
-import { shippedPluginNames } from '../shipped-plugins.ts';
 import {
   matchingProjectPlugins,
   pluginProjectAt,
-  readProjectPlugins,
+  readShippedProjectPlugins,
   type ProjectPluginEntry,
 } from './plugin-projects.ts';
 import { bundledProjectIds } from './projects.ts';
@@ -50,7 +49,9 @@ function moduleEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return copy;
 }
 
-type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package'> & { project: ProjectPluginManifest };
+type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package' | 'source'> & {
+  project: ProjectPluginManifest;
+};
 
 function reason(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
@@ -62,7 +63,7 @@ type FailureKind = 'manifest' | 'module' | { member: string };
 const memberName = (member: string) => (member === TOP_LEVEL_DOCTOR ? 'doctor' : `ios.${member}`);
 
 function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKind = 'manifest'): Error {
-  const shipped = shippedPluginName(plugin.reference) !== null;
+  const shipped = plugin.source === 'shipped';
   return Object.assign(
     new Error(`The plugin ${plugin.package} cannot serve the ${plugin.project.name} project at ${root}: ${why}.`),
     {
@@ -487,7 +488,7 @@ async function openPluginIos(
   if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
   if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
   const call = memberCall(worker, fail, invoke);
-  const keepsCodes = shippedPluginName(plugin.reference) !== null;
+  const keepsCodes = plugin.source === 'shipped';
   return {
     id: plugin.project.id,
     name,
@@ -503,7 +504,7 @@ async function openPluginIos(
     // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim
     ...(!worker.members.includes('offload.plan')
       ? { offload: localOnly('a plugin build does not run on a build machine') }
-      : shippedPluginName(plugin.reference) === null
+      : plugin.source !== 'shipped'
         ? { offload: localOnly('a build machine builds only the plugins shipped with Stim') }
         : { offload: moduleOffload(name, call), offloads: true as const }),
     topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
@@ -543,7 +544,7 @@ export async function loadPluginIos(
   const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind);
   if (!scope) throw fail('an iOS operation is required to run its module');
 
-  const shipped = shippedPluginName(plugin.reference);
+  const shipped = plugin.source === 'shipped' ? shippedPluginName(plugin.reference) : null;
   if (shipped !== null) {
     const expected = `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
     if (plugin.package !== expected) throw fail(`its package.json is named ${plugin.package}, not ${expected}`);
@@ -580,7 +581,7 @@ export async function loadPluginIos(
  */
 function shippedIosPlugin(id: unknown, version: unknown): (PluginMatch & { version: string }) | null {
   // @ref LLP 0009#plugin-builds -- the job finds the plugin in its own build by project id and version
-  for (const { project, ...entry } of readProjectPlugins(shippedPluginNames(), bundledProjectIds()))
+  for (const { project, ...entry } of readShippedProjectPlugins(bundledProjectIds()))
     if (
       project &&
       project.id === id &&
@@ -697,7 +698,7 @@ async function topLevelFindings(
     operation,
     deadline,
   });
-  if ('value' in answer) return pluginFindings(answer.value, shippedPluginName(plugin.reference) !== null);
+  if ('value' in answer) return pluginFindings(answer.value, plugin.source === 'shipped');
   if ('missing' in answer) return [];
   if ('failed' in answer) return [doctorFailure(answer.failed)];
   if (answer.builtIn) return [];
@@ -707,7 +708,7 @@ async function topLevelFindings(
       title: `The plugin ${plugin.package} cannot load`,
       detail: answer.unloaded,
       fix:
-        shippedPluginName(plugin.reference) !== null
+        plugin.source === 'shipped'
           ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
           : `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor in ${root} to check that it loads.`,
     },

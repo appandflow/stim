@@ -1,7 +1,7 @@
 import { AGENT_DRIVER_API_VERSION } from '@stim-cli/agent-driver/driver';
 import { CACHE_PROVIDER_API_VERSION } from '@stim-cli/cache';
 import { kindError, projectPlugin } from '@stim-cli/core/plugin-loader';
-import { isJsonObject, settingDefinition, shippedPluginName, type PluginKind } from '@stim-cli/core/state';
+import { isJsonObject, pluginInstalls, settingDefinition, type PluginKind } from '@stim-cli/core/state';
 import { TRANSPORT_API_VERSION } from '@stim-cli/transport';
 import type { Finding } from './diagnostics/doctor.ts';
 import { BUILTIN_PLUGINS, BUILTIN_PREFIX } from './plugin-builtins.ts';
@@ -51,6 +51,13 @@ export interface PluginEntry {
   reason?: string;
   /** The directory a project reference resolves from. */
   baseDir?: string;
+  /** For a `plugins` entry: the package and version it resolved to, from its manifest. */
+  package?: string;
+  version?: string;
+  /** For a `plugins` entry: a plugin directory, a `stim plugin add` install, or the copy shipped in `stim`. */
+  install?: 'directory' | 'npm' | 'shipped';
+  /** For an install: its folder. */
+  installDir?: string;
 }
 
 /** The plugin `cache.provider` names for a project, or null when it names none. */
@@ -76,15 +83,19 @@ async function cacheProviderEntry(context: ProjectSettingsContext): Promise<Plug
 async function machinePluginEntries(): Promise<PluginEntry[]> {
   const { configuredProjectPlugins } = await import('./integrations/projects.ts');
   const { PLUGINS_SETTING } = await import('./integrations/plugin-projects.ts');
-  return configuredProjectPlugins().map(({ reference, kinds, problem }): PluginEntry => {
+  return configuredProjectPlugins().map(({ reference, kinds, problem, source, package: pkg, version, install }) => {
     const entry: PluginEntry = {
       name: reference,
       source: 'machine',
       kinds,
       selectedBy: [PLUGINS_SETTING],
       accepted: problem === null,
+      package: pkg,
+      install: source,
     };
     if (problem !== null) entry.reason = problem;
+    if (version) entry.version = version;
+    if (install) entry.installDir = install.dir;
     return entry;
   });
 }
@@ -108,10 +119,22 @@ export async function listPlugins(context: SettingsContext): Promise<PluginEntry
   return entries;
 }
 
-/** Doctor's findings for plugin references this Stim cannot load. */
+function pluginRefFix(plugin: PluginEntry): string {
+  const list = `stim settings set ${plugin.selectedBy[0]} <json array> --scope machine`;
+  if (plugin.source !== 'machine')
+    return `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`;
+  if (plugin.install === 'npm')
+    return `Run the stim plugin add command the detail names, stim engine update when the plugin speaks a newer kind integer than this Stim, or take the entry out with stim plugin remove ${plugin.name}`;
+  if (plugin.install === 'shipped')
+    return `Fix what the detail names, or take this ${plugin.name} entry out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;
+  return `Correct ${plugin.name}'s package.json, or take it out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;
+}
+
+/** Doctor's findings for plugin references this Stim cannot load, and for installs no `plugins` entry names. */
 export async function pluginRefFindings(context: ProjectSettingsContext): Promise<Finding[]> {
   const provider = await cacheProviderEntry(context);
-  return [provider ?? [], await machinePluginEntries()]
+  const machine = await machinePluginEntries();
+  const refused: Finding[] = [provider ?? [], machine]
     .flat()
     .filter((plugin) => !plugin.accepted)
     .map((plugin) => ({
@@ -119,11 +142,18 @@ export async function pluginRefFindings(context: ProjectSettingsContext): Promis
       level: 'cost',
       title: `${plugin.selectedBy.join(', ')} names ${plugin.name}, which this Stim cannot load`,
       detail: `${plugin.reason}. Commands that use it go on without it.`,
-      fix:
-        plugin.source === 'machine' && shippedPluginName(plugin.name) !== null
-          ? `Fix what the detail names, or take this ${plugin.name} entry out of the list with \`stim settings set ${plugin.selectedBy[0]} <json array> --scope machine\`; \`stim plugin list\` shows what Stim accepts`
-          : plugin.source === 'machine'
-            ? `Correct ${plugin.name}'s package.json, or take it out of the list with \`stim settings set ${plugin.selectedBy[0]} <json array> --scope machine\`; \`stim plugin list\` shows what Stim accepts`
-            : `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`,
+      fix: pluginRefFix(plugin),
     }));
+  const used = new Set(machine.flatMap(({ installDir }) => (installDir ? [installDir] : [])));
+  // @ref LLP 0023#plugins-installed-from-npm -- an install no entry names is reported, never removed by doctor
+  const unused: Finding[] = pluginInstalls()
+    .filter(({ dir }) => !used.has(dir))
+    .map(({ package: pkg, version, dir }) => ({
+      code: 'plugin-install',
+      level: 'cost',
+      title: `${pkg}@${version} is installed, and no plugins entry names it`,
+      detail: `${dir} holds it. Stim loads only the version an entry names, so this one is never used.`,
+      fix: `Remove it with stim plugin remove ${pkg}@${version}, or turn it on with stim plugin add ${pkg}@${version}`,
+    }));
+  return [...refused, ...unused];
 }

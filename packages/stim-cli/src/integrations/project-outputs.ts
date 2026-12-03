@@ -1,4 +1,4 @@
-import { shippedPluginName, type BuildLedgerPlatform } from '@stim-cli/core/state';
+import type { BuildLedgerPlatform } from '@stim-cli/core/state';
 import type { ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedProjectPlugins, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
@@ -85,8 +85,8 @@ export function projectOutputs(): readonly ProjectOutputs[] {
   const bundled = bundledProjectIds();
   const enabled = configuredProjectPlugins();
   if (read?.enabled === enabled) return read.outputs;
-  const directories = enabled.flatMap(({ reference, package: pkg, project }) =>
-    project && shippedPluginName(reference) === null ? [fromManifest(pkg, project)] : [],
+  const directories = enabled.flatMap(({ source, package: pkg, project }) =>
+    project && source !== 'shipped' ? [fromManifest(pkg, project)] : [],
   );
   const shipped = shippedProjectPlugins(bundled).map(({ package: pkg, project }) => fromManifest(pkg, project));
   read = { enabled, outputs: [...shipped, ...directories] };
@@ -153,7 +153,7 @@ export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]
     return {
       project,
       members: pluginOutputMembers(entry, project),
-      shipped: shippedPluginName(entry.reference) !== null,
+      shipped: entry.source === 'shipped',
     };
   });
 }

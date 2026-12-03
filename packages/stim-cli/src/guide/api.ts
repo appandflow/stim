@@ -345,13 +345,14 @@ options) from 'stim/plugin' runs a kind's contract kit.
 
 A project plugin's package.json declares one project type
 (ProjectPluginManifest). The machine setting plugins turns plugins on: one
-Stim ships, by package name or short name, or a plugin directory by absolute
-path (a leading ~ is the home folder). A shipped plugin's package name,
+stim plugin add installed from npm, as <package>@<version>, one Stim ships,
+by package name or short name, or a plugin directory by absolute path (a
+leading ~ is the home folder). A shipped plugin's package name,
 @stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
 the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
 projects for Android and macOS, and @stim-cli/plugin-exact (exact), which builds Exact
-apps for iOS. A shipped plugin that is not named stays off, an unknown
-name is a rejected entry, and any other package name is refused.
+apps for iOS. A shipped plugin that is not named stays off, and a package
+with no install is a rejected entry that names its stim plugin add command.
 
   stim settings set plugins '["godot"]' --scope machine
   "stimPlugin": { "kinds": { "project": 1 },
@@ -466,15 +467,30 @@ Godot 4.6 or later, which stim worktree remove leaves:
 
   ~/Library/Application Support/<CFBundleIdentifier>.stim.<hash>
 
+  stim plugin add <package>[@<version>] [--json]
+  stim plugin remove <plugin> [--json]
+  stim plugin update [<plugin>] [--json]
   stim plugin list [--json]
   stim plugin test <plugin> [--json]
+
+add takes the full npm package name, never a short name, and installs it into
+$STIM_HOME/plugins/<package with / as +>@<version>/, read-only, with npm
+install beside Stim's node and scripts off. A package that fails the plugin
+manifest or module checks installs nothing (STIM_PLUGIN_REFUSED). It writes
+<package>@<version> into plugins, in place of an entry naming the package, and
+keeps one version per package. The package name and short name then name that
+install. update moves to npm's latest, but keeps the installed version when latest speaks a kind integer
+this Stim does not, and says to run stim engine update. remove takes any form;
+with @<version> only that install. doctor reports an entry with no usable
+install as plugin-ref and an install no entry names as plugin-install.
 
 plugin list prints the plugins this Stim bundles (builtin:local and
 builtin:tailscale transports, builtin:agent-device agent driver) and the plugins
 cache.provider and plugins name, reading package.json manifests only. --json prints
 { api: { <kind>: <integer> }, plugins: [{ name, source:
 'builtin'|'project'|'machine', kinds, selectedBy: [<setting>], accepted,
-reason?, baseDir? }] }; source is machine for a plugins entry. accepted is
+reason?, baseDir?, package?, version?, install?: 'npm'|'shipped'|'directory',
+installDir? }] }; source is machine for a plugins entry. accepted is
 false, with the reason, when the module does not resolve, declares another
 integer, or breaks a project manifest rule. doctor reports the same as a
 plugin-ref finding, and stim settings set cache.provider or plugins warns on

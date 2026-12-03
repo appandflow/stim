@@ -27,6 +27,7 @@ import {
   readProjectPlugins,
   shippedPluginOffAt,
   type ProjectPluginEntry,
+  type ProjectPluginSource,
 } from './plugin-projects.ts';
 
 import {
@@ -166,9 +167,11 @@ export function configuredProjectPlugins(): readonly ProjectPluginEntry[] {
   return projectPlugins(bundledProjectIds());
 }
 
-export function projectPluginProblems(references: readonly unknown[]): { reference: string; problem: string }[] {
-  return readProjectPlugins(references, bundledProjectIds()).flatMap(({ reference, problem }) =>
-    problem ? [{ reference, problem }] : [],
+export function projectPluginProblems(
+  references: readonly unknown[],
+): { reference: string; problem: string; source: ProjectPluginSource }[] {
+  return readProjectPlugins(references, bundledProjectIds()).flatMap(({ reference, problem, source }) =>
+    problem ? [{ reference, problem, source }] : [],
   );
 }
 

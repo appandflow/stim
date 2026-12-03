@@ -9,6 +9,7 @@ import { runProcessOperation } from '../cli-operation.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { BUILTIN_PLUGINS, builtinPlugin } from '../plugin-builtins.ts';
+import { PluginStoreRefusal } from '../plugin-store.ts';
 import { readSettingsContext } from '../workspace/settings-payload.ts';
 
 interface PluginRefusal {
@@ -54,7 +55,7 @@ async function run(json: boolean, action: () => Promise<void>): Promise<void> {
   try {
     await action();
   } catch (error) {
-    if (!(error instanceof Refusal)) throw error;
+    if (!(error instanceof Refusal) && !(error instanceof PluginStoreRefusal)) throw error;
     const refusal: PluginRefusal = { code: error.code, message: error.message, remedy: error.remedy };
     console.error(chalk.red(`${refusal.code}: ${refusal.message}`));
     console.error(chalk.dim(refusal.remedy));
@@ -110,14 +111,21 @@ function directoryKinds(reference: string, cwd: string): Record<string, unknown>
   return isJsonObject(kinds) && kinds.project !== undefined ? kinds : null;
 }
 
-/** A relative path such as `plugins/acme` names that directory when it exists, before a package of that name. */
-function moduleReference(given: string, cwd: string): string {
+/**
+ * A relative path such as `plugins/acme` names that directory when it exists, then a plugin `stim plugin add`
+ * installed, by package, package@version or short name, and only then a package resolved from `cwd`.
+ */
+async function moduleReference(given: string, cwd: string): Promise<string> {
   if (given.startsWith('builtin:') || given.startsWith('.') || isAbsolute(given)) return given;
-  return existsSync(join(cwd, given)) ? `./${given}` : given;
+  if (existsSync(join(cwd, given))) return `./${given}`;
+  const { readProjectPlugins } = await import('../integrations/plugin-projects.ts');
+  const { bundledProjectIds } = await import('../integrations/projects.ts');
+  const [entry] = readProjectPlugins([given], bundledProjectIds());
+  return entry?.source === 'npm' && entry.install && entry.problem === null ? entry.dir : given;
 }
 
 async function testPlugin(given: string, cwd: string, context: StimContext): Promise<PluginTestPayload> {
-  const reference = moduleReference(given, cwd);
+  const reference = await moduleReference(given, cwd);
   const kinds = await declaredKinds(reference, cwd);
   const skipped = Object.keys(kinds)
     .filter((kind) => !TESTED_KINDS.has(kind))
@@ -188,7 +196,13 @@ const list = defineOp({
           .map(([kind, version]) => `${kind} ${String(version)}`)
           .join(', ');
         const selected = plugin.selectedBy.length ? `  selected by ${plugin.selectedBy.join(', ')}` : '';
-        console.log(`${plugin.name.padEnd(width)}  ${kinds || 'no stimPlugin.kinds'}${selected}`);
+        const from =
+          plugin.install === 'npm' && plugin.installDir
+            ? `  ${plugin.package}@${plugin.version ?? ''} from npm`
+            : plugin.install === 'shipped'
+              ? '  shipped with Stim'
+              : '';
+        console.log(`${plugin.name.padEnd(width)}  ${kinds || 'no stimPlugin.kinds'}${selected}${from}`);
         if (!plugin.accepted) console.log(chalk.yellow(`  not loadable: ${plugin.reason}`));
       }
       const speaks = Object.entries(PLUGIN_API)
@@ -198,11 +212,85 @@ const list = defineOp({
     }),
 });
 
+const stderrLog = (line: string) => console.error(chalk.dim(line));
+
+const add = defineOp({
+  name: 'add',
+  arguments: '<package>',
+  argumentDescriptions: {
+    package: 'the full npm package name, such as @stim-cli/plugin-godot, optionally with @<version> to pin it',
+  },
+  description:
+    'Install a project plugin from npm into a folder Stim owns and turn it on, writing <package>@<version> into the machine setting plugins',
+  options: { json: { flags: '--json', description: 'print the install as JSON' } },
+  run: ({ args: [given], options }) =>
+    run(Boolean(options.json), async () => {
+      const { addPlugin } = await import('../plugin-store.ts');
+      const result = await addPlugin(given, { env: process.env, log: stderrLog });
+      if (options.json) {
+        console.log(JSON.stringify(result));
+        return;
+      }
+      console.log(
+        `${result.package}@${result.version} is installed and turned on${result.previous ? ` in place of ${result.previous}` : ''}.`,
+      );
+    }),
+});
+
+const remove = defineOp({
+  name: 'remove',
+  arguments: '<plugin>',
+  argumentDescriptions: { plugin: 'an installed plugin by package, package@version or short name' },
+  description: 'Take a plugin out of the machine setting plugins and delete its npm install',
+  options: { json: { flags: '--json', description: 'print what was removed as JSON' } },
+  run: ({ args: [given], options }) =>
+    run(Boolean(options.json), async () => {
+      const { removePlugin } = await import('../plugin-store.ts');
+      const result = await removePlugin(given);
+      if (options.json) {
+        console.log(JSON.stringify(result));
+        return;
+      }
+      for (const entry of result.entries) console.log(`Removed the plugins entry ${entry}.`);
+      for (const dir of result.installs) console.log(`Deleted ${dir}.`);
+    }),
+});
+
+const update = defineOp({
+  name: 'update',
+  arguments: '[plugin]',
+  argumentDescriptions: { plugin: 'one installed plugin by package or short name; every npm install when omitted' },
+  description:
+    'Move npm-installed plugins to their latest version, keeping the installed one when the latest speaks a kind integer this Stim does not',
+  options: { json: { flags: '--json', description: 'print each plugin outcome as JSON' } },
+  run: ({ args: [given], options }) =>
+    run(Boolean(options.json), async () => {
+      const { updatePlugins } = await import('../plugin-store.ts');
+      const results = await updatePlugins(given, { env: process.env, log: stderrLog });
+      if (options.json) {
+        console.log(JSON.stringify({ plugins: results }));
+        return;
+      }
+      for (const result of results) {
+        if (result.status === 'updated')
+          console.log(`${result.package} moved from ${result.previous} to ${result.version}.`);
+        else if (result.status === 'current') console.log(`${result.package}@${result.version} is the latest.`);
+        else {
+          console.log(
+            chalk.yellow(`${result.package} stays at ${result.version}: ${result.reason.replace(/\.$/, '')}.`),
+          );
+          console.log(chalk.dim(result.remedy));
+        }
+      }
+    }),
+});
+
 const test = defineOp({
   name: 'test',
   arguments: '<plugin>',
   argumentDescriptions: {
-    plugin: 'a plugin directory or module path, a package installed here, or builtin:<name>',
+    plugin:
+      'a plugin directory or module path, a plugin stim plugin add installed, a package installed here, or builtin:<name>',
   },
   description:
     'Run the contract kit of each kind the plugin declares, with the module loaded in a worker thread as Stim runs it; a project plugin is checked from its package.json and module path, without importing the module',
@@ -228,8 +316,8 @@ const test = defineOp({
 
 const plugin: Op = defineOp({
   name: 'plugin',
-  description: 'List plugins and test one against the plugin contract',
-  commands: [list, test],
+  description: 'Install, remove, update and list plugins, and test one against the plugin contract',
+  commands: [add, remove, update, list, test],
 });
 
 export default plugin;

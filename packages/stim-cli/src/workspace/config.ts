@@ -334,6 +334,24 @@ export async function updateRemoteMachinesAsync(
   }, signal);
 }
 
+/**
+ * Replaces the machine setting `plugins` with `change` applied to the list read under the config lock. Throws when the
+ * stored value is not a list; writes nothing when `change` returns the same entries.
+ */
+export async function updateMachinePluginsAsync(change: (entries: unknown[]) => unknown[]): Promise<unknown[]> {
+  return withConfigLockAsync(() => {
+    const current: unknown = loadConfig()?.plugins ?? [];
+    if (!Array.isArray(current))
+      throw new Error(
+        `The machine setting plugins in ${getConfigPath()} is not a list; repair it, then run this again.`,
+      );
+    const after = change(current);
+    if (after.length !== current.length || after.some((each, at) => each !== current[at]))
+      applyConfigSetting({ scope: 'machine' }, 'plugins', after, null);
+    return after;
+  });
+}
+
 function applyConfigSetting(target: ConfigSettingsTarget, dottedKey: string, value: unknown, status: unknown): boolean {
   const cfg = value === undefined ? loadConfig() : ensureConfig();
   const settings = cfg ? targetSettings(cfg, target, value !== undefined) : null;

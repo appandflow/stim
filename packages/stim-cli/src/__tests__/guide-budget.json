@@ -10,12 +10,12 @@
   "topics": {
     "agent": 4460,
     "errors": 5000,
-    "api": 32100,
+    "api": 32250,
     "metro": 27786,
     "logs": 52280,
     "lifecycle": 20910,
     "cleanup": 30600,
-    "settings": 139250,
+    "settings": 139350,
     "share": 29250,
     "macos": 36150
   },

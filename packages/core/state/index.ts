@@ -23,6 +23,7 @@ export * from './ndjson-tail.ts';
 export * from './paths.ts';
 export * from './metro-exit.ts';
 export * from './placement.ts';
+export * from './plugin-installs.ts';
 export * from './recordings.ts';
 export * from './run-id.ts';
 export * from './settings-registry.ts';
