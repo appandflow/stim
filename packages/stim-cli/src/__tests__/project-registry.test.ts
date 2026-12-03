@@ -563,7 +563,7 @@ test('an installed plugin is active only when named, by short or package name, a
   const game = join(dir, 'game');
   write(join(game, 'project.godot'));
   const clone = projectPlugin('stim-plugin-godot', { ...androidTarget({}), markers: ['project.godot'] });
-  installKnownPlugin('godot', home);
+  const installed = installKnownPlugin('godot', home);
   expect(projectRegistry.findProjectRoot(game)).toBeNull();
 
   for (const name of ['godot', '@stim-cli/plugin-godot']) {
@@ -596,7 +596,7 @@ test('an installed plugin is active only when named, by short or package name, a
     expect.objectContaining({
       reference: clone,
       project: null,
-      problem: 'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot@1.0.0',
+      problem: `stimPlugin.project.id "godot" is the id of the plugin ${installed}`,
     }),
   ]);
 });

@@ -95,6 +95,23 @@ const run = (file, args, options = {}) =>
   })?.trim() ?? '';
 const git = (...args) => run('git', args);
 
+const EXACT_PLUGIN = '@stim-cli/plugin-exact';
+
+function exactPluginSource() {
+  if (fixture.framework !== 'exact') return null;
+  const bundled = join(stimPackage, 'dist', 'plugins', 'exact', 'package.json');
+  if (existsSync(bundled))
+    return { package: EXACT_PLUGIN, source: 'bundled', version: JSON.parse(readFileSync(bundled, 'utf8')).version };
+  return { package: EXACT_PLUGIN, source: 'npm', version: process.env.STIM_BENCH_EXACT_PLUGIN ?? '1.0.0' };
+}
+
+function exactPluginRecord(home, plugin) {
+  if (plugin?.source !== 'npm') return plugin;
+  const folder = `${plugin.package.replace('/', '+')}@${plugin.version}`;
+  const { integrity } = JSON.parse(readFileSync(join(home, 'plugins', folder, 'install.json'), 'utf8'));
+  return { ...plugin, integrity };
+}
+
 function provenance(runnerKind = null) {
   const xcode = run('xcodebuild', ['-version']).split('\n');
   const actual = {
@@ -153,8 +170,7 @@ async function prepare() {
   const seed = join(directory, 'seed');
   if (existsSync(home) || existsSync(seed))
     throw new Error('Partial native preparation exists; inspect before retrying');
-  const addsExact =
-    fixture.framework === 'exact' && /^\s+add\b/m.test(run(process.execPath, [stimCli, 'plugin', '--help']));
+  const exactPlugin = exactPluginSource();
   mkdirSync(home, { recursive: true });
   if (platform === 'android') {
     mkdirSync(env.ANDROID_AVD_HOME, { recursive: true });
@@ -169,13 +185,13 @@ async function prepare() {
     projects: {},
     repos: {},
     pool: { iosParkedMax: 1, androidParkedMax: 1 },
-    ...(fixture.framework === 'exact' && !addsExact ? { plugins: ['exact'] } : {}),
+    ...(exactPlugin?.source === 'bundled' ? { plugins: ['exact'] } : {}),
   });
   const seedEnv = { ...env, STIM_HOME: home, STIM_POOL_IOS_PARKED_MAX: '1', STIM_POOL_ANDROID_PARKED_MAX: '1' };
   git('worktree', 'add', '--detach', seed, 'HEAD');
   const invoke = (args) =>
     run(process.execPath, [stimCli, ...args], { cwd: seed, env: seedEnv, timeout: 20 * 60_000, stdio: 'inherit' });
-  if (addsExact) invoke(['plugin', 'add', '@stim-cli/plugin-exact']);
+  if (exactPlugin?.source === 'npm') invoke(['plugin', 'add', `${exactPlugin.package}@${exactPlugin.version}`]);
   invoke(['worktree', 'warm']);
   const selector =
     platform === 'ios'
@@ -234,6 +250,7 @@ async function prepare() {
     preparedAt: new Date().toISOString(),
     launch,
     sourceSha256: sha256(join(fixture.fixtureDirectory, fixture.source)),
+    ...(exactPlugin ? { exactPlugin: exactPluginRecord(home, exactPlugin) } : {}),
   };
   save(readyPath, ready);
   process.stdout.write(JSON.stringify(ready, null, 2) + '\n');
@@ -291,6 +308,11 @@ async function dispatch() {
     if (key in ready && actual[key] !== ready[key]) throw new Error(`Native golden pin mismatch: ${key}`);
   if (ready.sourceSha256 !== sha256(join(fixture.fixtureDirectory, fixture.source)))
     throw new Error('Prepared native source changed');
+  if (
+    JSON.stringify(exactPluginRecord(join(directory, 'golden-stim-home'), exactPluginSource())) !==
+    JSON.stringify(ready.exactPlugin ?? null)
+  )
+    throw new Error('Native golden pin mismatch: exactPlugin');
   const toolBin = join(directory, `tools-${coordinatorHashes()['native-driver.mjs'].slice(0, 12)}`);
   mkdirSync(toolBin, { recursive: true });
   const swiftWrapper = join(toolBin, 'swift');

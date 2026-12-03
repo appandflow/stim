@@ -158,6 +158,7 @@ function pluginDirs(references: readonly unknown[]): PluginDir[] {
 
 function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
   const taken = new Map(bundled);
+  const reserved = new Map<string, { package: string; holder: string }>();
   const named = new Map<string, string>();
   return dirs.map(({ reference, dir, source, package: pkg, install, unusable }) => {
     const rejected = (problem: string): ProjectPluginEntry => ({
@@ -172,15 +173,24 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       ...(install ? { install } : {}),
     });
     if (unusable !== null) {
-      // @ref LLP 0023#plugins-installed-from-npm -- a known plugin's entry holds its project id while it is not usable
+      // @ref LLP 0023#plugins-installed-from-npm -- a known plugin's unusable entry holds its id against other packages
       const known = KNOWN_PLUGINS.find((each) => each.package === pkg);
-      if (known && !taken.has(known.id)) taken.set(known.id, `the plugin ${known.package}, which is not installed`);
+      if (known && !taken.has(known.id) && !reserved.has(known.id)) {
+        const version = install?.version ?? parsePluginPackageEntry(reference)?.version;
+        const spec = version ? `${known.package}@${version}` : known.package;
+        reserved.set(known.id, {
+          package: known.package,
+          holder: `the plugin ${spec}, ${install ? 'whose install is not usable' : 'which is not installed'}`,
+        });
+      }
       return rejected(unusable);
     }
     const earlier = pkg === null ? undefined : named.get(pkg);
     if (earlier !== undefined) return rejected(`The earlier entry ${earlier} already turns on the plugin ${pkg}`);
     if (pkg !== null) named.set(pkg, reference);
-    const read = readProjectPlugin(dir, taken);
+    const held = new Map(taken);
+    for (const [id, { package: owner, holder }] of reserved) if (owner !== pkg && !held.has(id)) held.set(id, holder);
+    const read = readProjectPlugin(dir, held);
     if (read.project)
       taken.set(
         read.project.id,

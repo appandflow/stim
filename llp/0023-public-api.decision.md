@@ -633,9 +633,11 @@ keeps the working folder.
   semver when a failed run left two. An entry with no install is
   a rejected entry whose problem names the `stim plugin add` command with the
   full package. An entry that names a known plugin and has no usable install
-  still holds that plugin's project id, so a later entry declaring the same
-  id stays rejected, as it was while Stim shipped the plugin, and
-  `stim plugin add` can then replace the entry. A short name maps to a package through `known-plugins.ts`;
+  still holds that plugin's project id against other packages and
+  directories, so a later one declaring the same id stays rejected, as it was
+  while Stim shipped the plugin, and `stim plugin add` can then replace the
+  entry. A later usable entry of the same package takes the id, so a stale pin
+  never blocks a working install. A short name maps to a package through `known-plugins.ts`;
   one that names no plugin there is rejected with the advice to add the
   plugin by its full npm package name, never `stim plugin add` of an
   unscoped package of that name.

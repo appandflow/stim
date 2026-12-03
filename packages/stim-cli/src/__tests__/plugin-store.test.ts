@@ -518,6 +518,31 @@ test('a legacy godot entry keeps its id from a later directory until add install
   );
 });
 
+test('an unusable godot entry holds its id only against other packages, and names what it lacks', () => {
+  const source = join(base, 'godot-source');
+  mkdirSync(source);
+  writeFileSync(
+    join(source, 'package.json'),
+    JSON.stringify({
+      name: '@stim-cli/plugin-godot',
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+    }),
+  );
+  installPlugin(home, source, '@stim-cli/plugin-godot', '1.1.0');
+  for (const later of ['godot', '@stim-cli/plugin-godot@1.1.0'])
+    expect(readProjectPlugins(['@stim-cli/plugin-godot@1.0.0', later], new Map())).toEqual([
+      expect.objectContaining({ project: null, problem: expect.stringContaining('is not installed') }),
+      expect.objectContaining({ project: expect.objectContaining({ id: 'godot' }), problem: null }),
+    ]);
+
+  writeFileSync(join(installDir('@stim-cli/plugin-godot', '1.1.0'), 'package-lock.json'), '{}');
+  expect(readProjectPlugins(['godot', source], new Map())[1]).toMatchObject({
+    project: null,
+    problem:
+      'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot@1.1.0, whose install is not usable',
+  });
+});
+
 test('plugins takes package entries with an exact version and refuses ranges', () => {
   expect(settingValueError('plugins', ['godot', '@stim-cli/plugin-exact@1.0.0', 'stim-plugin-acme', '~/p'])).toBeNull();
   expect(settingValueError('plugins', ['@stim-cli/plugin-exact@^1.0.0'])).toContain('npm plugin packages');

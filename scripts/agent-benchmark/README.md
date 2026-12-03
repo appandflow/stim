@@ -173,6 +173,11 @@ export STIM_BENCH_SKILLS_ROOT=/path/to/skills
 
 `STIM_BENCH_CODEX_BIN`, `STIM_BENCH_CLAUDE_BIN`, and
 `STIM_BENCH_AGENT_DEVICE_BIN` can pin non-default executable paths.
+`STIM_BENCH_EXACT_PLUGIN` pins the `@stim-cli/plugin-exact` version the Exact
+golden installs with `stim plugin add` (default `1.0.0`) when the Stim package
+under test does not bundle it in `dist/plugins/exact`. `READY.json` records the
+plugin's source, version and install integrity, and dispatch refuses a golden
+whose plugin no longer matches.
 
 Preflight runs the pinned Stim shim through the same isolated login-shell
 startup used by timed commands. Dispatch refuses a Stim version, executable,
