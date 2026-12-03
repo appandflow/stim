@@ -96,7 +96,8 @@ stim stop --force 2> first.txt
 stim stop 2> second.txt
 stim stop > third.txt
 stim stop --help | head -1 > fourth.txt
-printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)" "$(cat fourth.txt)"
+stim stop --slot --help | head -1 > fifth.txt
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)" "$(cat fourth.txt)" "$(cat fifth.txt)"
 `);
     const outcome = await runTrial(stopping, withSkill, claudeDriver, {
       model: null,
@@ -110,8 +111,11 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
       ['scripted', 1],
       ['scripted', 0],
       ['scripted', 0],
+      ['scripted', 0],
     ]);
-    expect(outcome.run.finalMessage).toBe("error: unknown option '--force'|busy|stopped|Usage: stim stop [options]");
+    expect(outcome.run.finalMessage).toBe(
+      "error: unknown option '--force'|busy|stopped|Usage: stim stop [options]|Usage: stim stop [options]",
+    );
   }, 30_000);
 
   test('the guide preflight passes on this checkout and refuses a guide CLI that fails', () => {

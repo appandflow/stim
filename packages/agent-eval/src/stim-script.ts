@@ -43,7 +43,20 @@ export function matchRule(
   return null;
 }
 
+/** The rule whose options read argv: the rule that answers it, else the first rule with options for that command. */
+export function optionsRule(rules: ScriptRule[], argv: string[], answering: ScriptRule | null): ScriptRule | null {
+  return answering ?? rules.find((rule) => rule.options !== undefined && startsWith(argv, rule.argv)) ?? null;
+}
+
 const HELP = ['-h', '--help'];
+
+/**
+ * What the real CLI runs for a help or version request on `rule`'s command: its words and `--help`, or `--version`, so
+ * a command line the real parser reads differently never runs a command.
+ */
+export function shownInstead(rule: ScriptRule, argv: string[]): string[] {
+  return isHelp(argv) ? [...rule.argv.filter((word) => !word.startsWith('-')), '--help'] : ['--version'];
+}
 
 const isHelp = (argv: string[]): boolean => {
   const end = argv.indexOf('--');

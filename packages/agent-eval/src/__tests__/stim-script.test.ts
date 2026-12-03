@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import * as parser from '../../../stim-cli/src/cli/define-op.ts';
-import { isBlanked, matchRule, readOptions, relativeCwd } from '../stim-script.ts';
+import { isBlanked, matchRule, optionsRule, readOptions, relativeCwd, shownInstead } from '../stim-script.ts';
 import type { ScriptRule } from '../types.ts';
 
 const rule = (extra: Partial<ScriptRule>): ScriptRule => ({
@@ -94,6 +94,20 @@ test.each([
   [['logs', '--bogus', '--help'], true],
 ])('a help or version request on a rule with options: %j', async (argv, help) => {
   expect((await readOptions(parser, rule({ argv: ['logs'], options: ['--grep <re>'] }), argv)).help).toBe(help);
+});
+
+test('a command line no rule answers is read with the options of the first rule for its command', () => {
+  const plan = rule({ argv: ['ios'], prefix: true, includes: ['--plan'], options: ['--plan'] });
+  const stop = rule({ argv: ['stop'] });
+  expect(optionsRule([stop, plan], ['ios', '--help'], null)).toBe(plan);
+  expect(optionsRule([stop, plan], ['stop', '--help'], stop)).toBe(stop);
+  expect(optionsRule([stop, plan], ['logs', '--help'], null)).toBeNull();
+});
+
+test('a help or version request runs only help or version in the real CLI', () => {
+  const set = rule({ argv: ['settings', 'set'], prefix: true, options: ['--scope <scope>'] });
+  expect(shownInstead(set, ['settings', 'set', 'k', '--scope', '-h'])).toEqual(['settings', 'set', '--help']);
+  expect(shownInstead(set, ['settings', 'set', '--version'])).toEqual(['--version']);
 });
 
 test('the directory is relative to the workspace root', () => {
