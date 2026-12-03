@@ -9,8 +9,12 @@ on this Mac, with `user://` saves kept apart for each worktree on Godot 4.6
 or later (earlier versions share one `user://` across worktrees). The plugin
 has no iOS target.
 
-The package holds only a manifest: the `stimPlugin` block of its
-`package.json`. Stim reads it as data and runs no code from it.
+Stim reads the `stimPlugin` block of its `package.json` as data. The
+package's module, `godot-plugin.mjs`, runs only for `stim doctor` in a Godot
+project: it reports a missing `godot` or one that is not Godot 4, missing
+export templates of that version, a missing or misnamed `Android` or `macOS`
+export preset, and the Android frame pacing setting that leaves Stim's
+emulator on a black screen with Godot 4.4 to 4.7.
 
 Install it once on each machine that runs Godot projects, including CI
 hosts. `stim plugin add` installs the package into a folder Stim owns and

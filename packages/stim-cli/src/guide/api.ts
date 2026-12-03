@@ -451,10 +451,12 @@ project.godot. The machine needs Godot 4 on PATH with the export template of
 its version, and the Android SDK, JDK and a debug keystore in Godot's editor
 settings. A release export signs with GODOT_ANDROID_KEYSTORE_RELEASE_PATH,
 _USER and _PASSWORD from the environment (Godot 4.1 or later); without a keystore it fails and
-Stim refuses it. Run Stim from the folder that holds project.godot.
+Stim refuses it. Run Stim where project.godot is; stim doctor there checks
+godot, templates, presets, frame pacing.
 
-On the emulator, Godot 4.6 and 4.7 with the Forward+ or Mobile renderer shows a black
-screen while Stim reports the launch alive (godotengine/godot#121035, fixed in
+On the emulator, Godot 4.4 to 4.7 (same Swappy code; seen on 4.6.3 and 4.7) with
+Forward+ or Mobile can show a black screen while Stim reports the launch alive
+(godotengine/godot#121035, fixed in
 4.8): set display/window/frame_pacing/android/enable_frame_pacing=false or use
 the Compatibility renderer. There is no iOS target: Godot's official iOS
 templates ship an x86_64-only simulator library (godotengine/godot#118161),

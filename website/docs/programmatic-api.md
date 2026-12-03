@@ -559,10 +559,23 @@ message that names Godot. What the project and the machine need for Android:
 
 A project in a subfolder is not found from the repository root.
 
+With `@stim-cli/plugin-godot` 1.2.0 or later, `stim doctor` in the project
+runs the plugin's module, which reads the presets in `export_presets.cfg` and
+reports what would make `stim android` or `stim macos` fail: `godot` missing
+from `PATH` or not Godot 4, the export templates of its version missing for a
+preset that uses them, or a custom template a preset names missing, no preset
+named `Android` or `macOS`, and the frame pacing setting below. A project with
+only an Android preset gets no macOS findings. The Godot doctor checks every
+target the plugin builds on this host, so on a Mac
+`stim doctor --platform android` still reports the macOS preset and template
+findings.
+
 Limits:
 
-- On Stim's Android emulator, Godot 4.6 and 4.7 with the Forward+ or Mobile renderer
-  (both Vulkan) shows a black screen, and the log shows
+- On Stim's Android emulator, Godot 4.4 to 4.7 with the Forward+ or Mobile
+  renderer (both Vulkan) can show a black screen: these versions hand the
+  frame pacing library the same Vulkan queue, and upstream reproduced it on
+  4.6.3 and 4.7. The log shows
   `Couldn't present to Vulkan queue`. Stim still reports the launch as alive,
   since the process runs. Godot hands its frame pacing library (Swappy) a
   different Vulkan queue than the one it presents on, because the emulator's
@@ -572,7 +585,8 @@ Limits:
   [godotengine/godot#121701](https://github.com/godotengine/godot/pull/121701).
   Either workaround renders: set
   `display/window/frame_pacing/android/enable_frame_pacing=false` in
-  `project.godot`, or use the Compatibility renderer.
+  `project.godot`, or use the Compatibility renderer. `stim doctor` reports
+  the setting for Godot 4.4 to 4.7; 4.0 to 4.3 have no frame pacing.
 - The plugin has no iOS target. Godot's official iOS export templates ship a
   simulator library with only an x86_64 slice
   ([godotengine/godot#118161](https://github.com/godotengine/godot/issues/118161),
