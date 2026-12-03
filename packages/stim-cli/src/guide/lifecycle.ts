@@ -1829,8 +1829,8 @@ WHAT .FINGERPRINTIGNORE IS FOR
   in a checkout whose project code you trust. The parity check makes a
   temporary git worktree of HEAD; before it runs, doctor removes the leftover
   ones of ended Stim processes and unregisters them in the repository they
-  were created for. Untracked, non-gitignored native files can move the key on
-  one machine and not another.
+  were created for. Untracked native files can move the key on one machine
+  and not another.
 
 PREDICTING THE NEXT BUILD (--plan)
   \`stim ios --plan\` and \`stim android --plan\` say whether the next run is a
@@ -1928,9 +1928,9 @@ WHAT THE KEY COUNTS
   pnpm patch), or build it with \`--no-build-cache --remote-build local\`;
   --no-build-cache alone can place the build on another machine, which
   installs from the lockfile and builds without the edit. That fresh build is
-  stored under the unchanged key, so every worktree reuses it, edit included,
-  until the dependency's version or patches change; undo the edit with another
-  --no-build-cache build.
+  stored under the unchanged key and handed to any cache provider, so every
+  worktree reuses it, edit included, until the dependency's version or
+  patches change; undo the edit with another --no-build-cache build.
 
   A patch-package postinstall caches only when patch-package runs directly
   with a literal patch directory and supported error flags, alone or in a &&
@@ -1996,9 +1996,10 @@ THE KEY CAN MOVE MID-RUN
   android.package that \`expo prebuild\` adds to a static app.json lacking
   one. Stim also stores nothing when a later fingerprint cannot be computed.
   In every skipped case nothing goes to the local cache, a provider or a
-  remote upload, fingerprint and cacheKey are null in the result and
-  lastBuild (unavailable cache information, not an install failure), and the
-  next run regenerates a CNG directory from the edited config.
+  remote upload, and fingerprint and cacheKey are null in the result and
+  lastBuild (unavailable cache information, not an install failure). After a
+  config edit, the prebuild record never takes the edited hash, so the next
+  run regenerates a CNG directory from the edited config.
 
 A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   Stim hashes the app config instead, so the directory must come from that
@@ -2007,13 +2008,15 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   changed is updated in place with \`expo prebuild --no-clean\` (plain
   \`expo prebuild\` before Expo SDK 57; with an unreadable expo version no
   flag is passed, and SDK 57+ then regenerates it) before pods and the
-  compile. On iOS, \`pod install\` then reuses the existing ios/Pods:
+  compile. On iOS, \`pod install\` then always runs and reuses the existing
+  ios/Pods, so only changed pods are reinstalled:
 
     prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
     pods        prebuild updated ios/ in place -> installed with \`pod install\` (14s)
 
-  An offloaded build regenerates the other machine's copy with --clean and a
-  full \`pod install\`.
+  An offloaded build still regenerates the other machine's copy with --clean
+  and a full \`pod install\`, because deleting your local directory does not
+  reach it.
 
   An in-place prebuild does not undo what earlier config wrote. Delete the
   gitignored directory (\`rm -rf ios\` or \`rm -rf android\` in the workspace)
@@ -2819,8 +2822,8 @@ THE OPTION SURFACE
   worktrees.
 
 DEVICE SLOTS
-  --slot <name> on ios or android keeps another simulator, emulator or
-  physical device in the same workspace. A name is a reusable identity, not a
+  --slot <name> on ios or android keeps any number of simulators, emulators
+  or physical devices in the same workspace. A name is a reusable identity, not a
   model: two slots can request identical models. A slot has one target per
   platform; omitting the flag selects default and keeps the workspace's
   existing assignment. Names use 1-64 letters, digits, underscores or
@@ -2890,10 +2893,11 @@ DEVICE MODEL, RUNTIME AND SYSTEM IMAGE
   --runtime a different iOS version, Stim refuses rather than booting the
   wrong one: give the new device its own --slot, or reap the current one with
   \`stim worktree remove\` (or \`stim gc\`) and run \`stim ios\` again.
-  --device-profile and an explicit --system-image refuse the same way for an
-  AVD of another profile or image, unless that AVD never finished a boot:
-  Stim then deletes it through owned-device teardown and creates the
-  requested one. The ios.runtime and android.systemImage settings apply at
+  --device-profile refuses the same way for an AVD of another profile. An
+  explicit --system-image that names another image than this workspace's AVD
+  refuses too, unless that AVD never finished a boot (for example one made
+  from an image its profile cannot boot): Stim then deletes it through
+  owned-device teardown and creates the requested one. The ios.runtime and android.systemImage settings apply at
   creation only. --device-profile pixel_fold or resizable on an image without
   foldable support (SupportPixelFold in its advancedFeatures.ini) refuses
   with STIM_BAD_ARG before anything is created and names an installed image
@@ -2901,7 +2905,9 @@ DEVICE MODEL, RUNTIME AND SYSTEM IMAGE
 
   On an eas/proxy run (--remote, ios.remote or android.remote), --runtime,
   --system-image and --device-profile refuse with STIM_BAD_ARG, because the
-  backend picks them, and the matching settings are ignored. Proxy also
+  backend picks them. The ios.deviceType, ios.runtime, android.systemImage
+  and android.deviceProfile settings do not refuse there; the run ignores
+  them, even on eas, which honors only the --device-type flag. Proxy also
   refuses --device-type; eas passes it to \`eas simulator:start --device\`,
   unchecked against local runtimes, and refuses with STIM_BAD_ARG when
   eas-cli is older than 22.2.0. A recorded EAS session still running another

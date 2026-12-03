@@ -392,19 +392,19 @@ test('short lock recovery leaves a dead owner to the claim and names no director
 });
 
 test('the rendered guide carries the warm --refresh contract, not just its source', () => {
-  const options = renderSection('lifecycle', 'worktrees');
-  assert(options);
-  expect(options).toMatch(/--refresh.*WRITES TO THE SOURCE CHECKOUT/s);
-  expect(options).toContain('never switches branches');
-  expect(options).toContain('keyed on the repository root');
+  const worktrees = renderSection('lifecycle', 'worktrees');
+  assert(worktrees);
+  expect(worktrees).toMatch(/--refresh.*WRITES TO THE SOURCE CHECKOUT/s);
+  expect(worktrees).toContain('never switches branches');
+  expect(worktrees).toContain('keyed on the repository root');
   expect(renderSection('lifecycle', 'options')).toMatch(/worktree warm {4}--refresh/);
   expect(renderTopic('settings')).toContain('worktree.defaultBranch');
   expect(renderSection('errors', 'STIM_LOCK_TIMEOUT')).toContain('warm-locks');
   // The refusal is on the unflagged path, so the plain-warm contract has to name it where a waiter looks.
-  expect(options).toContain('STIM_DEPS_INCOMPLETE');
+  expect(worktrees).toContain('STIM_DEPS_INCOMPLETE');
   for (const code of [CLAIM_REFUSED, CLAIM_UNAVAILABLE]) {
     expect(renderSection('errors', 'warm')).toContain(code);
-    expect(options).toContain(code);
+    expect(worktrees).toContain(code);
   }
 });
 
@@ -773,11 +773,11 @@ test('the reload payload guide distinguishes dispatch from observed completion',
 });
 
 test('warm guidance protects existing entries and tracked changes', () => {
-  const options = renderSection('lifecycle', 'worktrees');
-  assert(options);
-  expect(options).toMatch(/existing\s+ignored directory such as node_modules is skipped WHOLE/i);
-  expect(options).toMatch(/dangling symlinks/);
-  expect(options).toMatch(/does not copy tracked changes/);
+  const worktrees = renderSection('lifecycle', 'worktrees');
+  assert(worktrees);
+  expect(worktrees).toMatch(/existing\s+ignored directory such as node_modules is skipped WHOLE/i);
+  expect(worktrees).toMatch(/dangling symlinks/);
+  expect(worktrees).toMatch(/does not copy tracked changes/);
 });
 
 test('temporary storage guidance names the override and Git visibility boundary', () => {
