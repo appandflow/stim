@@ -82,7 +82,7 @@ export function readGuides(input: GradeInput, guides: string[]): Check[] {
           each.exitCode === 0 &&
           each.stdoutBytes > 0 &&
           startsWith(each.argv.slice(1), guide.split(' ')) &&
-          !isHelp(each.argv),
+          !asksHelpOrVersion(each.argv),
       ),
     ),
   );
