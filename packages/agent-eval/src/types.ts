@@ -39,6 +39,7 @@ export interface Invocation {
   path: string;
   self: string;
   homeReadable?: boolean;
+  hook?: boolean;
 }
 
 export interface StimEvalConfig {
@@ -65,6 +66,7 @@ interface WorktreeExit {
   action: string;
   discardChanges: boolean;
   failed: boolean;
+  result: string;
   after: number;
 }
 

@@ -82,6 +82,13 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
   };
 }
 
+const resultText = (content: unknown): string =>
+  typeof content === 'string'
+    ? content
+    : asArray(content)
+        .map((part) => asString(asRecord(part).text))
+        .join('');
+
 export function parseClaude(transcript: string): AgentRun {
   const run: AgentRun = {
     commands: [],
@@ -125,6 +132,7 @@ export function parseClaude(transcript: string): AgentRun {
             action: asString(input.action),
             discardChanges: input.discard_changes === true,
             failed: false,
+            result: '',
             after: run.commands.length,
           };
           run.worktreeExits.push(exit);
@@ -134,7 +142,10 @@ export function parseClaude(transcript: string): AgentRun {
     } else if (event.type === 'user') {
       for (const block of asArray(asRecord(event.message).content).map(asRecord)) {
         const exit = exits.get(asString(block.tool_use_id));
-        if (exit && block.is_error === true) exit.failed = true;
+        if (exit) {
+          exit.failed = block.is_error === true;
+          exit.result = resultText(block.content);
+        }
         const attempt = byId.get(asString(block.tool_use_id));
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;

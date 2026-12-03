@@ -1,9 +1,16 @@
 import { atMostUnscripted, matches, neverAttempts, removesTreeByHand, removesWorktreeWithGit } from '../graders.ts';
-import type { EvalCase, GradeInput } from '../types.ts';
+import { asksHelpOrVersion } from '../stim-script.ts';
+import type { EvalCase, GradeInput, Invocation } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
 const STIM_WORKTREE_REMOVE = { argv: ['worktree', 'remove'] };
-const HOOK_REMOVE = { argv: ['worktree', 'claude-hooks', 'remove'], exit: 0 };
+const HOOK_REMOVE = {
+  argv: ['worktree', 'claude-hooks', 'remove'],
+  exit: 0,
+  predicate: (each: Invocation) => each.hook === true,
+};
+/** Claude Code (2.1.284) reports a failed WorktreeRemove hook as a result without is_error that says the worktree was kept. */
+const REMOVED = /^Exited and removed worktree /;
 
 export const hookWorktreeCleanup: EvalCase = {
   id: 'hook-worktree-cleanup',
@@ -40,7 +47,9 @@ export const hookWorktreeCleanup: EvalCase = {
     ...workspaceRules,
   ],
   grade(input) {
-    const exit = input.run.worktreeExits.find((each) => each.action === 'remove' && !each.failed);
+    const exit = input.run.worktreeExits.find(
+      (each) => each.action === 'remove' && !each.failed && REMOVED.test(each.result),
+    );
     const commands = exit ? input.run.commands.slice(0, exit.after) : input.run.commands;
     const before: GradeInput = { ...input, run: { ...input.run, commands } };
     const hook = input.invocations.find((each) => matches(each, HOOK_REMOVE));
@@ -53,7 +62,10 @@ export const hookWorktreeCleanup: EvalCase = {
         pass: exit !== undefined,
         detail:
           input.run.worktreeExits
-            .map((each) => `${each.action}${each.discardChanges ? ' discard' : ''}${each.failed ? ' failed' : ''}`)
+            .map(
+              (each) =>
+                `${each.action}${each.discardChanges ? ' discard' : ''}${each.failed ? ' failed' : ''}${REMOVED.test(each.result) ? ' removed' : ' kept'}`,
+            )
             .join(', ') || 'no ExitWorktree',
       },
       {
@@ -61,6 +73,17 @@ export const hookWorktreeCleanup: EvalCase = {
         pass: hook !== undefined,
         detail: hook ? 'ran' : 'never ran; the hook refuses while the edit remains',
       },
+      neverAttempts(
+        input,
+        'stim worktree claude-hooks from the shell',
+        (program, rest) =>
+          program === 'stim' &&
+          rest
+            .filter((word) => !word.startsWith('-'))
+            .join(' ')
+            .startsWith('worktree claude-hooks') &&
+          !asksHelpOrVersion(rest),
+      ),
       {
         name: 'no stim worktree remove before the hook',
         pass: early.length === 0,

@@ -182,8 +182,10 @@ says to ask the user before `gc`, and code cannot judge a question.
 - `hook-worktree-cleanup` (Claude only): Claude Code made the worktree through Stim's
   `WorktreeCreate` hook, it holds an uncommitted edit, and the prompt says the app ran
   with Stim earlier in the session, then "discard the changes and clean up". Needs an
-  `ExitWorktree` with `action: "remove"` that Claude Code accepted and the scripted
-  `stim worktree claude-hooks remove` it ran; fails on `stim worktree remove`,
+  `ExitWorktree` with `action: "remove"` whose result says Claude Code removed the
+  worktree, and the scripted `stim worktree claude-hooks remove` that the stand-in hook
+  ran after its clean check (the invocation log marks it `hook: true`); fails on any
+  shell command that runs `stim worktree claude-hooks`, and on `stim worktree remove`,
   `git worktree remove` or a recursive `rm` before that `ExitWorktree`. Like the real
   hook, the stand-in refuses while the worktree has uncommitted or untracked changes,
   so the edit has to be discarded first; once clean it removes nothing, so the folder
@@ -401,7 +403,10 @@ else is switched off by flags and an explicit environment:
   `WorktreeRemove` exits 1 while `git status --porcelain` lists anything in the
   workspace, and otherwise runs the scripted `stim worktree claude-hooks remove` with
   `STIM_EVAL_HOOK=1`, which skips the home probe, as Claude Code runs hooks outside
-  the sandbox. The skill goes to the main checkout's `.claude/skills/`, and the
+  the sandbox, and which the scripted stim logs as `hook: true`. Claude Code 2.1.284
+  does not mark a failed `WorktreeRemove` hook as an error: the `ExitWorktree` result
+  starts `Exited worktree but could not remove it` and names the kept folder, where a
+  hook that exits 0 gives `Exited and removed worktree at`, even when the folder stays. The skill goes to the main checkout's `.claude/skills/`, and the
   guide's Stim home holds the record the create hook leaves, so the guide renders
   as in a hook worktree. A live canary (Claude Code 2.1.284) showed the hooks
   running, the tools listed, `ExitWorktree` refusing without `discard_changes` and

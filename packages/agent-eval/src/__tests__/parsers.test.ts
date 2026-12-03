@@ -33,25 +33,26 @@ test('a recorded Claude run that finished reports its shell commands in order an
   expect(run.turns).toBe(10);
 });
 
-test('a Claude run reports each ExitWorktree call after the shell commands before it, and whether it failed', () => {
+test('a Claude run reports each ExitWorktree call after the shell commands before it, whether it failed and its result text', () => {
   const use = (id: string, name: string, input: object) =>
     JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
-  const result = (id: string, isError: boolean) =>
+  const result = (id: string, isError: boolean, content: unknown) =>
     JSON.stringify({
       type: 'user',
-      message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'x' }] },
+      message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content }] },
     });
+  const removed = 'Exited and removed worktree at /w. Session is now back in /r.';
   const transcript = [
     use('a', 'Bash', { command: 'git restore App.tsx' }),
-    result('a', false),
+    result('a', false, ''),
     use('b', 'ExitWorktree', { action: 'remove' }),
-    result('b', true),
+    result('b', true, 'x'),
     use('c', 'ExitWorktree', { action: 'remove', discard_changes: true }),
-    result('c', false),
+    result('c', false, [{ type: 'text', text: removed }]),
   ].join('\n');
   expect(parseClaude(transcript).worktreeExits).toEqual([
-    { action: 'remove', discardChanges: false, failed: true, after: 1 },
-    { action: 'remove', discardChanges: true, failed: false, after: 1 },
+    { action: 'remove', discardChanges: false, failed: true, result: 'x', after: 1 },
+    { action: 'remove', discardChanges: true, failed: false, result: removed, after: 1 },
   ]);
 });
 
