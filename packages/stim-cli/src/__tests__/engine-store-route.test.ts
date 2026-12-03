@@ -86,10 +86,16 @@ describe('route', () => {
     );
   });
 
-  it('runs stim plugin in place, so a plugin is tested by the kit of the stim its author installed', () => {
+  it('runs stim plugin test in place, so a plugin is tested by the kit of the stim its author installed', () => {
     expect(
       route(input({ version: '1.51.0', kind: 'project' }, {}, { args: ['node', 'stim', 'plugin', 'test', '.'] })),
     ).toEqual({ run: 'own', note: null });
+  });
+
+  it('runs the plugin store commands in the engine, which has them when an older copy does not', () => {
+    expect(
+      route(input({ version: '1.49.0' }, {}, { args: ['node', 'stim', 'plugin', 'add', '@scope/plugin'] })).run,
+    ).toBe('engine');
   });
 
   it('lets a pin beat a newer copy and names both remedies', () => {

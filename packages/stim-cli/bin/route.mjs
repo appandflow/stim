@@ -51,7 +51,7 @@ export function route({ args, copy, current, staged, node, failed = null, now = 
   }
   // compat end
   if (typeof current.dir !== 'string' || !Array.isArray(current.node)) return unreadable;
-  const inPlace = args[2] === 'serve' || args[2] === 'plugin';
+  const inPlace = args[2] === 'serve' || (args[2] === 'plugin' && args[3] === 'test');
   if (copy.kind === 'development' || inPlace)
     return {
       run: 'own',
