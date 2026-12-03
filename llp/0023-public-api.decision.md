@@ -255,6 +255,19 @@ release like the other two.
   for a rejected name, `stim plugin list` printing an entry as the setting
   holds it, and never rewriting a stored entry to the other form are choices
   of the pull request that added them, not the maintainer's words.
+- Each `packages/plugin-<name>` is also a publishable npm package under its
+  package name, with its own version line, independent of Stim's: Exact and
+  Godot start at 1.0.0. Its `files` lists the plugin's files plus `README.md`
+  and `LICENSE`, and a test checks that `pnpm pack` holds exactly
+  `package.json` and those files. The stim build copies the same list into
+  `dist/plugins/<name>`, so the shipped directory and the npm tarball hold the
+  same files until Stim stops shipping plugins.
+  Maintainer decision: "Go with all four", 2026-12-01
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)),
+  whose fourth part keeps the plugins in this repository, published as
+  `@stim-cli/plugin-*` with their own versions.
+  Maintainer decision: "Both 1.0.0", 2026-12-01
+  ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
 - A match with no `targets` has no platform and answers every operation with
   a problem. A plugin cannot declare a bundled integration's id or one an
   earlier entry holds.

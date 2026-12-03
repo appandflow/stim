@@ -1,7 +1,6 @@
 {
   "name": "@stim-cli/plugin-exact",
   "version": "1.0.0",
-  "private": true,
   "description": "Stim project plugin that recognizes Exact apps and builds and runs them on iOS simulators",
   "license": "MIT",
   "repository": {
@@ -13,7 +12,9 @@
     "exact-plugin.mjs",
     "offload.mjs",
     "outputs.mjs",
-    "toolchain.mjs"
+    "toolchain.mjs",
+    "README.md",
+    "LICENSE"
   ],
   "type": "module",
   "stimPlugin": {

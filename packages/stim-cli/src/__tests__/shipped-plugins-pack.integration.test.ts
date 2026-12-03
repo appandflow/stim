@@ -1,4 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +16,7 @@ import { stimBuildId } from '@stim-cli/core/state';
 import { copyShippedPlugins } from '../../build-plugins.ts';
 import { removeTree, seal, selfTest } from '../engine-store/tree.ts';
 import { getExecutor } from '../exec.ts';
+import { shippedPluginSources } from '../shipped-plugins.ts';
 import { machineCopy } from './fixtures/machine-copy.ts';
 
 const PACKAGE_COMMAND_TIMEOUT_MS = 60_000;
@@ -103,3 +114,22 @@ test('the incoming self-test rejects a staged package that an older worker can s
   expect(stimBuildId(dist)).toBe(build);
   await expect(selfTest(root, build)).rejects.toThrow(/Shipped plugin digest does not match/);
 }, 60_000);
+
+test(
+  'each plugin package packs exactly its package.json and its declared files',
+  async () => {
+    const sources = shippedPluginSources(fileURLToPath(new URL('../../../', import.meta.url)));
+    expect(sources.size).toBeGreaterThan(0);
+    for (const dir of sources.values()) {
+      const { files }: { files: string[] } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+      const packed: { files: { path: string }[] } = JSON.parse(
+        await getExecutor().runFileAsync('pnpm', ['pack', '--dry-run', '--json'], {
+          cwd: dir,
+          timeoutMs: PACKAGE_COMMAND_TIMEOUT_MS,
+        }),
+      );
+      expect(packed.files.map((file) => file.path).toSorted()).toEqual(['package.json', ...files].toSorted());
+    }
+  },
+  ROUND_TRIP_TIMEOUT_MS,
+);
