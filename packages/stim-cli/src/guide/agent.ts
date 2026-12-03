@@ -225,7 +225,7 @@ Run from the workspace that launched the affected app (for React Native or
 Expo, the directory whose package.json depends on react-native or expo):
 
   stim logs --errors                     errors since the last launch
-  stim logs --since 10m --level warn     a time window and a minimum level
+  stim logs --errors --since 10m         errors in the last 10 minutes
   stim logs --source device --grep <re>  the owned device's output
   stim logs --help                       every filter
 
