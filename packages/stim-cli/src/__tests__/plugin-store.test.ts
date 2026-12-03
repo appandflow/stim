@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -17,6 +18,7 @@ import { pluginInstallFolder, settingValueError } from '@stim-cli/core/state';
 import { removeTree } from '../engine-store/tree.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { readProjectPlugins } from '../integrations/plugin-projects.ts';
+import { projectRegistry } from '../integrations/projects.ts';
 import { pluginRefFindings } from '../plugin-refs.ts';
 import { processContext } from '../cli-operation.ts';
 import { addPlugin, removePlugin, snapshotPluginInstall, updatePlugins } from '../plugin-store.ts';
@@ -482,6 +484,38 @@ test('an alias resolves to its npm install, and with none is refused with the co
       project: expect.objectContaining({ id: 'godot' }),
       problem: null,
     });
+});
+
+test('a legacy godot entry keeps its id from a later directory until add installs the package, which then serves the project', async () => {
+  const godot = (name: string, version: string) => ({
+    name,
+    version,
+    stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+  });
+  const game = join(realpathSync(base), 'game');
+  const clone = join(base, 'stim-plugin-godot');
+  mkdirSync(game);
+  mkdirSync(clone);
+  writeFileSync(join(game, 'project.godot'), '');
+  writeFileSync(join(clone, 'package.json'), JSON.stringify(godot('stim-plugin-godot', '1.0.0')));
+  setPlugins(['godot', clone]);
+
+  expect(readProjectPlugins(['godot', clone], new Map())[1]).toMatchObject({
+    project: null,
+    problem: 'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot, which is not installed',
+  });
+  expect(projectRegistry.projectProblem(game, 'android')?.remedy).toContain('stim plugin add @stim-cli/plugin-godot');
+
+  published['@stim-cli/plugin-godot'] = {
+    latest: '1.0.0',
+    versions: { '1.0.0': godot('@stim-cli/plugin-godot', '1.0.0') },
+  };
+  await addPlugin('@stim-cli/plugin-godot', storeOptions());
+
+  expect(config()).toEqual(['@stim-cli/plugin-godot@1.0.0', clone]);
+  expect(projectRegistry.projectProblem(game, 'android')?.message).toBe(
+    `The plugin @stim-cli/plugin-godot recognises ${game} as a Godot project and adds no build or run for it.`,
+  );
 });
 
 test('plugins takes package entries with an exact version and refuses ranges', () => {

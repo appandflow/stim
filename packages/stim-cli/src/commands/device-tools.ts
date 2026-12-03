@@ -7,7 +7,7 @@ import { deviceSlotKey, deviceSlotPlatforms, parseDeviceSlotOption } from '../de
 import { listAllIosSimsAsync, resolveOwnedIosSim } from '../devices/ios.ts';
 import { readRemoteSession, readWorkspaceLaunches } from '../stimd/metro/state.ts';
 import { getProject, type ProjectRecord } from '../workspace/config.ts';
-import { findProjectRoot, NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 
 type ToolPlatform = 'ios' | 'android';
@@ -554,7 +554,7 @@ export async function runDeviceTool(
   };
   if ('code' in request) return report(request);
   const root = d.findProjectRoot(opts.cwd ?? process.cwd());
-  if (!root) return report(NO_PROJECT_REFUSAL);
+  if (!root) return report(noProjectRefusal(opts.cwd ?? process.cwd()));
   let target: Awaited<ReturnType<typeof resolveToolTarget>>;
   try {
     target = await resolveToolTarget(request.platform, opts.slot ?? 'default', root, d);

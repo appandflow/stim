@@ -44,7 +44,7 @@ beforeEach(() => {
   writeFileSync(join(root, 'app.json'), '{}');
 });
 
-/** Runs `use` with the Exact app at `root` as the shipped exact plugin serves it, in one iOS operation. */
+/** Runs `use` with the Exact app at `root` as the installed exact plugin serves it, in one iOS operation. */
 function withExact<T>(use: (project: IosProject) => Promise<T>): Promise<T> {
   const selected = projectRegistry.selectIos(root);
   if (!('load' in selected)) throw new Error(selected.problem.message);

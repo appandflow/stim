@@ -35,6 +35,7 @@ export function knownWithFixture(
   const fixture: KnownPlugin = {
     package: '@stim-cli/plugin-fixture',
     name: 'fixture',
+    id: 'fixture',
     title: 'Fixture',
     markers: [FIXTURE_MARKER],
     keepWhole,

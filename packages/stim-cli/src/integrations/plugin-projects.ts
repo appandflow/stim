@@ -68,6 +68,10 @@ function stamp(path: string): string {
   }
 }
 
+function manifestStamp(dir: string): string {
+  return dir === '' ? 'absent' : stamp(join(dir, 'package.json'));
+}
+
 function configuredReferences(): unknown[] {
   try {
     const { value } = machineSettingValue(PLUGINS_SETTING, {
@@ -167,7 +171,12 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       source,
       ...(install ? { install } : {}),
     });
-    if (unusable !== null) return rejected(unusable);
+    if (unusable !== null) {
+      // @ref LLP 0023#plugins-installed-from-npm -- a known plugin's entry holds its project id while it is not usable
+      const known = KNOWN_PLUGINS.find((each) => each.package === pkg);
+      if (known && !taken.has(known.id)) taken.set(known.id, `the plugin ${known.package}, which is not installed`);
+      return rejected(unusable);
+    }
     const earlier = pkg === null ? undefined : named.get(pkg);
     if (earlier !== undefined) return rejected(`The earlier entry ${earlier} already turns on the plugin ${pkg}`);
     if (pkg !== null) named.set(pkg, reference);
@@ -212,11 +221,11 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
     snapshot?.configPath === configPath &&
     snapshot.configStamp === configStamp &&
     snapshot.storeStamp === storeStamp &&
-    snapshot.entries.every((entry, index) => stamp(join(entry.dir, 'package.json')) === snapshot?.manifestStamps[index])
+    snapshot.entries.every((entry, index) => manifestStamp(entry.dir) === snapshot?.manifestStamps[index])
   )
     return snapshot.entries;
   const dirs = configStamp === 'absent' ? [] : pluginDirs(configuredReferences());
-  const manifestStamps = dirs.map(({ dir }) => stamp(join(dir, 'package.json')));
+  const manifestStamps = dirs.map(({ dir }) => manifestStamp(dir));
   const entries = readDirs(dirs, bundled);
   snapshot = { configPath, configStamp, storeStamp, manifestStamps, entries };
   return entries;

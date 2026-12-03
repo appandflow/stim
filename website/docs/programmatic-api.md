@@ -239,7 +239,7 @@ a native process with no Metro. `stim android --variant release` runs the
 #### A macOS build
 
 A manifest that declares `kinds.project` 2 can add `targets.macos`, the same
-command shape writing an app bundle. The Godot plugin declares:
+command shape writing an app bundle. `@stim-cli/plugin-godot` 1.1.0 and later declare:
 
 ```json
 "macos": {
@@ -535,9 +535,9 @@ cleanOutput(dir, { dryRun }) {
 
 Install it with `stim plugin add @stim-cli/plugin-godot` and run Stim from
 the folder that holds `project.godot`. `stim status` names it a Godot project, `stim android`
-exports it and runs it on the workspace's emulator, `stim macos` exports it
-and runs it on this Mac (what that needs is in
-[A macOS build](#a-macos-build)), and `stim ios` and `stim start` refuse with a
+exports it and runs it on the workspace's emulator, with `@stim-cli/plugin-godot`
+1.1.0 or later `stim macos` exports it and runs it on this Mac (what that
+needs is in [A macOS build](#a-macos-build)), and `stim ios` and `stim start` refuse with a
 message that names Godot. What the project and the machine need for Android:
 
 - An export preset named `Android` in `export_presets.cfg`, with
@@ -593,7 +593,7 @@ checks the manifest and the module's path without importing the module.
 
 <PromptBox
 title="Add a project type"
-response={`plugins now lists @stim-cli/plugin-godot at the version it installed. stim plugin list shows it as project 2, and stim status names this folder a Godot project.`}
+response={`plugins now lists @stim-cli/plugin-godot at the version it installed. stim plugin list shows it accepted, and stim status names this folder a Godot project.`}
 
 >
 

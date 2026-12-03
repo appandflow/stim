@@ -309,8 +309,8 @@ release like the other two.
 - Each `packages/plugin-<name>` is a publishable npm package under its
   package name, with its own version line, independent of Stim's: Exact and
   Godot start at 1.0.0. Its `files` lists the plugin's files plus `README.md`
-  and `LICENSE`, and the release workflow checks the tarball `pnpm pack`
-  makes before it publishes.
+  and `LICENSE`, and a test checks that `pnpm pack` holds exactly
+  `package.json` and those files.
   Maintainer decision: "Go with all four", 2026-12-01
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)),
   whose fourth part keeps the plugins in this repository, published as
@@ -632,7 +632,10 @@ keeps the working folder.
   another package. The last two name the installed version, the newest by
   semver when a failed run left two. An entry with no install is
   a rejected entry whose problem names the `stim plugin add` command with the
-  full package. A short name maps to a package through `known-plugins.ts`;
+  full package. An entry that names a known plugin and has no usable install
+  still holds that plugin's project id, so a later entry declaring the same
+  id stays rejected, as it was while Stim shipped the plugin, and
+  `stim plugin add` can then replace the entry. A short name maps to a package through `known-plugins.ts`;
   one that names no plugin there is rejected with the advice to add the
   plugin by its full npm package name, never `stim plugin add` of an
   unscoped package of that name.
@@ -746,7 +749,11 @@ words: a short name or package with no install is refused with the
 the decision "once plugin is installed its fine" above allows; a build
 machine refuses a plugin build request without an integrity, since only a
 client built before #6871 sends one and that client's own build runs the job
-([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); and the engine
+([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a known plugin's
+entry with no install keeping its project id; `stim plugin add` writing
+`<package>@<version>` for known plugins too, per "package@version, pin
+allowed" above, with the short name documented as the form both this and
+older releases read; and the engine
 store no longer recomputes a plugin digest when it seals a build, since
 2.2.0 and 2.3.0 builds check their own in their self-test.
 

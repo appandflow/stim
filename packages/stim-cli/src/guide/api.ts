@@ -349,7 +349,7 @@ stim plugin add installed from npm, as <package>@<version> or by package
 name, or a plugin directory by absolute path (a leading ~ is the home
 folder). stim plugin add writes the entry. A @stim-cli/plugin-<name>
 package may also be named by <name>, its short form. @stim-cli/plugin-godot
-(godot) builds Godot projects for Android and macOS, and
+(godot) builds Godot projects for Android, and for macOS from 1.1.0, and
 @stim-cli/plugin-exact (exact) builds Exact apps for iOS; neither ships
 inside stim. A package or short name with no install is a rejected entry
 that names its stim plugin add command.
@@ -460,7 +460,8 @@ the Compatibility renderer. There is no iOS target: Godot's official iOS
 templates ship an x86_64-only simulator library (godotengine/godot#118161),
 and iOS 27 simulators run arm64 only.
 
-stim macos runs --export-debug macOS: it needs a preset named macOS with
+With @stim-cli/plugin-godot 1.1.0 or later, stim macos runs --export-debug
+macOS: it needs a preset named macOS with
 application/bundle_identifier, the same import_etc2_astc setting and the macOS
 template. Its override.cfg resource gives each worktree its own user:// on
 Godot 4.6 or later, which stim worktree remove leaves:

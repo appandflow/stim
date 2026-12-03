@@ -104,7 +104,7 @@ test('RN admission is independent of advertised platforms and composes with Swif
   expect(projectRegistry.projectProblem(dir, 'android')).toBeNull();
 });
 
-test('an Exact app needs the shipped exact plugin, which then serves iOS only, while an Expo app.json stays React Native', () => {
+test('an Exact app needs the exact plugin installed, which then serves iOS only, while an Expo app.json stays React Native', () => {
   const exact = join(dir, 'exact');
   write(join(exact, 'package.json'), JSON.stringify({ name: 'shop', private: true }));
   write(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, host: { ios: {} } }));

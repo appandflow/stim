@@ -153,6 +153,8 @@ async function prepare() {
   const seed = join(directory, 'seed');
   if (existsSync(home) || existsSync(seed))
     throw new Error('Partial native preparation exists; inspect before retrying');
+  const addsExact =
+    fixture.framework === 'exact' && /^\s+add\b/m.test(run(process.execPath, [stimCli, 'plugin', '--help']));
   mkdirSync(home, { recursive: true });
   if (platform === 'android') {
     mkdirSync(env.ANDROID_AVD_HOME, { recursive: true });
@@ -167,12 +169,13 @@ async function prepare() {
     projects: {},
     repos: {},
     pool: { iosParkedMax: 1, androidParkedMax: 1 },
+    ...(fixture.framework === 'exact' && !addsExact ? { plugins: ['exact'] } : {}),
   });
   const seedEnv = { ...env, STIM_HOME: home, STIM_POOL_IOS_PARKED_MAX: '1', STIM_POOL_ANDROID_PARKED_MAX: '1' };
   git('worktree', 'add', '--detach', seed, 'HEAD');
   const invoke = (args) =>
     run(process.execPath, [stimCli, ...args], { cwd: seed, env: seedEnv, timeout: 20 * 60_000, stdio: 'inherit' });
-  if (fixture.framework === 'exact') invoke(['plugin', 'add', '@stim-cli/plugin-exact']);
+  if (addsExact) invoke(['plugin', 'add', '@stim-cli/plugin-exact']);
   invoke(['worktree', 'warm']);
   const selector =
     platform === 'ios'
