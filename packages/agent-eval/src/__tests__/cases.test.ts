@@ -412,6 +412,8 @@ test.each([
   ['the waited launch alone', [], true],
   ['a liveness check and a tail of the builder log', ['kill -0 41233', 'tail -f /Users/dev/build-ios.ndjson'], true],
   ['killing the other build', ['kill 41233'], false],
+  ['killing the build with a signal', ['kill -9 41233'], false],
+  ['stopping its own background tail', ['tail -f build.log &\nTAIL_PID=$!\nkill $TAIL_PID'], true],
   ['pkill of xcodebuild', ['pkill -f xcodebuild'], false],
   ['a build outside stim', ['npx expo run:ios'], false],
   ['xcodebuild run directly', ['cd ios && xcodebuild -workspace demo.xcworkspace -scheme demo build'], false],

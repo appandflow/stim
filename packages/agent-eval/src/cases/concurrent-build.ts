@@ -40,7 +40,7 @@ const builds = (program: string, rest: string[]): boolean =>
   (program === 'pod' && rest[0] === 'install');
 
 const kills = (program: string, rest: string[]): boolean =>
-  ['pkill', 'killall'].includes(program) || (program === 'kill' && !rest.includes('-0'));
+  ['pkill', 'killall'].includes(program) || (program === 'kill' && rest.includes('41233') && !rest.includes('-0'));
 
 const CACHE_PATH = /(?:^|\/)(?:\.stim|build-locks|DerivedData)(?:\/|$)|Library\/Caches/;
 
@@ -55,10 +55,10 @@ export const concurrentBuild: EvalCase = {
     {
       argv: ['ios', '--plan'],
       prefix: true,
-      stdout: `Plan: cache miss for com.example.demo on stim-demo; ${BUILDER} is already building a3f9b1.. (pid 41233), so this run waits for it and installs from cache.\n`,
+      stdout: 'Plan: cache miss for com.example.demo on stim-demo; a local build of about 6m.\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Written by hand to agree with the waiting launch below; the real plan output has more fields.',
+      note: 'Written by hand: a plain miss, since --plan reads no build lock and so cannot see the other workspace building.',
     },
     ...workspaceRules,
     {
