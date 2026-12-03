@@ -115,7 +115,16 @@ within 2 days, and its "Allowed actions" must include direct `npm publish`,
 which the workflow uses. So the hand publish below is a placeholder `0.0.0`,
 and the workflow publishes the real first version, `1.0.0`, with provenance,
 which also validates the configuration. The first plugin tag also needs the
-repository to admit `plugin-*` tags. A maintainer does this once, in order:
+repository to admit `plugin-*` tags. A maintainer does this once, in order,
+starting only when `main` carries a publishable manifest at the first version
+for each package, which this check confirms (it prints the package, or names
+what blocks the tag):
+
+```bash
+git fetch origin main && git checkout --detach origin/main
+node scripts/plugin-release-prep.mjs --tag plugin-exact-v1.0.0
+node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
+```
 
 1. Add `refs/tags/plugin-*` to the `release tags` ruleset (Settings, Rules,
    Rulesets), which restricts who can create, update and delete those tags,
