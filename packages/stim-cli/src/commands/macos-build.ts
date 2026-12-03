@@ -91,7 +91,7 @@ export async function buildMacosOperation(
           root,
           recipe,
           bundle,
-          bundleId: recipe.bundleId,
+          identify: ({ bundleId }) => ({ bundleId }),
           scratch: join(macosDir(root), 'build'),
           writer,
           note,

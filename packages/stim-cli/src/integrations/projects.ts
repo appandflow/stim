@@ -177,7 +177,8 @@ export function projectPluginAt(root: string): { name: string; package: string }
     const { targets } = plugin.project;
     if (
       targets?.ios &&
-      moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!targets.android }).rootRefused
+      moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!(targets.android || targets.macos) })
+        .rootRefused
     )
       continue;
     return { name: plugin.project.name, package: plugin.package };

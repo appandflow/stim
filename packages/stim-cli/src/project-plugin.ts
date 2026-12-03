@@ -10,7 +10,7 @@ const PROJECT_API_VERSIONS: readonly number[] = [1, PROJECT_API_VERSION];
  * One build command of a project plugin target: the executable, then its arguments. The executable is an absolute
  * path or a bare command name that Stim finds on `PATH`, never a relative path, and on Windows a `.exe`. Stim runs
  * the list in the project root with no shell. An argument that is exactly `{root}` becomes the project root and one
- * that is exactly `{output}` becomes the file Stim expects the build to write; `{output}` appears exactly once, and
+ * that is exactly `{output}` becomes the path Stim expects the build to write; `{output}` appears exactly once, and
  * no other argument contains a `{name}`.
  */
 export type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
@@ -24,6 +24,24 @@ export interface ProjectPluginAndroidTarget {
     release?: ProjectPluginCommand;
     /** What the command writes at `{output}`: one signed, standalone APK. */
     output: 'apk';
+  };
+}
+
+/**
+ * The macOS build of a project plugin, `kinds.project` 2 only: `stim macos` runs it, then copies the app bundle it
+ * wrote into the workspace, gives the copy the workspace's bundle id, signs it ad hoc and launches it.
+ */
+export interface ProjectPluginMacosTarget {
+  build: {
+    /** The command `stim macos` runs. */
+    debug: ProjectPluginCommand;
+    /** A release command, read and checked; `stim macos` builds only `debug`. */
+    release?: ProjectPluginCommand;
+    /**
+     * What the command writes at `{output}`: one `.app` bundle. `{output}` is a path ending in `.app` in an empty
+     * folder Stim owns.
+     */
+    output: 'app';
   };
 }
 
@@ -50,10 +68,11 @@ export interface ProjectPluginManifest {
    * name one for the top-level `doctor` and the output members.
    */
   module?: string;
-  /** The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios`. */
+  /** The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios` and `macos`. */
   targets?: {
     android?: ProjectPluginAndroidTarget;
     ios?: ProjectPluginIosTarget;
+    macos?: ProjectPluginMacosTarget;
   };
   /** `kinds.project` 2 only: the build-output folders a project of this type owns. At most 8. */
   outputs?: readonly ProjectPluginOutput[];
@@ -394,7 +413,11 @@ function unknownKey(value: Record<string, unknown>, known: readonly string[]): s
 }
 
 // @ref LLP 0014#use-fixed-invocations -- the executable is an absolute path or a bare name, never a path into the checkout
-function readCommand(command: unknown, at: string): { command: ProjectPluginCommand } | { error: string } {
+function readCommand(
+  command: unknown,
+  at: string,
+  artifact: string,
+): { command: ProjectPluginCommand } | { error: string } {
   const [executable, ...args] = isStrings(command) ? command : [];
   if (!isStrings(command) || executable === undefined || command.includes(''))
     return {
@@ -417,7 +440,7 @@ function readCommand(command: unknown, at: string): { command: ProjectPluginComm
   return outputs === 1
     ? { command: [executable, ...args] }
     : {
-        error: `${at} names {output} as a whole argument ${outputs} times; the build writes its APK to exactly one {output}`,
+        error: `${at} names {output} as a whole argument ${outputs} times; the build writes its ${artifact} to exactly one {output}`,
       };
 }
 
@@ -430,18 +453,20 @@ function readTargets(
   if (targets === undefined) return {};
   if (!isJsonObject(targets)) return { error: `${at} must be an object` };
   const withIos = version === PROJECT_API_VERSION;
-  const target = unknownKey(targets, withIos ? ['android', 'ios'] : ['android']);
+  const target = unknownKey(targets, withIos ? ['android', 'ios', 'macos'] : ['android']);
   if (target !== undefined)
     return {
-      error: `${at} declares ${JSON.stringify(target)}; ${withIos ? 'android and ios are the targets' : 'android is the only target'} this stim builds`,
+      error: `${at} declares ${JSON.stringify(target)}; ${withIos ? 'android, ios and macos are the targets' : 'android is the only target'} this stim builds`,
     };
   const { android, ios } = targets;
   if (ios !== undefined && (!isJsonObject(ios) || Object.keys(ios).length > 0))
     return {
       error: `${at}.ios must be an empty object: the plugin's module builds it`,
     };
-  const iosTarget = ios === undefined ? {} : { ios: {} };
-  if (android === undefined) return { targets: iosTarget };
+  const macos = targets.macos === undefined ? null : readMacosTarget(targets.macos, `${at}.macos`);
+  if (macos && 'error' in macos) return macos;
+  const others = { ...(ios === undefined ? {} : { ios: {} }), ...(macos ? { macos: macos.target } : {}) };
+  if (android === undefined) return { targets: others };
   if (!isJsonObject(android) || !isJsonObject(android.build))
     return { error: `${at}.android must be an object with a build object` };
   const { build } = android;
@@ -454,9 +479,9 @@ function readTargets(
     return {
       error: `${at}.android.build.output is ${JSON.stringify(build.output)}; it must be "apk"`,
     };
-  const debug = readCommand(build.debug, `${at}.android.build.debug`);
+  const debug = readCommand(build.debug, `${at}.android.build.debug`, 'APK');
   if ('error' in debug) return debug;
-  const release = build.release === undefined ? null : readCommand(build.release, `${at}.android.build.release`);
+  const release = build.release === undefined ? null : readCommand(build.release, `${at}.android.build.release`, 'APK');
   if (release && 'error' in release) return release;
   return {
     targets: {
@@ -467,8 +492,26 @@ function readTargets(
           output: 'apk',
         },
       },
-      ...iosTarget,
+      ...others,
     },
+  };
+}
+
+// @ref LLP 0014#use-fixed-invocations -- a macOS target is a declared command under the Android rules, writing one .app
+function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMacosTarget } | { error: string } {
+  if (!isJsonObject(macos) || !isJsonObject(macos.build))
+    return { error: `${at} must be an object with a build object` };
+  const { build } = macos;
+  const unknown = unknownKey(macos, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
+  if (unknown !== undefined) return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know` };
+  if (build.output !== 'app')
+    return { error: `${at}.build.output is ${JSON.stringify(build.output)}; it must be "app"` };
+  const debug = readCommand(build.debug, `${at}.build.debug`, 'app bundle');
+  if ('error' in debug) return debug;
+  const release = build.release === undefined ? null : readCommand(build.release, `${at}.build.release`, 'app bundle');
+  if (release && 'error' in release) return release;
+  return {
+    target: { build: { debug: debug.command, ...(release ? { release: release.command } : {}), output: 'app' } },
   };
 }
 

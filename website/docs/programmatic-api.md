@@ -131,9 +131,9 @@ in `stim guide api`.
 
 A `project` plugin teaches Stim to recognise a project type it does not
 bundle, such as a Godot game. Its `package.json` names the type and the files
-that mark a project root, and can declare the command that builds the project
-for Android. A plugin that also builds for iOS, or gives a doctor or a
-cleaner of its own, ships a module that Stim imports only in a project of
+that mark a project root, and can declare the commands that build the project
+for Android and macOS. A plugin that also builds for iOS, or gives a doctor or
+a cleaner of its own, ships a module that Stim imports only in a project of
 that type.
 
 ```json
@@ -175,7 +175,7 @@ type:
 #### An Android build
 
 `targets.android` declares the one build Stim runs for the type. This is the
-shipped Godot plugin's:
+shipped Godot plugin's Android target:
 
 ```json
 "project": {
@@ -216,13 +216,51 @@ a native process with no Metro. `stim android --variant release` runs the
 - The command writes one signed, standalone APK there. Stim reads the package
   name from the APK.
 - The build is never cached and never runs on a build machine, and a physical
-  or hosted device refuses. `stim ios`, `stim macos` and `stim start` still
-  refuse.
+  or hosted device refuses. `stim ios` and `stim start` still refuse, and so
+  does `stim macos` without a macOS target.
 - The executable needs whatever it builds with on the machine: for
   Godot, the export templates of its version and the Android SDK path and
   keystore in its editor settings. A Godot export also writes `.import` and
   `.uid` files next to new assets in the project.
 - A target or field this Stim does not know rejects the manifest.
+
+#### A macOS build
+
+A manifest that declares `kinds.project` 2 can add `targets.macos`, the same
+command shape writing an app bundle. The shipped Godot plugin declares:
+
+```json
+"macos": {
+  "build": {
+    "debug": ["godot", "--headless", "--path", "{root}", "--export-debug", "macOS", "{output}"],
+    "release": ["godot", "--headless", "--path", "{root}", "--export-release", "macOS", "{output}"],
+    "output": "app"
+  }
+}
+```
+
+`stim macos` in such a project runs the `debug` list with `{output}` set to a
+path ending in `.app`, in an empty folder of Stim's state for the workspace.
+It takes the bundle the command wrote, gives it the workspace's own bundle id
+and name as it does for a Swift package, signs it ad hoc and launches it.
+`stim logs` shows the app's output and `stim stop` ends it.
+
+- The executable rules are the Android ones above.
+- The bundle names its `CFBundleIdentifier` and a `CFBundleExecutable` in
+  `Contents/MacOS`. Code nested in the bundle keeps the signature the command
+  gave it.
+- Stim checks the `release` list but builds only `debug`.
+- The build is never cached and never runs on a build machine, and the app
+  runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
+  `remote` launches it here, and `remote-only` or a machine name refuses. A folder that also holds `Package.swift` keeps its Swift package
+  build. Among plugins whose markers match, macOS uses the first entry with a
+  macOS target.
+- For Godot, the project needs an export preset named `macOS` with
+  `application/bundle_identifier` set, the macOS export template, and
+  `rendering/textures/vram_compression/import_etc2_astc=true`. Godot keeps
+  `user://` in `~/Library/Application Support/Godot/app_userdata/<name>`
+  whatever the bundle id, so worktrees of one game share it unless the
+  project sets `application/config/use_custom_user_dir`.
 
 The rules for the manifest:
 

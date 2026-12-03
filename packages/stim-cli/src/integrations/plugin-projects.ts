@@ -244,13 +244,15 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       let plugin: ProjectPluginMatch | undefined;
       const ios = pluginProjectAt(root, bundled(), { target: 'ios' }) ?? undefined;
       let androidMatch: ProjectPluginMatch | undefined;
+      let macosMatch: ProjectPluginMatch | undefined;
       let recognizesWithoutModule = false;
       for (const match of matchingProjectPlugins(root, bundled())) {
         plugin ??= match;
         const { targets } = match.project;
         if (!targets?.ios || targets.android) androidMatch ??= match;
+        if (targets?.macos) macosMatch ??= match;
         if (!targets?.ios) recognizesWithoutModule = true;
-        if (ios && recognizesWithoutModule) break;
+        if (ios && recognizesWithoutModule && macosMatch) break;
       }
       if (!plugin) {
         // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
@@ -262,7 +264,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
               stops: true,
               platforms: () => [],
               validate: (operation) =>
-                operation === 'ios' || operation === 'android' || operation === 'dev-server'
+                operation === 'ios' || operation === 'android' || operation === 'macos' || operation === 'dev-server'
                   ? { kind: 'not-an-app', ...off }
                   : undefined,
             }
@@ -270,17 +272,26 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       }
       const android = androidMatch?.project.targets?.android;
       const androidModule = android && androidMatch?.project.module !== undefined ? androidMatch : undefined;
-      const served = [...(ios ? (['ios'] as const) : []), ...(android ? (['android'] as const) : [])];
+      const macos = macosMatch?.project.targets?.macos;
+      const served = [
+        ...(ios ? (['ios'] as const) : []),
+        ...(android ? (['android'] as const) : []),
+        ...(macos ? (['macos'] as const) : []),
+      ];
       const problemFor = (match: ProjectPluginMatch) => {
         const { name, targets } = match.project;
-        const primary = [...(targets?.ios ? ['ios'] : []), ...(targets?.android ? ['android'] : [])];
-        const only = primary.map((platform) => (platform === 'ios' ? 'iOS' : 'Android')).join(' and ');
+        const primary = (['ios', 'android', 'macos'] as const).filter((platform) => targets?.[platform]);
+        const label = { ios: 'iOS', android: 'Android', macos: 'macOS' };
+        const where = { ios: "this workspace's simulator", android: "this workspace's emulator", macos: 'this Mac' };
+        const listed = primary.map((platform) => label[platform]);
+        const only =
+          listed.length > 2 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed.join(' and ');
         return {
           kind: 'not-an-app' as const,
           ...(primary.length
             ? {
                 message: `The plugin ${match.package} builds the ${name} project at ${root} for ${only} only.`,
-                remedy: `Run ${primary.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on this workspace's ${primary.map((platform) => (platform === 'ios' ? 'simulator' : 'emulator')).join(' or ')}. Use ${name}'s own tools for anything else.`,
+                remedy: `Run ${primary.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on ${primary.map((platform) => where[platform]).join(' or ')}. Use ${name}'s own tools for anything else.`,
               }
             : {
                 message: `The plugin ${match.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
@@ -294,14 +305,14 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         yields: true,
         platforms: () => [...served],
         validate: (operation) =>
-          (operation === 'ios' || operation === 'android') && served.includes(operation)
+          (operation === 'ios' || operation === 'android' || operation === 'macos') && served.includes(operation)
             ? null
             : problemFor(operation === 'android' ? (androidMatch ?? plugin) : plugin),
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
         ...(ios
           ? {
               iosModulePackage: ios.package,
-              recognizesWithoutIos: androidMatch !== undefined,
+              recognizesWithoutIos: androidMatch !== undefined || macosMatch !== undefined,
               recognizesWithoutModule,
               ios: async (_settings, scope) => {
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
@@ -334,6 +345,21 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                   root,
                   { name: androidMatch.project.name, package: androidMatch.package, dir: androidMatch.dir },
                   android,
+                ),
+            }
+          : {}),
+        ...(macosMatch && macos
+          ? {
+              macos: async () =>
+                (await import('./plugin-macos.ts')).pluginMacosProject(
+                  root,
+                  {
+                    id: macosMatch.project.id,
+                    name: macosMatch.project.name,
+                    package: macosMatch.package,
+                    dir: macosMatch.dir,
+                  },
+                  macos,
                 ),
             }
           : {}),

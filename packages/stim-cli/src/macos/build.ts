@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { machineCapacity, type MacosBuild } from '@stim-cli/core/state';
 import { acquireBuildSlot, releaseBuildSlot } from '../engine/build-slots.ts';
 import { NO_BUILD_PROGRESS, type BuildProgress } from '../engine/build-progress.ts';
-import type { MacosArtifactRecipe } from '../integrations/macos-project.ts';
+import type { MacosAppIdentity, MacosArtifactRecipe } from '../integrations/macos-project.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import {
   chooseBuildMachine,
@@ -41,8 +41,7 @@ export async function buildMacosBundle({
   root,
   recipe,
   bundle,
-  bundleId,
-  displayName,
+  identify,
   scratch,
   writer,
   note,
@@ -55,8 +54,7 @@ export async function buildMacosBundle({
   root: string;
   recipe: MacosArtifactRecipe;
   bundle: string;
-  bundleId: string;
-  displayName?: string;
+  identify: MacosAppIdentity;
   scratch: string;
   writer: NdjsonWriter;
   note: (line: string) => void;
@@ -66,6 +64,7 @@ export async function buildMacosBundle({
   progress?: BuildProgress;
 }): Promise<{
   bundleId: string;
+  displayName?: string;
   offloadedTo: string | null;
   offloadFallback: string | null;
   handoff: BuildHandoff | null;
@@ -73,6 +72,7 @@ export async function buildMacosBundle({
   const signal = runCancellationSignal(context) ?? context.signal;
   return withDrainingCancellation(context, signal, async () => {
     throwIfCancelled(signal, 'macOS build');
+    let { bundleId, displayName } = identify(recipe);
     const { machines, localEnabled } = buildPlacementCandidates(buildMachine);
     const builder = namedBuildMachine(buildMachine) ? machines[0] : undefined;
     const runsOnWorker = hostServerKey !== undefined && builder?.serverKey === hostServerKey;
@@ -172,7 +172,7 @@ export async function buildMacosBundle({
               record.cacheSource = hit.tier;
             }
             write(`macOS cache hit (${hit.tier})`);
-            return { bundleId, offloadedTo: null, offloadFallback: null, handoff: null };
+            return { bundleId, displayName, offloadedTo: null, offloadFallback: null, handoff: null };
           }
         } catch (error) {
           if (error instanceof Error && 'reportCleanup' in error) {
@@ -184,89 +184,15 @@ export async function buildMacosBundle({
         }
       }
       let cacheOnly = false;
-      try {
-        const peer = recipe.cache?.peer?.() ?? null;
-        const request = {
-          ...recipe.offload.request(bundleId),
-          ...(peer ? { artifactInputs: peer.inputs, cacheArtifact: peer.write } : {}),
-        };
-        const here = machineCapacity();
+      const { offload } = recipe;
+      if ('unsupported' in offload) {
         const placement = offloadPlacement({
           localEnabled,
           machines: machines.length,
-          here,
-          unsupported: null,
+          here: machineCapacity(),
+          unsupported: offload.unsupported,
           selected: buildMachine,
         });
-        cacheOnly = !placement.offload && placement.code === 'this-mac-free' && peer !== null;
-        if (placement.offload || cacheOnly) {
-          const chosen = await chooseBuildMachine({
-            projectRoot: root,
-            target: await recipe.offload.target(runsOnWorker),
-            here,
-            machines,
-            selected: buildMachine,
-            note: (line) => write(`offload: ${line}`),
-            onCandidates: (each) => (asked = each),
-            cacheOnly,
-            ...(peer ? { swiftpmArtifact: request } : {}),
-          });
-          if (typeof chosen === 'string') throw new Error(chosen);
-          choice = chosen;
-          failedMachine = chosen.machine;
-          const chosenReason = `${placement.reason}${placementDetail(chosen)}`;
-          writer.write(
-            buildPlacementRecord({
-              platform: 'macos',
-              buildMachine,
-              candidates: asked,
-              chose: { machine: chosen.machine, reason: chosenReason },
-            }),
-          );
-          write(`placement: ${choice.machine} (${chosenReason})`);
-          const outcome = await offloadBuild({
-            choice,
-            request,
-            stagingDir: join(staging, 'offload'),
-            onPhase: (phase, line) => note(remotePhaseText(phase, line, choice!.machine)),
-            onEnter: (phase) => {
-              if (record && ['compile', 'build', 'prebuild', 'pods'].includes(phase)) record.builtOn = choice!.machine;
-              progress.place({ host: choice!.machine, phase });
-              progress.step(phase === 'fetch' ? 'install' : 'compile');
-            },
-            onRecord: (entry) => writer.write({ ...entry, offloadedTo: choice!.machine }),
-            note: write,
-          });
-          progress.place(null);
-          if (!outcome.ok) {
-            refusalReason = outcome.refusalReason;
-            throw new Error(`${outcome.machine}: ${outcome.reason}`);
-          }
-          progress.step('install');
-          if (outcome.cacheHit) {
-            await reidentifyBundle(context, outcome.artifactPath, bundleId, displayName);
-            await validateMacosArtifactPlatform(
-              context,
-              outcome.artifactPath,
-              recipe.product,
-              signal,
-              runsOnWorker ? chosen.offer.toolchain.arch : undefined,
-            );
-          }
-          await recipe.validateFetched(outcome.artifactPath, bundleId, displayName);
-          throwIfCancelled(signal, 'macOS build');
-          promote(outcome.artifactPath);
-          if (record) {
-            delete record.fingerprint;
-            delete record.cacheKey;
-            record.offloadedTo = outcome.machine;
-            record.offloadReason = `${placement.reason}${placementDetail(chosen)}`;
-            record.builtOn = outcome.machine;
-            record.cacheHit = outcome.cacheHit === true;
-            if (outcome.cacheHit) record.cacheSource = 'peer';
-          }
-          return { bundleId, offloadedTo: outcome.machine, offloadFallback: null, handoff: outcome.handoff ?? null };
-        }
         writer.write(
           buildPlacementRecord({
             platform: 'macos',
@@ -275,16 +201,116 @@ export async function buildMacosBundle({
           }),
         );
         write(`placement: here (${placement.reason})`);
-      } catch (error) {
-        if (error instanceof Error && 'reportCleanup' in error) {
-          retainStaging = true;
-          throw error;
+      } else {
+        try {
+          const peer = recipe.cache?.peer?.() ?? null;
+          const request = {
+            ...offload.request(bundleId),
+            ...(peer ? { artifactInputs: peer.inputs, cacheArtifact: peer.write } : {}),
+          };
+          const here = machineCapacity();
+          const placement = offloadPlacement({
+            localEnabled,
+            machines: machines.length,
+            here,
+            unsupported: null,
+            selected: buildMachine,
+          });
+          cacheOnly = !placement.offload && placement.code === 'this-mac-free' && peer !== null;
+          if (placement.offload || cacheOnly) {
+            const chosen = await chooseBuildMachine({
+              projectRoot: root,
+              target: await offload.target(runsOnWorker),
+              here,
+              machines,
+              selected: buildMachine,
+              note: (line) => write(`offload: ${line}`),
+              onCandidates: (each) => (asked = each),
+              cacheOnly,
+              ...(peer ? { swiftpmArtifact: request } : {}),
+            });
+            if (typeof chosen === 'string') throw new Error(chosen);
+            choice = chosen;
+            failedMachine = chosen.machine;
+            const chosenReason = `${placement.reason}${placementDetail(chosen)}`;
+            writer.write(
+              buildPlacementRecord({
+                platform: 'macos',
+                buildMachine,
+                candidates: asked,
+                chose: { machine: chosen.machine, reason: chosenReason },
+              }),
+            );
+            write(`placement: ${choice.machine} (${chosenReason})`);
+            const outcome = await offloadBuild({
+              choice,
+              request,
+              stagingDir: join(staging, 'offload'),
+              onPhase: (phase, line) => note(remotePhaseText(phase, line, choice!.machine)),
+              onEnter: (phase) => {
+                if (record && ['compile', 'build', 'prebuild', 'pods'].includes(phase))
+                  record.builtOn = choice!.machine;
+                progress.place({ host: choice!.machine, phase });
+                progress.step(phase === 'fetch' ? 'install' : 'compile');
+              },
+              onRecord: (entry) => writer.write({ ...entry, offloadedTo: choice!.machine }),
+              note: write,
+            });
+            progress.place(null);
+            if (!outcome.ok) {
+              refusalReason = outcome.refusalReason;
+              throw new Error(`${outcome.machine}: ${outcome.reason}`);
+            }
+            progress.step('install');
+            if (outcome.cacheHit) {
+              await reidentifyBundle(context, outcome.artifactPath, bundleId, displayName);
+              await validateMacosArtifactPlatform(
+                context,
+                outcome.artifactPath,
+                recipe.product,
+                signal,
+                runsOnWorker ? chosen.offer.toolchain.arch : undefined,
+              );
+            }
+            await recipe.validateFetched(outcome.artifactPath, bundleId, displayName);
+            throwIfCancelled(signal, 'macOS build');
+            promote(outcome.artifactPath);
+            if (record) {
+              delete record.fingerprint;
+              delete record.cacheKey;
+              record.offloadedTo = outcome.machine;
+              record.offloadReason = `${placement.reason}${placementDetail(chosen)}`;
+              record.builtOn = outcome.machine;
+              record.cacheHit = outcome.cacheHit === true;
+              if (outcome.cacheHit) record.cacheSource = 'peer';
+            }
+            return {
+              bundleId,
+              displayName,
+              offloadedTo: outcome.machine,
+              offloadFallback: null,
+              handoff: outcome.handoff ?? null,
+            };
+          }
+          writer.write(
+            buildPlacementRecord({
+              platform: 'macos',
+              buildMachine,
+              stays: { code: placement.code, reason: placement.reason },
+            }),
+          );
+          write(`placement: here (${placement.reason})`);
+        } catch (error) {
+          if (error instanceof Error && 'reportCleanup' in error) {
+            retainStaging = true;
+            throw error;
+          }
+          throwIfCancelled(signal, 'macOS build');
+          if (cacheOnly) write(`placement: here (no reusable peer artifact)`);
+          else fallBack(error instanceof Error ? error.message : String(error));
+        } finally {
+          if (choice) closeOffload(choice);
         }
-        throwIfCancelled(signal, 'macOS build');
-        if (cacheOnly) write(`placement: here (no reusable peer artifact)`);
-        else fallBack(error instanceof Error ? error.message : String(error));
-      } finally {
-        if (choice) closeOffload(choice);
       }
       let slot: Awaited<ReturnType<typeof acquireBuildSlot>> | undefined;
       try {
@@ -309,6 +335,7 @@ export async function buildMacosBundle({
           markBuildEnded(root);
         }
         progress.step('install');
+        ({ bundleId, displayName } = identify(recipe));
         const staged = join(staging, `${recipe.product}.app`);
         await recipe.stage(bin, staged, bundleId, displayName);
         throwIfCancelled(signal, 'macOS build');
@@ -316,7 +343,7 @@ export async function buildMacosBundle({
         slot = undefined;
         await save(staged);
         promote(staged);
-        return { bundleId, offloadedTo: null, offloadFallback, handoff: null };
+        return { bundleId, displayName, offloadedTo: null, offloadFallback, handoff: null };
       } finally {
         releaseBuildSlot(slot);
       }

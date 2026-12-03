@@ -15,6 +15,7 @@ import { configuredProjectPlugins, projectIntegrations, projectRegistry } from '
 import { findServerWorkspace, noProjectRefusal } from '../workspace/project.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
+import { testContext } from './_context.ts';
 
 const testIos: ProjectIntegration = {
   id: 'test-ios',
@@ -232,6 +233,12 @@ const androidTarget = (build: Record<string, unknown>) => ({
   targets: { android: { build: { debug: exportApk, output: 'apk', ...build } } },
 });
 
+const exportApp = ['godot', '--path', '{root}', '--export-debug', 'macOS', '{output}'];
+const macosTarget = (build: Record<string, unknown>) => ({
+  ...godot,
+  targets: { macos: { build: { debug: exportApp, output: 'app', ...build } } },
+});
+
 test('a plugins entry makes a folder holding every marker a project with no build or run, until the entry leaves the setting', () => {
   const game = join(dir, 'game');
   write(join(game, 'project.godot'));
@@ -290,6 +297,30 @@ test('a declared Android target serves android only, and yields it to a bundled 
   packageAt(game);
   expect(projectRegistry.selectAndroid(game)).toMatchObject({ id: 'react-native' });
   expect(projectRegistry.selectDoctor(game).problem).toBeNull();
+});
+
+test('a declared macOS target serves macos, and a Swift package in the same root keeps its own macOS build', async () => {
+  const game = join(dir, 'game');
+  write(join(game, 'project.godot'));
+  setPlugins(projectPlugin('stim-plugin-godot', { ...macosTarget({}), markers: ['project.godot'] }, { project: 2 }));
+  expect(projectRegistry.selectMacos(game)).toHaveProperty('load');
+  expect(
+    projectRegistry.detectProject(game, {
+      context: { projectPath: game, gitCommonDir: null, repoRoot: null },
+      settings: {},
+    }).platforms,
+  ).toEqual(['macos']);
+  expect(projectRegistry.projectProblem(game, 'android')).toMatchObject({
+    message: `The plugin stim-plugin-godot builds the Godot project at ${game} for macOS only.`,
+    remedy: "Run stim macos to build and run it on this Mac. Use Godot's own tools for anything else.",
+  });
+
+  write(join(game, 'Package.swift'));
+  const selected = projectRegistry.selectMacos(game);
+  if (!('load' in selected)) throw new Error(selected.problem.message);
+  await expect((await selected.load()).prepare(testContext({ projectRoot: game, cwd: game }), {})).rejects.toThrow(
+    'Set macos.product and macos.infoPlist explicitly',
+  );
 });
 
 test.each([
@@ -370,6 +401,30 @@ test.each([
     androidTarget({ needsBootedDevice: true }),
     { project: 1 },
     /android holds "needsBootedDevice", which this stim does not know/,
+  ],
+  [
+    'a macOS target under kinds.project 1',
+    macosTarget({}),
+    { project: 1 },
+    /targets declares "macos"; android is the only target/,
+  ],
+  [
+    'a macOS output that is not an app bundle',
+    macosTarget({ output: 'dmg' }),
+    { project: 2 },
+    /macos\.build\.output is "dmg"; it must be "app"/,
+  ],
+  [
+    'a macOS executable at a relative path',
+    macosTarget({ debug: ['tools/export.sh', '{output}'] }),
+    { project: 2 },
+    /macos\.build\.debug starts with "tools\/export\.sh"; the executable is an absolute path or a bare command name/,
+  ],
+  [
+    'a macOS target field this Stim does not know',
+    macosTarget({ sign: true }),
+    { project: 2 },
+    /macos holds "sign", which this stim does not know/,
   ],
   ['another integer', godot, { project: 3 }, /speaks project 3, this stim speaks 1 and 2/],
   [
@@ -482,7 +537,7 @@ test('a shipped plugin is active only when named, by short or package name, and 
     setPlugins(name);
     expect(projectRegistry.selectAndroid(game)).toMatchObject({ id: 'plugin-project' });
     expect(projectRegistry.projectProblem(game, 'ios')?.message).toBe(
-      `The plugin @stim-cli/plugin-godot builds the Godot project at ${game} for Android only.`,
+      `The plugin @stim-cli/plugin-godot builds the Godot project at ${game} for Android and macOS only.`,
     );
   }
 
