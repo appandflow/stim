@@ -127,8 +127,8 @@ and older Stim versions ignore it, so the record keeps its format.
 
 When `stim guide agent` runs inside a worktree with that record, keyed by the
 worktree root, its cleanup text (CLEAN UP YOUR WORKTREE, the `ownership`
-section and the end of the `react-native` workflow) says to commit and push or
-discard the work, then leave with `ExitWorktree`, `action: "remove"` and
+section and the end of the `react-native` workflow) says to commit and push the
+work, or discard only work the agent was told to drop, then leave with `ExitWorktree`, `action: "remove"` and
 `discard_changes: true`, and not to run `stim worktree remove` first. Reason:
 the remove hook already stops the workspace, parks its devices and removes the
 worktree and its branch. Agents that ran `stim worktree remove` themselves

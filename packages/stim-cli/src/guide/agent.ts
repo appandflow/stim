@@ -6,11 +6,12 @@ function cleanUpWorktree({ claudeHookWorktree }: GuideContext = {}): string {
     return `Claude Code made this worktree with Stim's hook. You must leave it with
 ExitWorktree, action "remove" and discard_changes: true once its work is
 merged or abandoned. The hook then runs stim worktree remove, which keeps
-unsaved work, so first commit and push or discard everything, new files too.
-Do not run stim worktree remove first. Before the merge, run stim stop, leave
-with "keep" and end your report with the worktree path and stim worktree
-remove <path>. Where ExitWorktree cannot exit, as in a subagent, run that
-from the worktree root.`;
+unsaved work: first commit and push it, or discard only work you were told
+to drop, new files too; otherwise leave with "keep" and report the files.
+Do not run stim worktree remove first. Before the merge, run stim stop,
+leave with "keep" and end your report with the worktree path and stim
+worktree remove <path>. Where ExitWorktree cannot exit, as in a subagent,
+run that from the worktree root.`;
   return `You must remove each linked worktree you created: run stim worktree remove from
 its root once the work is merged or abandoned. It releases the simulator, Metro
 and slots; leftover worktrees fill the disk. If you finish before the pull

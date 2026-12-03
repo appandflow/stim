@@ -94,7 +94,8 @@ where Claude Code may run hooks in PowerShell. A new worktree then comes from
 checkout, on a new branch `worktree-<name>` at the source checkout's commit.
 Removing it runs `stim worktree remove`, which refuses uncommitted or unpushed
 work and keeps the folder. In such a worktree, `stim guide agent` tells the
-agent to commit and push or discard its work, then leave with Claude Code's
+agent to commit and push its work, or discard only what it was told to drop,
+then leave with Claude Code's
 `ExitWorktree` tool, `action: "remove"` and `discard_changes: true`, instead
 of running `stim worktree remove` itself. To turn the hooks off, delete the two
 entries from that file.
