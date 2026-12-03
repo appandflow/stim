@@ -272,12 +272,10 @@ DISK PRESSURE
   reuses maintenance's removal code for parked devices, the Swift compilation
   cache and Gradle daemons and versions. It deletes no node_modules, Pods or
   worktree: rungs 5 and 7 only report them, and only the dormant stage and
-  worktree removal (step 5 above) delete them. The last rung, 9, cleans other tools' caches (npm,
-  Yarn, pnpm, CocoaPods, Gradle's version-independent caches, SwiftPM, Xcode's
-  CompilationCache.noindex) through each tool's own command, only at critical
-  and only while the earlier rungs left the disk short (\`stim guide cleanup
-  gc\`). Xcode DerivedData outside Stim is never deleted, except that rung 9
-  removes Xcode's CompilationCache.noindex while no Xcode build runs. Every command prints stderr lines while the daemon's last tick, at most 10
+  worktree removal (step 5 above) delete them. The last rung, 9, cleans other tools' caches, Xcode's
+  CompilationCache.noindex included, only at critical and only while the
+  earlier rungs left the disk short (\`stim guide cleanup gc\`); the rest of
+  Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
   stim status                     last checks, plan and running pass
@@ -692,8 +690,8 @@ After updating Stim Host, unregister and register the helper again.`,
     native-run claim); worktree archives and archive records.
   Caches Stim does not own: npm (npm cache clean --force), Yarn (yarn cache
   clean), pnpm (pnpm store prune), CocoaPods (pod cache clean --all), Gradle
-  caches/modules-2, caches/transforms-N and caches/build-cache-N, Xcode's
-  CompilationCache.noindex
+  caches/modules-2, caches/transforms-N and caches/build-cache-N under
+  GRADLE_USER_HOME, Xcode's CompilationCache.noindex
     rung 9, C only, never in a STIM_HOME-scoped home or in the in-process
     ladder a build runs at disk.hardFloorGb; only the stim-daemon (at most
     hourly, while the disk is still short) and stim gc run it. stim gc with
@@ -704,7 +702,7 @@ After updating Stim Host, unregister and register the helper again.`,
     is not installed, a process of that tool runs, processes cannot be
     listed. Gradle (modules-2, transforms-N, build-cache-N), SwiftPM and
     Xcode's compilation cache have no command, so Stim renames each
-    directory aside to a .stim-delete-* sibling and deletes it, only while
+    directory aside to a .stim-delete-* sibling on the same volume and deletes it, only while
     no Stim build lock or build slot is live or unresolved and no matching
     tool process runs (rung 6 stops idle daemons first); a cache directory that is itself a symbolic link is kept
     with a remedy to remove its target yourself. npm is found by
@@ -1185,21 +1183,12 @@ SWEEPING FINISHED WORKTREES
   reported, gc exits 1, and the sweep continues.
 
 THE PRESSURE LADDER
-  \`gc\` runs one maintenance pass now at the level the machine measures, or
-  at \`--pressure <normal|high|critical>\`, and deletes. \`gc --dry-run\` reports
-  what that run would delete, action by action with what each would free, and
-  deletes nothing. Its sizes are apparent sizes, while
-  a run reports how much free disk actually rose, so files APFS shares with a
-  clone, such as node_modules a warm copied, can free 0K.
-  Every level runs the automatic maintenance plan: workspace build outputs and
-  shared caches over their caps, the age sweep, orphaned workspace
-  directories, registry entries and owned devices of removed projects, stale
-  records, archives past retention, workspace logs over 8 MiB, parked hosted
-  devices, unused iOS
-  simulator runtimes, and finished linked worktrees past
-  gc.worktreeGraceMinutes; and it reduces every workspace idle for
-  idle.dormantDays (1) to its minimal size (the table under RUNNING GC).
-  Above normal it forces the ladder (\`guide lifecycle budget\`) to the level, every
+  A dry run's sizes are apparent sizes, while a run reports how much free disk
+  actually rose, so files APFS shares with a clone, such as node_modules a
+  warm copied, can free 0K.
+  Every level runs the automatic maintenance plan and the dormant reduction
+  (the table under RUNNING GC, which also says what each rung keeps). Above
+  normal gc forces the ladder (\`guide lifecycle budget\`) to the level, every
   rung to its end, in this order:
     0  booted parked simulators
     2  parked devices (high until the level clears, critical all)
@@ -1213,60 +1202,26 @@ THE PRESSURE LADDER
        workspaces idle 10 minutes (high) or 2 minutes (critical)
     6  idle Gradle and Kotlin daemons, an unused watchman, unpinned Gradle
        versions (critical: all unpinned), TMPDIR leftovers, the worktree trash
-    8  critical only: every device recording not being written, except those
-       of workspaces pinned with maintenance.keep or in use (checked again
-       under each workspace's native-run claim), and archived logs,
-       recordings and agent actions; worktree archives and archive records
-       stay
-    9  at critical only, never in a STIM_HOME-scoped home and
-       never in the in-process ladder a build command runs at
-       disk.hardFloorGb: caches Stim does not own, each through the tool's
-       own command only when that tool is installed and no process of that
-       tool runs, each listed with its size before and after: npm cache clean
-       --force, yarn cache clean, pnpm store prune, pod cache clean --all, and
-       Gradle's version-independent caches (caches/modules-2,
-       caches/transforms-N and caches/build-cache-N under GRADLE_USER_HOME,
-       which Stim removes itself because Gradle has no command, SwiftPM's
-       cache and Xcode's DerivedData/CompilationCache.noindex, each only
-       while no Stim build lock or build slot is live or unresolved and no
-       matching tool process runs, by renaming the directory aside to a
-       .stim-delete-* sibling on the same volume and deleting it;
-       rung 6 stops idle daemons first; a cache directory that is itself a
-       symbolic link is kept with a remedy to remove its target yourself).
-       npm is found by npm_config_cache (or NPM_CONFIG_CACHE), else ~/.npm,
-       Yarn by YARN_CACHE_FOLDER or the platform default and pnpm by
-       PNPM_HOME/store or the platform default, so no package manager runs on
-       a dry run; only an acting run executes the clean commands.
-       Reported only, never deleted, with the command: Android NDKs
-       (sdkmanager --uninstall "ndk;<version>"), Android system images no AVD
-       uses (the sdkmanager command) and ~/.cache/exact.
+    8  critical only: device recordings not being written, and archived logs,
+       recordings and agent actions
+    9  critical only: caches Stim does not own, and the Android NDKs, system
+       images and ~/.cache/exact it only reports
     5  reported only, last: node_modules and Pods of idle linked worktrees,
        at high (idle 1 hour), and at critical (2 minutes) of idle source
        checkouts too
-    7  reported only: worktrees, only while
-       maintenance.removeFinishedWorktrees is true:
-       clean finished ones after gc.worktreeGraceMinutes (high) or without it
-       (critical); at critical also clean pushed ones no Stim command used for
-       7 days, only while maintenance.removeIdleWorktrees is true (false
-       means never, at any level). Only stim gc runs rungs 5 and 7, never the
-       stim-daemon
-  Rung 9 runs as the table under RUNNING GC says; stim gc --pressure
-  critical is the free-everything command.
+    7  reported only: finished worktrees, and at critical idle pushed ones
+       (maintenance.removeIdleWorktrees false means never, at any level).
+       Only stim gc runs rungs 5 and 7, never the stim-daemon
+  stim gc --pressure critical is the free-everything command.
   It runs whatever daemon.mode says and covers every registered workspace,
   the one gc runs in included: its dev server stops and its devices shut
   down after 2 idle minutes under memory pressure (else idle.minutes), and
   its owned devices are deleted after 10 at high. It never touches
   a workspace with a blocker (a build, a driver, a lease or lock, a live web
   share, a hosted placement, unreadable evidence), and maintenance.keep
-  protects a workspace. Report-only caches and what Stim never deletes (other
-  DerivedData than CompilationCache.noindex, Android NDKs, system images, ~/.cache/exact) are never touched;
-  the SwiftPM cache and Xcode's CompilationCache.noindex go only with rung 9, at critical. Caches whose loss slows the next build go only for an idle
-  workspace or at critical. An acting run appends each item to
-  $STIM_HOME/gc/gc.ndjson. \`stim revive\` resumes an idle workspace; the next
+  protects a workspace. Caches whose loss slows the next build go only for an idle
+  workspace or at critical. \`stim revive\` resumes an idle workspace; the next
   \`stim ios\` or \`stim android\` creates the devices of a dormant one.
-    stim gc --dry-run                 # what a run at the measured level would delete
-    stim gc --pressure high           # the ladder at high
-    stim gc --pressure critical       # the ladder at critical, rung 9 included
 
 ORPHANED WORKSPACE DIRECTORIES
   A worktree deleted with \`git worktree remove\`, \`rm -rf\` or a /tmp wipe
@@ -1776,9 +1731,8 @@ THE ONE CASE GC WILL NOT REAP
   Metro connects some seconds after it starts. Maintenance removes the stale
   roots first, waits for the daemon to exit (a large one took 3 to 20 seconds;
   it is reported only once its process is gone), and does nothing while
-  STIM_HOME is set. The next client that needs watchman starts it again, and
-  it re-crawls every root in its state file. A tool outside Stim that kept no
-  connection open and used watchman starts it again the same way.
+  STIM_HOME is set. A tool outside Stim that kept no connection open and used
+  watchman starts it again the same way as a client.
 
   gc finds a Gradle daemon's Gradle user home from the daemon log it holds
   open (lsof), and asks the daemon's own distribution for its status with

@@ -87,23 +87,18 @@ FLAGS
   --grep <re>      only records whose msg matches this regular expression
   --tail <n>       only the last n MATCHING records (applied after filtering,
                    so --level error --tail 5 is the last five ERRORS)
-  --errors         errors and fatals since the last marker, from metro, client
-                   and build, plus confirmed native app-crash reports and the
-                   owned Chrome's device errors (platform web: failed
-                   requests, browser errors).
-                   Capped at 20 printed records.
+  --errors         errors and fatals since the last marker (--ERRORS,
+                   PRECISELY below). Capped at 20 printed records.
   --follow         keep streaming until interrupted (Ctrl+C is exit 0). Closing
                    its stdout also ends it with exit 0; on Linux, so does the
                    exit of the process that started it when stdout is a pipe.
                    It notices within a few seconds even when nothing new
                    arrives, except a closed stdout pipe on Linux whose starter
                    is still running, which it notices at the next record.
-  --json           the raw records, one per line, so stdout is valid NDJSON.
-                   ZERO matches is ZERO bytes on stdout (an empty NDJSON
-                   stream), exit 0 -- parse stdout line by line, never as one
-                   JSON document. The "No matching log records" note is human
-                   mode only, on stderr. With --errors, an Expo error record
-                   also carries context (see THE RECORD).
+  --json           the raw records, one per line, so stdout is valid NDJSON;
+                   parse it line by line, never as one JSON document. With
+                   --errors, an Expo error record also carries context (see
+                   THE RECORD).
 
 Local follow uses filesystem change hints with a ten-second repair scan for
 missed events or a replaced directory. Until a directory watch is available,
@@ -602,11 +597,8 @@ WHAT WRITES WHAT
                        and reads buffered logcat records. This
                        is where a native crash that never reached JS shows up
                        -- and, on iOS, where every Apple framework running in
-                       the app's process also logs. The proven noise sources
-                       are recorded at info rather than error (Synchronous
-                       URL loading diagnostics and SwiftUI Invalid Configuration
-                       faults at warn); the rest is why
-                       --errors leaves this source out unless asked. A VERIFIED
+                       the app's process also logs, which is why --errors
+                       leaves this source out unless asked (SCOPE). A VERIFIED
                        LAUNCH counts these records and prints one line:
 
                          launch      9 general device error-level records
@@ -632,12 +624,8 @@ WHAT WRITES WHAT
                        URLs are shortened and labeled unsymbolicated; shortening
                        is not source-map resolution. A Metro error body that an
                        Android DebugServerException embeds prints as the
-                       error's message and import stack, not its JSON. All
-                       logs commands show full
-                       captured stacks, including \`stim logs --errors\`.
-                       Use \`stim logs --source all\` for all sources/history,
-                       or add \`--json\` for raw
-                       records. This preview does not alter logs or JSON.
+                       error's message and import stack, not its JSON. This
+                       preview does not alter logs or JSON (OUTPUT above).
 
                        Symbolication is best effort. Human launch and non-follow
                        logs queries ask the verified workspace Metro's /symbolicate
