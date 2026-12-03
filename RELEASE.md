@@ -196,8 +196,9 @@ preparation, `git status --short` may show only the draft
    prepare the candidate again.
 
    For a stable version, also run every agent-eval case on Claude and put the
-   table in the release report (`packages/agent-eval/README.md`). `--max-runs`
-   is a cap: keep it at three times the case count or more.
+   table in the release report, marking the cases the README says the Claude
+   arm cannot pass (`packages/agent-eval/README.md`). `--max-runs` is a cap:
+   keep it at three times the case count or more.
 
    ```bash
    pnpm --filter @stim-cli/agent-eval run eval --agent claude --trials 3 --max-runs 90
