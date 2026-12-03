@@ -273,9 +273,10 @@ describe.skipIf(process.platform !== 'darwin')('a plugin export that is not a we
       ).rejects.toMatchObject({ code: 'STIM_BUILD_FAILED', message: expect.stringMatching(message) });
       expect(snapshot()).toEqual(before);
       expect(before.signed).toBe(false);
-      expect(existsSync(join(dir, 'outside', 'stim.cfg'))).toBe(false);
-      expect(existsSync(join(dir, 'outside', 'CodeResources'))).toBe(false);
-      if (mode === 'symlinked-signature') expect(readdirSync(join(dir, 'outside'))).toEqual(['sentinel']);
+      const outside = join(dir, 'outside');
+      expect(existsSync(outside) ? readdirSync(outside) : []).toEqual(
+        mode === 'symlinked-signature' ? ['sentinel'] : [],
+      );
     },
   );
 });
