@@ -25,6 +25,7 @@ import { injectNativeCrash, nativeCrashPlan, nativeCrashReproduced } from './nat
 import { benchmarkEnvironment, isolatedShellEnvironment } from './shell-environment.mjs';
 import { isolatedRunnerInvocation, prepareRunnerIsolation, runnerIsolationPolicy } from './runner-isolation.mjs';
 import { reconstructCommandEvidence } from './command-evidence.mjs';
+import { exactPluginMismatch, exactPluginSetting, exactPluginSource, goldenExactPlugin } from './exact-plugin.mjs';
 import {
   nativeInteractionSeconds,
   nativeProcessIdentityValid,
@@ -80,6 +81,7 @@ const coordinatorHashes = () =>
       'native-fixtures.mjs',
       'matrix.mjs',
       'golden-state.mjs',
+      'exact-plugin.mjs',
     ].map((name) => [name, sha256(fileURLToPath(new URL(name, import.meta.url)))]),
   );
 const save = (file, value) => writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
@@ -95,22 +97,18 @@ const run = (file, args, options = {}) =>
   })?.trim() ?? '';
 const git = (...args) => run('git', args);
 
-const EXACT_PLUGIN = '@stim-cli/plugin-exact';
-
-function exactPluginSource() {
-  if (fixture.framework !== 'exact') return null;
-  const bundled = join(stimPackage, 'dist', 'plugins', 'exact', 'package.json');
-  if (existsSync(bundled))
-    return { package: EXACT_PLUGIN, source: 'bundled', version: JSON.parse(readFileSync(bundled, 'utf8')).version };
-  return { package: EXACT_PLUGIN, source: 'npm', version: process.env.STIM_BENCH_EXACT_PLUGIN ?? '1.0.0' };
+function pluginHelp() {
+  try {
+    return run(process.execPath, [stimCli, 'plugin', '--help']);
+  } catch {
+    return '';
+  }
 }
 
-function exactPluginRecord(home, plugin) {
-  if (plugin?.source !== 'npm') return plugin;
-  const folder = `${plugin.package.replace('/', '+')}@${plugin.version}`;
-  const { integrity } = JSON.parse(readFileSync(join(home, 'plugins', folder, 'install.json'), 'utf8'));
-  return { ...plugin, integrity };
-}
+const selectedExactPlugin = () =>
+  fixture.framework === 'exact'
+    ? exactPluginSource({ stimPackage, pluginHelp: pluginHelp(), pinned: process.env.STIM_BENCH_EXACT_PLUGIN })
+    : null;
 
 function provenance(runnerKind = null) {
   const xcode = run('xcodebuild', ['-version']).split('\n');
@@ -170,7 +168,7 @@ async function prepare() {
   const seed = join(directory, 'seed');
   if (existsSync(home) || existsSync(seed))
     throw new Error('Partial native preparation exists; inspect before retrying');
-  const exactPlugin = exactPluginSource();
+  const exactPlugin = selectedExactPlugin();
   mkdirSync(home, { recursive: true });
   if (platform === 'android') {
     mkdirSync(env.ANDROID_AVD_HOME, { recursive: true });
@@ -185,7 +183,7 @@ async function prepare() {
     projects: {},
     repos: {},
     pool: { iosParkedMax: 1, androidParkedMax: 1 },
-    ...(exactPlugin?.source === 'bundled' ? { plugins: ['exact'] } : {}),
+    ...(exactPlugin?.source === 'bundled' ? { plugins: exactPluginSetting(exactPlugin) } : {}),
   });
   const seedEnv = { ...env, STIM_HOME: home, STIM_POOL_IOS_PARKED_MAX: '1', STIM_POOL_ANDROID_PARKED_MAX: '1' };
   git('worktree', 'add', '--detach', seed, 'HEAD');
@@ -250,7 +248,7 @@ async function prepare() {
     preparedAt: new Date().toISOString(),
     launch,
     sourceSha256: sha256(join(fixture.fixtureDirectory, fixture.source)),
-    ...(exactPlugin ? { exactPlugin: exactPluginRecord(home, exactPlugin) } : {}),
+    ...(exactPlugin ? { exactPlugin: goldenExactPlugin(home, exactPlugin) } : {}),
   };
   save(readyPath, ready);
   process.stdout.write(JSON.stringify(ready, null, 2) + '\n');
@@ -308,11 +306,9 @@ async function dispatch() {
     if (key in ready && actual[key] !== ready[key]) throw new Error(`Native golden pin mismatch: ${key}`);
   if (ready.sourceSha256 !== sha256(join(fixture.fixtureDirectory, fixture.source)))
     throw new Error('Prepared native source changed');
-  if (
-    JSON.stringify(exactPluginRecord(join(directory, 'golden-stim-home'), exactPluginSource())) !==
-    JSON.stringify(ready.exactPlugin ?? null)
-  )
-    throw new Error('Native golden pin mismatch: exactPlugin');
+  const exactPlugin = selectedExactPlugin();
+  const exactProblem = exactPlugin && exactPluginMismatch(directory, ready.exactPlugin, exactPlugin);
+  if (exactProblem) throw new Error(exactProblem);
   const toolBin = join(directory, `tools-${coordinatorHashes()['native-driver.mjs'].slice(0, 12)}`);
   mkdirSync(toolBin, { recursive: true });
   const swiftWrapper = join(toolBin, 'swift');

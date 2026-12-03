@@ -173,11 +173,15 @@ export STIM_BENCH_SKILLS_ROOT=/path/to/skills
 
 `STIM_BENCH_CODEX_BIN`, `STIM_BENCH_CLAUDE_BIN`, and
 `STIM_BENCH_AGENT_DEVICE_BIN` can pin non-default executable paths.
-`STIM_BENCH_EXACT_PLUGIN` pins the `@stim-cli/plugin-exact` version the Exact
-golden installs with `stim plugin add` (default `1.0.0`) when the Stim package
-under test does not bundle it in `dist/plugins/exact`. `READY.json` records the
-plugin's source, version and install integrity, and dispatch refuses a golden
-whose plugin no longer matches.
+The Exact golden takes `@stim-cli/plugin-exact` from the Stim package under
+test when it bundles it in `dist/plugins/exact` (`bundled`); otherwise, when
+that Stim has `stim plugin add`, it installs the version `STIM_BENCH_EXACT_PLUGIN`
+pins, default `1.0.0` (`npm`); otherwise that Stim's Exact support is built in
+and the golden sets no plugin (`builtin`). `READY.json` records the source,
+version and install integrity. Dispatch refuses a golden whose record, install
+or `plugins` setting no longer matches with `Native golden pin mismatch:
+exactPlugin`. To prepare it again, delete `READY.json` and `golden-stim-home`
+in `$STIM_BENCH_ROOT/native/exact-ios`, then run prepare.
 
 Preflight runs the pinned Stim shim through the same isolated login-shell
 startup used by timed commands. Dispatch refuses a Stim version, executable,
