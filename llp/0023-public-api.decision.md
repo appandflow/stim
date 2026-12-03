@@ -216,7 +216,13 @@ release like the other two.
   send the supplied project path, and finding codes follow the rule of
   `ios.doctor`. Right before that worker loads the module, Stim reads the
   plugins and the markers again, and reports that the selection changed
-  instead when they no longer select the plugin and its module.
+  instead when they no longer select the plugin and its module. A
+  `doctor` that is not a function fails only a doctor call, with that
+  finding, so the iOS and output members of the same module still serve.
+  Inside an SDK report, which has a 60-second budget, the plugin's doctor
+  startups and calls share a deadline 20 seconds before the report's; a
+  call cut by it reports the failure finding, and a step that finds no
+  time left reports one finding that the report had too little time.
   Maintainer decision: "Yes, allow it", 2026-12-01
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
   It answered "allow a plugin module without an iOS target?" with "A
@@ -234,6 +240,8 @@ release like the other two.
   both in one worker for an iOS doctor, with a new worker for the rest when
   the top-level call runs past its limit, and the top-level one in its own
   worker otherwise; rereading the selection before that worker loads;
+  failing only the doctor call for a `doctor` that is not a function; the
+  shared deadline inside a report and its 20-second reserve;
   reporting nothing in a built-in project folder, judged from the supplied
   path, which `--platform android` keeps for this check although it finds
   the project root from the resolved path; skipping it when the supplied

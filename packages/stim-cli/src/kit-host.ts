@@ -107,8 +107,17 @@ export async function startKitWorker({
   host?: Record<string, unknown>;
   /** Aborts and drains project host work on shutdown. For other kits, runs after the worker exits. */
   disposeHost?: () => Promise<string[] | void>;
-  /** With `topLevel`, the factory's object gives its top-level members (`doctor` and the output members) and needs no `ios`. */
-  project?: { id: string; root: string; signal?: AbortSignal; memberTimeoutMs?: number; topLevel?: true };
+  /**
+   * With `topLevel`, the factory's object gives its top-level members (`doctor` and the output members) and needs no
+   * `ios`. `memberTimeoutMs` as a function is read at each call.
+   */
+  project?: {
+    id: string;
+    root: string;
+    signal?: AbortSignal;
+    memberTimeoutMs?: number | (() => number);
+    topLevel?: true;
+  };
   timeoutMs?: number;
 }): Promise<KitWorker | { unavailable: string }> {
   const failures: string[] = [];
@@ -210,7 +219,8 @@ export async function startKitWorker({
         },
       });
       if (project && message.type === 'call') {
-        const ms = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
+        const limit = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
+        const ms = typeof limit === 'function' ? limit() : limit;
         timer = setTimeout(() => void stop(new Error(`the call did not finish within ${ms}ms`)), ms);
       }
       try {

@@ -587,21 +587,23 @@ test('a kinds.project 1 manifest that names a module has it imported by no comma
   expect(existsSync(sentinel)).toBe(false);
 });
 
-test('an iOS worker refuses a top-level doctor that is not a function', async () => {
+test('a top-level doctor that is not a function fails only the doctor call: the iOS project still serves and ios.doctor still reports', async () => {
   setPlugins(
     plugin(
       'fixture',
-      `export const createProjectPlugin = () => ({ doctor: 'checked', ios: ${IOS.replace('BUNDLE_ID', "'x'")} });`,
+      `export const createProjectPlugin = () => ({ doctor: 'checked', ios: ${IOS.replace('BUNDLE_ID', "'dev.stim.fixture'")} });`,
     ),
   );
   const own = root('fixture', { [MARKER]: '' });
-  const [doctor] = await projectRegistry.selectDoctor(own, 'ios').load();
 
+  expect(await useIos(own, async (project) => project.bundleId())).toBe('dev.stim.fixture');
+  const [doctor] = await projectRegistry.selectDoctor(own, 'ios').load();
   expect(await doctor?.inspect(doctorContext(own, 'ios'))).toEqual([
     expect.objectContaining({
-      title: 'The plugin fixture cannot load',
-      detail: expect.stringContaining('doctor is not a function'),
+      title: 'A project plugin failed its doctor check',
+      detail: expect.stringContaining('its doctor() failed: doctor is not a function'),
     }),
+    expect.objectContaining({ title: 'Fixture app' }),
   ]);
 });
 

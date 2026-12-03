@@ -2,6 +2,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -11,7 +12,9 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
-import { readDoctorReport } from '../commands/doctor.ts';
+import { runCli } from '../cli/define-op.ts';
+import { doctorOp, readDoctorReport } from '../commands/doctor.ts';
+import { analyzeStimVersions } from '../diagnostics/stim-installations.ts';
 import type { DoctorContext } from '../diagnostics/doctor.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { projectRegistry } from '../integrations/projects.ts';
@@ -35,6 +38,16 @@ let app: string;
 
 function doctorContext(at: string): DoctorContext {
   return { root: at, options: {}, settings: {}, optimizations: null, platforms: [], repoRoot: null };
+}
+
+/** A React Native app whose `android/` is a symbolic link to the project; returns the link. */
+function appAndroidLink(): string {
+  const owner = join(base, 'react-native');
+  mkdirSync(owner);
+  writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
+  const link = join(owner, 'android');
+  symlinkSync(app, link, 'dir');
+  return link;
 }
 
 async function doctorFindings(at: string, lexicalStart?: string | null) {
@@ -90,7 +103,15 @@ describe.skipIf(process.platform === 'win32')(
       expect(plugin.calls()).toEqual([`doctor ${app} none`]);
     });
 
-    test('the whole delete of its declared output goes to its cleanOutput', async () => {
+    test.each([
+      ['', '  async doctor() {', { title: 'Fixture tools are missing' }],
+      [
+        ', with a top-level doctor that is not a function, which fails only the doctor',
+        "  doctor: 'checked',\n  async unused() {",
+        { title: 'A project plugin failed its doctor check', detail: 'its doctor() failed: doctor is not a function' },
+      ],
+    ])('the whole delete of its declared output goes to its cleanOutput%s', async (_, doctor, finding) => {
+      plugin.write(readFileSync(join(shipped.dir, 'plugin.mjs'), 'utf8').replace('  async doctor() {', doctor));
       const target = join(app, 'target');
       for (const part of ['.fingerprint', 'deps']) mkdirSync(join(target, 'debug', part), { recursive: true });
       writeFileSync(join(target, 'debug', 'deps', 'libx.rlib'), 'x');
@@ -112,6 +133,28 @@ describe.skipIf(process.platform === 'win32')(
         `cleanOutput ${target} true ${app} none`,
         `cleanOutput ${target} false ${app} none`,
       ]);
+      expect(await doctorFindings(app)).toEqual([expect.objectContaining(finding)]);
+    });
+
+    test('a sparse findings array from its doctor reports the invalid result in the doctor report', async () => {
+      plugin.write(`export const createProjectPlugin = () => ({
+  doctor() {
+    const found = [];
+    found[1] = { level: 'note', title: 'Late', detail: 'checked', fix: null };
+    return found;
+  },
+});
+`);
+
+      const report = await readDoctorReport(testContext({ projectRoot: app }), 'android', '0.0.0');
+      expect(report.findings).toContainEqual({
+        level: 'cost',
+        title: 'A project plugin failed its doctor check',
+        detail:
+          'its doctor() returned [null,{"level":"note","title":"Late","detail":"checked","fix":null}], which is not what it declares',
+        fix: null,
+      });
+      expect(report.findings.every((finding) => typeof finding?.level === 'string')).toBe(true);
     });
 
     test('no other command, built-in project folder, unverified path, machine-access request or plugin that is off imports it', async () => {
@@ -149,11 +192,7 @@ describe.skipIf(process.platform === 'win32')(
     });
 
     test('an Android doctor imports it neither without verified path evidence nor through an app folder whose android/ links to the project', async () => {
-      const owner = join(base, 'react-native');
-      mkdirSync(owner);
-      writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
-      const link = join(owner, 'android');
-      symlinkSync(app, link, 'dir');
+      const link = appAndroidLink();
 
       for (const lexicalStart of [null, link]) {
         expect(projectRegistry.selectDoctor(app, 'android', lexicalStart)).toMatchObject({
@@ -169,6 +208,34 @@ describe.skipIf(process.platform === 'win32')(
         );
         expect(report.findings).not.toContainEqual(expect.objectContaining({ code: 'fixture-tools' }));
       }
+      expect(plugin.imported()).toBe(false);
+    });
+
+    test('stim doctor --platform android run from an app folder whose android/ links to the project imports it not', async () => {
+      const link = appAndroidLink();
+      vi.stubEnv('PWD', link);
+      const cwd = process.cwd();
+      process.chdir(link);
+      const exitCode = process.exitCode;
+      onTestFinished(() => {
+        process.chdir(cwd);
+        process.exitCode = exitCode;
+      });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => {
+        log.mockRestore();
+        error.mockRestore();
+      });
+
+      await runCli(
+        doctorOp(() => analyzeStimVersions('0.0.0', '/tools/stim', [])),
+        ['--platform', 'android', '--json'],
+        {
+          version: '0.0.0',
+        },
+      );
+      expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ project: app });
       expect(plugin.imported()).toBe(false);
     });
 

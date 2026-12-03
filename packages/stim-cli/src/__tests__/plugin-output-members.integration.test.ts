@@ -30,7 +30,8 @@ vi.mock('../kit-host.ts', async (importOriginal) => {
   return {
     ...actual,
     startKitWorker: (options: Parameters<typeof actual.startKitWorker>[0]) => {
-      asked.push({ startup: options.timeoutMs, call: options.project?.memberTimeoutMs });
+      const call = options.project?.memberTimeoutMs;
+      asked.push({ startup: options.timeoutMs, call: typeof call === 'function' ? call() : call });
       return actual.startKitWorker({
         ...options,
         timeoutMs: LIMIT_MS,

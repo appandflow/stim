@@ -37,6 +37,11 @@ const TOP_LEVEL_MEMBERS = [
   'cleanOutput',
 ] as const satisfies readonly (keyof ProjectPluginTargets)[];
 
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a malformed top-level doctor fails only a doctor call
+const notAFunction = (name: string) => () => {
+  throw new Error(`${name} is not a function`);
+};
+
 const stimImport = (specifier: string) =>
   `a plugin imports '${specifier}' at runtime; import types from 'stim/plugin' only`;
 
@@ -201,6 +206,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       for (const name of TOP_LEVEL_MEMBERS) {
         const method = made[name];
         if (isMember(method)) projectMethods.set(name, method.bind(made));
+        else if (method !== undefined && name === 'doctor') projectMethods.set(name, notAFunction(name));
         else if (method !== undefined) throw new Error(`${name} is not a function`);
       }
       projectMetadata = {};
@@ -216,7 +222,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       }
       const doctor = isRecord(made) ? made.doctor : undefined;
       if (isMember(doctor)) projectMethods.set(TOP_LEVEL_DOCTOR, doctor.bind(made));
-      else if (doctor !== undefined) throw new Error('doctor is not a function');
+      else if (doctor !== undefined) projectMethods.set(TOP_LEVEL_DOCTOR, notAFunction('doctor'));
       const { offload } = ios;
       if (offload !== undefined && !isRecord(offload)) throw new Error('ios.offload is not an object');
       for (const name of offload ? OFFLOAD_MEMBERS : []) {

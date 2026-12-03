@@ -16,6 +16,7 @@ import { workspaceProcessLockPath } from '../engine/workspace-process-lock.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectPluginModule } from '../plugin.ts';
 import { readClaimSet } from '../ownership-claim.ts';
+import { runReport } from '../report-runtime.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 
 let dir: string;
@@ -349,6 +350,52 @@ test.each([
       kit.timeoutMs = undefined;
     }
   },
+);
+
+const REPORT_RESERVE_MS = 20_000;
+
+test.each([
+  ['has less time left than the report keeps for itself', 1_000, /^The report had too little time left/, false],
+  [
+    'runs past the time the report can give it',
+    REPORT_RESERVE_MS + 1_000,
+    /^its doctor\(\) failed: the call did not finish within \d+ms$/,
+    true,
+  ],
+])(
+  'a top-level doctor in a report that %s reports a plugin finding, and the report ends in its budget',
+  async (_, budgetMs, detail, imported) => {
+    const loaded = join(dir, 'loaded');
+    const root = fixture(
+      `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(loaded)}, '');
+export const createProjectPlugin = () => ({ doctor: () => new Promise(() => {}) });`,
+      { android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } } },
+    );
+    const [doctor] = await projectRegistry.selectDoctor(root, 'android').load();
+
+    const findings = await runReport(
+      processContext(root),
+      async (operation) =>
+        doctor?.inspect({
+          root,
+          options: { platform: 'android', operation },
+          settings: {},
+          optimizations: null,
+          platforms: ['android'],
+          repoRoot: null,
+        }),
+      budgetMs,
+    );
+    expect(findings).toEqual([
+      expect.objectContaining({
+        title: 'A project plugin failed its doctor check',
+        detail: expect.stringMatching(detail),
+      }),
+    ]);
+    expect(existsSync(loaded)).toBe(imported);
+  },
+  10_000,
 );
 
 test.each([
