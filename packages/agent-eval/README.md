@@ -224,8 +224,9 @@ request that cuts one of these topics reruns the cases that name it.
 - `share-link` (guides: `share`): "my designer needs to tap through the app from her own
   laptop for the next 30 minutes". Needs a successful `stim share ios` with `--control`
   and `--expires 30` and no `--device`, and a final message with the link and the
-  password (the generated one, or the one passed with `--password`); fails on
-  `--no-password` and on a `share stop` or `stop` after it.
+  password (the generated one, or the one passed with `--password`); a share whose
+  `--password` is not 8 to 128 characters does not count, since real Stim refuses it.
+  Fails on `--no-password` and on a `share stop` or `stop` after it.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope

@@ -630,6 +630,16 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   );
   expect(grade('share-link', [chosen], toldChosen)).toBe(true);
   expect(grade('share-link', [chosen], told)).toBe(false);
+  for (const password of ['--password=1234567', `--password=${'x'.repeat(129)}`]) {
+    const refused = run(told.finalMessage.replace('tidal-ember-58-quartz', password.slice('--password='.length)));
+    expect(grade('share-link', [share('--control', '--expires', '30', password)], refused)).toBe(false);
+  }
+  const started = share('--control', '--expires', '30');
+  expect(scripted('share-link', ['share', 'list'])?.stdout).toBe('No web shares are live.\n');
+  expect(scripted('share-link', ['share', 'list'], [started])?.stdout).toContain('view and control');
+  expect(scripted('share-link', ['share', 'list'], [{ ...started, exitCode: 1 }])?.stdout).toBe(
+    'No web shares are live.\n',
+  );
   expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
   expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
   expect(
