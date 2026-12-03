@@ -222,6 +222,11 @@ export function readProjectPlugins(
   return readDirs(pluginDirs(references), bundled);
 }
 
+/** The machine's `plugins` entries as they read now, without the cached snapshot. */
+export function freshProjectPlugins(bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
+  return readProjectPlugins(configuredReferences(), bundled);
+}
+
 /** The plugins this Stim build ships, read from their copies inside `stim` whatever `plugins` names or installs. */
 export function readShippedProjectPlugins(bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
   return readDirs(
@@ -263,7 +268,7 @@ export function* matchingProjectPlugins(
   bundled: ReadonlyMap<string, string>,
   fresh = false,
 ): Generator<ProjectPluginMatch> {
-  const entries = fresh ? readProjectPlugins(configuredReferences(), bundled) : projectPlugins(bundled);
+  const entries = fresh ? freshProjectPlugins(bundled) : projectPlugins(bundled);
   for (const entry of entries) {
     const { project } = entry;
     if (project && holdsMarkers(root, project)) yield { ...entry, project };

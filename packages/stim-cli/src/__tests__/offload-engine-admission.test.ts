@@ -137,6 +137,7 @@ test.each(['', 'apps/\u5e97'])('build.start admits Exact project %j without fing
         fingerprint: 'a'.repeat(64),
         plugin: {
           id: 'exact',
+          package: '@stim-cli/plugin-exact',
           version: '1.0.0',
           pins: { exact2: 'b'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
           payload: { env: {} },

@@ -221,7 +221,14 @@ const sha256: JsonSchema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const buildRepo: JsonSchema = { type: 'string', pattern: BUILD_REPO_PATTERN };
 const pluginPinProperties = {
   id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$' },
+  package: { type: 'string', minLength: 1, maxLength: 214 },
   version: { type: 'string', minLength: 1, maxLength: 100 },
+  integrity: {
+    type: 'string',
+    minLength: 1,
+    maxLength: 1000,
+    description: 'The lockfile integrity stim plugin add recorded; absent for a plugin shipped with Stim.',
+  },
   pins: { type: 'object', description: "The plugin's own pins, which its validator on the machine reads." },
 };
 const buildArtifactIdentity: JsonSchema = {
@@ -2250,10 +2257,10 @@ export function protocolJsonSchema(): JsonSchema {
               swiftpmArtifact: swiftpmArtifactQuery,
               plugin: {
                 type: 'object',
-                required: ['id', 'version', 'pins'],
+                required: ['id', 'package', 'version', 'pins'],
                 additionalProperties: false,
                 description:
-                  "A project plugin's id, version and pins; the offer then reports what of that plugin's toolchain the machine lacks.",
+                  "A project plugin's id, package, version and pins; the offer then reports what of that plugin's toolchain the machine lacks.",
                 properties: pluginPinProperties,
               },
               warmth: {
@@ -2440,7 +2447,7 @@ export function protocolJsonSchema(): JsonSchema {
               },
               plugin: {
                 type: 'object',
-                required: ['id', 'version', 'pins', 'payload', 'checkout'],
+                required: ['id', 'package', 'version', 'pins', 'payload', 'checkout'],
                 additionalProperties: false,
                 description:
                   "A project plugin's iOS build: its pins, the payload its build reads, the folder name a repository-root app builds in and the app's relative path to a second checkout beside it; fingerprint is the synced manifest digest.",

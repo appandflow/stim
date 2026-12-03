@@ -118,7 +118,7 @@ A simulator build does not need store signing credentials. Syncing every ignored
 
 ## Exact builds
 
-Exact builds through the `exact` plugin Stim ships, whose `ios.offload` does
+Exact builds through the Exact plugin, shipped with Stim or added with `stim plugin add`, whose `ios.offload` does
 what this section states (Plugin builds, below). An offloaded Exact
 build is keyed by the synced manifest's digest, installed from the fetched
 app and never cached; it carries the values of the settings `app.json` `env`
@@ -146,31 +146,88 @@ at the app's path fails the build. [LLP 0014](./0014-native-builds.decision.md#u
 
 ## Plugin builds
 
-A project plugin's iOS build goes to a build machine only for a plugin shipped
-with Stim whose module declares `ios.offload` (`ProjectPluginIosOffload`). The
-client plans it with that member, sends the pins in the offer and the pins,
-payload and checkout layout in the build request, with the selected scheme and
-configuration and the simulator architecture in `plugin.arch`, and places,
-judges and falls back as for an Exact build. The machine's job runs the client's own Stim build
-(Run the client build), whose build id covers the shipped plugin files, and
-loads the plugin from that build, found by its project id and the version the
-request names. The machine does not list the plugin in its own `plugins`
-setting, and the job never reads that setting. A plugin added with
-`stim plugin add` builds on the client until build machines install the
-client's exact version themselves. The wire names a plugin by project id,
-version and pins only, and the job matches the shipped copy on id and
-version, so offering an install now could build another package's, or
-changed, files under the same id and version. Keeping offload to shipped
-plugins until then is a choice of the pull request for
-[#6863](https://github.com/appandflow/stim/issues/6863), the coordinator's,
-under the maintainer decision "Any package, all features", 2026-12-01
-([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)),
-which the build-machine install delivers for offload.
+A project plugin's iOS build goes to a build machine for a plugin Stim
+installed, the copy shipped with Stim or one added with `stim plugin add`,
+whose module declares `ios.offload` (`ProjectPluginIosOffload`). The
+client plans it with that member, sends the plugin's project id, npm package,
+version and pins in the offer, with the lockfile integrity `install.json`
+records for an added plugin, and the same with the payload and checkout
+layout in the build request, with the selected scheme and configuration and
+the simulator architecture in `plugin.arch`. It places, judges and falls back
+as for an Exact build. The machine's job runs the client's own Stim build
+(Run the client build).
+
+A request without an integrity names a shipped plugin. The job loads it from
+its own build, whose build id covers the shipped plugin files, found by
+project id, package and version, and does not read the machine's `plugins`
+setting for it.
 
 Maintainer decision: "No, shipped plugins just work", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
 answering whether a build machine must also list a plugin in its own `plugins`
 setting to build a plugin project a client sends it.
+
+A request with an integrity names an added plugin. The job
+host reads its own machine's `plugins` setting and takes the entry that
+resolved to a `stim plugin add` install of the same package, version and
+integrity, building the project type the request names; a directory entry
+never matches. Once the job holds its repository area, the host copies that
+install folder, `node_modules` included, into the job's own
+`fingerprint-work/<job>/plugin` under the plugin store's lock: a
+copy-on-write clone where the volume can, else a copy. It waits for that
+lock briefly, since `stim plugin add` holds it through npm, and answers
+`build-busy` for capacity when the wait runs out. It checks the copy's
+record and lockfile against the request and refuses the build when they
+differ. The job record's `pluginInstall`, which no request field fills,
+names that copy, and the child, whose own Stim home holds no installs, reads
+the plugin from it after the same check; a folder that does not match is
+refused with the same `add` command as the host's. A `stim plugin add`,
+`update` or `remove` on the machine then never changes a running build's
+plugin, and the plugin store has no notion of builds. The copy goes when
+the job's `fingerprint-work/<job>` does, on every path that removes it,
+including the `cleanup-unresolved` command and area eviction.
+
+The host's checks of an offer and of a start load the module from the
+install folder itself. An install folder holds one package and version, and
+the store deletes it or renames a whole checked install of that version into
+its place, so a store change during that load either fails it, which refuses
+the request, or checks with another copy of the same version. The start's
+check puts the pins and payload that module normalises into the job record,
+but the build's code comes only from its own checked copy.
+
+A machine whose owner has no such install answers the offer with a plugin
+problem that says what it has, what the commands fix and the commands, loads
+no plugin code, and refuses a start with the same text. Without the version,
+or with another one, the command is `stim plugin add <package>@<version>`
+with the client's version. A healthy install of that version in the store
+with another integrity comes first: it is kept, since `add` keeps a healthy
+install of the same version and the cause is the npm registry the two
+machines install from, and the remedy names
+`npm view <package>@<version> dist.integrity` and the client's integrity.
+Otherwise, when another accepted `plugins` entry serves the requested
+project id, which would make the added install conflict, the remedy removes
+that entry first: `stim plugin remove <entry>` for an install, or taking a
+directory out of `plugins`. An entry of that version that is not usable,
+for a damaged install or a rejected entry, gets the same `add`. The job
+never runs npm: each build machine's owner installs plugins.
+
+These remedies, the offer item's `fix`, which says what its commands do when
+they do not install what `reason` names, and the per-job copy are choices
+of the pull request for
+[#6871](https://github.com/appandflow/stim/issues/6871).
+
+Matching an added plugin on integrity as well as version, and the
+`package` and `integrity` fields, are choices of the pull request for
+[#6871](https://github.com/appandflow/stim/issues/6871), the coordinator's
+"same version means version plus lockfile integrity", under the maintainer
+decisions "Any package, all features", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)),
+and "Go with all four", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)),
+which chose that a build machine's owner installs plugins too and that a job
+for a missing or different version is skipped with that command. Two
+machines whose npm configurations resolve the same version to different
+tarballs, such as a mirror, never match.
 
 The job host loads the module in a new empty folder to check an offer's pins
 and list what the machine lacks of the toolchain, and to check a build
@@ -193,7 +250,7 @@ a `STIM_API_VERSION` bump, so it stays for now, a choice of the pull request
 for [#6738](https://github.com/appandflow/stim/issues/6738).
 
 A plugin loaded from a directory always builds on the client, and a request
-that names a plugin the job's build does not ship is refused. Its code would be
+that names a shipped plugin the job's build does not ship is refused. Its code would be
 code the machine's owner never chose, and the machine has no copy of it. The
 `offload` member, its required members and defaults, the empty folder, the
 lookup by project id and version, the `plugin.arch` field, the problem code

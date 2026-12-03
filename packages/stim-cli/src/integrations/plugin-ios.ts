@@ -118,7 +118,10 @@ export interface IosPluginOffload<
 export interface IosPluginSource {
   id: string;
   name: string;
+  package: string;
   version: string;
+  /** The lockfile integrity of a plugin installed with `stim plugin add`; absent for one shipped with Stim. */
+  integrity?: string;
   buildTool: string;
   ios: IosPlugin;
   offload: IosPluginOffload;
@@ -145,9 +148,14 @@ export function pluginOffloadPlan(
   return planned instanceof Promise ? planned.then((each) => checkedPlan(name, each)) : checkedPlan(name, planned);
 }
 
+/** The plugin a build machine is asked for: its id, package, version and, for an install, its integrity. */
+function pluginIdentity({ id, package: pkg, version, integrity }: IosPluginSource) {
+  return { id, package: pkg, version, ...(integrity === undefined ? {} : { integrity }) };
+}
+
 export async function pluginOffloadTarget(
   root: string,
-  { id, version }: IosPluginSource,
+  source: IosPluginSource,
   { pins }: Planned,
 ): Promise<BuildTarget> {
   return {
@@ -155,7 +163,7 @@ export async function pluginOffloadTarget(
     local: await iosToolchainAsync(root, null),
     runtime: null,
     cocoapodsPinned: false,
-    plugin: { id, version, pins },
+    plugin: { ...pluginIdentity(source), pins },
   };
 }
 
@@ -350,8 +358,7 @@ function pluginRecipe(
           isExpo: false,
           optimizations: null,
           plugin: {
-            id: source.id,
-            version: source.version,
+            ...pluginIdentity(source),
             pins,
             payload,
             checkout,

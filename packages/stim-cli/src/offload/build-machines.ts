@@ -168,7 +168,7 @@ const PROBLEM_TITLES: Record<OffloadProblem['code'], string> = {
   busy: 'is too busy to take builds',
   platform: 'cannot build this platform',
   exact: "lacks Exact's toolchain for this app",
-  plugin: "lacks the project plugin's toolchain for this app",
+  plugin: 'lacks the project plugin or its toolchain for this app',
 };
 
 const NOTE_TITLES: Partial<Record<OffloadProblem['code'], string>> = {
@@ -209,7 +209,7 @@ function problemFix(problem: OffloadProblem, entry: string): string {
     case 'exact':
       return commandFix(problem, entry) ?? `Install Exact's toolchain on ${entry} with Exact's own setup.`;
     case 'plugin':
-      return commandFix(problem, entry) ?? `Install the project plugin's toolchain on ${entry}.`;
+      return commandFix(problem, entry) ?? `Install the project plugin and its toolchain on ${entry}.`;
     case 'bundler':
       return `Install Bundler (\`gem install bundler\`) on ${entry}, on the PATH its stim-server's login shell sets.`;
     case 'runtime':

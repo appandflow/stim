@@ -187,7 +187,11 @@ describe('pickOffer', () => {
 
 test("an Exact build skips a machine that lacks Exact's toolchain and names the command that installs it", () => {
   const pins = { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
-  const EXACT: BuildTarget = { ...IOS, runtime: null, plugin: { id: 'exact', version: '1.0.0', pins } };
+  const EXACT: BuildTarget = {
+    ...IOS,
+    runtime: null,
+    plugin: { id: 'exact', package: '@stim-cli/plugin-exact', version: '1.0.0', pins },
+  };
   const missing = [{ reason: 'no Bun 1.4.2 at ~/.bun-1.4.2', commands: ['install-bun'] }];
   const offers = (each: BuildOffer['plugin']) => [{ machine: 'mini', offer: offer({ plugin: each }) }];
   const refused = pickOffer({ here: IDLE, target: EXACT, offers: offers({ missing }) });
@@ -198,7 +202,11 @@ test("an Exact build skips a machine that lacks Exact's toolchain and names the 
 });
 
 test("a shipped plugin's build skips a machine that lacks its toolchain under the generic plugin code", () => {
-  const FIXTURE: BuildTarget = { ...IOS, runtime: null, plugin: { id: 'fixture', version: '1.2.3', pins: {} } };
+  const FIXTURE: BuildTarget = {
+    ...IOS,
+    runtime: null,
+    plugin: { id: 'fixture', package: '@stim-cli/plugin-fixture', version: '1.2.3', pins: {} },
+  };
   const missing = [{ reason: 'no fixture tool 1.0', commands: ['install-fixture-tool'] }];
   const lacking = offer({ plugin: { missing }, toolchain: { cocoapods: null } });
   expect(offerProblems(lacking, FIXTURE)).toEqual([
@@ -210,6 +218,33 @@ test("a shipped plugin's build skips a machine that lacks its toolchain under th
     },
   ]);
   const { candidates } = pickOffer({ here: IDLE, target: FIXTURE, offers: [{ machine: 'mini', offer: lacking }] });
+  expect(candidates).toEqual([expect.objectContaining({ machine: 'mini', code: 'plugin-tools' })]);
+});
+
+test("an installed plugin's build skips a machine without the client's version and names what the commands fix", () => {
+  const INSTALLED: BuildTarget = {
+    ...IOS,
+    runtime: null,
+    plugin: { id: 'fixture', package: 'stim-plugin-fixture', version: '1.2.3', integrity: 'sha512-x', pins: {} },
+  };
+  const missing = [
+    {
+      reason: 'has stim-plugin-fixture 1.0.0, not 1.2.3',
+      fix: 'add stim-plugin-fixture 1.2.3',
+      commands: ['stim plugin add stim-plugin-fixture@1.2.3'],
+    },
+  ];
+  const lacking = offer({ plugin: { missing }, toolchain: { cocoapods: null } });
+  expect(offerProblems(lacking, INSTALLED)).toEqual([
+    {
+      code: 'plugin',
+      reason:
+        'the build machine has stim-plugin-fixture 1.0.0, not 1.2.3 (add stim-plugin-fixture 1.2.3: stim plugin add stim-plugin-fixture@1.2.3)',
+      commands: ['stim plugin add stim-plugin-fixture@1.2.3'],
+      lead: 'add stim-plugin-fixture 1.2.3',
+    },
+  ]);
+  const { candidates } = pickOffer({ here: IDLE, target: INSTALLED, offers: [{ machine: 'mini', offer: lacking }] });
   expect(candidates).toEqual([expect.objectContaining({ machine: 'mini', code: 'plugin-tools' })]);
 });
 
@@ -794,7 +829,7 @@ describe('strict client routing', () => {
 
   it('an Exact build asks for its pins in the offer and starts on the synced digest with the declared settings', async () => {
     const pins = { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null };
-    const named = { id: 'exact', version: '1.0.0', pins };
+    const named = { id: 'exact', package: '@stim-cli/plugin-exact', version: '1.0.0', pins };
     const plugin = {
       ...named,
       payload: { env: { API_URL: 'x' } },

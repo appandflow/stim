@@ -107,9 +107,10 @@ import { spawnEntry } from '../../spawn-entry.ts';
 import { BuildArtifactCache, validArtifactIdentity } from '../../offload/build-artifact-cache.ts';
 import { processContext } from '../../cli-operation.ts';
 import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
-import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
+import { jobPlugin, loadJobPluginIos, pluginLackText, type JobPluginLookup } from '../../integrations/plugin-module.ts';
 import type { IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { pluginCheckoutParam } from '../../integrations/plugin-offload.ts';
+import { snapshotPluginInstall } from '../../plugin-store.ts';
 import { runArtifactQuery, type ArtifactQueryResult } from './artifact-query.ts';
 import { foreignDescendants } from './descendants.ts';
 import { groupProcesses, jobLog, keepTail, serviceLine, type CancelReason } from './job-record.ts';
@@ -698,7 +699,14 @@ export class BuildHost {
     signal: AbortSignal,
   ): Promise<{ malformed: string; missing: () => PluginMissing | Promise<PluginMissing> } | Refusal> {
     if (!isJsonObject(value)) return refusal('bad-request', 'build.offer names no plugin this Stim builds.');
-    return this.withShippedPlugin(value, signal, async ({ offload }) => {
+    const found = jobPlugin(value);
+    // @ref LLP 0009#plugin-builds -- a machine without the owner's install of the client's version names the command that adds it
+    if ('missing' in found)
+      return {
+        malformed: 'A plugin build is an iOS build without a native toolchain.',
+        missing: () => [found.missing],
+      };
+    return this.withJobPlugin(found, signal, async ({ offload }) => {
       const pins = offload.pins(value.pins);
       if (!pins) return refusal('bad-request', offload.malformed.offer);
       const why = await offload.check?.(pins, null);
@@ -716,9 +724,12 @@ export class BuildHost {
     value: unknown,
     ios: boolean,
     signal: AbortSignal,
-  ): Promise<{ plugin: NonNullable<BuildStartParams['plugin']> } | Refusal> {
+  ): Promise<{ plugin: NonNullable<BuildStartParams['plugin']>; install?: string } | Refusal> {
     if (!isJsonObject(value)) return refusal('bad-request', 'build.start names no plugin this Stim builds.');
-    return this.withShippedPlugin(value, signal, async ({ id, offload }) => {
+    const found = jobPlugin(value);
+    if ('missing' in found) return refusal('build-refused', pluginLackText(found.missing));
+    const install = 'plugin' in found ? found.plugin.install?.dir : undefined;
+    return this.withJobPlugin(found, signal, async ({ id, package: pkg, integrity, offload }) => {
       const pins = offload.pins(value.pins);
       const payload = offload.payload(value.payload);
       const checkout = pluginCheckoutParam(value.checkout);
@@ -734,19 +745,66 @@ export class BuildHost {
         return refusal('bad-request', offload.malformed.start);
       const why = await offload.check?.(pins, payload);
       if (why) return refusal('bad-request', why);
-      return { plugin: { id, version: value.version, pins, payload, checkout, arch } };
+      return {
+        plugin: {
+          id,
+          package: pkg,
+          version: value.version,
+          ...(integrity === undefined ? {} : { integrity }),
+          pins,
+          payload,
+          checkout,
+          arch,
+        },
+        ...(install === undefined ? {} : { install }),
+      };
     });
   }
 
   /**
-   * Runs `use` with the module of the plugin shipped with this Stim build that `value` names, loaded in a new empty
+   * The copy of the install `job.pluginInstall` names, taken into `target` for this job alone, so a change to the
+   * machine's plugins cannot reach a running build; null for a job without an install.
+   */
+  private async pluginSnapshot(
+    job: Record<string, unknown>,
+    target: string,
+    signal: AbortSignal,
+  ): Promise<{ dir: string } | Refusal | null> {
+    if (typeof job.pluginInstall !== 'string') return null;
+    const { plugin } = job;
+    if (
+      !isJsonObject(plugin) ||
+      typeof plugin.package !== 'string' ||
+      typeof plugin.version !== 'string' ||
+      typeof plugin.integrity !== 'string'
+    )
+      return refusal('bad-request', 'A plugin build names an install by its npm package, exact version and integrity.');
+    const wanted = { package: plugin.package, version: plugin.version, integrity: plugin.integrity };
+    const context = {
+      ...processContext(dirname(target), signal, (_stream, text) => void process.stderr.write(text)),
+      env: this.environment(),
+    };
+    try {
+      const problem = await snapshotPluginInstall(job.pluginInstall, target, wanted, context);
+      if (problem) return refusal('build-refused', `This machine cannot start the build: ${problem}; retry the build.`);
+    } catch (error) {
+      if (isJsonObject(error) && error.code === 'STIM_LOCK_TIMEOUT')
+        return refusal('build-busy', 'This machine is changing its plugins; retry the build.', 'capacity');
+      return refusal('build-refused', error instanceof Error ? error.message : String(error));
+    }
+    return { dir: target };
+  }
+
+  /**
+   * Runs `use` with the module of `found`, the plugin a request names as this machine has it, loaded in a new empty
    * folder, and ends the module and removes the folder when it returns.
    */
-  private async withShippedPlugin<T>(
-    value: Record<string, unknown>,
+  private async withJobPlugin<T>(
+    found: Exclude<JobPluginLookup, { missing: unknown }>,
     signal: AbortSignal,
     use: (source: IosPluginSource) => Promise<T | Refusal>,
   ): Promise<T | Refusal> {
+    if (!('plugin' in found)) return refusal('bad-request', found.message);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-plugin-check-')));
     const context = {
       ...processContext(root, signal, (_stream, text) => void process.stderr.write(text)),
@@ -754,7 +812,7 @@ export class BuildHost {
     };
     try {
       return await withIosOperationScope(context, async (scope) => {
-        const source = await loadJobPluginIos(value, root, scope, { project: false });
+        const source = await loadJobPluginIos(found.plugin, root, scope, { project: false });
         return 'ios' in source ? use(source) : refusal('bad-request', source.message);
       });
     } catch (error) {
@@ -1066,7 +1124,7 @@ export class BuildHost {
     return result;
   }
 
-  private launchOwned(
+  private async launchOwned(
     {
       client,
       repo,
@@ -1082,7 +1140,7 @@ export class BuildHost {
     },
     engineClaim: ClaimHandle | null,
     transfer: () => void,
-  ): Job | Refusal {
+  ): Promise<Job | Refusal> {
     if (this.closed) return refusal('build-refused', 'This offload job is ending.');
     const { capacity, numbers } = this.assess();
     if (capacity.declined)
@@ -1162,6 +1220,17 @@ export class BuildHost {
     } catch (error) {
       releaseClaims();
       return refusal('build-refused', `Cannot create the fingerprint work directory: ${String(error)}`);
+    }
+    const snapshot = await this.pluginSnapshot(job, join(fingerprintTemp, 'plugin'), session.signal);
+    const pluginInstall =
+      this.closed || session.signal.aborted ? refusal('build-refused', 'This offload job is ending.') : snapshot;
+    if (pluginInstall && 'error' in pluginInstall) {
+      try {
+        rmSync(fingerprintTemp, { recursive: true, force: true });
+      } finally {
+        releaseClaims();
+      }
+      return pluginInstall;
     }
     const started = Date.now();
     try {
@@ -1265,6 +1334,7 @@ export class BuildHost {
     child.stdin?.end(
       JSON.stringify({
         ...job,
+        ...(pluginInstall ? { pluginInstall: pluginInstall.dir } : {}),
         job: id,
         area,
         fingerprintTemp,
@@ -1998,7 +2068,7 @@ export class BuildSession {
         isExpo: params.isExpo === true,
         cacheArtifact: params.cacheArtifact === true,
         ...podsOnWorkerJob(params),
-        ...(plugin ? { plugin: plugin.plugin } : {}),
+        ...(plugin ? { plugin: plugin.plugin, ...(plugin.install ? { pluginInstall: plugin.install } : {}) } : {}),
         stimBuild: params.stimBuild,
         compat,
         ...(typeof params.jdk === 'string' ? { jdk: params.jdk } : {}),

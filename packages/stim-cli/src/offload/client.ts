@@ -322,11 +322,14 @@ export function offerProblems(offer: BuildOffer, target: BuildTarget, named = fa
     const name = configuredProjectPlugins().find(({ project }) => project?.id === id)?.project?.name;
     const owner = name ? `${name}'s` : `the ${id} plugin's`;
     problems.push(
-      ...offer.plugin.missing.map(({ reason, commands }) => ({
+      ...offer.plugin.missing.map(({ reason, commands, fix }) => ({
         code: 'plugin' as const,
-        reason: `${reason} there (install: ${commands.join(' && ')})`,
+        reason:
+          fix === undefined
+            ? `${reason} there (install: ${commands.join(' && ')})`
+            : `the build machine ${reason} (${fix}: ${commands.join(' && ')})`,
         commands,
-        lead: `install ${owner} ${reason.replace(/^no /, '')}`,
+        lead: fix ?? `install ${owner} ${reason.replace(/^no /, '')}`,
       })),
     );
   }

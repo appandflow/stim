@@ -1096,12 +1096,15 @@ export interface BuildWarmth {
 }
 
 /**
- * The project plugin a build goes through: its id, its version, and the pins its own validator reads, such as the
- * versions of the tools its builds need.
+ * The project plugin a build goes through: its id, its npm package and version, and the pins its own validator reads,
+ * such as the versions of the tools its builds need. `integrity` is the lockfile integrity `stim plugin add` recorded
+ * for a plugin installed from npm; a plugin shipped with Stim has none.
  */
 export interface BuildPluginPins {
   id: string;
+  package: string;
   version: string;
+  integrity?: string;
   pins: Record<string, unknown>;
 }
 
@@ -1240,8 +1243,12 @@ export interface BuildOfferResult {
   capacity: BuildCapacity;
   warm: { checkout: boolean; dependencies: boolean; build: boolean; project?: boolean };
   artifact?: CachedBuildArtifact | null;
-  /** What of the plugin's toolchain this machine lacks for the offer's `plugin` pins, each with its install commands. */
-  plugin?: { missing: Array<{ reason: string; commands: string[] }> };
+  /**
+   * What this machine lacks for the offer's `plugin`, each with the commands that fix it: the plugin's toolchain, or the
+   * plugin itself. `fix` says what the commands do when `reason` is not something they install; such a `reason` then
+   * says what the machine has, as in `has acme-plugin 1.0.0, not 1.2.3`.
+   */
+  plugin?: { missing: Array<{ reason: string; commands: string[]; fix?: string }> };
 }
 
 /** One file of the client's checkout. A `link` blob holds the symlink's target. */

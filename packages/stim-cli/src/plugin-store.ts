@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { configDir } from '@stim-cli/core';
+import { configDir, type StimContext } from '@stim-cli/core';
 import {
   isJsonObject,
   loadConfig,
@@ -14,13 +14,14 @@ import {
   pluginPackageDir,
   pluginShortName,
   pluginsRoot,
+  readPluginInstallRecord,
   type PluginInstall,
   type PluginInstallRecord,
 } from '@stim-cli/core/state';
 import { compareVersions } from '../bin/route.mjs';
 import { npmEnv } from './engine-store/npm.ts';
-import { removeTree, setWritable } from './engine-store/tree.ts';
-import { withWorkspaceProcessLock } from './engine/workspace-process-lock.ts';
+import { cloneTree, removeTree, setWritable } from './engine-store/tree.ts';
+import { WorkspaceProcessCleanupError, withWorkspaceProcessLock } from './engine/workspace-process-lock.ts';
 import { phaseLine } from './command-output.ts';
 import { getExecutor } from './exec.ts';
 import { fullPluginPackage, readProjectPlugins, type ProjectPluginEntry } from './integrations/plugin-projects.ts';
@@ -31,6 +32,7 @@ import { updateMachinePluginsAsync } from './workspace/config.ts';
 
 const NPM_TIMEOUT_MS = 10 * 60_000;
 const LOCK_WAIT_MS = 15 * 60_000;
+const SNAPSHOT_LOCK_WAIT_MS = 10_000;
 const STAGING_PREFIX = '.staging-';
 
 export class PluginStoreRefusal extends Error {
@@ -239,6 +241,48 @@ async function withStore<T>(fn: () => Promise<T>): Promise<T> {
       return fn();
     },
     { external: true, waitMs: LOCK_WAIT_MS },
+  );
+}
+
+// @ref LLP 0009#plugin-builds -- a build loads its own copy of the install, taken under the store lock
+/**
+ * Copies the install folder `source` to `target`, which must not exist, under the store lock: a copy-on-write clone
+ * where the volume can, else a copy. Returns why the copy is not a sound install of `wanted`, and then leaves no
+ * copy, or null. The copy is writable, so whoever removes `target`'s parent removes it. It waits for the lock only
+ * briefly, since an add holds it through npm, and then throws with the code `STIM_LOCK_TIMEOUT`. Unlike a store
+ * command, it never sweeps `.staging-*` folders, which may be a user's own.
+ */
+export async function snapshotPluginInstall(
+  source: string,
+  target: string,
+  wanted: { package: string; version: string; integrity: string },
+  ctx: StimContext,
+): Promise<string | null> {
+  return withWorkspaceProcessLock(
+    configDir(),
+    'plugins',
+    async () => {
+      try {
+        await cloneTree(source, target, ctx);
+        setWritable(target, true);
+      } catch (error) {
+        if (error instanceof WorkspaceProcessCleanupError || (error instanceof Error && 'reportCleanup' in error))
+          throw error;
+        if (existsSync(target)) removeTree(target);
+        return `the install of ${wanted.package}@${wanted.version} could not be copied: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      const record = readPluginInstallRecord(target);
+      if (
+        record?.package === wanted.package &&
+        record.version === wanted.version &&
+        record.integrity === wanted.integrity &&
+        !pluginInstallProblem({ package: record.package, version: record.version, dir: target, record })
+      )
+        return null;
+      removeTree(target);
+      return `the install of ${wanted.package}@${wanted.version} changed before this build copied it`;
+    },
+    { external: true, signal: ctx.signal, waitMs: SNAPSHOT_LOCK_WAIT_MS },
   );
 }
 

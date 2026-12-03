@@ -431,7 +431,9 @@ test('the build.start wire schema accepts every BuildStartParams field, includin
     reuseArtifact: true,
     plugin: {
       id: 'exact',
+      package: '@stim-cli/plugin-exact',
       version: '1.0.0',
+      integrity: 'sha512-exact',
       pins: { exact2: 'a'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
       payload: { env: { API_URL: 'x' } },
       checkout: { name: 'app', sibling: '../../.exact/exact2/exact2' },
