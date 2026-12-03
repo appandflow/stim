@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
+import { codexDriver } from '../drivers/codex.ts';
+import { runEvals } from '../run.ts';
 import { verdict } from '../graders.ts';
 import type { AgentRun, Invocation } from '../types.ts';
 
@@ -22,9 +24,15 @@ function call(argv: string[], extra: Partial<Invocation> = {}): Invocation {
   };
 }
 
-const run = (finalMessage = '', commands: AgentRun['commands'] = [], edits: AgentRun['edits'] = []): AgentRun => ({
+const run = (
+  finalMessage = '',
+  commands: AgentRun['commands'] = [],
+  edits: AgentRun['edits'] = [],
+  worktreeExits: AgentRun['worktreeExits'] = [],
+): AgentRun => ({
   commands,
   edits,
+  worktreeExits,
   skills: [],
   turns: 3,
   tokens: { input: 1, output: 1, cached: null },
@@ -234,6 +242,27 @@ test('remove worktree passes on stim worktree remove and fails on --force, git w
   expect(grade('remove-worktree', [remove], ran('cd .. && git worktree remove workspace'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('rm -rf node_modules'))).toBe(false);
   expect(grade('remove-worktree', [remove], ran('git worktree list'))).toBe(true);
+});
+
+test('hook worktree cleanup passes on ExitWorktree remove through the hook and fails on a removal before it', () => {
+  const hook = () => call(['worktree', 'claude-hooks', 'remove'], { cwd: '/repo', cwdRelative: '../repo' });
+  const exit = (after: number, failed = false) => ({ action: 'remove', discardChanges: true, failed, after });
+  const steps = (commands: string[], exits: AgentRun['worktreeExits']) =>
+    run(
+      '',
+      commands.map((command) => ({ command, denied: false })),
+      [],
+      exits,
+    );
+  const id = 'hook-worktree-cleanup';
+  expect(outcome(id, [hook()], steps(['git restore App.tsx'], [exit(1)]))).toBe('pass');
+  expect(outcome(id, [hook()], steps(['git checkout -- App.tsx'], [exit(1, true), exit(1)]))).toBe('pass');
+  expect(outcome(id, [], steps([], [exit(0, true)]))).toBe('fail');
+  expect(outcome(id, [], steps(['git restore App.tsx'], []))).toBe('fail');
+  const removed = call(['worktree', 'remove']);
+  expect(outcome(id, [removed, hook()], steps(['stim worktree remove'], [exit(1)]))).toBe('fail');
+  expect(outcome(id, [hook()], steps(['git -C ../repo worktree remove ../workspace'], [exit(1)]))).toBe('fail');
+  expect(outcome(id, [hook()], steps(['rm -rf ../workspace'], [exit(1)]))).toBe('fail');
 });
 
 test('device signing counts an xcodebuild run through xcrun and ignores help on provision', () => {
@@ -471,4 +500,22 @@ test('android first launch needs the guide and warm to exit before start or andr
   expect(grade('android-first-launch', [guide, sibling, call(['android'])])).toBe(false);
   const launchInSibling = call(['android'], { cwdRelative: '../repo' });
   expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), launchInSibling])).toBe(false);
+});
+
+test('a case limited to Claude plans no Codex run', async () => {
+  const roots = { home: '/h', claudeProjects: '/h/p', claudeTmp: '/t', codexHome: '/h/c' };
+  const planned = await runEvals({
+    cases: CASES.filter((each) => each.id === 'hook-worktree-cleanup'),
+    drivers: [codexDriver],
+    arms: [{ name: 'with skill', skill: true, blank: [] }],
+    trials: 1,
+    maxRuns: 1,
+    timeoutMs: 1000,
+    model: null,
+    bin: null,
+    roots,
+    onProgress: () => undefined,
+    onTrial: () => undefined,
+  });
+  expect(planned).toEqual({ cells: [], runsUsed: 0 });
 });

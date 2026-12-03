@@ -1,6 +1,30 @@
+import type { GuideContext } from './types.ts';
+
+// @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- one ExitWorktree call, no stim worktree remove first
+function cleanUpWorktree({ claudeHookWorktree }: GuideContext = {}): string {
+  if (claudeHookWorktree)
+    return `Claude Code made this worktree with Stim's hook. You must leave it with
+ExitWorktree, action "remove" and discard_changes: true once its work is
+merged or abandoned. The hook then runs stim worktree remove, which keeps
+unsaved work: first commit and push it, or discard only work you were told
+to drop, new files too; otherwise leave with "keep" and report the files.
+Do not run stim worktree remove first. Before the merge, run stim stop,
+leave with "keep" and end your report with the worktree path and stim
+worktree remove <path>. Where ExitWorktree cannot exit, as in a subagent,
+run that from the worktree root.`;
+  return `You must remove each linked worktree you created: run stim worktree remove from
+its root once the work is merged or abandoned. It releases the simulator, Metro
+and slots; leftover worktrees fill the disk. If you finish before the pull
+request merges, end your final report with the worktree path and that command so
+whoever merges can run it. Stim's cleanup is the safety net, not the plan.
+A harness may lock a worktree it made while its session works there; follow the
+remedy remove prints. If the harness removed the folder itself, still run
+stim worktree remove <path> to reclaim its simulator, port and record.`;
+}
+
 export default {
   summary: 'Choose the coding-agent workflow for this app or task',
-  body: () => `AGENT WORKFLOW
+  body: (context?: GuideContext) => `AGENT WORKFLOW
 
 WORKSPACE SETUP
 
@@ -53,14 +77,7 @@ Then choose the guide for the app or task. Read only the matching route.
 
 CLEAN UP YOUR WORKTREE
 
-You must remove each linked worktree you created: run stim worktree remove from
-its root once the work is merged or abandoned. It releases the simulator, Metro
-and slots; leftover worktrees fill the disk. If you finish before the pull
-request merges, end your final report with the worktree path and that command so
-whoever merges can run it. Stim's cleanup is the safety net, not the plan.
-A harness may lock a worktree it made while its session works there; follow the
-remedy remove prints. If the harness removed the folder itself, still run
-stim worktree remove <path> to reclaim its simulator, port and record.
+${cleanUpWorktree(context)}
 
 OWNERSHIP
 
@@ -91,7 +108,7 @@ Run stim guide for the full topic index.`,
   sections: {
     'react-native': {
       summary: 'Expo and bare React Native build, Metro, and verification workflow',
-      body: () => `NORMAL WORKFLOW
+      body: (context?: GuideContext) => `NORMAL WORKFLOW
 
   stim worktree warm                   # unless worktree add made it; wait for exit 0
   stim start
@@ -132,10 +149,16 @@ waiting times out.
   stim logs --errors
   # Retain proof before cleanup: a screenshot, recording, or relevant runtime output.
 
-  stim stop
+${
+  context?.claudeHookWorktree
+    ? `  stim stop
+  # Then leave with ExitWorktree, action "remove" and discard_changes: true;
+  # Stim's hook removes the worktree (guide agent, CLEAN UP YOUR WORKTREE).`
+    : `  stim stop
   # From the worktree root. From an app folder, it reclaims only that app.
   stim worktree remove
-  # Windows: from outside it, stim worktree remove <path>
+  # Windows: from outside it, stim worktree remove <path>`
+}
 
 RULES DURING THE LOOP
 
@@ -324,7 +347,7 @@ AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',
-      body: () => `DISPOSABLE STATE
+      body: (context?: GuideContext) => `DISPOSABLE STATE
 
 node_modules, ios/Pods, DerivedData and the build directories are disposable:
 Stim deletes them in idle workspaces, without looking for edits, and the next
@@ -407,8 +430,14 @@ Ask the user before these actions:
 
 LEAVE THE MACHINE CLEAN
 
-Run stim stop when you pause or finish a task, and stim worktree remove on
-the worktree you created once its work is merged or abandoned. Keep scratch
+${
+  context?.claudeHookWorktree
+    ? `Run stim stop when you pause or finish a task, and leave this hook-made
+worktree with ExitWorktree (guide agent) once its work is merged or
+abandoned; never run stim worktree remove first`
+    : `Run stim stop when you pause or finish a task, and stim worktree remove on
+the worktree you created once its work is merged or abandoned`
+}. Keep scratch
 files, test output and downloads outside the worktree: a stray untracked file
 blocks that removal. Never create a simulator or emulator by hand;
 every device comes from Stim. Before starting a new workspace, check stim

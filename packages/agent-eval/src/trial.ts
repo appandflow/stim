@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
+  AgentCommand,
   AgentDriver,
   AgentRun,
   DriverOptions,
@@ -29,6 +30,7 @@ import type {
   Roots,
   StimEvalConfig,
   TrialPaths,
+  TrialSetup,
 } from './types.ts';
 import { redact } from './redact.ts';
 
@@ -90,6 +92,7 @@ function createPaths(roots: Roots): TrialPaths {
   const paths: TrialPaths = {
     roots,
     base,
+    repo: join(base, 'repo'),
     workspace: join(base, 'workspace'),
     bin: join(base, 'bin'),
     harness: realpathSync(mkdtempSync(join(tmpdir(), 'stim-eval-log-'))),
@@ -102,17 +105,36 @@ function createPaths(roots: Roots): TrialPaths {
   return paths;
 }
 
-function writeWorkspace(paths: TrialPaths, files: Record<string, string>): void {
-  const main = join(paths.base, 'repo');
-  mkdirSync(main);
+function writeFiles(root: string, files: Record<string, string>): void {
   for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(main, path)), { recursive: true });
-    writeFileSync(join(main, path), text);
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
   }
+}
+
+function writeWorkspace(paths: TrialPaths, workspace: EvalCase['workspace']): void {
+  const main = paths.repo;
+  mkdirSync(main);
+  writeFiles(main, workspace.files);
   git(main, paths.home, ['init', '-q', '-b', 'main']);
   git(main, paths.home, ['add', '-A']);
   git(main, paths.home, ['commit', '-q', '-m', 'initial']);
   git(main, paths.home, ['worktree', 'add', '-q', '-b', 'feature/eval', paths.workspace]);
+  writeFiles(paths.workspace, workspace.changes ?? {});
+}
+
+/** The record `stim worktree claude-hooks create` leaves, so the guide renders as it does in a hook worktree. */
+function writeHookRecord(paths: TrialPaths): void {
+  const record = {
+    worktreeBranch: 'feature/eval',
+    worktreeBranchOwned: true,
+    worktreeMainRoot: paths.repo,
+    worktreeCreatedBy: 'claude-hook',
+  };
+  writeFileSync(
+    join(paths.harness, 'guide-home', 'config.json'),
+    `${JSON.stringify({ projects: { [paths.workspace]: record }, repos: {} })}\n`,
+  );
 }
 
 function writeScriptedStim(paths: TrialPaths, evalCase: EvalCase, arm: Arm, probe: string): void {
@@ -295,14 +317,14 @@ const NOT_STARTED: AgentResult = {
 
 function runAgent(
   paths: TrialPaths,
-  command: { command: string; args: string[]; env: Record<string, string> },
+  command: AgentCommand,
   timeoutMs: number,
   signal: AbortSignal | undefined,
   secrets: string[],
 ): Promise<AgentResult> {
   return new Promise((resolve) => {
     const child = spawn(command.command, command.args, {
-      cwd: paths.workspace,
+      cwd: command.cwd ?? paths.workspace,
       env: command.env,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -377,9 +399,11 @@ export async function runTrial(
   let logError: string | null = null;
   try {
     writeFileSync(probe, randomBytes(8).toString('hex'), { mode: 0o600 });
-    writeWorkspace(paths, evalCase.workspace.files);
+    const setup: TrialSetup = { hookWorktree: evalCase.setup?.hookWorktree === true };
+    writeWorkspace(paths, evalCase.workspace);
     writeScriptedStim(paths, evalCase, arm, probe);
-    driver.prepare(paths, arm.skill ? readFileSync(SKILL_PATH, 'utf8') : null);
+    if (setup.hookWorktree) writeHookRecord(paths);
+    driver.prepare(paths, arm.skill ? readFileSync(SKILL_PATH, 'utf8') : null, setup);
     secrets = driver.secrets(paths);
     await new Promise<void>((resolve) => setImmediate(resolve));
     if (options.signal?.aborted) result = NOT_STARTED;
@@ -391,7 +415,7 @@ export async function runTrial(
       }, 250);
       result = await runAgent(
         paths,
-        driver.command(paths, evalCase.prompt, options),
+        driver.command(paths, evalCase.prompt, options, setup),
         options.timeoutMs,
         stop.signal,
         secrets,

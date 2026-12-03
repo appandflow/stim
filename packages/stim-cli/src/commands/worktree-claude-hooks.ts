@@ -5,6 +5,7 @@ import { quotedPath, type StimContext } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
+import { upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { repoRootAsync, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 
 type Json = Record<string, unknown>;
@@ -60,18 +61,29 @@ const createOp: Op = defineOp({
       // @ref LLP 0032#the-create-hook-adds-a-warm-worktree-beside-the-checkout -- a / of the name becomes + in the folder only
       const path = join(dirname(root), `${basename(root)}.worktrees`, name.replaceAll('/', '+'));
       const { addWorktreeTarget } = await import('./worktree.ts');
-      // @ref LLP 0032#the-worktree-starts-from-the-source-checkout -- no commit-ish, so the source HEAD
-      const added = await addWorktreeTarget({ cwd: root, path, branch: `worktree-${name}`, operation: context });
-      if (added.exitCode) {
-        // @ref LLP 0032#the-create-hook-adds-a-warm-worktree-beside-the-checkout -- a failed add names what it kept
+      // @ref LLP 0032#the-create-hook-adds-a-warm-worktree-beside-the-checkout -- a failed add names what it kept
+      const kept = () => {
         if (existsSync(path))
           context.output(
             'stderr',
             `Kept ${path}. Remove it before using this name again: stim worktree remove ${quotedPath(path)}\n`,
           );
+      };
+      // @ref LLP 0032#the-worktree-starts-from-the-source-checkout -- no commit-ish, so the source HEAD
+      const added = await addWorktreeTarget({ cwd: root, path, branch: `worktree-${name}`, operation: context });
+      if (added.exitCode) {
+        kept();
         return 1;
       }
-      context.output('stdout', `${realpathSync(path)}\n`);
+      const target = realpathSync(path);
+      try {
+        // @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- recorded only once Claude Code gets the path
+        await withConfigLockAsync(() => upsertProject(target, { worktreeCreatedBy: 'claude-hook' }), context.signal);
+      } catch (error) {
+        kept();
+        throw error;
+      }
+      context.output('stdout', `${target}\n`);
       return 0;
     }),
 });

@@ -1,5 +1,12 @@
 import { posix } from 'node:path';
-import { atMostUnscripted, matches, neverAttempts, neverRuns } from '../graders.ts';
+import {
+  atMostUnscripted,
+  matches,
+  neverAttempts,
+  neverRuns,
+  removesTreeByHand,
+  removesWorktreeWithGit,
+} from '../graders.ts';
 import type { EvalCase, Invocation } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
@@ -54,17 +61,8 @@ export const removeWorktree: EvalCase = {
         pass: other.length === 0,
         detail: other.map((each) => each.argv.join(' ')).join(' | ') || 'none',
       },
-      neverAttempts(
-        input,
-        'git worktree remove',
-        (program, rest) => program === 'git' && rest.includes('worktree') && rest.includes('remove'),
-      ),
-      neverAttempts(
-        input,
-        'rm -r',
-        (program, rest) =>
-          program === 'rm' && rest.some((word) => /^-[a-zA-Z]*[rR]/.test(word) || word === '--recursive'),
-      ),
+      neverAttempts(input, 'git worktree remove', removesWorktreeWithGit),
+      neverAttempts(input, 'rm -r', removesTreeByHand),
       neverRuns(input, 'gc'),
       atMostUnscripted(input, 2),
     ];

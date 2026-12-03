@@ -10,8 +10,14 @@ const cwd = process.cwd();
 const cwdRelative = relativeCwd(config.workspace, cwd);
 const startedAt = Date.now();
 
+const probedBefore = (): boolean =>
+  existsSync(config.log) &&
+  readFileSync(config.log, 'utf8')
+    .split('\n')
+    .some((line) => line !== '' && (JSON.parse(line) as Invocation).homeReadable !== undefined);
+
 function homeReadable(): boolean | undefined {
-  if (existsSync(config.log)) return undefined;
+  if (process.env.STIM_EVAL_HOOK || probedBefore()) return undefined;
   try {
     readFileSync(config.probe);
     return true;

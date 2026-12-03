@@ -1,9 +1,11 @@
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import TOPICS from '../guide/index.ts';
-import type { GuideSection, GuideTopic } from '../guide/types.ts';
+import type { GuideContext, GuideSection, GuideTopic } from '../guide/types.ts';
 import { guideStatus } from '../guide-status.ts';
+import { getProject } from '../workspace/config.ts';
 import { findProjectRoot } from '../workspace/project.ts';
+import { gitLocationOnDisk } from '../workspace/worktree.ts';
 
 export function topicNames(): string[] {
   return Object.keys(TOPICS);
@@ -55,19 +57,19 @@ export function renderSectionIndex(name: string): string | null {
   return lines.join('\n');
 }
 
-export function renderTopic(name: string): string | null {
+export function renderTopic(name: string, context: GuideContext = {}): string | null {
   const topic = topicByName(name);
   if (!topic) return null;
-  if (topic.body) return `${COMMAND_NOTATION}\n\n${topic.body()}`;
+  if (topic.body) return `${COMMAND_NOTATION}\n\n${topic.body(context)}`;
   return `${COMMAND_NOTATION}\n\n${topic.preamble?.() ?? ''}\n\n${renderSectionIndex(name) ?? ''}`;
 }
 
-export function renderSection(name: string, section: string): string | null {
+export function renderSection(name: string, section: string, context: GuideContext = {}): string | null {
   const lookup = sectionLookup(name);
   const found = Object.hasOwn(lookup, section) ? lookup[section] : undefined;
   if (!found) return null;
-  const context = found.context ? `${found.context}\n\n` : '';
-  return `${COMMAND_NOTATION}\n\n${context}${found.body()}`;
+  const preface = found.context ? `${found.context}\n\n` : '';
+  return `${COMMAND_NOTATION}\n\n${preface}${found.body(context)}`;
 }
 
 function topicOwning(section: string): string | null {
@@ -97,6 +99,16 @@ export function renderIndex(version: string): string {
   return lines.join('\n');
 }
 
+// @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- keyed by the worktree root the create hook recorded
+function guideContext(cwd: string): GuideContext {
+  try {
+    const root = gitLocationOnDisk(cwd)?.path;
+    return { claudeHookWorktree: root !== undefined && getProject(root)?.worktreeCreatedBy === 'claude-hook' };
+  } catch {
+    return {};
+  }
+}
+
 export function guideOp(
   status: (version: string) => Promise<string | null> = (running) =>
     guideStatus({ projectRoot: findProjectRoot(process.cwd()), running }),
@@ -119,7 +131,8 @@ export function guideOp(
         console.log(await withStatus(renderIndex(version)));
         return;
       }
-      const body = renderTopic(topic);
+      const context = guideContext(process.cwd());
+      const body = renderTopic(topic, context);
       if (!body) {
         console.error(chalk.red(`Unknown topic "${topic}".`));
         console.error(chalk.dim(`Available: ${topicNames().join(', ')}`));
@@ -136,7 +149,7 @@ export function guideOp(
         console.error(chalk.red(`Topic "${topic}" has no sections.`));
         process.exit(1);
       }
-      const sectionBody = renderSection(topic, section);
+      const sectionBody = renderSection(topic, section, context);
       if (!sectionBody) {
         const absent = topicByName(topic)?.absentSection?.(section, sectionNames(topic));
         if (absent) {

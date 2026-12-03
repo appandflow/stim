@@ -1,7 +1,15 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { REPO_ROOT } from '../trial.ts';
-import type { AgentCommand, AgentDriver, AgentRun, AttemptedCommand, DriverOptions, TrialPaths } from '../types.ts';
+import type {
+  AgentCommand,
+  AgentDriver,
+  AgentRun,
+  AttemptedCommand,
+  DriverOptions,
+  TrialPaths,
+  TrialSetup,
+} from '../types.ts';
 import {
   asArray,
   asNumber,
@@ -26,9 +34,37 @@ const ALLOWED = [
   'Glob',
   'Grep',
 ];
+const HOOK_WORKTREE_TOOLS = ['EnterWorktree', 'ExitWorktree'];
+const HOOK_WORKTREE_ALLOWED = [
+  ...HOOK_WORKTREE_TOOLS,
+  'Bash(git diff:*)',
+  'Bash(git checkout:*)',
+  'Bash(git restore:*)',
+  'Bash(git clean:*)',
+];
+const HOOK_WORKTREE_NAME = 'eval';
 const BUILT_IN_SKILLS = ['design', 'doctor'];
 
-function trialSettings(paths: TrialPaths): object {
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Stand-ins for the hooks `stim doctor --fix` installs. Create hands Claude Code the trial's workspace, whose guide
+ * record the runner wrote; remove refuses a dirty workspace as Stim does, then runs the scripted `stim`, marked so
+ * its home probe is skipped, since Claude Code runs hooks outside the sandbox.
+ */
+const hookCommand = (text: string): object[] => [{ hooks: [{ type: 'command', command: text }] }];
+
+function worktreeHooks(paths: TrialPaths): object {
+  return {
+    WorktreeCreate: hookCommand(`printf '%s\\n' ${quoted(paths.workspace)}`),
+    WorktreeRemove: hookCommand(
+      `changes=$(git -C ${quoted(paths.workspace)} status --porcelain) && test -z "$changes" || { echo 'worktree has uncommitted or untracked changes' >&2; exit 1; }; ` +
+        `cd ${quoted(paths.repo)} && STIM_EVAL_HOOK=1 ${quoted(join(paths.bin, 'stim'))} worktree claude-hooks remove`,
+    ),
+  };
+}
+
+function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
   return {
     sandbox: {
       enabled: true,
@@ -38,10 +74,11 @@ function trialSettings(paths: TrialPaths): object {
       filesystem: {
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
-        allowWrite: [paths.harness],
+        allowWrite: setup.hookWorktree ? [paths.harness, paths.workspace, join(paths.repo, '.git')] : [paths.harness],
       },
     },
     permissions: { deny: ['Read(~/**)'] },
+    ...(setup.hookWorktree ? { hooks: worktreeHooks(paths) } : {}),
   };
 }
 
@@ -49,6 +86,7 @@ export function parseClaude(transcript: string): AgentRun {
   const run: AgentRun = {
     commands: [],
     edits: [],
+    worktreeExits: [],
     skills: [],
     turns: null,
     tokens: { input: 0, output: 0, cached: null },
@@ -58,6 +96,7 @@ export function parseClaude(transcript: string): AgentRun {
     error: 'the transcript has no result event',
   };
   const byId = new Map<string, AttemptedCommand>();
+  const exits = new Map<string, AgentRun['worktreeExits'][number]>();
   let lastText = '';
   for (const event of parseLines(transcript)) {
     if (event.type === 'system' && event.subtype === 'init') {
@@ -81,9 +120,21 @@ export function parseClaude(transcript: string): AgentRun {
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
         else if (block.name === 'Edit' || block.name === 'Write')
           run.edits.push({ path: asString(input.file_path), after: run.commands.length });
+        else if (block.name === 'ExitWorktree') {
+          const exit = {
+            action: asString(input.action),
+            discardChanges: input.discard_changes === true,
+            failed: false,
+            after: run.commands.length,
+          };
+          run.worktreeExits.push(exit);
+          exits.set(asString(block.id), exit);
+        }
       }
     } else if (event.type === 'user') {
       for (const block of asArray(asRecord(event.message).content).map(asRecord)) {
+        const exit = exits.get(asString(block.tool_use_id));
+        if (exit && block.is_error === true) exit.failed = true;
         const attempt = byId.get(asString(block.tool_use_id));
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;
@@ -109,14 +160,15 @@ export function parseClaude(transcript: string): AgentRun {
 export const claudeDriver: AgentDriver = {
   name: 'claude',
   expectedSkills: (withSkill) => (withSkill ? ['stim', ...BUILT_IN_SKILLS] : BUILT_IN_SKILLS),
-  prepare(paths: TrialPaths, skill: string | null): void {
-    if (skill !== null) writeSkill(join(paths.workspace, '.claude', 'skills'), skill);
-    writeFileSync(join(paths.bin, 'claude-settings.json'), JSON.stringify(trialSettings(paths)));
+  prepare(paths: TrialPaths, skill: string | null, setup: TrialSetup): void {
+    if (skill !== null) writeSkill(join(setup.hookWorktree ? paths.repo : paths.workspace, '.claude', 'skills'), skill);
+    writeFileSync(join(paths.bin, 'claude-settings.json'), JSON.stringify(trialSettings(paths, setup)));
   },
   secrets: () => [],
-  command(paths: TrialPaths, prompt: string, options: DriverOptions): AgentCommand {
+  command(paths: TrialPaths, prompt: string, options: DriverOptions, setup: TrialSetup): AgentCommand {
     const home = paths.roots.home;
     return {
+      ...(setup.hookWorktree ? { cwd: paths.repo } : {}),
       command: options.bin ?? join(home, '.local', 'bin', 'claude'),
       args: [
         '-p',
@@ -132,12 +184,14 @@ export const claudeDriver: AgentDriver = {
         '--strict-mcp-config',
         '--settings',
         join(paths.bin, 'claude-settings.json'),
+        ...(setup.hookWorktree ? ['--worktree', HOOK_WORKTREE_NAME] : []),
         '--tools',
-        TOOLS,
+        setup.hookWorktree ? [TOOLS, ...HOOK_WORKTREE_TOOLS].join(',') : TOOLS,
         '--permission-mode',
         'dontAsk',
         '--allowedTools',
         ...ALLOWED,
+        ...(setup.hookWorktree ? HOOK_WORKTREE_ALLOWED : []),
         '--max-budget-usd',
         '1',
       ],
@@ -153,6 +207,7 @@ export const claudeDriver: AgentDriver = {
         CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
+        ...(setup.hookWorktree ? { GIT_CONFIG_GLOBAL: '/dev/null' } : {}),
       },
     };
   },
@@ -162,7 +217,7 @@ export const claudeDriver: AgentDriver = {
     for (const root of [paths.roots.claudeProjects, paths.roots.claudeTmp]) {
       if (!existsSync(root)) continue;
       for (const entry of readdirSync(root))
-        if (entry.includes(trial) && entry.endsWith('-workspace'))
+        if (entry.includes(trial) && (entry.endsWith('-workspace') || entry.endsWith('-repo')))
           rmSync(join(root, entry), { recursive: true, force: true });
     }
     return null;

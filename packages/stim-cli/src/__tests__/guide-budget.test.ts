@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { renderIndex, renderSection, renderTopic, sectionNames, topicNames } from '../commands/guide.ts';
+import type { GuideContext } from '../guide/types.ts';
 
 interface Budget {
   skill: number;
@@ -14,6 +15,9 @@ interface Budget {
 const budget: Budget = JSON.parse(readFileSync(new URL('./guide-budget.json', import.meta.url), 'utf-8'));
 
 const bytes = (text: string | null): number => Buffer.byteLength(text ?? '', 'utf-8');
+
+const largest = (render: (context: GuideContext) => string | null): number =>
+  Math.max(bytes(render({})), bytes(render({ claudeHookWorktree: true })));
 
 const SKILL = readFileSync(new URL('../../skill/SKILL.md', import.meta.url));
 
@@ -61,7 +65,7 @@ test('rendered guide and skill sizes stay within the checked-in budget', () => {
     seenTopics.add(topic);
     entries.push({
       name: `guide ${topic}`,
-      size: bytes(renderTopic(topic)),
+      size: largest((context) => renderTopic(topic, context)),
       budget: budget.topics[topic] ?? budget.defaults.topic,
     });
     for (const section of sectionNames(topic)) {
@@ -69,7 +73,7 @@ test('rendered guide and skill sizes stay within the checked-in budget', () => {
       seenSections.add(key);
       entries.push({
         name: `guide ${key}`,
-        size: bytes(renderSection(topic, section)),
+        size: largest((context) => renderSection(topic, section, context)),
         budget: budget.sections[key] ?? budget.defaults.section,
       });
     }
@@ -82,11 +86,11 @@ test('rendered guide and skill sizes stay within the checked-in budget', () => {
     if (!seenSections.has(key)) unknown.push(`budget names section "${key}", which does not exist. Remove the entry.`);
   }
 
-  const router = bytes(renderTopic('agent'));
-  const reactNative = bytes(renderSection('agent', 'react-native'));
+  const path = (context: GuideContext) =>
+    bytes(renderTopic('agent', context)) + bytes(renderSection('agent', 'react-native', context));
   entries.push({
     name: 'normal React Native path (skill + guide agent + guide agent react-native)',
-    size: SKILL.length + router + reactNative,
+    size: SKILL.length + Math.max(path({}), path({ claudeHookWorktree: true })),
     budget: budget.reactNativePath,
   });
 

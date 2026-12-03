@@ -48,9 +48,17 @@ interface FileEdit {
   after: number;
 }
 
+interface WorktreeExit {
+  action: string;
+  discardChanges: boolean;
+  failed: boolean;
+  after: number;
+}
+
 export interface AgentRun {
   commands: AttemptedCommand[];
   edits: FileEdit[];
+  worktreeExits: WorktreeExit[];
   skills: string[];
   turns: number | null;
   tokens: { input: number; output: number; cached: number | null };
@@ -70,6 +78,7 @@ export interface Roots {
 export interface TrialPaths {
   roots: Roots;
   base: string;
+  repo: string;
   workspace: string;
   bin: string;
   harness: string;
@@ -82,6 +91,7 @@ export interface AgentCommand {
   command: string;
   args: string[];
   env: Record<string, string>;
+  cwd?: string;
 }
 
 export interface DriverOptions {
@@ -89,12 +99,18 @@ export interface DriverOptions {
   bin: string | null;
 }
 
+/** What a case asks of the trial beyond its files and script. */
+export interface TrialSetup {
+  /** The agent starts in the main checkout and enters the workspace through Claude Code's worktree hooks. */
+  hookWorktree: boolean;
+}
+
 export interface AgentDriver {
   name: 'claude' | 'codex';
   expectedSkills(withSkill: boolean): string[];
-  prepare(paths: TrialPaths, skill: string | null): void;
+  prepare(paths: TrialPaths, skill: string | null, setup: TrialSetup): void;
   secrets(paths: TrialPaths): string[];
-  command(paths: TrialPaths, prompt: string, options: DriverOptions): AgentCommand;
+  command(paths: TrialPaths, prompt: string, options: DriverOptions, setup: TrialSetup): AgentCommand;
   parse(transcript: string): AgentRun;
   finish(paths: TrialPaths): string | null;
 }
@@ -115,7 +131,11 @@ export interface Check {
 export interface EvalCase {
   id: string;
   prompt: string;
-  workspace: { files: Record<string, string> };
+  /** Only these agents run the case; all of them when absent. */
+  agents?: AgentDriver['name'][];
+  /** `changes` are written into the workspace after its worktree is made, left uncommitted. */
+  workspace: { files: Record<string, string>; changes?: Record<string, string> };
+  setup?: Partial<TrialSetup>;
   script: ScriptRule[];
   grade(input: GradeInput): Check[];
 }

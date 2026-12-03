@@ -31,6 +31,7 @@ describe.skipIf(process.platform === 'win32')('codex login handling', () => {
     paths = {
       roots: { home: root, claudeProjects: join(root, 'cp'), claudeTmp: join(root, 'ct'), codexHome: home },
       base,
+      repo: join(base, 'repo'),
       workspace: join(base, 'workspace'),
       bin: join(base, 'bin'),
       harness: join(base, 'harness'),
@@ -39,7 +40,7 @@ describe.skipIf(process.platform === 'win32')('codex login handling', () => {
       codexHome: join(base, 'codex-home'),
     };
     for (const dir of [paths.home, paths.codexHome]) mkdirSync(dir, { recursive: true });
-    codexDriver.prepare(paths, null);
+    codexDriver.prepare(paths, null, { hookWorktree: false });
   });
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
@@ -76,7 +77,7 @@ describe.skipIf(process.platform === 'win32')('codex login handling', () => {
     symlinkSync(join(dotfiles, 'auth.json'), real);
     rmSync(paths.codexHome, { recursive: true });
     mkdirSync(paths.codexHome);
-    codexDriver.prepare(paths, null);
+    codexDriver.prepare(paths, null, { hookWorktree: false });
     const link = join(paths.codexHome, 'auth.json');
     rmSync(link);
     writeFileSync(link, '{"x":1}');
@@ -86,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('codex login handling', () => {
   });
 
   test('the permission profile lets git read the main repository of the linked trial workspace', () => {
-    const { args } = codexDriver.command(paths, 'prompt', { model: null, bin: 'codex' });
+    const { args } = codexDriver.command(paths, 'prompt', { model: null, bin: 'codex' }, { hookWorktree: false });
     const profile = args.find((arg) => arg.startsWith('permissions.eval.filesystem='));
     expect(profile).toContain(`${JSON.stringify(join(paths.base, 'repo', '.git'))} = "read"`);
   });

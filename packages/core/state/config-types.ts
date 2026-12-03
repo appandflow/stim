@@ -53,6 +53,8 @@ export interface ProjectRecord {
   worktreeMainRoot?: string;
   worktreeRemovalComplete?: boolean;
   worktreePendingBranchSha?: string;
+  /** `claude-hook`: Claude Code's WorktreeCreate hook made the worktree, so ExitWorktree removes it. */
+  worktreeCreatedBy?: 'claude-hook';
   label?: string;
   bundleId?: string;
   androidPackage?: string;
