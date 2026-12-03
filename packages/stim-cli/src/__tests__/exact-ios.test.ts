@@ -29,6 +29,7 @@ import { resolveOptimizations } from '../optimizations.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
 import { resolveSettings } from '../workspace/settings.ts';
 import { testContext } from './_context.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 let root: string;
 let home: string;
@@ -37,12 +38,13 @@ beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-exact-')));
   home = mkdtempSync(join(tmpdir(), 'stim-exact-home-'));
   process.env.STIM_HOME = home;
+  installKnownPlugin('exact');
   writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   writeFileSync(join(root, 'exact.mjs'), '');
   writeFileSync(join(root, 'app.json'), '{}');
 });
 
-/** Runs `use` with the Exact app at `root` as the shipped exact plugin serves it, in one iOS operation. */
+/** Runs `use` with the Exact app at `root` as the installed exact plugin serves it, in one iOS operation. */
 function withExact<T>(use: (project: IosProject) => Promise<T>): Promise<T> {
   const selected = projectRegistry.selectIos(root);
   if (!('load' in selected)) throw new Error(selected.problem.message);

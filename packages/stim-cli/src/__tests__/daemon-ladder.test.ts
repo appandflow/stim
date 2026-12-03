@@ -92,14 +92,13 @@ import {
 import * as daemonMeasure from '../daemon/measure.ts';
 import * as focusProbe from '../daemon/probe.ts';
 import * as diskBudget from '../stimd/passes/budget.ts';
-import { useShippedFixture } from './_shipped-plugin.ts';
+import { installKnownPlugin, installPlugin, useFixturePlugin } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
+useFixturePlugin(fixtureSource);
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -2262,6 +2261,8 @@ describe('the pressure ladder', () => {
   });
 
   test('the last rung reports the shared cache of each plugin plugins turns on, with the command that clears each, and records no clean', async () => {
+    installKnownPlugin('exact', home);
+    installPlugin(home, fixtureSource.dir, '@stim-cli/plugin-fixture');
     writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: ['exact', 'fixture'] }));
     vi.stubEnv('USERPROFILE', home);
     const exact = join(home, '.cache', 'exact');

@@ -171,14 +171,13 @@ release like the other two.
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
   build is never cached.
-- A plugin Stim installed, shipped with Stim or added with `stim plugin add`,
+- A plugin added with `stim plugin add`
   whose `ios` declares the optional `offload` object
   (`ProjectPluginIosOffload`) may build on a build machine
   ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a plugin
   loaded from a directory always builds on the client. `offload` needs
   `plan` and `check`, and its other members take the defaults their type
-  states. A build machine's job loads a shipped plugin's module from its own
-  Stim build without the `plugins` setting, and an added plugin's from the
+  states. A build machine's job loads the module from the
   job's own copy of the install of the same package, version and integrity
   that its own `plugins` setting turns on, never in a built-in project
   folder, in the same worker
@@ -272,25 +271,22 @@ release like the other two.
 - The machine setting `plugins` names the directories. A project setting, as
   `cache.provider` is, resolves from a project's `package.json`, which a
   repository of another framework does not have. An entry is an absolute
-  directory or a plugin shipped with Stim, by package name or short name, or
-  a package `stim plugin add` installed (Plugins installed from npm).
-- A plugin shipped with Stim is a directory inside the published `stim`
-  package, `dist/plugins/<name>`, that holds what a third-party plugin
-  directory holds, its `package.json` manifest and any module, read by the
-  same reader. Its source is the
-  workspace package `packages/plugin-<name>`, which the build copies there.
-  A shipped plugin's package name, `@stim-cli/plugin-<name>`, is its unique
-  id, and `<name>` is its short form, derived from the package name and not
-  from a folder; the build fails when a `plugin-<name>` folder holds another
-  package name. `plugins` accepts both forms, and both name the same plugin,
+  directory or a package `stim plugin add` installed, by package name, short
+  name or `<package>@<version>` (Plugins installed from npm).
+- The `stim` package ships no plugin. Each plugin of this repository is the
+  workspace package `packages/plugin-<name>`, published to npm and installed
+  with `stim plugin add`. Its package name, `@stim-cli/plugin-<name>`, is
+  its unique id, and `<name>` is its short form, derived from the package
+  name. `plugins` accepts both forms, and both name the same plugin,
   so a second entry for a plugin an earlier entry turned on is rejected.
   `stimPlugin.project.id` stays separate: it is the project type the plugin
   provides. The Godot plugin is the first, `@stim-cli/plugin-godot` or
-  `godot`. A shipped plugin that is not named is off, so it reserves no id;
-  one that is named takes its project id like any entry, in list order. A
-  name the package does not ship is an entry `stim plugin list` reports as
-  rejected. Third-party packages are installed as Plugins installed from npm
-  describes.
+  `godot`. A plugin no entry names is off, so it reserves no id; one that is
+  named takes its project id like any entry, in list order. A name with no
+  install is an entry `stim plugin list` reports as rejected, with the
+  `stim plugin add` command. Stim 2.2.0 and 2.3.0 shipped these plugins
+  inside the `stim` package, at `dist/plugins/<name>`, until the maintainer
+  decision of 2026-12-01 in Plugins installed from npm.
   Maintainer decision: "Lets use our monorepo for opt in plugins godot and
   exact", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7247760019)).
@@ -310,13 +306,11 @@ release like the other two.
   for a rejected name, `stim plugin list` printing an entry as the setting
   holds it, and never rewriting a stored entry to the other form are choices
   of the pull request that added them, not the maintainer's words.
-- Each `packages/plugin-<name>` is also a publishable npm package under its
+- Each `packages/plugin-<name>` is a publishable npm package under its
   package name, with its own version line, independent of Stim's: Exact and
   Godot start at 1.0.0. Its `files` lists the plugin's files plus `README.md`
   and `LICENSE`, and a test checks that `pnpm pack` holds exactly
-  `package.json` and those files. The stim build copies the same list into
-  `dist/plugins/<name>`, so the shipped directory and the npm tarball hold the
-  same files until Stim stops shipping plugins.
+  `package.json` and those files.
   Maintainer decision: "Go with all four", 2026-12-01
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)),
   whose fourth part keeps the plugins in this repository, published as
@@ -388,8 +382,8 @@ of its project type, as data Stim reads without the module: `outputs`
 (`ProjectPluginOutput`), `caches` (`ProjectPluginCache`) and `headroomGb`.
 They are the shape of the data core held for its built-in Exact integration,
 so a plugin can state everything that integration stated outside its build
-path; the shipped `exact` plugin states it in its manifest (Exact ships as a
-plugin, below).
+path; the `exact` plugin states it in its manifest (Exact is a plugin,
+below).
 
 Maintainer decision: "Yes, manifests only", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)).
@@ -479,7 +473,7 @@ The object `createProjectPlugin(host)` returns may also give two members for
 the output folders its manifest declares: `outputUse(dir)`, the last use of
 each Cargo profile in `dir` read from the project's own records, and
 `cleanOutput(dir, { dryRun })`, the project's own cleaner. They are what the
-built-in Exact integration gave core, and what the shipped `exact` plugin's
+built-in Exact integration gave core, and what the `exact` plugin's
 module now gives: Exact's ledger and Exact's `sweep.mjs clean`
 ([LLP 0005](./0005-cargo-target.decision.md#exact-apps-clean-through-exact)).
 
@@ -505,7 +499,7 @@ build may lead stimd to load a plugin".
   A whole delete that dates no other use (the idle stage, `stim gc`'s
   lightening, Desktop's clear item) still reads the records of a `target/`
   that holds them, and keeps it unless `outputUse` succeeds and dates every
-  use more than a day back. For a plugin Stim installed, shipped or added
+  use more than a day back. For a plugin added
   with `stim plugin add`, the records of the project beside the `target/`,
   whose `cleanOutput` the delete goes to, are left to that cleaner, which
   judges each unit by them, as Exact's cleaner did before Exact moved into its
@@ -553,12 +547,11 @@ build may lead stimd to load a plugin".
   the built-in Exact cleaner's two limits (the coordinator's choices, for
   parity and safety).
 
-## Exact ships as a plugin
+## Exact is a plugin
 
-Stim bundles no Exact integration. Exact apps are served by the plugin it ships
-as `@stim-cli/plugin-exact` (short name `exact`), from the workspace package
-`packages/plugin-exact`, turned on like any shipped plugin by naming it in
-`plugins`. Its manifest declares the markers `exact.mjs` and `app.json`,
+Stim bundles no Exact integration. Exact apps are served by the npm package
+`@stim-cli/plugin-exact` (short name `exact`), from the workspace package
+`packages/plugin-exact`, installed with `stim plugin add` like any plugin. Its manifest declares the markers `exact.mjs` and `app.json`,
 `targets.ios`, the `target/` output, the `~/.cache/exact` cache and an iOS
 headroom of 20 GB; its module gives every `ProjectPluginIos` member, `buildTool`
 (`exact.mjs`), `ios.offload`, coded doctor findings (`exact-tools`),
@@ -637,11 +630,14 @@ keeps the working folder.
 - An entry is a directory, `<package>@<version>`, `<package>`, or a short
   name: the package name without `@stim-cli/plugin-`, or the whole name of
   another package. The last two name the installed version, the newest by
-  semver when a failed run left two. Until the
-  plugins stop shipping inside `stim`, a `<package>` or short name with no
-  install falls back to the shipped copy; any other entry with no install is
+  semver when a failed run left two. An entry with no install is
   a rejected entry whose problem names the `stim plugin add` command with the
-  full package. A short name maps to a package through `known-plugins.ts`;
+  full package. An entry that names a known plugin and has no usable install
+  still holds that plugin's project id against other packages and
+  directories, so a later one declaring the same id stays rejected, as it was
+  while Stim shipped the plugin, and `stim plugin add` can then replace the
+  entry. A later usable entry of the same package takes the id, so a stale pin
+  never blocks a working install. A short name maps to a package through `known-plugins.ts`;
   one that names no plugin there is rejected with the advice to add the
   plugin by its full npm package name, never `stim plugin add` of an
   unscoped package of that name.
@@ -658,8 +654,8 @@ keeps the working folder.
   lockfile or manifest that disagrees with its folder) as `plugin-ref` with
   the reinstall command, and an install no entry names as `plugin-install`.
   Doctor never deletes an install.
-- Any package name may be added, and every plugin Stim installed, the copy
-  shipped inside `stim` or a package `add` installed, gets the same features:
+- Any package name may be added, and every package `add` installed gets the
+  same features:
   finding codes, top-level doctor codes, the cleaner's bypass of the use
   dating, and the remedies that name `stim engine update` or
   `stim plugin update` and `remove` instead of a folder. A plugin loaded
@@ -694,6 +690,8 @@ keeps the working folder.
 
 Maintainer decision: "lets cancel release and can we first make plugins only installed via npm and not included in stim package", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
+The pull request for [#6873](https://github.com/appandflow/stim/issues/6873)
+removed the shipped copies.
 
 Maintainer decision: "lets not support short names for installs I dont like it, for other places once plugin is installed its fine", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
@@ -745,6 +743,21 @@ choices for #6831 limited to the shipped plugins, now reading the
 `known-plugins.ts` table; an unpinned unscoped package with no install
 getting the same advice as an unknown short name, since the two read alike;
 and the refusal and remedy wording.
+
+Choices of the pull request for
+[#6873](https://github.com/appandflow/stim/issues/6873), not the maintainer's
+words: a short name or package with no install is refused with the
+`stim plugin add` command rather than read from any copy Stim holds, which
+the decision "once plugin is installed its fine" above allows; a build
+machine refuses a plugin build request without an integrity, since only a
+client built before #6871 sends one and that client's own build runs the job
+([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a known plugin's
+entry with no install keeping its project id; `stim plugin add` writing
+`<package>@<version>` for known plugins too, per "package@version, pin
+allowed" above, with the short name documented as the form both this and
+older releases read; and the engine
+store no longer recomputes a plugin digest when it seals a build, since
+2.2.0 and 2.3.0 builds check their own in their self-test.
 
 ## JSON payloads
 

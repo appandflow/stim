@@ -30,19 +30,8 @@ export type SettingType =
 
 export type PluginKind = 'cache-provider' | 'transport' | 'agent-driver' | 'project';
 
-/** The short name of a plugin shipped inside the `stim` package: its package name without `@stim-cli/plugin-`. */
-export const SHIPPED_PLUGIN_NAME: RegExp = /^[a-z][a-z0-9-]{0,39}$/;
-
-/** The package name of a plugin shipped inside the `stim` package is this prefix and its short name. */
-export const SHIPPED_PLUGIN_PACKAGE_PREFIX = '@stim-cli/plugin-';
-
-/** The short name a `plugins` entry gives a shipped plugin, as `<name>` or `@stim-cli/plugin-<name>`; null for anything else. */
-export function shippedPluginName(entry: string): string | null {
-  const name = entry.startsWith(SHIPPED_PLUGIN_PACKAGE_PREFIX)
-    ? entry.slice(SHIPPED_PLUGIN_PACKAGE_PREFIX.length)
-    : entry;
-  return SHIPPED_PLUGIN_NAME.test(name) ? name : null;
-}
+/** The package name of a plugin this repository publishes is this prefix and its short name. */
+export const STIM_PLUGIN_PACKAGE_PREFIX = '@stim-cli/plugin-';
 
 /** An npm package name, scoped or not, as npm accepts it for a new package. */
 const PLUGIN_PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
@@ -736,7 +725,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: [],
     description:
-      'Project plugins to turn on: <package>@<version>, which stim plugin add writes for a plugin it installed from npm; <package> or the short name, such as godot for @stim-cli/plugin-godot, for that installed version, or for the copy shipped with Stim when none is installed; or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. A shipped plugin that is not named stays off. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only for an iOS run, plan, build or doctor in such a folder, and never in a folder a bundled integration recognises as an app',
+      'Project plugins to turn on: <package>@<version>, which stim plugin add writes for a plugin it installed from npm; <package> or the short name, such as godot for @stim-cli/plugin-godot, for that installed version; or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only for an iOS run, plan, build or doctor in such a folder, and never in a folder a bundled integration recognises as an app',
   },
   {
     key: 'iosSimulatorApp',

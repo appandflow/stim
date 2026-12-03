@@ -36,6 +36,7 @@ import { startBuildProgress } from '../engine/build-progress.ts';
 import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { quotedPath } from '@stim-cli/core';
 import { listAllIosSimsAsync, type IosSimRecord } from '../devices/ios.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const writeHostedIos = (root: string, slot: string, host: HostedIosPlacement | null): void =>
   writeHostedNative(root, slot, host, 'ios');
@@ -223,6 +224,7 @@ test.each([
   mkdirSync(app);
   for (const [name, body] of Object.entries(files))
     writeFileSync(join(app, name), typeof body === 'string' ? body : JSON.stringify(body));
+  installKnownPlugin('exact');
   saveConfig({
     ...makeConfig({ version: 2, projects: { [app]: { metroPort: null, platforms: {}, ports: { web: 8900 } } } }),
     plugins: ['exact'],
@@ -1066,6 +1068,7 @@ test('status reports detected platforms and the dev server before a run, includi
   writeFileSync(join(root, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
   writeFileSync(join(root, 'exact.mjs'), '');
   expect((await runStatusJson()).environments[0]).toMatchObject({ platforms: ['web'], devServer: false });
+  installKnownPlugin('exact');
   saveConfig({
     ...makeConfig({ version: 2, projects: { [root]: { label: 'fresh', platforms: {} } } }),
     plugins: ['exact'],

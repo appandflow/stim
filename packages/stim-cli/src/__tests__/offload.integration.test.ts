@@ -201,7 +201,7 @@ test("an Exact build skips a machine that lacks Exact's toolchain and names the 
   expect(offerProblems(offer({ plugin: { missing }, toolchain: { cocoapods: null } }), EXACT)).toHaveLength(1);
 });
 
-test("a shipped plugin's build skips a machine that lacks its toolchain under the generic plugin code", () => {
+test("a plugin's build skips a machine that lacks its toolchain under the generic plugin code", () => {
   const FIXTURE: BuildTarget = {
     ...IOS,
     runtime: null,

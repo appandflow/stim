@@ -14,6 +14,7 @@ import { getProject, writeConfigSetting } from '../workspace/config.ts';
 import { nativeIosFixture } from './_native-ios-project.ts';
 import { nativeAndroidFixture } from './_native-android-project.ts';
 import { makeExecutor } from './_factories.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 let root: string;
 let home: string;
@@ -157,6 +158,7 @@ test('doctor in an Exact app notes how stim ios builds and launches it', async (
   mkdirSync(exact);
   writeFileSync(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' } }));
   writeFileSync(join(exact, 'exact.mjs'), '');
+  installKnownPlugin('exact');
   writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   const doctor = doctorOp(() => analyzeStimVersions('1.2.3', '/tools/stim', []), 'linux', {
     findProjectRoot: () => exact,

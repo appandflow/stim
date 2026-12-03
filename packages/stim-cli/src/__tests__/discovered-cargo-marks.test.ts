@@ -23,6 +23,7 @@ import { planCargoTargetsAtPressure, trimCargoTargetAction } from '../stimd/pass
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { testContext } from './_context.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
@@ -124,6 +125,7 @@ test('a discovered nested app authorizes only its exact holder Cargo candidates 
 
 test('a discovered target whose Exact ledger is not a unit ledger is refused at pressure, not planned', async () => {
   await refresh();
+  installKnownPlugin('exact');
   writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   writeFileSync(join(target, '.exact-sweep.json'), '{"units":');
 

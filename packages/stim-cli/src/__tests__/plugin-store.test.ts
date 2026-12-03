@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -17,10 +18,12 @@ import { pluginInstallFolder, settingValueError } from '@stim-cli/core/state';
 import { removeTree } from '../engine-store/tree.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { readProjectPlugins } from '../integrations/plugin-projects.ts';
+import { projectRegistry } from '../integrations/projects.ts';
 import { pluginRefFindings } from '../plugin-refs.ts';
 import { processContext } from '../cli-operation.ts';
 import { addPlugin, removePlugin, snapshotPluginInstall, updatePlugins } from '../plugin-store.ts';
 import { readSettingsContext } from '../workspace/settings-payload.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
 interface Published {
   latest: string;
@@ -420,6 +423,24 @@ test('doctor reports an install no entry names, and a damaged install with the c
   ]);
 });
 
+test('an install whose package.json names another package is rejected where its manifest is read', () => {
+  const source = join(base, 'source');
+  mkdirSync(source);
+  writeFileSync(join(source, 'package.json'), JSON.stringify(manifest('stim-plugin-fixture', '1.0.0', 1, 'fixture')));
+  const entry = installPlugin(home, source);
+  const path = join(installDir('stim-plugin-fixture', '1.0.0'), 'node_modules', 'stim-plugin-fixture', 'package.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), name: 'stim-plugin-other' }));
+
+  expect(readProjectPlugins([entry], new Map())).toEqual([
+    expect.objectContaining({
+      reference: entry,
+      source: 'npm',
+      project: null,
+      problem: expect.stringContaining('is not stim-plugin-fixture@1.0.0'),
+    }),
+  ]);
+});
+
 test('a user directory named like an install is not an install: remove and update leave it, and add refuses to replace it', async () => {
   const dir = join(home, 'plugins', 'stim-plugin-forge@1.0.0');
   mkdirSync(dir, { recursive: true });
@@ -441,18 +462,84 @@ test('a user directory named like an install is not an install: remove and updat
   expect(readProjectPlugins([dir], new Map())[0]).toMatchObject({ source: 'directory', problem: null });
 });
 
-test('an alias resolves to its npm install, and to the copy shipped in stim only when none is installed', async () => {
-  expect(readProjectPlugins(['godot'], new Map())[0]).toMatchObject({ source: 'shipped', problem: null });
+test('an alias resolves to its npm install, and with none is refused with the command that installs the full package', async () => {
+  for (const alias of ['godot', '@stim-cli/plugin-godot'])
+    expect(readProjectPlugins([alias], new Map())[0]).toMatchObject({
+      source: 'npm',
+      package: '@stim-cli/plugin-godot',
+      project: null,
+      problem: '@stim-cli/plugin-godot is not installed; install it with stim plugin add @stim-cli/plugin-godot',
+    });
   published['@stim-cli/plugin-godot'] = {
     latest: '1.0.0',
     versions: { '1.0.0': manifest('@stim-cli/plugin-godot', '1.0.0', 1, 'godot') },
   };
   setPlugins([]);
   await addPlugin('@stim-cli/plugin-godot', storeOptions());
-  expect(readProjectPlugins(['godot'], new Map())[0]).toMatchObject({
-    source: 'npm',
-    version: '1.0.0',
-    dir: join(installDir('@stim-cli/plugin-godot', '1.0.0'), 'node_modules', '@stim-cli', 'plugin-godot'),
+  for (const alias of ['godot', '@stim-cli/plugin-godot'])
+    expect(readProjectPlugins([alias], new Map())[0]).toMatchObject({
+      source: 'npm',
+      version: '1.0.0',
+      dir: join(installDir('@stim-cli/plugin-godot', '1.0.0'), 'node_modules', '@stim-cli', 'plugin-godot'),
+      project: expect.objectContaining({ id: 'godot' }),
+      problem: null,
+    });
+});
+
+test('a legacy godot entry keeps its id from a later directory until add installs the package, which then serves the project', async () => {
+  const godot = (name: string, version: string) => ({
+    name,
+    version,
+    stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+  });
+  const game = join(realpathSync(base), 'game');
+  const clone = join(base, 'stim-plugin-godot');
+  mkdirSync(game);
+  mkdirSync(clone);
+  writeFileSync(join(game, 'project.godot'), '');
+  writeFileSync(join(clone, 'package.json'), JSON.stringify(godot('stim-plugin-godot', '1.0.0')));
+  setPlugins(['godot', clone]);
+
+  expect(readProjectPlugins(['godot', clone], new Map())[1]).toMatchObject({
+    project: null,
+    problem: 'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot, which is not installed',
+  });
+  expect(projectRegistry.projectProblem(game, 'android')?.remedy).toContain('stim plugin add @stim-cli/plugin-godot');
+
+  published['@stim-cli/plugin-godot'] = {
+    latest: '1.0.0',
+    versions: { '1.0.0': godot('@stim-cli/plugin-godot', '1.0.0') },
+  };
+  await addPlugin('@stim-cli/plugin-godot', storeOptions());
+
+  expect(config()).toEqual(['@stim-cli/plugin-godot@1.0.0', clone]);
+  expect(projectRegistry.projectProblem(game, 'android')?.message).toBe(
+    `The plugin @stim-cli/plugin-godot recognises ${game} as a Godot project and adds no build or run for it.`,
+  );
+});
+
+test('an unusable godot entry holds its id only against other packages, and names what it lacks', () => {
+  const source = join(base, 'godot-source');
+  mkdirSync(source);
+  writeFileSync(
+    join(source, 'package.json'),
+    JSON.stringify({
+      name: '@stim-cli/plugin-godot',
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
+    }),
+  );
+  installPlugin(home, source, '@stim-cli/plugin-godot', '1.1.0');
+  for (const later of ['godot', '@stim-cli/plugin-godot@1.1.0'])
+    expect(readProjectPlugins(['@stim-cli/plugin-godot@1.0.0', later], new Map())).toEqual([
+      expect.objectContaining({ project: null, problem: expect.stringContaining('is not installed') }),
+      expect.objectContaining({ project: expect.objectContaining({ id: 'godot' }), problem: null }),
+    ]);
+
+  writeFileSync(join(installDir('@stim-cli/plugin-godot', '1.1.0'), 'package-lock.json'), '{}');
+  expect(readProjectPlugins(['godot', source], new Map())[1]).toMatchObject({
+    project: null,
+    problem:
+      'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot@1.1.0, whose install is not usable',
   });
 });
 

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
 import { answered, hungRead } from '../workspace/bounded-read.ts';
@@ -29,15 +29,9 @@ import {
   type DiscoveryChild,
 } from '../workspace/discovery.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
 
 vi.mock('../workspace/protected-locations.ts', () => ({
   isProtectedLocation: () => false,
@@ -311,7 +305,7 @@ describe('discoverCheckouts', () => {
     expect(existsSync(join(base, 'home'))).toBe(false);
   });
 
-  it('recognises a folder holding the markers of a shipped plugin that no plugins entry turns on', async () => {
+  it('recognises a folder holding the markers of a known plugin that is not installed', async () => {
     vi.stubEnv('STIM_HOME', join(base, 'home'));
     const roots = join(base, 'roots');
     mkdirSync(join(roots, 'game'), { recursive: true });

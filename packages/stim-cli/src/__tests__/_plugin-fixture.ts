@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { configDir } from '@stim-cli/core';
 import { pluginInstallFolder, pluginPackageDir } from '@stim-cli/core/state';
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest';
 import type { KnownPlugin } from '../integrations/known-plugins.ts';
@@ -25,7 +26,7 @@ const FIXTURE_OUTPUTS: ProjectPluginOutput[] = [
 
 /**
  * A `../integrations/known-plugins.ts` mock whose table also holds `@stim-cli/plugin-fixture`, short name `fixture`,
- * with the marker `fixture.cfg` and the outputs `keepWhole` (by default those `useShippedFixture` declares).
+ * with the marker `fixture.cfg` and the outputs `keepWhole` (by default those `useFixturePlugin` declares).
  */
 export function knownWithFixture(
   actual: typeof import('../integrations/known-plugins.ts'),
@@ -34,6 +35,7 @@ export function knownWithFixture(
   const fixture: KnownPlugin = {
     package: '@stim-cli/plugin-fixture',
     name: 'fixture',
+    id: 'fixture',
     title: 'Fixture',
     markers: [FIXTURE_MARKER],
     keepWhole,
@@ -53,7 +55,10 @@ export function installPlugin(home: string, source: string, pkg = 'stim-plugin-f
   const dir = join(home, 'plugins', pluginInstallFolder(pkg, version));
   const target = pluginPackageDir(dir, pkg);
   rmSync(dir, { recursive: true, force: true });
-  cpSync(source, target, { recursive: true, filter: (path) => !['records', 'imported'].includes(basename(path)) });
+  cpSync(source, target, {
+    recursive: true,
+    filter: (path) => !['records', 'imported', 'node_modules'].includes(basename(path)),
+  });
   const manifest: Record<string, unknown> = JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'));
   writeFileSync(join(target, 'package.json'), JSON.stringify({ ...manifest, name: pkg, version }));
   const integrity = `sha512-${pkg}@${version}`;
@@ -69,26 +74,26 @@ export function installPlugin(home: string, source: string, pkg = 'stim-plugin-f
 }
 
 /**
- * A plugin Stim ships, `@stim-cli/plugin-fixture`, that no `plugins` entry names: its manifest declares a Cargo-shaped
- * `target/` beside `fixture.cfg`, a cache under `~/.cache/fixture` and an iOS headroom of 17 GB, and its module writes
- * `sentinel` when imported. A test file routes `../shipped-plugins.ts` to `shipped.dir` and
- * `../integrations/known-plugins.ts` to `knownWithFixture` with `vi.mock` and calls this at its top level; every test
- * then proves the table's data applies, and the file ends by asserting the module never loaded.
+ * The source of `@stim-cli/plugin-fixture` at `fixture.dir`: its manifest declares a Cargo-shaped `target/` beside
+ * `fixture.cfg`, a cache under `~/.cache/fixture` and an iOS headroom of 17 GB, and its module writes `sentinel` when
+ * imported. A test file routes `../integrations/known-plugins.ts` to `knownWithFixture` with `vi.mock`, calls this at its
+ * top level, and turns the plugin on with `installPlugin(home, fixture.dir, '@stim-cli/plugin-fixture')`; the file ends
+ * by asserting the module never loaded.
  */
-export function useShippedFixture(shipped: { dir: string }): { sentinel: () => string } {
+export function useFixturePlugin(fixture: { dir: string }): { sentinel: () => string } {
   let sentinel = '';
   beforeAll(() => {
-    shipped.dir = mkdtempSync(join(tmpdir(), 'stim-shipped-fixture-'));
-    sentinel = join(shipped.dir, 'imported');
+    fixture.dir = mkdtempSync(join(tmpdir(), 'stim-fixture-plugin-'));
+    sentinel = join(fixture.dir, 'imported');
     writeFileSync(
-      join(shipped.dir, 'plugin.mjs'),
+      join(fixture.dir, 'plugin.mjs'),
       `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, '');\nexport const createProjectPlugin = () => ({});\n`,
     );
     writeFileSync(
-      join(shipped.dir, 'package.json'),
+      join(fixture.dir, 'package.json'),
       JSON.stringify({
         name: '@stim-cli/plugin-fixture',
-        files: ['plugin.mjs'],
+        version: '1.0.0',
         stimPlugin: {
           kinds: { project: 2 },
           project: {
@@ -109,22 +114,33 @@ export function useShippedFixture(shipped: { dir: string }): { sentinel: () => s
   });
   afterAll(() => {
     expect(existsSync(sentinel)).toBe(false);
-    rmSync(shipped.dir, { recursive: true, force: true });
+    rmSync(fixture.dir, { recursive: true, force: true });
   });
   return { sentinel: () => sentinel };
 }
 
-/** The source of the Exact plugin Stim ships, `packages/plugin-exact`. */
+/** The source of the Exact plugin, `packages/plugin-exact`. */
 export const EXACT_PLUGIN_DIR: string = fileURLToPath(new URL('../../../plugin-exact', import.meta.url));
 
 /**
- * Points `STIM_HOME` at a new home whose `plugins` turns on the shipped Exact plugin, for each test of the file that
- * calls it at its top level.
+ * Installs this repository's `packages/plugin-<name>` in the Stim home `home` as `stim plugin add` installs
+ * `@stim-cli/plugin-<name>` at the version its package.json gives, and returns the `plugins` entry `add` writes for it.
+ */
+export function installKnownPlugin(name: 'exact' | 'godot', home: string = configDir()): string {
+  const source = fileURLToPath(new URL(`../../../plugin-${name}`, import.meta.url));
+  const { version }: { version: string } = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
+  return installPlugin(home, source, `@stim-cli/plugin-${name}`, version);
+}
+
+/**
+ * Points `STIM_HOME` at a new home with the Exact plugin installed and turned on by its short name, for each test of the
+ * file that calls it at its top level.
  */
 export function useExactPlugin(): void {
   let home = '';
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'stim-exact-home-'));
+    installKnownPlugin('exact', home);
     writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: ['exact'] }));
     process.env.STIM_HOME = home;
   });
@@ -132,15 +148,4 @@ export function useExactPlugin(): void {
     delete process.env.STIM_HOME;
     rmSync(home, { recursive: true, force: true });
   });
-}
-
-/** A `../shipped-plugins.ts` mock that ships the fixture at `shipped.dir` and the real Exact plugin. */
-export function shippedFixtureAndExact(shipped: { dir: string }): {
-  shippedPluginDir(name: string): string | null;
-  shippedPluginNames(): string[];
-} {
-  return {
-    shippedPluginDir: (name) => (name === 'fixture' ? shipped.dir : name === 'exact' ? EXACT_PLUGIN_DIR : null),
-    shippedPluginNames: () => ['exact', 'fixture'],
-  };
 }

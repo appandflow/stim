@@ -149,8 +149,8 @@ export interface ProjectPluginHost {
 export interface ProjectPluginFinding {
   /**
    * What `stim doctor --json` names the finding by: a lowercase letter, then lowercase letters, digits and hyphens, at
-   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin it installed, shipped with Stim or
-   * added with `stim plugin add`, and drops it for a plugin loaded from a directory. Default: none.
+   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin it installed with `stim plugin add`,
+   * and drops it for a plugin loaded from a directory. Default: none.
    */
   code?: string;
   level: 'note' | 'cost';
@@ -220,13 +220,13 @@ export interface ProjectPluginIos {
    * throws, reports one finding that the plugin failed its doctor check in place of the plugin's own.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
-  /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
+  /** How a build goes to a build machine; only a plugin installed with `stim plugin add` uses it. Default: every build runs here. */
   offload?: ProjectPluginIosOffload;
 }
 
 /**
- * How a project type's iOS builds go to a build machine. The machine runs the client's own Stim build, so it loads the
- * plugin from that build and never from a setting of its own. `pins` and `payload` are JSON objects: `pins` travel in
+ * How a project type's iOS builds go to a build machine. The machine loads the plugin from its owner's own
+ * `stim plugin add` install of the client's package, version and lockfile integrity. `pins` and `payload` are JSON objects: `pins` travel in
  * the machine's offer and in the build request, `payload` only in the build request. On the machine, the host's
  * `root` is a new empty folder for `check` and an offer's `tools`, and the synced project for the build's `project`,
  * `tools`, `source` and `env`. `plan` and `check` are required; Stim uses the stated default for any other member the
@@ -358,7 +358,6 @@ interface ManifestCheck {
 interface ProjectPluginRead {
   version: string;
   package: string;
-  declaredPackageName: string | null;
   kinds: Record<string, unknown>;
   checks: ManifestCheck[];
   project: ProjectPluginManifest | null;
@@ -689,7 +688,6 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   const failed = (error: string): ProjectPluginRead => ({
     version: '',
     package: basename(dir),
-    declaredPackageName: null,
     kinds: {},
     checks: [{ name: 'package.json is a JSON object', error }],
     project: null,
@@ -772,11 +770,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
     typeof id === 'string' &&
     typeof name === 'string' &&
     isStrings(markers);
-  const declaredPackageName = (typeof manifest.name === 'string' && manifest.name.trim()) || null;
   return {
     version: typeof manifest.version === 'string' ? manifest.version : '',
-    package: declaredPackageName ?? basename(dir),
-    declaredPackageName,
+    package: typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim() : basename(dir),
     kinds: isJsonObject(plugin.kinds) ? plugin.kinds : {},
     checks,
     project: accepted

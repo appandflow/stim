@@ -1098,7 +1098,7 @@ export interface BuildWarmth {
 /**
  * The project plugin a build goes through: its id, its npm package and version, and the pins its own validator reads,
  * such as the versions of the tools its builds need. `integrity` is the lockfile integrity `stim plugin add` recorded
- * for a plugin installed from npm; a plugin shipped with Stim has none.
+ * for a plugin installed from npm; a build machine refuses a plugin build without it.
  */
 export interface BuildPluginPins {
   id: string;
@@ -1381,7 +1381,7 @@ export interface BuildStartParams {
   plugin?: BuildPluginPins & {
     payload: Record<string, unknown>;
     checkout: { name: string; sibling: string | null };
-    /** The simulator artifact architecture a plugin shipped with Stim builds for; the build gets the request's scheme and configuration with it. */
+    /** The simulator artifact architecture the plugin builds for; the build gets the request's scheme and configuration with it. */
     arch?: 'arm64' | 'x86_64' | 'all';
   };
 }

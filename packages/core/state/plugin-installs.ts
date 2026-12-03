@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { configDir } from '../index.ts';
 import { isJsonObject } from './json-file.ts';
-import { parsePluginPackageEntry, SHIPPED_PLUGIN_PACKAGE_PREFIX } from './settings-registry.ts';
+import { parsePluginPackageEntry, STIM_PLUGIN_PACKAGE_PREFIX } from './settings-registry.ts';
 
 export const PLUGIN_INSTALL_RECORD = 'install.json';
 
@@ -13,7 +13,7 @@ export function pluginsRoot(): string {
 
 /** The short name a package goes by once installed: its name without `@stim-cli/plugin-`, else the name itself. */
 export function pluginShortName(pkg: string): string {
-  return pkg.startsWith(SHIPPED_PLUGIN_PACKAGE_PREFIX) ? pkg.slice(SHIPPED_PLUGIN_PACKAGE_PREFIX.length) : pkg;
+  return pkg.startsWith(STIM_PLUGIN_PACKAGE_PREFIX) ? pkg.slice(STIM_PLUGIN_PACKAGE_PREFIX.length) : pkg;
 }
 
 /** The folder name of an install: the package with `/` as `+`, then `@<version>`. */

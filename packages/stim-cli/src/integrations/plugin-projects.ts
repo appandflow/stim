@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -14,25 +14,22 @@ import {
   pluginShortName,
   pluginsRoot,
   projectRootDirectories,
-  SHIPPED_PLUGIN_PACKAGE_PREFIX,
-  shippedPluginName,
   type PluginInstall,
 } from '@stim-cli/core/state';
 import { compareVersions } from '../../bin/route.mjs';
 import { holdsMarkers, needsNewerStim, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
-import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
 import { KNOWN_PLUGINS, knownPluginPackage, type KnownPlugin } from './known-plugins.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 
 export const PLUGINS_SETTING = 'plugins';
 
-/** Where a `plugins` entry resolved: a plugin directory, a `stim plugin add` install, or the copy shipped in `stim`. */
-export type ProjectPluginSource = 'directory' | 'npm' | 'shipped';
+/** Where a `plugins` entry resolved: a plugin directory or a `stim plugin add` install. */
+export type ProjectPluginSource = 'directory' | 'npm';
 
 // @ref LLP 0023#plugins-installed-from-npm -- a plugin Stim installed gets finding codes, the cleaner bypass and its own data
 /**
- * Whether Stim installed the plugin an entry resolved to, as the copy shipped inside `stim` or with `stim plugin add`,
- * rather than a plugin directory `plugins` names. A package entry with no install also reads `npm`, but it has no
+ * Whether Stim installed the plugin an entry resolved to with `stim plugin add`, rather than a plugin directory
+ * `plugins` names. A package entry with no install also reads `npm`, but it has no
  * project, so no caller of this sees it.
  */
 export function isStimInstalled({ source }: Pick<ProjectPluginEntry, 'source'>): boolean {
@@ -71,6 +68,10 @@ function stamp(path: string): string {
   }
 }
 
+function manifestStamp(dir: string): string {
+  return dir === '' ? 'absent' : stamp(join(dir, 'package.json'));
+}
+
 function configuredReferences(): unknown[] {
   try {
     const { value } = machineSettingValue(PLUGINS_SETTING, {
@@ -87,7 +88,7 @@ interface PluginDir {
   reference: string;
   dir: string;
   source: ProjectPluginSource;
-  /** The package an npm or shipped entry names, which no later entry may name again. */
+  /** The package an npm entry names, which no later entry may name again. */
   package: string | null;
   install: PluginInstall | null;
   /** Why the entry has no usable install, with the command that installs it. */
@@ -102,7 +103,7 @@ export function fullPluginPackage(name: string): string {
 const newest = (installs: PluginInstall[]): PluginInstall | undefined =>
   installs.toSorted((a, b) => (compareVersions(b.version, a.version) ?? 0) || a.package.localeCompare(b.package))[0];
 
-// @ref LLP 0023#plugins-installed-from-npm -- an entry names one install, the newest for an unpinned name; an alias with none falls back to the shipped copy
+// @ref LLP 0023#plugins-installed-from-npm -- an entry names one install, the newest for an unpinned name; an alias with none is not installed
 function pluginDirs(references: readonly unknown[]): PluginDir[] {
   const installs = pluginInstalls();
   return references.flatMap((reference): PluginDir[] => {
@@ -136,19 +137,6 @@ function pluginDirs(references: readonly unknown[]): PluginDir[] {
         },
       ];
     }
-    const shipped = version === null ? shippedPluginName(parsed.package) : null;
-    const shippedDir = shipped === null ? null : shippedPluginDir(shipped);
-    if (shipped !== null && shippedDir && existsSync(join(shippedDir, 'package.json')))
-      return [
-        {
-          reference,
-          dir: shippedDir,
-          source: 'shipped',
-          package: `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`,
-          install: null,
-          unusable: null,
-        },
-      ];
     const full = fullPluginPackage(parsed.package);
     const spec = version === null ? full : `${full}@${version}`;
     // @ref LLP 0023#plugins-installed-from-npm -- an unknown short name never suggests adding an unscoped package of that name
@@ -170,6 +158,7 @@ function pluginDirs(references: readonly unknown[]): PluginDir[] {
 
 function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
   const taken = new Map(bundled);
+  const reserved = new Map<string, { package: string; holder: string }>();
   const named = new Map<string, string>();
   return dirs.map(({ reference, dir, source, package: pkg, install, unusable }) => {
     const rejected = (problem: string): ProjectPluginEntry => ({
@@ -183,23 +172,29 @@ function readDirs(dirs: readonly PluginDir[], bundled: ReadonlyMap<string, strin
       source,
       ...(install ? { install } : {}),
     });
-    if (unusable !== null) return rejected(unusable);
+    if (unusable !== null) {
+      // @ref LLP 0023#plugins-installed-from-npm -- a known plugin's unusable entry holds its id against other packages
+      const known = KNOWN_PLUGINS.find((each) => each.package === pkg);
+      if (known && !taken.has(known.id) && !reserved.has(known.id)) {
+        const version = install?.version ?? parsePluginPackageEntry(reference)?.version;
+        const spec = version ? `${known.package}@${version}` : known.package;
+        reserved.set(known.id, {
+          package: known.package,
+          holder: `the plugin ${spec}, ${install ? 'whose install is not usable' : 'which is not installed'}`,
+        });
+      }
+      return rejected(unusable);
+    }
     const earlier = pkg === null ? undefined : named.get(pkg);
     if (earlier !== undefined) return rejected(`The earlier entry ${earlier} already turns on the plugin ${pkg}`);
     if (pkg !== null) named.set(pkg, reference);
-    const read = readProjectPlugin(dir, taken);
-    if (source === 'shipped' && read.declaredPackageName !== null && read.declaredPackageName !== pkg)
-      return rejected(
-        `The plugin Stim ships as ${reference} has a package.json named ${read.declaredPackageName}, not ${pkg}`,
-      );
+    const held = new Map(taken);
+    for (const [id, { package: owner, holder }] of reserved) if (owner !== pkg && !held.has(id)) held.set(id, holder);
+    const read = readProjectPlugin(dir, held);
     if (read.project)
       taken.set(
         read.project.id,
-        source === 'shipped'
-          ? `the plugin ${read.package} shipped with Stim`
-          : source === 'npm'
-            ? `the plugin ${read.package}@${read.version}`
-            : `the plugin at ${dir}`,
+        source === 'npm' ? `the plugin ${read.package}@${read.version}` : `the plugin at ${dir}`,
       );
     return {
       reference,
@@ -227,21 +222,6 @@ export function freshProjectPlugins(bundled: ReadonlyMap<string, string>): Proje
   return readProjectPlugins(configuredReferences(), bundled);
 }
 
-/** The plugins this Stim build ships, read from their copies inside `stim` whatever `plugins` names or installs. */
-export function readShippedProjectPlugins(bundled: ReadonlyMap<string, string>): ProjectPluginEntry[] {
-  return readDirs(
-    shippedPluginNames().map((name) => ({
-      reference: name,
-      dir: shippedPluginDir(name) ?? '',
-      source: 'shipped',
-      package: `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${name}`,
-      install: null,
-      unusable: null,
-    })),
-    bundled,
-  );
-}
-
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- reread when config.json or a named package.json changes
 export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly ProjectPluginEntry[] {
   const configPath = getConfigPath();
@@ -251,11 +231,11 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
     snapshot?.configPath === configPath &&
     snapshot.configStamp === configStamp &&
     snapshot.storeStamp === storeStamp &&
-    snapshot.entries.every((entry, index) => stamp(join(entry.dir, 'package.json')) === snapshot?.manifestStamps[index])
+    snapshot.entries.every((entry, index) => manifestStamp(entry.dir) === snapshot?.manifestStamps[index])
   )
     return snapshot.entries;
   const dirs = configStamp === 'absent' ? [] : pluginDirs(configuredReferences());
-  const manifestStamps = dirs.map(({ dir }) => stamp(join(dir, 'package.json')));
+  const manifestStamps = dirs.map(({ dir }) => manifestStamp(dir));
   const entries = readDirs(dirs, bundled);
   snapshot = { configPath, configStamp, storeStamp, manifestStamps, entries };
   return entries;

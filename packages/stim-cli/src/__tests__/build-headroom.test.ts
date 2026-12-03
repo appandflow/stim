@@ -10,17 +10,13 @@ import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
 import type { BuildLedgerRecord } from '@stim-cli/core/state';
 import { DEFAULT_BUILD_GB, estimateBuildBytes } from '../engine/build-headroom.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, installPlugin, useFixturePlugin } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
+useFixturePlugin(fixtureSource);
 
 const GB = 1024 ** 3;
 const NOW = Date.parse('2026-11-11T12:00:00.000Z');
@@ -200,8 +196,9 @@ describe('the queued headroom budget of a local compile', () => {
     { plugins: ['fixture'], gb: 17 },
     { plugins: [], gb: DEFAULT_BUILD_GB.native.ios },
   ])(
-    'a project of a shipped plugin with no recorded build expects $gb GB with plugins $plugins',
+    'a project of a known plugin with no recorded build expects $gb GB with plugins $plugins',
     async ({ plugins, gb }) => {
+      installPlugin(home, fixtureSource.dir, '@stim-cli/plugin-fixture');
       writeFileSync(join(home, 'config.json'), JSON.stringify({ version: 2, daemon: { mode: 'on' }, plugins }));
       const app = join(home, 'game');
       mkdirSync(app);

@@ -14,6 +14,7 @@ test('the table holds every packages/plugin-* package, and only those, with what
       return {
         package: manifest.name,
         name: pluginShortName(manifest.name),
+        id: project.id,
         title: project.name,
         markers: project.markers,
         keepWhole: project.outputs ?? [],

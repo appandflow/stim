@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { processContext } from '../cli-operation.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import { projectRegistry } from '../integrations/projects.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 test.each(['iOS first', 'Android first', 'recognition-only before Android'] as const)(
   'overlapping Godot plugins preserve target precedence with %s',
@@ -61,6 +62,7 @@ throw new Error('fixture iOS module imported');
           : order === 'iOS first'
             ? [plugin, 'godot']
             : ['godot', plugin];
+      installKnownPlugin('godot', fixture);
       writeFileSync(join(fixture, 'config.json'), JSON.stringify({ plugins }));
 
       const resolved = { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} };

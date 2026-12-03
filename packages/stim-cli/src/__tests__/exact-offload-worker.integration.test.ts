@@ -23,6 +23,8 @@ import { deleteOwnedIosSimNow, teardownOwnedIosSim } from '../devices/teardown.t
 import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
+import { pluginInstallFolder } from '@stim-cli/core/state';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 vi.mock('../devices/ios.ts', async (actual) => ({
   ...(await actual<typeof import('../devices/ios.ts')>()),
@@ -108,6 +110,7 @@ beforeEach(() => {
     EXACT_PORT: '9999',
     API_URL: 'worker-value',
   });
+  installKnownPlugin('exact', join(root, 'stim-home'));
 });
 
 afterEach(() => {
@@ -143,6 +146,7 @@ async function build(
     id: 'exact',
     package: '@stim-cli/plugin-exact',
     version: '1.0.0',
+    integrity: 'sha512-@stim-cli/plugin-exact@1.0.0',
     pins,
     payload: { env },
     checkout: { name: project ? 'app' : 'shop-app', sibling: link },
@@ -165,6 +169,7 @@ async function build(
     android: null,
     expectedFingerprint: manifestDigest(manifest),
     plugin,
+    pluginInstall: join(root, 'stim-home', 'plugins', pluginInstallFolder('@stim-cli/plugin-exact', '1.0.0')),
     optimizations: null,
     compat: 5,
   };

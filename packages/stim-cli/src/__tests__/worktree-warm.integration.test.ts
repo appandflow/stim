@@ -41,15 +41,12 @@ import { readClaimSet, releaseClaim, tryAcquireClaim, type ClaimHandle } from '.
 import { operationState } from '../engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { binaryPath } from 'cow-clone';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 
 const renameIo: { fail: boolean } = vi.hoisted(() => ({ fail: false }));
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -749,7 +746,7 @@ test('warm leaves an Exact app target/ behind, since Exact fails every build in 
   expect(readFileSync(join(target, 'crates/target'), 'utf-8')).toBe('a file');
 }, 30_000);
 
-test('warm leaves behind the target/ a shipped plugin that is off declares, beside its marker or holding its entry', async () => {
+test('warm leaves behind the target/ a known plugin that is not installed declares, beside its marker or holding its entry', async () => {
   write(root, '.gitignore', readFileSync(join(root, '.gitignore'), 'utf-8') + 'target/\n');
   write(root, `apps/game/${FIXTURE_MARKER}`, '');
   git(root, 'add', '.');

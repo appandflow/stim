@@ -46,6 +46,10 @@ npx --yes stim ci run --platform ios --project ./app --artifacts ./test-results 
 
 - `stim ci build` is the only step that compiles. It records the app; add
   `--export <path>` to also write an APK or a `tar.gz`.
+- A project a plugin serves, such as an Exact app or a Godot project, needs
+  `stim plugin add @stim-cli/plugin-exact` (or `-godot`) before `ci build`,
+  into the same Stim home: the one `--home` or `STIM_HOME` names, or
+  `$RUNNER_TEMP/stim-ci/home` on GitHub-hosted runners.
 - On iOS and Android, `stim ci run` installs the last recorded build and never
   builds. With no recorded build it refuses and prints the build command to
   run. On macOS, `run` builds its app itself.

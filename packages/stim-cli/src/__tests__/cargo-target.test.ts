@@ -21,14 +21,11 @@ import { withCargoLocks } from '../workspace/cargo-lock.ts';
 import { deleteCargoTarget, removablePaths, staleCargoPaths, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { cargoTargetDirsAsync } from '../workspace/regenerable-dirs.ts';
 import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
-import { FIXTURE_MARKER, installPlugin, useExactPlugin, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, installPlugin, useExactPlugin } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
 useExactPlugin();
 
 const fsHooks = vi.hoisted(
@@ -1232,7 +1229,7 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
 });
 
 describe.skipIf(process.platform === 'win32')(
-  'a target/ the manifest of a shipped plugin that is off declares (skipped on win32)',
+  'a target/ a known plugin that is not installed declares (skipped on win32)',
   () => {
     let dir: string;
     beforeEach(() => {

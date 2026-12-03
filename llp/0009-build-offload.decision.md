@@ -118,7 +118,7 @@ A simulator build does not need store signing credentials. Syncing every ignored
 
 ## Exact builds
 
-Exact builds through the Exact plugin, shipped with Stim or added with `stim plugin add`, whose `ios.offload` does
+Exact builds through the Exact plugin, added with `stim plugin add`, whose `ios.offload` does
 what this section states (Plugin builds, below). An offloaded Exact
 build is keyed by the synced manifest's digest, installed from the fetched
 app and never cached; it carries the values of the settings `app.json` `env`
@@ -146,28 +146,32 @@ at the app's path fails the build. [LLP 0014](./0014-native-builds.decision.md#u
 
 ## Plugin builds
 
-A project plugin's iOS build goes to a build machine for a plugin Stim
-installed, the copy shipped with Stim or one added with `stim plugin add`,
-whose module declares `ios.offload` (`ProjectPluginIosOffload`). The
-client plans it with that member, sends the plugin's project id, npm package,
-version and pins in the offer, with the lockfile integrity `install.json`
-records for an added plugin, and the same with the payload and checkout
+A project plugin's iOS build goes to a build machine for a plugin added
+with `stim plugin add` whose module declares `ios.offload`
+(`ProjectPluginIosOffload`). The client plans it with that member, sends the
+plugin's project id, npm package, version, pins and the lockfile integrity
+`install.json` records in the offer, and the same with the payload and checkout
 layout in the build request, with the selected scheme and configuration and
 the simulator architecture in `plugin.arch`. It places, judges and falls back
 as for an Exact build. The machine's job runs the client's own Stim build
 (Run the client build).
 
-A request without an integrity names a shipped plugin. The job loads it from
-its own build, whose build id covers the shipped plugin files, found by
-project id, package and version, and does not read the machine's `plugins`
-setting for it.
+Plugins are installed only with `stim plugin add`; the `stim` package ships
+none.
 
-Maintainer decision: "No, shipped plugins just work", 2026-11-30
-([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),
-answering whether a build machine must also list a plugin in its own `plugins`
-setting to build a plugin project a client sends it.
+Maintainer decision: "lets cancel release and can we first make plugins only installed via npm and not included in stim package", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
+It replaces the 2026-11-30 decision that a build machine built a plugin
+shipped with Stim from its own build, with no `plugins` setting there.
 
-A request with an integrity names an added plugin. The job
+The job refuses a request without an integrity as a bad request. A 2.3.0
+client, which sends none, runs its own Stim build on the machine (Run the
+client build), and that build carries its own copy of the plugin, so the
+refusal reaches only a client built from this version on. Refusing it rather
+than falling back to the machine's `plugins` setting is a choice of the pull
+request for [#6873](https://github.com/appandflow/stim/issues/6873).
+
+A request names an added plugin by its integrity. The job
 host reads its own machine's `plugins` setting and takes the entry that
 resolved to a `stim plugin add` install of the same package, version and
 integrity, building the project type the request names; a directory entry
@@ -245,12 +249,11 @@ id>-simulator` and `<project id>-build-failed`. The client reports a machine
 that lacks the plugin's toolchain with the problem code `plugin`, naming the
 plugin's project type (`Exact's`) in the remedy. The published
 `OffloadProblem.code` still lists `exact`, which nothing produces since Exact
-moved into its shipped plugin; removing it narrows a published union and needs
+moved into its plugin; removing it narrows a published union and needs
 a `STIM_API_VERSION` bump, so it stays for now, a choice of the pull request
 for [#6738](https://github.com/appandflow/stim/issues/6738).
 
-A plugin loaded from a directory always builds on the client, and a request
-that names a shipped plugin the job's build does not ship is refused. Its code would be
+A plugin loaded from a directory always builds on the client. Its code would be
 code the machine's owner never chose, and the machine has no copy of it. The
 `offload` member, its required members and defaults, the empty folder, the
 lookup by project id and version, the `plugin.arch` field, the problem code
@@ -276,16 +279,12 @@ SIGTERM off Windows, with a timed hard-kill fallback. On Windows, EOF gives
 the job a chance to cancel its build because Node implements SIGTERM there
 with `TerminateProcess`. This spawn and framing are frozen.
 
-The build id names a build by the top-level `*.mjs` files of its `dist`. The
-build copies each shipped plugin's manifest and the literal regular files in
-its `files` list to `dist/plugins/<name>`, refusing symbolic links. It stages
-these assets without execute bits because npm and pnpm pack ordinary files
-with different permission rules. It writes `dist/shipped-plugins-digest.mjs`
-from the paths and hashes of the files it copied, so a change to a shipped
-plugin changes the build id. The publish check and engine store recompute the
-digest from the tarball and installed files respectively. The incoming build's
-self-test also checks its installed digest because older residents seal by build
-id before they run that self-test and cache the build.
+The build id names a build by the top-level `*.mjs` files of its `dist`. A
+build holds no plugin files, so the engine store seals it by build id alone.
+Builds 2.2.0 and 2.3.0 shipped plugins under `dist/plugins/` with a
+`dist/shipped-plugins-digest.mjs` their build id hashed; each one's own
+self-test checks that digest when a newer resident installs it, so the
+resident no longer recomputes it.
 
 Executing the client’s version keeps a worker update from changing the build recipe or forcing an otherwise eligible run back to the client. The resident server carries frames across versions while the job interprets its own protocol. [Exact client jobs](https://github.com/appandflow/stim/pull/5373), [Engine integration](https://github.com/appandflow/stim/pull/5380).
 

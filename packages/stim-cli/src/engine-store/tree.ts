@@ -1,20 +1,9 @@
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-} from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { stimBuildId } from '@stim-cli/core/state';
 import { clonePairs } from '../clone.ts';
 import { getExecutor } from '../exec.ts';
-import { verifyShippedPluginDigest } from '../shipped-plugin-digest.ts';
 import { SCHEMA } from './schema.ts';
 import { FORMAT, MANIFEST, readManifest, writeRecord } from './store.ts';
 
@@ -47,7 +36,6 @@ export function seal(root: string, scratch: string): string {
   const dist = join(scratch, 'dist');
   const build = stimBuildId(dist);
   if (!build) throw new Error(`${scratch} has no built Stim in dist/.`);
-  if (existsSync(join(dist, 'shipped-plugins-digest.mjs'))) verifyShippedPluginDigest(dist);
   const { version, engines } = JSON.parse(readFileSync(join(scratch, 'package.json'), 'utf8'));
   writeRecord(join(scratch, MANIFEST), {
     format: FORMAT,

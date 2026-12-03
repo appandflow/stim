@@ -16,6 +16,7 @@ import { findServerWorkspace, noProjectRefusal } from '../workspace/project.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { testContext } from './_context.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const testIos: ProjectIntegration = {
   id: 'test-ios',
@@ -103,7 +104,7 @@ test('RN admission is independent of advertised platforms and composes with Swif
   expect(projectRegistry.projectProblem(dir, 'android')).toBeNull();
 });
 
-test('an Exact app needs the shipped exact plugin, which then serves iOS only, while an Expo app.json stays React Native', () => {
+test('an Exact app needs the exact plugin installed, which then serves iOS only, while an Expo app.json stays React Native', () => {
   const exact = join(dir, 'exact');
   write(join(exact, 'package.json'), JSON.stringify({ name: 'shop', private: true }));
   write(join(exact, 'app.json'), JSON.stringify({ app: { id: 'com.example.shop' }, host: { ios: {} } }));
@@ -122,6 +123,7 @@ test('an Exact app needs the shipped exact plugin, which then serves iOS only, w
     expect(projectRegistry.projectProblem(exact, operation)).toEqual(off);
   expect(detect(exact)).toEqual({ platforms: [], devServer: false });
 
+  installKnownPlugin('exact', home);
   setPlugins('exact');
   const ios = projectRegistry.selectIos(exact);
   expect('id' in ios ? [ios.id, ios.iosModulePackage] : ios.problem.message).toEqual([
@@ -169,6 +171,7 @@ test.each([
     expect(noProjectRefusal(join(exact, 'logic'))).toEqual({ code: 'STIM_NO_PROJECT', ...off });
     expect(projectRegistry.projectProblem(exact, 'ios')).toEqual({ kind: 'not-an-app', ...off });
 
+    installKnownPlugin('exact', home);
     setPlugins('exact');
     expect(projectRegistry.findProjectRoot(join(exact, 'logic'))).toBe(exact);
     const ios = projectRegistry.selectIos(exact);
@@ -556,10 +559,11 @@ test('a package.json edit is read without a settings change, and a second plugin
   });
 });
 
-test('a shipped plugin is active only when named, by short or package name, and holds its id against a later directory', () => {
+test('an installed plugin is active only when named, by short or package name, and holds its id against a later directory', () => {
   const game = join(dir, 'game');
   write(join(game, 'project.godot'));
   const clone = projectPlugin('stim-plugin-godot', { ...androidTarget({}), markers: ['project.godot'] });
+  const installed = installKnownPlugin('godot', home);
   expect(projectRegistry.findProjectRoot(game)).toBeNull();
 
   for (const name of ['godot', '@stim-cli/plugin-godot']) {
@@ -592,7 +596,7 @@ test('a shipped plugin is active only when named, by short or package name, and 
     expect.objectContaining({
       reference: clone,
       project: null,
-      problem: 'stimPlugin.project.id "godot" is the id of the plugin @stim-cli/plugin-godot shipped with Stim',
+      problem: `stimPlugin.project.id "godot" is the id of the plugin ${installed}`,
     }),
   ]);
 });

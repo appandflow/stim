@@ -17,7 +17,7 @@ import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import type { IosProject } from '../integrations/ios-project.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { recognition } from '../workspace/discovery.ts';
-import { installPlugin } from './_shipped-plugin.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
 let dir: string;
 let home: string;
@@ -800,39 +800,6 @@ test('a build program that is not an absolute path refuses the build', async () 
     ).rejects.toThrow(/its ios\.build\(\) returned the program "build\.sh", not an absolute path/);
     expect(await ios.incremental(own, null, {})).toBeUndefined();
   });
-});
-
-test('a shipped plugin whose package name is not the one its entry names is refused before its module is imported', async () => {
-  const { loadPluginIos } = await import('../integrations/plugin-module.ts');
-  const sentinel = join(home, 'imported');
-  const at = plugin(
-    'fixture',
-    `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(sentinel)}, '');\n`,
-  );
-  const project = {
-    id: 'fixture',
-    name: 'Fixture',
-    markers: [MARKER],
-    module: 'plugin.mjs',
-    targets: { ios: {} },
-  };
-  const failure = await refusal(
-    withIosOperationScope(processContext(dir), (scope) =>
-      loadPluginIos(
-        {
-          reference: 'fixture',
-          dir: at,
-          package: '@stim-cli/plugin-other',
-          source: 'shipped',
-          project,
-        },
-        dir,
-        scope,
-      ),
-    ),
-  );
-  expect(failure.message).toContain('its package.json is named @stim-cli/plugin-other, not @stim-cli/plugin-fixture');
-  expect(existsSync(sentinel)).toBe(false);
 });
 
 test('a new iOS operation reads an edited helper from the same entry', async () => {

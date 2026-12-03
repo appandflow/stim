@@ -6,6 +6,8 @@ export interface KnownPlugin {
   package: string;
   /** The short name a `plugins` entry may give it: the package name without `@stim-cli/plugin-`. */
   name: string;
+  /** The project type it provides, `stimPlugin.project.id`, which a `plugins` entry naming it holds installed or not. */
+  id: string;
   /** The project type as messages print it, `stimPlugin.project.name`. */
   title: string;
   /** The files that together mark a project root of its type, `stimPlugin.project.markers`. */
@@ -19,6 +21,7 @@ export const KNOWN_PLUGINS: readonly KnownPlugin[] = [
   {
     package: '@stim-cli/plugin-exact',
     name: 'exact',
+    id: 'exact',
     title: 'Exact',
     markers: ['exact.mjs', 'app.json'],
     keepWhole: [
@@ -46,6 +49,7 @@ export const KNOWN_PLUGINS: readonly KnownPlugin[] = [
   {
     package: '@stim-cli/plugin-godot',
     name: 'godot',
+    id: 'godot',
     title: 'Godot',
     markers: ['project.godot'],
     keepWhole: [],

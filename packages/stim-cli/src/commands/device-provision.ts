@@ -35,7 +35,7 @@ import { discoverXcodeProject } from '../integrations/react-native-build.ts';
 import { makeTemporaryDirectory, removeTemporaryEntry } from '../temporary.ts';
 import { resolveIosProjectDir, resolveProjectSettings } from '../workspace/settings.ts';
 import { loadConfig } from '../workspace/config.ts';
-import { findProjectRoot, NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import { resolveConfiguration, resolveSchemeSelection } from './ios/support.ts';
 
 export interface ProvisionOptions {
@@ -306,7 +306,7 @@ export async function runProvision(
   }
 
   const root = d.findProjectRoot(process.cwd());
-  if (!root) return report(NO_PROJECT_REFUSAL);
+  if (!root) return report(noProjectRefusal(process.cwd()));
   const settings = d.resolveSettings(root);
 
   const auth = provisionAuth(d.machineConfig(), d.env, d.fileExists);

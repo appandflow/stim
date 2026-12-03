@@ -8,13 +8,14 @@ the workspace's simulator and launches the app without Metro.
 Exact builds in the checkout's `target/` folder, so Stim keeps no artifact
 cache for it, and a new worktree's first build compiles in full.
 
-Stim ships this plugin and keeps it off until you name it once per machine
-in the `plugins` setting. The command below replaces the whole list, so add
-`exact` to it instead if `plugins` already names others, such as `godot`.
-If Stim is not installed globally, replace `stim` with `npx stim`.
+Install it once on each machine that runs Exact apps, including CI hosts and
+build machines. `stim plugin add` installs the package into a folder Stim
+owns and adds it to the machine setting `plugins`, keeping the entries
+already there. If Stim is not installed globally, replace `stim` with
+`npx stim`.
 
 ```bash
-stim settings set plugins '["exact"]' --scope machine
+stim plugin add @stim-cli/plugin-exact
 ```
 
 See [Exact apps](https://stim.appandflow.com/docs/commands#exact-apps) and

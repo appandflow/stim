@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuildHost } from '../job/offload/host.ts';
 import { FINGERPRINT_SCHEMA, fingerprintInputsRow } from '../fingerprint/key.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const fixture = vi.hoisted((): { root: string; release: (() => void) | undefined } => ({
   root: '',
@@ -121,6 +122,10 @@ test('build.start admits declared fingerprint inputs only when they match the ke
 });
 
 test.each(['', 'apps/\u5e97'])('build.start admits Exact project %j without fingerprint replay', async (project) => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-offload-admission-home-'));
+  const previousHome = process.env.STIM_HOME;
+  process.env.STIM_HOME = home;
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [installKnownPlugin('exact', home)] }));
   const host = new BuildHost({ worker: 'unused', env: process.env });
   const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
   const launch = vi.spyOn(host, 'launch').mockResolvedValue({ error: { code: 'build-refused', message: 'admitted' } });
@@ -139,6 +144,7 @@ test.each(['', 'apps/\u5e97'])('build.start admits Exact project %j without fing
           id: 'exact',
           package: '@stim-cli/plugin-exact',
           version: '1.0.0',
+          integrity: 'sha512-@stim-cli/plugin-exact@1.0.0',
           pins: { exact2: 'b'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
           payload: { env: {} },
           checkout: { name: project ? 'app' : 'shop-app', sibling: null },
@@ -150,5 +156,8 @@ test.each(['', 'apps/\u5e97'])('build.start admits Exact project %j without fing
     launch.mockRestore();
     session.close();
     await host.close();
+    if (previousHome === undefined) delete process.env.STIM_HOME;
+    else process.env.STIM_HOME = previousHome;
+    rmSync(home, { recursive: true, force: true });
   }
 });

@@ -16,18 +16,14 @@ import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { deleteCargoTarget, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { LEDGER, OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(
+  (await import('./_plugin-fixture.ts')).knownWithFixture(
     await actual(),
     (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
   ),
 );
-const plugin = useOutputPlugin(shipped);
+const plugin = useOutputPlugin(fixtureSource);
 
 const LIMIT_MS = 750;
 const asked = vi.hoisted((): { startup?: number; call?: number }[] => []);

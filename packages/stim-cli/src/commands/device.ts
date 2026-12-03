@@ -24,7 +24,7 @@ import {
   resolveIosPhysicalDevice,
 } from '../engine/ios-device.ts';
 import { getProject, type ProjectRecord } from '../workspace/config.ts';
-import { findProjectRoot, NO_PROJECT_REFUSAL } from '../workspace/project.ts';
+import { findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import {
   androidPoolCandidates,
   getAvdNameForSerialAsync,
@@ -274,7 +274,7 @@ export async function runLock(
 
   const root = d.findProjectRoot(process.cwd());
   if (!root) {
-    return report(NO_PROJECT_REFUSAL);
+    return report(noProjectRefusal(process.cwd()));
   }
 
   const durationText = String(opts.for ?? DEFAULT_FOR).trim();
@@ -407,7 +407,7 @@ export async function runUnlock(
 
   const root = d.findProjectRoot(process.cwd());
   if (!root) {
-    return report(NO_PROJECT_REFUSAL);
+    return report(noProjectRefusal(process.cwd()));
   }
 
   const released = d.releaseLeases(root, { platform, ...(opts.slot ? { slot: opts.slot } : {}) }, d.io);

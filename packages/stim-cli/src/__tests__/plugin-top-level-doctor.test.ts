@@ -21,20 +21,16 @@ import { projectRegistry } from '../integrations/projects.ts';
 import { deleteCargoTarget } from '../workspace/cargo-target.ts';
 import { testContext } from './_context.ts';
 import { OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
-import { installPlugin } from './_shipped-plugin.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(
+  (await import('./_plugin-fixture.ts')).knownWithFixture(
     await actual(),
     (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
   ),
 );
-const plugin = useOutputPlugin(shipped, {
+const plugin = useOutputPlugin(fixtureSource, {
   android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } },
 });
 
@@ -93,12 +89,15 @@ afterEach(() => {
 });
 
 describe.skipIf(process.platform === 'win32')(
-  'a shipped plugin with no iOS target and a module (skipped on win32)',
+  'a known plugin with no iOS target and a module (skipped on win32)',
   () => {
     test.each([
-      ['shipped with Stim, coded', () => 'fixture', { code: 'fixture-tools' }],
-      ['installed with stim plugin add, coded', () => installPlugin(home, shipped.dir), { code: 'fixture-tools' }],
-      ['loaded from a directory, without its code', () => shipped.dir, {}],
+      [
+        'installed with stim plugin add, coded',
+        () => installPlugin(home, fixtureSource.dir),
+        { code: 'fixture-tools' },
+      ],
+      ['loaded from a directory, without its code', () => fixtureSource.dir, {}],
     ])(
       'stim doctor in its folder reports the top-level doctor of the plugin %s, run in the project without the setup ticket',
       async (_, entry, code) => {
@@ -126,7 +125,7 @@ describe.skipIf(process.platform === 'win32')(
         { title: 'A project plugin failed its doctor check', detail: 'its doctor() failed: doctor is not a function' },
       ],
     ])('the whole delete of its declared output goes to its cleanOutput%s', async (_, doctor, finding) => {
-      plugin.write(readFileSync(join(shipped.dir, 'plugin.mjs'), 'utf8').replace('  async doctor() {', doctor));
+      plugin.write(readFileSync(join(fixtureSource.dir, 'plugin.mjs'), 'utf8').replace('  async doctor() {', doctor));
       const target = join(app, 'target');
       for (const part of ['.fingerprint', 'deps']) mkdirSync(join(target, 'debug', part), { recursive: true });
       writeFileSync(join(target, 'debug', 'deps', 'libx.rlib'), 'x');

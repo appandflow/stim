@@ -54,8 +54,8 @@ export interface PluginEntry {
   /** For a `plugins` entry: the package and version it resolved to, from its manifest. */
   package?: string;
   version?: string;
-  /** For a `plugins` entry: a plugin directory, a `stim plugin add` install, or the copy shipped in `stim`. */
-  install?: 'directory' | 'npm' | 'shipped';
+  /** For a `plugins` entry: a plugin directory or a `stim plugin add` install. */
+  install?: 'directory' | 'npm';
   /** For an install: its folder. */
   installDir?: string;
 }
@@ -125,8 +125,6 @@ function pluginRefFix(plugin: PluginEntry): string {
     return `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`;
   if (plugin.install === 'npm')
     return `Run stim plugin add with the package the detail names, or the plugin's full npm package name when it names none, stim engine update when the plugin speaks a newer kind integer than this Stim, or take the entry out with stim plugin remove ${plugin.name}`;
-  if (plugin.install === 'shipped')
-    return `Fix what the detail names, or take this ${plugin.name} entry out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;
   return `Correct ${plugin.name}'s package.json, or take it out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;
 }
 
