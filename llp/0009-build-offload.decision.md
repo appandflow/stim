@@ -146,8 +146,9 @@ at the app's path fails the build. [LLP 0014](./0014-native-builds.decision.md#u
 
 ## Plugin builds
 
-A project plugin's iOS build goes to a build machine only for a plugin shipped
-with Stim whose module declares `ios.offload` (`ProjectPluginIosOffload`). The
+A project plugin's iOS build goes to a build machine only for a plugin Stim
+installed, shipped with Stim or added with `stim plugin add`, whose module
+declares `ios.offload` (`ProjectPluginIosOffload`). The
 client plans it with that member, sends the pins in the offer and the pins,
 payload and checkout layout in the build request, with the selected scheme and
 configuration and the simulator architecture in `plugin.arch`, and places,
@@ -155,7 +156,14 @@ judges and falls back as for an Exact build. The machine's job runs the client's
 (Run the client build), whose build id covers the shipped plugin files, and
 loads the plugin from that build, found by its project id and the version the
 request names. The machine does not list the plugin in its own `plugins`
-setting, and the job never reads that setting.
+setting, and the job never reads that setting. Until build machines install
+plugins themselves, a plugin added with `stim plugin add` builds there only
+when the client's Stim build ships the same plugin at the same version;
+otherwise each machine refuses the offer and the build places as a refused
+offer does. Offering it before then is a choice of the pull request for
+[#6863](https://github.com/appandflow/stim/issues/6863), under the
+maintainer decision "Any package, all features", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
 
 Maintainer decision: "No, shipped plugins just work", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),

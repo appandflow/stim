@@ -51,9 +51,10 @@ stage leaves it and the trims remove only Cargo's profiles from it. Only the dor
 reduction deletes it whole, under the maintainer decision in the next section.
 
 A project type can declare its own `target/` as data (`outputs`, LLP 0023,
-Project plugin manifest data): a project plugin does, as the shipped `exact`
-plugin does for an Exact app, from the manifest of a plugin Stim ships whether `plugins`
-names it or not, or of a plugin directory `plugins` names. A declared output
+Project plugin manifest data): a project plugin does, as the `exact` plugin
+does for an Exact app, from the manifest of each plugin `plugins` turns on,
+or, for a plugin of this repository that is not installed, from Stim's copy of
+its outputs in `known-plugins.ts`. A declared output
 with `deletedWhole` beside its `beside` files is the first kind above, listed
 as build output; its `keptFiles`, `unenteredDirs` and `notProfiles` join the
 remover's rules for every `target/`, and a `target/` holding one of its

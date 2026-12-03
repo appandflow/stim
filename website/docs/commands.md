@@ -126,11 +126,12 @@ Run `stim ios` from the directory that holds the `.xcodeproj` or
 #### Exact apps
 
 An [Exact](https://github.com/expo/exact) app has `exact.mjs` next to
-`app.json`. Stim serves it through the `exact` plugin it ships, which stays off
-until you turn it on once per machine (add `exact` to the list if `plugins`
-already names others):
+`app.json`. Stim serves it through the Exact plugin, installed once per
+machine:
 
-<StimTabs code={`stim settings set plugins '["exact"]' --scope machine`} />
+<StimTabs code="stim plugin add @stim-cli/plugin-exact" />
+
+Until then, `stim ios` and `stim doctor` refuse there and print that command.
 
 `stim ios` then runs Exact's own build on the owned simulator and launches the
 app without Metro. Exact builds in the checkout's `target/`

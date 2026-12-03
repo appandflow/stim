@@ -383,23 +383,26 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
 - `stim ios` boots the workspace's own simulator, runs that build, installs
   the app and launches it as a native process with no Metro. The build is
   never cached.
-- A plugin shipped with Stim can send its builds to a build machine with an
+- A plugin Stim installed, the copy it ships or one added with
+  `stim plugin add`, can send its builds to a build machine with an
   optional `ios.offload` object (`ProjectPluginIosOffload`). `plan` gives the
   pins the machine checks its toolchain against, the payload the build reads
   and the checkout layout, or why the build stays here; `check` refuses a
   request the plugin cannot build. The optional `tools`, `source`, `project`
   and `env` list what the machine lacks, name the machine's checkout a second
   checkout beside the app is placed from, refuse a synced project and set the
-  build's environment. The build machine runs the client's own Stim build, so
-  it loads the plugin from that build and needs no `plugins` setting of its
-  own. A plugin loaded from a directory always builds on this machine.
+  build's environment. The build machine runs the client's own Stim build and
+  loads the plugin from the copy that build ships, so it needs no `plugins`
+  setting of its own, and it refuses a plugin that build does not ship at the
+  same version. A plugin loaded from a directory always builds on this
+  machine.
 - The optional string `ios.buildTool` is the tool `stim ios` names as
   running the build, in `compiling Debug with <tool>` and a failed build's
   report (default: the manifest's `module` path). A finding `doctor` returns
   may carry a `code`: a lowercase letter, then lowercase letters, digits and
   hyphens, at most 64 characters. `stim doctor --json` keeps it only for a
-  plugin shipped with Stim; for a plugin loaded from a directory the code is
-  dropped. `doctor` and every `host.exec` it awaits share one 30-second
+  plugin Stim installed, shipped or added with `stim plugin add`; for a plugin
+  loaded from a directory the code is dropped. `doctor` and every `host.exec` it awaits share one 30-second
   member limit, so give each probe a `timeoutMs` that keeps their sum under
   it; a call past the limit, or a finding with a malformed code, reports that
   the plugin failed its doctor check.
@@ -443,7 +446,7 @@ async doctor() {
 - Otherwise it runs in a fresh worker whose `host.root` is the project root.
   Startup and the call have the 30-second limits, a failure reports that the
   plugin failed its doctor check, and a finding's `code` is kept only for a
-  plugin shipped with Stim, as for `ios.doctor`.
+  plugin Stim installed, as for `ios.doctor`.
 - Stim never loads the module for it in a folder it recognises as a built-in
   project, for a plugin that is off, or for a machine-access request. Without
   the member, the plugin reports no findings.
@@ -488,12 +491,14 @@ write. Stim reads this data without loading the module:
 - An unknown field, an empty `beside` list, or any of these keys under
   `kinds.project` 1 rejects the manifest.
 
-Stim reads this data from every plugin it ships, whether `plugins` turns it on
-or not, and from the plugin directories `plugins` names. Discovery recognises
-a folder that holds a shipped plugin's markers. If the plugin is off, Stim
-refuses there with `STIM_NO_PROJECT`, and `stim doctor` reports the same. The
-remedy gives the `stim settings set plugins` command that turns the plugin on
-and keeps the entries already set. No plugin code runs for any of this.
+Stim reads this data from every plugin `plugins` turns on, installed or
+loaded from a directory. For its own plugins, `godot` and `exact`, it keeps a
+copy of their markers and outputs, used while they are not installed:
+discovery recognises a folder that holds their markers, and Stim keeps their
+declared folders whole. In such a folder Stim refuses with
+`STIM_NO_PROJECT`, and `stim doctor` reports the same, with the
+`stim plugin add` command and the plugin's full package name. No plugin code
+runs for any of this.
 
 #### Cleaning build folders through the plugin
 
@@ -511,8 +516,8 @@ cleanOutput(dir, { dryRun }) {
 },
 ```
 
-- Stim calls them only for a plugin that `plugins` turns on. A shipped plugin
-  that is off stays data only.
+- Stim calls them only for a plugin that `plugins` turns on. A plugin of
+  Stim's own that is not installed stays data only.
 - `outputUse` runs when a cleanup pass reaches a `target/` that holds the
   `useRecord` file. Stim keeps each profile used more recently than the pass
   allows, and a delete of the whole folder keeps it after any use in the last
