@@ -1992,15 +1992,15 @@ ${[...REMOVED_SETTINGS]
   sections: {
     remote: {
       summary: 'Add, order and approve remote machines, on a tailnet or the local network',
-      body: () => REMOTE_MACHINES,
+      body: (): string => REMOTE_MACHINES,
     },
     pool: {
       summary: 'Parked simulator and emulator bounds and the booted grace period',
-      body: () => DEVICE_POOL,
+      body: (): string => DEVICE_POOL,
     },
     disk: {
       summary: 'Free-space thresholds for disk pressure and the hard floor',
-      body: () => DISK_PRESSURE,
+      body: (): string => DISK_PRESSURE,
     },
   },
 };

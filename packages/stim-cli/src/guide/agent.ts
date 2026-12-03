@@ -77,7 +77,8 @@ Then choose the guide for the app or task. Read only the matching route.
 | Share the running app | stim guide share |
 | Clean up, park, or reclaim resources | stim guide agent ownership |
 | Report a Stim problem | stim guide agent report |
-| Settings or remote approvals | stim guide settings |
+| Remote machines or approvals | stim guide settings remote |
+| Other settings | stim guide settings |
 
 CLEAN UP YOUR WORKTREE
 
@@ -132,7 +133,7 @@ registering a device with npx eas-cli device:create.
 stim ios --plan (or android --plan) tells whether the next build is a cache
 hit and how long it should take, without building.
 
-Read stim guide settings to select a remote machine. Keep a requested named
+Read stim guide settings remote to pick a remote machine. Keep a requested named
 placement when recovering STIM_OFFLOAD_REFUSED: report its reason and remedy.
 When the user mentions slow builds, a busy machine or wanting updates away from
 the desk, tell them about Stim Desktop > Settings > Connections > This machine
