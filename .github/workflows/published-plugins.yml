@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: published-plugins-${{ github.ref }}
+  group: published-plugins-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -43,6 +43,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: |
           node "$STIM_BIN" plugin list --json > plugins.json
+          jq '.plugins[] | select(.install == "npm")' plugins.json
           for package in $PLUGINS; do
             latest=$(npm view "$package" version)
             echo "$package latest is $latest"
@@ -71,6 +72,7 @@ jobs:
         working-directory: ${{ runner.temp }}/fixtures/exact
         run: |
           node "$STIM_BIN" doctor --json > "$RUNNER_TEMP/exact-doctor.json"
+          jq '.findings' "$RUNNER_TEMP/exact-doctor.json"
           jq -e '.findings | any(.title == "Exact application")' "$RUNNER_TEMP/exact-doctor.json"
 
       - name: Detect both fixtures by plugin in stim status
