@@ -51,8 +51,8 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
     'packages/plugin-exact': {
       // Stim imports the module by the path its manifest's `module` names.
       entry: ['exact-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which the shipped copy never resolves.
-      ignoreDependencies: production ? ['stim'] : [],
+      // The module takes only JSDoc types from stim/plugin, which neither the shipped copy nor the npm package resolves.
+      ignoreDependencies: ['stim'],
     },
     'packages/agent-eval': {
       entry: ['src/scripted-stim.ts!', 'src/__tests__/entry.ts'],

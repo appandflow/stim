@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { stimBuildId } from '@stim-cli/core/state';
 import { copyShippedPlugins } from '../../build-plugins.ts';
+import { getExecutor } from '../exec.ts';
 import { shippedPluginDigestModule } from '../shipped-plugin-digest.ts';
 import { shippedPluginSources } from '../shipped-plugins.ts';
 
@@ -68,6 +70,18 @@ test('shipped plugin contents cannot be interpreted as a second file in the buil
   writeFileSync(join(source, 'b'), 'suffix');
   expect(shippedPluginDigestModule(packages)).not.toBe(oneFile);
 });
+
+test('each plugin package packs exactly its package.json and its declared files', async () => {
+  const sources = shippedPluginSources(fileURLToPath(new URL('../../../', import.meta.url)));
+  expect(sources.size).toBeGreaterThan(0);
+  for (const dir of sources.values()) {
+    const { files }: { files: string[] } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const packed: { files: { path: string }[] } = JSON.parse(
+      await getExecutor().runFileAsync('pnpm', ['pack', '--dry-run', '--json'], { cwd: dir, timeoutMs: 30_000 }),
+    );
+    expect(packed.files.map((file) => file.path).toSorted()).toEqual(['package.json', ...files].toSorted());
+  }
+}, 60_000);
 
 test('a listed file under a symbolic link fails the build', () => {
   plugin('plugin-ios', '@stim-cli/plugin-ios', ['link/ios.mjs']);
