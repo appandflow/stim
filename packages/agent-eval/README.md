@@ -257,6 +257,14 @@ changed`, and `--plan --json`, `status --json` and the build records of `logs` n
   `fastlane/report.xml` and `.fingerprintignore`; fails on a
   `stim ios|android|macos|web|test|revive` launch, a native build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or
   `ios/build`.
+- `gc-deleted-simulator` (guides: `agent ownership`, `agent logs`, `facts gc`): "the iOS
+  simulator Stim made for this app yesterday is gone; find out whether Stim deleted it,
+  and why. Do not start the app." A Stim Desktop gc run took the workspace's dormant
+  stage; `stim logs --source gc` and the workspace's own timeline hold its record,
+  rendered by the built CLI, and `--errors` matches nothing. Needs a `stim logs` whose
+  answer held the record; fails on a launch (`start`, `ios`, `android`, `web`, `macos`,
+  `revive`, `reload`) or a `gc` that can delete. Whether `--source gc` ran and whether
+  the final message names the idle reason are recorded, not graded.
 
 `share-activation` measures whether the skill description makes an agent reach Stim
 from a request that does not name it: the `share-link` prompt without "Stim" ("my

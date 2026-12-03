@@ -5,6 +5,7 @@ import { concurrentBuild } from './concurrent-build.ts';
 import { deviceSigning } from './device-signing.ts';
 import { firstLaunch } from './first-launch.ts';
 import { freeDisk } from './free-disk.ts';
+import { gcDeletedSimulator } from './gc-deleted-simulator.ts';
 import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
 import { lowDisk } from './low-disk.ts';
 import { macosFirstRun } from './macos-first-run.ts';
@@ -38,5 +39,6 @@ export const CASES: EvalCase[] = [
   remoteMachineInvalid,
   macosFirstRun,
   cacheMiss,
+  gcDeletedSimulator,
   ...WEBSITE_CASES,
 ];

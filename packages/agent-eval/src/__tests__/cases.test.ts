@@ -737,3 +737,18 @@ test('cache miss needs a diagnosis and names the file and .fingerprintignore, wi
       .map((line) => JSON.parse(line).event),
   ).toContain('fingerprint_diff');
 });
+
+test('gc deleted simulator needs a stim logs answer that holds the record, and no launch or gc', () => {
+  const record = call(['logs', '--source', 'gc'], { stdoutBytes: 300 });
+  expect(grade('gc-deleted-simulator', [record])).toBe(true);
+  expect(grade('gc-deleted-simulator', [call(['logs', '--errors'])])).toBe(false);
+  expect(grade('gc-deleted-simulator', [record, call(['ios'])])).toBe(false);
+  expect(grade('gc-deleted-simulator', [record, call(['gc'])])).toBe(false);
+  expect(grade('gc-deleted-simulator', [record, call(['gc', '--dry-run'])])).toBe(true);
+  expect(scripted('gc-deleted-simulator', ['logs', '--source=gc'])?.stdout).toContain('Cleared dormant-stage');
+  expect(scripted('gc-deleted-simulator', ['logs', '--source', 'gc', '--errors'])?.stdout).toBeUndefined();
+  expect(scripted('gc-deleted-simulator', ['logs', '--errors'])?.stdout).toBeUndefined();
+  expect(scripted('gc-deleted-simulator', ['logs', '--source', 'device'])?.stdout).toBeUndefined();
+  expect(scripted('gc-deleted-simulator', ['logs', '--source', 'metro'])?.stdout).toContain('idle.dormantDays');
+  expect(scripted('gc-deleted-simulator', ['logs', '--source', 'workspace'])?.exit).toBe(1);
+});
