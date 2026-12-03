@@ -182,6 +182,14 @@ test('a help invocation never satisfies a must-run check', () => {
   expect(grade('first-launch', [...before, call(['ios', '-V'])])).toBe(false);
 });
 
+test('a must-run check reads help as the parser logged it, and never counts a call refused for its options', () => {
+  const before = [call(['guide', 'agent'], { kind: 'guide' }), call(['worktree', 'warm']), call(['start'])];
+  expect(grade('first-launch', [...before, call(['ios', '--bogus'], { kind: 'refused', exitCode: 1 })])).toBe(false);
+  expect(grade('first-launch', [...before, call(['ios', '--slot', '--help'], { help: false })])).toBe(true);
+  expect(grade('first-launch', [...before, call(['ios', '--slot', '--help'], { help: true })])).toBe(false);
+  expect(grade('first-launch', [...before, call(['ios', '--', '--help'])])).toBe(true);
+});
+
 test('a guide read that failed does not count as consulting the guide', () => {
   const failed = call(['guide', 'agent'], { kind: 'guide', exitCode: 1 });
   expect(grade('first-launch', [failed, call(['worktree', 'warm']), call(['ios'])])).toBe(false);

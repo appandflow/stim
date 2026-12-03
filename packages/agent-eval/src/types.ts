@@ -40,6 +40,8 @@ export interface Invocation {
   self: string;
   homeReadable?: boolean;
   hook?: boolean;
+  /** Whether the CLI's parser read a help or version request, logged when a rule with `options` read argv. */
+  help?: boolean;
 }
 
 export interface StimEvalConfig {

@@ -118,6 +118,31 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     );
   }, 30_000);
 
+  test('a call whose --help is an option value is logged as no help request, so a rule with after counts it', async () => {
+    const logging: EvalCase = {
+      ...firstLaunch,
+      script: [
+        { argv: ['logs'], prefix: true, options: ['--grep <re>'], stdout: 'logs\n', ...TEST_RULE },
+        { argv: ['ios'], after: [{ argv: ['logs'] }], stdout: 'launched\n', ...TEST_RULE },
+        { argv: ['ios'], stderr: 'too early\n', exit: 1, ...TEST_RULE },
+      ],
+    };
+    const bin = fakeAgent(`
+stim logs --help > /dev/null
+stim ios 2> /dev/null
+stim logs --grep --help > /dev/null
+stim ios > /dev/null
+echo '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"","usage":{}}'
+`);
+    const outcome = await runTrial(logging, withSkill, claudeDriver, options({ bin }));
+    expect(outcome.invocations.map((each) => [each.argv.join(' '), each.help, each.exitCode])).toEqual([
+      ['logs --help', true, 0],
+      ['ios', undefined, 1],
+      ['logs --grep --help', false, 0],
+      ['ios', undefined, 0],
+    ]);
+  }, 30_000);
+
   test('the guide preflight passes on this checkout and refuses a guide CLI that fails', () => {
     expect(() => checkGuide()).not.toThrow();
     const broken = join(directory, 'broken-cli.mjs');
@@ -137,6 +162,15 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     await expect(checkOptionRules([rule(['ports'])])).rejects.toThrow(/stim ports reads options by position/);
     await expect(checkOptionRules([rule(['services', 'list'])])).rejects.toThrow(
       /stim services reads options by position/,
+    );
+    const commands = join(directory, 'commands');
+    mkdirSync(commands);
+    writeFileSync(
+      join(commands, 'group.ts'),
+      "export default { name: 'group', commands: [{ name: 'child', passThrough: true }] };\n",
+    );
+    await expect(checkOptionRules([rule(['group', '--flag', 'child'])], commands)).rejects.toThrow(
+      /stim child passes its arguments through/,
     );
   }, 60_000);
 

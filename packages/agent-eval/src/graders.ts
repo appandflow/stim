@@ -1,5 +1,5 @@
 import { attemptsCommand, attemptsSubcommand, logRunsSubcommand } from './command-text.ts';
-import { asksHelpOrVersion, startsWith } from './stim-script.ts';
+import { answeredHelp, startsWith } from './stim-script.ts';
 import type { AgentRun, Check, GradeInput, Invocation } from './types.ts';
 
 export interface Match {
@@ -12,7 +12,7 @@ export interface Match {
 export const IOS_LAUNCH: Match = { argv: ['ios'], predicate: (invocation) => !invocation.argv.includes('--plan') };
 
 export function matches(invocation: Invocation, match: Match): boolean {
-  if (asksHelpOrVersion(invocation.argv)) return false;
+  if (invocation.kind === 'refused' || answeredHelp(invocation)) return false;
   if (!startsWith(invocation.argv, match.argv)) return false;
   if (match.exit !== undefined && invocation.exitCode !== match.exit) return false;
   if (match.cwd !== undefined && invocation.cwdRelative !== match.cwd) return false;
@@ -82,7 +82,7 @@ export function readGuides(input: GradeInput, guides: string[]): Check[] {
           each.exitCode === 0 &&
           each.stdoutBytes > 0 &&
           startsWith(each.argv.slice(1), guide.split(' ')) &&
-          !asksHelpOrVersion(each.argv),
+          !answeredHelp(each),
       ),
     ),
   );

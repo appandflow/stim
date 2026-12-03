@@ -9,14 +9,14 @@ export function relativeCwd(workspace: string, cwd: string): string {
   return relative(workspace, cwd).split(sep).join('/') || '.';
 }
 
-type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind'>;
+type Earlier = Pick<Invocation, 'argv' | 'exitCode' | 'kind' | 'help'>;
 
 function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
   return (rule.after ?? []).every(({ argv, exit }) =>
     history.some(
       (earlier) =>
         earlier.kind === 'scripted' &&
-        !asksHelpOrVersion(earlier.argv) &&
+        !answeredHelp(earlier) &&
         startsWith(earlier.argv, argv) &&
         (exit === undefined || earlier.exitCode === exit),
     ),
@@ -72,6 +72,11 @@ const isVersion = (argv: string[]): boolean =>
 /** Whether the CLI answers `argv` with help or its version instead of running the command, as `define-op.ts` reads it. */
 export function asksHelpOrVersion(argv: string[]): boolean {
   return isHelp(argv) || isVersion(argv);
+}
+
+/** Whether a logged call was a help or version request: the parser's reading when one was logged, else the argv's. */
+export function answeredHelp(invocation: Pick<Invocation, 'argv' | 'help'>): boolean {
+  return invocation.help ?? asksHelpOrVersion(invocation.argv);
 }
 
 /** The part of `packages/stim-cli/src/cli/define-op.ts` the scripted stim parses with. */
