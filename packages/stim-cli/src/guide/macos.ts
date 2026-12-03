@@ -155,8 +155,8 @@ BUILD OFFLOAD
 and the machine setting remote.build (default auto). auto builds here while this
 Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
-artifact first, then this checkout's last build, then this checkout's dependency
-install or another checkout of the project; remote.machines order breaks ties.
+artifact first, then this checkout's last build, then another checkout's build
+of the project; remote.machines order breaks ties.
 remote builds here when none accepts, remote-only refuses, and with auto or
 remote every offload failure falls back to a local build. A named machine
 ignores this Mac's capacity, and any failure there is STIM_OFFLOAD_REFUSED with
