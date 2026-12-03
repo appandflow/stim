@@ -4,6 +4,7 @@ import { concurrentBuild } from './concurrent-build.ts';
 import { deviceSigning } from './device-signing.ts';
 import { firstLaunch } from './first-launch.ts';
 import { freeDisk } from './free-disk.ts';
+import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
 import { removeWorktree } from './remove-worktree.ts';
@@ -22,5 +23,6 @@ export const CASES: EvalCase[] = [
   removeWorktree,
   concurrentBuild,
   androidFirstLaunch,
+  hookWorktreeCleanup,
   ...WEBSITE_CASES,
 ];

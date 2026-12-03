@@ -32,6 +32,7 @@ export async function runEvals(options: EvalOptions): Promise<EvalOutcome> {
   let runsUsed = 0;
   for (const driver of options.drivers) {
     for (const evalCase of options.cases) {
+      if (evalCase.agents && !evalCase.agents.includes(driver.name)) continue;
       for (const arm of options.arms) {
         const cell: CellResult = {
           agent: driver.name,

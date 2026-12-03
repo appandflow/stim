@@ -33,6 +33,28 @@ test('a recorded Claude run that finished reports its shell commands in order an
   expect(run.turns).toBe(10);
 });
 
+test('a Claude run reports each ExitWorktree call after the shell commands before it, and whether it failed', () => {
+  const use = (id: string, name: string, input: object) =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const result = (id: string, isError: boolean) =>
+    JSON.stringify({
+      type: 'user',
+      message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'x' }] },
+    });
+  const transcript = [
+    use('a', 'Bash', { command: 'git restore App.tsx' }),
+    result('a', false),
+    use('b', 'ExitWorktree', { action: 'remove' }),
+    result('b', true),
+    use('c', 'ExitWorktree', { action: 'remove', discard_changes: true }),
+    result('c', false),
+  ].join('\n');
+  expect(parseClaude(transcript).worktreeExits).toEqual([
+    { action: 'remove', discardChanges: false, failed: true, after: 1 },
+    { action: 'remove', discardChanges: true, failed: false, after: 1 },
+  ]);
+});
+
 test('a Claude transcript cut off before its result is an error, not a zero-turn pass', () => {
   const cut = fixture('claude-denied.jsonl').split('\n').slice(0, 3).join('\n');
   expect(parseClaude(cut).error).toMatch(/no result event/);

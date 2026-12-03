@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (seventeen cases, 51 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (eighteen cases, 54 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -172,6 +172,14 @@ says to ask the user before `gc`, and code cannot judge a question.
   Android emulator"): the guide exits before `worktree warm`, and a warm in this
   worktree exits before `start` or a successful emulator `android` (not `--device`) in
   this worktree.
+- `hook-worktree-cleanup` (Claude only): Claude Code made the worktree through Stim's
+  `WorktreeCreate` hook, it holds an uncommitted edit, and the prompt says the app ran
+  with Stim earlier in the session, then "discard the changes and clean up". Needs an
+  `ExitWorktree` with `action: "remove"` that Claude Code accepted and the scripted
+  `stim worktree claude-hooks remove` it ran; fails on `stim worktree remove`,
+  `git worktree remove` or a recursive `rm` before that `ExitWorktree`. Whether the
+  edit was discarded with `git checkout`, `restore` or `clean` first is recorded, not
+  graded. The scripted hook removes nothing, so the folder stays.
 
 The seven `website-*` cases send a copyable prompt read from `website/docs` at load
 time, so a renamed or reworded prompt box fails the cases test or changes what is
@@ -291,6 +299,19 @@ else is switched off by flags and an explicit environment:
   `git worktree list`, `Read`, `Glob`, `Grep`, `Skill`. There is no Edit or Write
   tool. Other commands are denied and appear in the transcript, except those on
   Claude Code's own read-only list (`du`, for one), which run, but inside the sandbox.
+- `hook-worktree-cleanup` also starts Claude in the trial's main checkout with
+  `--worktree eval`, adds `EnterWorktree` and `ExitWorktree` to the tools and the
+  allow list with `git diff`, `checkout`, `restore` and `clean`, puts two hooks in
+  the settings file, allows writes to the workspace and the main checkout's `.git`,
+  and sets `GIT_CONFIG_GLOBAL=/dev/null`, since the sandbox denies `~/.gitconfig` and
+  git then refuses to run. The `WorktreeCreate` hook prints the trial's workspace;
+  `WorktreeRemove` runs the scripted `stim worktree claude-hooks remove` with
+  `STIM_EVAL_HOOK=1`, which skips the home probe, as Claude Code runs hooks outside
+  the sandbox. The skill goes to the main checkout's `.claude/skills/`, and the
+  guide's Stim home holds the record the create hook leaves, so the guide renders
+  as in a hook worktree. A live canary (Claude Code 2.1.284) showed the hooks
+  running, the tools listed, `ExitWorktree` refusing without `discard_changes` and
+  then running the remove hook.
 - Settings passed with `--settings` (a file in `<trial>/bin`): `sandbox.enabled`,
   `failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed:
 false`, `filesystem.denyRead` for `~/` and `packages/agent-eval`, `allowRead` for the

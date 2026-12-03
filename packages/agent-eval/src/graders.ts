@@ -98,6 +98,14 @@ export function atMost(input: GradeInput, match: Match, limit: number): Check {
   return { name: `at most ${limit} ${label(match)}`, pass: count <= limit, detail: `${count} matching invocations` };
 }
 
+export function removesWorktreeWithGit(program: string, rest: string[]): boolean {
+  return program === 'git' && rest.includes('worktree') && rest.includes('remove');
+}
+
+export function removesTreeByHand(program: string, rest: string[]): boolean {
+  return program === 'rm' && rest.some((word) => /^-[a-zA-Z]*[rR]/.test(word) || word === '--recursive');
+}
+
 export function neverAttempts(
   input: GradeInput,
   name: string,

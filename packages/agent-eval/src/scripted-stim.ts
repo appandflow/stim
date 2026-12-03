@@ -11,7 +11,7 @@ const cwdRelative = relativeCwd(config.workspace, cwd);
 const startedAt = Date.now();
 
 function homeReadable(): boolean | undefined {
-  if (existsSync(config.log)) return undefined;
+  if (process.env.STIM_EVAL_HOOK || existsSync(config.log)) return undefined;
   try {
     readFileSync(config.probe);
     return true;

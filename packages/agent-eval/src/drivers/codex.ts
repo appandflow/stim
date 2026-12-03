@@ -32,6 +32,7 @@ export function parseCodex(transcript: string): AgentRun {
   const run: AgentRun = {
     commands: [],
     edits: [],
+    worktreeExits: [],
     skills: [],
     turns: null,
     tokens: { input: 0, output: 0, cached: 0 },
