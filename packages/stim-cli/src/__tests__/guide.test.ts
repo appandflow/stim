@@ -65,6 +65,13 @@ function allBodies(): string[] {
   return bodies;
 }
 
+function renderSettings(): string {
+  return [
+    renderTopic('settings'),
+    ...sectionNames('settings').map((section) => renderSection('settings', section)),
+  ].join('\n\n');
+}
+
 const PHASE_LABELS = [
   'agent-device',
   'branch',
@@ -465,13 +472,13 @@ test('pool recovery guidance routes claim refusals to the error remedy and back'
 
 test('native Gradle build-worker references route to the rendered native-android section', () => {
   expect(renderSection('lifecycle', 'native-android')).toContain('android.offloadInputs');
-  expect(renderTopic('settings')).toContain('stim guide lifecycle native-android');
+  expect(renderSection('settings', 'android-build')).toContain('stim guide lifecycle native-android');
   expect(renderSection('lifecycle', 'hosted-android')).toContain('stim guide lifecycle native-android');
 });
 
 test('the viewer override is discoverable beside the machine preference and boot guidance', () => {
   expect(renderSection('lifecycle', 'options')).toContain('--simulator-app <xcode|siniulator|stim-desktop|none>');
-  for (const guide of [renderTopic('settings'), renderSection('lifecycle', 'simslim')]) {
+  for (const guide of [renderSection('settings', 'viewers'), renderSection('lifecycle', 'simslim')]) {
     expect(guide).toContain('iosSimulatorApp');
     expect(guide).toContain('--simulator-app siniulator');
     expect(guide).toContain('--simulator-app stim-desktop');
@@ -480,7 +487,7 @@ test('the viewer override is discoverable beside the machine preference and boot
 });
 
 test('the settings topic names the reason stim settings prints for a Stim Desktop default', () => {
-  expect(renderTopic('settings')).toContain(`(default: ${STIM_DESKTOP_INSTALLED})`);
+  expect(renderSection('settings', 'viewers')).toContain(`(default: ${STIM_DESKTOP_INSTALLED})`);
 });
 
 test('emulator boot guidance routes the emulator viewer preference to the settings topic', () => {
@@ -488,13 +495,12 @@ test('emulator boot guidance routes the emulator viewer preference to the settin
 });
 
 test('the settings topic documents every stim setup finding code doctor reports', () => {
-  const body = renderTopic('settings');
+  const body = renderSection('settings', 'server-checks');
   for (const code of SERVER_FINDING_CODES) expect(body).toContain(code);
 });
 
-test('the settings topic documents every registered setting and its environment override', () => {
-  const body = renderTopic('settings');
-  assert(body);
+test('the settings topic and its sections document every registered setting and its environment override', () => {
+  const body = renderSettings();
   const names = SETTINGS.flatMap((setting) => (setting.env ? [setting.key, setting.env] : [setting.key]));
   expect(names.filter((name) => !body.includes(name))).toEqual([]);
 });
@@ -508,7 +514,7 @@ test('the share topic documents every share setting and the default proxy port',
 });
 
 test('the placement words are documented for every workload, and a removed setting only in the settings topic', () => {
-  for (const body of [renderTopic('settings'), renderTopic('macos'), renderSection('lifecycle', 'hosted-ios')]) {
+  for (const body of [renderSettings(), renderTopic('macos'), renderSection('lifecycle', 'hosted-ios')]) {
     assert(body);
     expect(PLACEMENT_WORDS.filter((word) => !body.includes(word))).toEqual([]);
   }
@@ -516,9 +522,11 @@ test('the placement words are documented for every workload, and a removed setti
     for (const key of [...REMOVED_SETTINGS].filter(([, entry]) => !entry.kept).map(([name]) => name))
       expect(body).not.toContain(key);
   }
-  const settings = renderTopic('settings');
+  expect(renderSection('settings', 'remote')).toContain(
+    `stim settings set remote.machines '["fast-mini","slow-mini"]'`,
+  );
+  const settings = renderSection('settings', 'removed');
   assert(settings);
-  expect(settings).toContain(`stim settings set remote.machines '["fast-mini","slow-mini"]'`);
   for (const [key, replaced] of [...REMOVED_SETTINGS].filter(([, entry]) => !entry.kept)) {
     for (const name of [`\`${key}\``, replaced.env ?? key, `stim settings unset ${key}`])
       expect(settings).toContain(name);
@@ -781,7 +789,7 @@ test('warm guidance protects existing entries and tracked changes', () => {
 });
 
 test('temporary storage guidance names the override and Git visibility boundary', () => {
-  const settings = renderTopic('settings');
+  const settings = renderSection('settings', 'storage');
   expect(settings).toContain('STIM_TMPDIR');
   expect(settings).toContain('tempDir');
   expect(settings).toMatch(/outside Git working trees/);
@@ -989,7 +997,7 @@ test('the web topic names every web setting and every stim web flag, and the age
 });
 
 test('hosting setup routes approval through doctor and a separate person-granted capability', () => {
-  const settings = renderTopic('settings');
+  const settings = renderSection('settings', 'setup');
   expect(settings).toContain('remote.machines');
   expect(settings).toContain('doctor --fix');
   expect(settings).toContain('STIM_SETUP_TICKET');
@@ -1012,7 +1020,7 @@ test('the guides name the connection fields of stim pairings and stim remote lis
     'stim pairings rename',
   ])
     expect(lifecycle).toContain(term);
-  const settings = renderTopic('settings');
+  const settings = renderSection('settings', 'remote');
   for (const field of ['serverKeyFingerprint', 'reachability', 'revoke']) expect(settings).toContain(field);
 });
 
