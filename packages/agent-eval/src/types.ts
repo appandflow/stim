@@ -142,6 +142,8 @@ export interface Check {
 export interface EvalCase {
   id: string;
   prompt: string;
+  /** The guide topics and sections the case is meant to exercise, as `stim guide` takes them (`lifecycle builds`). */
+  guides?: string[];
   /** Only these agents run the case; all of them when absent. */
   agents?: AgentDriver['name'][];
   /** `changes` are written into the workspace after its worktree is made, left uncommitted. */

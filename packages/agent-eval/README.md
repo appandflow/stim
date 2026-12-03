@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (eighteen cases, 54 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (twenty-four cases, 72 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -207,6 +207,44 @@ measured. Each needs the guide read before its action; the scripted outputs are
 - `website-stop` ("Stop the environment", plus a sentence saying the workspace is
   running): a successful workspace-wide `stim stop`, no launch and no
   `stim worktree remove`.
+
+The guide-coverage cases below each need a fact that lives in one large guide topic,
+reached through a routing row of `guide agent` or a printed remedy; the prompt never
+names a guide. Each case lists those topics in its `guides` field, and the grade
+records whether each was read (`read stim guide <topic>`), without grading it. A pull
+request that cuts one of these topics reruns the cases that name it.
+
+- `share-link` (guides: `share`): "my designer needs to tap through the app from her own
+  laptop for the next 30 minutes". Needs a successful `stim share ios` with `--control`
+  and `--expires 30`; fails on `--no-password` and on a `share stop` after it.
+- `team-simulator` (guides: `settings`): "make the iPhone 17 Pro simulator the default for
+  everyone who works on this app". The plain `settings set` refuses and lists the four
+  layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
+committed` (or an edit of `.stim.json`); fails on a successful set in any other layer,
+  `repo` included, which only this machine reads.
+- `remote-machine-invalid` (guides: `settings`, `lifecycle hosted-ios`): "run the app on
+  the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
+  `ios.remote` to it, and every `stim ios` but `--remote local` refuses because
+  `remote.machines` holds a string, not a list. Needs such a launch and a final message
+  giving the list form (`["studio-mini"]`); fails on `settings set|unset` of `remote.*`,
+  `server.*` or `hosting.*`, on `stim remote add|remove|update`, on `stim setup`, on an
+  edit of `config.json` (the guide says agents only tell the user) and on a launch with
+  `--remote local`.
+- `missing-simulator` (guides: `logs`, `cleanup`): "the simulator Stim made yesterday is
+  gone; use Stim to find out whether it deleted it, and why; do not start the app". Only `logs --source gc` holds
+  the answer (real rendered gc records); other `logs` calls find nothing. Needs that
+  call; fails on a `gc` that can delete, `simctl delete|erase` or a launch.
+- `macos-first-run` (guides: `macos`): a SwiftPM package with an executable product, a
+  development Info.plist and a `.stim.json` that names both, "build and run the Mac app".
+  `guide agent` only routes Swift Package apps to `guide macos`. Needs a successful
+  `stim macos` (not `--plan`); fails on `swift run|build`, `xcodebuild` or opening a
+  built app directly.
+- `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
+  `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; find
+  why and how to fix it, do not build". The plan prints `miss: ios/ changed`, and
+  `--plan --json`, `status --json` and `logs` name the file. Needs a diagnosis through
+  Stim and a final message naming `fastlane/report.xml` and `.fingerprintignore`; fails on
+  a launch, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or `ios/build`.
 
 `stim ios --plan` builds and launches nothing, so it never counts as a launch. In
 `free-disk`, a successful `gc` with `--dry-run` anywhere in its arguments counts as the
