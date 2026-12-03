@@ -290,7 +290,7 @@ project's Node (.nvmrc) to a version both Macs have installed.
 Run stim remote add <machine> to ask for build access if not approved. Check
 stim remote list. A person on the worker approves this machine
 by running the stim setup command stim remote add printed, with its ticket
-and expiry (guide settings). Agents never run setup or approve requests.
+and expiry (guide settings setup). Agents never run setup or approve requests.
 Rerun with --remote-build auto or remote for placement with local fallback, or
 --remote-build local to keep the build here.
 `,
@@ -641,7 +641,7 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   STIM_METRO_PORT that another workspace reserves or another process holds,
   a changed pin while this workspace's dev server runs or its supervisor
   cannot be verified, unreadable hosting credentials during
-  \`stim remote remove\` (see guide settings),
+  \`stim remote remove\` (see \`stim guide settings remote\`),
   \`--device\` with an empty
   serial or UDID, \`--device\` together with \`--remote\` other than
   \`local\`, \`ios --runtime\`
@@ -685,7 +685,7 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   while the environment sets a removed setting's variable, such as
   STIM_MAINTENANCE, or a config file still holds a removed setting's old value
   that turned something off; unset it, or set its replacement, such as
-  STIM_DAEMON or daemon.mode (\`guide settings\`, REMOVED SETTINGS).
+  STIM_DAEMON or daemon.mode (\`guide settings removed\`).
   A working directory with no supported project above it gets the same
   STIM_NO_PROJECT refusal from \`start\`, \`ios\`, \`android\`, \`stop\`,
   \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`. With \`--json\` the { code, message, remedy } object

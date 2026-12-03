@@ -16,10 +16,10 @@ of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
 has no threshold to set: it never refuses, and the ladder's memory level is
 fixed. See \`guide lifecycle budget\` for the ladder.`;
 
-const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL TOO
+const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL
 \`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may
-leave behind for a later workspace to adopt. It is machine-level for the same
-reason: the disk they sit on is the whole machine's. A parked simulator keeps
+leave behind for a later workspace to adopt. It is machine-level because the
+disk they sit on is the whole machine's. A parked simulator keeps
 its apps and data, so it can hold gigabytes until \`stim gc\` at high (oldest first, until the level clears) or critical (all) deletes it.
 
   {
@@ -88,15 +88,21 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
 the setup command for it. A person on that machine runs that command in its
-terminal; until then the entry stays pending. A build approval grants full
+terminal, or pastes it in Stim Desktop there under Settings > Connections > Using
+this machine > Add > Machine to Build or Run Simulators Here (stim guide settings
+setup); until then the entry stays pending. A build approval grants full
 access to the account stim-server runs as on that machine: project code runs
 there unsandboxed. A device-host approval runs this machine's apps there, and a
 macOS app runs unsandboxed. Approve only machines you trust. \`stim remote list\` contacts every listed machine
 and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
-entry and forgets this machine's credentials for it; the remote machine keeps
+entry and forgets this machine's credentials for it, or keeps both when the
+credentials are unreadable; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
 command it prints. Each takes --json. \`stim settings set remote.machines\`
-replaces the whole list. Each machine in \`stim remote list --json\` carries
+replaces the whole list. When remote.machines is not a list, \`stim remote\` and
+every placement on a remote machine refuse; tell the user to run \`stim settings
+set remote.machines '["<machine>"]'\` with their machines, and do not change it
+yourself: \`stim remote add\` refuses the same way until it is a list. Each machine in \`stim remote list --json\` carries
 serverKeyFingerprint (the pinned stim-server key, or null before the first
 answer), reachability (reachable, unreachable, key-changed or unknown, from
 this run's contact) and revoke, the \`stim pairings revoke <id>\` commands
@@ -114,18 +120,24 @@ command prints the version and the worker's staged, switched or refused answer.
 
 The order of \`remote.machines\` is the priority order: the
 simulator, emulator and macOS app each go to the first listed machine that
-has approval, a free slot and a 5-minute load per core under that machine's own
-\`server.maxLoadPerCore\`, and the next one in order only when it does not; a
+has approval, a free slot, a 5-minute load per core under that machine's own
+\`server.maxLoadPerCore\`, normal memory pressure and a device it can make for
+the request, and the next one in order only when it does not; a
 machine the build preference names (--remote-build, STIM_REMOTE_BUILD or
 remote.build) goes ahead of the list. A
 machine at its caps, over its load limit, unreachable or lacking approval is
 skipped; load does not rank the machines that qualify, so the first one fills
-before the next is used. A build goes first to a machine that holds the exact
-completed artifact, with no slot or load check. A fresh build ranks the machines
-that qualify by what they hold: this checkout's last build, then this checkout's
-dependency install or another checkout of the project; the order breaks ties.
+before the next is used. A build machine must also pass the toolchain, plugin,
+CocoaPods and disk checks (stim guide settings build-toolchain). A build goes
+first to a machine that holds the exact completed artifact, which skips the
+slot, load, toolchain, plugin, CocoaPods and disk checks (a SwiftPM app keeps
+the toolchain check). A fresh build ranks the machines that qualify by what
+they hold: this checkout's last build, then this checkout's dependency install
+or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
-device or app and --remote-build <machine> for the build. Put the fastest machine first and set the order with
+device or app and --remote-build <machine> for the build. A project plugin's
+macOS app always builds and runs here: auto and remote launch it here, and
+remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -134,39 +146,7 @@ machine a \`priority\` in its JSON:
 A host reports its own load limit in its device offer; a stim-server older than
 that does not, and this machine's \`server.maxLoadPerCore\` stands in for it.
 
-REMOTE MACHINES ON THE LOCAL NETWORK
-A machine on the same local network, without Tailscale, is named
-\`local:<host>\`: its private IPv4 address or host name, with an optional
-stim-server port (default 7787). On the worker, a person first chooses where
-stim-server listens with the machine setting \`server.lanAddresses\`, a list of
-network interface names or private IPv4 addresses. It defaults to [], which
-listens on no local network address; wildcard, loopback, public and IPv6
-addresses are refused, and the running server applies a change within seconds.
-An interface name follows the interface onto whatever private network it
-joins, so name the address on a machine that moves between networks, and an
-interface only on a worker that stays put. Then the person runs the setup
-command \`stim remote add\` prints here:
-
-  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
-  stim remote add local:10.0.0.92                           # on this machine
-
-Every connection runs Stim's Noise handshake, so plain WebSocket carries it
-without TLS, and the address never identifies anyone. Nothing on a local network
-vouches for the worker's key, so \`stim setup\` prints the worker's server
-key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
-the fingerprint the worker answered with and pins the key only after they
-confirm it matches. Until then the entry reports key-unconfirmed and is not
-used. Agents never answer that question. The printed setup command carries the
-ticket, which is a credential: whoever spends it first, after setup stores it,
-gets the approval, and on a local network that takes only the ticket and a
-route to the worker, not tailnet membership. Agents show it only to the user.
-Offloaded builds and hosted Debug and
-Release runs work there. Agent control of hosted iOS and Android Debug runs
-goes through a loopback port of this workspace's Metro supervisor, which
-carries it over its own authenticated connection; Release runs and hosted macOS
-apps there report agent control as none.
-\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
-when Tailscale is not running and \`server.lanAddresses\` is set.
+A machine on the same local network without Tailscale: stim guide settings remote-lan.
 
 Automatic membership is separate from approval. In Desktop Settings > Remote
 Machines, use Builds enabled and Simulators enabled for this machine or a
@@ -201,6 +181,40 @@ A remote machine is used for a capability only after it grants that approval. Bu
 and device-host approvals are separate: a machine in the list that never granted
 one is not an error, it is not used for that capability, and doctor reports
 it plainly.`;
+
+const REMOTE_LAN = `REMOTE MACHINES ON THE LOCAL NETWORK
+A machine on the same local network, without Tailscale, is named
+\`local:<host>\`: its private IPv4 address or host name, with an optional
+stim-server port (default 7787). On the worker, a person first chooses where
+stim-server listens with the machine setting \`server.lanAddresses\`, a list of
+network interface names or private IPv4 addresses. It defaults to [], which
+listens on no local network address; wildcard, loopback, public and IPv6
+addresses are refused, and the running server applies a change within seconds.
+An interface name follows the interface onto whatever private network it
+joins, so name the address on a machine that moves between networks, and an
+interface only on a worker that stays put. Then the person runs the setup
+command \`stim remote add\` prints here:
+
+  stim settings set server.lanAddresses '["10.0.0.92"]'     # on the worker
+  stim remote add local:10.0.0.92                           # on this machine
+
+Every connection runs Stim's Noise handshake, so plain WebSocket carries it
+without TLS, and the address never identifies anyone. Nothing on a local network
+vouches for the worker's key, so \`stim setup\` prints the worker's server
+key fingerprint and \`stim remote list\`, run by a person in a terminal, shows
+the fingerprint the worker answered with and pins the key only after they
+confirm it matches. Until then the entry reports key-unconfirmed and is not
+used. Agents never answer that question. The printed setup command carries the
+ticket, which is a credential: whoever spends it first, after setup stores it,
+gets the approval, and on a local network that takes only the ticket and a
+route to the worker, not tailnet membership. Agents show it only to the user.
+Offloaded builds and hosted Debug and
+Release runs work there. Agent control of hosted iOS and Android Debug runs
+goes through a loopback port of this workspace's Metro supervisor, which
+carries it over its own authenticated connection; Release runs and hosted macOS
+apps there report agent control as none.
+\`stim pair\` puts \`ws://<address>:<port>\` in the phone pairing code
+when Tailscale is not running and \`server.lanAddresses\` is set.`;
 
 const IOS = `IOS SETTINGS
   ios.deviceType        e.g. "iPhone 17 Pro" -- the simulator model this
@@ -700,7 +714,7 @@ const EAS = `EAS SIMULATOR SETTINGS
                         checking its remaining time.`;
 
 const MACHINE = `CONCURRENCY LIMITS ARE MACHINE-LEVEL, NOT A PER-PROJECT SETTING
-The caps above are not in the layered settings -- they are not per-project,
+The concurrency caps are not in the layered settings -- they are not per-project,
 because the resource they share (cores, RAM, booted simulators) is the whole
 machine's. They live under a top-level \`concurrency\` key in
 ~/.stim/config.json, set with \`stim settings set\` or by hand:
@@ -1087,7 +1101,7 @@ mount changes cannot be predicted. Same-volume placement permits cloning when
 the filesystem supports it; it does not prove cloning occurred. On macOS,
 cp -c can silently fall back to copying and exit successfully.
 
-CACHE LOCATIONS ARE MACHINE-LEVEL TOO
+CACHE LOCATIONS ARE MACHINE-LEVEL
 The shared build cache and Metro transform cache default to living under
 ~/.stim. To relocate them (say, to an external disk), set a top-level
 \`caches\` key in ~/.stim/config.json (\`stim settings set caches.buildCache
@@ -1289,7 +1303,7 @@ second one means transforms are being shared. A bare project writes
 \`cache_store_added\` directly, because there Stim adds the store itself.
 
 STIM NEEDS NO PROJECT CHANGES TO RUN
-Nothing above is required to use Stim. The performance caches that used to
+No setting is required to use Stim. The performance caches that used to
 be setup steps are supplied by Stim on the command lines it composes itself:
 
   xcodebuild   COMPILATION_CACHE_ENABLE_CACHING / COMPILATION_CACHE_CAS_PATH /
@@ -1424,7 +1438,7 @@ hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while
 the setting is \`none\`.`;
 
 const BUILDS = `REMOTE BUILDS
-The same \`remote.machines\` list names the machines that may build for this one:
+The \`remote.machines\` list (stim guide settings remote) also names the machines that may build for this one:
 
   {
     "remote": { "machines": ["janics-mac-mini"] }
@@ -1432,7 +1446,7 @@ The same \`remote.machines\` list names the machines that may build for this one
 
 \`stim remote add <machine>\`, run in any directory, makes a setup ticket for
 that machine and prints the \`stim setup\` command a person runs on that
-machine to approve this one, under the approval rule above; \`doctor --fix\`,
+machine to approve this one, under the approval rule in stim guide settings remote; \`doctor --fix\`,
 run in an app directory, does the same for every named machine. The next
 \`stim remote list\` or doctor run pins the worker's stim-server key in $STIM_HOME/build-machines.json. A build grant is full access
 to the account stim-server runs as: project code runs there unsandboxed, so it
@@ -2003,7 +2017,7 @@ an invalid value warns and falls back to ccache, or no compiler cache when
 
 Anything else is IGNORED, and Stim warns about it by name on every run that
 resolves settings. If you see such a warning, the key was either renamed or
-removed -- check this list rather than assuming it still applies.
+removed -- check stim guide settings removed rather than assuming it still applies.
 
 \`stim doctor\` checks the settings themselves on every run, whatever
 --platform says, because a rotted machine setting is not a native-platform
@@ -2074,8 +2088,12 @@ ${REMOTE_INTRO} Agents never set STIM_ACCESS_TICKET or approve requests; see sti
       body: (): string => OPTIMIZATIONS,
     },
     remote: {
-      summary: 'Add, order and approve remote machines, on a tailnet or the local network',
+      summary: 'Add, order and approve remote machines, and pool membership',
       body: (): string => REMOTE_MACHINES,
+    },
+    'remote-lan': {
+      summary: 'A remote machine on the local network without Tailscale: server.lanAddresses and key confirmation',
+      body: (): string => REMOTE_LAN,
     },
     setup: {
       summary: 'setup tickets, device-host and test approvals, hosting.agentDriver',
