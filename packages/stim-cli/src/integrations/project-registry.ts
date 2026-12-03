@@ -399,7 +399,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     platform?: 'ios' | 'android',
     lexicalStart?: string | null,
   ): ReturnType<ProjectRegistry['selectDoctor']> {
-    const { root, matches } = inspectRoot(from, platform === 'android' ? undefined : lexicalStart);
+    const { root, matches } = inspectRoot(from, lexicalStart);
     return doctorSelection(root, matches, platform, ownedRootProblem(root, matches));
   }
 

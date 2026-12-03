@@ -73,7 +73,7 @@ const ios = `{
   doctor: () => [],
 }`;
 
-function fixture(source: string): string {
+function fixture(source: string, targets: Record<string, unknown> = { ios: {} }): string {
   const plugin = join(dir, 'plugin');
   mkdirSync(plugin);
   writeFileSync(
@@ -87,7 +87,7 @@ function fixture(source: string): string {
           name: 'Fixture',
           markers: ['fixture.marker'],
           module: 'plugin.mjs',
-          targets: { ios: {} },
+          targets,
         },
       },
     }),
@@ -305,7 +305,7 @@ test('a doctor member past the member limit reports the plugin failed its check,
       {
         level: 'cost',
         title: 'A project plugin failed its doctor check',
-        detail: expect.stringContaining('doctor() did not finish within 750ms'),
+        detail: expect.stringContaining('its ios.doctor() failed: the call did not finish within 750ms'),
         fix: null,
       },
     ]);
@@ -313,6 +313,43 @@ test('a doctor member past the member limit reports the plugin failed its check,
     kit.timeoutMs = undefined;
   }
 });
+
+test.each([
+  ['throws', `doctor() { throw new Error('no fixture-cli'); }`, 'its doctor() failed: no fixture-cli'],
+  [
+    'runs past the member limit',
+    'doctor: () => new Promise(() => {})',
+    'its doctor() failed: the call did not finish within 750ms',
+  ],
+  [
+    'returns the wrong shape',
+    `doctor: () => [{ level: 'fatal' }]`,
+    'its doctor() returned [{"level":"fatal"}], which is not what it declares',
+  ],
+])(
+  'a top-level doctor in its own worker that %s reports that the plugin failed its doctor check',
+  async (_, member, detail) => {
+    const root = fixture(`export const createProjectPlugin = () => ({ ${member} });`, {
+      android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } },
+    });
+    kit.timeoutMs = 750;
+    try {
+      const [doctor] = await projectRegistry.selectDoctor(root, 'android').load();
+      expect(
+        await doctor?.inspect({
+          root,
+          options: { platform: 'android', operation: processContext(root) },
+          settings: {},
+          optimizations: null,
+          platforms: ['android'],
+          repoRoot: null,
+        }),
+      ).toEqual([{ level: 'cost', title: 'A project plugin failed its doctor check', detail, fix: null }]);
+    } finally {
+      kit.timeoutMs = undefined;
+    }
+  },
+);
 
 test.each([
   { flag: undefined, selected: 'Shared' },
@@ -568,7 +605,7 @@ export const createProjectPlugin = () => ({ ios: ${ios} });`,
   [
     'member call',
     `export const createProjectPlugin = () => ({ ios: { ...${ios}, bundleId: () => new Promise(() => {}) } });`,
-    'bundleId() did not finish',
+    'its ios.bundleId() failed: the call did not finish',
   ],
 ])('a hung %s leaves the parent event loop responsive and refuses the plan', async (_, source, message) => {
   const root = fixture(source);

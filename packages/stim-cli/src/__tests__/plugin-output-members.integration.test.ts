@@ -91,7 +91,7 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     [
       'an outputUse that never answers',
       `export const createProjectPlugin = () => ({ outputUse: () => new Promise(() => {}) });\n`,
-      'outputUse() did not finish',
+      'its outputUse() failed: the call did not finish',
     ],
   ])('%s keeps the target from the trim', async (_, source, why) => {
     plugin.write(source);
@@ -112,7 +112,9 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     dryRun ? { status: 'ok', remove: [dir + '/debug'], kept: [], held: [] } : new Promise(() => {}),
 });\n`);
 
-    await expect(deleteCargoTarget(target, { idleMs: DAY })).rejects.toThrow('cleanOutput() did not finish');
+    await expect(deleteCargoTarget(target, { idleMs: DAY })).rejects.toThrow(
+      'its cleanOutput() failed: the call did not finish',
+    );
     expect(asked).toEqual([
       { startup: 30_000, call: 240_000 },
       { startup: 30_000, call: 240_000 },
@@ -131,7 +133,7 @@ describe.skipIf(process.platform === 'win32')('a plugin module past its time lim
     const result = await deleteCargoTarget(target, { idleMs: DAY });
 
     expect(result.removed).toEqual([]);
-    expect(result.kept).toEqual([expect.stringContaining('cleanOutput() did not finish')]);
+    expect(result.kept).toEqual([expect.stringContaining('its cleanOutput() failed: the call did not finish')]);
     expect(existsSync(join(target, 'debug', 'deps', 'libx.rlib'))).toBe(true);
     const pid = Number(readFileSync(pidFile, 'utf8'));
     expect(() => process.kill(pid, 0)).toThrow('ESRCH');

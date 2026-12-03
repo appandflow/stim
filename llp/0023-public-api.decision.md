@@ -204,8 +204,9 @@ release like the other two.
   `doctor`, with or without `ios`. Every `stim doctor` of a folder the
   plugin serves, unscoped or with `--platform ios` or `android`, reports its
   findings, for the plugin serving each platform the doctor checks. An iOS
-  doctor runs it, then `ios.doctor`, in the plugin's iOS worker; otherwise
-  it runs in a fresh worker whose host is bound to the project root, under
+  doctor runs it, then `ios.doctor`, in the plugin's iOS worker, and runs
+  `ios.doctor` and the build machine plan in a new worker when the
+  top-level call ended the first; otherwise it runs in a fresh worker whose host is bound to the project root, under
   the doctor's environment without `STIM_ACCESS_TICKET`, and ends after the
   call. Startup and the call have the 30-second limits, and a call that
   fails, runs past its limit or returns the wrong shape reports the finding
@@ -213,7 +214,9 @@ release like the other two.
   cannot load. Stim never loads it in a built-in project folder, for a
   plugin that is off, for a machine-access request, or when the SDK does not
   send the supplied project path, and finding codes follow the rule of
-  `ios.doctor`.
+  `ios.doctor`. Right before that worker loads the module, Stim reads the
+  plugins and the markers again, and reports that the selection changed
+  instead when they no longer select the plugin and its module.
   Maintainer decision: "Yes, allow it", 2026-12-01
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
   It answered "allow a plugin module without an iOS target?" with "A
@@ -228,12 +231,14 @@ release like the other two.
   that of `ios.doctor`; running it for every doctor of a folder the plugin
   serves while `ios.doctor` runs only when the doctor checks iOS, so a
   plugin with no `targets` gets no doctor; running
-  both in one worker for an iOS doctor and the top-level one in its own
-  worker otherwise; reporting nothing in a built-in project folder, judged
-  from the supplied path, or from the resolved root alone for `--platform
-android`, whose project selection drops the supplied path; skipping it
-  when the supplied path cannot be verified; and ignoring a `module` a 1
-  manifest names, as before.
+  both in one worker for an iOS doctor, with a new worker for the rest when
+  the top-level call runs past its limit, and the top-level one in its own
+  worker otherwise; rereading the selection before that worker loads;
+  reporting nothing in a built-in project folder, judged from the supplied
+  path, which `--platform android` keeps for this check although it finds
+  the project root from the resolved path; skipping it when the supplied
+  path cannot be verified; and ignoring a `module` a 1 manifest names, as
+  before.
 - Each selected operation starts a fresh worker. Startup, including import
   and factory execution, has a 30-second limit. Each member call has a
   separate 30-second limit. Stim ends the worker and aborts and drains

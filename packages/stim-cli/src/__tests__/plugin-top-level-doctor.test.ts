@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -137,6 +146,43 @@ describe.skipIf(process.platform === 'win32')(
       setFixturePlugin(home, true);
       expect(await doctorFindings(app)).toHaveLength(1);
       expect(plugin.imported()).toBe(true);
+    });
+
+    test('an Android doctor imports it neither without verified path evidence nor through an app folder whose android/ links to the project', async () => {
+      const owner = join(base, 'react-native');
+      mkdirSync(owner);
+      writeFileSync(join(owner, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
+      const link = join(owner, 'android');
+      symlinkSync(app, link, 'dir');
+
+      for (const lexicalStart of [null, link]) {
+        expect(projectRegistry.selectDoctor(app, 'android', lexicalStart)).toMatchObject({
+          platforms: ['android'],
+          problem: null,
+        });
+        const report = await readDoctorReport(
+          testContext({ projectRoot: app }),
+          'android',
+          '0.0.0',
+          false,
+          lexicalStart,
+        );
+        expect(report.findings).not.toContainEqual(expect.objectContaining({ code: 'fixture-tools' }));
+      }
+      expect(plugin.imported()).toBe(false);
+    });
+
+    test('a doctor selected before its plugin is turned off imports nothing and reports that the selection changed', async () => {
+      const [doctor] = await projectRegistry.selectDoctor(app, 'android').load();
+      setFixturePlugin(home, false);
+
+      expect(await doctor?.inspect(doctorContext(app))).toEqual([
+        expect.objectContaining({
+          title: 'The plugin @stim-cli/plugin-fixture cannot load',
+          detail: expect.stringContaining('the Android project selection changed'),
+        }),
+      ]);
+      expect(plugin.imported()).toBe(false);
     });
   },
 );

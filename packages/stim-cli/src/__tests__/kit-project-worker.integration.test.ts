@@ -176,7 +176,7 @@ test.each(['timeout', 'exit', 'cancel'] as const)('member %s waits for parent ho
   expect(await result).toEqual(
     new Error(
       {
-        timeout: 'build() did not finish within 1000ms',
+        timeout: 'the call did not finish within 1000ms',
         exit: 'the worker exited with code 7',
         cancel: 'the project operation was aborted',
       }[ending],

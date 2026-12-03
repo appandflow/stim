@@ -30,6 +30,8 @@ export interface KitWorker {
   subscribe(member: string, listener: (value: unknown) => void): Promise<() => Promise<void>>;
   /** Why an event the module emitted could not cross the thread boundary. */
   failures: string[];
+  /** Whether the worker has stopped: it was terminated, aborted or exited, or a project member call ran past its limit. */
+  readonly ended: boolean;
   terminate(): Promise<void>;
 }
 
@@ -209,7 +211,7 @@ export async function startKitWorker({
       });
       if (project && message.type === 'call') {
         const ms = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
-        timer = setTimeout(() => void stop(new Error(`${message.member}() did not finish within ${ms}ms`)), ms);
+        timer = setTimeout(() => void stop(new Error(`the call did not finish within ${ms}ms`)), ms);
       }
       try {
         worker.postMessage(message);
@@ -295,6 +297,9 @@ export async function startKitWorker({
     moduleMembers: first.moduleMembers,
     ...(first.project === undefined ? {} : { project: first.project }),
     failures,
+    get ended() {
+      return died !== null;
+    },
     call: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args })),
     callModule: (member, ...args) => request((next) => ({ type: 'call', seq: next, member, args, module: true })),
     async subscribe(member, listener) {

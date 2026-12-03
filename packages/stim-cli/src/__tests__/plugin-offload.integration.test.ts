@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
 import type { BuildStartParams } from '@stim-cli/core/protocol';
 import { processContext } from '../cli-operation.ts';
@@ -56,6 +56,21 @@ vi.mock('../engine/device-capacity.ts', async (actual) => ({
     async (_device, boot) => boot(),
   ),
 }));
+const kit = vi.hoisted((): { memberTimeoutMs: number | undefined } => ({ memberTimeoutMs: undefined }));
+vi.mock('../kit-host.ts', async (actual) => {
+  const module = await actual<typeof import('../kit-host.ts')>();
+  return {
+    ...module,
+    startKitWorker: (options: Parameters<typeof module.startKitWorker>[0]) =>
+      module.startKitWorker({
+        ...options,
+        project: options.project && {
+          ...options.project,
+          memberTimeoutMs: kit.memberTimeoutMs ?? options.project.memberTimeoutMs,
+        },
+      }),
+  };
+});
 vi.mock('../devices/teardown.ts', async (actual) => ({
   ...(await actual<typeof import('../devices/teardown.ts')>()),
   teardownOwnedIosSim: vi.fn<typeof import('../devices/teardown.ts').teardownOwnedIosSim>(async () => ({
@@ -506,6 +521,40 @@ test.each([
   expect(await doctor?.inspect(doctorContext(app))).toStrictEqual([
     { ...code, level: 'cost', title: 'No fixture tool', detail: 'missing', fix: null },
   ]);
+});
+
+test('a top-level doctor past its limit is reported once, and a new worker still runs ios.doctor and plans the build machine build', async () => {
+  const source = readFileSync(join(fixture.dir, 'plugin.mjs'), 'utf8');
+  write(
+    join(fixture.dir, 'plugin.mjs'),
+    source.replace('  return {\n    ios: {', '  return {\n    doctor: () => new Promise(() => {}),\n    ios: {'),
+  );
+  kit.memberTimeoutMs = 750;
+  onTestFinished(() => {
+    kit.memberTimeoutMs = undefined;
+  });
+  write(join(root, 'stim-home', 'config.json'), JSON.stringify({ plugins: ['fixture'] }));
+  const app = join(root, 'app');
+  write(join(app, MARKER), '');
+  const [doctor] = await projectRegistry.selectDoctor(app, 'ios').load();
+  const context = doctorContext(app);
+
+  const findings = await doctor?.inspect(context);
+  expect(JSON.stringify(findings)).not.toContain('top.doctor');
+  expect(findings).toEqual([
+    {
+      level: 'cost',
+      title: 'A project plugin failed its doctor check',
+      detail: expect.stringMatching(/: its doctor\(\) failed: the call did not finish within 750ms\.$/),
+      fix: null,
+    },
+    { code: 'fixture-tools', level: 'cost', title: 'No fixture tool', detail: 'missing', fix: null },
+  ]);
+  const targets = doctor?.offloadTargets?.(context, async () => null);
+  expect(targets && (await targets()).map((target) => target.platform === 'ios' && target.plugin)).toEqual([
+    { id: 'fixture', version: '1.2.3', pins: PINS },
+  ]);
+  expect(readFileSync(loads, 'utf8')).toBe('loaded\nloaded\n');
 });
 
 test('a client keeps the build of a plugin loaded from a directory on this machine', async () => {

@@ -356,7 +356,8 @@ async doctor() {
 - Every `stim doctor` that checks a platform the plugin serves in that
   folder reports its findings, with or without `--platform`; a plugin with
   no `targets` serves none, so it gets no doctor. `ios.doctor` still runs only when the doctor
-  checks iOS, after the top-level one and in the same worker.
+  checks iOS, after the top-level one and in the same worker, or in a new
+  one when the top-level call ran past its limit.
 - Otherwise it runs in a fresh worker whose `host.root` is the project root.
   Startup and the call have the 30-second limits, a failure reports that the
   plugin failed its doctor check, and a finding's `code` is kept only for a

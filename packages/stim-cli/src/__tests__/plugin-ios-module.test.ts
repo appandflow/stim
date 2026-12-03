@@ -541,6 +541,99 @@ export const createProjectPlugin = () => ({
 });
 
 test.skipIf(process.platform === 'win32')(
+  'an Android doctor selects the same project with or without path evidence, and imports the module only when the evidence shows no app native folder',
+  async () => {
+    const sentinel = join(home, 'imported');
+    const exportApk = ['godot', '--path', '{root}', '--export-debug', 'Android', '{output}'];
+    setPlugins(
+      plugin('sentinel', sentinelSource(sentinel), {
+        targets: { ios: {}, android: { build: { debug: exportApk, output: 'apk' } } },
+      }),
+    );
+    const own = root('fixture', { [MARKER]: '' });
+    const owner = root('react-native', {
+      'package.json': JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }),
+    });
+    const link = join(owner, 'android');
+    symlinkSync(own, link, 'dir');
+    const selection = (lexicalStart?: string | null) => {
+      const { platforms, problem } = projectRegistry.selectDoctor(own, 'android', lexicalStart);
+      return { platforms, problem };
+    };
+
+    expect(selection()).toEqual({ platforms: ['android'], problem: null });
+    for (const lexicalStart of [null, link]) {
+      expect(selection(lexicalStart)).toEqual(selection());
+      for (const doctor of await projectRegistry.selectDoctor(own, 'android', lexicalStart).load())
+        expect(await doctor.inspect(doctorContext(own, 'android'))).toEqual([]);
+    }
+    expect(existsSync(sentinel)).toBe(false);
+  },
+);
+
+test('a kinds.project 1 manifest that names a module has it imported by no command or doctor', async () => {
+  const sentinel = join(home, 'imported');
+  const at = plugin('legacy', sentinelSource(sentinel), {
+    targets: { android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } } },
+  });
+  const manifest = JSON.parse(readFileSync(join(at, 'package.json'), 'utf8'));
+  manifest.stimPlugin.kinds.project = 1;
+  write(join(at, 'package.json'), JSON.stringify(manifest));
+  setPlugins(at);
+  const own = root('fixture', { [MARKER]: '' });
+
+  await touchEverything(own);
+  expect(projectRegistry.selectDoctor(own, 'android').platforms).toEqual(['android']);
+  expect(existsSync(sentinel)).toBe(false);
+});
+
+test('an iOS worker refuses a top-level doctor that is not a function', async () => {
+  setPlugins(
+    plugin(
+      'fixture',
+      `export const createProjectPlugin = () => ({ doctor: 'checked', ios: ${IOS.replace('BUNDLE_ID', "'x'")} });`,
+    ),
+  );
+  const own = root('fixture', { [MARKER]: '' });
+  const [doctor] = await projectRegistry.selectDoctor(own, 'ios').load();
+
+  expect(await doctor?.inspect(doctorContext(own, 'ios'))).toEqual([
+    expect.objectContaining({
+      title: 'The plugin fixture cannot load',
+      detail: expect.stringContaining('doctor is not a function'),
+    }),
+  ]);
+});
+
+test('an iOS plugin and an Android plugin with a module at one root each run their own doctors', async () => {
+  const finding = (title: string) => `[{ level: 'note', title: '${title}', detail: 'checked', fix: null }]`;
+  setPlugins(
+    plugin(
+      'apple',
+      `export const createProjectPlugin = () => ({
+  doctor: () => ${finding('Apple tools')},
+  ios: { build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ app: null, diagnostics: [] }), doctor: () => ${finding('Apple iOS')} },
+});
+`,
+    ),
+    plugin('droid', `export const createProjectPlugin = () => ({ doctor: () => ${finding('Droid tools')} });\n`, {
+      targets: { android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } } },
+    }),
+  );
+  const own = root('fixture', { [MARKER]: '' });
+  const titles = async (platform?: 'ios' | 'android') => {
+    const found = [];
+    for (const doctor of await projectRegistry.selectDoctor(own, platform).load())
+      found.push(...(await doctor.inspect(doctorContext(own, platform))));
+    return found.map((each) => each.title);
+  };
+
+  expect(await titles('android')).toEqual(['Droid tools']);
+  expect(await titles('ios')).toEqual(['Apple tools', 'Apple iOS']);
+  expect(await titles()).toEqual(['Droid tools', 'Apple tools', 'Apple iOS']);
+});
+
+test.skipIf(process.platform === 'win32')(
   'a loaded module serves the iOS project: the host runs its program in the root, and Stim runs the build it returns',
   async () => {
     setPlugins(
