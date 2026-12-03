@@ -93,6 +93,18 @@ describe.skipIf(process.platform === 'win32')('the .godot folder of a Godot proj
     expect(readdirSync(outside)).toEqual(['keep']);
   });
 
+  test('with reimport of missing imported files turned off, the cleaner keeps imported/, which Godot would not rebuild', async () => {
+    plugins([installKnownPlugin('godot', home)]);
+    writeFileSync(
+      join(godot, '..', 'project.godot'),
+      'config_version=5\n\n[editor]\n\nimport/reimport_missing_imported_files=false\n',
+    );
+
+    expect(await deleteCargoTarget(godot, {})).toMatchObject({ removed: ['exported', 'shader_cache', 'mono'] });
+    expect(readdirSync(godot).toSorted()).toEqual(['editor', 'export_credentials.cfg', 'imported', 'uid_cache.bin']);
+    expect(existsSync(join(godot, 'imported', 'icon.svg-1.ctex'))).toBe(true);
+  });
+
   test.each([
     { case: 'not installed', entries: () => [] },
     { case: 'loaded from its directory', entries: () => [GODOT_PLUGIN_DIR] },

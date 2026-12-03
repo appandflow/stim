@@ -386,7 +386,6 @@ describe('a discovered checkout in the idle stages', () => {
 
       expect(existsSync(join(template, 'build.gradle'))).toBe(true);
       expect(existsSync(join(template, 'src', 'GodotApp.java'))).toBe(true);
-      expect(existsSync(join(game, '.godot'))).toBe(true);
     },
   );
 

@@ -17,7 +17,10 @@ export preset, and the Android frame pacing setting that leaves Stim's
 emulator on a black screen with Godot 4.4 to 4.7. It also runs when
 Stim's cleanup reaches the `.godot` folder the manifest declares: it removes
 only what Godot rebuilds (`imported/`, `exported/`, `shader_cache/`, `mono/`)
-and keeps the rest, among it `export_credentials.cfg` and `editor/`.
+and keeps the rest, among it `export_credentials.cfg` and `editor/`. It keeps
+`imported/` too when the project turns off
+`editor/import/reimport_missing_imported_files`, since Godot then does not
+rebuild it.
 
 Install it once on each machine that runs Godot projects, including CI
 hosts. `stim plugin add` installs the package into a folder Stim owns and
