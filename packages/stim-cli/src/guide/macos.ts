@@ -408,13 +408,13 @@ to the owned process without activating it; only when the captured window is not
 the app's key window does Stim activate the app, waiting up to one second, and
 stim-server logs a controlActivated notice. Clicks on views that reject the first
 mouse, such as SwiftUI onTapGesture regions, do not land in the background; use
-Desktop's Open app for those. Several clients can hold Control of one app,
-sharing one input session that ends on disconnect, revocation or five minutes
-without input; an input the app refuses ends it for all. Each action rechecks
-the owned process and the captured window. A modal dialog window refuses input;
-input that arrives while the view moves to another window is dropped. Control
-takes no CLI device lock and needs Device Control and Data Access on the host; a
-refusal ends Control while viewing and logs stay usable.
+Desktop's Open app for those. Several clients can hold Control of one app at
+once; each client's Control ends on its disconnect, revocation or five minutes
+without input, and an input the app refuses ends it for all of them. Each action
+rechecks the owned process and the captured window. A modal dialog window
+refuses input; input that arrives while the view moves to another window is
+dropped. Control takes no CLI device lock and needs Device Control and Data
+Access on the host; a refusal ends Control while viewing and logs stay usable.
 
 WINDOWS
 
