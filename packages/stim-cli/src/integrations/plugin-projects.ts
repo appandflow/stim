@@ -359,6 +359,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       const android = androidMatch?.project.targets?.android;
       const androidModule = android && androidMatch?.project.module !== undefined ? androidMatch : undefined;
       const macos = macosMatch?.project.targets?.macos;
+      const macosModule = macos && macosMatch?.project.module !== undefined ? macosMatch : undefined;
       const served = [
         ...(ios ? (['ios'] as const) : []),
         ...(android ? (['android'] as const) : []),
@@ -410,15 +411,16 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             }
           : {}),
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
-        ...(ios || androidModule
+        ...(ios || androidModule || macosModule
           ? {
               doctorLoadsModule: true,
               doctor: async (operations) => {
                 const iosServed = ios && operations?.includes('ios') ? ios : null;
                 const topLevel =
-                  androidModule && operations?.includes('android') && androidModule.dir !== iosServed?.dir
-                    ? androidModule
-                    : null;
+                  [
+                    operations?.includes('android') ? androidModule : undefined,
+                    operations?.includes('macos') ? macosModule : undefined,
+                  ].find((match) => match !== undefined && match.dir !== iosServed?.dir) ?? null;
                 if (!iosServed && !topLevel) return { inspect: () => [] };
                 return (await import('./plugin-module.ts')).pluginDoctorFor(iosServed, topLevel, root, lexicalStart);
               },

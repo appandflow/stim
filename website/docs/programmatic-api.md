@@ -424,7 +424,7 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
 #### A doctor of its own
 
 A `kinds.project` 2 manifest may name a `module` without declaring
-`targets.ios`, for a plugin that builds only for Android. The object `createProjectPlugin(host)` returns can give a
+`targets.ios`, for a plugin that builds only for Android or macOS. The object `createProjectPlugin(host)` returns can give a
 top-level `doctor`, with or without `ios`:
 
 ```js

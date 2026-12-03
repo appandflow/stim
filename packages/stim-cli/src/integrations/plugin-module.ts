@@ -540,14 +540,17 @@ function samePlugin(current: PluginMatch, plugin: PluginMatch): boolean {
   );
 }
 
-/** Whether a fresh read of the plugins and the markers at `root` still selects `plugin`, with its module, for Android. */
-function selectedForAndroid(plugin: PluginMatch, root: string): boolean {
-  for (const current of matchingProjectPlugins(root, bundledProjectIds(), true)) {
-    const { targets } = current.project;
-    if (targets?.ios && !targets.android) continue;
-    return targets?.android !== undefined && samePlugin(current, plugin);
-  }
-  return false;
+/**
+ * Whether a fresh read of the plugins and the markers at `root` still selects `plugin`, with its module, for Android or
+ * macOS.
+ */
+function selectedForTopLevel(plugin: PluginMatch, root: string): boolean {
+  const current = [...matchingProjectPlugins(root, bundledProjectIds(), true)];
+  const android = current.find(({ project: { targets } }) => !targets?.ios || targets.android);
+  const macos = current.find(({ project: { targets } }) => targets?.macos);
+  return [android?.project.targets?.android ? android : undefined, macos].some(
+    (match) => match !== undefined && samePlugin(match, plugin),
+  );
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds
@@ -828,11 +831,11 @@ async function topLevelFindings(
   deadline: number,
 ): Promise<Finding[]> {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor rereads the selection right before it loads a module
-  if (!selectedForAndroid(plugin, root))
+  if (!selectedForTopLevel(plugin, root))
     return [
       failureFinding(
         `The plugin ${plugin.package} cannot load`,
-        failure(plugin, root, 'the Android project selection changed; select the project again'),
+        failure(plugin, root, 'the project selection changed; select the project again'),
       ),
     ];
   if (performance.now() >= deadline) return [outOfTime(plugin)];
@@ -862,7 +865,7 @@ async function topLevelFindings(
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
 /**
  * The doctor of a plugin project at `root`: `ios`, the plugin serving iOS when the doctor checks iOS, runs its top-level
- * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin serving the doctor's other operation, runs its
+ * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin serving Android or macOS for the doctor, runs its
  * top-level `doctor` in a worker of its own.
  */
 export function pluginDoctorFor(

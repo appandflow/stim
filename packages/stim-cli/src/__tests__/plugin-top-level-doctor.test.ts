@@ -150,6 +150,23 @@ describe.skipIf(process.platform === 'win32')(
       expect(await doctorFindings(app)).toEqual([expect.objectContaining(finding)]);
     });
 
+    test('stim doctor reports the top-level doctor of a plugin that serves only macOS', async () => {
+      const manifest = join(fixtureSource.dir, 'package.json');
+      const original = readFileSync(manifest, 'utf8');
+      onTestFinished(() => writeFileSync(manifest, original));
+      const parsed = JSON.parse(original);
+      parsed.stimPlugin.project.targets = {
+        macos: { build: { debug: ['godot', '--export-debug', 'macOS', '{output}'], output: 'app' } },
+      };
+      writeFileSync(manifest, JSON.stringify(parsed));
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [installPlugin(home, fixtureSource.dir)] }));
+
+      const report = await readDoctorReport(testContext({ projectRoot: app }), undefined, '0.0.0');
+
+      expect(report.findings).toContainEqual(expect.objectContaining({ title: 'Fixture tools are missing' }));
+      expect(plugin.calls()).toEqual([`doctor ${app} none`]);
+    });
+
     test('a sparse findings array from its doctor reports the invalid result in the doctor report', async () => {
       plugin.write(`export const createProjectPlugin = () => ({
   doctor() {
@@ -260,7 +277,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(await doctor?.inspect(doctorContext(app))).toEqual([
         expect.objectContaining({
           title: 'The plugin @stim-cli/plugin-fixture cannot load',
-          detail: expect.stringContaining('the Android project selection changed'),
+          detail: expect.stringContaining('the project selection changed'),
         }),
       ]);
       expect(plugin.imported()).toBe(false);
