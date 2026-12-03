@@ -124,15 +124,32 @@ async function removableEntries(target: string, rules: OutputRules): Promise<str
   return output;
 }
 
-/** The project type whose output files `app` holds beside its output folder `dir`, each of any kind: a link counts too. */
-const projectBeside = (app: string, dir: string, members: readonly DeclaredMembers[]): DeclaredMembers | undefined =>
-  members.find(({ project }) =>
+// @ref LLP 0023#project-plugin-manifest-data -- only a known plugin's own package, installed by Stim, cleans what its row claims
+/**
+ * Whose cleaner may clean `dir`, the output folder of the project whose files `app` holds beside it, each of any kind: a
+ * link counts too. A folder a known plugin's row claims goes only to a member of that package Stim installed whose
+ * manifest claims it too, and any other folder to the first member in `plugins` order that claims it. `kept` names the
+ * project whose folder stays whole instead: the known row with no such member, or a plugin's declared output whose code
+ * Stim does not run (`withoutCode`), even when another plugin's cleaner also claims it.
+ */
+function outputCleaner(
+  app: string,
+  dir: string,
+  rules: OutputRules,
+  members: readonly DeclaredMembers[],
+): { cleaner: DeclaredMembers | undefined } | { kept: ProjectOutputs } {
+  const claims = (project: ProjectOutputs): boolean =>
     project.outputs.some(
       (output) =>
         output.dir === dir &&
         output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
-    ),
-  );
+    );
+  const known = rules.declared.find(({ project }) => project.known && claims(project))?.project;
+  const own =
+    known && members.find((each) => each.stimInstalled && each.project.plugin === known.plugin && claims(each.project));
+  const kept = known && !own ? known : withoutCode(rules, members).find(({ project }) => claims(project))?.project;
+  return kept ? { kept } : { cleaner: own ?? members.find(({ project }) => claims(project)) };
+}
 
 /** Why the project type `name`'s cleaner removed nothing, for a kept detail. */
 function cleanerKept(name: string, report: OutputClean): string {
@@ -808,13 +825,14 @@ export async function deleteCargoTarget(
   const { path: target, dev } = admitted;
   const members = await projectOutputMembers();
   const app = dirname(target);
-  const cleaner = projectBeside(app, basename(target), members);
+  const rules = outputRules();
+  const owner = outputCleaner(app, basename(target), rules, members);
+  const cleaner = 'cleaner' in owner ? owner.cleaner : undefined;
   const blocked =
     idleMs === undefined
       ? await recordedUse(target, members, Date.now(), cleaner, signal)
       : await recentTargetUse(target, members, Date.now(), idleMs, signal);
   if (blocked) return keep(blocked);
-  const rules = outputRules();
   const unread = unreadRecord(target, rules, members);
   if (unread) return keep(unread);
   if (await releaseReserveWhenFull(target)) result.reserveReleased = true;
@@ -825,14 +843,9 @@ export async function deleteCargoTarget(
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
   // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole, even when another plugin's cleaner also claims it
-  const claimed = withoutCode(rules, members).find(
-    ({ output }) =>
-      output.dir === basename(target) &&
-      output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
-  );
-  if (claimed)
+  if ('kept' in owner)
     return keep(
-      `it is the ${claimed.output.dir}/ of the ${claimed.project.name} project beside it, which the plugin ${claimed.project.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
+      `it is the ${basename(target)}/ of the ${owner.kept.name} project beside it, which the plugin ${owner.kept.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
     );
   if (cleaner) {
     const entries = entriesOf(target);

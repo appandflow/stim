@@ -1058,7 +1058,7 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     writeFileSync(join(folder, 'package.json'), JSON.stringify(manifest));
     writeFileSync(
       join(folder, 'plugin.mjs'),
-      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(folder, 'imported'))}, '');\nexport const createProjectPlugin = () => ({ outputUse: () => ({ lastUse: {}, recent: '' }), cleanOutput: () => ({ status: 'ok', remove: [], kept: [], held: [] }) });\n`,
+      `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(join(folder, 'imported'))}, '');\nexport const createProjectPlugin = () => ({ outputUse: () => ({ lastUse: {}, recent: '' }), cleanOutput: () => (writeFileSync(${JSON.stringify(join(folder, 'cleaned'))}, ''), { status: 'ok', remove: [], kept: [], held: [] }) });\n`,
     );
     return folder;
   };
@@ -1067,6 +1067,25 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     version: '1.0.0',
     stimPlugin: { kinds: { project: 2 }, project: { markers: EXACT_MARKERS, ...project } },
   });
+
+  const stubOwnProcessOnly = () => {
+    const executor = getExecutor();
+    const table = (file: string, args: string[]): string | null =>
+      file === 'lsof'
+        ? `p${process.pid}\nn${process.cwd()}\n`
+        : file !== 'ps'
+          ? null
+          : args.includes('pid=,args=')
+            ? `${process.pid} node test`
+            : `${process.pid} 1`;
+    setExecutor({
+      ...executor,
+      runFileQuietAsync: async (file, args, options) =>
+        table(file, args) ?? executor.runFileQuietAsync(file, args, options),
+      runFileAsync: async (file, args, options) =>
+        file === 'lsof' || file === 'ps' ? '' : executor.runFileAsync(file, args, options),
+    });
+  };
 
   test.each([
     {
@@ -1101,22 +1120,7 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
         ),
     },
   ])("with $plugin, an idle Exact app's tagged target/ with receipts and traces stays whole", async ({ entry }) => {
-    const executor = getExecutor();
-    const table = (file: string, args: string[]): string | null =>
-      file === 'lsof'
-        ? `p${process.pid}\nn${process.cwd()}\n`
-        : file !== 'ps'
-          ? null
-          : args.includes('pid=,args=')
-            ? `${process.pid} node test`
-            : `${process.pid} 1`;
-    setExecutor({
-      ...executor,
-      runFileQuietAsync: async (file, args, options) =>
-        table(file, args) ?? executor.runFileQuietAsync(file, args, options),
-      runFileAsync: async (file, args, options) =>
-        file === 'lsof' || file === 'ps' ? '' : executor.runFileAsync(file, args, options),
-    });
+    stubOwnProcessOnly();
     writeFileSync(join(process.env.STIM_HOME ?? '', 'config.json'), JSON.stringify({ plugins: [entry()] }));
     for (const name of EXACT_MARKERS) writeFileSync(join(target, name), '{}');
     for (const folder of ['web-receipts', 'traces']) {
@@ -1131,6 +1135,49 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
       expect(existsSync(join(dir, path))).toBe(true);
     expect(readdirSync(target, { recursive: true }).filter((path) => String(path).endsWith('imported'))).toEqual([]);
   });
+
+  test.each([
+    { order: 'before', idle: 'with the use dating', options: { idleMs: DAY } },
+    { order: 'after', idle: 'with the use dating', options: { idleMs: DAY } },
+    { order: 'before', idle: 'without the use dating', options: {} },
+    { order: 'after', idle: 'without the use dating', options: {} },
+  ])(
+    "with another installed package declaring Exact's target/ named $order the installed Exact, $idle, only Exact's cleaner gets an idle Exact app's target/",
+    async ({ order, options }) => {
+      stubOwnProcessOnly();
+      const home = process.env.STIM_HOME ?? '';
+      const declares = { module: 'plugin.mjs', outputs: exactOutputs() };
+      const other = installPlugin(
+        home,
+        writePlugin(
+          join(target, 'src-other'),
+          exactLike('stim-plugin-other', { id: 'other', name: 'Other', ...declares }),
+        ),
+        'stim-plugin-other',
+      );
+      const exact = installPlugin(
+        home,
+        writePlugin(
+          join(target, 'src-exact'),
+          exactLike('@stim-cli/plugin-exact', { id: 'exact', name: 'Exact', ...declares }),
+        ),
+        '@stim-cli/plugin-exact',
+      );
+      writeFileSync(
+        join(home, 'config.json'),
+        JSON.stringify({ plugins: order === 'before' ? [other, exact] : [exact, other] }),
+      );
+      for (const name of EXACT_MARKERS) writeFileSync(join(target, name), '{}');
+      ageTree(dir);
+
+      const result = await deleteCargoTarget(dir, options);
+
+      expect(result.kept).toEqual(["Exact's cleaner lists nothing its builds remake"]);
+      expect(readdirSync(target, { recursive: true }).filter((path) => String(path).endsWith('cleaned'))).toEqual([
+        join('src-exact', 'cleaned'),
+      ]);
+    },
+  );
 
   test("the remover leaves Exact's lock files and .apple-cargo-locks", async () => {
     const result = await remove();
