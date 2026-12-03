@@ -1,9 +1,6 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-<<<<<<< HEAD
 import { REPO_ROOT } from '../trial.ts';
-import type { AgentCommand, AgentDriver, AgentRun, AttemptedCommand, DriverOptions, TrialPaths } from '../types.ts';
-=======
 import type {
   AgentCommand,
   AgentDriver,
@@ -13,7 +10,6 @@ import type {
   TrialPaths,
   TrialSetup,
 } from '../types.ts';
->>>>>>> 2165f9ac4 (test: add an agent eval for cleanup in a hook worktree)
 import {
   asArray,
   asNumber,
@@ -76,15 +72,9 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: false,
       filesystem: {
-<<<<<<< HEAD
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
-        allowWrite: [paths.harness],
-=======
-        denyRead: ['~/'],
-        allowRead: toolReadablePaths(),
         allowWrite: setup.hookWorktree ? [paths.harness, paths.workspace, join(paths.repo, '.git')] : [paths.harness],
->>>>>>> 2165f9ac4 (test: add an agent eval for cleanup in a hook worktree)
       },
     },
     permissions: { deny: ['Read(~/**)'] },
