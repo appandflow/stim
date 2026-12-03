@@ -410,9 +410,9 @@ Only build and result are required; others have neutral defaults. build
 names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
-simulator, build and launch. Plugin iOS builds skip caching. Only a plugin
-Stim installed (shipped or added) offloads them with ios.offload and keeps
-doctor finding codes.
+simulator, build and launch. Plugin iOS builds skip caching; only a
+shipped plugin's ios.offload sends them to build machines. A shipped or
+added plugin keeps doctor finding codes.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker

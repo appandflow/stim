@@ -493,30 +493,24 @@ async function clientOffload(entry: string) {
 
 const installed = () => installPlugin(join(root, 'stim-home'), fixture.dir, 'stim-plugin-fixture', '1.2.3');
 
-test.each([
-  ['shipped with Stim', () => 'fixture'],
-  ['installed with stim plugin add', installed],
-])(
-  'a client sends the build of a plugin %s to a build machine with the selected build and the pins, payload and checkout it plans',
-  async (_, entry) => {
-    const { targets, planned, request } = await clientOffload(entry());
+test('a client sends the build of a plugin shipped with Stim to a build machine with the selected build and the pins, payload and checkout it plans', async () => {
+  const { targets, planned, request } = await clientOffload('fixture');
 
-    expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
-    expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
-    expect(request()).toMatchObject({
-      configuration: 'Staging',
-      scheme: 'Staging',
-      plugin: {
-        id: 'fixture',
-        version: '1.2.3',
-        pins: PINS,
-        payload: { greeting: 'from-client' },
-        checkout: { name: 'shop-app', sibling: null },
-        arch: 'arm64',
-      },
-    });
-  },
-);
+  expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
+  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
+  expect(request()).toMatchObject({
+    configuration: 'Staging',
+    scheme: 'Staging',
+    plugin: {
+      id: 'fixture',
+      version: '1.2.3',
+      pins: PINS,
+      payload: { greeting: 'from-client' },
+      checkout: { name: 'shop-app', sibling: null },
+      arch: 'arm64',
+    },
+  });
+});
 
 test.each([
   ['shipped with Stim keeps its code', () => 'fixture', { code: 'fixture-tools' }],
@@ -567,12 +561,16 @@ test('a top-level doctor past its limit is reported once, and a new worker still
   expect(readFileSync(loads, 'utf8')).toBe('loaded\nloaded\n');
 });
 
-test('a client keeps the build of a plugin loaded from a directory on this machine', async () => {
-  const { targets, planned } = await clientOffload(fixture.dir);
+test.each([
+  ['loaded from a directory', () => fixture.dir, 'a build machine never builds a plugin loaded from a directory'],
+  [
+    'installed with stim plugin add',
+    installed,
+    'a build machine does not build a plugin added with stim plugin add yet',
+  ],
+])('a client keeps the build of a plugin %s on this machine and probes no build machine', async (_, entry, why) => {
+  const { targets, planned } = await clientOffload(entry());
 
   expect(targets).toBeNull();
-  expect(planned).toEqual({
-    runtime: 'iOS-27-0',
-    unsupported: 'a build machine never builds a plugin loaded from a directory',
-  });
+  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: why });
 });

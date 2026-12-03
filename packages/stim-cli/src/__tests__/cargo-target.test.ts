@@ -1050,6 +1050,30 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
   });
   const remove = () => deleteCargoTarget(dir, { idleMs: DAY });
 
+  test("a plugin directory naming Exact's package without its outputs leaves Stim's own Exact data in effect", async () => {
+    const plugin = join(target, 'look-alike');
+    mkdirSync(plugin);
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: '@stim-cli/plugin-exact',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: { id: 'exact', name: 'Exact', markers: ['exact.mjs', 'app.json'] },
+        },
+      }),
+    );
+    writeFileSync(join(process.env.STIM_HOME ?? '', 'config.json'), JSON.stringify({ plugins: [plugin] }));
+    writeFileSync(join(target, 'exact.mjs'), '');
+    writeFileSync(join(target, 'app.json'), '{}');
+    writeFileSync(join(dir, '.exact-sweep.json'), '{}');
+    ageTree(dir);
+
+    expect(await remove()).toMatchObject({ removed: [] });
+    expect(await deleteCargoTarget(dir, {})).toMatchObject({ removed: [] });
+    expect(existsSync(join(dir, 'debug', 'app'))).toBe(true);
+  });
+
   test("the remover leaves Exact's lock files and .apple-cargo-locks", async () => {
     const result = await remove();
 

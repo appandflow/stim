@@ -1,7 +1,7 @@
 import type { BuildLedgerPlatform } from '@stim-cli/core/state';
 import type { ProjectPluginManifest } from '../project-plugin.ts';
 import type { KnownPlugin } from './known-plugins.ts';
-import { isStimInstalled, knownPluginsOff, type ProjectPluginEntry } from './plugin-projects.ts';
+import { isStimInstalled, knownPluginsKept, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
 
 /** What a project type declares about the files its builds and tools write, as plain data core reads without its code. */
@@ -82,14 +82,15 @@ let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOut
 // @ref LLP 0023#project-plugin-manifest-data -- the known plugins that are not installed, and the manifest of each plugin plugins turns on
 /**
  * What each project type declares about its files: each plugin `plugins` turns on, read from its manifest, and each
- * known plugin no entry turns on, read from `KNOWN_PLUGINS`, without importing any module. The result is the same
+ * known plugin that no entry Stim installed turns on (`knownPluginsKept`), read from `KNOWN_PLUGINS`, without importing
+ * any module. The result is the same
  * array until `config.json` or a named manifest changes, so a caller reads it once per pass.
  */
 export function projectOutputs(): readonly ProjectOutputs[] {
   const enabled = configuredProjectPlugins();
   if (read?.enabled === enabled) return read.outputs;
   const on = enabled.flatMap(({ package: pkg, project }) => (project ? [fromManifest(pkg, project)] : []));
-  read = { enabled, outputs: [...knownPluginsOff(bundledProjectIds()).map(fromKnown), ...on] };
+  read = { enabled, outputs: [...knownPluginsKept(bundledProjectIds()).map(fromKnown), ...on] };
   return read.outputs;
 }
 

@@ -507,12 +507,14 @@ async function openPluginIos(
       call,
       fail,
     ),
-    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins Stim installed
+    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim until it installs the client's version
     ...(!worker.members.includes('offload.plan')
       ? { offload: localOnly('a plugin build does not run on a build machine') }
-      : !isStimInstalled(plugin)
-        ? { offload: localOnly('a build machine never builds a plugin loaded from a directory') }
-        : { offload: moduleOffload(name, call), offloads: true as const }),
+      : plugin.source === 'npm'
+        ? { offload: localOnly('a build machine does not build a plugin added with stim plugin add yet') }
+        : plugin.source === 'directory'
+          ? { offload: localOnly('a build machine never builds a plugin loaded from a directory') }
+          : { offload: moduleOffload(name, call), offloads: true as const }),
     topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
     ended: () => worker.ended,
   };

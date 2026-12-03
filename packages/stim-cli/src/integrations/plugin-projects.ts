@@ -29,7 +29,7 @@ export const PLUGINS_SETTING = 'plugins';
 /** Where a `plugins` entry resolved: a plugin directory, a `stim plugin add` install, or the copy shipped in `stim`. */
 export type ProjectPluginSource = 'directory' | 'npm' | 'shipped';
 
-// @ref LLP 0023#plugins-installed-from-npm -- a plugin Stim installed gets finding codes, the cleaner bypass and build machine builds
+// @ref LLP 0023#plugins-installed-from-npm -- a plugin Stim installed gets finding codes, the cleaner bypass and its own data
 /**
  * Whether Stim installed the plugin an entry resolved to, as the copy shipped inside `stim` or with `stim plugin add`,
  * rather than a plugin directory `plugins` names. A package entry with no install also reads `npm`, but it has no
@@ -283,11 +283,37 @@ export function pluginProjectAt(
 
 export const PLUGIN_PROJECT_ID = 'plugin-project';
 
-// @ref LLP 0023#project-plugin-manifest-data -- a known plugin that is not installed is data only: it reserves no id and loads no module
-/** The known plugins (`KNOWN_PLUGINS`) that no accepted `plugins` entry resolves to. */
-export function knownPluginsOff(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
-  const on = new Set(projectPlugins(bundled).flatMap(({ package: pkg, project }) => (project ? [pkg] : [])));
+function knownPluginsWithout(
+  bundled: ReadonlyMap<string, string>,
+  counts: (entry: ProjectPluginEntry) => boolean,
+): readonly KnownPlugin[] {
+  const on = new Set(
+    projectPlugins(bundled).flatMap((entry) => (entry.project && counts(entry) ? [entry.package] : [])),
+  );
   return KNOWN_PLUGINS.filter((known) => !on.has(known.package));
+}
+
+// @ref LLP 0023#project-plugin-manifest-data -- only a plugin Stim installed replaces the known data; a directory naming the package does not
+/**
+ * The known plugins (`KNOWN_PLUGINS`) whose outputs Stim keeps from its own table: those no accepted `plugins` entry
+ * that Stim installed resolves to. A plugin directory whose manifest names the package leaves the row in effect.
+ */
+export function knownPluginsKept(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
+  return knownPluginsWithout(bundled, isStimInstalled);
+}
+
+/** The known plugins that no accepted `plugins` entry resolves to, so none serves their folders. */
+function knownPluginsOff(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
+  return knownPluginsWithout(bundled, () => true);
+}
+
+/** The command that makes a rejected entry naming a known plugin's package usable again. */
+function rejectedEntryRemedy(entry: ProjectPluginEntry): string {
+  if (entry.problem?.endsWith(': stim engine update'))
+    return 'Update Stim with stim engine update, then run this again.';
+  const version = entry.install?.version ?? parsePluginPackageEntry(entry.reference)?.version ?? null;
+  const spec = version === null ? entry.package : `${entry.package}@${version}`;
+  return `${entry.install ? 'Reinstall' : 'Install'} it with stim plugin add ${spec}, then run this again.`;
 }
 
 // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
@@ -313,8 +339,16 @@ export function knownPluginOffAt(
 ): { message: string; remedy: string } | null {
   const off = knownPluginsOff(bundled).find((known) => holdsMarkers(root, known));
   if (!off) return null;
+  const project = `${root} is ${/^[aeiou]/i.test(off.title) ? 'an' : 'a'} ${off.title} project, which the plugin ${off.package} serves`;
+  // @ref LLP 0023#plugins-installed-from-npm -- an entry naming the plugin that is rejected gives its own problem and the command that fixes it
+  const rejected = projectPlugins(bundled).find((entry) => entry.package === off.package && entry.problem !== null);
+  if (rejected)
+    return {
+      message: `${project}, and the plugins entry ${rejected.reference} is rejected: ${rejected.problem}.`,
+      remedy: rejectedEntryRemedy(rejected),
+    };
   return {
-    message: `${root} is ${/^[aeiou]/i.test(off.title) ? 'an' : 'a'} ${off.title} project, which the plugin ${off.package} serves, and that plugin is not installed.`,
+    message: `${project}, and that plugin is not installed.`,
     remedy: `Install it with stim plugin add ${off.package}, then run this again.`,
   };
 }

@@ -171,11 +171,12 @@ release like the other two.
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
   build is never cached.
-- A plugin Stim installed, shipped with Stim or added with `stim plugin add`,
-  whose `ios` declares the optional `offload` object
-  (`ProjectPluginIosOffload`) may build on a build machine
+- A plugin shipped with Stim whose `ios` declares the optional `offload`
+  object (`ProjectPluginIosOffload`) may build on a build machine
   ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a plugin
-  loaded from a directory builds on the client. `offload` needs `plan` and
+  added with `stim plugin add` builds on the client until build machines
+  install plugins themselves, and a plugin loaded from a directory always
+  does. `offload` needs `plan` and
   `check`, and its other members take the defaults their type states. A
   build machine's job loads the module from its own Stim build without the
   `plugins` setting, never in a built-in project folder, in the same worker
@@ -189,8 +190,8 @@ release like the other two.
   carry `code`: a lowercase letter, then lowercase letters, digits and
   hyphens, at most 64 characters; any other value fails the check like any
   other wrong shape. Stim keeps the code in `stim doctor --json` only for a
-  plugin Stim installed and drops it for a plugin loaded from a directory,
-  the same split as `offload`. Finding codes are one flat namespace that
+  plugin Stim installed and drops it for a plugin loaded from a directory.
+  Finding codes are one flat namespace that
   Stim and Desktop match on; an installed package of any name gets them
   (Plugins installed from npm). `doctor` and every `host.exec` it
   awaits share one member limit, so a check that probes tools sizes each
@@ -409,8 +410,8 @@ So the data covers everything the built-in Exact integration states outside
 its build path before Exact moves.
 
 - Stim reads the manifest of each plugin `plugins` turns on, installed or a
-  directory. For a plugin of this repository that no accepted entry turns
-  on, it reads the copy of its markers and outputs in `known-plugins.ts`
+  directory. For a plugin of this repository that no accepted entry Stim
+  installed turns on, it reads the copy of its markers and outputs in `known-plugins.ts`
   (Plugins installed from npm), so its folders stay protected before it is
   installed. Such a plugin reserves no id, serves no operation and loads no
   module. The built-in data and the manifest data together are what
@@ -654,9 +655,9 @@ keeps the working folder.
 - Any package name may be added, and every plugin Stim installed, the copy
   shipped inside `stim` or a package `add` installed, gets the same features:
   finding codes, top-level doctor codes, the cleaner's bypass of the use
-  dating, the remedies that name `stim engine update` or `stim plugin update`
-  and `remove` instead of a folder, and build-machine eligibility. A plugin
-  loaded from a directory gets none of them. One predicate,
+  dating, and the remedies that name `stim engine update` or
+  `stim plugin update` and `remove` instead of a folder. A plugin loaded
+  from a directory gets none of them. One predicate,
   `isStimInstalled`, decides this everywhere. Trust does not depend on the
   `@stim-cli/` scope or on registry signatures, since the install is a plain
   `npm install` under the user's own npm configuration.
@@ -667,13 +668,21 @@ keeps the working folder.
   the Cargo keep-whole of Project plugin manifest data, and the short name to
   package mapping of `add` and `plugins` entries. A test compares the table
   with every `packages/plugin-*/package.json`.
-- Until build machines install plugins themselves, a build machine's job
-  still loads the plugin from the copy the client's Stim build ships, found
-  by project id and version
-  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)). A client
-  whose installed plugin that build does not ship at the same version gets a
-  refusal from each build machine it offers the build to, so under `auto` the
-  build places on the client.
+- Build-machine builds stay limited to the copy shipped inside `stim` until
+  build machines install the client's exact version
+  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)): the job finds
+  the plugin by project id and version only, which another package or
+  changed files can share.
+- Only an accepted entry Stim installed replaces a known plugin's row in
+  `known-plugins.ts`. A plugin directory whose manifest names the same
+  package leaves the row in effect, so it cannot drop the protections of
+  Exact's `target/` by omitting them.
+- A folder of a known plugin that no accepted entry turns on refuses with
+  `stim plugin add <package>`. When an entry names that package but is
+  rejected, the refusal gives the entry's problem and its fix instead:
+  `stim plugin add <package>@<version>` for a pinned entry with no install or
+  a damaged install, and `stim engine update` for an install that speaks a
+  newer project integer.
 
 Maintainer decision: "lets cancel release and can we first make plugins only installed via npm and not included in stim package", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
@@ -721,12 +730,12 @@ the server's `release-install` runner, which spawns children itself.
 Choices of the pull request for
 [#6863](https://github.com/appandflow/stim/issues/6863), not the maintainer's
 words: the predicate's name and its reading of `source !== 'directory'`; a
-plugin counts as installed when an accepted `plugins` entry resolves to its
-package, so a third-party package declaring a known plugin's outputs leaves
+plugin counts as installed when an accepted `plugins` entry Stim installed
+resolves to its package, so a third-party package declaring a known plugin's outputs leaves
 the table's row in effect and its folders kept whole; the `caches` and
-`headroomGb` of a plugin that is not installed are no longer read; offering
-an installed plugin's build to a build machine before build machines install
-plugins, as described above; the short-name refusal of `add`, which the
+`headroomGb` of a plugin that is not installed are no longer read; keeping
+build-machine builds to shipped plugins until build machines install plugins
+(the coordinator's); the short-name refusal of `add`, which the
 choices for #6831 limited to the shipped plugins, now reading the
 `known-plugins.ts` table; an unpinned unscoped package with no install
 getting the same advice as an unknown short name, since the two read alike;

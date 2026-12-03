@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -7,7 +7,7 @@ import { projectRegistry } from '../integrations/projects.ts';
 import { reportedCaches } from '../stimd/passes/unowned.ts';
 import { NO_PROJECT_REFUSAL, noProjectRefusal } from '../workspace/project.ts';
 import { testContext } from './_context.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, installPlugin, useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shipped-plugins.ts', () => ({
@@ -55,6 +55,57 @@ test('a folder of a known plugin that is not installed refuses with the command 
   expect(projectRegistry.findProjectRoot(join(game, 'scenes'))).toBe(game);
   expect(noProjectRefusal(join(game, 'scenes'))).toBe(NO_PROJECT_REFUSAL);
 });
+
+const FIXTURE_PACKAGE = '@stim-cli/plugin-fixture';
+const installDir = () => join(home, 'plugins', '@stim-cli+plugin-fixture@1.0.0');
+const editJson = (path: string, edit: (json: Record<string, unknown>) => Record<string, unknown>) =>
+  writeFileSync(path, JSON.stringify(edit(JSON.parse(readFileSync(path, 'utf8')))));
+
+test.each([
+  {
+    entry: 'a pinned version that is not installed',
+    setUp: () => `${FIXTURE_PACKAGE}@1.2.0`,
+    problem: `${FIXTURE_PACKAGE}@1.2.0 is not installed`,
+    remedy: `Install it with stim plugin add ${FIXTURE_PACKAGE}@1.2.0, then run this again.`,
+  },
+  {
+    entry: 'an install whose lockfile no longer matches its record',
+    setUp: () => {
+      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      editJson(join(installDir(), 'install.json'), (record) => ({ ...record, integrity: 'sha512-other' }));
+      return entry;
+    },
+    problem: 'does not hold the integrity',
+    remedy: `Reinstall it with stim plugin add ${FIXTURE_PACKAGE}@1.0.0, then run this again.`,
+  },
+  {
+    entry: 'an install that speaks a newer project integer than this Stim',
+    setUp: () => {
+      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      editJson(join(installDir(), 'node_modules', FIXTURE_PACKAGE, 'package.json'), (manifest) => ({
+        ...manifest,
+        stimPlugin: { kinds: { project: 99 } },
+      }));
+      return entry;
+    },
+    problem: 'speaks project 99',
+    remedy: 'Update Stim with stim engine update, then run this again.',
+  },
+])(
+  "a folder of a known plugin whose plugins entry is rejected, $entry, refuses with the entry's problem and its fix",
+  ({ setUp, problem, remedy }) => {
+    const entry = setUp();
+    setPlugins(entry);
+
+    const refusal = noProjectRefusal(join(game, 'scenes'));
+
+    expect(refusal).toMatchObject({ code: 'STIM_NO_PROJECT', remedy });
+    expect(refusal.message).toContain(
+      `${game} is a Fixture project, which the plugin @stim-cli/plugin-fixture serves, and the plugins entry ${entry} is rejected: `,
+    );
+    expect(refusal.message).toContain(problem);
+  },
+);
 
 test('a plugin directory declares its data only while plugins names it', () => {
   vi.stubEnv('HOME', home);

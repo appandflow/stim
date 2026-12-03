@@ -220,7 +220,7 @@ export interface ProjectPluginIos {
    * throws, reports one finding that the plugin failed its doctor check in place of the plugin's own.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
-  /** How a build goes to a build machine; only a plugin Stim installed uses it. Default: every build runs here. */
+  /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
   offload?: ProjectPluginIosOffload;
 }
 

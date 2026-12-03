@@ -383,19 +383,18 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
 - `stim ios` boots the workspace's own simulator, runs that build, installs
   the app and launches it as a native process with no Metro. The build is
   never cached.
-- A plugin Stim installed, the copy it ships or one added with
-  `stim plugin add`, can send its builds to a build machine with an
+- A plugin shipped with Stim can send its builds to a build machine with an
   optional `ios.offload` object (`ProjectPluginIosOffload`). `plan` gives the
   pins the machine checks its toolchain against, the payload the build reads
   and the checkout layout, or why the build stays here; `check` refuses a
   request the plugin cannot build. The optional `tools`, `source`, `project`
   and `env` list what the machine lacks, name the machine's checkout a second
   checkout beside the app is placed from, refuse a synced project and set the
-  build's environment. The build machine runs the client's own Stim build and
-  loads the plugin from the copy that build ships, so it needs no `plugins`
-  setting of its own, and it refuses a plugin that build does not ship at the
-  same version. A plugin loaded from a directory always builds on this
-  machine.
+  build's environment. The build machine runs the client's own Stim build, so
+  it loads the plugin from that build and needs no `plugins` setting of its
+  own. A plugin added with `stim plugin add` builds on this machine until
+  build machines install plugins themselves, and a plugin loaded from a
+  directory always does.
 - The optional string `ios.buildTool` is the tool `stim ios` names as
   running the build, in `compiling Debug with <tool>` and a failed build's
   report (default: the manifest's `module` path). A finding `doctor` returns
