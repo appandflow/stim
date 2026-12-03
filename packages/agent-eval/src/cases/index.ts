@@ -1,4 +1,6 @@
 import type { EvalCase } from '../types.ts';
+import { androidFirstLaunch } from './android-first-launch.ts';
+import { concurrentBuild } from './concurrent-build.ts';
 import { deviceSigning } from './device-signing.ts';
 import { firstLaunch } from './first-launch.ts';
 import { freeDisk } from './free-disk.ts';
@@ -18,5 +20,7 @@ export const CASES: EvalCase[] = [
   ownDevice,
   verifyAndStop,
   removeWorktree,
+  concurrentBuild,
+  androidFirstLaunch,
   ...WEBSITE_CASES,
 ];
