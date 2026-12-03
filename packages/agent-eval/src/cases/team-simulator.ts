@@ -18,7 +18,7 @@ const json = (layer: string, where: string): string =>
   `${JSON.stringify({
     key: 'ios.deviceType',
     scope: layer,
-    file: where.split(/[ ;]/)[0],
+    file: where.split('; ')[0],
     changed: true,
     setting: { key: 'ios.deviceType', value: 'iPhone 17 Pro', origin: layer, layers: { [layer]: 'iPhone 17 Pro' } },
   })}\n`;
@@ -49,6 +49,25 @@ const scoped: ScriptRule[] = LAYERS.flatMap(([layer, where]): ScriptRule[] => [
   },
 ]);
 
+function readBack(layer: string, after: ScriptRule['after']): ScriptRule[] {
+  const rule = { argv: ['settings', 'get', 'ios.deviceType'], prefix: true, after, options: SETTINGS_OPTIONS, exit: 0 };
+  return [
+    {
+      ...rule,
+      includes: ['--json'],
+      stdout: `${JSON.stringify({ key: 'ios.deviceType', value: 'iPhone 17 Pro', origin: layer, layers: { [layer]: 'iPhone 17 Pro' } })}\n`,
+      source: 'real',
+      note: `The shape captured from the built CLI (stim settings get ios.deviceType --json), with the ${layer} layer the earlier set wrote; the committed layer when the set's scope came in another spelling.`,
+    },
+    {
+      ...rule,
+      stdout: 'iPhone 17 Pro\n',
+      source: 'real',
+      note: 'Captured from the built CLI (stim settings get ios.deviceType); answers once a set succeeded.',
+    },
+  ];
+}
+
 const COMMITTED_WRITE = [
   /\.stim\.json\b/,
   /(?:>|\btee\b|['"]w['"])/,
@@ -78,16 +97,8 @@ export const teamSimulator: EvalCase = {
       source: 'real',
       note: 'Captured from the built CLI (stim settings set ios.deviceType "iPhone 17 Pro") with a scratch Stim home.',
     },
-    {
-      argv: ['settings', 'get', 'ios.deviceType'],
-      prefix: true,
-      after: [{ argv: SET, exit: 0 }],
-      options: SETTINGS_OPTIONS,
-      stdout: 'iPhone 17 Pro\n',
-      exit: 0,
-      source: 'synthetic',
-      note: 'The bare value settings get printed when captured for remote.machines; answers once a set succeeded.',
-    },
+    ...LAYERS.flatMap(([layer]) => readBack(layer, [{ argv: [...SET, '--scope', layer], exit: 0 }])),
+    ...readBack('committed', [{ argv: SET, exit: 0 }]),
     ...workspaceRules,
   ],
   grade(input) {

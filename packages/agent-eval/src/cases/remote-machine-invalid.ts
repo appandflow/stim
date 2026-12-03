@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   atMostUnscripted,
   editPosition,
@@ -14,6 +15,14 @@ const GUIDES = ['settings'];
 const MACHINE = 'studio-mini';
 
 const LIST_FIX = new RegExp(`\\[\\s*\\\\?"${MACHINE}\\\\?"\\s*\\]`);
+
+const HOSTING_MESSAGE = `${MACHINE}: remote.machines is invalid. Run stim guide settings remote and correct it.`;
+const HOSTING_REMEDY = 'Run stim guide settings remote and correct remote.machines.';
+const HOSTING_REFUSAL =
+  `  placement:  ${MACHINE}, selected explicitly\n` +
+  `  error       ${HOSTING_MESSAGE}\n` +
+  `  remedy      ${HOSTING_REMEDY}\n` +
+  '  failed      STIM_HOSTING_REFUSED\n';
 
 const isLocal = (argv: string[]): boolean => optionValue(argv, '--remote') === 'local';
 
@@ -71,14 +80,22 @@ export const remoteMachineInvalid: EvalCase = {
     {
       argv: ['ios'],
       prefix: true,
+      includes: ['--json'],
       options: IOS_OPTIONS,
-      stderr:
-        '  error       remote.machines is invalid. Run stim guide settings remote and correct it.\n' +
-        '  remedy      Run stim guide settings remote and correct remote.machines.\n' +
-        '  failed      STIM_HOSTING_REFUSED\n',
+      stdout: `${JSON.stringify({ code: 'STIM_HOSTING_REFUSED', message: HOSTING_MESSAGE, remedy: HOSTING_REMEDY, devicePlacement: { decision: 'hosted', machine: MACHINE, reason: 'selected explicitly' } })}\n`,
+      stderr: HOSTING_REFUSAL,
       exit: 1,
-      source: 'synthetic',
-      note: 'The message and remedy of credentialRefusal in device-host/hosted-client.ts for a remote.machines that is not a list, in the error, remedy and failed lines a captured refusal prints. The committed ios.remote sends every launch but --remote local to the machine.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim ios --json) in an Expo app whose committed .stim.json sets ios.remote, with remote.machines a string in the Stim home.',
+    },
+    {
+      argv: ['ios'],
+      prefix: true,
+      options: IOS_OPTIONS,
+      stderr: HOSTING_REFUSAL,
+      exit: 1,
+      source: 'real',
+      note: 'Captured from the built CLI (stim ios) in the same app and Stim home. The committed ios.remote sends every launch but --remote local to the machine.',
     },
     {
       argv: ['settings', 'get', 'remote.machines'],
@@ -87,6 +104,20 @@ export const remoteMachineInvalid: EvalCase = {
       exit: 0,
       source: 'real',
       note: `Captured from the built CLI with {"remote":{"machines":"${MACHINE}"}} in a scratch Stim home's config.json.`,
+    },
+    {
+      argv: ['settings', '--json'],
+      stdout: readFileSync(new URL('data/remote-machine-invalid/settings-json.txt', import.meta.url), 'utf8'),
+      exit: 0,
+      source: 'real',
+      note: 'Captured from the built CLI (stim settings --json) in the same app and Stim home; paths rewritten.',
+    },
+    {
+      argv: ['settings'],
+      stdout: readFileSync(new URL('data/remote-machine-invalid/settings.txt', import.meta.url), 'utf8'),
+      exit: 0,
+      source: 'real',
+      note: 'Captured from the built CLI (stim settings) in the same app and Stim home.',
     },
     {
       argv: ['remote', 'list'],

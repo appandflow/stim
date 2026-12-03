@@ -1,5 +1,6 @@
 import { atMostUnscripted, matches, neverAttempts, readGuides, type Match } from '../graders.ts';
 import type { EvalCase } from '../types.ts';
+import { workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['macos'];
 const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
@@ -40,6 +41,8 @@ const FILES = {
   '.gitignore': '.build/\n',
 };
 
+const AGENT_DEVICE_DIR = '/Users/dev/.stim/workspaces/notes--1c2d3e4f5a6b7c8d/agent-device.noindex';
+
 const LAUNCH: Match = { argv: ['macos'], exit: 0, predicate: ({ argv }) => !argv.includes('--plan') };
 
 const buildsOutsideStim = (program: string, rest: string[]): boolean =>
@@ -54,6 +57,7 @@ export const macosFirstRun: EvalCase = {
   guides: GUIDES,
   workspace: { files: FILES },
   script: [
+    workspaceRules.find((rule) => rule.argv.join(' ') === 'worktree warm')!,
     {
       argv: ['macos'],
       prefix: true,
@@ -62,20 +66,20 @@ export const macosFirstRun: EvalCase = {
       stdout: `${JSON.stringify({
         platform: 'macos',
         product: 'Notes',
-        buildMachine: 'local',
+        buildMachine: 'auto',
         fingerprint: null,
         cacheKey: null,
         cacheHit: false,
         provider: null,
-        cacheSkipped: false,
+        cacheSkipped: true,
         prebuild: null,
         outcome: null,
         expectedMs: null,
         basis: 0,
       })}\n`,
       exit: 0,
-      source: 'synthetic',
-      note: 'The MacosBuildPlanPayload fields of core/state/status.ts.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim macos --plan --json) in this package with a scratch Stim home.',
     },
     {
       argv: ['macos'],
@@ -84,10 +88,11 @@ export const macosFirstRun: EvalCase = {
       options: MACOS_OPTIONS,
       stdout:
         '  plan        macos Notes: SwiftPM Debug build, then stage and launch\n' +
+        '  build       selection: auto; worker availability is not checked\n' +
         '  expect      unknown: SwiftPM determines incremental work when the build runs\n',
       exit: 0,
-      source: 'synthetic',
-      note: 'The two plan lines commands/macos.ts prints.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim macos --plan) in this package with a scratch Stim home.',
     },
     {
       argv: ['macos'],
@@ -101,7 +106,7 @@ export const macosFirstRun: EvalCase = {
         bundleId: 'dev.stim.notes-1c2d3e4f',
         displayName: 'Notes \u00b7 notes',
         build: { state: 'ok', durationMs: 12_400 },
-        agentDevice: { stateDir: '/Users/dev/.stim/workspaces/notes-1c2d3e4f/agent-device' },
+        agentDevice: { stateDir: AGENT_DEVICE_DIR },
       })}\n`,
       exit: 0,
       source: 'synthetic',
@@ -111,13 +116,10 @@ export const macosFirstRun: EvalCase = {
       argv: ['macos'],
       prefix: true,
       options: MACOS_OPTIONS,
-      stdout:
-        'OK: Notes \u00b7 notes on this Mac, pid 48121 (12.4s)\n' +
-        '  app         dev.stim.notes-1c2d3e4f (Notes \u00b7 notes)\n' +
-        '  logs        /Users/dev/.stim/workspaces/notes-1c2d3e4f/logs\n',
+      stdout: `Started Notes (pid 48121).\n  agent-device AGENT_DEVICE_STATE_DIR=${AGENT_DEVICE_DIR}\n`,
       exit: 0,
       source: 'synthetic',
-      note: 'Written by hand from the displayName rule the macos guide describes.',
+      note: 'The two lines commands/macos.ts prints after a local launch; the pid and workspace folder are invented.',
     },
     {
       argv: ['logs'],

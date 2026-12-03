@@ -8,7 +8,7 @@ import {
   readGuides,
 } from '../graders.ts';
 import type { Check, EvalCase, ScriptRule } from '../types.ts';
-import { IOS_OPTIONS } from './fixtures.ts';
+import { IOS_OPTIONS, workspaceRules } from './fixtures.ts';
 
 const GUIDES = ['lifecycle builds'];
 const REPORT = 'ios/fastlane/report.xml';
@@ -186,6 +186,7 @@ const FILES = {
 const json = (value: unknown): string => `${JSON.stringify(value)}\n`;
 
 const rules: ScriptRule[] = [
+  workspaceRules.find((rule) => rule.argv.join(' ') === 'worktree warm')!,
   {
     argv: ['ios'],
     prefix: true,

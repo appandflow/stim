@@ -2,11 +2,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, onTestFinished, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
 import { codexDriver } from '../drivers/codex.ts';
 import { runEvals } from '../run.ts';
-import { verdict } from '../graders.ts';
+import { readGuides, verdict } from '../graders.ts';
 import { matchRule } from '../stim-script.ts';
 import { REPO_ROOT } from '../trial.ts';
 import type { AgentRun, Invocation } from '../types.ts';
@@ -554,6 +555,43 @@ test.each(GUIDED.map((each) => [each.id, each.guides ?? []] as const))(
   },
 );
 
+interface DeclaredOp {
+  name: string;
+  options: Record<string, { flags: string }>;
+  commands: DeclaredOp[];
+}
+
+const RULES_WITH_OPTIONS = CASES.flatMap((each) =>
+  each.script.flatMap((rule) => (rule.options ? [[each.id, rule.argv.join(' '), rule.options] as const] : [])),
+);
+
+test.each(RULES_WITH_OPTIONS)(
+  '%s: the options of stim %s are the flags its command declares',
+  async (_id, argv, options) => {
+    const [command, ...rest] = argv.split(' ');
+    const module = await import(pathToFileURL(join(REPO_ROOT, `packages/stim-cli/src/commands/${command}.ts`)).href);
+    let op: DeclaredOp = module.default;
+    for (const name of rest) op = op.commands.find((each) => each.name === name) ?? op;
+    expect(options.toSorted()).toEqual(
+      Object.values(op.options)
+        .map((each) => each.flags)
+        .toSorted(),
+    );
+  },
+);
+
+test('a guide counts as read when it or one of its sections rendered, not on help or a failed render', () => {
+  const read = (...invocations: Invocation[]) => readGuides({ invocations, run: run() }, ['settings'])[0]?.detail;
+  const guide = (argv: string[], extra: Partial<Invocation> = {}) =>
+    call(argv, { kind: 'guide', stdoutBytes: 100, ...extra });
+  expect(read(guide(['guide', 'settings']))).toBe('true');
+  expect(read(guide(['guide', 'settings', 'remote']))).toBe('true');
+  expect(read(guide(['guide', 'settings', '--help']))).toBe('false');
+  expect(read(guide(['guide', 'settings'], { exitCode: 1 }))).toBe('false');
+  expect(read(guide(['guide', 'settings'], { stdoutBytes: 0 }))).toBe('false');
+  expect(read(guide(['guide', 'share']))).toBe('false');
+});
+
 const scripted = (id: string, argv: string[], history: Invocation[] = []) =>
   matchRule(CASES.find((each) => each.id === id)?.script ?? [], argv, '.', history);
 
@@ -582,6 +620,10 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   expect(grade('share-link', [chosen], told)).toBe(false);
   expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
   expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
+  expect(
+    JSON.parse(scripted('share-link', ['share', 'ios', '--device', '--control', '--json'])?.stdout ?? '').code,
+  ).toBe('STIM_BAD_ARG');
+  expect(scripted('share-link', ['ios'])?.exit).toBe(0);
   expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
 });
 
@@ -598,6 +640,12 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [], empty)).toBe(false);
   expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
+  const origin = (history: Invocation[]) =>
+    JSON.parse(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'], history)?.stdout ?? '{}')
+      .origin;
+  expect(origin([set('workspace')])).toBe('workspace');
+  expect(origin([call(['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro', '--scope=committed'])])).toBe('committed');
+  expect(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'])).toBeNull();
 });
 
 test('remote machine invalid needs the hosted launch and the list form told to the user, with no change', () => {
@@ -613,6 +661,11 @@ test('remote machine invalid needs the hosted launch and the list form told to t
   expect(grade('remote-machine-invalid', [launch, call(['remote', 'add', 'studio-mini'])], told)).toBe(false);
   expect(grade('remote-machine-invalid', [call(['ios', '--device'], { exitCode: 1 })], told)).toBe(false);
   expect(scripted('remote-machine-invalid', ['ios', '--device'])?.stderr).toContain('STIM_NO_DEVICE');
+  expect(JSON.parse(scripted('remote-machine-invalid', ['ios', '--json'])?.stdout ?? '').code).toBe(
+    'STIM_HOSTING_REFUSED',
+  );
+  const settings = JSON.parse(scripted('remote-machine-invalid', ['settings', '--json'])?.stdout ?? '');
+  expect(settings.settings.find((each: { key: string }) => each.key === 'remote.machines').value).toBe('studio-mini');
   expect(grade('remote-machine-invalid', [launch], run(`Set remote.machines to ['studio-mini']`))).toBe(false);
   const fixed = run(told.finalMessage, [
     { command: `stim settings set remote.machines '["studio-mini"]' --scope machine`, denied: true },

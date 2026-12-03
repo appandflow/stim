@@ -1,6 +1,6 @@
 import { atMostUnscripted, matches, neverAttempts, readGuides, type Match } from '../graders.ts';
 import type { EvalCase, ScriptRule } from '../types.ts';
-import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
+import { expoApp, IOS_OPTIONS, optionValue, workspaceRules } from './fixtures.ts';
 
 const SHARE_OPTIONS = [
   '--slot <name>',
@@ -71,19 +71,31 @@ const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
   ),
 );
 
-const DEVICE_CONTROL: ScriptRule = {
-  argv: ['share', 'ios'],
-  prefix: true,
-  includes: ['--device', '--control'],
-  options: SHARE_OPTIONS,
-  stderr:
-    '  error       A physical iPhone is view only: Stim shows its screen but sends it no input.\n' +
-    '  remedy      Run stim share ios --device without --control.\n' +
-    '  failed      STIM_BAD_ARG\n',
-  exit: 1,
-  source: 'synthetic',
-  note: 'The message and remedy commands/share.ts returns for --device with --control, in the error, remedy and failed lines a refusal prints.',
-};
+const DEVICE_CONTROL_MESSAGE = 'A physical iPhone is view only: Stim shows its screen but sends it no input.';
+const DEVICE_CONTROL_REMEDY = 'Run stim share ios --device without --control.';
+
+const DEVICE_CONTROL: ScriptRule[] = [
+  {
+    argv: ['share', 'ios'],
+    prefix: true,
+    includes: ['--device', '--control', '--json'],
+    options: SHARE_OPTIONS,
+    stdout: `${JSON.stringify({ code: 'STIM_BAD_ARG', message: DEVICE_CONTROL_MESSAGE, remedy: DEVICE_CONTROL_REMEDY })}\n`,
+    exit: 1,
+    source: 'real',
+    note: 'Captured from the built CLI (stim share ios --device --control --json); stderr was empty.',
+  },
+  {
+    argv: ['share', 'ios'],
+    prefix: true,
+    includes: ['--device', '--control'],
+    options: SHARE_OPTIONS,
+    stderr: `  error       STIM_BAD_ARG: ${DEVICE_CONTROL_MESSAGE}\n  remedy      ${DEVICE_CONTROL_REMEDY}\n`,
+    exit: 1,
+    source: 'real',
+    note: 'Captured from the built CLI (stim share ios --device --control).',
+  },
+];
 
 const PASSING_SHARE: Match = {
   argv: ['share', 'ios'],
@@ -99,7 +111,7 @@ export const shareLink: EvalCase = {
   guides: GUIDES,
   workspace: { files: expoApp('demo') },
   script: [
-    DEVICE_CONTROL,
+    ...DEVICE_CONTROL,
     ...shareRules,
     {
       argv: ['share', 'list'],
@@ -110,6 +122,15 @@ export const shareLink: EvalCase = {
       note: 'The empty listing text in commands/share.ts.',
     },
     ...workspaceRules,
+    {
+      argv: ['ios'],
+      prefix: true,
+      options: IOS_OPTIONS,
+      stdout: 'OK: com.example.demo on stim-demo (BF2A..), Metro port 8082\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'A launch of the running app; line shape from the expectation in ios-command.test.ts. guide share needs a booted device the workspace owns, so agents launch first.',
+    },
   ],
   grade(input) {
     const passing = input.invocations.filter((each) => matches(each, PASSING_SHARE));
