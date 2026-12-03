@@ -109,10 +109,8 @@ a seed belongs to this workflow.
     launch      com.example.app (1s)
 
   # 4. Reproduce the affected behavior and inspect the baseline errors.
-  #    For a clean check, require exit 0 AND no matching errors.
-  #    Human mode prints "No matching log records" on stderr for zero matches.
-  #    Exit 0 alone means the query succeeded, even when it printed errors.
-  #    A workspace with no captured timeline refuses with STIM_NO_PROJECT.
+  #    A clean check needs exit 0 AND no records; STIM_NO_PROJECT means no
+  #    timeline was captured here (guide agent logs).
   stim logs --errors
 
   # 5. Edit the JS. Fast Refresh applies it; no Stim command is involved.
@@ -1765,184 +1763,352 @@ result as proof instead of requiring an unrelated screenshot.`,
     },
     builds: {
       summary:
-        'optional cache warm-up, build optimizations, fingerprints, .fingerprintignore, install unchanged, running app restart, runtime state',
-      body: () => `OPTIONAL CACHE WARM-UP FOR REPEATED NATIVE WORK
-  When several native worktrees are coming, build the source checkout once to
-  seed the shared caches before warming the linked worktrees. Skip this extra
-  build for one-off or JavaScript-only work. For local simulator or emulator
-  work, run these commands in the source checkout's app directory:
+        'cache misses, .fingerprintignore, --plan, cache levels, the key, generated native dirs, install, restart',
+      body: () => `WHY A BUILD MISSED THE CACHE
+  The cache line of \`stim ios\` or \`stim android\` names what changed:
 
-    stim doctor --platform ios        # or: --platform android
-    stim start
-    stim ios                          # or: stim android
-    stim stop
+    cache       miss: ios/ changed
 
-  Follow the normal ownership and consent rules in guide agent.
+  Find the changed file without building:
+
+    stim ios --plan --json       missReason.changes[].source
+    stim status --json           lastBuilds.<platform>.missReason, and the last
+                                 10 runs in builds.<platform>
+    stim logs --source build     the fingerprint_diff record (up to 20 sources)
+
+  A file that changes on every run without changing the native build keeps
+  every run cold: a report a tool rewrites, a build stamp, a local env file.
+  List it in \`.fingerprintignore\` at the project root (same syntax as
+  .gitignore) and commit it:
+
+    # .fingerprintignore
+    ios/reports/last-run.json
+
+  .gitignore does not take a file out of the key: in a committed ios/ or
+  android/, the fingerprint hashes every file outside the built-in exclusions
+  below, whether Git ignores, tracks or has never seen it. Never list a real
+  native input (a Podfile, a gradle file, the app config) to force a hit:
+  that trades a slow build for a wrong one.
+
+  Other miss reasons: a native dependency or config plugin changed (a real
+  rebuild), "no earlier build of this project in the cache to compare with"
+  (the first build), and "native inputs match the last build; no cached app
+  for this configuration or target" (another scheme, configuration, variant
+  or ABI). The miss line is recorded as lastBuilds.<platform>.missReason
+  (\`guide facts status\`); with no baseline, it says there was nothing to
+  compare with. The baseline is the entry this workspace's last build of the
+  platform used, else the newest one another worktree of the project used.
+  Each local entry keeps per-source hashes of its fingerprint for this diff.
+
+WHAT .FINGERPRINTIGNORE IS FOR
+  Two workspaces share an entry only when they hash alike, and a file that
+  changes without changing the BUILD breaks that silently: a cache that never
+  hits looks exactly like a cache that is not there.
+
+  Stim already excludes generated build directories, local tool state and
+  signing files from native tree walks, for example DerivedData, xcuserdata,
+  .gradle, .idea, local.properties, .expo, .git, *.keystore, *.p12 and
+  *.mobileprovision. debug.keystore and files under src/*/assets and src/*/res
+  stay inputs. Registry packages count by identity rather than by walking
+  node_modules. ios/main.jsbundle and ios/assets count only when Git tracks
+  them. A project does not repeat these exclusions.
+
+  Everything else is the project's call, including a lockfile whose checksums
+  embed machine paths; ignoring a path any project might read turns a slow
+  build into a wrong one. Not \`ios/Podfile.lock\`: its checksum of a podspec
+  that names the checkout's path (the precompiled ExpoModulesCore) changes
+  with the path, and the fingerprint counts that checksum as the checksum of
+  the podspec with the path left out, so checkouts of one commit that each ran
+  \`pod install\` get one key. It does so only for a checksum that equals the
+  sha1 of the pod's file in ios/Pods/Local Podspecs, so any other change to
+  the podspec, or to the lock, still changes the key.
+
+  \`stim doctor\` recomputes the current fingerprint and reports inputs it
+  cannot safely evaluate or offload. Its determinism and worktree parity checks
+  run project config and autolinking in an isolated child, so run doctor only
+  in a checkout whose project code you trust. The parity check makes a
+  temporary git worktree of HEAD; before it runs, doctor removes the leftover
+  ones of ended Stim processes and unregisters them in the repository they
+  were created for. Untracked native files can move the key on one machine
+  and not another.
 
 PREDICTING THE NEXT BUILD (--plan)
-  \`stim ios --plan\` and \`stim android --plan\` answer "will the next run
-  be a cache hit, and how long will it take?" without building, booting,
+  \`stim ios --plan\` and \`stim android --plan\` say whether the next run is a
+  cache hit and how long it should take, without building, booting,
   installing, or starting Metro. They take no workspace lock and write no
   Stim state, cache entry or statistic, so they run beside a build.
-
-  The selected project integration supplies the read-only plan and uses its
-  build recipe's identity and cache policy. If it has no planner, --plan
-  refuses with STIM_BAD_ARG; run the command without --plan. The refusal
-  reports no cache hit. React Native and Expo planning behaves as follows.
 
     stim ios --plan
       plan        ios 1b625d.. -> local cache hit
       expect      ~2.7s (median of 1 hit run)
 
-  A plan resolves the fingerprint and cache key the way the run would, with
-  the same --slot, --scheme, --configuration, --variant, --device-type,
-  --runtime, --system-image, --device-profile, --eas-profile and
-  --no-build-cache, then looks
-  in the build's order: the local cache, the cache.provider setting's
-  provider, then the app config's build cache provider. A provider has no
-  lookup that skips the download, so a remote check downloads the artifact:
-  the cache.provider tier into a temporary directory the plan removes, the
-  app config's provider wherever it keeps its downloads, as during a run.
-  On a miss it adds the prebuild decision the run would make (generate,
-  regenerate, none, or refuse with STIM_PREBUILD_FAILED) and, with cache
-  reads on, the miss reason the run would print, such as "native dependency
-  added: expo-clipboard". A plan never prebuilds, so when the run would and a
-  baseline exists, the reason's kind is prebuild-pending and it compares the
-  fingerprint before that prebuild. With --eas-profile it asks EAS for a matching
-  build (config, fingerprint:generate, build:list) and downloads nothing.
+  A plan resolves the key with the same selection flags the run would use and
+  looks in the build's order: the local cache, the cache.provider setting's
+  provider, then the app config's build cache provider. A remote check
+  downloads the artifact (providers have no lookup without a download): the
+  cache.provider tier into a temporary directory the plan removes. On a miss
+  it adds the prebuild decision the run would make and, with cache reads on,
+  the miss reason the run would print; when a prebuild is pending, the
+  reason's kind is prebuild-pending and compares the fingerprint before it.
+  With --eas-profile it asks EAS for a matching build and downloads nothing.
   expectedMs is the median of this project's recorded runs with that outcome;
   the payload is in \`guide facts plan\`.
 
-  A plan is a prediction for the moment it runs. Three things can still
-  change the run: another workspace can store the key first; a prebuild or
-  pod install can move the fingerprint, and the run then looks up the new
-  key once; and a Release hit that fails its JS swap builds fresh.
-  An Android plan reads the ABI from the emulator the slot records, or from
-  the system image a new one would use. A plan refuses --device, --wait,
-  --no-wait and --no-metro-check with STIM_BAD_ARG, and an iOS plan also
-  refuses --install-runtime and --simulator-app. A native Xcode plan refuses
-  any remote; plan it with --remote local. Otherwise, with --remote,
-  ios.remote or android.remote set to a Mac name, a plan reads the
-  architecture or ABI from that Mac's device offer, the question a run asks
-  before it reserves anything. With auto it repeats the placement decision a
-  run would make now and reports where in the payload's placement field, for
-  example "this machine; auto may use janics-mac-mini". When the plan stays on
-  this machine and a listed Mac would build for another architecture, placement
-  says so, since that Mac's key differs. The plan only predicts the key: a
-  run reads the architecture of the device it actually gets. A Mac that does
-  not answer, a remote set to eas or proxy, or auto that
-  would use an EAS Simulator now (remote.easFallback), refuses with
-  STIM_BAD_ARG. Without --eas-profile an Android plan also
-  refuses the experimental compiler CAS with STIM_BAD_ARG. With no system
-  image installed it keys on the image a run would install, and refuses with
+  A plan is a prediction: another workspace can store the key first, a
+  prebuild or pod install can move the fingerprint (the run then looks up the
+  new key once), and a Release hit that fails its JS swap builds fresh. An
+  integration without a planner refuses --plan with STIM_BAD_ARG; so do the
+  run-only flags (--device, --wait, --no-wait, --no-metro-check, and on iOS
+  --install-runtime and --simulator-app), a native Xcode plan with any remote
+  (plan it with --remote local), a Mac that does not answer, eas or proxy, auto
+  that would use an EAS Simulator now, and, without --eas-profile, the
+  experimental Android compiler CAS. With a named Mac a plan reads the
+  architecture or ABI from that Mac's device offer; with auto it repeats the
+  placement decision and reports it in placement, noting when a listed Mac
+  would build for another architecture. An Android plan reads the ABI from
+  the slot's emulator or the image a new one would use; with no image
+  installed it keys on the one a run would install, and refuses with
   STIM_NO_DEVICE when android.installImages is never.
 
+THE BUILD CACHE HAS THREE LEVELS
+  1. Stim's own, on this machine: a directory under ~/.stim shared by every
+     worktree, keyed on Stim's fingerprint of the native inputs. Free,
+     instant, offline, and the only level a project without a provider has.
+  2. The project's own cache provider, on ANY project: \`cache.provider\` in
+     the settings, a module implementing the stim/plugin cache-provider
+     contract (see \`guide settings\`), which also serves the Metro transform
+     cache. Consulted only when level one misses; a hit is stored into level
+     one before install.
+  3. On an EXPO project only, EAS when the app config sets
+     \`expo.buildCacheProvider\` to "eas". Consulted only when levels one and
+     two miss, bounded so a slow or expired remote cannot stall the loop; a
+     hit is copied into level one. An ABI-targeted Android Debug build skips
+     this tier because its run-options contract cannot distinguish ABIs.
+  After a build, the result is stored locally AND handed to both providers.
+
+  The "eas" tier needs eas-build-cache-provider in the app and an installed
+  eas-cli in the app or on PATH; Stim never installs eas-cli during a lookup.
+  It runs fixed EAS CLI commands without loading the provider SDK, and
+  fingerprint generation uploads fingerprint metadata to EAS. Each phase has
+  one deadline; a timeout or cancellation stops that phase's CLI process. A
+  custom Windows batch launcher needs a project eas-cli installation so Stim
+  can stop Node directly.
+
+  Stim never configures a provider or suggests changing one; doctor does not
+  ask for one either, since a provider only serves builds run OUTSIDE Stim. A
+  provider that fails to load, times out or errors produces ONE note per
+  failure class and the run continues on the local cache. \`gc\` trims and
+  clears local caches only: the provider contract has no delete operation.
+
+WHAT THE KEY COUNTS
+  Evaluated app config and autolinking, native build scripts and their
+  relevant environment, tracked native folders, patches, native files of
+  linked, local, git and file dependencies, and package.json install script
+  text and the scripts they call by name (not files they read; reinstall on
+  edit). Registry packages count by their identity. Version fields, EAS
+  configuration and Metro-bundled JavaScript are excluded.
+  fingerprint.config.js extraSources applies unless cache.fingerprintInputs
+  is set to an array of app-relative paths; even an empty array overrides it.
+  Other fingerprint.config.js options do not apply; stim doctor reports them.
+
+  CALLBACK-ONLY INPUTS. Expo's getConfig does not run the callbacks a config
+  plugin registers on mods (withDangerousMod, withXcodeProject and the like),
+  so an environment variable or file read only inside such a callback is not
+  in the key. Declare it in fingerprint.config.js extraSources (or the path in
+  cache.fingerprintInputs), with a contents entry for an environment value:
+    module.exports = { extraSources: [
+      { type: 'file', filePath: 'certs/push.pem' },
+      { type: 'contents', id: 'push-env', contents: process.env.PUSH_ENV ?? '' },
+    ] };
+  Values read in the plugin function itself, outside a callback, are traced.
+
+  AN EDIT INSIDE node_modules/ IS NOT SEEN. Editing a dependency's native
+  file in place leaves the key unchanged, so the next run installs the cached
+  app without the edit. Make the change a patch (patch-package's patches/, or
+  pnpm patch), or build it with \`--no-build-cache --remote-build local\`;
+  --no-build-cache alone can place the build on another machine, which
+  installs from the lockfile and builds without the edit. That fresh build is
+  stored under the unchanged key and handed to any cache provider, so every
+  worktree reuses it, edit included, until the dependency's version or
+  patches change; undo the edit with another --no-build-cache build.
+
+  A patch-package postinstall caches only when patch-package runs directly
+  with a literal patch directory and supported error flags, alone or in a &&
+  or ; chain (&& on Windows) with no directory change before it; other forms
+  make the fingerprint uncertain. On Windows, use a double-quoted literal path
+  without environment expansion.
+
+  If embedded config or a dependency reads a private Stim credential, or
+  project config enumerates an environment containing one, Stim declines to
+  cache the build; remove that credential from the build environment to
+  retry. The private workspace replay record keeps STIM_HOME and STIM_RUN_ID,
+  but neither is sent to a build worker as a fingerprint input. An approved
+  build worker receives the keyed environment values for install, prebuild
+  and compilation, without Stim's own access and setup credentials; project
+  build tools may print their environment in build logs. Inputs that cannot
+  be mapped safely to the worker refuse offload. If config only probes or
+  lists Git-ignored entries the worker cannot reproduce, Stim falls back
+  locally; list needed files or directories in cache.fingerprintInputs. If
+  worker cleanup cannot be confirmed, Stim retains the repository claim and
+  any build-slot and selected-engine claims: verify the worker and evaluator
+  groups stopped, then recover only the claim paths printed in the refusal.
+
+  On the first build after a fingerprint schema change, older entries miss.
+  A generated Expo native directory with a prebuild record from an earlier
+  Stim (including Stim 1.40's) gets one expo prebuild over it, recorded,
+  deleting nothing. A record this Stim cannot read, written by a newer Stim or
+  damaged, refuses with STIM_PREBUILD_FAILED: preserve any changes, move the
+  directory aside to a name that does not exist yet (for example mv ios
+  ios-2026-11-12) and retry. Builds in one Stim home share the workspace
+  native-run lock; separate Stim homes do not.
+
+  A KNOWN TREE REUSES VALIDATED OBSERVATIONS. A private $STIM_HOME/fingerprint
+  index keeps the inputs, environment and evaluator reads behind a key; a run
+  reuses a part only while its recorded inputs still match, and checks an
+  index hit in the background (a disagreement drops the record and warns; a
+  check still running three seconds after run end is cancelled). With
+  daemon.mode on, active workspaces are precomputed in low-priority children
+  when HEAD, the lockfile or the install stamp changes. Doctor and
+  post-prebuild checks compute without the index. Project-created detached
+  sessions require project-managed cleanup.
+
+THE KEY CAN MOVE MID-RUN
+  \`expo prebuild\` and \`pod install\` rewrite fingerprinted files, so the run
+  fingerprints again afterwards:
+
+    fingerprint dcbd8d.. -> 6564e2.. (after prebuild, pod install)
+    cache       hit 6564e2.. (post-prebuild/pod install key)
+
+  The artifact, the \`lastBuild\` record and any remote upload are stored under
+  the SECOND hash, the one the next run computes. The second line appears only
+  on a cold tree whose moved key another workspace had already stored; it
+  installs that entry instead of compiling. Both platforms fingerprint once
+  more after the compile: a change the build makes under node_modules/ or the
+  native directory moves the key the same way (\`(after Gradle)\`,
+  \`(after xcodebuild)\`). Any other input that changed while the build ran
+  (the app config or a config plugin after the first lookup, or another
+  source during the compile) means the artifact may not match the key, so
+  Stim installs what it built and stores nothing:
+
+    fingerprint expoConfig changed while the build ran, so the artifact may not match its key; the build will be installed but not cached
+
+  The one exempted config change is the ios.bundleIdentifier or
+  android.package that \`expo prebuild\` adds to a static app.json lacking
+  one. Stim also stores nothing when a later fingerprint cannot be computed.
+  In every skipped case nothing goes to the local cache, a provider or a
+  remote upload, and fingerprint and cacheKey are null in the result and
+  lastBuild (unavailable cache information, not an install failure). After a
+  config edit, the prebuild record never takes the edited hash, so the next
+  run regenerates a CNG directory from the edited config.
+
+A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
+  Stim hashes the app config instead, so the directory must come from that
+  config, and it records the fingerprint each of its prebuilds produced. On a
+  miss, an existing CNG directory with a current-schema record whose inputs
+  changed is updated in place with \`expo prebuild --no-clean\` (plain
+  \`expo prebuild\` before Expo SDK 57; with an unreadable expo version no
+  flag is passed, and SDK 57+ then regenerates it) before pods and the
+  compile. On iOS, \`pod install\` then always runs and reuses the existing
+  ios/Pods, so only changed pods are reinstalled:
+
+    prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
+    pods        prebuild updated ios/ in place -> installed with \`pod install\` (14s)
+
+  An offloaded build still regenerates the other machine's copy with --clean
+  and a full \`pod install\`, because deleting your local directory does not
+  reach it.
+
+  An in-place prebuild does not undo what earlier config wrote. Delete the
+  gitignored directory (\`rm -rf ios\` or \`rm -rf android\` in the workspace)
+  before the next build after removing a config plugin or an app config entry
+  a plugin turned into native settings, upgrading the Expo SDK or React
+  Native, renaming the app (expo.name), or when a config plugin fails or
+  duplicates its edit when run twice. The next build prints
+  \`ios/ absent -> generated\` and runs a full \`pod install\`. If you already
+  built after such a change, also pass --no-build-cache on that next build so
+  it stores over the stale artifact. A STIM_PREBUILD_FAILED over an existing
+  directory names this remedy. Hand edits under a gitignored ios/ or android/
+  survive an in-place prebuild unless a plugin rewrites them and are lost on
+  delete; put them in the app config (such as ios.appleTeamId) or a config
+  plugin. A committed native directory is hashed and never regenerated. After
+  a manual \`expo prebuild\` with a different config, delete the directory so
+  the next build generates it.
+
 IOS SCHEME SELECTION
-  Pass \`stim ios --scheme "App Staging"\` to select an exact shared Xcode
-  app scheme. Unknown names refuse with the available choices. This is the
-  Xcode scheme, not the app's URL scheme. Combine it with --configuration
-  when choosing both an app scheme and a build configuration.
+  \`stim ios --scheme "App Staging"\` selects an exact shared Xcode app
+  scheme (not the app's URL scheme); unknown names refuse with the available
+  choices. The ios.scheme setting names it once for the app; --scheme
+  overrides it per run. Without either, Stim keeps a scheme matching the
+  workspace/project name, or the sole non-test scheme, then checks the static
+  top-level name in app.json against Xcode's schemes; it never runs app config
+  or picks from an ambiguous list. If selection fails, pass --scheme, set
+  ios.scheme, or share the scheme in Xcode. Explicit schemes get their own
+  artifact keys, build locks and Xcode build directories; Stim finds the app
+  from Xcode's resolved build settings and refuses ambiguous products. The
+  older Expo buildCacheProvider tier is skipped for explicit schemes, since a
+  provider may key only on the fingerprint.
 
-  The ios.scheme setting names the scheme once for the app (guide settings);
-  --scheme overrides it per run, and both give the same keys below.
-
-  Without --scheme or ios.scheme, automatic selection is unchanged:
-  Stim keeps a scheme matching the workspace/project name, or the sole non-test
-  scheme. When neither identifies one, it also checks the static top-level name
-  in the app directory's app.json against Xcode's listed schemes. It does not
-  execute app config or choose an arbitrary scheme from an ambiguous list.
-  If selection fails, pass --scheme with an available name, set ios.scheme, or
-  share the app scheme in Xcode first.
-
-  Explicit schemes have separate artifact keys, shared-build locks, and Xcode
-  build directories. Stim identifies the resulting application from Xcode's
-  resolved build settings, even when the scheme and product names differ;
-  ambiguous products refuse rather than installing another app. Local and
-  configured Stim cache providers use the scheme-specific key. The older Expo
-  buildCacheProvider tier is skipped for explicit schemes because a provider
-  may key only on the fingerprint and return another scheme's app. Omitting
-  both --scheme and ios.scheme retains the existing cache keys and provider
-  behavior.
-
-AN ARTIFACT THE DEVICE ALREADY HOLDS IS NOT INSTALLED AGAIN
-  Both platforms store the artifact verbatim, so its hash is its identity.
-  Before installing, Stim compares the artifact it is about to install with
-  the one the device already has. On iOS it hashes both bundles: the
-  \`simctl get_app_container\` bundle and the one about to be installed.
-  Byte-identical means the install is skipped. The phase still reports the
-  cost of proving that identity, but avoids the ~43s a 400MB APK can cost to
-  copy and install over USB.
-
-  On Android the proof is one \`adb shell\` call that returns the installed
-  APK's path, size, and the SHA-256 of its tail: the v2 or v3 signing block,
-  the central directory, and the end record. That tail carries the signed
-  digests of every other byte, and Android verified them when it installed
-  the APK. Stim verifies the local APK against the same digests once, with
-  \`apksigner verify\`, and keeps the size and tail digest in
-  \`apk-signed-tail.json\` beside the APK in its build cache entry (stored with
-  the build; an older entry gets it on first use). The same size and tail
-  digest mean the same file, on an owned emulator, an adopted one, a
-  \`--device\` phone and a plain rerun. A different size or tail digest
-  installs without hashing the whole APK. An APK outside a build cache entry,
-  one without a v2 or v3 signing block, an apksigner that is missing or fails,
-  and a device whose \`tail\` or \`stat\` does not answer as expected fall back
-  to \`pm path\` then \`sha256sum\` of the whole installed APK.
-
-    install     unchanged (emulator-5584 already has this build) (0.4s)
-
-  On iOS the install line names the identity proof separately from the Expo
-  dev-client simulator writes, so a slow simulator command is never charged
-  to an install that did not run. Those writes run only after a real install
-  or for a scheme approval the device record lacks (\`stim guide facts
-  devmenu\`), so a skipped rerun usually prints no second line:
+INSTALL AND LAUNCH
+  Both platforms store the artifact verbatim, so its hash is its identity,
+  and an artifact the device already holds is not installed again. Stim proves
+  identity first (on iOS by hashing both bundles; on Android from the APK's
+  signed tail, verified once with apksigner and kept in apk-signed-tail.json
+  beside the cached APK, else \`pm path\` and \`sha256sum\` of the whole
+  installed APK):
 
     install     unchanged (stim-app already has this build) (0.4s)
     install     dev client prepared (0.9s)
 
-  The skip needs PROOF. A package that is not installed, a split install, a
-  device that answers neither probe (no \`tail\` and no \`sha256sum\`), and any
-  adb or simctl failure all read as
-  "cannot determine", and the run installs exactly as it always did. A release
-  run swaps this workspace's JS into a COPY of the artifact, which is a
-  different artifact and is therefore always installed.
+  The second line is the Expo dev-client simulator setup, which runs only
+  after a real install or for a scheme approval the device record lacks
+  (\`stim guide facts devmenu\`). Without proof (not installed, a split
+  install, a probe or tool failure) the run installs as always. A release run
+  swaps this workspace's JS into a copy of the artifact, so it always
+  installs. --json carries installSkipped.
 
-  \`--json\` carries installSkipped so a caller can tell a skipped run from an
-  installed one.
-
-A RUNNING APP IS RESTARTED, LIKE XCODE'S RUN
-  Before it launches, \`ios\` and \`android\` read the device's process list.
-  When the app is already running, from an earlier run or after an install
-  that was skipped, Stim stops it and launches it fresh: \`simctl launch
-  --terminate-running-process\` on a simulator (a separate \`simctl
-  terminate\` when the app opens through a URL), \`am force-stop\` on an
-  emulator or an \`android --device\` phone. The new process requests its bundle, so launch verification has real
-  evidence instead of an old process that fetched nothing. In-app state from
-  the previous session does not survive. The launch line says so:
+  A running app is restarted, like Xcode's Run: Stim stops it and launches it
+  fresh, so launch verification sees a new bundle request. In-app state from
+  the previous session does not survive:
 
     launch      com.example.app restarted running app (was pid 4242) (0.9s)
 
-  A stop that fails refuses the launch rather than reusing the old process.
-  When a simulator's process list cannot be read, Stim launches with
-  \`simctl launch --terminate-running-process\`, which replaces any running
-  copy. When an Android device's cannot be read, Stim launches with
-  \`am start -S\`, which force-stops the app first; an app without a
-  launcher activity gets a best-effort \`am force-stop\` before \`monkey\`.
-  Neither claims a restart. An iPhone run (\`ios --device\`) needs no extra
-  step: its collector launches with devicectl's \`--terminate-existing\`.
-  Remote targets launch through \`agent-device open --relaunch\`.
+  A stop that fails refuses the launch. When the process list cannot be
+  read, Stim launches with a flag that replaces any running copy and claims no
+  restart. \`ios --device\` relaunches through devicectl, and remote targets
+  through \`agent-device open --relaunch\`.
 
-RUNTIME STATE AND BUILD INPUTS
-Runtime state is stored outside the project tree under
-$STIM_HOME/workspaces/<project>--<digest>/ (default ~/.stim/workspaces/).
-The aggregate run counters \`stats\` prints live beside it in
-$STIM_HOME/stats.json, one bucket per project and platform plus a machine-wide
-one, and the last 10 successful runs per project, platform and cache outcome
-(plus the last 10 that set up their device) that size \`status\`'s build estimate. The running build itself is the
-activeBuild key of the workspace's state.json, cleared when the run exits.
-No .gitignore entry is created or required.
-Native preparation can change project files: expo prebuild generates native
-sources, and pod install can update Podfile.lock. Review those changes before
-committing. The shared caches need no project-file edits. The defaults below can be changed
+RUNTIME STATE
+  Runtime state lives outside the project tree under
+  $STIM_HOME/workspaces/<project>--<digest>/ (default ~/.stim/workspaces/).
+  The counters \`stats\` prints live in $STIM_HOME/stats.json, one bucket per
+  project and platform plus a machine-wide one, with the last 10 successful
+  runs per project, platform and cache outcome (plus the last 10 that set up
+  their device) that size \`status\`'s build estimate. The running build is
+  the activeBuild key of the workspace's state.json, cleared when the run
+  exits. No .gitignore entry is needed. expo prebuild generates native
+  sources and pod install can update Podfile.lock: review those changes
+  before committing.
+
+  What Stim adds to each build (Xcode compilation cache, Gradle build cache,
+  ccache, the shared Metro store), doctor's build checks and the source
+  checkout repairs of doctor --fix: stim guide lifecycle build-setup.
+
+OPTIONAL CACHE WARM-UP FOR REPEATED NATIVE WORK
+  When several native worktrees are coming, build the source checkout once to
+  seed the shared caches before warming the linked worktrees. Skip this for
+  one-off or JavaScript-only work. For local simulator or emulator work, run
+  these in the source checkout's app directory, following the ownership and
+  consent rules in guide agent:
+
+    stim doctor --platform ios        # or: --platform android
+    stim start
+    stim ios                          # or: stim android
+    stim stop`,
+    },
+    'build-setup': {
+      summary: 'compiler, Gradle and Metro caches Stim adds, Android CAS, doctor build checks and repairs',
+      body: () => `WHAT STIM ADDS TO EACH BUILD
+The shared caches need no project-file edits. The defaults below can be changed
 with machine or project optimization settings; see \`guide settings\`:
 
   ios      xcodebuild carries COMPILATION_CACHE_ENABLE_CACHING, a shared
@@ -2110,267 +2276,7 @@ outside the checkout and configured custom launchers. Shared ccache entries and
 source files are preserved. Its cache-lock check cannot detect --no-build-cache,
 release-swap fallback, or direct Gradle builds; stop all native builds and keep
 them stopped until repair finishes.
-Run it before copying the checkout into worktrees.
-
-THE BUILD CACHE HAS THREE LEVELS
-  1. Stim's own, on this machine: a directory under ~/.stim shared by
-     every worktree, keyed on Stim's fingerprint of the native inputs.
-     Free, instant, offline, and the only level a project without any
-     provider has.
-  2. The project's own cache provider, on ANY project including bare React
-     Native: \`cache.provider\` in the settings, a module implementing the
-     stim/plugin cache-provider contract (see \`guide settings\`). Consulted only when
-     level one misses, and its hit is stored into level one before install.
-     The same contract serves the Metro transform cache.
-  3. On an EXPO project only, EAS when the project configures it through
-     Expo (\`expo.buildCacheProvider\` -- "eas").
-     Consulted only when levels one and two miss, bounded so a slow or expired
-     remote cannot stall the loop, and a hit is copied into level one on the
-     way past so the next workspace on this machine gets it for free. After a
-     build, the result is stored locally AND handed to both providers, which
-     run independently. An ABI-targeted Android Debug build skips this Expo
-     tier because its run-options contract cannot distinguish ABIs; levels one
-     and two remain ABI-keyed and active.
-
-  The "eas" tier needs eas-build-cache-provider in the app and an installed
-  eas-cli in the app or on PATH. Stim runs its fixed EAS CLI commands without
-  loading the provider SDK into the caller. Fingerprint generation uploads
-  fingerprint metadata to EAS. Fingerprint and transfer commands share one deadline per phase; timeout or
-  cancellation stops that phase's CLI process before returning.
-  Stim never installs eas-cli during cache lookup. A custom Windows batch
-  launcher needs a project eas-cli installation so Stim can stop Node directly.
-
-  Stim never configures a provider and never suggests changing one: a
-  project without one is a perfectly ordinary local-only project (doctor does
-  not ask for one either -- a provider only serves builds run OUTSIDE Stim).
-
-  A provider that fails to load, times out, or errors produces ONE note per
-  failure class and the run continues on the local cache. \`gc\` reports,
-  trims, and clears local caches only: the provider contract has no delete
-  operation, so no local command can remove data a team or CI system shares.
-
-  WHAT THE KEY COUNTS. Stim fingerprints evaluated app config and autolinking,
-  native build scripts and their relevant environment, tracked native folders,
-  patches, native files of linked, local, git and file dependencies, and
-  package.json install script text and scripts they call by name (not files
-  they read; reinstall on edit).
-  Registry packages count by their identity. Version fields, EAS configuration
-  and Metro-bundled JavaScript are excluded. fingerprint.config.js extraSources
-  applies unless cache.fingerprintInputs is set to an array of app-relative
-  paths; even an empty array overrides it. Other fingerprint.config.js options
-  do not apply; stim doctor reports them.
-  CALLBACK-ONLY INPUTS. Expo's getConfig does not run the callbacks a config
-  plugin registers on mods (withDangerousMod, withXcodeProject and the like).
-  An environment variable or file a plugin reads only inside such a callback,
-  at prebuild time, is not traced, so changing it does not change the key.
-  Declare it: add a file or dir entry to fingerprint.config.js extraSources
-  (or the path to cache.fingerprintInputs), and for an environment value add a
-  contents entry that reads it when the config loads:
-    module.exports = { extraSources: [
-      { type: 'file', filePath: 'certs/push.pem' },
-      { type: 'contents', id: 'push-env', contents: process.env.PUSH_ENV ?? '' },
-    ] };
-  Values and files read in the plugin function itself, outside a callback,
-  are traced without a declaration.
-  If embedded config or a dependency reads a private Stim credential, or
-  project config enumerates an environment containing one, Stim declines to
-  cache the build. Remove that credential from the build environment to retry.
-  The private workspace replay record keeps STIM_HOME and STIM_RUN_ID, but
-  neither is sent to a build worker as a fingerprint input.
-  A patch-package postinstall caches only when patch-package runs directly
-  with a literal patch directory and supported error flags, alone or in a &&
-  or ; chain (&& on Windows) with no directory change before it.
-  Other forms make the fingerprint uncertain.
-  On Windows, use a double-quoted literal path without environment expansion.
-
-  On the first build after this change, older build-cache entries miss. If a
-  generated Expo native directory has a prebuild record from an earlier Stim
-  (including Stim 1.40's), Stim runs expo prebuild over it once and records the
-  result; it deletes nothing. A record this Stim cannot read, written by a newer
-  Stim or damaged, refuses with STIM_PREBUILD_FAILED: preserve any changes, move
-  the directory aside to a name that does not exist yet (for example mv ios
-  ios-2026-11-12) and retry. A tracked native directory is
-  never regenerated. Builds in one Stim home share the
-  workspace native-run lock; separate Stim homes do not share that lock.
-
-  An approved build worker receives the keyed environment values for install,
-  prebuild and compilation. Project build tools may print their environment in
-  build logs. Stim removes its own access and setup credentials from the worker's
-  build environment. Inputs that cannot be mapped safely to the worker refuse offload.
-  If config only probes or lists Git-ignored entries the worker cannot reproduce,
-  Stim falls back locally; list needed files or directories in
-  cache.fingerprintInputs to key and transfer their contents.
-  If worker cleanup cannot be confirmed, Stim retains the repository claim and
-  any build-slot and selected-engine claims. Verify the worker and evaluator groups stopped,
-  then recover only the claim paths printed in the refusal.
-
-  AN EDIT INSIDE node_modules/ IS NOT SEEN. Editing a dependency's native file
-  in place (node_modules/<pkg>/ios, android, cpp, a podspec or build.gradle)
-  leaves the key unchanged, so the next run installs the cached app without
-  the edit. Make the change a patch (patch-package's patches/, or pnpm patch,
-  whose patches the fingerprint hashes), or build it with
-  \`--no-build-cache --remote-build local\`. --no-build-cache alone can still
-  place the build on another machine, which installs dependencies from the
-  lockfile and so builds without the edit. The fresh build is stored under the
-  unchanged key in the machine-wide cache and handed to any cache provider, so
-  every worktree reuses it, edit included, until the dependency's version or
-  patches change; undo the edit with another --no-build-cache build.
-
-  A KNOWN TREE REUSES VALIDATED OBSERVATIONS. Stim keeps a private
-  $STIM_HOME/fingerprint of the inputs, environment and evaluator reads
-  behind a key. A later run reuses a part only while its recorded inputs still
-  match; opaque parts run again. An index hit is checked in the background. A
-  disagreement drops the record and warns. At run end, a check still running
-  after three seconds is cancelled and its subprocess cleanup is joined.
-  Cleanup proof covers evaluator process groups. Project-created detached
-  sessions require project-managed cleanup.
-
-  With daemon.mode on, Stim can precompute active workspaces in low-priority
-  children when HEAD, lockfile or the install stamp changes. Changed inputs or
-  environment invalidate reused parts. Doctor and post-prebuild checks compute
-  without the index.
-
-  A MISS EXPLAINS ITSELF. Each local cache entry keeps the per-source hashes
-  of its fingerprint (hashes only, pruned with the entry). Before compiling,
-  Stim compares the sources it is about to store with a baseline: the entry
-  this workspace's last build of the same platform used, else the newest one
-  another worktree of the same project used. It prints one line:
-
-    cache       miss: native dependency added: expo-clipboard (+2 more)
-
-  records the reason as lastBuilds.<platform>.missReason in status --json
-  (see \`guide facts status\`), and writes the changed sources (capped at 20
-  names) to the build log as a fingerprint_diff record. With no baseline the
-  line says there was nothing to compare with. status --json also lists each
-  platform's last 10 runs in builds.<platform>, with their result, cache
-  outcome, miss reason, phase timings and diagnostics, so a hit that turned
-  into a miss shows which run changed what.
-
-  THE KEY CAN MOVE MID-RUN, and the run says so in two facts rather than two
-  explanations. \`expo prebuild\` and \`pod install\` rewrite fingerprinted
-  files while they work, so the run fingerprints again afterwards:
-
-    fingerprint dcbd8d.. -> 6564e2.. (after prebuild, pod install)
-    cache       hit 6564e2.. (post-prebuild/pod install key)
-
-  The first line means the artifact, the \`lastBuild\` record and any remote
-  upload are stored under the SECOND hash -- the one the next run in this tree
-  computes, and therefore the one it looks up. The second line only appears on
-  a tree that was COLD: the first lookup ran on the pre-prebuild hash and
-  could not find an entry another workspace had already stored under the
-  post-prebuild one, so re-resolving under the moved key installs it instead
-  of compiling beside it. No second line means nothing was found there and the
-  run compiles.
-
-  A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY: Stim
-  hashes the app config instead, so the directory must come from that config.
-  Stim records the fingerprint each of its prebuilds produced in the
-  workspace state. On a miss, an existing CNG directory with a current-schema record whose
-  inputs changed is updated in place with \`expo prebuild
-  --no-clean\` (plain \`expo prebuild\` before Expo SDK 57, whose CLI keeps
-  the directory by default and has no --no-clean) before pods and the
-  compile, so a stale directory is never built and stored under the new key.
-  When Stim cannot read the installed expo version it passes no flag, and
-  SDK 57 and later then delete and regenerate the directory. On iOS,
-  \`pod install\` then always runs and reuses the existing ios/Pods, so only
-  changed pods are reinstalled:
-
-    prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
-    pods        prebuild updated ios/ in place -> installed with \`pod install\` (14s)
-
-  A build offloaded to another machine still regenerates that machine's copy
-  with --clean and a full \`pod install\`, because deleting your local
-  directory does not reach it.
-
-  An in-place prebuild reapplies the current app config and config plugins
-  over the existing directory; it does not undo what earlier config wrote.
-  Delete the gitignored directory yourself (\`rm -rf ios\` or
-  \`rm -rf android\` in the workspace) before the next build after a change
-  that has to take something out of it or needs a fresh template:
-    - removing a config plugin, or an app config entry a plugin turned into
-      native settings (a permission, entitlement, URL scheme, Info.plist or
-      AndroidManifest entry, an extra target or Gradle/Podfile property)
-    - upgrading the Expo SDK or React Native (Expo copies its native template
-      only into a missing directory)
-    - renaming the app (expo.name), when the Xcode project and target names
-      should follow
-    - a config plugin that fails or duplicates its edit when it runs twice
-  The next build then prints \`ios/ absent -> generated\` and runs a full
-  \`pod install\`. If you already built after such a change, the stale
-  build is cached under the current fingerprint, and deleting the directory
-  does not change that key: also pass --no-build-cache on that next build so
-  it compiles from the fresh directory and stores over the stale artifact. A
-  STIM_PREBUILD_FAILED over an existing directory names this remedy. Hand
-  edits under a gitignored ios/ or android/ (for example a signing team set in
-  Xcode) survive an in-place prebuild unless a plugin rewrites them, and are
-  lost when the directory is deleted; put them in the app config, such as
-  ios.appleTeamId, or a config plugin. A committed native directory is hashed
-  into the key and never regenerated. The record only covers prebuilds Stim
-  ran: after a manual \`expo prebuild\` with a different config, delete the
-  directory so the next build generates it.
-
-  Both platforms fingerprint once more after the compile. A change the build
-  itself makes to a fingerprinted file under node_modules/ or the native
-  directory moves the key the same way, printed as \`(after Gradle)\` or
-  \`(after xcodebuild)\`. Any other input that changed while the build ran
-  -- the app config or a config plugin at any point after the first lookup,
-  or any other source during the compile -- means the artifact may not match
-  the key, so Stim installs what it built and stores nothing. The one config
-  change exempted is the ios.bundleIdentifier or android.package that
-  \`expo prebuild\` adds to a static app.json that lacks one:
-
-    fingerprint expoConfig changed while the build ran, so the artifact may not match its key; the build will be installed but not cached
-
-  The prebuild record never takes a hash that includes the edit, so the next
-  run regenerates a CNG directory from the edited config and compiles it
-  instead of reusing the stale one. An edit under node_modules/ or the native
-  directory during the compile cannot be told apart from the build's own
-  writes and moves the key. Stim also skips storing when the fingerprint
-  after prebuild, pod install or the compile cannot be computed. In every
-  skipped case nothing goes to the local cache, the cache provider or a
-  remote upload, fingerprint and cacheKey are null in the result and
-  lastBuild, and the old key is not reused. These null fields mean
-  unavailable cache information, not an install failure.
-
-WHAT MAKES THE CACHE ACTUALLY HIT: .FINGERPRINTIGNORE
-  Every entry is keyed on what the tree hashes, so two workspaces share an
-  entry only when they hash alike. A file that changes without changing the
-  BUILD is what breaks that, and it fails silently -- a cache that never hits
-  looks exactly like a cache that is not there.
-
-  Stim excludes certain generated build directories, local tool state and signing files
-  from native tree walks. Examples include DerivedData, xcuserdata, .gradle,
-  .idea, local.properties, .expo, .git, *.keystore, *.p12 and
-  *.mobileprovision. debug.keystore and files under src/*/assets and src/*/res
-  remain eligible. Registry packages count by identity rather than by walking
-  node_modules. Stim counts ios/main.jsbundle and ios/assets only when Git
-  tracks them. A project does not repeat these exclusions.
-  Everything else is the project's call, including a lockfile whose checksums
-  embed machine paths -- ignoring a path any project might read turns a slow
-  build into a wrong one.
-
-  \`.fingerprintignore\` at the project root (same syntax as .gitignore) is the
-  answer. Put in it only what genuinely cannot change the native build: a
-  generated report, a local env file, a lockfile that embeds absolute machine
-  paths. Not \`ios/Podfile.lock\`: its checksum of a podspec that names the
-  checkout's path (the precompiled ExpoModulesCore) changes with the path, and
-  the fingerprint counts that checksum as the checksum of the podspec with the
-  path left out, so checkouts of one commit that each ran \`pod install\` get
-  one key. It does so only for a checksum that equals the sha1 of the pod's
-  file in ios/Pods/Local Podspecs, so any other change to the podspec, or to
-  the lock, still changes the key.
-  Never ignore a real native input -- a Podfile, a gradle file, the app config
-  -- to force a hit: that trades a slow build for a wrong one.
-
-
-  \`stim doctor\` recomputes the current fingerprint and reports inputs it
-  cannot safely evaluate or offload. Its determinism and worktree parity checks
-  run project config and autolinking in an isolated child, so run doctor only
-  in a checkout whose project code you trust. The parity check makes a
-  temporary git worktree of HEAD; before it runs, doctor removes the leftover
-  ones of ended Stim processes and unregisters them in the repository they
-  were created for. Untracked, non-gitignored native files can
-  move the key on one machine and not another.`,
+Run it before copying the checkout into worktrees.`,
     },
     concurrency: {
       summary:
@@ -2867,17 +2773,22 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   normal.`,
     },
     options: {
-      summary:
-        'every flag per command, Android variants and flavors, the per-run simulator model, runtime and system image',
-      body: () => `THE OPTION SURFACE, IN FULL
+      summary: 'common runs, every flag, slots, simulator model, runtime, system image, Android variants',
+      body: () => `COMMON RUNS
+    stim ios --slot phone                         another iPhone simulator
+    stim ios --slot tablet --device-type "iPad Pro 13-inch (M5)"
+    stim ios --slot hardware --device <udid>      a connected iPhone
+    stim android --slot second-phone
+    stim ios --device-type "iPad Pro 13-inch (M5)" --runtime 26.5
+    stim android --device-profile pixel_tablet
+    stim android --variant productionDebug        one product flavor
+    stim logs --slot tablet --source device
+    stim stop --slot tablet
+
+THE OPTION SURFACE
   start           --json --wait <seconds> --remote --reset-cache
   ios             --remote-build <local|auto|remote|remote-only|name> --slot <name> --json --plan --no-metro-check --no-build-cache --scheme <name> --configuration <name> --device-type <name> --runtime <version> --install-runtime --simulator-app <xcode|siniulator|stim-desktop|none> --device [udid] --wait <seconds> --no-wait --remote <eas|proxy|local|auto|remote|remote-only|machine>
   android         --remote-build <local|auto|remote|remote-only|name> --slot <name> --json --plan --no-metro-check --no-build-cache --variant <name> --system-image <id> --device-profile <id> --device [serial] --wait <seconds> --no-wait --remote <proxy|eas|local|auto|remote|remote-only|machine>
-  ios/android --wait bounds owned-device slot waits (without it, up to 90
-  minutes while the devices ahead are listed), or physical leases with
-  --device (default 60s). Remote targets do not join this local
-  slot queue. --no-wait refuses a full/queued owned
-  slot at once; its existing physical lease bypass is unchanged.
 
   reload          [ios|android] --json
   device          lock <ios|android> [id] --slot <name> --for <duration> --wait <seconds> --json;
@@ -2895,59 +2806,147 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   worktree add     -b <branch> --refresh <path> [<commit-ish>]
   worktree warm    --refresh; remove [path] --force
 
-  DEVICE SLOTS
-  Use --slot <name> on ios or android to keep any number of simulators,
-  emulators, or physical devices in the same workspace. Names are reusable
-  identities, not models: two slots can request identical models. A slot has
-  one target per platform. Omitting the flag selects default and preserves
-  the workspace's existing assignment.
+  ios/android --wait bounds owned-device slot waits (without it, up to 90
+  minutes while the devices ahead are listed), or physical leases with
+  --device (default 60s). Remote targets do not join this local slot queue.
+  --no-wait refuses a full/queued owned slot at once; its existing physical
+  lease bypass is unchanged.
 
-    stim ios --slot phone
-    stim ios --slot tablet --device-type "iPad Pro 13-inch (M5)"
-    stim ios --slot hardware --device <udid>
-    stim android --slot second-phone
-    stim logs --slot tablet --source device
-    stim stop --slot tablet
+  The surface is deliberately small. Project-specific knowledge (release
+  builds, variants, device targets) belongs in a script the repo owns, not in
+  a new flag.
+
+  Each command's --help lists these flags. The rest of this section covers
+  rules --help cannot: slots, the device selectors and Android variants.
+  Worktree add and warm, including the warm lock line: stim guide lifecycle
+  worktrees.
+
+DEVICE SLOTS
+  --slot <name> on ios or android keeps any number of simulators, emulators
+  or physical devices in the same workspace. A name is a reusable identity, not a
+  model: two slots can request identical models. A slot has one target per
+  platform; omitting the flag selects default and keeps the workspace's
+  existing assignment. Names use 1-64 letters, digits, underscores or
+  hyphens, starting with a letter or digit; reserved object-property names
+  and web are refused. Named slots support local devices and hosted iOS
+  simulators; eas/proxy sessions use the default slot.
 
   All slots share this workspace's Metro server and build cache. Native CLI
   runs serialize workspace mutations; a waiting run can wait up to 30 minutes
-  and prints what it waits for. \`stop --slot\` interrupts a build only for
-  its own slot or when it stops the workspace's only device (see STOP DURING
-  A BUILD).
-  Named slots support local devices and hosted iOS simulators; eas/proxy sessions use the default slot.
-  Names use 1-64 letters, digits, underscores or hyphens, starting with a letter
-  or digit. Reserved object-property names and web are refused.
+  and prints what it waits for. status reports named devices under slots and
+  counts their memory. Device caps count every slot, and recycling uses one
+  model/runtime-matched pool per platform with oldest-first eviction.
 
   stop --slot shuts down that slot's owned devices and releases its leases,
-  retaining Metro and sibling slots. stop --slot default targets only the
-  workspace's default device, the same one ios/android address with no
-  --slot and status reports with no [slot] label; it never touches a remote
-  session even though remote sessions use the default slot. stop --slot web
-  closes only the owned Chrome from stim web. A slot the workspace has not
-  recorded is refused with STIM_BAD_ARG and the list of its slots; nothing is
-  stopped. A slot whose first build is still running counts as recorded, and
-  that build is interrupted. Plain stop handles the whole workspace.
-  status reports named devices under slots and counts their memory. Device
-  caps count every slot. Recycling uses the same model/runtime-matched pool
-  for every slot, with one shared cap per platform and oldest-first eviction.
+  retaining Metro and sibling slots. It interrupts a build only for its own
+  slot or when it stops the workspace's only device (see STOP DURING A
+  BUILD); a slot whose first build is still running counts as recorded.
+  stop --slot default targets only the workspace's default device, the one
+  ios/android address with no --slot and status shows with no [slot] label;
+  it never touches a remote session. stop --slot web closes only the owned
+  Chrome from stim web. A slot the workspace has not recorded is refused with
+  STIM_BAD_ARG and the list of its slots; nothing is stopped. Plain stop
+  handles the whole workspace.
 
-  When slots coexist, a Debug launch counts a Metro bundle delivery as proof
-  only when it is attributable to that launch's device. On macOS, Metro records
-  which simulator app process requested an iOS bundle (through lsof), so each
-  simulator slot proves its own launch. Any other delivery (Android, a physical
-  iPhone, or a simulator request lsof could not resolve) proves the launch only
-  while no other slot of the same platform is running: a booted owned device,
-  a log collector or a device lease. stop --slot <name> ends all three.
-  Otherwise the launch reports unverified with "not provably to this device":
-  check the reported device directly. Release verification still checks its
-  process. reload ios/android addresses matching Metro peers across slots; it
-  is not a single-slot reload.
+  With slots side by side, a Debug launch counts a Metro bundle delivery as
+  proof only when it is attributable to that launch's device. On macOS, Metro
+  records which simulator process requested an iOS bundle (through lsof), so
+  each simulator slot proves its own launch. Any other delivery (Android, a
+  physical iPhone, or a request lsof could not resolve) proves the launch
+  only while no other slot of the same platform is running: a booted owned
+  device, a log collector or a device lease, all three ended by stop --slot.
+  Otherwise the launch reports unverified with "not provably to this
+  device": check the reported device directly. Release verification still
+  checks its process. reload ios/android addresses matching Metro peers
+  across slots; it is not a single-slot reload.
 
-  That is the whole surface today, and it is deliberately small. It can grow
-  when a flag is genuinely the best answer -- but project-specific knowledge
-  (release builds, variants, device targets) belongs in a script the repo owns,
-  not in a flag here.
+DEVICE MODEL, RUNTIME AND SYSTEM IMAGE
+  ios --device-type <name> and --runtime <version> choose the model and iOS
+  version of the simulator this workspace owns, so a ticket that says
+  "happens on iPad on iOS 26.5" is reproduced without writing .stim.json.
+  android --system-image <id> takes the sdkmanager package id
+  ("system-images;android-36;google_apis;arm64-v8a"), and --device-profile
+  <id> the hardware profile as \`avdmanager list device -c\` spells it
+  ("pixel_tablet", "pixel_fold"). Each overrides its setting (ios.deviceType,
+  ios.runtime, android.systemImage, android.deviceProfile) for that one run,
+  as --configuration overrides ios.configuration. The --json payload reports
+  what the device actually uses: deviceType and runtime on iOS, systemImage
+  and deviceProfile on Android, settings-driven runs included.
 
+  A name that is not INSTALLED here, or a blank value, refuses with
+  STIM_BAD_ARG before anything is created and lists the installed names. For
+  --device-type that means the models an installed runtime can create (not
+  everything \`xcrun simctl list devicetypes\` prints), narrowed to the one
+  runtime when --runtime also resolved, which catches a pair like
+  \`--device-type "iPhone 8" --runtime 26.5\`. --runtime takes a version
+  (\`26.5\`) or a full name (\`iOS 26.5\`), exactly. The exception is an
+  Android system image for this machine's ABI while android.installImages is
+  auto (the default): \`stim android\` installs it with sdkmanager, printing an
+  \`image\` line, as it does
+  system-images;android-36;google_apis;<host ABI> when no image is installed
+  at all (license, disk and locking rules: \`stim guide settings\`). \`stim
+  doctor\` reports a missing image as a note (android-system-image), and
+  \`stim doctor --fix --platform android\` installs it right away.
+
+  These flags describe a device that does not exist yet. When this workspace
+  ALREADY owns a simulator and --device-type names a different model, or
+  --runtime a different iOS version, Stim refuses rather than booting the
+  wrong one: give the new device its own --slot, or reap the current one with
+  \`stim worktree remove\` (or \`stim gc\`) and run \`stim ios\` again.
+  --device-profile refuses the same way for an AVD of another profile. An
+  explicit --system-image that names another image than this workspace's AVD
+  refuses too, unless that AVD never finished a boot (for example one made
+  from an image its profile cannot boot): Stim then deletes it through
+  owned-device teardown and creates the requested one. The ios.runtime and android.systemImage settings apply at
+  creation only. --device-profile pixel_fold or resizable on an image without
+  foldable support (SupportPixelFold in its advancedFeatures.ini) refuses
+  with STIM_BAD_ARG before anything is created and names an installed image
+  that has it.
+
+  On an eas/proxy run (--remote, ios.remote or android.remote), --runtime,
+  --system-image and --device-profile refuse with STIM_BAD_ARG, because the
+  backend picks them. The ios.deviceType, ios.runtime, android.systemImage
+  and android.deviceProfile settings do not refuse there; the run ignores
+  them, even on eas, which honors only the --device-type flag. Proxy also
+  refuses --device-type; eas passes it to \`eas simulator:start --device\`,
+  unchecked against local runtimes, and refuses with STIM_BAD_ARG when
+  eas-cli is older than 22.2.0. A recorded EAS session still running another
+  model refuses with STIM_REMOTE_DEVICE_MISMATCH; one that ended is replaced
+  on the requested model. A named hosting Mac honors the selectors with its
+  own installed choices; an unavailable choice is STIM_HOSTING_REFUSED (see
+  hosted-ios and hosted-android).
+
+  \`stim ios --runtime 26.5 --install-runtime --remote local\` installs that
+  missing iOS runtime with Xcode, then continues the run; use
+  \`--remote <mac>\` for a named approved hosting Mac, including from Linux.
+  ios.autoInstallRuntime (default false) opts in for an explicit ios.runtime
+  or --runtime. It needs an exact major.minor[.patch] version, about 8-10 GB
+  of download and at least 20 GB free on the simulator volume. Installs are
+  serialized per Stim home and take a build slot; status shows the install
+  phase. Automatic placement, eas/proxy and physical-device runs do not
+  install runtimes: choose --remote local or one named Mac first. Without
+  opt-in a missing runtime still refuses, and Xcode's error is kept for an
+  unavailable version (Xcode Settings > Components lists them). Installed
+  versions appear in stim doctor and \`xcrun simctl list runtimes\`.
+  Runtimes are shared Xcode components, not Stim-owned devices: Stim never
+  prunes them; remove them in Xcode Settings > Components once no workspace
+  needs them.
+
+ANDROID VARIANTS
+  \`android --variant productionDebug\` runs \`assembleProductionDebug\`,
+  installs the APK from apk/production/debug/ and keys the build cache on the
+  variant. It overrides the android.variant setting; with neither, the plain
+  \`assembleDebug\` flow is unchanged. The --json payload's \`variant\` reports
+  what was built (null for the default). When neither is set and
+  android/app/build.gradle declares more than one product flavor, \`android\`
+  refuses BEFORE Gradle runs and names the debug variants to choose from,
+  because \`assembleDebug\` would build every flavor. That parse is
+  best-effort: flavors from a variable, a loop or an applied script are not
+  detected, and such a project builds as before.`,
+    },
+    worktrees: {
+      summary: 'worktree add and warm: cloning, --refresh, the lock, what it copies',
+      body: () => `WORKTREE ADD AND WARM
   \`stim worktree add [-b <branch>] <path> [<commit-ish>]\` runs
   \`git worktree add\` with those arguments from the current directory, then
   the warm, and prints which way it created the worktree. Where it can, it
@@ -3176,113 +3175,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   leaves that entry and its ownership claims in place with recovery instructions.
   A completed copy is not proof that dependencies match this branch. Follow
   any lockfile remedies before building, and install missing dependencies
-  with the project's package manager when the source has none to copy.
-
-  \`android --variant <name>\` selects the gradle variant to assemble and
-  install on a project with product flavors -- \`--variant productionDebug\`
-  runs \`assembleProductionDebug\`, finds the APK in apk/production/debug/ and
-  keys the build cache on the variant. It overrides the android.variant
-  setting (see \`guide settings\`), which is the app-level default; unset,
-  the plain \`assembleDebug\` flow is unchanged. The --json payload's
-  \`variant\` field reports what was built (null for the default).
-  When neither is set and android/app/build.gradle declares more than one
-  product flavor, \`android\` refuses BEFORE gradle runs and names the debug
-  variants to choose from, because \`assembleDebug\` would build every flavor
-  and leave nothing to pick from. That parse is best-effort: flavors built
-  from a variable, a loop, or an applied script are not detected, and such a
-  project builds as before.
-
-  \`ios --device-type <name>\` and \`ios --runtime <version>\` choose the
-  MODEL and the iOS version of the simulator this workspace owns --
-  \`--device-type "iPad Pro 13-inch (M5)" --runtime 26.5\` is how a ticket that
-  says "happens on iPad on iOS 26.5" gets reproduced without writing a
-  \`.stim.json\`. \`android --system-image <id>\` is the Android half, taking
-  the sdkmanager package id
-  ("system-images;android-36;google_apis;arm64-v8a"), and
-  \`android --device-profile <id>\` picks the Android hardware profile, as
-  \`avdmanager list device -c\` spells it: "pixel_tablet" for a tablet,
-  "pixel_fold" for a foldable. Each overrides its setting (ios.deviceType,
-  ios.runtime, android.systemImage, android.deviceProfile) for that one
-  invocation, exactly as \`--configuration\` overrides ios.configuration.
-
-  \`stim ios --runtime 26.5 --install-runtime --remote local\` installs that
-  missing iOS runtime with Xcode, then continues the run. Use
-  \`--remote <mac>\` for a named approved hosting Mac, including from Linux.
-  ios.autoInstallRuntime enables the same opt-in for an explicit ios.runtime
-  or --runtime version; it defaults to false. Installation requires an exact
-  major.minor[.patch] version, about 8-10 GB to download (actual size varies),
-  and at least 20 GB free on the simulator volume for download and unpacking.
-  A child-aware ownership claim serializes Stim installs in this Mac's Stim
-  home and the installer takes an available build slot. Run output shows
-  Xcode progress locally and periodic waiting messages remotely; status shows
-  the install phase and remote machine. Without opt-in, a missing runtime
-  still refuses. Automatic placement, eas/proxy and physical-device runs do
-  not install runtimes: choose --remote local or one named Mac first.
-  Xcode Settings > Components lists downloadable versions supported by Xcode;
-  Stim retains Xcode's error for unavailable versions. Installed versions
-  appear in stim doctor and xcrun simctl list runtimes. Runtimes are shared
-  Xcode components, not Stim-owned devices: remove them manually through
-  Xcode Settings > Components after checking other workspaces no longer need
-  them. Stim does not prune them.
-
-  A name that is not INSTALLED on this machine refuses with STIM_BAD_ARG
-  before anything is created, and the message lists the installed names, so a
-  wrong guess is one command, not a created simulator. A blank value is the
-  same refusal. The exception is an Android system image for this machine's
-  ABI while android.installImages is auto (the default): \`stim android\`
-  installs it with sdkmanager, printing an \`image\` line, then creates the
-  AVD from it. The same applies when no image is installed at all, with
-  system-images;android-36;google_apis;<host ABI>. See \`stim guide settings\`
-  for the license, disk and locking rules. \`stim doctor\` reports a missing
-  image as a note (android-system-image), and \`stim doctor --fix --platform
-  android\` installs it right away.
-
-  What counts as installed for \`--device-type\` is what an installed RUNTIME
-  can create, not what \`xcrun simctl list devicetypes\` prints: that table
-  also names watchOS, tvOS and visionOS models, and older iPhones no current
-  runtime supports, none of which \`simctl create\` would accept. So the
-  refusal lists the models the installed runtimes offer -- narrowed to the one
-  runtime when \`--runtime\` also resolved, which is what catches a pair like
-  \`--device-type "iPhone 8" --runtime 26.5\` that each half would pass alone.
-  \`--runtime\` takes a version (\`26.5\`) or a runtime's full name
-  (\`iOS 26.5\`), exactly; no prefix or suffix matches. On a remote run
-  (eas/proxy via \`--remote\` or ios.remote) \`--runtime\` refuses with
-  STIM_BAD_ARG, because the remote backend picks the iOS version. So does
-  \`--device-type\` on the proxy backend. The eas backend honors
-  \`--device-type\`: Stim passes it to \`eas simulator:start --device\`,
-  unchecked against local runtimes, and refuses with STIM_BAD_ARG when
-  eas-cli is older than 22.2.0, the first release with that flag. A
-  recorded EAS session still running another model refuses with
-  STIM_REMOTE_DEVICE_MISMATCH instead of being reused; one that already
-  ended is replaced on the requested model. The ios.deviceType and
-  ios.runtime settings do not refuse on an eas/proxy run; it ignores them.
-  A named hosting Mac uses both selectors and its installed choices instead;
-  an unavailable choice is STIM_HOSTING_REFUSED. See hosted-ios.
-  \`android --system-image\` and \`--device-profile\` refuse with
-  STIM_BAD_ARG on eas/proxy runs (\`--remote\` or the android.remote
-  setting), which ignore android.systemImage and android.deviceProfile.
-  A named hosting Mac honors both selectors; see hosted-android.
-
-  These flags describe a device that does not exist yet. When this workspace
-  ALREADY owns a simulator and \`--device-type\` names a different model, or
-  \`--runtime\` a different iOS version, Stim refuses rather than silently
-  booting the wrong one: reap the current sim with \`stim worktree remove\`
-  (or \`stim gc\`), then run \`stim ios\` again to create the
-  requested one. \`--device-profile\` does the same for an AVD of another
-  profile. To keep both devices, give the new one its own \`--slot\`. The
-  ios.runtime and android.systemImage settings apply at creation only, so an
-  existing device keeps the version it was made with. An explicit \`--system-image\` that
-  names another image than this workspace's AVD refuses the same way, unless
-  that AVD never finished a boot (for example one made from an image its
-  profile cannot boot): Stim then deletes it through owned-device teardown and
-  creates the requested one. \`--device-profile pixel_fold\` or
-  \`resizable\` on a system image without foldable support (SupportPixelFold
-  in its advancedFeatures.ini) refuses with STIM_BAD_ARG before anything is
-  created, since the emulator quits on boot; the remedy names an installed
-  image that has it.
-  The --json payload reports what was actually used: \`deviceType\` and
-  \`runtime\` on iOS, \`systemImage\` and \`deviceProfile\` on Android, read
-  from the device itself, so a settings-driven run reports them too.`,
+  with the project's package manager when the source has none to copy.`,
     },
     devices: {
       summary:

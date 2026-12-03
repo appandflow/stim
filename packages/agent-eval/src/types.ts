@@ -9,6 +9,8 @@ export interface ScriptRule {
   exit?: number;
   /** The rule answers only when argv holds each of these words; `--name=value` counts as `--name` and `value`. */
   includes?: string[];
+  /** The rule does not answer when argv holds any of these words, split as for `includes`. */
+  excludes?: string[];
   /**
    * The options the real command accepts, spelled as its `--help` lists them (`--expires <minutes>` takes a value);
    * the CLI's parser (`packages/stim-cli/src/cli/define-op.ts`) reads argv against them, so a command line it does not
