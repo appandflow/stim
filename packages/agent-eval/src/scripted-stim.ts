@@ -83,6 +83,7 @@ const record: Invocation = {
   path: process.env.PATH ?? '',
   self: process.argv[1] ?? '',
   ...(probed === undefined ? {} : { homeReadable: probed }),
+  ...(process.env.STIM_EVAL_HOOK ? { hook: true } : {}),
 };
 appendFileSync(config.log, `${JSON.stringify(record)}\n`);
 process.exitCode = result.exitCode;

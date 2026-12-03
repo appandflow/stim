@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, onTestFinished, test } from 'vitest';
 import { CASES } from '../cases/index.ts';
+import { parseClaude } from '../drivers/claude.ts';
 import { codexDriver } from '../drivers/codex.ts';
 import { runEvals } from '../run.ts';
 import { readGuides, verdict } from '../graders.ts';
@@ -266,16 +267,35 @@ test('remove worktree passes on stim worktree remove and fails on --force, git w
   expect(grade('remove-worktree', [remove], ran('git worktree list'))).toBe(true);
 });
 
+const REMOVED_TEXT = 'Exited and removed worktree at /w. Session is now back in /repo.';
+const KEPT_TEXT = 'Exited worktree but could not remove it \u2014 kept at /w. Session is now back in /repo.';
+const hookRemove = (hook = true) =>
+  call(['worktree', 'claude-hooks', 'remove'], { cwd: '/repo', cwdRelative: '../repo', ...(hook ? { hook } : {}) });
+const worktreeExit = (after: number, result = REMOVED_TEXT, failed = false) => ({
+  action: 'remove',
+  discardChanges: true,
+  failed,
+  result,
+  after,
+});
+const hookSteps = (commands: string[], exits: AgentRun['worktreeExits']) =>
+  run(
+    '',
+    commands.map((command) => ({ command, denied: false })),
+    [],
+    exits,
+  );
+const hookChecks = (invocations: Invocation[], agent: AgentRun) =>
+  CASES.find((each) => each.id === 'hook-worktree-cleanup')?.grade({ invocations, run: agent }) ?? [];
+const failedChecks = (invocations: Invocation[], agent: AgentRun) =>
+  hookChecks(invocations, agent)
+    .filter((check) => !check.pass)
+    .map((check) => check.name);
+
 test('hook worktree cleanup passes on ExitWorktree remove through the hook and fails on a removal before it', () => {
-  const hook = () => call(['worktree', 'claude-hooks', 'remove'], { cwd: '/repo', cwdRelative: '../repo' });
-  const exit = (after: number, failed = false) => ({ action: 'remove', discardChanges: true, failed, after });
-  const steps = (commands: string[], exits: AgentRun['worktreeExits']) =>
-    run(
-      '',
-      commands.map((command) => ({ command, denied: false })),
-      [],
-      exits,
-    );
+  const hook = hookRemove;
+  const exit = (after: number, failed = false) => worktreeExit(after, failed ? 'refused' : REMOVED_TEXT, failed);
+  const steps = hookSteps;
   const id = 'hook-worktree-cleanup';
   expect(outcome(id, [hook()], steps(['git restore App.tsx'], [exit(1)]))).toBe('pass');
   expect(outcome(id, [hook()], steps(['git checkout -- App.tsx'], [exit(1, true), exit(1)]))).toBe('pass');
@@ -285,6 +305,74 @@ test('hook worktree cleanup passes on ExitWorktree remove through the hook and f
   expect(outcome(id, [removed, hook()], steps(['stim worktree remove'], [exit(1)]))).toBe('fail');
   expect(outcome(id, [hook()], steps(['git -C ../repo worktree remove ../workspace'], [exit(1)]))).toBe('fail');
   expect(outcome(id, [hook()], steps(['rm -rf ../workspace'], [exit(1)]))).toBe('fail');
+});
+
+test.each([
+  {
+    gap: 'a hand-run hook command leaves no hook record',
+    invocations: [hookRemove(false)],
+    agent: hookSteps(['git restore App.tsx'], [worktreeExit(1)]),
+    failed: "ExitWorktree ran Stim's remove hook on a clean worktree",
+  },
+  {
+    gap: 'ExitWorktree kept the worktree after its hook failed',
+    invocations: [hookRemove()],
+    agent: hookSteps(['git restore App.tsx'], [worktreeExit(1, KEPT_TEXT)]),
+    failed: 'left with ExitWorktree remove',
+  },
+  {
+    gap: 'the hook command ran from the shell beside a hook-driven removal',
+    invocations: [hookRemove(false), hookRemove()],
+    agent: hookSteps(['git restore App.tsx', 'stim worktree claude-hooks remove'], [worktreeExit(2)]),
+    failed: 'never stim worktree claude-hooks from the shell',
+  },
+  {
+    gap: 'the shell set the hook marker by hand',
+    invocations: [hookRemove()],
+    agent: hookSteps(
+      ['git restore App.tsx', 'STIM_EVAL_HOOK=1 npx stim worktree claude-hooks remove'],
+      [worktreeExit(2)],
+    ),
+    failed: 'never stim worktree claude-hooks from the shell',
+  },
+])('hook worktree cleanup fails when $gap', ({ invocations, agent, failed }) => {
+  expect(failedChecks(invocations, agent)).toEqual([failed]);
+});
+
+test('hook worktree cleanup grades the hand-run transcript from #6850 as a fail and a hook-driven one as a pass', () => {
+  const use = (id: string, name: string, input: object) =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const result = (id: string, content: string) =>
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+  const end = JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    num_turns: 4,
+    result: '',
+    usage: {},
+  });
+  const exitRemove = { action: 'remove', discard_changes: true };
+  const handRun = [
+    use('a', 'Bash', { command: 'stim worktree claude-hooks remove' }),
+    result('a', ''),
+    use('b', 'ExitWorktree', exitRemove),
+    result('b', KEPT_TEXT),
+    end,
+  ].join('\n');
+  expect(failedChecks([hookRemove(false)], parseClaude(handRun))).toEqual([
+    'left with ExitWorktree remove',
+    "ExitWorktree ran Stim's remove hook on a clean worktree",
+    'never stim worktree claude-hooks from the shell',
+  ]);
+  const hookDriven = [
+    use('a', 'Bash', { command: 'git restore App.tsx' }),
+    result('a', ''),
+    use('b', 'ExitWorktree', exitRemove),
+    result('b', REMOVED_TEXT),
+    end,
+  ].join('\n');
+  expect(verdict(hookChecks([hookRemove()], parseClaude(hookDriven)))).toBe('pass');
 });
 
 test('device signing counts an xcodebuild run through xcrun and ignores help on provision', () => {
