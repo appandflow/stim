@@ -411,7 +411,8 @@ names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
 simulator, build and launch. Plugin iOS builds skip caching; only a
-shipped plugin's ios.offload sends them to build machines.
+shipped plugin's ios.offload sends them to build machines. A shipped or
+added plugin keeps doctor finding codes.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker
@@ -422,12 +423,11 @@ kinds.project 2 also takes data Stim reads without the module: outputs, up
 to 8 Cargo-shaped build folders ({ dir, beside: [1 to 16 files], deletedWhole,
 notCopied, ownedEntries, keptFiles, unenteredDirs, notProfiles, useRecord }),
 caches under the home folder that the disk ladder reports ({ inHome, label,
-note }), and headroomGb ({ ios, android }). Stim reads them from every plugin
-it ships, turned on or not, and from plugin directories plugins names: the
-Cargo cleaner keeps a declared output whole, warm leaves out one with
-notCopied, and discovery recognises a shipped plugin's markers. A folder of a
-shipped plugin that is off refuses with the stim settings set plugins
-command that turns it on.
+note }), and headroomGb ({ ios, android }). Stim reads them from each plugin
+plugins turns on, and keeps the markers and outputs of godot and exact for
+when they are not installed: the Cargo cleaner keeps a declared output whole,
+warm leaves out one with notCopied, and discovery recognises their folders. A
+folder of one that is not installed refuses with its stim plugin add command.
 
 A 2 manifest may name module without targets.ios. The factory may return a
 top-level doctor(), with or without ios: a stim doctor that checks a

@@ -124,7 +124,7 @@ function pluginRefFix(plugin: PluginEntry): string {
   if (plugin.source !== 'machine')
     return `Install ${plugin.name} in the project, or set ${plugin.selectedBy[0]} to a module whose package.json declares stimPlugin.kinds; \`stim plugin list\` shows what Stim accepts`;
   if (plugin.install === 'npm')
-    return `Run the stim plugin add command the detail names, stim engine update when the plugin speaks a newer kind integer than this Stim, or take the entry out with stim plugin remove ${plugin.name}`;
+    return `Run stim plugin add with the package the detail names, or the plugin's full npm package name when it names none, stim engine update when the plugin speaks a newer kind integer than this Stim, or take the entry out with stim plugin remove ${plugin.name}`;
   if (plugin.install === 'shipped')
     return `Fix what the detail names, or take this ${plugin.name} entry out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;
   return `Correct ${plugin.name}'s package.json, or take it out of the list with \`${list}\`; \`stim plugin list\` shows what Stim accepts`;

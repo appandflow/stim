@@ -155,7 +155,17 @@ judges and falls back as for an Exact build. The machine's job runs the client's
 (Run the client build), whose build id covers the shipped plugin files, and
 loads the plugin from that build, found by its project id and the version the
 request names. The machine does not list the plugin in its own `plugins`
-setting, and the job never reads that setting.
+setting, and the job never reads that setting. A plugin added with
+`stim plugin add` builds on the client until build machines install the
+client's exact version themselves. The wire names a plugin by project id,
+version and pins only, and the job matches the shipped copy on id and
+version, so offering an install now could build another package's, or
+changed, files under the same id and version. Keeping offload to shipped
+plugins until then is a choice of the pull request for
+[#6863](https://github.com/appandflow/stim/issues/6863), the coordinator's,
+under the maintainer decision "Any package, all features", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)),
+which the build-machine install delivers for offload.
 
 Maintainer decision: "No, shipped plugins just work", 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)),

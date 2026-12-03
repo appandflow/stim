@@ -147,8 +147,8 @@ const DETECTION_FILES = [
 let detectionRead: { from: readonly unknown[]; files: ReadonlySet<string> } | null = null;
 
 /**
- * `DETECTION_FILES` and every marker a project type declares (`projectOutputs`): a shipped plugin's whether `plugins`
- * names it or not, since discovery recognises its folders either way.
+ * `DETECTION_FILES` and every marker a project type declares (`projectOutputs`): a known plugin's whether it is
+ * installed or not, since discovery recognises its folders either way.
  */
 function detectionFiles(): ReadonlySet<string> {
   const from = projectOutputs();

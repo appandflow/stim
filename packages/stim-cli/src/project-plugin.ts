@@ -90,8 +90,8 @@ export interface ProjectPluginManifest {
 
 /**
  * A build-output folder of a project plugin's projects, a Cargo `target/` in shape: Stim's Cargo trims and deletes
- * manage it. Every name is a file name with no path separator and no glob character. Stim reads it from the manifests
- * of the plugins it ships, named in `plugins` or not, and of the plugin directories `plugins` names.
+ * manage it. Every name is a file name with no path separator and no glob character. Stim reads it from the manifest
+ * of each plugin `plugins` turns on, and keeps a copy of its own plugins' outputs for when they are not installed.
  */
 export interface ProjectPluginOutput {
   /** The folder, directly in the project root. */
@@ -149,8 +149,8 @@ export interface ProjectPluginHost {
 export interface ProjectPluginFinding {
   /**
    * What `stim doctor --json` names the finding by: a lowercase letter, then lowercase letters, digits and hyphens, at
-   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin shipped with Stim, whose codes are
-   * reviewed with Stim's own, and drops it for any other plugin. Default: none.
+   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin it installed, shipped with Stim or
+   * added with `stim plugin add`, and drops it for a plugin loaded from a directory. Default: none.
    */
   code?: string;
   level: 'note' | 'cost';
@@ -377,7 +377,7 @@ function kindsError(kinds: unknown, dir: string): string | null {
     return `${dir} is not a project plugin: its stimPlugin.kinds declares ${Object.keys(kinds).join(', ') || 'no kind'}`;
   return typeof found === 'number' && PROJECT_API_VERSIONS.includes(found)
     ? null
-    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${PROJECT_API_VERSIONS.join(' and ')}: stim engine update`;
+    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${PROJECT_API_VERSIONS.join(' and ')}${NEWER_INTEGER}`;
 }
 
 function idError(id: unknown): string | null {
@@ -451,6 +451,12 @@ function readCommand(
 }
 
 const NEWER_STIM = '; stim engine update moves to a newer stim that may know it';
+const NEWER_INTEGER = ': stim engine update';
+
+/** Whether a manifest problem this reader reports is one a newer Stim may accept: a kind integer, target or field it does not know. */
+export function needsNewerStim(problem: string): boolean {
+  return problem.endsWith(NEWER_STIM) || problem.endsWith(NEWER_INTEGER);
+}
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a target field this Stim does not know rejects the manifest
 function readTargets(
@@ -788,7 +794,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   };
 }
 
-export function holdsMarkers(root: string, project: ProjectPluginManifest): boolean {
+export function holdsMarkers(root: string, project: Pick<ProjectPluginManifest, 'markers'>): boolean {
   return project.markers.every((marker) => {
     try {
       return statSync(join(root, marker)).isFile();

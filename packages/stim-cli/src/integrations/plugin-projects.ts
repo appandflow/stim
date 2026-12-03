@@ -19,15 +19,25 @@ import {
   type PluginInstall,
 } from '@stim-cli/core/state';
 import { compareVersions } from '../../bin/route.mjs';
-import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
+import { holdsMarkers, needsNewerStim, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
-import { shellQuote } from '../workspace/discovery-report.ts';
+import { KNOWN_PLUGINS, knownPluginPackage, type KnownPlugin } from './known-plugins.ts';
 import type { ProjectIntegration } from './project-registry.ts';
 
 export const PLUGINS_SETTING = 'plugins';
 
 /** Where a `plugins` entry resolved: a plugin directory, a `stim plugin add` install, or the copy shipped in `stim`. */
 export type ProjectPluginSource = 'directory' | 'npm' | 'shipped';
+
+// @ref LLP 0023#plugins-installed-from-npm -- a plugin Stim installed gets finding codes, the cleaner bypass and its own data
+/**
+ * Whether Stim installed the plugin an entry resolved to, as the copy shipped inside `stim` or with `stim plugin add`,
+ * rather than a plugin directory `plugins` names. A package entry with no install also reads `npm`, but it has no
+ * project, so no caller of this sees it.
+ */
+export function isStimInstalled({ source }: Pick<ProjectPluginEntry, 'source'>): boolean {
+  return source !== 'directory';
+}
 
 export interface ProjectPluginEntry {
   reference: string;
@@ -84,9 +94,9 @@ interface PluginDir {
   unusable: string | null;
 }
 
-/** The full package name `stim plugin add` takes for a package entry: a shipped plugin's short name gains its scope. */
+/** The full package name `stim plugin add` takes for a package entry: a known plugin's short name gains its scope. */
 export function fullPluginPackage(name: string): string {
-  return shippedPluginNames().includes(name) ? `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${name}` : name;
+  return knownPluginPackage(name) ?? name;
 }
 
 const newest = (installs: PluginInstall[]): PluginInstall | undefined =>
@@ -141,6 +151,8 @@ function pluginDirs(references: readonly unknown[]): PluginDir[] {
       ];
     const full = fullPluginPackage(parsed.package);
     const spec = version === null ? full : `${full}@${version}`;
+    // @ref LLP 0023#plugins-installed-from-npm -- an unknown short name never suggests adding an unscoped package of that name
+    const unknownName = version === null && full === parsed.package && !full.startsWith('@');
     return [
       {
         reference,
@@ -148,7 +160,9 @@ function pluginDirs(references: readonly unknown[]): PluginDir[] {
         source: 'npm',
         package: full,
         install: null,
-        unusable: `${spec} is not installed; install it with stim plugin add ${spec}`,
+        unusable: unknownName
+          ? `${reference} names no installed plugin and no plugin Stim knows; install the plugin with stim plugin add and its full npm package name`
+          : `${spec} is not installed; install it with stim plugin add ${spec}`,
       },
     ];
   });
@@ -269,66 +283,57 @@ export function pluginProjectAt(
 
 export const PLUGIN_PROJECT_ID = 'plugin-project';
 
-/** A plugin shipped with Stim, read from its manifest whether `plugins` names it or not. */
-export interface ShippedProjectPlugin {
-  /** The short name `plugins` turns it on by. */
-  name: string;
-  package: string;
-  project: ProjectPluginManifest;
+/** The known plugins that no accepted `plugins` entry resolves to, so none serves their folders. */
+function knownPluginsOff(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
+  const on = new Set(projectPlugins(bundled).flatMap((entry) => (entry.project ? [entry.package] : [])));
+  return KNOWN_PLUGINS.filter((known) => !on.has(known.package));
 }
 
-let shipped: readonly ShippedProjectPlugin[] | null = null;
-
-// @ref LLP 0023#project-plugin-manifest-data -- every shipped manifest is read as data, named or not; it reserves no id and loads no module
-export function shippedProjectPlugins(bundled: ReadonlyMap<string, string>): readonly ShippedProjectPlugin[] {
-  shipped ??= shippedPluginNames().flatMap((name) => {
-    const dir = shippedPluginDir(name);
-    const project = dir === null ? null : readProjectPlugin(dir, bundled).project;
-    return project ? [{ name, package: `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${name}`, project }] : [];
-  });
-  return shipped;
+/** The command that makes a rejected entry naming a known plugin's package usable again. */
+function rejectedEntryRemedy(entry: ProjectPluginEntry): string {
+  if (entry.problem !== null && needsNewerStim(entry.problem))
+    return 'Update Stim with stim engine update, then run this again.';
+  if (entry.source === 'directory')
+    return `Fix the plugin at ${entry.dir}, or take ${entry.reference} out of plugins, then run this again.`;
+  const version = entry.install?.version ?? parsePluginPackageEntry(entry.reference)?.version ?? null;
+  const spec = version === null ? entry.package : `${entry.package}@${version}`;
+  return `${entry.install ? 'Reinstall' : 'Install'} it with stim plugin add ${spec}, then run this again.`;
 }
 
-/** The shipped plugin `plugins` does not name whose markers `root` holds, first in name order, or null. */
-function shippedPluginOff(root: string, bundled: ReadonlyMap<string, string>): ShippedProjectPlugin | null {
-  const held = shippedProjectPlugins(bundled).filter(({ project }) => holdsMarkers(root, project));
-  if (!held.length) return null;
-  const named = new Set(
-    configuredReferences().flatMap((reference) => {
-      const parsed = typeof reference === 'string' ? parsePluginPackageEntry(reference) : null;
-      return parsed ? [pluginShortName(parsed.package)] : [];
-    }),
-  );
-  return held.find(({ name }) => !named.has(name)) ?? null;
-}
-
-// @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
+// @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
 /**
- * Why no project was found from `startDir` when it or a folder above it holds every marker of a plugin Stim ships that
- * `plugins` does not name, with the command that turns it on; null when none does. It reads manifests only.
+ * Why no project was found from `startDir` when it or a folder above it holds every marker of a known plugin no
+ * `plugins` entry turns on, with the command that installs it; null when none does. It reads no plugin code.
  */
-export function shippedPluginOffRefusal(
+export function knownPluginOffRefusal(
   startDir: string,
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
   for (const root of projectRootDirectories(startDir)) {
-    const refusal = shippedPluginOffAt(root, bundled);
+    const refusal = knownPluginOffAt(root, bundled);
     if (refusal) return refusal;
   }
   return null;
 }
 
-/** `shippedPluginOffRefusal` for the folder `root` alone. */
-export function shippedPluginOffAt(
+/** `knownPluginOffRefusal` for the folder `root` alone. */
+export function knownPluginOffAt(
   root: string,
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
-  const off = shippedPluginOff(root, bundled);
+  const off = knownPluginsOff(bundled).find((known) => holdsMarkers(root, known));
   if (!off) return null;
-  const references = [...configuredReferences().filter((reference) => typeof reference === 'string'), off.name];
+  const project = `${root} is ${/^[aeiou]/i.test(off.title) ? 'an' : 'a'} ${off.title} project, which the plugin ${off.package} serves`;
+  // @ref LLP 0023#plugins-installed-from-npm -- an entry naming the plugin that is rejected gives its own problem and the command that fixes it
+  const rejected = projectPlugins(bundled).find((entry) => entry.package === off.package && entry.problem !== null);
+  if (rejected)
+    return {
+      message: `${project}, and the plugins entry ${rejected.reference} is rejected: ${rejected.problem}.`,
+      remedy: rejectedEntryRemedy(rejected),
+    };
   return {
-    message: `${root} is ${/^[aeiou]/i.test(off.project.name) ? 'an' : 'a'} ${off.project.name} project, which the plugin ${off.package} shipped with Stim serves, and that plugin is not turned on.`,
-    remedy: `Turn it on with stim settings set plugins ${shellQuote(JSON.stringify(references))} --scope machine, then run this again.`,
+    message: `${project}, and that plugin is not installed.`,
+    remedy: `Install it with stim plugin add ${off.package}, then run this again.`,
   };
 }
 
@@ -351,8 +356,8 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         if (ios && recognizesWithoutModule && macosMatch) break;
       }
       if (!plugin) {
-        // @ref LLP 0023#project-plugin-manifest-data -- a folder of a shipped plugin that is off refuses with the command that turns it on
-        const off = shippedPluginOffAt(root, bundled());
+        // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
+        const off = knownPluginOffAt(root, bundled());
         return off
           ? {
               root: false,

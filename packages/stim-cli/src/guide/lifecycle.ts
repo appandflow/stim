@@ -431,14 +431,15 @@ Copyable agent request:
         'Exact apps: building with exact.mjs, driving with Exact on the owned simulator, remote builds, worktree limits',
       body: () => `EXACT APPS
 An Exact app (https://github.com/expo/exact) has exact.mjs next to app.json.
-Stim serves it through the exact plugin it ships, which is off until turned on
-once per machine (add exact to the list if plugins already names others):
+Stim serves it through the Exact plugin, installed once per machine:
 
-  stim settings set plugins '["exact"]' --scope machine
+  stim plugin add @stim-cli/plugin-exact
 
-While it is off, stim ios, stim android and stim start refuse an Exact app with
-STIM_NO_PROJECT and print that command. plugins has no environment override, so
-a CI host that runs stim ci build on an Exact app runs that command first. Then
+Until then, stim ios, stim android and stim start refuse an Exact app with
+STIM_NO_PROJECT and print that command, so a CI host that runs stim ci build
+on an Exact app runs it first. An added plugin builds only on this Mac until
+build machines install plugins; for remote builds, name exact in plugins
+with no install to use the copy Stim ships. Then
 run from the app's directory:
 
   stim worktree warm   # once in a new worktree

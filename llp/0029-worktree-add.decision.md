@@ -102,10 +102,10 @@ carried ones is removed.
 The `target/` rule is data: an output a project type declares with a
 `notCopied` reason is left out beside its `beside` files, or when it holds one
 of its `ownedEntries`. A project plugin's manifest declares it (LLP 0023,
-Project plugin manifest data), as the shipped `exact` plugin's does for an
-Exact app's `target/`, read
-from every plugin Stim ships whether `plugins` names it or not and from each
-plugin directory `plugins` names. Maintainer decision: "Yes, manifests only",
+Project plugin manifest data), as the `exact` plugin's does for an
+Exact app's `target/`, read from each plugin `plugins` turns on and, for
+every plugin of this repository, installed or not, from Stim's copy in
+`known-plugins.ts`. Maintainer decision: "Yes, manifests only",
 2026-11-30
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7296167367)).
 That warm reads a plugin that is not turned on is the reading of that

@@ -94,7 +94,7 @@ export function rootsOf(setting: DiscoverRootsValue, home: string): string[] {
   return setting.value.map((entry) => resolve(expandHome(entry, home))).toSorted();
 }
 
-export function shellQuote(text: string): string {
+function shellQuote(text: string): string {
   return `'${text.replaceAll("'", `'\\''`)}'`;
 }
 

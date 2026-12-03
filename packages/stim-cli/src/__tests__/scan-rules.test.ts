@@ -14,6 +14,9 @@ import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+);
 useShippedFixture(shipped);
 
 describe('scanEntryValid with a hand-edited scan result', () => {

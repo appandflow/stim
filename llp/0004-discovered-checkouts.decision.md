@@ -15,8 +15,8 @@ off by default"), they find them in three places: linked worktrees of the reposi
 projects (`git worktree list`), direct children of the folders that hold
 registered checkouts, and direct children of the folders in
 `maintenance.managedFolders`. A child counts only when Stim's project detection
-recognises it, or it holds every marker of a plugin Stim ships whether
-`plugins` names it or not (LLP 0023, Project plugin manifest data), itself or
+recognises it, or it holds every marker of a plugin of this repository
+(`known-plugins.ts`), installed or not (LLP 0023, Project plugin manifest data), itself or
 through a direct child of its `apps`, `examples` or `packages` folder, or as a
 plain Node checkout for one rule only (see "Plain Node checkouts"). A folder
 recognised only through a plugin manifest gets no build output except what
@@ -859,8 +859,8 @@ fixed build-output names (`android/build`, `android/app/build`,
 `target/` Stim finds by itself: its regenerable outputs are exactly the
 `outputs` its manifest declares. Its `node_modules` and Pods still go through
 the dependency pass, and a finished linked worktree of it is still removed
-whole, as for any checkout. That holds for a plugin Stim ships, named in
-`plugins` or not, and for a plugin directory `plugins` names. "Only" means the
+whole, as for any checkout. That holds for a plugin of this repository,
+installed or not, and for any other plugin `plugins` turns on. "Only" means the
 folder also holds none of the files by which a built-in integration recognises
 a folder (an app `package.json`, a `Package.swift`, Gradle settings with a
 wrapper, or an Xcode container), and is not an Exact app (`exact.mjs` and

@@ -28,6 +28,7 @@ import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import { sourceManifest } from '../offload/native-source.ts';
+import { installPlugin } from './_shipped-plugin.ts';
 
 const fixture = vi.hoisted(() => ({ dir: '' }));
 
@@ -490,7 +491,9 @@ async function clientOffload(entry: string) {
   });
 }
 
-test("a client sends a shipped plugin's build to a build machine with the selected build and the pins, payload and checkout it plans", async () => {
+const installed = () => installPlugin(join(root, 'stim-home'), fixture.dir, 'stim-plugin-fixture', '1.2.3');
+
+test('a client sends the build of a plugin shipped with Stim to a build machine with the selected build and the pins, payload and checkout it plans', async () => {
   const { targets, planned, request } = await clientOffload('fixture');
 
   expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
@@ -511,6 +514,7 @@ test("a client sends a shipped plugin's build to a build machine with the select
 
 test.each([
   ['shipped with Stim keeps its code', () => 'fixture', { code: 'fixture-tools' }],
+  ['installed with stim plugin add keeps its code', installed, { code: 'fixture-tools' }],
   ['loaded from a directory has its code dropped', () => fixture.dir, {}],
 ])('a doctor finding of the plugin %s', async (_, entry, code) => {
   write(join(root, 'stim-home', 'config.json'), JSON.stringify({ plugins: [entry()] }));
@@ -557,12 +561,16 @@ test('a top-level doctor past its limit is reported once, and a new worker still
   expect(readFileSync(loads, 'utf8')).toBe('loaded\nloaded\n');
 });
 
-test('a client keeps the build of a plugin loaded from a directory on this machine', async () => {
-  const { targets, planned } = await clientOffload(fixture.dir);
+test.each([
+  ['loaded from a directory', () => fixture.dir, 'a build machine never builds a plugin loaded from a directory'],
+  [
+    'installed with stim plugin add',
+    installed,
+    'a build machine does not build a plugin added with stim plugin add yet',
+  ],
+])('a client keeps the build of a plugin %s on this machine and probes no build machine', async (_, entry, why) => {
+  const { targets, planned } = await clientOffload(entry());
 
   expect(targets).toBeNull();
-  expect(planned).toEqual({
-    runtime: 'iOS-27-0',
-    unsupported: 'a build machine builds only the plugins shipped with Stim',
-  });
+  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: why });
 });

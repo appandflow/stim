@@ -33,6 +33,12 @@ vi.mock('../shipped-plugins.ts', () => ({
   shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
   shippedPluginNames: () => ['fixture'],
 }));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(
+    await actual(),
+    (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
+  ),
+);
 const plugin = useOutputPlugin(shipped);
 
 const DAY_MS = 86_400_000;

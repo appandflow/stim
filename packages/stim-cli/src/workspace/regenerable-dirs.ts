@@ -159,8 +159,8 @@ const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutpu
 
 // @ref LLP 0004#plugin-folders-get-only-their-declared-build-output -- a folder only a plugin manifest recognises has only the outputs that manifest declares
 /**
- * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a plugin
- * Stim ships, whether `plugins` names it or not, or of a plugin directory `plugins` names, and none of the files by
+ * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a known
+ * plugin, whether it is installed or not, or of a plugin `plugins` turns on, and none of the files by
  * which a built-in integration recognises a folder (an app `package.json`, a `Package.swift`, Gradle settings and
  * wrapper, an Xcode container) or an Exact app's `exact.mjs` and `app.json`. The fixed build-output names are another
  * framework's there: in a Godot project `android/build` is the editable Android build template.

@@ -58,8 +58,7 @@ import {
 } from './native-source.ts';
 import { nativeGradleTransfer, type GradleTransfer } from '../integrations/native-gradle-inputs.ts';
 import type { NativeInputSnapshot } from '../integrations/native-inputs.ts';
-import { shippedProjectPlugins } from '../integrations/plugin-projects.ts';
-import { bundledProjectIds } from '../integrations/projects.ts';
+import { configuredProjectPlugins } from '../integrations/projects.ts';
 import type { Uncertain } from '../fingerprint/key.ts';
 import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
@@ -320,7 +319,7 @@ export function offerProblems(offer: BuildOffer, target: BuildTarget, named = fa
   const problems = toolchainMismatches(target, offer.toolchain);
   if (target.platform === 'ios' && target.plugin && offer.plugin) {
     const { id } = target.plugin;
-    const name = shippedProjectPlugins(bundledProjectIds()).find(({ project }) => project.id === id)?.project.name;
+    const name = configuredProjectPlugins().find(({ project }) => project?.id === id)?.project?.name;
     const owner = name ? `${name}'s` : `the ${id} plugin's`;
     problems.push(
       ...offer.plugin.missing.map(({ reason, commands }) => ({

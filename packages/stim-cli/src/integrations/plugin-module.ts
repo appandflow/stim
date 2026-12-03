@@ -25,6 +25,7 @@ import {
   type ProjectPluginManifest,
 } from '../project-plugin.ts';
 import {
+  isStimInstalled,
   matchingProjectPlugins,
   pluginProjectAt,
   readShippedProjectPlugins,
@@ -62,15 +63,20 @@ type FailureKind = 'manifest' | 'module' | { member: string };
 /** The name a plugin author knows the worker member `member` by. */
 const memberName = (member: string) => (member === TOP_LEVEL_DOCTOR ? 'doctor' : `ios.${member}`);
 
+/** What to do about a plugin Stim installed that fails: update or remove it, since its files are not the user's to fix. */
+const installedRemedy = (plugin: PluginMatch): string =>
+  plugin.source === 'npm'
+    ? `Update the plugin with stim plugin update ${plugin.package}, or remove it with stim plugin remove ${plugin.package}.`
+    : 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.';
+
 function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKind = 'manifest'): Error {
-  const shipped = plugin.source === 'shipped';
   return Object.assign(
     new Error(`The plugin ${plugin.package} cannot serve the ${plugin.project.name} project at ${root}: ${why}.`),
     {
       code: 'STIM_NO_PROJECT',
       projectPluginFailure: true,
-      remedy: shipped
-        ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
+      remedy: isStimInstalled(plugin)
+        ? installedRemedy(plugin)
         : typeof kind === 'object'
           ? `Fix ${memberName(kind.member)}() in the plugin at ${plugin.dir}, then retry.`
           : kind === 'module'
@@ -273,7 +279,7 @@ const isFindings = (value: unknown): value is Finding[] =>
 function pluginFindings(findings: readonly Finding[], keepsCodes: boolean): Finding[] {
   return findings.map(({ code, level, title, detail, fix }) => {
     const finding: Finding = { level, title, detail, fix };
-    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a shipped plugin's finding keeps its code
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a finding of a plugin Stim installed keeps its code
     if (keepsCodes && code !== undefined) finding.code = code;
     return finding;
   });
@@ -488,7 +494,7 @@ async function openPluginIos(
   if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
   if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
   const call = memberCall(worker, fail, invoke);
-  const keepsCodes = plugin.source === 'shipped';
+  const keepsCodes = isStimInstalled(plugin);
   return {
     id: plugin.project.id,
     name,
@@ -501,12 +507,14 @@ async function openPluginIos(
       call,
       fail,
     ),
-    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim
+    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim until it installs the client's version
     ...(!worker.members.includes('offload.plan')
       ? { offload: localOnly('a plugin build does not run on a build machine') }
-      : plugin.source !== 'shipped'
-        ? { offload: localOnly('a build machine builds only the plugins shipped with Stim') }
-        : { offload: moduleOffload(name, call), offloads: true as const }),
+      : plugin.source === 'npm'
+        ? { offload: localOnly('a build machine does not build a plugin added with stim plugin add yet') }
+        : plugin.source === 'directory'
+          ? { offload: localOnly('a build machine never builds a plugin loaded from a directory') }
+          : { offload: moduleOffload(name, call), offloads: true as const }),
     topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
     ended: () => worker.ended,
   };
@@ -698,7 +706,7 @@ async function topLevelFindings(
     operation,
     deadline,
   });
-  if ('value' in answer) return pluginFindings(answer.value, plugin.source === 'shipped');
+  if ('value' in answer) return pluginFindings(answer.value, isStimInstalled(plugin));
   if ('missing' in answer) return [];
   if ('failed' in answer) return [doctorFailure(answer.failed)];
   if (answer.builtIn) return [];
@@ -707,10 +715,9 @@ async function topLevelFindings(
       level: 'cost',
       title: `The plugin ${plugin.package} cannot load`,
       detail: answer.unloaded,
-      fix:
-        plugin.source === 'shipped'
-          ? 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.'
-          : `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor in ${root} to check that it loads.`,
+      fix: isStimInstalled(plugin)
+        ? installedRemedy(plugin)
+        : `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor in ${root} to check that it loads.`,
     },
   ];
 }
