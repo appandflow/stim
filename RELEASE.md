@@ -439,8 +439,8 @@ preparation, `git status --short` may show only the draft
 
 - Triage the nightly failures. None of them blocks the release or is a
   reason to unpublish: a published version stays, and a real defect ships in
-  the next version. The `Full suite`, `Native E2E` and `Stim CI dogfood`
-  nightlies file an issue titled `Nightly failure: <workflow>` when they fail
+  the next version. The `Full suite`, `Native E2E`, `Stim CI dogfood` and
+  `Published plugins` nightlies file an issue titled `Nightly failure: <workflow>` when they fail
   (`gh issue list --label "source: nightly"`). A failure that shows the
   published packages are broken on that platform is `priority: P0`: follow
   [docs/release-recovery.md](./docs/release-recovery.md). Do not hold the
