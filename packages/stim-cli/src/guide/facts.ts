@@ -2023,10 +2023,10 @@ RULES
 
   load     { cpus, loadPerCore, busyAt, limit, state }. loadPerCore is the
            5-minute load average divided by cpus, to one decimal. busyAt is
-           server.maxLoadPerCore (\`guide settings\`). state is free under
+           server.maxLoadPerCore (\`guide settings remote\`). state is free under
            busyAt, busy at or over it, where automatic placement prefers
-           another machine, or holding at or over limit. limit is null
-           because no setting sets it yet, so state is never holding.
+           another machine, or holding at or over limit. limit is null:
+           no setting sets it yet, so state is never holding.
 
   builds   { max, inUse, holders: [{ slot, workspace, client, since,
            unresolved?, claim? }] }. inUse counts the slots below max that a
