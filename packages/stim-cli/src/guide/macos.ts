@@ -85,11 +85,13 @@ worktree remove and stim gc stop all of them: SIGTERM, up to 5 s, then SIGKILL,
 and success only once each has exited. The commands the app started that are
 still running, and the helpers in their process groups, are stopped the same
 way; a daemon in a group of its own, such as the shared adb server, is left
-alone, and a process whose identity cannot be read is skipped with a warning. When an app cannot be verified or does not exit, stop reports
+alone, and a process whose identity cannot be read is skipped with a warning.
+When an app cannot be verified or does not exit, stop reports
 STIM_MACOS_OWNER_UNVERIFIED or a failure, and removal keeps the workspace. When
-the app has exited and its process group remains, Stim cannot prove the group
-is its own and sends no signal: inspect it with ps -A -o pid,pgid,command and
-stop only verified owned members before retrying.
+a record names the app as its own supervisor (older launches) and the app has
+exited while its process group remains, Stim cannot prove the group is its own
+and sends no signal: inspect it with ps -A -o pid,pgid,command and stop only
+verified owned members before retrying.
 
 A local launch starts the app in the background without changing focus: it sets
 STIM_BACKGROUND_LAUNCH=1 in the app's environment, which Stim Desktop honors,
@@ -156,15 +158,14 @@ and the machine setting remote.build (default auto). auto builds here while this
 Mac has capacity. remote and remote-only, and auto on a busy Mac, rank the
 approved machines that accept the build by what they hold: the exact completed
 artifact first, then this checkout's last build, then another checkout's build
-of the project; remote.machines order breaks ties.
-remote builds here when none accepts, remote-only refuses, and with auto or
-remote every offload failure falls back to a local build. A named machine
-ignores this Mac's capacity, and any failure there is STIM_OFFLOAD_REFUSED with
-no local compile or other machine. Invalid, unlisted or unpaired selections
-refuse before stopping the app or changing its build record (stim guide errors
-STIM_OFFLOAD_REFUSED). remote.buildPoolDisabled excludes members from automatic
-placement, including its local fallback; explicit local or named placement
-bypasses it.
+of the project; remote.machines order breaks ties. remote builds here when none
+accepts, remote-only refuses, and with auto or remote every offload failure
+falls back to a local build. A named machine ignores this Mac's capacity, and
+any failure there is STIM_OFFLOAD_REFUSED with no local compile or other
+machine. Invalid, unlisted or unpaired selections refuse before stopping the app
+or changing its build record (stim guide errors STIM_OFFLOAD_REFUSED).
+remote.buildPoolDisabled excludes members from automatic placement, including
+its local fallback; explicit local or named placement bypasses it.
 
 Configure remote.machines and approve build access as stim guide settings
 describes. The worker needs matching Stim, CPU architecture, Xcode and macOS SDK,
@@ -281,7 +282,8 @@ rebuilds. Running the command again reuses the session and delivers a new copy.
 macos.arguments are passed as plain arguments: at most 32, 1024 characters each
 and 8192 in total. Empty strings are allowed; NUL, CR and LF are refused. They
 are visible in the host's process listings, so do not put secrets there. Older
-hosts ignore them and Stim warns to update stim-server there.
+hosts ignore them and Stim warns to update stim-server there. status --json
+shows the arguments the host applied in environments[].macos.arguments.
 
 stim logs, including --errors, --json and --follow, copies the hosted app's
 stdout, stderr and exit records from the host into the workspace's
