@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { REPO_ROOT } from '../trial.ts';
 import type { AgentCommand, AgentDriver, AgentRun, AttemptedCommand, DriverOptions, TrialPaths } from '../types.ts';
 import {
   asArray,
@@ -35,8 +36,8 @@ function trialSettings(paths: TrialPaths): object {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: false,
       filesystem: {
-        denyRead: ['~/'],
-        allowRead: toolReadablePaths(),
+        denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
+        allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
         allowWrite: [paths.harness],
       },
     },
