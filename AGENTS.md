@@ -434,10 +434,12 @@ when a change already shrinks that guide.
 
 A pull request that changes `guide agent`, the skill or a printed remedy agents
 act on runs the affected `packages/agent-eval` cases with `--agent claude
---trials 3` and puts the results table in the pull request. One that adds an
-agent-facing workflow or safety rule adds a case, or says in the pull request
-why code cannot grade it. Use one agent and the default `--max-runs 12`; the
-whole suite runs before a stable release (`RELEASE.md`).
+--trials 3` and puts the results table in the pull request. A case scripts every
+output except the guide, so a changed remedy is first copied into the cases that
+print it. One that adds an agent-facing workflow or safety rule adds a case, or
+says in the pull request why code cannot grade it. Use one agent and the default
+`--max-runs 12`, splitting more cases across runs with `--case`; the whole suite
+runs before a stable release (`RELEASE.md`).
 
 When adding or changing a user-facing feature, update the affected website
 pages under `website/docs/` and their command examples alongside the CLI guides.
