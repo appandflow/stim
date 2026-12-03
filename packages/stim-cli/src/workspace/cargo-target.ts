@@ -52,13 +52,18 @@ function outputRules(): OutputRules {
   return rulesRead.rules;
 }
 
+// @ref LLP 0023#project-plugin-manifest-data -- a known plugin's data is served only by the members of that package
 /**
  * The declared outputs whose code Stim does not run: those of a project plugin with no members among `members`, since
- * `plugins` does not name it or its manifest names no module. Stim keeps what they claim instead of reading or cleaning it.
+ * `plugins` does not name it or its manifest names no module, and Stim's copy of a known plugin's data while no member
+ * of that package is among them. Stim keeps what they claim instead of reading or cleaning it.
  */
 const withoutCode = ({ declared }: OutputRules, members: readonly DeclaredMembers[]) =>
   declared.filter(
-    ({ project }) => !members.some((each) => each.project.plugin === project.plugin && each.project.id === project.id),
+    ({ project }) =>
+      !members.some(
+        (each) => each.project.plugin === project.plugin && (project.known || each.project.id === project.id),
+      ),
   );
 
 function ownedEntry(target: string, { declared }: OutputRules): { name: string; entry: string } | undefined {
@@ -819,6 +824,16 @@ export async function deleteCargoTarget(
   const first = await readTargetUse(target, signal);
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
+  // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole, even when another plugin's cleaner also claims it
+  const claimed = withoutCode(rules, members).find(
+    ({ output }) =>
+      output.dir === basename(target) &&
+      output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
+  );
+  if (claimed)
+    return keep(
+      `it is the ${claimed.output.dir}/ of the ${claimed.project.name} project beside it, which the plugin ${claimed.project.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
+    );
   if (cleaner) {
     const entries = entriesOf(target);
     if (!entries) return keep(`${target} cannot be listed`);
@@ -829,16 +844,6 @@ export async function deleteCargoTarget(
       );
     return cleanThrough(cleaner, app, target, result, signal);
   }
-  // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole
-  const claimed = withoutCode(rules, members).find(
-    ({ output }) =>
-      output.dir === basename(target) &&
-      output.beside.every((name) => lstatSync(join(app, name), { throwIfNoEntry: false }) !== undefined),
-  );
-  if (claimed)
-    return keep(
-      `it is the ${claimed.output.dir}/ of the ${claimed.project.name} project beside it, which the plugin ${claimed.project.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
-    );
   const owned = ownedEntry(target, rules);
   if (owned)
     return keep(

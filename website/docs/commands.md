@@ -132,6 +132,9 @@ machine:
 <StimTabs code="stim plugin add @stim-cli/plugin-exact" />
 
 Until then, `stim ios` and `stim doctor` refuse there and print that command.
+An added plugin builds on this Mac only until build machines install plugins;
+for remote builds, name `exact` in `plugins` with no install to use the copy
+Stim ships (see [Remote machines](./remote-machines.md#exact-apps-on-the-worker)).
 
 `stim ios` then runs Exact's own build on the owned simulator and launches the
 app without Metro. Exact builds in the checkout's `target/`

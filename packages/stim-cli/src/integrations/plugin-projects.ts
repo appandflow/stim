@@ -19,7 +19,7 @@ import {
   type PluginInstall,
 } from '@stim-cli/core/state';
 import { compareVersions } from '../../bin/route.mjs';
-import { holdsMarkers, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
+import { holdsMarkers, needsNewerStim, readProjectPlugin, type ProjectPluginManifest } from '../project-plugin.ts';
 import { shippedPluginDir, shippedPluginNames } from '../shipped-plugins.ts';
 import { KNOWN_PLUGINS, knownPluginPackage, type KnownPlugin } from './known-plugins.ts';
 import type { ProjectIntegration } from './project-registry.ts';
@@ -283,34 +283,18 @@ export function pluginProjectAt(
 
 export const PLUGIN_PROJECT_ID = 'plugin-project';
 
-function knownPluginsWithout(
-  bundled: ReadonlyMap<string, string>,
-  counts: (entry: ProjectPluginEntry) => boolean,
-): readonly KnownPlugin[] {
-  const on = new Set(
-    projectPlugins(bundled).flatMap((entry) => (entry.project && counts(entry) ? [entry.package] : [])),
-  );
-  return KNOWN_PLUGINS.filter((known) => !on.has(known.package));
-}
-
-// @ref LLP 0023#project-plugin-manifest-data -- only a plugin Stim installed replaces the known data; a directory naming the package does not
-/**
- * The known plugins (`KNOWN_PLUGINS`) whose outputs Stim keeps from its own table: those no accepted `plugins` entry
- * that Stim installed resolves to. A plugin directory whose manifest names the package leaves the row in effect.
- */
-export function knownPluginsKept(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
-  return knownPluginsWithout(bundled, isStimInstalled);
-}
-
 /** The known plugins that no accepted `plugins` entry resolves to, so none serves their folders. */
 function knownPluginsOff(bundled: ReadonlyMap<string, string>): readonly KnownPlugin[] {
-  return knownPluginsWithout(bundled, () => true);
+  const on = new Set(projectPlugins(bundled).flatMap((entry) => (entry.project ? [entry.package] : [])));
+  return KNOWN_PLUGINS.filter((known) => !on.has(known.package));
 }
 
 /** The command that makes a rejected entry naming a known plugin's package usable again. */
 function rejectedEntryRemedy(entry: ProjectPluginEntry): string {
-  if (entry.problem?.endsWith(': stim engine update'))
+  if (entry.problem !== null && needsNewerStim(entry.problem))
     return 'Update Stim with stim engine update, then run this again.';
+  if (entry.source === 'directory')
+    return `Fix the plugin at ${entry.dir}, or take ${entry.reference} out of plugins, then run this again.`;
   const version = entry.install?.version ?? parsePluginPackageEntry(entry.reference)?.version ?? null;
   const spec = version === null ? entry.package : `${entry.package}@${version}`;
   return `${entry.install ? 'Reinstall' : 'Install'} it with stim plugin add ${spec}, then run this again.`;

@@ -437,7 +437,9 @@ Stim serves it through the Exact plugin, installed once per machine:
 
 Until then, stim ios, stim android and stim start refuse an Exact app with
 STIM_NO_PROJECT and print that command, so a CI host that runs stim ci build
-on an Exact app runs it first. Then
+on an Exact app runs it first. An added plugin builds only on this Mac until
+build machines install plugins; for remote builds, name exact in plugins
+with no install to use the copy Stim ships. Then
 run from the app's directory:
 
   stim worktree warm   # once in a new worktree

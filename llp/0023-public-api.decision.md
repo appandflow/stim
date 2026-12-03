@@ -410,11 +410,12 @@ So the data covers everything the built-in Exact integration states outside
 its build path before Exact moves.
 
 - Stim reads the manifest of each plugin `plugins` turns on, installed or a
-  directory. For a plugin of this repository that no accepted entry Stim
-  installed turns on, it reads the copy of its markers and outputs in `known-plugins.ts`
-  (Plugins installed from npm), so its folders stay protected before it is
-  installed. Such a plugin reserves no id, serves no operation and loads no
-  module. The built-in data and the manifest data together are what
+  directory. For every plugin of this repository it also reads the copy of
+  its markers and outputs in `known-plugins.ts` (Plugins installed from npm),
+  installed or not, as a floor: a manifest adds to it and never removes it,
+  so the plugin's folders stay protected before it is installed and whatever
+  an installed manifest omits. A plugin that no accepted entry turns on
+  reserves no id, serves no operation and loads no module. The built-in data and the manifest data together are what
   the build-output trims and deletes, worktree warm, discovery's detection
   files, the last rung's cache report and the build headroom default read.
 - `outputs` lists at most 8 build-output folders, each a Cargo `target/` in
@@ -451,7 +452,10 @@ its build path before Exact moves.
   not load it. The `known-plugins.ts` copy of Exact's output is its manifest's
   `target` output verbatim, so a not-installed Exact app keeps every
   protection the manifest gave it. For a plugin `plugins` names, the module's output members do
-  both (Project plugin output members).
+  both (Project plugin output members). Only the members of a known plugin's
+  own package, installed by Stim, serve the table's copy of its outputs: an
+  entry of that package loaded from a directory has no members, and another
+  plugin's cleaner never gets a folder the copy claims, which stays whole.
 - A folder recognised only through a plugin manifest has no regenerable
   outputs but those its manifest declares
   ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
@@ -673,16 +677,18 @@ keeps the working folder.
   ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)): the job finds
   the plugin by project id and version only, which another package or
   changed files can share.
-- Only an accepted entry Stim installed replaces a known plugin's row in
-  `known-plugins.ts`. A plugin directory whose manifest names the same
-  package leaves the row in effect, so it cannot drop the protections of
-  Exact's `target/` by omitting them.
+- A known plugin's row in `known-plugins.ts` is a floor that every install
+  adds to and none removes. Only that package, installed by Stim, takes over
+  cleaning the row's outputs through its members; a directory naming the
+  package, an install whose manifest omits the outputs, or another package
+  declaring the same folder leaves them kept whole.
 - A folder of a known plugin that no accepted entry turns on refuses with
   `stim plugin add <package>`. When an entry names that package but is
   rejected, the refusal gives the entry's problem and its fix instead:
-  `stim plugin add <package>@<version>` for a pinned entry with no install or
-  a damaged install, and `stim engine update` for an install that speaks a
-  newer project integer.
+  `stim engine update` for a manifest a newer Stim may accept (a newer
+  project integer, target or field), a fix of the plugin at its directory for
+  a directory entry, and `stim plugin add <package>@<version>` for a pinned
+  entry with no install or a damaged install.
 
 Maintainer decision: "lets cancel release and can we first make plugins only installed via npm and not included in stim package", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7319075520)).
@@ -729,10 +735,9 @@ the server's `release-install` runner, which spawns children itself.
 
 Choices of the pull request for
 [#6863](https://github.com/appandflow/stim/issues/6863), not the maintainer's
-words: the predicate's name and its reading of `source !== 'directory'`; a
-plugin counts as installed when an accepted `plugins` entry Stim installed
-resolves to its package, so a third-party package declaring a known plugin's outputs leaves
-the table's row in effect and its folders kept whole; the `caches` and
+words: the predicate's name and its reading of `source !== 'directory'`; the
+table's rows as a floor that only the same package installed by Stim cleans
+through, the coordinator's; the `caches` and
 `headroomGb` of a plugin that is not installed are no longer read; keeping
 build-machine builds to shipped plugins until build machines install plugins
 (the coordinator's); the short-name refusal of `add`, which the

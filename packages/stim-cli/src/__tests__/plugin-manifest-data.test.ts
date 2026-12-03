@@ -66,7 +66,7 @@ test.each([
     entry: 'a pinned version that is not installed',
     setUp: () => `${FIXTURE_PACKAGE}@1.2.0`,
     problem: `${FIXTURE_PACKAGE}@1.2.0 is not installed`,
-    remedy: `Install it with stim plugin add ${FIXTURE_PACKAGE}@1.2.0, then run this again.`,
+    remedy: () => `Install it with stim plugin add ${FIXTURE_PACKAGE}@1.2.0, then run this again.`,
   },
   {
     entry: 'an install whose lockfile no longer matches its record',
@@ -76,7 +76,7 @@ test.each([
       return entry;
     },
     problem: 'does not hold the integrity',
-    remedy: `Reinstall it with stim plugin add ${FIXTURE_PACKAGE}@1.0.0, then run this again.`,
+    remedy: () => `Reinstall it with stim plugin add ${FIXTURE_PACKAGE}@1.0.0, then run this again.`,
   },
   {
     entry: 'an install that speaks a newer project integer than this Stim',
@@ -89,7 +89,48 @@ test.each([
       return entry;
     },
     problem: 'speaks project 99',
-    remedy: 'Update Stim with stim engine update, then run this again.',
+    remedy: () => 'Update Stim with stim engine update, then run this again.',
+  },
+  {
+    entry: 'an install that declares a target this Stim does not know',
+    setUp: () => {
+      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      editJson(join(installDir(), 'node_modules', FIXTURE_PACKAGE, 'package.json'), (manifest) => ({
+        ...manifest,
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: { id: 'fixture', name: 'Fixture', markers: [FIXTURE_MARKER], targets: { tvos: {} } },
+        },
+      }));
+      return entry;
+    },
+    problem: 'declares "tvos"',
+    remedy: () => 'Update Stim with stim engine update, then run this again.',
+  },
+  {
+    entry: 'a plugin directory whose manifest is rejected',
+    setUp: () => {
+      const dir = join(home, 'fixture-plugin');
+      mkdirSync(dir);
+      writeFileSync(
+        join(dir, 'package.json'),
+        JSON.stringify({
+          name: FIXTURE_PACKAGE,
+          stimPlugin: {
+            kinds: { project: 2 },
+            project: {
+              id: 'fixture',
+              name: 'Fixture',
+              markers: [FIXTURE_MARKER],
+              outputs: [{ dir: 'target', beside: [] }],
+            },
+          },
+        }),
+      );
+      return dir;
+    },
+    problem: 'beside',
+    remedy: (dir: string) => `Fix the plugin at ${dir}, or take ${dir} out of plugins, then run this again.`,
   },
 ])(
   "a folder of a known plugin whose plugins entry is rejected, $entry, refuses with the entry's problem and its fix",
@@ -99,7 +140,7 @@ test.each([
 
     const refusal = noProjectRefusal(join(game, 'scenes'));
 
-    expect(refusal).toMatchObject({ code: 'STIM_NO_PROJECT', remedy });
+    expect(refusal).toMatchObject({ code: 'STIM_NO_PROJECT', remedy: remedy(entry) });
     expect(refusal.message).toContain(
       `${game} is a Fixture project, which the plugin @stim-cli/plugin-fixture serves, and the plugins entry ${entry} is rejected: `,
     );

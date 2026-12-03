@@ -1,8 +1,8 @@
 import type { BuildLedgerPlatform } from '@stim-cli/core/state';
 import type { ProjectPluginManifest } from '../project-plugin.ts';
-import type { KnownPlugin } from './known-plugins.ts';
-import { isStimInstalled, knownPluginsKept, type ProjectPluginEntry } from './plugin-projects.ts';
-import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
+import { KNOWN_PLUGINS, type KnownPlugin } from './known-plugins.ts';
+import { isStimInstalled, type ProjectPluginEntry } from './plugin-projects.ts';
+import { configuredProjectPlugins } from './projects.ts';
 
 /** What a project type declares about the files its builds and tools write, as plain data core reads without its code. */
 export interface ProjectOutputs {
@@ -20,6 +20,8 @@ export interface ProjectOutputs {
   headroomGb: Partial<Record<BuildLedgerPlatform, number>>;
   /** The package of the project plugin whose manifest declares it. */
   plugin: string;
+  /** Whether it is Stim's own copy of a known plugin's data (`KNOWN_PLUGINS`), which only that package's code serves. */
+  known: boolean;
 }
 
 interface ProjectOutput {
@@ -71,26 +73,35 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
     caches: project.caches ?? [],
     headroomGb: project.headroomGb ?? {},
     plugin,
+    known: false,
   };
 }
 
-const fromKnown = (known: KnownPlugin): ProjectOutputs =>
-  fromManifest(known.package, { id: known.name, name: known.title, markers: known.markers, outputs: known.keepWhole });
+const fromKnown = (known: KnownPlugin): ProjectOutputs => ({
+  ...fromManifest(known.package, {
+    id: known.name,
+    name: known.title,
+    markers: known.markers,
+    outputs: known.keepWhole,
+  }),
+  known: true,
+});
+
+const KNOWN_PACKAGES = new Set(KNOWN_PLUGINS.map((known) => known.package));
 
 let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOutputs[] } | null = null;
 
-// @ref LLP 0023#project-plugin-manifest-data -- the known plugins that are not installed, and the manifest of each plugin plugins turns on
+// @ref LLP 0023#project-plugin-manifest-data -- every known plugin's data is a floor, and the manifest of each plugin plugins turns on adds to it
 /**
- * What each project type declares about its files: each plugin `plugins` turns on, read from its manifest, and each
- * known plugin that no entry Stim installed turns on (`knownPluginsKept`), read from `KNOWN_PLUGINS`, without importing
- * any module. The result is the same
- * array until `config.json` or a named manifest changes, so a caller reads it once per pass.
+ * What each project type declares about its files: every known plugin's data from `KNOWN_PLUGINS`, installed or not,
+ * and the manifest of each plugin `plugins` turns on, without importing any module. The result is the same array until
+ * `config.json` or a named manifest changes, so a caller reads it once per pass.
  */
 export function projectOutputs(): readonly ProjectOutputs[] {
   const enabled = configuredProjectPlugins();
   if (read?.enabled === enabled) return read.outputs;
   const on = enabled.flatMap(({ package: pkg, project }) => (project ? [fromManifest(pkg, project)] : []));
-  read = { enabled, outputs: [...knownPluginsKept(bundledProjectIds()).map(fromKnown), ...on] };
+  read = { enabled, outputs: [...KNOWN_PLUGINS.map(fromKnown), ...on] };
   return read.outputs;
 }
 
@@ -139,11 +150,15 @@ export interface DeclaredMembers {
 // @ref LLP 0023#project-plugin-output-members -- only a plugin plugins names has members, and its module loads per call
 /**
  * The code members of each plugin `plugins` names whose manifest declares outputs and a module. A plugin's members
- * import its module only when called for a folder its manifest claims.
+ * import its module only when called for a folder its manifest claims. An entry naming a known plugin's package has
+ * members only when Stim installed it, since those members also serve Stim's own copy of the package's data.
  */
 export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]> {
   const enabled = configuredProjectPlugins().flatMap((entry) =>
-    entry.project?.module !== undefined && entry.project.outputs?.length && entry.problem === null
+    entry.project?.module !== undefined &&
+    entry.project.outputs?.length &&
+    entry.problem === null &&
+    (isStimInstalled(entry) || !KNOWN_PACKAGES.has(entry.package))
       ? [{ ...entry, project: entry.project }]
       : [],
   );

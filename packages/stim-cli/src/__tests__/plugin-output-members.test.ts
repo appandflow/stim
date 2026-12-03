@@ -147,14 +147,19 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
     },
   );
 
-  test('the same plugin named by its directory keeps the target on a recent record, before its cleaner', async () => {
+  test("a known plugin's package named by its directory gets no members, so its target stays whole and its module never loads", async () => {
     writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [shipped.dir] }));
-    fixtureProject({ ledger: { debug: Date.now() - 1000 } });
+    fixtureProject({ ledger: { debug: Date.now() - DAY * 3 } });
 
     const result = await deleteCargoTarget(target, {});
 
-    expect(result).toMatchObject({ removed: [], kept: ['Fixture used it in that time'] });
-    expect(plugin.calls()).toEqual([`outputUse ${target}`]);
+    expect(result).toMatchObject({
+      removed: [],
+      kept: [
+        "Fixture's fixture-ledger.json dates its use, and only the plugin @stim-cli/plugin-fixture's code, which Stim does not load here, reads it",
+      ],
+    });
+    expect(plugin.calls()).toEqual([]);
   });
 
   test('a Cargo target/ that holds no record of it, and its own target/ in a trim, never load its module', async () => {

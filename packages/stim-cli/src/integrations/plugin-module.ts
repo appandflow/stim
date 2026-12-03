@@ -279,7 +279,7 @@ const isFindings = (value: unknown): value is Finding[] =>
 function pluginFindings(findings: readonly Finding[], keepsCodes: boolean): Finding[] {
   return findings.map(({ code, level, title, detail, fix }) => {
     const finding: Finding = { level, title, detail, fix };
-    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a shipped plugin's finding keeps its code
+    // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- only a finding of a plugin Stim installed keeps its code
     if (keepsCodes && code !== undefined) finding.code = code;
     return finding;
   });
