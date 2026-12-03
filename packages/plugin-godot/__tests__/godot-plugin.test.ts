@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectPluginHost } from 'stim/plugin';
@@ -8,7 +8,12 @@ import { createProjectPlugin } from '../godot-plugin.mjs';
 let root: string;
 let project: string;
 let bin: string;
-const saved = { HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME, APPDATA: process.env.APPDATA };
+const saved = {
+  HOME: process.env.HOME,
+  XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+  APPDATA: process.env.APPDATA,
+  PATH: process.env.PATH,
+};
 
 /** Where Godot's editor installs the export templates of `version` on this OS. */
 function templatesOf(version: string): string {
@@ -51,10 +56,15 @@ function host(): ProjectPluginHost {
     signal: new AbortController().signal,
     exec: (file, args, { timeoutMs }) =>
       new Promise((resolve, reject) => {
-        execFile(file, [...args], { cwd: project, timeout: timeoutMs, env: { PATH: bin } }, (error, stdout, stderr) => {
-          if (error && typeof error.code !== 'number') reject(error);
-          else resolve({ code: error ? Number(error.code) : 0, stdout, stderr });
-        });
+        execFile(
+          file,
+          [...args],
+          { cwd: project, timeout: timeoutMs, env: { PATH: process.env.PATH } },
+          (error, stdout, stderr) => {
+            if (error && typeof error.code !== 'number') reject(error);
+            else resolve({ code: error ? Number(error.code) : 0, stdout, stderr });
+          },
+        );
       }),
   };
 }
@@ -71,6 +81,7 @@ beforeEach(() => {
   process.env.HOME = join(root, 'home');
   process.env.XDG_DATA_HOME = join(root, 'home', '.local', 'share');
   process.env.APPDATA = join(root, 'home', 'AppData', 'Roaming');
+  process.env.PATH = bin;
   projectGodot('[rendering]', 'renderer/rendering_method.mobile="gl_compatibility"');
 });
 
@@ -102,6 +113,44 @@ describe.skipIf(process.platform === 'win32')('the Godot doctor', () => {
 
     installTemplates('4.7.2.stable', ['android_release.apk']);
     expect(await doctor()).toEqual([]);
+  });
+
+  test.each([
+    { case: 'a relative PATH entry', entry: 'tools' },
+    { case: 'an empty PATH entry', entry: '' },
+    { case: 'a . PATH entry', entry: '.' },
+  ])('a godot in the project, reached through $case, never runs', async ({ entry }) => {
+    presets({ name: 'Android', platform: 'Android' });
+    const ran = join(root, 'ran');
+    for (const dir of [project, join(project, 'tools')]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'godot'), `#!/bin/sh\ntouch ${ran}\necho 4.7.2.stable.official.ed1daf0bf\n`);
+      chmodSync(join(dir, 'godot'), 0o755);
+    }
+    process.env.PATH = [entry, bin].join(':');
+    expect(await doctor()).toEqual([expect.objectContaining({ code: 'godot-binary', title: 'Godot is not on PATH' })]);
+    expect(existsSync(ran)).toBe(false);
+
+    godotPrints('4.7.2.stable.official.ed1daf0bf');
+    installTemplates('4.7.2.stable', ['android_debug.apk', 'android_release.apk']);
+    expect(await codes()).toEqual([]);
+    expect(existsSync(ran)).toBe(false);
+  });
+
+  test('a PATH entry that cannot be read is skipped', async () => {
+    presets({ name: 'Android', platform: 'Android' });
+    godotPrints('4.7.2.stable.official.ed1daf0bf');
+    installTemplates('4.7.2.stable', ['android_debug.apk', 'android_release.apk']);
+    const locked = join(root, 'locked');
+    mkdirSync(locked);
+    writeFileSync(join(locked, 'godot'), '#!/bin/sh\nexit 1\n');
+    chmodSync(locked, 0);
+    process.env.PATH = [locked, bin].join(':');
+    try {
+      expect(await codes()).toEqual([]);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 
   test('a godot that runs but reports no version is named as such, not as missing from PATH', async () => {

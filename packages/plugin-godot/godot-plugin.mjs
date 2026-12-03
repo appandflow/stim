@@ -1,5 +1,5 @@
 /** @import { ProjectPluginFinding, ProjectPluginHost, ProjectPluginTargets } from 'stim/plugin' */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 
@@ -81,20 +81,31 @@ function exportPresets(root) {
 const firstLine = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /**
- * `godot` as the build commands run it: the bare name, except on Windows, where a program in the working folder (the
- * project) would come before PATH, so the first `godot` with a PATHEXT extension in a PATH folder. Null when Windows
- * has none.
+ * The absolute path of the first `godot` in an absolute PATH folder, or null. Relative and empty PATH entries are skipped,
+ * so a `godot` in the project, the working folder of `host.exec`, never runs. On Windows the name takes a PATHEXT
+ * extension; elsewhere it is a regular file this user can execute. An entry that cannot be read is skipped.
  */
 function godotProgram() {
-  if (process.platform !== 'win32') return 'godot';
   const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key.toUpperCase(), value]));
-  const extensions = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+  const windows = process.platform === 'win32';
+  const names = windows
+    ? (env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+        .split(';')
+        .filter(Boolean)
+        .map((extension) => `godot${extension}`)
+    : ['godot'];
   for (const folder of (env.PATH ?? '').split(delimiter)) {
     const dir = folder.replace(/^"(.*)"$/, '$1');
     if (!isAbsolute(dir)) continue;
-    for (const extension of extensions) {
-      const candidate = join(dir, `godot${extension}`);
-      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+    for (const name of names) {
+      const candidate = join(dir, name);
+      try {
+        if (!statSync(candidate, { throwIfNoEntry: false })?.isFile()) continue;
+        if (!windows) accessSync(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        continue;
+      }
     }
   }
   return null;
