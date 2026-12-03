@@ -179,8 +179,9 @@ release like the other two.
   `plan` and `check`, and its other members take the defaults their type
   states. A build machine's job loads a shipped plugin's module from its own
   Stim build without the `plugins` setting, and an added plugin's from the
-  install of the same package, version and integrity that its own `plugins`
-  setting turns on, never in a built-in project folder, in the same worker
+  job's own copy of the install of the same package, version and integrity
+  that its own `plugins` setting turns on, never in a built-in project
+  folder, in the same worker
   with the same limits and the same environment without `STIM_ACCESS_TICKET`.
   `offload` is additive under `kinds.project` 2, which no release has
   shipped; this is a choice of the pull request for
@@ -632,10 +633,7 @@ keeps the working folder.
 - `add` refuses a short name such as `godot` and prints the full package
   name. It writes `"<package>@<version>"` into `plugins`, in place of an entry
   that already names the package by any form, and removes the package's other
-  install, so a machine holds one version per package, except an install a
-  build machine's job holds
-  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)), which a later
-  `add` or `update` removes.
+  install, so a machine holds one version per package.
 - An entry is a directory, `<package>@<version>`, `<package>`, or a short
   name: the package name without `@stim-cli/plugin-`, or the whole name of
   another package. The last two name the installed version, the newest by
@@ -655,8 +653,7 @@ keeps the working folder.
 - `remove` takes any form, deletes the matching installs and takes the
   entries that name the package out of `plugins`; with `@<version>` it
   takes that pinned entry, that install, and the unpinned entries that
-  resolved to it. It refuses, changing nothing, while a build machine's job
-  holds a matching install.
+  resolved to it.
 - Doctor reports an entry with no usable install (missing, or a record,
   lockfile or manifest that disagrees with its folder) as `plugin-ref` with
   the reinstall command, and an install no entry names as `plugin-install`.

@@ -41,7 +41,6 @@ import {
   loadConfig,
   machineCapacity,
   maxOffloadedBuilds,
-  pluginInstallClaimRoot,
   saturation,
   stimBuildId,
   tryAcquireBuildSlotClaim,
@@ -111,6 +110,7 @@ import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts
 import { jobPlugin, loadJobPluginIos, pluginLackText, type JobPluginLookup } from '../../integrations/plugin-module.ts';
 import type { IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { pluginCheckoutParam } from '../../integrations/plugin-offload.ts';
+import { snapshotPluginInstall } from '../../plugin-store.ts';
 import { runArtifactQuery, type ArtifactQueryResult } from './artifact-query.ts';
 import { foreignDescendants } from './descendants.ts';
 import { groupProcesses, jobLog, keepTail, serviceLine, type CancelReason } from './job-record.ts';
@@ -762,6 +762,39 @@ export class BuildHost {
   }
 
   /**
+   * The copy of the install `job.pluginInstall` names, taken into `target` for this job alone, so a change to the
+   * machine's plugins cannot reach a running build; null for a job without an install.
+   */
+  private async pluginSnapshot(
+    job: Record<string, unknown>,
+    target: string,
+    signal: AbortSignal,
+  ): Promise<{ dir: string } | Refusal | null> {
+    if (typeof job.pluginInstall !== 'string') return null;
+    const { plugin } = job;
+    if (
+      !isJsonObject(plugin) ||
+      typeof plugin.package !== 'string' ||
+      typeof plugin.version !== 'string' ||
+      typeof plugin.integrity !== 'string'
+    )
+      return refusal('bad-request', 'A plugin build names an install by its npm package, exact version and integrity.');
+    const wanted = { package: plugin.package, version: plugin.version, integrity: plugin.integrity };
+    const context = {
+      ...processContext(dirname(target), signal, (_stream, text) => void process.stderr.write(text)),
+      env: this.environment(),
+    };
+    try {
+      const problem = await snapshotPluginInstall(job.pluginInstall, target, wanted, context);
+      if (problem) return refusal('build-refused', `This machine cannot start the build: ${problem}; retry the build.`);
+    } catch (error) {
+      return refusal('build-refused', error instanceof Error ? error.message : String(error));
+    }
+    if (this.closed || signal.aborted) return refusal('build-refused', 'This offload job is ending.');
+    return { dir: target };
+  }
+
+  /**
    * Runs `use` with the module of `found`, the plugin a request names as this machine has it, loaded in a new empty
    * folder, and ends the module and removes the folder when it returns.
    */
@@ -1090,7 +1123,7 @@ export class BuildHost {
     return result;
   }
 
-  private launchOwned(
+  private async launchOwned(
     {
       client,
       repo,
@@ -1106,7 +1139,7 @@ export class BuildHost {
     },
     engineClaim: ClaimHandle | null,
     transfer: () => void,
-  ): Job | Refusal {
+  ): Promise<Job | Refusal> {
     if (this.closed) return refusal('build-refused', 'This offload job is ending.');
     const { capacity, numbers } = this.assess();
     if (capacity.declined)
@@ -1147,13 +1180,11 @@ export class BuildHost {
     }
     const id = randomUUID();
     let slot: ClaimHandle | null = null;
-    let pluginHold: ClaimHandle | null = null;
     const releaseClaims = () => {
       const slotReleased = !slot || releaseClaim(slot);
       const areaReleased = releaseClaim(claim);
       const engineReleased = !engineClaim || releaseClaim(engineClaim);
-      const pluginReleased = !pluginHold || releaseClaim(pluginHold);
-      return slotReleased && areaReleased && engineReleased && pluginReleased;
+      return slotReleased && areaReleased && engineReleased;
     };
     const maxBuilds = machineCapacity().maxBuilds;
     try {
@@ -1174,26 +1205,6 @@ export class BuildHost {
       releaseClaim(claim);
       return refusal('build-refused', (error as Error).message);
     }
-    if (typeof job.pluginInstall === 'string') {
-      try {
-        // @ref LLP 0009#plugin-builds -- an install an offloaded build holds is never deleted under it
-        const attempt = tryAcquireClaim({
-          root: pluginInstallClaimRoot(job.pluginInstall),
-          mode: 'shared',
-          label: 'plugin install',
-          details: { client, repo, job: id },
-        });
-        if (attempt.pending) releaseClaim(attempt.pending);
-        if (!attempt.acquired) {
-          releaseClaims();
-          return refusal('build-refused', 'The plugin install this build needs is unavailable; retry the build.');
-        }
-        pluginHold = attempt.acquired;
-      } catch (error) {
-        releaseClaims();
-        return refusal('build-refused', error instanceof Error ? error.message : String(error));
-      }
-    }
     try {
       if (!areaHomeCurrent(area)) rmSync(join(area, BUILT_RECORD), { force: true });
       useAreaHome(area);
@@ -1209,12 +1220,20 @@ export class BuildHost {
       releaseClaims();
       return refusal('build-refused', `Cannot create the fingerprint work directory: ${String(error)}`);
     }
+    const pluginInstall = await this.pluginSnapshot(job, join(fingerprintTemp, 'plugin'), session.signal);
+    if (pluginInstall && 'error' in pluginInstall) {
+      try {
+        rmSync(fingerprintTemp, { recursive: true, force: true });
+      } finally {
+        releaseClaims();
+      }
+      return pluginInstall;
+    }
     const started = Date.now();
     try {
       markClaimChildPending(claim);
       if (slot) markClaimChildPending(slot);
       if (engineClaim) markClaimChildPending(engineClaim);
-      if (pluginHold) markClaimChildPending(pluginHold);
     } catch (error) {
       try {
         rmSync(fingerprintTemp, { recursive: true, force: true });
@@ -1298,7 +1317,7 @@ export class BuildHost {
       repo,
       platform: job.platform,
       workerPid: child.pid ?? null,
-      claims: [claim, slot, engineClaim, pluginHold].flatMap((held) =>
+      claims: [claim, slot, engineClaim].flatMap((held) =>
         held ? [{ label: held.label, id: held.claimId, path: held.path }] : [],
       ),
     });
@@ -1312,6 +1331,7 @@ export class BuildHost {
     child.stdin?.end(
       JSON.stringify({
         ...job,
+        ...(pluginInstall ? { pluginInstall: pluginInstall.dir } : {}),
         job: id,
         area,
         fingerprintTemp,
@@ -1433,7 +1453,6 @@ export class BuildHost {
             area: !existsSync(claim.path),
             ...(slot ? { slot: !existsSync(slot.path) } : {}),
             ...(engineClaim ? { engine: !existsSync(engineClaim.path) } : {}),
-            ...(pluginHold ? { plugin: !existsSync(pluginHold.path) } : {}),
           };
           if (!released) {
             entry.cleanupSettled = false;
@@ -1443,9 +1462,7 @@ export class BuildHost {
               message: `Build cleanup is unresolved. Verify the worker and its descendants have stopped, then run \`${joinRemoveCommands(
                 [
                   claimRemoveCommand(fingerprintTemp),
-                  ...[claim, slot, engineClaim, pluginHold].flatMap((held) =>
-                    held ? [claimFilesRemoveCommand(held.path)] : [],
-                  ),
+                  ...[claim, slot, engineClaim].flatMap((held) => (held ? [claimFilesRemoveCommand(held.path)] : [])),
                 ],
               )}\` before retrying.`,
             };

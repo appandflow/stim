@@ -6,6 +6,7 @@ import {
   isJsonObject,
   parsePluginPackageEntry,
   pluginInstallProblem,
+  pluginInstalls,
   pluginPackageDir,
   readPluginInstallRecord,
   SHIPPED_PLUGIN_PACKAGE_PREFIX,
@@ -669,6 +670,16 @@ export function jobPlugin(named: NamedPlugin): JobPluginLookup {
       ? { plugin }
       : unsupported(`The plugin ${pkg}@${version} installed here builds no iOS project ${String(named.id)}.`);
   }
+  // @ref LLP 0009#plugin-builds -- another integrity keeps the install and points at the npm registry
+  const stored = pluginInstalls().find((install) => install.package === pkg && install.version === version);
+  if (stored && !pluginInstallProblem(stored) && stored.record.integrity !== integrity)
+    return {
+      missing: {
+        reason: `has ${pkg} ${version} with another lockfile integrity than the client's`,
+        fix: `check that the npm registry it installs from is the client's, which serves ${pkg} ${version} with ${integrity}`,
+        commands: [`npm view ${pkg}@${version} dist.integrity`],
+      },
+    };
   // @ref LLP 0009#plugin-builds -- an entry serving the project id blocks the add, so it goes first
   const claimant = all.find(
     (entry) =>
@@ -689,30 +700,16 @@ export function jobPlugin(named: NamedPlugin): JobPluginLookup {
               commands: [`stim plugin remove ${claimant.reference}`, ...add],
             },
     };
-  if (!same) {
-    const other = all.find((entry) => entry.source === 'npm' && entry.package === pkg && entry.install)?.install;
-    return {
-      missing: {
-        reason: other ? `has ${pkg} ${other.version}, not ${version}` : `has no plugin ${pkg} ${version}`,
-        fix: `add ${pkg} ${version}`,
-        commands: add,
-      },
-    };
-  }
-  if (same.problem)
-    return {
-      missing: {
-        reason: `has a damaged install of ${pkg} ${version}`,
-        fix: `reinstall ${pkg} ${version}`,
-        commands: add,
-      },
-    };
-  // @ref LLP 0009#plugin-builds -- another integrity keeps the install and points at the npm registry
+  const other = same ? null : all.find((entry) => entry.source === 'npm' && entry.package === pkg && entry.install);
   return {
     missing: {
-      reason: `has ${pkg} ${version} with another lockfile integrity than the client's`,
-      fix: `check that the npm registry it installs from is the client's, which serves ${pkg} ${version} with ${integrity}`,
-      commands: [`npm view ${pkg}@${version} dist.integrity`],
+      reason: same
+        ? `has no usable install of ${pkg} ${version}`
+        : other?.install
+          ? `has ${pkg} ${other.install.version}, not ${version}`
+          : `has no plugin ${pkg} ${version}`,
+      fix: `add ${pkg} ${version}`,
+      commands: add,
     },
   };
 }

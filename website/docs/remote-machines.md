@@ -274,13 +274,13 @@ A project plugin builds its iOS app on the worker when its module declares
 the same version there with `stim plugin add <package>@<version>`; the worker
 uses that install when its package, version and lockfile integrity match
 yours, and never runs npm for a build. A worker without it, or with another
-version, is skipped with the problem code `plugin` and that command. When
-another `plugins` entry there serves the same project, the command removes
-that entry first. A worker whose install of that version has another
-integrity keeps it, and is skipped with `npm view <package>@<version>
-dist.integrity` to compare the npm registry each machine installs from. While
-a build uses an install on the worker, `stim plugin add` of another version
-leaves it in place and `stim plugin remove` refuses until the build ends. A plugin
+version, is skipped with the problem code `plugin` and that command. A
+worker whose install of that version has another integrity keeps it, and is
+skipped with `npm view <package>@<version> dist.integrity` to compare the
+npm registry each machine installs from. Otherwise, when another `plugins`
+entry there serves the same project, the command removes that entry first. Each
+build runs on its own copy of the install, so the worker's owner can add,
+update or remove plugins while builds run. A plugin
 shipped with Stim needs no `plugins` setting on the worker, which runs your
 Stim release and its copy of the plugin. A worker that lacks the plugin's
 toolchain is skipped the same way. A plugin loaded from a directory always

@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -14,9 +15,7 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
-import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import type { BuildStartParams } from '@stim-cli/core/protocol';
-import { pluginInstallClaimRoot } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import { createOwnedIosSim, ownedSimName } from '../devices/ios.ts';
 import { teardownOwnedIosSim } from '../devices/teardown.ts';
@@ -30,6 +29,8 @@ import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import { sourceManifest } from '../offload/native-source.ts';
+import { setWritable } from '../engine-store/tree.ts';
+import { removePlugin } from '../plugin-store.ts';
 import { installPlugin } from './_shipped-plugin.ts';
 
 const fixture = vi.hoisted(() => ({ dir: '' }));
@@ -656,63 +657,67 @@ test("a build machine with the owner's install of the client's version checks th
   });
 });
 
-test.each([
-  ['ends', (release: string) => writeFileSync(release, '')],
-  ['is cancelled', () => {}],
-])(
-  'a build of an install holds that install while its child runs, and lets it go when the build %s',
-  async (_, end) => {
-    const release = join(root, 'release');
-    const ready = join(root, 'ready');
-    const holder = join(root, 'holder.mjs');
-    writeFileSync(
-      holder,
-      `import { existsSync, writeFileSync } from 'node:fs';
+test("a build of an install runs on the job's own copy of it, which outlives a remove of the install and goes with the job", async () => {
+  const release = join(root, 'release');
+  const record = join(root, 'job.json');
+  const holder = join(root, 'holder.mjs');
+  writeFileSync(
+    holder,
+    `import { existsSync, writeFileSync } from 'node:fs';
 if (process.argv[2] !== 'build')
   console.log(JSON.stringify({ stimBuild: 'b1', arch: 'arm64', xcode: 'Xcode 27', simulatorSdk: '27', runtimes: ['iOS-27-0'] }));
 else {
-  const end = (code) =>
-    process.stdout.write(JSON.stringify({ type: 'result', ok: false, code, message: code, fingerprintSettled: true }) + '\\n', () => process.exit(0));
-  process.once('SIGTERM', () => end('cancelled'));
-  writeFileSync(${JSON.stringify(ready)}, '');
-  setInterval(() => existsSync(${JSON.stringify(release)}) && end('fixture-ended'), 20);
+  let input = '';
+  process.stdin.on('data', (chunk) => (input += chunk));
+  process.stdin.on('end', () => writeFileSync(${JSON.stringify(record)}, input));
+  setInterval(() => {
+    if (!existsSync(${JSON.stringify(release)})) return;
+    const line = JSON.stringify({ type: 'result', ok: false, code: 'fixture-ended', message: 'ended', fingerprintSettled: true });
+    process.stdout.write(line + '\\n', () => process.exit(0));
+  }, 20);
 }
 `,
-    );
-    write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: [installed()] }));
-    const host = new BuildHost({ worker: holder, env: process.env, limits: { minFreeBytes: 0 } });
-    const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
-    const launch = vi.spyOn(host, 'launch');
-    const holds = () => readClaimSet(pluginInstallClaimRoot(installDir()));
-    try {
-      session.sync({ repo: 'repo', files: [], done: true });
-      await session.start({
-        repo: 'repo',
-        project: '',
-        platform: 'ios',
-        runtime: 'iOS-27-0',
-        stimBuild: 'b1',
-        compat: 6,
-        fingerprint: 'a'.repeat(64),
-        plugin: INSTALLED,
-      });
-      const job = await launch.mock.results[0]?.value;
-      if (!job || !('child' in job)) throw new Error(`no job: ${JSON.stringify(job)}`);
-      expect(holds().live).toHaveLength(1);
-      await vi.waitFor(() => expect(existsSync(ready)).toBe(true));
+  );
+  write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: [installed()] }));
+  setWritable(installDir(), false);
+  const host = new BuildHost({ worker: holder, env: process.env, limits: { minFreeBytes: 0 } });
+  const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+  const launch = vi.spyOn(host, 'launch');
+  try {
+    session.sync({ repo: 'repo', files: [], done: true });
+    await session.start({
+      repo: 'repo',
+      project: '',
+      platform: 'ios',
+      runtime: 'iOS-27-0',
+      stimBuild: 'b1',
+      compat: 6,
+      fingerprint: 'a'.repeat(64),
+      plugin: INSTALLED,
+    });
+    const job = await launch.mock.results[0]?.value;
+    if (!job || !('child' in job)) throw new Error(`no job: ${JSON.stringify(job)}`);
+    await vi.waitFor(() => expect(existsSync(record)).toBe(true));
+    const { pluginInstall, fingerprintTemp } = JSON.parse(readFileSync(record, 'utf8'));
+    expect(pluginInstall).toBe(join(fingerprintTemp, 'plugin'));
+    const snapshot = readFileSync(join(pluginInstall, 'install.json'), 'utf8');
+    expect(JSON.parse(snapshot)).toMatchObject({ package: 'stim-plugin-fixture', version: '1.2.3' });
 
-      const exited = new Promise((done) => job.child.once('exit', done));
-      end(release);
-      if (!existsSync(release)) session.close();
-      await exited;
-      await vi.waitFor(() => expect(holds()).toEqual({ live: [], dead: [], unresolved: [], orphans: [] }));
-    } finally {
-      launch.mockRestore();
-      session.close();
-      await host.close();
-    }
-  },
-);
+    expect(await removePlugin('stim-plugin-fixture@1.2.3')).toMatchObject({ installs: [installDir()] });
+    expect(existsSync(installDir())).toBe(false);
+    expect(readFileSync(join(pluginInstall, 'install.json'), 'utf8')).toBe(snapshot);
+    expect(existsSync(join(pluginInstall, 'node_modules', 'stim-plugin-fixture', 'plugin.mjs'))).toBe(true);
+
+    const exited = new Promise((done) => job.child.once('exit', done));
+    writeFileSync(release, '');
+    await exited;
+    await vi.waitFor(() => expect(existsSync(fingerprintTemp)).toBe(false));
+  } finally {
+    launch.mockRestore();
+    session.close();
+    await host.close();
+  }
+});
 
 const ADD = 'stim plugin add stim-plugin-fixture@1.2.3';
 const ADD_FIX = 'add stim-plugin-fixture 1.2.3';
@@ -751,9 +756,25 @@ test.each([
       write(join(installDir(), 'package-lock.json'), JSON.stringify({ packages: {} }));
       return [entry];
     },
-    'has a damaged install of stim-plugin-fixture 1.2.3',
-    'reinstall stim-plugin-fixture 1.2.3',
+    'has no usable install of stim-plugin-fixture 1.2.3',
+    ADD_FIX,
     [ADD],
+  ],
+  [
+    'an install of the same version from another tarball beside another package that serves the project',
+    () => {
+      const other = installPlugin(machineHome(), fixture.dir, 'other-fixture', '2.0.0');
+      const entry = installed();
+      for (const file of ['install.json', 'package-lock.json'])
+        write(
+          join(installDir(), file),
+          readFileSync(join(installDir(), file), 'utf8').replace(INSTALLED_PINS.integrity, 'sha512-other'),
+        );
+      return [other, entry];
+    },
+    "has stim-plugin-fixture 1.2.3 with another lockfile integrity than the client's",
+    "check that the npm registry it installs from is the client's, which serves stim-plugin-fixture 1.2.3 with sha512-stim-plugin-fixture@1.2.3",
+    ['npm view stim-plugin-fixture@1.2.3 dist.integrity'],
   ],
   [
     'an install of the same version from another tarball',
@@ -812,11 +833,14 @@ test('a build machine answers a request without integrity with the plugin its St
   });
 });
 
-test('a build child loads the install folder its job host found, and builds nothing without it', async () => {
+test("a build child loads the job's copy of the install its job host found, and builds nothing without it", async () => {
   installed();
+  const snapshot = join(root, 'fingerprint-work', 'job', 'plugin');
+  cpSync(installDir(), snapshot, { recursive: true });
+  rmSync(installDir(), { recursive: true });
   process.env.STIM_HOME = join(root, 'area-home');
 
-  const { result } = await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED, { pluginInstall: installDir() });
+  const { result } = await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED, { pluginInstall: snapshot });
   expect(result).toMatchObject({ ok: false, code: 'fixture-build-failed', message: 'error: fixture failed' });
   rmSync(loads, { force: true });
   expect((await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED)).result).toMatchObject({

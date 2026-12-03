@@ -1,27 +1,26 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { configDir } from '@stim-cli/core';
+import { configDir, type StimContext } from '@stim-cli/core';
 import {
   isJsonObject,
   loadConfig,
   lockfileIntegrity,
   parsePluginPackageEntry,
   PLUGIN_INSTALL_RECORD,
-  pluginInstallClaimRoot,
   pluginInstallFolder,
   pluginInstallProblem,
   pluginInstalls,
   pluginPackageDir,
   pluginShortName,
   pluginsRoot,
+  readPluginInstallRecord,
   type PluginInstall,
   type PluginInstallRecord,
 } from '@stim-cli/core/state';
-import { claimFilesRemoveCommand, readClaimSet } from '@stim-cli/core/ownership-claim';
 import { compareVersions } from '../bin/route.mjs';
 import { npmEnv } from './engine-store/npm.ts';
-import { removeTree, setWritable } from './engine-store/tree.ts';
+import { cloneTree, removeTree, setWritable } from './engine-store/tree.ts';
 import { withWorkspaceProcessLock } from './engine/workspace-process-lock.ts';
 import { phaseLine } from './command-output.ts';
 import { getExecutor } from './exec.ts';
@@ -151,17 +150,6 @@ function foreignFolder(pkg: string, version: string): string | null {
   return existsSync(target) && !pluginInstalls().some((install) => install.dir === target) ? target : null;
 }
 
-// @ref LLP 0009#plugin-builds -- an install an offloaded build holds is never deleted under it
-/**
- * The hold an offloaded build has on the install folder `dir`, if any. `cleanup` is the command that removes a hold
- * Stim cannot resolve, such as one a killed stim-server left.
- */
-function installHold(dir: string): { cleanup: string | null } | null {
-  const { live, unresolved } = readClaimSet(pluginInstallClaimRoot(dir));
-  if (live.length > 0) return { cleanup: null };
-  return unresolved[0] ? { cleanup: claimFilesRemoveCommand(unresolved[0].path) } : null;
-}
-
 function sweepStaging(root: string): void {
   for (const name of readdirSync(root)) if (name.startsWith(STAGING_PREFIX)) removeTree(join(root, name));
 }
@@ -241,7 +229,7 @@ function place(staged: Staged & { staging: string }, pkg: string): string {
   return target;
 }
 
-async function withStore<T>(fn: () => Promise<T>): Promise<T> {
+async function withStore<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   mkdirSync(pluginsRoot(), { recursive: true });
   // @ref LLP 0023#plugins-installed-from-npm -- one writer of the install folder at a time
   return withWorkspaceProcessLock(
@@ -251,8 +239,41 @@ async function withStore<T>(fn: () => Promise<T>): Promise<T> {
       sweepStaging(pluginsRoot());
       return fn();
     },
-    { external: true, waitMs: LOCK_WAIT_MS },
+    { external: true, waitMs: LOCK_WAIT_MS, signal },
   );
+}
+
+// @ref LLP 0009#plugin-builds -- a build loads its own copy of the install, taken under the store lock
+/**
+ * Copies the install folder `source` to `target`, which must not exist, under the store lock: a copy-on-write clone
+ * where the volume can, else a copy. Returns why the copy is not a sound install of `wanted`, and then leaves no
+ * copy, or null. The copy is writable, so whoever removes `target`'s parent removes it.
+ */
+export async function snapshotPluginInstall(
+  source: string,
+  target: string,
+  wanted: { package: string; version: string; integrity: string },
+  ctx: StimContext,
+): Promise<string | null> {
+  return withStore(async () => {
+    try {
+      await cloneTree(source, target, ctx);
+      setWritable(target, true);
+    } catch (error) {
+      if (existsSync(target)) removeTree(target);
+      return `the install of ${wanted.package}@${wanted.version} could not be copied: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    const record = readPluginInstallRecord(target);
+    if (
+      record?.package === wanted.package &&
+      record.version === wanted.version &&
+      record.integrity === wanted.integrity &&
+      !pluginInstallProblem({ package: record.package, version: record.version, dir: target, record })
+    )
+      return null;
+    removeTree(target);
+    return `the install of ${wanted.package}@${wanted.version} changed before this build copied it`;
+  }, ctx.signal);
 }
 
 const resolved = (entries: readonly unknown[]): Map<string, ProjectPluginEntry> =>
@@ -293,7 +314,7 @@ async function select(
   });
   if (problem !== null) return problem;
   for (const install of pluginInstalls())
-    if (install.package === pkg && install.version !== version && !installHold(install.dir)) removeTree(install.dir);
+    if (install.package === pkg && install.version !== version) removeTree(install.dir);
   return null;
 }
 
@@ -367,16 +388,6 @@ export async function removePlugin(given: string): Promise<PluginRemoval> {
     const matched = installsOf(parsed.package, pluginInstalls()).filter(
       (install) => parsed.version === null || install.version === parsed.version,
     );
-    for (const install of matched) {
-      const hold = installHold(install.dir);
-      if (hold)
-        throw refused(
-          `A build on this machine may be using ${install.package}@${install.version}, so Stim keeps its install.`,
-          hold.cleanup
-            ? `Once no build runs on this machine, run \`${hold.cleanup}\`, then run this again.`
-            : 'Run this again once that build ends.',
-        );
-    }
     const pkg = matched[0]?.package ?? fullPluginPackage(parsed.package);
     const gone = new Set(matched.map(({ dir }) => dir));
     const removed: string[] = [];

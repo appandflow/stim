@@ -13,8 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
-import { pluginInstallClaimRoot, pluginInstallFolder, settingValueError } from '@stim-cli/core/state';
+import { pluginInstallFolder, settingValueError } from '@stim-cli/core/state';
 import { removeTree } from '../engine-store/tree.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { readProjectPlugins } from '../integrations/plugin-projects.ts';
@@ -361,34 +360,6 @@ test('pinning another version replaces the install, and remove takes the entries
   });
   expect(config()).toEqual(['keep']);
   expect(readdirNames(join(home, 'plugins'))).toEqual([]);
-});
-
-test('an install a build on this machine holds is kept: another version leaves it, and remove refuses until the build ends', async () => {
-  publish('@acme/stim-plugin', ['1.0.0'], ['1.1.0']);
-  setPlugins([]);
-  await addPlugin('@acme/stim-plugin@1.0.0', storeOptions());
-  const held = installDir('@acme/stim-plugin', '1.0.0');
-  const { acquired } = tryAcquireClaim({ root: pluginInstallClaimRoot(held), mode: 'shared', label: 'plugin install' });
-
-  await addPlugin('@acme/stim-plugin@1.1.0', storeOptions());
-  expect(readdirNames(join(home, 'plugins'))).toEqual([
-    pluginInstallFolder('@acme/stim-plugin', '1.0.0'),
-    pluginInstallFolder('@acme/stim-plugin', '1.1.0'),
-  ]);
-  await expect(removePlugin('@acme/stim-plugin@1.0.0')).rejects.toMatchObject({
-    code: 'STIM_PLUGIN_REFUSED',
-    message: expect.stringContaining('A build on this machine may be using @acme/stim-plugin@1.0.0'),
-  });
-  expect(existsSync(held)).toBe(true);
-
-  releaseClaim(acquired);
-  writeFileSync(pluginInstallClaimRoot(held), '');
-  await expect(removePlugin('@acme/stim-plugin@1.0.0')).rejects.toMatchObject({
-    remedy: `Once no build runs on this machine, run \`rm -rf '${pluginInstallClaimRoot(held)}'\`, then run this again.`,
-  });
-  rmSync(pluginInstallClaimRoot(held));
-  expect(await removePlugin('@acme/stim-plugin@1.0.0')).toMatchObject({ installs: [held] });
-  expect(existsSync(held)).toBe(false);
 });
 
 test('doctor reports an install no entry names, and a damaged install with the command that reinstalls it', async () => {

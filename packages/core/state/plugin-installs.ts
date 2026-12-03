@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { configDir } from '../index.ts';
 import { isJsonObject } from './json-file.ts';
 import { parsePluginPackageEntry, SHIPPED_PLUGIN_PACKAGE_PREFIX } from './settings-registry.ts';
@@ -26,14 +26,6 @@ function parseInstallFolder(name: string): { package: string; version: string } 
   return parsed?.version && pluginInstallFolder(parsed.package, parsed.version) === name
     ? { package: parsed.package, version: parsed.version }
     : null;
-}
-
-/**
- * The claim root of the install folder `installDir`: an offloaded build that loads the install holds a shared claim
- * there, and the store deletes the folder only while none is held.
- */
-export function pluginInstallClaimRoot(installDir: string): string {
-  return join(dirname(installDir), '.claims', basename(installDir));
 }
 
 /** The plugin package's own directory inside an install folder. */

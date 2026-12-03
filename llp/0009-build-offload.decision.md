@@ -171,36 +171,45 @@ A request with an integrity names an added plugin. The job
 host reads its own machine's `plugins` setting and takes the entry that
 resolved to a `stim plugin add` install of the same package, version and
 integrity, building the project type the request names; a directory entry
-never matches. The host hands the build child that install's folder in the
-job record, which no request field fills, and the child, whose own Stim home
-holds no installs, reads the plugin from that folder after checking its
-record against the request; a folder that does not match is refused with
-the same `add` command as the host's. A machine whose owner has no such
-install answers the offer with a plugin problem that says what it has, what
-the commands fix and the commands, loads no plugin code, and refuses a start
-with the same text. Without the version, or with another one, the command is
-`stim plugin add <package>@<version>` with the client's version. When another
-accepted `plugins` entry serves the requested project id, which would make
-the added install conflict, the remedy removes that entry first:
-`stim plugin remove <entry>` for an install, or taking a directory out of
-`plugins`. A damaged install of that version gets the same `add`, which
-reinstalls it. An install of that version with another integrity is kept,
-since `add` keeps a healthy install of the same version and the cause is the
-npm registry the two machines install from; the remedy names
-`npm view <package>@<version> dist.integrity` and the client's integrity.
-The job never runs npm: each build machine's owner installs plugins.
+never matches. Once the job holds its repository area, the host copies that
+install folder, `node_modules` included, into the job's own
+`fingerprint-work/<job>/plugin` under the plugin store's lock: a
+copy-on-write clone where the volume can, else a copy. It checks the copy's
+record and lockfile against the request and refuses the build when they
+differ. The job record's `pluginInstall`, which no request field fills,
+names that copy, and the child, whose own Stim home holds no installs, reads
+the plugin from it after the same check; a folder that does not match is
+refused with the same `add` command as the host's. A `stim plugin add`,
+`update` or `remove` on the machine then never changes a running build's
+plugin, and the plugin store has no notion of builds. The copy goes when
+the job's `fingerprint-work/<job>` does, on every path that removes it,
+including the `cleanup-unresolved` command and area eviction.
 
-A job that loads an added plugin holds a shared claim on its install folder,
-at `$STIM_HOME/plugins/.claims/<folder>`, from before the build child starts
-until it exits. While one is held, or cannot be read, the plugin store keeps
-the folder: `stim plugin add` and `update` of another version leave it in
-place for a later add to delete, and `stim plugin remove` refuses. A folder
-deleted between the host's lookup and its claim fails the child's check of
-its record, which refuses the build. A hold left by a killed stim-server
-reads as unresolved, and `remove` then names the command that deletes it.
+The host's checks of an offer and of a start load the module from the
+install folder itself. An install folder holds one package and version, and
+the store deletes it or renames a whole checked install of that version into
+its place, so a store change during that load either fails it, which refuses
+the request, or checks with another copy of the same version. Nothing a
+check loads reaches the build, which loads its own checked copy.
+
+A machine whose owner has no such install answers the offer with a plugin
+problem that says what it has, what the commands fix and the commands, loads
+no plugin code, and refuses a start with the same text. Without the version,
+or with another one, the command is `stim plugin add <package>@<version>`
+with the client's version. A healthy install of that version in the store
+with another integrity comes first: it is kept, since `add` keeps a healthy
+install of the same version and the cause is the npm registry the two
+machines install from, and the remedy names
+`npm view <package>@<version> dist.integrity` and the client's integrity.
+Otherwise, when another accepted `plugins` entry serves the requested
+project id, which would make the added install conflict, the remedy removes
+that entry first: `stim plugin remove <entry>` for an install, or taking a
+directory out of `plugins`. An entry of that version that is not usable,
+for a damaged install or a rejected entry, gets the same `add`. The job
+never runs npm: each build machine's owner installs plugins.
 
 These remedies, the offer item's `fix`, which says what its commands do when
-they do not install what `reason` names, and the install holds are choices
+they do not install what `reason` names, and the per-job copy are choices
 of the pull request for
 [#6871](https://github.com/appandflow/stim/issues/6871).
 
