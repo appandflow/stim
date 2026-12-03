@@ -51,11 +51,11 @@ export function optionsRule(rules: ScriptRule[], argv: string[], answering: Scri
 const HELP = ['-h', '--help'];
 
 /**
- * What the real CLI runs for a help or version request on `rule`'s command: its words and `--help`, or `--version`, so
- * a command line the real parser reads differently never runs a command.
+ * What the real CLI runs for a help or version request on `rule`'s command: `--version`, which `define-op.ts` checks
+ * before help, or its words and `--help`, so a command line the real parser reads differently never runs a command.
  */
 export function shownInstead(rule: ScriptRule, argv: string[]): string[] {
-  return isHelp(argv) ? [...rule.argv.filter((word) => !word.startsWith('-')), '--help'] : ['--version'];
+  return isVersion(argv) ? ['--version'] : [...rule.argv.filter((word) => !word.startsWith('-')), '--help'];
 }
 
 const beforeDash = (argv: string[]): string[] => {
@@ -65,9 +65,12 @@ const beforeDash = (argv: string[]): string[] => {
 
 const isHelp = (argv: string[]): boolean => beforeDash(argv).some((word) => HELP.includes(word));
 
+const isVersion = (argv: string[]): boolean =>
+  beforeDash(argv).some((word) => word === '--version' || word.startsWith('-V'));
+
 /** Whether the CLI answers `argv` with help or its version instead of running the command, as `define-op.ts` reads it. */
 export function asksHelpOrVersion(argv: string[]): boolean {
-  return isHelp(argv) || beforeDash(argv).some((word) => word === '--version' || word.startsWith('-V'));
+  return isHelp(argv) || isVersion(argv);
 }
 
 /** The part of `packages/stim-cli/src/cli/define-op.ts` the scripted stim parses with. */

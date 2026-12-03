@@ -109,6 +109,8 @@ test('a help or version request runs only help or version in the real CLI', () =
   const set = rule({ argv: ['settings', 'set'], prefix: true, options: ['--scope <scope>'] });
   expect(shownInstead(set, ['settings', 'set', 'k', '--scope', '-h'])).toEqual(['settings', 'set', '--help']);
   expect(shownInstead(set, ['settings', 'set', '--version'])).toEqual(['--version']);
+  expect(shownInstead(set, ['settings', 'set', '--help', '--version'])).toEqual(['--version']);
+  expect(shownInstead(set, ['settings', 'set', '-h', '-V'])).toEqual(['--version']);
 });
 
 test('the directory is relative to the workspace root', () => {
