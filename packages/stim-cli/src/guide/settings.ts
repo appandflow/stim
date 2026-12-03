@@ -85,10 +85,9 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
 
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
-the setup command for it. A person on that machine runs the command there, or
-pastes it in that Mac's Stim Desktop under Settings > Connections > Using this
-machine > Add > Machine to Build or Run Simulators Here; until then the entry
-stays pending (SETUP TICKETS in stim guide settings). A build approval grants full access to the
+the setup command for it. A person on that machine runs that command in its
+terminal; until then the entry stays pending (SETUP TICKETS in stim guide
+settings). A build approval grants full access to the
 account stim-server runs as on that machine: project code runs there
 unsandboxed. Approve only machines you trust. \`stim remote list\` contacts every listed machine
 and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
@@ -111,7 +110,7 @@ loop. Run \`stim engine update\` on a pinned worker to resume updates. If the
 worker's peer is too old, pass --to with this machine's version. The
 command prints the version and the worker's staged, switched or refused answer.
 
-The order of \`remote.machines\` is the priority order for every workload: the
+The order of \`remote.machines\` is the priority order: the
 simulator, emulator and macOS app each go to the first listed machine that
 has approval, a free slot and a 5-minute load per core under that machine's own
 \`server.maxLoadPerCore\`, and the next one in order only when it does not. A
@@ -1378,23 +1377,23 @@ Copyable agent prompt:
   Run stim ios --remote-build janics-mac-mini. If it refuses, report the
   STIM_OFFLOAD_REFUSED reason and remedy; do not retry with another placement.
 
-Which remote machine takes a build that leaves this machine follows the order of
-\`remote.machines\`: the first machine that accepts it, meaning it has a free slot
-(\`concurrency.maxBuilds\`), enough disk, a matching toolchain, and a load per core
-under its own \`server.maxLoadPerCore\`. A machine past its limit is skipped like a
-full one and the next in order is tried. A machine that holds the exact completed
-artifact goes first, without those checks, since that needs no build. Among the
-machines that accept a fresh build, one where this checkout last built goes
-first, then one with this checkout's dependency install or another checkout of
-the project built; the order breaks ties. With \`auto\` the
+A build that leaves this machine goes to a remote machine that accepts it,
+meaning it has a free slot (\`concurrency.maxBuilds\`), enough disk, a matching
+toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machine
+past its limit is skipped like a full one. A machine that holds the exact
+completed artifact goes first and skips the slot, disk and load checks, since
+that needs no build. Among the machines that accept a fresh build, one where this
+checkout last built goes first, then one with this checkout's dependency install
+or another checkout of the project built; \`remote.machines\` order breaks ties.
+With \`auto\` the
 build leaves this machine only when it is busy:
 
   auto   (default) here while this machine has capacity: a free
          \`concurrency.maxBuilds\` slot (always, with no build limit) and a
-         load per core under \`server.maxLoadPerCore\`. Otherwise on the first
-         remote machine in order that accepts the build. A machine too old to
+         load per core under \`server.maxLoadPerCore\`. Otherwise on the
+         best-ranked remote machine that accepts the build. A machine too old to
          report its load counts only while every slot here is busy.
-  remote on the first remote machine in order that accepts the build, whatever
+  remote on the best-ranked remote machine that accepts the build, whatever
          load this machine is under; here only when none does
   remote-only  as remote, but when none does the build refuses
 
