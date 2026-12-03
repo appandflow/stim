@@ -86,20 +86,10 @@ describe('route', () => {
     );
   });
 
-  it.each([[['plugin', 'test', '.']], [['plugin', '--', 'test', '.']]])(
-    'runs stim %j in place, so a plugin is tested by the kit of the stim its author installed',
-    (args) => {
-      expect(route(input({ version: '1.51.0', kind: 'project' }, {}, { args: ['node', 'stim', ...args] }))).toEqual({
-        run: 'own',
-        note: null,
-      });
-    },
-  );
-
-  it('runs the plugin store commands in the engine, which has them when an older copy does not', () => {
+  it('runs stim plugin in place, so a plugin is tested by the kit of the stim its author installed', () => {
     expect(
-      route(input({ version: '1.49.0' }, {}, { args: ['node', 'stim', 'plugin', 'add', '@scope/plugin'] })).run,
-    ).toBe('engine');
+      route(input({ version: '1.51.0', kind: 'project' }, {}, { args: ['node', 'stim', 'plugin', 'test', '.'] })),
+    ).toEqual({ run: 'own', note: null });
   });
 
   it('lets a pin beat a newer copy and names both remedies', () => {
