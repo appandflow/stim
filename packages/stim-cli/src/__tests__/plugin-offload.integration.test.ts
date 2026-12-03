@@ -28,6 +28,7 @@ import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { resolveOptimizations } from '../optimizations.ts';
 import { sourceManifest } from '../offload/native-source.ts';
+import { installPlugin } from './_shipped-plugin.ts';
 
 const fixture = vi.hoisted(() => ({ dir: '' }));
 
@@ -490,27 +491,36 @@ async function clientOffload(entry: string) {
   });
 }
 
-test("a client sends a shipped plugin's build to a build machine with the selected build and the pins, payload and checkout it plans", async () => {
-  const { targets, planned, request } = await clientOffload('fixture');
+const installed = () => installPlugin(join(root, 'stim-home'), fixture.dir, 'stim-plugin-fixture', '1.2.3');
 
-  expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
-  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
-  expect(request()).toMatchObject({
-    configuration: 'Staging',
-    scheme: 'Staging',
-    plugin: {
-      id: 'fixture',
-      version: '1.2.3',
-      pins: PINS,
-      payload: { greeting: 'from-client' },
-      checkout: { name: 'shop-app', sibling: null },
-      arch: 'arm64',
-    },
-  });
-});
+test.each([
+  ['shipped with Stim', () => 'fixture'],
+  ['installed with stim plugin add', installed],
+])(
+  'a client sends the build of a plugin %s to a build machine with the selected build and the pins, payload and checkout it plans',
+  async (_, entry) => {
+    const { targets, planned, request } = await clientOffload(entry());
+
+    expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
+    expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
+    expect(request()).toMatchObject({
+      configuration: 'Staging',
+      scheme: 'Staging',
+      plugin: {
+        id: 'fixture',
+        version: '1.2.3',
+        pins: PINS,
+        payload: { greeting: 'from-client' },
+        checkout: { name: 'shop-app', sibling: null },
+        arch: 'arm64',
+      },
+    });
+  },
+);
 
 test.each([
   ['shipped with Stim keeps its code', () => 'fixture', { code: 'fixture-tools' }],
+  ['installed with stim plugin add keeps its code', installed, { code: 'fixture-tools' }],
   ['loaded from a directory has its code dropped', () => fixture.dir, {}],
 ])('a doctor finding of the plugin %s', async (_, entry, code) => {
   write(join(root, 'stim-home', 'config.json'), JSON.stringify({ plugins: [entry()] }));
@@ -563,6 +573,6 @@ test('a client keeps the build of a plugin loaded from a directory on this machi
   expect(targets).toBeNull();
   expect(planned).toEqual({
     runtime: 'iOS-27-0',
-    unsupported: 'a build machine builds only the plugins shipped with Stim',
+    unsupported: 'a build machine never builds a plugin loaded from a directory',
   });
 });

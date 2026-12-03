@@ -696,7 +696,7 @@ export async function recentTargetUse(
  * Why a project plugin's records in `target` keep it from a whole delete that dates no other use: its `outputUse`
  * cannot read them, or they date a use within a day. Null when `target` holds no record of a plugin among `members`.
  * The records of `beside`, the project whose cleaner the delete goes to, are left to that cleaner, which judges each
- * unit by them, when its plugin ships with Stim.
+ * unit by them, when Stim installed its plugin.
  */
 async function recordedUse(
   target: string,
@@ -706,8 +706,8 @@ async function recordedUse(
   signal?: AbortSignal,
 ): Promise<string | null> {
   for (const declared of members) {
-    // @ref LLP 0023#project-plugin-output-members -- only a shipped plugin's cleaner judges its own records
-    if (declared === beside && declared.shipped) continue;
+    // @ref LLP 0023#project-plugin-output-members -- only the cleaner of a plugin Stim installed judges its own records
+    if (declared === beside && declared.stimInstalled) continue;
     const { project, members: code } = declared;
     const holds = project.outputs.some(
       ({ useRecord }) => useRecord !== null && lstatSync(join(target, useRecord), { throwIfNoEntry: false }),

@@ -34,6 +34,9 @@ vi.mock('../shipped-plugins.ts', () => ({
   shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
   shippedPluginNames: () => ['fixture'],
 }));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+);
 useShippedFixture(shipped);
 
 vi.mock('../workspace/protected-locations.ts', () => ({

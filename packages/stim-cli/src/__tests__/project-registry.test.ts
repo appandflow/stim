@@ -115,8 +115,8 @@ test('an Exact app needs the shipped exact plugin, which then serves iOS only, w
     });
   const off = {
     kind: 'not-an-app',
-    message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact shipped with Stim serves, and that plugin is not turned on.`,
-    remedy: `Turn it on with stim settings set plugins '["exact"]' --scope machine, then run this again.`,
+    message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact serves, and that plugin is not installed.`,
+    remedy: 'Install it with stim plugin add @stim-cli/plugin-exact, then run this again.',
   };
   for (const operation of ['ios', 'android', 'dev-server'] as const)
     expect(projectRegistry.projectProblem(exact, operation)).toEqual(off);
@@ -162,8 +162,8 @@ test.each([
     }))
       write(join(exact, name), text);
     const off = {
-      message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact shipped with Stim serves, and that plugin is not turned on.`,
-      remedy: `Turn it on with stim settings set plugins '["exact"]' --scope machine, then run this again.`,
+      message: `${exact} is an Exact project, which the plugin @stim-cli/plugin-exact serves, and that plugin is not installed.`,
+      remedy: 'Install it with stim plugin add @stim-cli/plugin-exact, then run this again.',
     };
     expect(projectRegistry.findProjectRoot(join(exact, 'logic'))).toBe('package.json' in own ? exact : null);
     expect(noProjectRefusal(join(exact, 'logic'))).toEqual({ code: 'STIM_NO_PROJECT', ...off });
@@ -578,13 +578,17 @@ test('a shipped plugin is active only when named, by short or package name, and 
       project: null,
       problem: 'The earlier entry godot already turns on the plugin @stim-cli/plugin-godot',
     }),
-    ...['godt', '@stim-cli/plugin-godt'].map((reference) =>
-      expect.objectContaining({
-        reference,
-        project: null,
-        problem: `${reference} is not installed; install it with stim plugin add ${reference}`,
-      }),
-    ),
+    expect.objectContaining({
+      reference: 'godt',
+      project: null,
+      problem:
+        'godt names no installed plugin and no plugin Stim knows; install the plugin with stim plugin add and its full npm package name',
+    }),
+    expect.objectContaining({
+      reference: '@stim-cli/plugin-godt',
+      project: null,
+      problem: '@stim-cli/plugin-godt is not installed; install it with stim plugin add @stim-cli/plugin-godt',
+    }),
     expect.objectContaining({
       reference: clone,
       project: null,

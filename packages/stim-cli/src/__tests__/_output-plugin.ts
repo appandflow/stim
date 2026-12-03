@@ -2,9 +2,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
+import type { ProjectPluginOutput } from '../project-plugin.ts';
 
 export const OUTPUT_MARKER = 'fixture.cfg';
 export const LEDGER = 'fixture-ledger.json';
+
+/** The outputs the fixture's manifest declares, for `knownWithFixture` when the plugin is off. */
+export const OUTPUT_FIXTURE_OUTPUTS: ProjectPluginOutput[] = [
+  { dir: 'target', beside: [OUTPUT_MARKER], deletedWhole: true, ownedEntries: ['fixture-receipts'], useRecord: LEDGER },
+];
 
 /** A module that records when it is imported and when its top-level doctor and each output member run, in `files`. */
 const recordingModule: string = `
@@ -66,15 +72,7 @@ export function useOutputPlugin(
             markers: [OUTPUT_MARKER],
             module: 'plugin.mjs',
             targets,
-            outputs: [
-              {
-                dir: 'target',
-                beside: [OUTPUT_MARKER],
-                deletedWhole: true,
-                ownedEntries: ['fixture-receipts'],
-                useRecord: LEDGER,
-              },
-            ],
+            outputs: OUTPUT_FIXTURE_OUTPUTS,
           },
         },
       }),

@@ -21,12 +21,19 @@ import { projectRegistry } from '../integrations/projects.ts';
 import { deleteCargoTarget } from '../workspace/cargo-target.ts';
 import { testContext } from './_context.ts';
 import { OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
+import { installPlugin } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shipped-plugins.ts', () => ({
   shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
   shippedPluginNames: () => ['fixture'],
 }));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(
+    await actual(),
+    (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
+  ),
+);
 const plugin = useOutputPlugin(shipped, {
   android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } },
 });
@@ -88,20 +95,28 @@ afterEach(() => {
 describe.skipIf(process.platform === 'win32')(
   'a shipped plugin with no iOS target and a module (skipped on win32)',
   () => {
-    test('stim doctor in its folder reports its top-level doctor, coded, run in the project without the setup ticket', async () => {
-      vi.stubEnv('STIM_ACCESS_TICKET', 'ticket');
+    test.each([
+      ['shipped with Stim, coded', () => 'fixture', { code: 'fixture-tools' }],
+      ['installed with stim plugin add, coded', () => installPlugin(home, shipped.dir), { code: 'fixture-tools' }],
+      ['loaded from a directory, without its code', () => shipped.dir, {}],
+    ])(
+      'stim doctor in its folder reports the top-level doctor of the plugin %s, run in the project without the setup ticket',
+      async (_, entry, code) => {
+        vi.stubEnv('STIM_ACCESS_TICKET', 'ticket');
+        writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [entry()] }));
 
-      const report = await readDoctorReport(testContext({ projectRoot: app }), 'android', '0.0.0');
+        const report = await readDoctorReport(testContext({ projectRoot: app }), 'android', '0.0.0');
 
-      expect(report.findings).toContainEqual({
-        code: 'fixture-tools',
-        level: 'cost',
-        title: 'Fixture tools are missing',
-        detail: 'no fixture-cli',
-        fix: null,
-      });
-      expect(plugin.calls()).toEqual([`doctor ${app} none`]);
-    });
+        expect(report.findings).toContainEqual({
+          ...code,
+          level: 'cost',
+          title: 'Fixture tools are missing',
+          detail: 'no fixture-cli',
+          fix: null,
+        });
+        expect(plugin.calls()).toEqual([`doctor ${app} none`]);
+      },
+    );
 
     test.each([
       ['', '  async doctor() {', { title: 'Fixture tools are missing' }],

@@ -1,6 +1,7 @@
 import type { BuildLedgerPlatform } from '@stim-cli/core/state';
 import type { ProjectPluginManifest } from '../project-plugin.ts';
-import { shippedProjectPlugins, type ProjectPluginEntry } from './plugin-projects.ts';
+import type { KnownPlugin } from './known-plugins.ts';
+import { isStimInstalled, knownPluginsOff, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds, configuredProjectPlugins } from './projects.ts';
 
 /** What a project type declares about the files its builds and tools write, as plain data core reads without its code. */
@@ -73,23 +74,22 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
   };
 }
 
+const fromKnown = (known: KnownPlugin): ProjectOutputs =>
+  fromManifest(known.package, { id: known.name, name: known.title, markers: known.markers, outputs: known.keepWhole });
+
 let read: { enabled: readonly ProjectPluginEntry[]; outputs: readonly ProjectOutputs[] } | null = null;
 
-// @ref LLP 0023#project-plugin-manifest-data -- every shipped manifest named or not, and the plugin directories plugins names
+// @ref LLP 0023#project-plugin-manifest-data -- the known plugins that are not installed, and the manifest of each plugin plugins turns on
 /**
- * What each project type declares about its files: every plugin Stim ships whether `plugins` names it or not, and
- * each plugin directory `plugins` names, read from manifests without importing any module. The result is the same
+ * What each project type declares about its files: each plugin `plugins` turns on, read from its manifest, and each
+ * known plugin no entry turns on, read from `KNOWN_PLUGINS`, without importing any module. The result is the same
  * array until `config.json` or a named manifest changes, so a caller reads it once per pass.
  */
 export function projectOutputs(): readonly ProjectOutputs[] {
-  const bundled = bundledProjectIds();
   const enabled = configuredProjectPlugins();
   if (read?.enabled === enabled) return read.outputs;
-  const directories = enabled.flatMap(({ source, package: pkg, project }) =>
-    project && source !== 'shipped' ? [fromManifest(pkg, project)] : [],
-  );
-  const shipped = shippedProjectPlugins(bundled).map(({ package: pkg, project }) => fromManifest(pkg, project));
-  read = { enabled, outputs: [...shipped, ...directories] };
+  const on = enabled.flatMap(({ package: pkg, project }) => (project ? [fromManifest(pkg, project)] : []));
+  read = { enabled, outputs: [...knownPluginsOff(bundledProjectIds()).map(fromKnown), ...on] };
   return read.outputs;
 }
 
@@ -131,8 +131,8 @@ export interface ProjectOutputMembers {
 export interface DeclaredMembers {
   project: ProjectOutputs;
   members: ProjectOutputMembers;
-  /** Whether the plugin ships with Stim, so its code is reviewed with Stim's own. */
-  shipped: boolean;
+  /** Whether Stim installed the plugin (`isStimInstalled`), so its cleaner judges its own records. */
+  stimInstalled: boolean;
 }
 
 // @ref LLP 0023#project-plugin-output-members -- only a plugin plugins names has members, and its module loads per call
@@ -153,7 +153,7 @@ export async function projectOutputMembers(): Promise<readonly DeclaredMembers[]
     return {
       project,
       members: pluginOutputMembers(entry, project),
-      shipped: entry.source === 'shipped',
+      stimInstalled: isStimInstalled(entry),
     };
   });
 }

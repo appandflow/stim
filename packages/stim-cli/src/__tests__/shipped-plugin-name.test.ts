@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { vi } from 'vitest';
+import { pluginInstallFolder, pluginPackageDir } from '@stim-cli/core/state';
+import { onTestFinished, vi } from 'vitest';
+import { installPlugin } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 
@@ -17,6 +19,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   rmSync(shipped.dir, { recursive: true, force: true });
 });
 
@@ -55,5 +58,32 @@ test('a shipped manifest without a name does not report its fallback name as dec
   );
   expect(readProjectPlugins(['fixture'], new Map())).toEqual([
     expect.objectContaining({ project: expect.objectContaining({ id: 'fixture' }), problem: null }),
+  ]);
+});
+
+test('an install whose package.json names another package is rejected where its manifest is read', () => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-shipped-plugin-home-'));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  vi.stubEnv('STIM_HOME', home);
+  writeFileSync(
+    join(shipped.dir, 'package.json'),
+    JSON.stringify({
+      stimPlugin: { kinds: { project: 1 }, project: { id: 'fixture', name: 'Fixture', markers: ['fixture.cfg'] } },
+    }),
+  );
+  const entry = installPlugin(home, shipped.dir);
+  const manifest = join(
+    pluginPackageDir(join(home, 'plugins', pluginInstallFolder('stim-plugin-fixture', '1.0.0')), 'stim-plugin-fixture'),
+    'package.json',
+  );
+  writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), name: 'stim-plugin-other' }));
+
+  expect(readProjectPlugins([entry], new Map())).toEqual([
+    expect.objectContaining({
+      reference: entry,
+      source: 'npm',
+      project: null,
+      problem: expect.stringContaining('is not stim-plugin-fixture@1.0.0'),
+    }),
   ]);
 });

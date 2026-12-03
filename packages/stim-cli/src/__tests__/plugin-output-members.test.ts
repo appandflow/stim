@@ -14,12 +14,19 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { deleteCargoTarget, trimCargoTarget } from '../workspace/cargo-target.ts';
 import { LEDGER, OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
+import { installPlugin } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shipped-plugins.ts', () => ({
   shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
   shippedPluginNames: () => ['fixture'],
 }));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(
+    await actual(),
+    (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
+  ),
+);
 const plugin = useOutputPlugin(shipped);
 
 const DAY = 24 * 3_600_000;
@@ -118,17 +125,27 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
     ]);
   });
 
-  test('a whole delete that dates no other use leaves its recent records to its own cleaner beside the target', async () => {
-    fixtureProject({ ledger: { debug: Date.now() - 1000 } });
+  test.each([
+    ['shipped with Stim', () => 'fixture'],
+    [
+      'installed with stim plugin add',
+      () => installPlugin(join(base, 'home'), shipped.dir, '@stim-cli/plugin-fixture'),
+    ],
+  ])(
+    'a whole delete that dates no other use leaves the recent records of a plugin %s to its own cleaner beside the target',
+    async (_, entry) => {
+      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [entry()] }));
+      fixtureProject({ ledger: { debug: Date.now() - 1000 } });
 
-    const result = await deleteCargoTarget(target, {});
+      const result = await deleteCargoTarget(target, {});
 
-    expect(result).toMatchObject({ removed: ['debug'], kept: [] });
-    expect(plugin.calls()).toEqual([
-      `cleanOutput ${target} true ${app} none`,
-      `cleanOutput ${target} false ${app} none`,
-    ]);
-  });
+      expect(result).toMatchObject({ removed: ['debug'], kept: [] });
+      expect(plugin.calls()).toEqual([
+        `cleanOutput ${target} true ${app} none`,
+        `cleanOutput ${target} false ${app} none`,
+      ]);
+    },
+  );
 
   test('the same plugin named by its directory keeps the target on a recent record, before its cleaner', async () => {
     writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [shipped.dir] }));

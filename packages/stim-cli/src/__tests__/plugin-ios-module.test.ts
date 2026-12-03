@@ -17,6 +17,7 @@ import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import type { IosProject } from '../integrations/ios-project.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { recognition } from '../workspace/discovery.ts';
+import { installPlugin } from './_shipped-plugin.ts';
 
 let dir: string;
 let home: string;
@@ -755,6 +756,17 @@ test.each([
     expect(failure.message).toMatch(reason);
   },
 );
+
+test('a plugin installed with stim plugin add whose module fails names stim plugin update and remove, not its folder', async () => {
+  setPlugins(installPlugin(home, plugin('stim-plugin-fixture', 'export const createProjectPlugin = () => ({});\n')));
+  const own = root('fixture', { [MARKER]: '' });
+
+  expect(await refusal(useIos(own, async (project) => project.bundleId()))).toMatchObject({
+    code: 'STIM_NO_PROJECT',
+    remedy:
+      'Update the plugin with stim plugin update stim-plugin-fixture, or remove it with stim plugin remove stim-plugin-fixture.',
+  });
+});
 
 test.skipIf(process.platform === 'win32')('a module linked out of the plugin directory is refused', async () => {
   const at = plugin('fixture', '');

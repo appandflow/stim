@@ -96,6 +96,9 @@ import { useShippedFixture } from './_shipped-plugin.ts';
 
 const shipped = vi.hoisted(() => ({ dir: '' }));
 vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+);
 useShippedFixture(shipped);
 
 const MINUTE_MS = 60_000;
@@ -2258,7 +2261,8 @@ describe('the pressure ladder', () => {
     expect(pass.pressure.level).toBe('normal');
   });
 
-  test("the last rung reports Exact's shared cache and a shipped plugin's, on or off, with the command that clears each, and records no clean", async () => {
+  test('the last rung reports the shared cache of each plugin plugins turns on, with the command that clears each, and records no clean', async () => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: ['exact', 'fixture'] }));
     vi.stubEnv('USERPROFILE', home);
     const exact = join(home, '.cache', 'exact');
     const fixture = join(home, '.cache', 'fixture');

@@ -369,7 +369,7 @@ test.skipIf(process.platform !== 'darwin')(
   60_000,
 );
 
-test('stim macos in a folder of a shipped plugin that is off prints the command that turns it on', async () => {
+test('stim macos in a folder of a known plugin that is not installed prints the command that installs it', async () => {
   writeFileSync(join(root, 'project.godot'), '');
   writeFileSync(join(dir, 'home', 'config.json'), JSON.stringify({}));
   vi.spyOn(process, 'cwd').mockReturnValue(root);
@@ -380,8 +380,8 @@ test('stim macos in a folder of a shipped plugin that is off prints the command 
     await runCli(macosCommand, ['--plan', '--json'], { version: '0.0.0' });
     expect(JSON.parse(String(stdout.mock.calls[0]?.[0]))).toMatchObject({
       code: 'STIM_NO_PROJECT',
-      message: expect.stringContaining('the plugin @stim-cli/plugin-godot shipped with Stim serves'),
-      remedy: expect.stringContaining('stim settings set plugins'),
+      message: expect.stringContaining('the plugin @stim-cli/plugin-godot serves'),
+      remedy: expect.stringContaining('stim plugin add @stim-cli/plugin-godot'),
     });
   } finally {
     process.exitCode = exitCode;

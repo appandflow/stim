@@ -90,8 +90,8 @@ export interface ProjectPluginManifest {
 
 /**
  * A build-output folder of a project plugin's projects, a Cargo `target/` in shape: Stim's Cargo trims and deletes
- * manage it. Every name is a file name with no path separator and no glob character. Stim reads it from the manifests
- * of the plugins it ships, named in `plugins` or not, and of the plugin directories `plugins` names.
+ * manage it. Every name is a file name with no path separator and no glob character. Stim reads it from the manifest
+ * of each plugin `plugins` turns on, and keeps a copy of its own plugins' outputs for when they are not installed.
  */
 export interface ProjectPluginOutput {
   /** The folder, directly in the project root. */
@@ -149,8 +149,8 @@ export interface ProjectPluginHost {
 export interface ProjectPluginFinding {
   /**
    * What `stim doctor --json` names the finding by: a lowercase letter, then lowercase letters, digits and hyphens, at
-   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin shipped with Stim, whose codes are
-   * reviewed with Stim's own, and drops it for any other plugin. Default: none.
+   * most 64 characters, such as `godot-tools`. Stim keeps it only for a plugin it installed, shipped with Stim or
+   * added with `stim plugin add`, and drops it for a plugin loaded from a directory. Default: none.
    */
   code?: string;
   level: 'note' | 'cost';
@@ -220,7 +220,7 @@ export interface ProjectPluginIos {
    * throws, reports one finding that the plugin failed its doctor check in place of the plugin's own.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
-  /** How a build goes to a build machine; only a plugin shipped with Stim uses it. Default: every build runs here. */
+  /** How a build goes to a build machine; only a plugin Stim installed uses it. Default: every build runs here. */
   offload?: ProjectPluginIosOffload;
 }
 
@@ -788,7 +788,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   };
 }
 
-export function holdsMarkers(root: string, project: ProjectPluginManifest): boolean {
+export function holdsMarkers(root: string, project: Pick<ProjectPluginManifest, 'markers'>): boolean {
   return project.markers.every((marker) => {
     try {
       return statSync(join(root, marker)).isFile();

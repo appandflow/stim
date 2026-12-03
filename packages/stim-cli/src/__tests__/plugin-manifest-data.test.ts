@@ -14,6 +14,9 @@ vi.mock('../shipped-plugins.ts', () => ({
   shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
   shippedPluginNames: () => ['fixture'],
 }));
+vi.mock('../integrations/known-plugins.ts', async (actual) =>
+  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+);
 useShippedFixture(shipped);
 
 let home: string;
@@ -34,13 +37,13 @@ afterEach(() => {
 
 const setPlugins = (...plugins: string[]) => writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins }));
 
-test('a folder of a shipped plugin that is off refuses with the command that turns it on, keeping the entries already named, quoted for the shell', async () => {
+test('a folder of a known plugin that is not installed refuses with the command that installs it by its full package', async () => {
   const other = join(home, "the team's plugin");
   setPlugins(other);
   const refusal = {
     code: 'STIM_NO_PROJECT',
-    message: `${game} is a Fixture project, which the plugin @stim-cli/plugin-fixture shipped with Stim serves, and that plugin is not turned on.`,
-    remedy: `Turn it on with stim settings set plugins '["${home}/the team'\\''s plugin","fixture"]' --scope machine, then run this again.`,
+    message: `${game} is a Fixture project, which the plugin @stim-cli/plugin-fixture serves, and that plugin is not installed.`,
+    remedy: 'Install it with stim plugin add @stim-cli/plugin-fixture, then run this again.',
   };
 
   expect(projectRegistry.findProjectRoot(join(game, 'scenes'))).toBeNull();

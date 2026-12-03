@@ -708,7 +708,7 @@ leased until <time>" for each one.`,
                   per reason (code build-machine-<reason>: unreachable,
                   checkout, arch, xcode, simulator-sdk, macos-sdk,
                   cocoapods, bundler, runtime, jdk, android-sdk, ndk,
-                  build-tools, compile-sdk, disk, busy, platform or plugin, a shipped plugin's
+                  build-tools, compile-sdk, disk, busy, platform or plugin, a project plugin's
                   toolchain). problems lists the same
                   reasons as { code, reason } with that code; an ndk, build-tools,
                   compile-sdk, jdk, xcode, runtime or plugin problem can also carry commands and a

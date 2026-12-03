@@ -26,7 +26,7 @@ import { getExecutor } from './exec.ts';
 import { fullPluginPackage, readProjectPlugins, type ProjectPluginEntry } from './integrations/plugin-projects.ts';
 import { bundledProjectIds } from './integrations/projects.ts';
 import { containedModule, PROJECT_API_VERSION, readProjectPlugin } from './project-plugin.ts';
-import { shippedPluginNames } from './shipped-plugins.ts';
+import { knownPluginPackage } from './integrations/known-plugins.ts';
 import { updateMachinePluginsAsync } from './workspace/config.ts';
 
 const NPM_TIMEOUT_MS = 10 * 60_000;
@@ -65,8 +65,8 @@ function addSpec(given: string): { package: string; version: string | null } {
       `${JSON.stringify(given)} is not an npm package name, optionally with an exact version.`,
       'Name the full package, such as @stim-cli/plugin-godot or @stim-cli/plugin-godot@1.0.0.',
     );
-  if (shippedPluginNames().includes(parsed.package)) {
-    const full = fullPluginPackage(parsed.package);
+  const full = knownPluginPackage(parsed.package);
+  if (full !== null) {
     throw badArg(
       `stim plugin add takes the full package name, not the short name ${parsed.package}.`,
       `Run stim plugin add ${full}${parsed.version ? `@${parsed.version}` : ''}.`,
