@@ -27,7 +27,7 @@ import {
 import { listIosDevices, resolveIosPhysicalDevice } from '../engine/ios-device.ts';
 import { findSigningIdentities } from '../engine/ios-signing.ts';
 import { operationState } from '../engine/operation-state.ts';
-import { resolveScheme, type XcodeProject } from '../engine/xcode.ts';
+import { resolveScheme, withTemporaryDerivedData, type XcodeProject } from '../engine/xcode.ts';
 import { nativeXcodeHasPackages, nativeXcodePackages } from '../integrations/native-xcode-inputs.ts';
 import { NativeXcodeError, selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
@@ -163,24 +163,27 @@ async function readBuildSettings({
 }: XcodeSelection): Promise<{ output: string } | { error: string }> {
   try {
     return {
-      output: await getExecutor().runFileAsync(
-        'xcodebuild',
-        [
-          project.flag,
-          project.path,
-          '-scheme',
-          scheme,
-          '-configuration',
-          configuration,
-          '-sdk',
-          'iphoneos',
-          '-destination',
-          'generic/platform=iOS',
-          ...packageArgs,
-          '-showBuildSettings',
-          '-json',
-        ],
-        { cwd: project.dir, timeoutMs: 180_000 },
+      output: await withTemporaryDerivedData((redirect) =>
+        getExecutor().runFileAsync(
+          'xcodebuild',
+          [
+            project.flag,
+            project.path,
+            '-scheme',
+            scheme,
+            '-configuration',
+            configuration,
+            '-sdk',
+            'iphoneos',
+            '-destination',
+            'generic/platform=iOS',
+            ...packageArgs,
+            '-showBuildSettings',
+            '-json',
+            ...redirect,
+          ],
+          { cwd: project.dir, timeoutMs: 180_000 },
+        ),
       ),
     };
   } catch (error) {

@@ -22,6 +22,7 @@ const temporary = realpathSync(mkdtempSync(join(tmpdir(), 'stim-native-xcode-acc
 const source = join(temporary, 'source');
 const app = join(temporary, 'app');
 const home = join(temporary, 'stim-home');
+const listDerivedData = `-IDECustomDerivedDataLocation=${join(temporary, 'list-derived-data')}`;
 const cli = fileURLToPath(new URL('../../../packages/stim-cli/dist/cli.mjs', import.meta.url));
 const env = {
   ...process.env,
@@ -245,7 +246,7 @@ async function lifecycle(configuration, phase, revision, expectedHit) {
       await run(
         `${label}-schemes-after-failure`,
         'xcodebuild',
-        ['-project', join(app, `${scheme}.xcodeproj`), '-list', '-json'],
+        ['-project', join(app, `${scheme}.xcodeproj`), '-list', '-json', listDerivedData],
         { timeout: 180_000 },
       );
     } catch (error) {
@@ -321,9 +322,14 @@ try {
   await run('xcode-version', 'xcodebuild', ['-version']);
   await run('swift-version', 'xcrun', ['swift', '--version']);
   await run('agent-device-version', 'agent-device', ['--version']);
-  await run('xcode-schemes', 'xcodebuild', ['-project', join(app, `${scheme}.xcodeproj`), '-list', '-json'], {
-    timeout: 180_000,
-  });
+  await run(
+    'xcode-schemes',
+    'xcodebuild',
+    ['-project', join(app, `${scheme}.xcodeproj`), '-list', '-json', listDerivedData],
+    {
+      timeout: 180_000,
+    },
+  );
   const initialDevices = (await inventory('initial-devices')).map((device) => device.udid).toSorted();
   await readPlan('read-only-plan', 'Debug');
   assert.deepEqual((await inventory('after-plan-devices')).map((device) => device.udid).toSorted(), initialDevices);

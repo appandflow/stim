@@ -41,6 +41,7 @@ test(
           '-json',
           '-disableAutomaticPackageResolution',
           '-skipPackageUpdates',
+          `-IDECustomDerivedDataLocation=${join(root, 'derived-data')}`,
         ],
         { timeoutMs: 15_000 },
       );
