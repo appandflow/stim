@@ -726,7 +726,11 @@ package, so a third-party package declaring a known plugin's outputs leaves
 the table's row in effect and its folders kept whole; the `caches` and
 `headroomGb` of a plugin that is not installed are no longer read; offering
 an installed plugin's build to a build machine before build machines install
-plugins, as described above; and the refusal and remedy wording.
+plugins, as described above; the short-name refusal of `add`, which the
+choices for #6831 limited to the shipped plugins, now reading the
+`known-plugins.ts` table; an unpinned unscoped package with no install
+getting the same advice as an unknown short name, since the two read alike;
+and the refusal and remedy wording.
 
 ## JSON payloads
 
