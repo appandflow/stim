@@ -352,11 +352,11 @@ test('a worktree from the Claude Code hook is left with ExitWorktree remove; oth
 test('current guides require completed warming and create worktrees with worktree add', () => {
   const body = allBodies().join('\n');
   expect(renderTopic('agent')).toContain('stim worktree add -b <branch> <path> [<commit-ish>]');
-  expect(renderSection('lifecycle', 'options')).toContain('stim worktree add [-b <branch>] <path> [<commit-ish>]');
+  expect(renderSection('lifecycle', 'worktrees')).toContain('stim worktree add [-b <branch>] <path> [<commit-ish>]');
   expect(body).toContain('stim worktree warm');
   expect(body).toContain('stim worktree warm --refresh');
   expect(body).toContain('stim worktree remove');
-  for (const guide of [renderTopic('agent'), renderSection('lifecycle', 'options')]) {
+  for (const guide of [renderTopic('agent'), renderSection('lifecycle', 'worktrees')]) {
     expect(guide).toContain('Wait for warm to exit successfully (exit code 0)');
     expect(guide).toMatch(/Concurrent\s+writes to the destination are unsafe/);
   }
@@ -392,12 +392,12 @@ test('short lock recovery leaves a dead owner to the claim and names no director
 });
 
 test('the rendered guide carries the warm --refresh contract, not just its source', () => {
-  const options = renderSection('lifecycle', 'options');
+  const options = renderSection('lifecycle', 'worktrees');
   assert(options);
   expect(options).toMatch(/--refresh.*WRITES TO THE SOURCE CHECKOUT/s);
   expect(options).toContain('never switches branches');
   expect(options).toContain('keyed on the repository root');
-  expect(options).toMatch(/worktree warm {4}--refresh/);
+  expect(renderSection('lifecycle', 'options')).toMatch(/worktree warm {4}--refresh/);
   expect(renderTopic('settings')).toContain('worktree.defaultBranch');
   expect(renderSection('errors', 'STIM_LOCK_TIMEOUT')).toContain('warm-locks');
   // The refusal is on the unflagged path, so the plain-warm contract has to name it where a waiter looks.
@@ -773,7 +773,7 @@ test('the reload payload guide distinguishes dispatch from observed completion',
 });
 
 test('warm guidance protects existing entries and tracked changes', () => {
-  const options = renderSection('lifecycle', 'options');
+  const options = renderSection('lifecycle', 'worktrees');
   assert(options);
   expect(options).toMatch(/existing\s+ignored directory such as node_modules is skipped WHOLE/i);
   expect(options).toMatch(/dangling symlinks/);
@@ -785,11 +785,11 @@ test('temporary storage guidance names the override and Git visibility boundary'
   expect(settings).toContain('STIM_TMPDIR');
   expect(settings).toContain('tempDir');
   expect(settings).toMatch(/outside Git working trees/);
-  expect(renderSection('lifecycle', 'options')).toContain('STIM_TMPDIR');
+  expect(renderSection('lifecycle', 'worktrees')).toContain('STIM_TMPDIR');
 });
 
 test('build guidance names the experimental Android compiler opt-in', () => {
-  expect(renderSection('lifecycle', 'builds')).toContain('STIM_ANDROID_CAS_TOOLCHAIN');
+  expect(renderSection('lifecycle', 'build-setup')).toContain('STIM_ANDROID_CAS_TOOLCHAIN');
 });
 
 test('EAS guidance requires profile clarification when needed and authorization for paid builds', () => {

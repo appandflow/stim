@@ -34,9 +34,11 @@
     "lifecycle hosted-ios": 23750,
     "lifecycle pool": 13750,
     "lifecycle builds": 38500,
+    "lifecycle build-setup": 11574,
     "lifecycle concurrency": 15101,
     "lifecycle budget": 18150,
     "lifecycle options": 27546,
+    "lifecycle worktrees": 15259,
     "lifecycle devices": 11000,
     "cleanup gc": 74420,
     "cleanup disk": 16250
