@@ -19,6 +19,7 @@ import { runCli } from '../cli/define-op.ts';
 import plugin from '../commands/plugin.ts';
 import { pluginRefFindings } from '../plugin-refs.ts';
 import { readSettingsContext } from '../workspace/settings-payload.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const fixtures = fileURLToPath(new URL('../../../../test/fixtures/plugins', import.meta.url));
 
@@ -261,11 +262,11 @@ test.each([
     'stim plugin remove @stim-cli/plugin-godt',
   ],
   [
-    'a shipped name whose id an earlier directory holds',
+    'an installed name whose id an earlier directory holds',
     'godot',
     true,
     'is the id of the plugin at',
-    'take this godot entry out of the list',
+    'stim plugin remove godot',
   ],
 ])(
   'doctor advises a rejected name entry, %s, without a package.json to correct',
@@ -279,6 +280,7 @@ test.each([
         stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
       }),
     );
+    if (clone) installKnownPlugin('godot', join(base, 'home'));
     writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: clone ? [dir, name] : [name] }));
     const settings = await readSettingsContext(base, process.env);
     const [finding, ...rest] = await pluginRefFindings({ ...settings, projectPath: base });
@@ -364,6 +366,7 @@ test.skipIf(process.platform === 'win32')(
     symlinkSync(target, link, 'dir');
     mkdirSync(join(target, 'child'));
     symlinkSync(join(target, 'child'), jump, 'dir');
+    installKnownPlugin('godot', join(base, 'home'));
     writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir, 'godot'] }));
     writeFileSync(
       join(pluginDir, 'package.json'),

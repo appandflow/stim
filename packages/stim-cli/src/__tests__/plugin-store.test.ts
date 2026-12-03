@@ -21,6 +21,7 @@ import { pluginRefFindings } from '../plugin-refs.ts';
 import { processContext } from '../cli-operation.ts';
 import { addPlugin, removePlugin, snapshotPluginInstall, updatePlugins } from '../plugin-store.ts';
 import { readSettingsContext } from '../workspace/settings-payload.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
 interface Published {
   latest: string;
@@ -420,6 +421,24 @@ test('doctor reports an install no entry names, and a damaged install with the c
   ]);
 });
 
+test('an install whose package.json names another package is rejected where its manifest is read', () => {
+  const source = join(base, 'source');
+  mkdirSync(source);
+  writeFileSync(join(source, 'package.json'), JSON.stringify(manifest('stim-plugin-fixture', '1.0.0', 1, 'fixture')));
+  const entry = installPlugin(home, source);
+  const path = join(installDir('stim-plugin-fixture', '1.0.0'), 'node_modules', 'stim-plugin-fixture', 'package.json');
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), name: 'stim-plugin-other' }));
+
+  expect(readProjectPlugins([entry], new Map())).toEqual([
+    expect.objectContaining({
+      reference: entry,
+      source: 'npm',
+      project: null,
+      problem: expect.stringContaining('is not stim-plugin-fixture@1.0.0'),
+    }),
+  ]);
+});
+
 test('a user directory named like an install is not an install: remove and update leave it, and add refuses to replace it', async () => {
   const dir = join(home, 'plugins', 'stim-plugin-forge@1.0.0');
   mkdirSync(dir, { recursive: true });
@@ -441,19 +460,28 @@ test('a user directory named like an install is not an install: remove and updat
   expect(readProjectPlugins([dir], new Map())[0]).toMatchObject({ source: 'directory', problem: null });
 });
 
-test('an alias resolves to its npm install, and to the copy shipped in stim only when none is installed', async () => {
-  expect(readProjectPlugins(['godot'], new Map())[0]).toMatchObject({ source: 'shipped', problem: null });
+test('an alias resolves to its npm install, and with none is refused with the command that installs the full package', async () => {
+  for (const alias of ['godot', '@stim-cli/plugin-godot'])
+    expect(readProjectPlugins([alias], new Map())[0]).toMatchObject({
+      source: 'npm',
+      package: '@stim-cli/plugin-godot',
+      project: null,
+      problem: '@stim-cli/plugin-godot is not installed; install it with stim plugin add @stim-cli/plugin-godot',
+    });
   published['@stim-cli/plugin-godot'] = {
     latest: '1.0.0',
     versions: { '1.0.0': manifest('@stim-cli/plugin-godot', '1.0.0', 1, 'godot') },
   };
   setPlugins([]);
   await addPlugin('@stim-cli/plugin-godot', storeOptions());
-  expect(readProjectPlugins(['godot'], new Map())[0]).toMatchObject({
-    source: 'npm',
-    version: '1.0.0',
-    dir: join(installDir('@stim-cli/plugin-godot', '1.0.0'), 'node_modules', '@stim-cli', 'plugin-godot'),
-  });
+  for (const alias of ['godot', '@stim-cli/plugin-godot'])
+    expect(readProjectPlugins([alias], new Map())[0]).toMatchObject({
+      source: 'npm',
+      version: '1.0.0',
+      dir: join(installDir('@stim-cli/plugin-godot', '1.0.0'), 'node_modules', '@stim-cli', 'plugin-godot'),
+      project: expect.objectContaining({ id: 'godot' }),
+      problem: null,
+    });
 });
 
 test('plugins takes package entries with an exact version and refuses ranges', () => {

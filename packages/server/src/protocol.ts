@@ -227,7 +227,7 @@ const pluginPinProperties = {
     type: 'string',
     minLength: 1,
     maxLength: 1000,
-    description: 'The lockfile integrity stim plugin add recorded; absent for a plugin shipped with Stim.',
+    description: 'The lockfile integrity stim plugin add recorded; a build machine refuses a plugin build without it.',
   },
   pins: { type: 'object', description: "The plugin's own pins, which its validator on the machine reads." },
 };

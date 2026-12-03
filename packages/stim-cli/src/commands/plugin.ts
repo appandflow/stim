@@ -197,11 +197,7 @@ const list = defineOp({
           .join(', ');
         const selected = plugin.selectedBy.length ? `  selected by ${plugin.selectedBy.join(', ')}` : '';
         const from =
-          plugin.install === 'npm' && plugin.installDir
-            ? `  ${plugin.package}@${plugin.version ?? ''} from npm`
-            : plugin.install === 'shipped'
-              ? '  shipped with Stim'
-              : '';
+          plugin.install === 'npm' && plugin.installDir ? `  ${plugin.package}@${plugin.version ?? ''} from npm` : '';
         console.log(`${plugin.name.padEnd(width)}  ${kinds || 'no stimPlugin.kinds'}${selected}${from}`);
         if (!plugin.accepted) console.log(chalk.yellow(`  not loadable: ${plugin.reason}`));
       }

@@ -1549,8 +1549,8 @@ async function probeSimulator(
 }
 
 /**
- * Runs the build of the plugin the job names, shipped with this Stim build or installed in `job.pluginInstall`, with this
- * machine's toolchain for its pins and the client's payload. Its module loads only once the synced project holds its
+ * Runs the build of the plugin the job names, installed in `job.pluginInstall`, with this machine's toolchain for its
+ * pins and the client's payload. Its module loads only once the synced project holds its
  * markers outside any built-in project folder.
  */
 async function compilePlugin(

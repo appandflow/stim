@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { HomePasses } from '../daemon/passes.ts';
 import { runDormantReduction } from '../daemon/passes.ts';
 import { deleteOutputs } from '../daemon/idle.ts';
@@ -26,20 +26,16 @@ import { ensureWorkspaceStorage } from '../workspace/paths.ts';
 import * as runningFrom from '../workspace/running-from.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { testContext } from './_context.ts';
-import { LEDGER, OUTPUT_MARKER, useOutputPlugin } from './_output-plugin.ts';
+import { installFixturePlugin, LEDGER, OUTPUT_MARKER, useOutputPlugin } from './_output-plugin.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(
+  (await import('./_plugin-fixture.ts')).knownWithFixture(
     await actual(),
     (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
   ),
 );
-const plugin = useOutputPlugin(shipped);
+const plugin = useOutputPlugin(fixtureSource);
 
 const DAY_MS = 86_400_000;
 let base: string;
@@ -119,6 +115,7 @@ function idleCheckout(name: string, marker: boolean): string {
 
 function turnOnFixture(): void {
   const path = getConfigPath();
+  installFixturePlugin(dirname(path));
   writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), plugins: ['fixture'] }));
 }
 

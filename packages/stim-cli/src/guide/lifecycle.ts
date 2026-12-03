@@ -510,8 +510,8 @@ bun --version, rustup and git; it never runs the app's code.
 
 Remote builds: with paired build Macs (guide remote), remote.build and
 --remote-build place an Exact build like any iOS simulator build; the build
-machine needs the same plugin version this Mac has (stim plugin add there), or
-none for the copy Stim ships. The worker runs the same ./exact.mjs ios --no-install [--release] in the app's directory,
+machine needs the same plugin version this Mac has (stim plugin add there).
+The worker runs the same ./exact.mjs ios --no-install [--release] in the app's directory,
 with EXACT2 at the worker's exact2 checkout for the app's commit (or at the
 copy it places at the app's relative path to exact2) and no simulator, and this Mac installs the .app on its owned or hosted simulator;
 nothing is cached. For an app whose app.json declares native modules, the worker

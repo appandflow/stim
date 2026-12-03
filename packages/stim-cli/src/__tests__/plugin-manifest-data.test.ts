@@ -7,17 +7,13 @@ import { projectRegistry } from '../integrations/projects.ts';
 import { reportedCaches } from '../stimd/passes/unowned.ts';
 import { NO_PROJECT_REFUSAL, noProjectRefusal } from '../workspace/project.ts';
 import { testContext } from './_context.ts';
-import { FIXTURE_MARKER, installPlugin, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER, installPlugin, useFixturePlugin } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
+useFixturePlugin(fixtureSource);
 
 let home: string;
 let game: string;
@@ -51,7 +47,8 @@ test('a folder of a known plugin that is not installed refuses with the command 
   await expect(readDoctorReport(testContext({ projectRoot: game }), undefined, '0.0.0')).rejects.toMatchObject(refusal);
   expect(noProjectRefusal(home)).toBe(NO_PROJECT_REFUSAL);
 
-  setPlugins(other, '@stim-cli/plugin-fixture');
+  installPlugin(home, fixtureSource.dir, '@stim-cli/plugin-fixture');
+  setPlugins(other, 'fixture');
   expect(projectRegistry.findProjectRoot(join(game, 'scenes'))).toBe(game);
   expect(noProjectRefusal(join(game, 'scenes'))).toBe(NO_PROJECT_REFUSAL);
 });
@@ -63,6 +60,12 @@ const editJson = (path: string, edit: (json: Record<string, unknown>) => Record<
 
 test.each([
   {
+    entry: 'its short name, with no install',
+    setUp: () => 'fixture',
+    problem: `${FIXTURE_PACKAGE} is not installed`,
+    remedy: () => `Install it with stim plugin add ${FIXTURE_PACKAGE}, then run this again.`,
+  },
+  {
     entry: 'a pinned version that is not installed',
     setUp: () => `${FIXTURE_PACKAGE}@1.2.0`,
     problem: `${FIXTURE_PACKAGE}@1.2.0 is not installed`,
@@ -71,7 +74,7 @@ test.each([
   {
     entry: 'an install whose lockfile no longer matches its record',
     setUp: () => {
-      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      const entry = installPlugin(home, fixtureSource.dir, FIXTURE_PACKAGE);
       editJson(join(installDir(), 'install.json'), (record) => ({ ...record, integrity: 'sha512-other' }));
       return entry;
     },
@@ -81,7 +84,7 @@ test.each([
   {
     entry: 'an install that speaks a newer project integer than this Stim',
     setUp: () => {
-      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      const entry = installPlugin(home, fixtureSource.dir, FIXTURE_PACKAGE);
       editJson(join(installDir(), 'node_modules', FIXTURE_PACKAGE, 'package.json'), (manifest) => ({
         ...manifest,
         stimPlugin: { kinds: { project: 99 } },
@@ -94,7 +97,7 @@ test.each([
   {
     entry: 'an install that declares a target this Stim does not know',
     setUp: () => {
-      const entry = installPlugin(home, shipped.dir, FIXTURE_PACKAGE);
+      const entry = installPlugin(home, fixtureSource.dir, FIXTURE_PACKAGE);
       editJson(join(installDir(), 'node_modules', FIXTURE_PACKAGE, 'package.json'), (manifest) => ({
         ...manifest,
         stimPlugin: {

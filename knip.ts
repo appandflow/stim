@@ -42,7 +42,7 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
     'packages/stim-cli': {
       // TypeScript reads it as the declarations of bin/route.mjs, which the published router imports.
       ignore: ['bin/route.d.mts'],
-      entry: ['src/injected/*.cjs', 'build-plugins.ts!', ...Object.values(buildEntries).map((entry) => `${entry}!`)],
+      entry: ['src/injected/*.cjs', ...Object.values(buildEntries).map((entry) => `${entry}!`)],
       ignoreBinaries: ['mkfifo', 'clang'],
       node: false,
       // tsdown bundles the workspace packages; their bare unique-pid import stays external.
@@ -51,7 +51,7 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
     'packages/plugin-exact': {
       // Stim imports the module by the path its manifest's `module` names.
       entry: ['exact-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which neither the shipped copy nor the npm package resolves.
+      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
       ignoreDependencies: ['stim'],
     },
     'packages/agent-eval': {

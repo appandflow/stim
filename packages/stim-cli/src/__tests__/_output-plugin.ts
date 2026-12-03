@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pluginInstallFolder, pluginPackageDir } from '@stim-cli/core/state';
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
 import type { ProjectPluginOutput } from '../project-plugin.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
 export const OUTPUT_MARKER = 'fixture.cfg';
 export const LEDGER = 'fixture-ledger.json';
@@ -39,15 +41,18 @@ export const createProjectPlugin = (host) => ({
 });
 `;
 
+/** The plugin source `useOutputPlugin` made, and the package folders `setFixturePlugin` installed it into. */
+let source = '';
+const installs: string[] = [];
+
 /**
- * A plugin Stim ships, `@stim-cli/plugin-fixture`, whose manifest declares a Cargo-shaped `target/` beside `fixture.cfg`
- * with the use record `fixture-ledger.json`, an iOS target unless `targets` replaces it, and whose module (`write`,
- * `recordingModule` by default) can be rewritten per test. A test file routes `../shipped-plugins.ts` to `shipped.dir`
- * with `vi.mock`. `imported()` tells whether a worker imported the module, and `calls()` lists the member calls it
- * recorded.
+ * The source of `@stim-cli/plugin-fixture` at `fixture.dir`, whose manifest declares a Cargo-shaped `target/` beside
+ * `fixture.cfg` with the use record `fixture-ledger.json`, an iOS target unless `targets` replaces it, and whose module
+ * (`write`, `recordingModule` by default) can be rewritten per test, in the source and in every install of it.
+ * `imported()` tells whether a worker imported the module, and `calls()` lists the member calls it recorded.
  */
 export function useOutputPlugin(
-  shipped: { dir: string },
+  fixture: { dir: string },
   targets: Record<string, unknown> = { ios: {} },
 ): {
   write: (source: string) => void;
@@ -55,15 +60,19 @@ export function useOutputPlugin(
   calls: () => string[];
 } {
   let files = { imported: '', calls: '' };
+  const write = (module: string) => {
+    for (const dir of [fixture.dir, ...installs.filter((install) => existsSync(install))])
+      writeFileSync(join(dir, 'plugin.mjs'), module);
+  };
   beforeAll(() => {
-    shipped.dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-output-plugin-')));
-    files = { imported: join(shipped.dir, 'records', 'imported'), calls: join(shipped.dir, 'records', 'calls') };
+    fixture.dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-output-plugin-')));
+    source = fixture.dir;
+    files = { imported: join(fixture.dir, 'records', 'imported'), calls: join(fixture.dir, 'records', 'calls') };
     writeFileSync(
-      join(shipped.dir, 'package.json'),
+      join(fixture.dir, 'package.json'),
       JSON.stringify({
         name: '@stim-cli/plugin-fixture',
         version: '1.0.0',
-        files: ['plugin.mjs'],
         stimPlugin: {
           kinds: { project: 2 },
           project: {
@@ -79,24 +88,43 @@ export function useOutputPlugin(
     );
   });
   beforeEach(() => {
-    rmSync(join(shipped.dir, 'records'), { recursive: true, force: true });
-    mkdirSync(join(shipped.dir, 'records'));
+    rmSync(join(fixture.dir, 'records'), { recursive: true, force: true });
+    mkdirSync(join(fixture.dir, 'records'));
     process.env.STIM_TEST_OUTPUT_FILES = JSON.stringify(files);
-    writeFileSync(join(shipped.dir, 'plugin.mjs'), recordingModule);
+    write(recordingModule);
   });
   afterEach(() => {
     delete process.env.STIM_TEST_OUTPUT_FILES;
   });
-  afterAll(() => rmSync(shipped.dir, { recursive: true, force: true }));
+  afterAll(() => {
+    installs.length = 0;
+    rmSync(fixture.dir, { recursive: true, force: true });
+  });
   return {
-    write: (source) => writeFileSync(join(shipped.dir, 'plugin.mjs'), source),
+    write,
     imported: () => existsSync(files.imported),
     calls: () => (existsSync(files.calls) ? readFileSync(files.calls, 'utf8').trim().split('\n') : []),
   };
 }
 
-/** Turns the shipped fixture on (`plugins: ["fixture"]`) or leaves `plugins` unset, in the Stim home at `home`. */
+/**
+ * Installs the fixture in the Stim home at `home` as `stim plugin add` installs `@stim-cli/plugin-fixture@1.0.0` and
+ * returns that `plugins` entry.
+ */
+export function installFixturePlugin(home: string): string {
+  const entry = installPlugin(home, source, '@stim-cli/plugin-fixture');
+  installs.push(
+    pluginPackageDir(
+      join(home, 'plugins', pluginInstallFolder('@stim-cli/plugin-fixture', '1.0.0')),
+      '@stim-cli/plugin-fixture',
+    ),
+  );
+  return entry;
+}
+
+/** Installs the fixture and turns it on by its short name (`plugins: ["fixture"]`), or leaves `plugins` unset, in `home`. */
 export function setFixturePlugin(home: string, on: boolean): void {
   mkdirSync(home, { recursive: true });
+  if (on) installFixturePlugin(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify(on ? { plugins: ['fixture'] } : {}));
 }

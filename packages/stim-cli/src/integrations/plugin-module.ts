@@ -9,8 +9,6 @@ import {
   pluginInstalls,
   pluginPackageDir,
   readPluginInstallRecord,
-  SHIPPED_PLUGIN_PACKAGE_PREFIX,
-  shippedPluginName,
 } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
@@ -39,7 +37,6 @@ import {
   isStimInstalled,
   matchingProjectPlugins,
   pluginProjectAt,
-  readShippedProjectPlugins,
   type ProjectPluginEntry,
 } from './plugin-projects.ts';
 import { bundledProjectIds } from './projects.ts';
@@ -521,7 +518,7 @@ async function openPluginIos(
       call,
       fail,
     ),
-    // @ref LLP 0009#plugin-builds -- a build machine builds a shipped plugin or its owner's install of the client's version, never a directory
+    // @ref LLP 0009#plugin-builds -- a build machine builds its owner's install of the client's version, never a directory
     ...(!worker.members.includes('offload.plan')
       ? { offload: localOnly('a plugin build does not run on a build machine') }
       : !isStimInstalled(plugin)
@@ -563,12 +560,6 @@ export async function loadPluginIos(
 ): Promise<ModuleIosSource> {
   const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind);
   if (!scope) throw fail('an iOS operation is required to run its module');
-
-  const shipped = plugin.source === 'shipped' ? shippedPluginName(plugin.reference) : null;
-  if (shipped !== null) {
-    const expected = `${SHIPPED_PLUGIN_PACKAGE_PREFIX}${shipped}`;
-    if (plugin.package !== expected) throw fail(`its package.json is named ${plugin.package}, not ${expected}`);
-  }
 
   return openPluginIos(
     plugin,
@@ -627,19 +618,6 @@ function jobIosPlugin(entry: ProjectPluginEntry, id: unknown): JobPlugin | null 
     : null;
 }
 
-/**
- * The plugin shipped with this Stim build that a request names by project id, package and version, read from its
- * manifest only. The job runs the client's own Stim build, so its shipped plugins are the client's.
- */
-function shippedJobPlugin(named: NamedPlugin): { plugin: JobPlugin } | Unsupported {
-  // @ref LLP 0009#plugin-builds -- the job finds a shipped plugin in its own build by project id, package and version
-  for (const entry of readShippedProjectPlugins(bundledProjectIds())) {
-    const plugin = entry.package === named.package && entry.version === named.version && jobIosPlugin(entry, named.id);
-    if (plugin) return { plugin };
-  }
-  return unsupported(`This Stim build ships no iOS plugin ${String(named.id)} at version ${String(named.version)}.`);
-}
-
 /** The package and version a request names for an install, when they read as `stim plugin add` writes them. */
 function namedInstall(named: NamedPlugin): { package: string; version: string; integrity: string } | null {
   const { package: pkg, version, integrity } = named;
@@ -650,12 +628,11 @@ function namedInstall(named: NamedPlugin): { package: string; version: string; i
 
 // @ref LLP 0009#plugin-builds -- the job finds the owner's install by package, version and integrity among its own plugins
 /**
- * What the build machine has of the plugin a request names: the copy shipped with this Stim build when the request
- * carries no integrity, else the install of the same package, version and integrity that its own `plugins` setting
- * turns on. A machine without it lacks the plugin, and the command that adds it is its owner's to run.
+ * What the build machine has of the plugin a request names: the install of the same package, version and integrity
+ * that its own `plugins` setting turns on. A machine without it lacks the plugin, and the command that adds it is its
+ * owner's to run.
  */
 export function jobPlugin(named: NamedPlugin): JobPluginLookup {
-  if (named.integrity === undefined) return shippedJobPlugin(named);
   const wanted = namedInstall(named);
   if (!wanted) return unsupported('A plugin build names an install by its npm package, exact version and integrity.');
   const { package: pkg, version, integrity } = wanted;
@@ -715,14 +692,10 @@ export function jobPlugin(named: NamedPlugin): JobPluginLookup {
 }
 
 /**
- * The plugin a build child loads: the shipped copy, or the install in `dir`, the folder the job host found among its
- * machine's installs. The child's own Stim home holds no installs, so it never looks one up.
+ * The plugin a build child loads: the install in `dir`, the folder the job host found among its machine's installs.
+ * The child's own Stim home holds no installs, so it never looks one up.
  */
 export function workerJobPlugin(named: NamedPlugin, dir: string | undefined): { plugin: JobPlugin } | Unsupported {
-  return named.integrity === undefined ? shippedJobPlugin(named) : installedJobPlugin(named, dir);
-}
-
-function installedJobPlugin(named: NamedPlugin, dir: string | undefined): { plugin: JobPlugin } | Unsupported {
   const wanted = namedInstall(named);
   const record = dir === undefined ? null : readPluginInstallRecord(dir);
   const install = record && dir ? { package: record.package, version: record.version, dir, record } : null;

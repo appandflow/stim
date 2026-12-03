@@ -11,14 +11,11 @@ import {
   xcodebuildOutputDirs,
 } from '../workspace/regenerable-dirs.ts';
 import { writeDerivedData } from './_factories.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
 
 let root: string;
 
@@ -94,7 +91,7 @@ test('the Cargo target/ of an Exact app is build output; a target/ in any other 
   expect(discoveredBuildDirs(root)).toEqual([]);
 });
 
-test('the output a shipped plugin that is off declares is build output beside its marker, and nowhere else', () => {
+test('the output a known plugin that is not installed declares is build output beside its marker, and nowhere else', () => {
   dir('target', 'debug');
   dir('apple', 'target');
   expect(discoveredBuildDirs(root)).toEqual([]);

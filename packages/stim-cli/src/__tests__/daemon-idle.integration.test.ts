@@ -34,6 +34,7 @@ import { LOCKED_REASON } from '../workspace/worktree.ts';
 import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { liveClaimOwner, writeDerivedData } from './_factories.ts';
 import { serveShareList, shareRow, type ShareListAnswer } from './_share-list-server.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 vi.mock('../integrations/plugin-module.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../integrations/plugin-module.ts')>();
@@ -82,6 +83,7 @@ beforeEach(() => {
   const real = getExecutor();
   setExecutor({ ...real, runFileQuiet: (file) => (file === 'ps' ? '' : null) });
   saveConfig({ version: 2, projects: {}, repos: {} });
+  installKnownPlugin('exact');
   writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
   sims = [];
   tornDown = [];

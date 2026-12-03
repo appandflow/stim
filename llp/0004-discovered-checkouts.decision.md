@@ -866,7 +866,7 @@ a folder (an app `package.json`, a `Package.swift`, Gradle settings with a
 wrapper, or an Xcode container), and is not an Exact app (`exact.mjs` and
 `app.json`), whose builds write those fixed outputs too. A folder that holds
 those keeps the built-in rules unchanged. Exact apps keep them since Exact
-moved into its shipped plugin, a choice of the pull request for
+moved into its plugin, a choice of the pull request for
 [#6738](https://github.com/appandflow/stim/issues/6738) that keeps their
 cleanup as it was.
 

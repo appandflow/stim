@@ -261,8 +261,7 @@ build-tools.
 Exact apps build on the worker through the Exact plugin (see below). With
 `@stim-cli/plugin-exact` added from npm on your Mac, the worker's owner adds
 the same version there with `stim plugin add @stim-cli/plugin-exact@<version>`.
-With `exact` named in `plugins` and no install, the worker uses the copy your
-Stim release ships, since it runs your release, and needs no `plugins` setting. Either way it needs Exact's
+It also needs Exact's
 toolchain under the user that runs its Stim service. A worker without the
 plugin or the toolchain is skipped, and the placement line names the missing
 piece and the command that installs it. See `stim guide lifecycle exact-ios`.
@@ -280,9 +279,7 @@ skipped with `npm view <package>@<version> dist.integrity` to compare the
 npm registry each machine installs from. Otherwise, when another `plugins`
 entry there serves the same project, the command removes that entry first. Each
 build runs on its own copy of the install, so the worker's owner can add,
-update or remove plugins while builds run. A plugin
-shipped with Stim needs no `plugins` setting on the worker, which runs your
-Stim release and its copy of the plugin. A worker that lacks the plugin's
+update or remove plugins while builds run. A worker that lacks the plugin's
 toolchain is skipped the same way. A plugin loaded from a directory always
 builds on this machine.
 

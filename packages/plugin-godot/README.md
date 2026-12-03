@@ -12,13 +12,13 @@ has no iOS target.
 The package holds only a manifest: the `stimPlugin` block of its
 `package.json`. Stim reads it as data and runs no code from it.
 
-Stim ships this plugin and keeps it off until you name it once per machine
-in the `plugins` setting. The command below replaces the whole list, so add
-`godot` to it instead if `plugins` already names others, such as `exact`.
+Install it once on each machine that runs Godot projects, including CI
+hosts. `stim plugin add` installs the package into a folder Stim owns and
+adds it to the machine setting `plugins`, keeping the entries already there.
 If Stim is not installed globally, replace `stim` with `npx stim`.
 
 ```bash
-stim settings set plugins '["godot"]' --scope machine
+stim plugin add @stim-cli/plugin-godot
 ```
 
 With App Sandbox off, Godot's macOS export deletes the file that

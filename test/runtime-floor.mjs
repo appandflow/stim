@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -259,7 +260,28 @@ try {
   assert.ok(plugin('list', '--json').plugins.some((each) => each.name === 'builtin:agent-device'));
   for (const builtin of ['builtin:local', 'builtin:agent-device'])
     assert.equal(plugin('test', builtin, '--json').passed, true, `the bundled kit worker loads ${builtin}`);
-  for (const name of ['godot', '@stim-cli/plugin-godot']) {
+  const godotPackage = '@stim-cli/plugin-godot';
+  const godotSource = join(repositoryRoot, 'packages/plugin-godot');
+  const godotVersion = JSON.parse(readFileSync(join(godotSource, 'package.json'), 'utf8')).version;
+  writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: ['godot'] }));
+  assert.match(
+    plugin('list', '--json').plugins.find((each) => each.name === 'godot').reason,
+    /@stim-cli\/plugin-godot is not installed; install it with stim plugin add @stim-cli\/plugin-godot/,
+    'the built package ships no godot plugin',
+  );
+  const godotInstall = join(pluginHome, 'plugins', `${godotPackage.replace('/', '+')}@${godotVersion}`);
+  const integrity = `sha512-${godotPackage}@${godotVersion}`;
+  mkdirSync(join(godotInstall, 'node_modules', '@stim-cli'), { recursive: true });
+  cpSync(godotSource, join(godotInstall, 'node_modules', godotPackage), { recursive: true });
+  writeFileSync(
+    join(godotInstall, 'package-lock.json'),
+    JSON.stringify({ packages: { [`node_modules/${godotPackage}`]: { version: godotVersion, integrity } } }),
+  );
+  writeFileSync(
+    join(godotInstall, 'install.json'),
+    JSON.stringify({ package: godotPackage, version: godotVersion, integrity, installedAt: new Date(0).toISOString() }),
+  );
+  for (const name of ['godot', godotPackage]) {
     writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [name] }));
     assert.deepEqual(
       plugin('list', '--json').plugins.find((each) => each.name === name),
@@ -269,18 +291,14 @@ try {
         kinds: { project: 2 },
         selectedBy: ['plugins'],
         accepted: true,
-        package: '@stim-cli/plugin-godot',
-        install: 'shipped',
-        version: JSON.parse(readFileSync(join(repositoryRoot, 'packages/plugin-godot/package.json'), 'utf8')).version,
+        package: godotPackage,
+        install: 'npm',
+        installDir: godotInstall,
+        version: godotVersion,
       },
-      `the built package resolves the shipped plugin ${name}`,
+      `the built package resolves ${name} to its stim plugin add install`,
     );
   }
-  assert.match(
-    readFileSync(join(repositoryRoot, 'packages/stim-cli/dist/shipped-plugins-digest.mjs'), 'utf8'),
-    /^export default '[0-9a-f]{64}';\n$/,
-    'the built package holds the digest of its shipped plugins, which its build id hashes',
-  );
   const sentinel = join(pluginHome, 'imported');
   const sentinelPlugin = join(pluginHome, 'sentinel-plugin');
   mkdirSync(sentinelPlugin);

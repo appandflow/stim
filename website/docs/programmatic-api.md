@@ -91,8 +91,8 @@ A plugin is a package that implements a plugin kind: `cache-provider`,
 with the `cache.provider` setting, and a machine lists project plugins in the
 `plugins` setting. Stim bundles the `local` and `tailscale` transports and the
 `agent-device` agent driver; other transports and drivers are not loaded yet.
-Stim also ships the `godot` and `exact` project plugins, each off until the
-`plugins` setting names it.
+The `godot` and `exact` project plugins are npm packages that
+`stim plugin add` installs; they do not ship inside `stim`.
 Only the `cache-provider` contract is stable in 2.x; the other kinds are
 experimental, and their contracts may change in a minor release.
 
@@ -147,8 +147,7 @@ that type.
 ```
 
 The machine setting `plugins` turns project plugins on. An entry is a plugin
-installed from npm, a plugin Stim ships, or a plugin directory by absolute
-path. A plugin's package name, such as `@stim-cli/plugin-godot`, is its id, and
+installed from npm or a plugin directory by absolute path. A plugin's package name, such as `@stim-cli/plugin-godot`, is its id, and
 the name after `@stim-cli/plugin-`, `godot`, is its short form; either names
 the plugin. `stim plugin add` installs a package from npm and writes
 `<package>@<version>` into the list:
@@ -168,13 +167,11 @@ A plugin directory is named by its path:
 <StimTabs code={`stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine`} />
 
 The setting is a list: read it first with `stim settings get plugins` and
-write the whole list back to keep the entries already there. A shipped plugin
-that is not named stays off, and naming one twice, in either form, rejects
-the second entry. A package with no install is written anyway and reported as
-rejected by `stim plugin list` and `stim doctor`, with the `stim plugin add`
-command, as is a directory whose manifest Stim does not accept. Until the
-plugins stop shipping inside `stim`, `godot` or `exact` with no install uses
-the shipped copy.
+write the whole list back to keep the entries already there. Naming a plugin
+twice, in either form, rejects the second entry. A package or short name with
+no install is written anyway and reported as rejected by `stim plugin list`
+and `stim doctor`, with the `stim plugin add` command, as is a directory whose
+manifest Stim does not accept.
 
 A folder that holds every marker as a file is then a project root of that
 type:
@@ -190,7 +187,7 @@ type:
 #### An Android build
 
 `targets.android` declares the one build Stim runs for the type. This is the
-shipped Godot plugin's Android target:
+Godot plugin's Android target:
 
 ```json
 "project": {
@@ -242,7 +239,7 @@ a native process with no Metro. `stim android --variant release` runs the
 #### A macOS build
 
 A manifest that declares `kinds.project` 2 can add `targets.macos`, the same
-command shape writing an app bundle. The shipped Godot plugin declares:
+command shape writing an app bundle. The Godot plugin declares:
 
 ```json
 "macos": {
@@ -316,7 +313,7 @@ The rules for the manifest:
 
 An entry that declares an id an earlier entry holds is rejected, so with
 `["godot", "~/src/stim-plugin-godot"]` the directory is rejected, and with the
-order reversed the shipped plugin is.
+order reversed the installed plugin is.
 
 #### An iOS build
 
@@ -339,8 +336,8 @@ the plugin's own module:
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, for the top-level `doctor` below, on a build machine for a shipped
-  plugin's offloaded build, and for the cleanup members below. Plain `stim
+  checks, for the top-level `doctor` below, on a build machine for an
+  added plugin's offloaded build, and for the cleanup members below. Plain `stim
 doctor` can include iOS checks. Discovery and unrelated commands leave the
   module unloaded.
 - The whole folder is excluded when Stim recognises a built-in project there,
@@ -393,15 +390,14 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   build's environment. A build machine loads a plugin added with
   `stim plugin add` from its owner's install of the same package, version and
   lockfile integrity, and is skipped with `stim plugin add <package>@<version>`
-  without it. It loads a plugin shipped with Stim from the client's own Stim
-  build, which it runs, so that needs no `plugins` setting there. A plugin
-  loaded from a directory always builds on this machine.
+  without it. A plugin loaded from a directory always builds on this
+  machine.
 - The optional string `ios.buildTool` is the tool `stim ios` names as
   running the build, in `compiling Debug with <tool>` and a failed build's
   report (default: the manifest's `module` path). A finding `doctor` returns
   may carry a `code`: a lowercase letter, then lowercase letters, digits and
   hyphens, at most 64 characters. `stim doctor --json` keeps it only for a
-  plugin Stim installed, shipped or added with `stim plugin add`; for a plugin
+  plugin added with `stim plugin add`; for a plugin
   loaded from a directory the code is dropped. `doctor` and every `host.exec` it awaits share one 30-second
   member limit, so give each probe a `timeoutMs` that keeps their sum under
   it; a call past the limit, or a finding with a malformed code, reports that
@@ -537,8 +533,8 @@ cleanOutput(dir, { dryRun }) {
 
 #### The Godot plugin
 
-Name `godot` in `plugins` and run Stim from the folder that holds
-`project.godot`. `stim status` names it a Godot project, `stim android`
+Install it with `stim plugin add @stim-cli/plugin-godot` and run Stim from
+the folder that holds `project.godot`. `stim status` names it a Godot project, `stim android`
 exports it and runs it on the workspace's emulator, `stim macos` exports it
 and runs it on this Mac (what that needs is in
 [A macOS build](#a-macos-build)), and `stim ios` and `stim start` refuse with a
@@ -597,11 +593,11 @@ checks the manifest and the module's path without importing the module.
 
 <PromptBox
 title="Add a project type"
-response={`plugins now lists godot. stim plugin list shows it as project 1, and stim status names this folder a Godot project.`}
+response={`plugins now lists @stim-cli/plugin-godot at the version it installed. stim plugin list shows it as project 2, and stim status names this folder a Godot project.`}
 
 >
 
-{`Turn on the godot project plugin that ships with Stim by adding godot to the machine setting plugins, keeping any entries already there. Then run stim plugin list and stim status here and tell me what they report.`}
+{`Install the Godot project plugin with stim plugin add @stim-cli/plugin-godot. Then run stim plugin list and stim status here and tell me what they report.`}
 </PromptBox>
 
 <PromptBox

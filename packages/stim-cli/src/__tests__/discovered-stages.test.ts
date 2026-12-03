@@ -24,6 +24,7 @@ import * as gitCommands from '../workspace/git.ts';
 import { forgetGitReads, openGitReads } from '../workspace/git-reads.ts';
 import { hungRead } from '../workspace/bounded-read.ts';
 import * as metroStore from '../stimd/metro/metro-store.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const fail = (): never => {
   throw new Error('no candidate');
@@ -368,6 +369,7 @@ describe('a discovered checkout in the idle stages', () => {
       ])
         utimesSync(path, old, old);
       mkdirSync(join(base, 'home'), { recursive: true });
+      if (plugins.length) installKnownPlugin('godot', join(base, 'home'));
       writeFileSync(
         join(base, 'home', 'config.json'),
         JSON.stringify({ maintenance: { managedFolders: [roots] }, projects: {}, repos: {}, plugins }),

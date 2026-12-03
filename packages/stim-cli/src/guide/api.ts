@@ -345,16 +345,16 @@ options) from 'stim/plugin' runs a kind's contract kit.
 
 A project plugin's package.json declares one project type
 (ProjectPluginManifest). The machine setting plugins turns plugins on: one
-stim plugin add installed from npm, as <package>@<version>, one Stim ships,
-by package name or short name, or a plugin directory by absolute path (a
-leading ~ is the home folder). A shipped plugin's package name,
-@stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
-the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
-projects for Android and macOS, and @stim-cli/plugin-exact (exact), which builds Exact
-apps for iOS. A shipped plugin that is not named stays off, and a package
-with no install is a rejected entry that names its stim plugin add command.
+stim plugin add installed from npm, as <package>@<version> or by package
+name, or a plugin directory by absolute path (a leading ~ is the home
+folder). stim plugin add writes the entry. A @stim-cli/plugin-<name>
+package may also be named by <name>, its short form. @stim-cli/plugin-godot
+(godot) builds Godot projects for Android and macOS, and
+@stim-cli/plugin-exact (exact) builds Exact apps for iOS; neither ships
+inside stim. A package or short name with no install is a rejected entry
+that names its stim plugin add command.
 
-  stim settings set plugins '["godot"]' --scope machine
+  stim plugin add @stim-cli/plugin-godot
   "stimPlugin": { "kinds": { "project": 1 },
     "project": { "id": "my-engine", "name": "My Engine", "markers": ["engine.cfg"] } }
   stim settings set plugins '["godot", "~/src/my-engine-plugin"]' --scope machine
@@ -411,8 +411,8 @@ names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
 simulator, build and launch. Plugin iOS builds skip caching; ios.offload
-sends them to build machines holding an added plugin's version. A shipped or
-added plugin keeps finding codes.
+sends them to build machines holding an added plugin's version. An added
+plugin keeps finding codes.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker
@@ -489,7 +489,7 @@ builtin:tailscale transports, builtin:agent-device agent driver) and the plugins
 cache.provider and plugins name, reading package.json manifests only. --json prints
 { api: { <kind>: <integer> }, plugins: [{ name, source:
 'builtin'|'project'|'machine', kinds, selectedBy: [<setting>], accepted,
-reason?, baseDir?, package?, version?, install?: 'npm'|'shipped'|'directory',
+reason?, baseDir?, package?, version?, install?: 'npm'|'directory',
 installDir? }] }; source is machine for a plugins entry. accepted is
 false, with the reason, when the module does not resolve, declares another
 integer, or breaks a project manifest rule. doctor reports the same as a

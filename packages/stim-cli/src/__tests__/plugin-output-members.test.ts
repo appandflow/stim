@@ -13,21 +13,16 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { deleteCargoTarget, trimCargoTarget } from '../workspace/cargo-target.ts';
-import { LEDGER, OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
-import { installPlugin } from './_shipped-plugin.ts';
+import { installFixturePlugin, LEDGER, OUTPUT_MARKER, setFixturePlugin, useOutputPlugin } from './_output-plugin.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', () => ({
-  shippedPluginDir: (name: string) => (name === 'fixture' ? shipped.dir : null),
-  shippedPluginNames: () => ['fixture'],
-}));
+const fixtureSource = { dir: '' };
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(
+  (await import('./_plugin-fixture.ts')).knownWithFixture(
     await actual(),
     (await import('./_output-plugin.ts')).OUTPUT_FIXTURE_OUTPUTS,
   ),
 );
-const plugin = useOutputPlugin(shipped);
+const plugin = useOutputPlugin(fixtureSource);
 
 const DAY = 24 * 3_600_000;
 let base: string;
@@ -125,30 +120,24 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
     ]);
   });
 
-  test.each([
-    ['shipped with Stim', () => 'fixture'],
-    [
-      'installed with stim plugin add',
-      () => installPlugin(join(base, 'home'), shipped.dir, '@stim-cli/plugin-fixture'),
-    ],
-  ])(
-    'a whole delete that dates no other use leaves the recent records of a plugin %s to its own cleaner beside the target',
-    async (_, entry) => {
-      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [entry()] }));
-      fixtureProject({ ledger: { debug: Date.now() - 1000 } });
+  test('a whole delete that dates no other use leaves the recent records of a plugin installed with stim plugin add to its own cleaner beside the target', async () => {
+    writeFileSync(
+      join(base, 'home', 'config.json'),
+      JSON.stringify({ plugins: [installFixturePlugin(join(base, 'home'))] }),
+    );
+    fixtureProject({ ledger: { debug: Date.now() - 1000 } });
 
-      const result = await deleteCargoTarget(target, {});
+    const result = await deleteCargoTarget(target, {});
 
-      expect(result).toMatchObject({ removed: ['debug'], kept: [] });
-      expect(plugin.calls()).toEqual([
-        `cleanOutput ${target} true ${app} none`,
-        `cleanOutput ${target} false ${app} none`,
-      ]);
-    },
-  );
+    expect(result).toMatchObject({ removed: ['debug'], kept: [] });
+    expect(plugin.calls()).toEqual([
+      `cleanOutput ${target} true ${app} none`,
+      `cleanOutput ${target} false ${app} none`,
+    ]);
+  });
 
   test("a known plugin's package named by its directory gets no members, so its target stays whole and its module never loads", async () => {
-    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [shipped.dir] }));
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [fixtureSource.dir] }));
     fixtureProject({ ledger: { debug: Date.now() - DAY * 3 } });
 
     const result = await deleteCargoTarget(target, {});
@@ -300,25 +289,22 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
   });
 });
 
-describe.skipIf(process.platform === 'win32')(
-  'a shipped plugin the plugins setting does not name (skipped on win32)',
-  () => {
-    beforeEach(() => setFixturePlugin(join(base, 'home'), false));
+describe.skipIf(process.platform === 'win32')('a known plugin that is not installed (skipped on win32)', () => {
+  beforeEach(() => setFixturePlugin(join(base, 'home'), false));
 
-    test('its target/ stays whole and its module never loads', async () => {
-      fixtureProject({ ledger: { release: Date.now() - 1000 } });
-      const unread =
-        "Fixture's fixture-ledger.json dates its use, and only the plugin @stim-cli/plugin-fixture's code, which Stim does not load here, reads it";
+  test('its target/ stays whole and its module never loads', async () => {
+    fixtureProject({ ledger: { release: Date.now() - 1000 } });
+    const unread =
+      "Fixture's fixture-ledger.json dates its use, and only the plugin @stim-cli/plugin-fixture's code, which Stim does not load here, reads it";
 
-      expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: [], kept: [unread] });
-      expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({ removed: [], kept: [unread] });
-      rmSync(join(target, LEDGER));
-      ageTree(target);
-      expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({
-        removed: [],
-        kept: [expect.stringContaining('which the plugin @stim-cli/plugin-fixture declares')],
-      });
-      expect(plugin.imported()).toBe(false);
+    expect(await trimCargoTarget(target, { needBytes: 0 })).toMatchObject({ removed: [], kept: [unread] });
+    expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({ removed: [], kept: [unread] });
+    rmSync(join(target, LEDGER));
+    ageTree(target);
+    expect(await deleteCargoTarget(target, { idleMs: DAY })).toMatchObject({
+      removed: [],
+      kept: [expect.stringContaining('which the plugin @stim-cli/plugin-fixture declares')],
     });
-  },
-);
+    expect(plugin.imported()).toBe(false);
+  });
+});

@@ -54,6 +54,7 @@ import * as runningFrom from '../workspace/running-from.ts';
 import type { RunningProcesses } from '../workspace/running-from.ts';
 import { testContext } from './_context.ts';
 import { keepReserve, RESERVE_RELEASED } from '../disk-reserve.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const volumes = vi.hoisted(
   (): { freeBytes?: (path: string) => number | undefined; onLstat?: (path: string) => void } => ({}),
@@ -858,6 +859,7 @@ describe.skipIf(process.platform === 'win32')(
     );
 
     test("an idle Exact app's target/ is predicted without running Exact, then cleaned by Exact", async () => {
+      installKnownPlugin('exact');
       writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
       const root = onlyTarget(cargo('app', 'exact'));
       idleFor(3, root);
@@ -882,6 +884,7 @@ describe.skipIf(process.platform === 'win32')(
     });
 
     test("an idle Exact app's target/ whose ledger stamps a unit in that time is kept, and gc says why", async () => {
+      installKnownPlugin('exact');
       writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
       const root = onlyTarget(cargo('app', 'exact'));
       writeFileSync(

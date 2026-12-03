@@ -6,6 +6,7 @@ import { runCli } from '../cli/define-op.ts';
 import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { loadConfig, saveConfig } from '../workspace/config.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 import { workspaceRecordingsDir, buildMachinesFile, deviceHostMachinesFile } from '@stim-cli/core/state';
 
 let base: string;
@@ -756,7 +757,7 @@ test.each([
     false,
     'is not installed; install it with stim plugin add @stim-cli/plugin-godt',
   ],
-  ['a shipped name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
+  ['an installed name whose id an earlier directory holds', 'godot', true, 'is the id of the plugin at'],
 ])('settings set plugins warns about %s without a package.json to correct', async (_, name, clone, reason) => {
   const dir = join(app, 'clone');
   mkdirSync(dir, { recursive: true });
@@ -767,6 +768,7 @@ test.each([
       stimPlugin: { kinds: { project: 1 }, project: { id: 'godot', name: 'Godot', markers: ['project.godot'] } },
     }),
   );
+  if (clone) installKnownPlugin('godot');
   const list = clone ? [dir, name] : [name];
   const { note, exitCode } = await settings(['set', 'plugins', JSON.stringify(list), '--scope', 'machine']);
   expect(exitCode).toBe(0);

@@ -10,14 +10,11 @@ import {
   scanDescends,
   scanEntryValid,
 } from '../workspace/scan-rules.ts';
-import { FIXTURE_MARKER, useShippedFixture } from './_shipped-plugin.ts';
+import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 
-const shipped = vi.hoisted(() => ({ dir: '' }));
-vi.mock('../shipped-plugins.ts', async () => (await import('./_shipped-plugin.ts')).shippedFixtureAndExact(shipped));
 vi.mock('../integrations/known-plugins.ts', async (actual) =>
-  (await import('./_shipped-plugin.ts')).knownWithFixture(await actual()),
+  (await import('./_plugin-fixture.ts')).knownWithFixture(await actual()),
 );
-useShippedFixture(shipped);
 
 describe('scanEntryValid with a hand-edited scan result', () => {
   let home: string;
@@ -129,7 +126,7 @@ describe('scanEntryValid with a hand-edited scan result', () => {
       readText: async () => '{}',
     });
 
-    it('does not call detection for a detection file that is not regular, a shipped plugin marker included whether the plugin is on or not, or for an Xcode container without an app dependency', async () => {
+    it('does not call detection for a detection file that is not regular, the marker of a known plugin included, or for an Xcode container without an app dependency', async () => {
       const detect = vi.fn<(path: string) => boolean>(() => true);
       const path = project('dev', 'app');
       for (const entries of [

@@ -120,7 +120,7 @@ export interface IosPluginSource {
   name: string;
   package: string;
   version: string;
-  /** The lockfile integrity of a plugin installed with `stim plugin add`; absent for one shipped with Stim. */
+  /** The lockfile integrity of a plugin installed with `stim plugin add`; absent for one loaded from a directory. */
   integrity?: string;
   buildTool: string;
   ios: IosPlugin;

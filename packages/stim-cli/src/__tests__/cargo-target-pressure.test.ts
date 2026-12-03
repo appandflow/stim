@@ -7,6 +7,7 @@ import { resetExecutor, setExecutor } from '../exec.ts';
 import { planCargoTargets } from '../stimd/passes/cargo-target.ts';
 import { resolveMaintenanceSettings } from '../stimd/passes/settings.ts';
 import { writeConfigSetting } from '../workspace/config.ts';
+import { installKnownPlugin } from './_plugin-fixture.ts';
 
 const DAY = 24 * 3_600_000;
 
@@ -90,6 +91,7 @@ describe('the Cargo target trim under disk pressure', () => {
 
   it('a target whose Exact ledger is not a unit ledger is skipped with the reason, not planned', async () => {
     const dir = target('ledger');
+    installKnownPlugin('exact');
     writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
     writeFileSync(join(dir, '.exact-sweep.json'), '{"units":');
 
