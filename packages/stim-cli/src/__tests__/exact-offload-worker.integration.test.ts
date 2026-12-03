@@ -141,6 +141,7 @@ async function build(
   const pins = { exact2: sha, bun: '1.4.2', rust: '1.97.0', checkout: sha, url: null };
   const plugin = {
     id: 'exact',
+    package: '@stim-cli/plugin-exact',
     version: '1.0.0',
     pins,
     payload: { env },

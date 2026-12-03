@@ -437,9 +437,9 @@ Stim serves it through the Exact plugin, installed once per machine:
 
 Until then, stim ios, stim android and stim start refuse an Exact app with
 STIM_NO_PROJECT and print that command, so a CI host that runs stim ci build
-on an Exact app runs it first. An added plugin builds only on this Mac until
-build machines install plugins; for remote builds, name exact in plugins
-with no install to use the copy Stim ships. Then
+on an Exact app runs it first. A build machine builds the app once its owner
+runs stim plugin add @stim-cli/plugin-exact@<this Mac's version> there; one
+without it is skipped with that command. Then
 run from the app's directory:
 
   stim worktree warm   # once in a new worktree
@@ -510,8 +510,8 @@ bun --version, rustup and git; it never runs the app's code.
 
 Remote builds: with paired build Macs (guide remote), remote.build and
 --remote-build place an Exact build like any iOS simulator build; the build
-machine needs no plugins setting, since the plugin ships inside the Stim build
-both sides run. The worker runs the same ./exact.mjs ios --no-install [--release] in the app's directory,
+machine needs the same plugin version this Mac has (stim plugin add there), or
+none for the copy Stim ships. The worker runs the same ./exact.mjs ios --no-install [--release] in the app's directory,
 with EXACT2 at the worker's exact2 checkout for the app's commit (or at the
 copy it places at the app's relative path to exact2) and no simulator, and this Mac installs the .app on its owned or hosted simulator;
 nothing is cached. For an app whose app.json declares native modules, the worker

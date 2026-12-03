@@ -194,6 +194,7 @@ afterEach(() => {
 
 const PLUGIN: NonNullable<BuildStartParams['plugin']> = {
   id: 'fixture',
+  package: '@stim-cli/plugin-fixture',
   version: '1.2.3',
   pins: PINS,
   payload: { greeting: 'client-value' },
@@ -204,7 +205,11 @@ const PLUGIN: NonNullable<BuildStartParams['plugin']> = {
 async function build(
   files: Record<string, string>,
   plugin: object = PLUGIN,
-  { configuration = null, scheme = null }: { configuration?: string | null; scheme?: string | null } = {},
+  {
+    configuration = null,
+    scheme = null,
+    pluginInstall,
+  }: { configuration?: string | null; scheme?: string | null; pluginInstall?: string } = {},
 ): Promise<{ result: Record<string, unknown>; area: string }> {
   const client = join(root, 'client');
   const blobs = join(root, 'blobs');
@@ -234,6 +239,7 @@ async function build(
     android: null,
     expectedFingerprint: manifestDigest(manifest),
     plugin,
+    ...(pluginInstall === undefined ? {} : { pluginInstall }),
     optimizations: null,
     compat: 6,
   };
@@ -496,7 +502,7 @@ const installed = () => installPlugin(join(root, 'stim-home'), fixture.dir, 'sti
 test('a client sends the build of a plugin shipped with Stim to a build machine with the selected build and the pins, payload and checkout it plans', async () => {
   const { targets, planned, request } = await clientOffload('fixture');
 
-  expect(targets).toEqual([{ id: 'fixture', version: '1.2.3', pins: PINS }]);
+  expect(targets).toEqual([{ id: 'fixture', package: '@stim-cli/plugin-fixture', version: '1.2.3', pins: PINS }]);
   expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
   expect(request()).toMatchObject({
     configuration: 'Staging',
@@ -556,21 +562,155 @@ test('a top-level doctor past its limit is reported once, and a new worker still
   ]);
   const targets = doctor?.offloadTargets?.(context, async () => null);
   expect(targets && (await targets()).map((target) => target.platform === 'ios' && target.plugin)).toEqual([
-    { id: 'fixture', version: '1.2.3', pins: PINS },
+    { id: 'fixture', package: '@stim-cli/plugin-fixture', version: '1.2.3', pins: PINS },
   ]);
   expect(readFileSync(loads, 'utf8')).toBe('loaded\nloaded\n');
 });
 
-test.each([
-  ['loaded from a directory', () => fixture.dir, 'a build machine never builds a plugin loaded from a directory'],
-  [
-    'installed with stim plugin add',
-    installed,
-    'a build machine does not build a plugin added with stim plugin add yet',
-  ],
-])('a client keeps the build of a plugin %s on this machine and probes no build machine', async (_, entry, why) => {
-  const { targets, planned } = await clientOffload(entry());
+test('a client keeps the build of a plugin loaded from a directory on this machine and probes no build machine', async () => {
+  const { targets, planned } = await clientOffload(fixture.dir);
 
   expect(targets).toBeNull();
-  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: why });
+  expect(planned).toEqual({
+    runtime: 'iOS-27-0',
+    unsupported: 'a build machine never builds a plugin loaded from a directory',
+  });
+});
+
+test('a client sends the build of a plugin installed with stim plugin add to a build machine with its package, version and integrity', async () => {
+  const { targets, planned, request } = await clientOffload(installed());
+
+  expect(targets).toEqual([{ ...INSTALLED_PINS, pins: PINS }]);
+  expect(planned).toEqual({ runtime: 'iOS-27-0', unsupported: null });
+  expect(request()).toMatchObject({ plugin: { ...INSTALLED_PINS, pins: PINS, payload: { greeting: 'from-client' } } });
+});
+
+const INSTALLED_PINS = {
+  id: 'fixture',
+  package: 'stim-plugin-fixture',
+  version: '1.2.3',
+  integrity: 'sha512-stim-plugin-fixture@1.2.3',
+};
+const INSTALLED: NonNullable<BuildStartParams['plugin']> = { ...PLUGIN, ...INSTALLED_PINS };
+const machineHome = () => join(root, 'stim-home');
+const installDir = (version = '1.2.3') => join(machineHome(), 'plugins', `stim-plugin-fixture@${version}`);
+
+/** A build host on a machine whose `plugins` setting holds `entries`, with an offer and a start of `plugin` on it. */
+async function onMachine(
+  entries: string[],
+  use: (machine: {
+    offer: (plugin?: object) => ReturnType<BuildHost['offer']>;
+    start: (plugin: object, extra?: object) => Promise<unknown>;
+    launched: () => Record<string, unknown> | undefined;
+  }) => Promise<void>,
+): Promise<void> {
+  write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: entries }));
+  const worker = join(root, 'worker.mjs');
+  writeFileSync(worker, WORKER);
+  const host = new BuildHost({ worker, env: process.env, limits: { minFreeBytes: 0 } });
+  const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+  const launch = vi.spyOn(host, 'launch').mockResolvedValue({ error: { code: 'build-refused', message: 'launched' } });
+  try {
+    session.sync({ repo: 'repo', files: [], done: true });
+    await use({
+      offer: (plugin = INSTALLED_PINS) => host.offer('client', { repo: 'repo', plugin: { ...plugin, pins: PINS } }),
+      start: (plugin, extra = {}) =>
+        session.start({
+          repo: 'repo',
+          project: '',
+          platform: 'ios',
+          runtime: 'iOS-27-0',
+          stimBuild: 'b1',
+          compat: 6,
+          fingerprint: 'a'.repeat(64),
+          plugin,
+          ...extra,
+        }),
+      launched: () => launch.mock.calls.at(-1)?.[0].job,
+    });
+  } finally {
+    launch.mockRestore();
+    session.close();
+    await host.close();
+  }
+}
+
+test("a build machine with the owner's install of the client's version checks the request with it and hands the build its own install folder", async () => {
+  await onMachine([installed()], async ({ offer, start, launched }) => {
+    expect(await offer()).toMatchObject({ result: { plugin: { missing: [] } } });
+    expect(readFileSync(loads, 'utf8')).toBe('loaded\n');
+    expect(
+      await start({ ...INSTALLED, pluginInstall: join(root, 'elsewhere') }, { pluginInstall: '/elsewhere' }),
+    ).toMatchObject({
+      error: { message: 'launched' },
+    });
+    expect(launched()).toMatchObject({ plugin: INSTALLED, pluginInstall: installDir() });
+  });
+});
+
+const ADD = 'stim plugin add stim-plugin-fixture@1.2.3';
+
+test.each([
+  ['no install of the package', () => [], 'no plugin stim-plugin-fixture 1.2.3', [ADD]],
+  [
+    'the package at another version',
+    () => [installPlugin(machineHome(), fixture.dir, 'stim-plugin-fixture', '1.0.0')],
+    'no plugin stim-plugin-fixture 1.2.3, only 1.0.0',
+    [ADD],
+  ],
+  [
+    'a directory of the same package and version',
+    () => {
+      const elsewhere = join(root, 'elsewhere');
+      installPlugin(elsewhere, fixture.dir, 'stim-plugin-fixture', '1.2.3');
+      return [join(elsewhere, 'plugins', 'stim-plugin-fixture@1.2.3', 'node_modules', 'stim-plugin-fixture')];
+    },
+    'no plugin stim-plugin-fixture 1.2.3',
+    [ADD],
+  ],
+  [
+    'an install of the same version from another tarball',
+    () => {
+      const entry = installed();
+      for (const file of ['install.json', 'package-lock.json'])
+        write(
+          join(installDir(), file),
+          readFileSync(join(installDir(), file), 'utf8').replace(INSTALLED_PINS.integrity, 'sha512-other'),
+        );
+      return [entry];
+    },
+    "no plugin stim-plugin-fixture 1.2.3 with the client's integrity",
+    ['stim plugin remove stim-plugin-fixture', ADD],
+  ],
+])(
+  'a build machine with %s answers the offer with the command that adds the client version, refuses the start and loads no plugin code',
+  async (_, entries, reason, commands) => {
+    await onMachine(entries(), async ({ offer, start, launched }) => {
+      const answer = await offer();
+      if (!('result' in answer)) throw new Error(answer.error.message);
+      expect(answer.result.plugin).toEqual({ missing: [{ reason, commands }] });
+      expect(await start(INSTALLED)).toEqual({
+        error: {
+          code: 'build-refused',
+          message: `This machine has ${reason}; its owner adds it with ${commands.join(' && ')}.`,
+        },
+      });
+      expect(launched()).toBeUndefined();
+      expect(existsSync(loads)).toBe(false);
+    });
+  },
+);
+
+test('a build child loads the install folder its job host found, and builds nothing without it', async () => {
+  installed();
+  process.env.STIM_HOME = join(root, 'area-home');
+
+  const { result } = await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED, { pluginInstall: installDir() });
+  expect(result).toMatchObject({ ok: false, code: 'fixture-build-failed', message: 'error: fixture failed' });
+  rmSync(loads, { force: true });
+  expect((await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED)).result).toMatchObject({
+    ok: false,
+    code: 'unsupported-provider',
+  });
+  expect(existsSync(loads)).toBe(false);
 });

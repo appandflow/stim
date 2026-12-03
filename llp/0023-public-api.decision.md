@@ -101,8 +101,8 @@ release like the other two.
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
   checks, for `stim doctor` in a folder the plugin serves (the top-level
-  `doctor`, below), in a build machine's job for a shipped plugin's offloaded
-  build (below), and, for a plugin `plugins` names, when a cleanup pass
+  `doctor`, below), in a build machine's job for an offloaded build of a
+  plugin Stim installed (below), and, for a plugin `plugins` names, when a cleanup pass
   reaches an output folder its manifest declares (Project plugin output
   members). Plain `stim doctor` can include iOS checks. Discovery, unrelated
   commands and machine-access requests leave the module unloaded.
@@ -171,15 +171,16 @@ release like the other two.
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
   build is never cached.
-- A plugin shipped with Stim whose `ios` declares the optional `offload`
-  object (`ProjectPluginIosOffload`) may build on a build machine
+- A plugin Stim installed, shipped with Stim or added with `stim plugin add`,
+  whose `ios` declares the optional `offload` object
+  (`ProjectPluginIosOffload`) may build on a build machine
   ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a plugin
-  added with `stim plugin add` builds on the client until build machines
-  install plugins themselves, and a plugin loaded from a directory always
-  does. `offload` needs `plan` and
-  `check`, and its other members take the defaults their type states. A
-  build machine's job loads the module from its own Stim build without the
-  `plugins` setting, never in a built-in project folder, in the same worker
+  loaded from a directory always builds on the client. `offload` needs
+  `plan` and `check`, and its other members take the defaults their type
+  states. A build machine's job loads a shipped plugin's module from its own
+  Stim build without the `plugins` setting, and an added plugin's from the
+  install of the same package, version and integrity that its own `plugins`
+  setting turns on, never in a built-in project folder, in the same worker
   with the same limits and the same environment without `STIM_ACCESS_TICKET`.
   `offload` is additive under `kinds.project` 2, which no release has
   shipped; this is a choice of the pull request for
@@ -672,11 +673,11 @@ keeps the working folder.
   the Cargo keep-whole of Project plugin manifest data, and the short name to
   package mapping of `add` and `plugins` entries. A test compares the table
   with every `packages/plugin-*/package.json`.
-- Build-machine builds stay limited to the copy shipped inside `stim` until
-  build machines install the client's exact version
-  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)): the job finds
-  the plugin by project id and version only, which another package or
-  changed files can share.
+- An added plugin builds on a build machine whose owner added the same
+  package, version and integrity there
+  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)); a machine
+  without it is skipped with `stim plugin add <package>@<version>`, and the
+  job never runs npm.
 - A known plugin's row in `known-plugins.ts` is a floor that every install
   adds to and none removes. Only that package, installed by Stim, takes over
   cleaning the row's outputs through its members; a directory naming the
@@ -738,9 +739,7 @@ Choices of the pull request for
 words: the predicate's name and its reading of `source !== 'directory'`; the
 table's rows as a floor that only the same package installed by Stim cleans
 through, the coordinator's; the `caches` and
-`headroomGb` of a plugin that is not installed are no longer read; keeping
-build-machine builds to shipped plugins until build machines install plugins
-(the coordinator's); the short-name refusal of `add`, which the
+`headroomGb` of a plugin that is not installed are no longer read; the short-name refusal of `add`, which the
 choices for #6831 limited to the shipped plugins, now reading the
 `known-plugins.ts` table; an unpinned unscoped package with no install
 getting the same advice as an unknown short name, since the two read alike;

@@ -86,7 +86,7 @@ import { isJsonObject, windowsShortDir, windowsShortDirKey } from '@stim-cli/cor
 import { projectRegistry } from '../../integrations/projects.ts';
 import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { unresolvedCleanup } from '../../engine/acquire-artifact.ts';
-import { loadJobPluginIos } from '../../integrations/plugin-module.ts';
+import { loadJobPluginIos, workerJobPlugin } from '../../integrations/plugin-module.ts';
 import { runPluginIosBuild, type IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { forgetCreatedDeviceAsync, readCreatedDevices } from '../../devices/created-devices.ts';
 import { findStaleLedgerEntries } from '../../commands/gc/ledger.ts';
@@ -183,6 +183,8 @@ interface WorkerJob extends Pick<
   jdk?: string;
   native?: BuildStartParams['native'];
   plugin?: BuildStartParams['plugin'];
+  /** The install folder of `plugin` the job host found among its machine's installs, for a plugin added with `stim plugin add`. */
+  pluginInstall?: string;
   optimizations: Optimizations['ios'] | null;
 }
 
@@ -1547,9 +1549,9 @@ async function probeSimulator(
 }
 
 /**
- * Runs the build of the plugin shipped with this Stim build that the job names, with this machine's toolchain for its
- * pins and the client's payload. Its module loads only once the synced project holds its markers outside any built-in
- * project folder.
+ * Runs the build of the plugin the job names, shipped with this Stim build or installed in `job.pluginInstall`, with this
+ * machine's toolchain for its pins and the client's payload. Its module loads only once the synced project holds its
+ * markers outside any built-in project folder.
  */
 async function compilePlugin(
   job: WorkerJob,
@@ -1563,7 +1565,9 @@ async function compilePlugin(
   // @ref LLP 0009#plugin-builds -- the module runs in the job's operation, cancelled with the job
   return withIosOperationScope(processContext(root, cancelled.signal), async (scope) => {
     try {
-      const source = await loadJobPluginIos(plugin, root, scope, { project: true });
+      const found = workerJobPlugin(plugin, job.pluginInstall);
+      if (!('plugin' in found)) return { ok: false, ...found };
+      const source = await loadJobPluginIos(found.plugin, root, scope, { project: true });
       if (!('ios' in source)) return { ok: false, ...source };
       return await buildPlugin(job, plugin, source, root, log, time);
     } catch (error) {

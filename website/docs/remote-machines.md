@@ -258,24 +258,27 @@ build-tools.
 
 ### Exact apps on the worker
 
-Exact apps build on the worker through the `exact` plugin Stim ships (see
-below): name `exact` in `plugins` on your Mac with no `stim plugin add`
-install. Once you add `@stim-cli/plugin-exact` from npm, Exact builds stay on
-your Mac until workers install plugins themselves. The worker needs no
-`plugins` setting, only Exact's toolchain under the user that runs its Stim
-service. A worker without it is skipped, and the placement line names
-the missing piece and the command that installs it. See
-`stim guide lifecycle exact-ios`.
+Exact apps build on the worker through the Exact plugin (see below). With
+`@stim-cli/plugin-exact` added from npm on your Mac, the worker's owner adds
+the same version there with `stim plugin add @stim-cli/plugin-exact@<version>`.
+With `exact` named in `plugins` and no install, the worker uses the copy its
+Stim release ships and needs no `plugins` setting. Either way it needs Exact's
+toolchain under the user that runs its Stim service. A worker without the
+plugin or the toolchain is skipped, and the placement line names the missing
+piece and the command that installs it. See `stim guide lifecycle exact-ios`.
 
 ### Plugin apps on the worker
 
-A project plugin shipped with Stim builds its iOS app on the worker when its
-module declares `offload`. The worker runs your Stim release, which carries the
-plugin, so it needs no `plugins` setting of its own. A plugin added with
-`stim plugin add` builds on this machine until workers install plugins
-themselves. A worker that lacks the
-plugin's toolchain is skipped the same way, with the problem code `plugin`. A
-plugin loaded from a directory always builds on this machine.
+A project plugin builds its iOS app on the worker when its module declares
+`offload`. For a plugin added with `stim plugin add`, the worker's owner adds
+the same version there with `stim plugin add <package>@<version>`; the worker
+uses that install when its package, version and lockfile integrity match
+yours, and never runs npm for a build. A worker without it, or with another
+version, is skipped with the problem code `plugin` and that command. A plugin
+shipped with Stim needs no `plugins` setting on the worker, which runs your
+Stim release and its copy of the plugin. A worker that lacks the plugin's
+toolchain is skipped the same way. A plugin loaded from a directory always
+builds on this machine.
 
 ### Stim versions
 

@@ -1096,12 +1096,15 @@ export interface BuildWarmth {
 }
 
 /**
- * The project plugin a build goes through: its id, its version, and the pins its own validator reads, such as the
- * versions of the tools its builds need.
+ * The project plugin a build goes through: its id, its npm package and version, and the pins its own validator reads,
+ * such as the versions of the tools its builds need. `integrity` is the lockfile integrity `stim plugin add` recorded
+ * for a plugin installed from npm; a plugin shipped with Stim has none.
  */
 export interface BuildPluginPins {
   id: string;
+  package: string;
   version: string;
+  integrity?: string;
   pins: Record<string, unknown>;
 }
 

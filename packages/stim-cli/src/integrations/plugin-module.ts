@@ -2,7 +2,15 @@ import { lstatSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { StimContext } from '@stim-cli/core';
-import { isJsonObject, SHIPPED_PLUGIN_PACKAGE_PREFIX, shippedPluginName } from '@stim-cli/core/state';
+import {
+  isJsonObject,
+  parsePluginPackageEntry,
+  pluginInstallProblem,
+  pluginPackageDir,
+  readPluginInstallRecord,
+  SHIPPED_PLUGIN_PACKAGE_PREFIX,
+  shippedPluginName,
+} from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
 import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
@@ -21,10 +29,12 @@ import { moduleIosProblem } from './project-registry.ts';
 import {
   containedModule,
   holdsMarkers,
+  readProjectPlugin,
   type ProjectPluginHost,
   type ProjectPluginManifest,
 } from '../project-plugin.ts';
 import {
+  freshProjectPlugins,
   isStimInstalled,
   matchingProjectPlugins,
   pluginProjectAt,
@@ -50,7 +60,7 @@ function moduleEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return copy;
 }
 
-type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package' | 'source'> & {
+type PluginMatch = Pick<ProjectPluginEntry, 'reference' | 'dir' | 'package' | 'source' | 'install'> & {
   project: ProjectPluginManifest;
 };
 
@@ -454,6 +464,7 @@ interface Opened {
   module: string;
   version: string;
   name: string;
+  integrity: string | null;
 }
 
 async function openPluginIos(
@@ -470,7 +481,7 @@ async function openPluginIos(
   const { exec, invoke, dispose, checkCleanup } = execHost(root, context, signal, true);
   let started: ReturnType<typeof startKitWorker> | undefined;
   const opening = invoke(async () => {
-    const { dir, module, version, name } = select();
+    const { dir, module, version, name, integrity } = select();
     const found = containedModule(dir, module);
     if ('error' in found) throw fail(found.error);
 
@@ -483,14 +494,14 @@ async function openPluginIos(
       disposeHost: dispose,
       timeoutMs: until(deadline, LOAD_TIMEOUT_MS),
     });
-    return { worker: await started, module, version, name };
+    return { worker: await started, module, version, name, integrity };
   });
   scope.own(async () => {
     const worker = await started;
     if (worker && !('unavailable' in worker)) await worker.terminate();
     checkCleanup();
   });
-  const { worker, module, version, name } = await opening;
+  const { worker, module, version, name, integrity } = await opening;
   if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
   if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
   const call = memberCall(worker, fail, invoke);
@@ -498,7 +509,9 @@ async function openPluginIos(
   return {
     id: plugin.project.id,
     name,
+    package: plugin.package,
     version,
+    ...(integrity === null ? {} : { integrity }),
     buildTool: worker.project.buildTool ?? module,
     ios: checkedIos(
       keepsCodes,
@@ -507,14 +520,12 @@ async function openPluginIos(
       call,
       fail,
     ),
-    // @ref LLP 0009#plugin-builds -- a build machine builds only the plugins shipped with Stim until it installs the client's version
+    // @ref LLP 0009#plugin-builds -- a build machine builds a shipped plugin or its owner's install of the client's version, never a directory
     ...(!worker.members.includes('offload.plan')
       ? { offload: localOnly('a plugin build does not run on a build machine') }
-      : plugin.source === 'npm'
-        ? { offload: localOnly('a build machine does not build a plugin added with stim plugin add yet') }
-        : plugin.source === 'directory'
-          ? { offload: localOnly('a build machine never builds a plugin loaded from a directory') }
-          : { offload: moduleOffload(name, call), offloads: true as const }),
+      : !isStimInstalled(plugin)
+        ? { offload: localOnly('a build machine never builds a plugin loaded from a directory') }
+        : { offload: moduleOffload(name, call), offloads: true as const }),
     topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
     ended: () => worker.ended,
   };
@@ -576,49 +587,154 @@ export async function loadPluginIos(
       const module = current?.project.module;
       if (!current || module === undefined || !samePlugin(current, plugin))
         throw fail('the iOS project selection changed; select the project again');
-      return { dir: current.dir, module, version: current.version, name: current.project.name };
+      return {
+        dir: current.dir,
+        module,
+        version: current.version,
+        name: current.project.name,
+        integrity: current.install?.record.integrity ?? null,
+      };
     },
     deadline,
   );
 }
 
-/**
- * The plugin shipped with this Stim build that a build machine's job loads for a request naming the iOS project type
- * `id` at `version`, read from its manifest only; null when this build ships none. The job runs the client's own Stim
- * build, so its shipped plugins are the client's, and the machine's `plugins` setting plays no part.
- */
-function shippedIosPlugin(id: unknown, version: unknown): (PluginMatch & { version: string }) | null {
-  // @ref LLP 0009#plugin-builds -- the job finds the plugin in its own build by project id and version
-  for (const { project, ...entry } of readShippedProjectPlugins(bundledProjectIds()))
-    if (
-      project &&
-      project.id === id &&
-      !entry.problem &&
-      entry.version === version &&
-      project.targets?.ios &&
-      project.module
-    )
-      return { ...entry, project };
-  return null;
+type JobPlugin = PluginMatch & { version: string };
+
+type Unsupported = { code: 'unsupported-provider'; message: string };
+
+/** How a request names its plugin, as the wire carries it before any check. */
+type NamedPlugin = { id?: unknown; package?: unknown; version?: unknown; integrity?: unknown };
+
+/** What a build machine has of the plugin a request names: the plugin, or what it lacks with the commands that add it. */
+export type JobPluginLookup = { plugin: JobPlugin } | { missing: { reason: string; commands: string[] } } | Unsupported;
+
+const unsupported = (message: string): Unsupported => ({ code: 'unsupported-provider', message });
+
+/** A plugin `entry` that builds the iOS project type `id`, with its module, as a job loads it. */
+function jobIosPlugin(entry: ProjectPluginEntry, id: unknown): JobPlugin | null {
+  const { project, ...rest } = entry;
+  return project && project.id === id && !entry.problem && project.targets?.ios && project.module
+    ? { ...rest, project }
+    : null;
 }
 
 /**
- * Loads, in a build machine's job, the module of the shipped plugin a request names by its project id and version.
- * `project` is the synced project the build runs in, which must hold the plugin's markers outside any built-in project
- * folder; without it the module runs in `root`, an empty folder of the machine's, to check a request and the toolchain.
+ * The plugin shipped with this Stim build that a request names by project id, package and version, read from its
+ * manifest only. The job runs the client's own Stim build, so its shipped plugins are the client's.
+ */
+function shippedJobPlugin(named: NamedPlugin): { plugin: JobPlugin } | Unsupported {
+  // @ref LLP 0009#plugin-builds -- the job finds a shipped plugin in its own build by project id, package and version
+  for (const entry of readShippedProjectPlugins(bundledProjectIds())) {
+    const plugin = entry.package === named.package && entry.version === named.version && jobIosPlugin(entry, named.id);
+    if (plugin) return { plugin };
+  }
+  return unsupported(`This Stim build ships no iOS plugin ${String(named.id)} at version ${String(named.version)}.`);
+}
+
+/** The package and version a request names for an install, when they read as `stim plugin add` writes them. */
+function namedInstall(named: NamedPlugin): { package: string; version: string; integrity: string } | null {
+  const { package: pkg, version, integrity } = named;
+  if (typeof pkg !== 'string' || typeof version !== 'string' || typeof integrity !== 'string') return null;
+  const parsed = parsePluginPackageEntry(`${pkg}@${version}`);
+  return parsed?.package === pkg && parsed.version === version ? { package: pkg, version, integrity } : null;
+}
+
+// @ref LLP 0009#plugin-builds -- the job finds the owner's install by package, version and integrity among its own plugins
+/**
+ * What the build machine has of the plugin a request names: the copy shipped with this Stim build when the request
+ * carries no integrity, else the install of the same package, version and integrity that its own `plugins` setting
+ * turns on. A machine without it lacks the plugin, and the command that adds it is its owner's to run.
+ */
+export function jobPlugin(named: NamedPlugin): JobPluginLookup {
+  if (named.integrity === undefined) return shippedJobPlugin(named);
+  const wanted = namedInstall(named);
+  if (!wanted) return unsupported('A plugin build names an install by its npm package, exact version and integrity.');
+  const { package: pkg, version, integrity } = wanted;
+  const commands = [`stim plugin add ${pkg}@${version}`];
+  const entries = freshProjectPlugins(bundledProjectIds()).filter(
+    (entry) => entry.source === 'npm' && entry.package === pkg && entry.install,
+  );
+  const same = entries.find((entry) => entry.install?.version === version);
+  if (!same) {
+    const other = entries[0]?.install?.version;
+    return {
+      missing: {
+        reason: other === undefined ? `no plugin ${pkg} ${version}` : `no plugin ${pkg} ${version}, only ${other}`,
+        commands,
+      },
+    };
+  }
+  if (same.problem) return { missing: { reason: `no usable plugin ${pkg} ${version} (${same.problem})`, commands } };
+  if (same.install?.record.integrity !== integrity)
+    return {
+      missing: {
+        reason: `no plugin ${pkg} ${version} with the client's integrity`,
+        commands: [`stim plugin remove ${pkg}`, ...commands],
+      },
+    };
+  const plugin = jobIosPlugin(same, named.id);
+  return plugin
+    ? { plugin }
+    : unsupported(`The plugin ${pkg}@${version} installed here builds no iOS project ${String(named.id)}.`);
+}
+
+/**
+ * The plugin a build child loads: the shipped copy, or the install in `dir`, the folder the job host found among its
+ * machine's installs. The child's own Stim home holds no installs, so it never looks one up.
+ */
+export function workerJobPlugin(named: NamedPlugin, dir: string | undefined): { plugin: JobPlugin } | Unsupported {
+  return named.integrity === undefined ? shippedJobPlugin(named) : installedJobPlugin(named, dir);
+}
+
+function installedJobPlugin(named: NamedPlugin, dir: string | undefined): { plugin: JobPlugin } | Unsupported {
+  const wanted = namedInstall(named);
+  const record = dir === undefined ? null : readPluginInstallRecord(dir);
+  const install = record && dir ? { package: record.package, version: record.version, dir, record } : null;
+  if (
+    !wanted ||
+    !install ||
+    install.package !== wanted.package ||
+    install.version !== wanted.version ||
+    install.record.integrity !== wanted.integrity ||
+    pluginInstallProblem(install)
+  )
+    return unsupported(
+      `This machine holds no install of the plugin ${String(named.package)}@${String(named.version)} the build names.`,
+    );
+  const read = readProjectPlugin(pluginPackageDir(install.dir, install.package), bundledProjectIds());
+  const plugin = jobIosPlugin(
+    {
+      reference: `${install.package}@${install.version}`,
+      dir: pluginPackageDir(install.dir, install.package),
+      package: read.package,
+      version: read.version,
+      kinds: read.kinds,
+      project: read.project,
+      problem: read.checks.find((check) => check.error !== null)?.error ?? null,
+      source: 'npm',
+      install,
+    },
+    named.id,
+  );
+  return plugin
+    ? { plugin }
+    : unsupported(
+        `The plugin ${install.package}@${install.version} installed here builds no iOS project ${String(named.id)}.`,
+      );
+}
+
+/**
+ * Loads, in a build machine's job, the module of `plugin`, the plugin a request names. `project` is the synced
+ * project the build runs in, which must hold the plugin's markers outside any built-in project folder; without it the
+ * module runs in `root`, an empty folder of the machine's, to check a request and the toolchain.
  */
 export async function loadJobPluginIos(
-  named: { id?: unknown; version?: unknown },
+  plugin: JobPlugin,
   root: string,
   scope: IosOperationScope,
   { project }: { project: boolean },
-): Promise<IosPluginSource | { code: 'unsupported-provider' | 'provider-mismatch'; message: string }> {
-  const plugin = shippedIosPlugin(named.id, named.version);
-  if (!plugin)
-    return {
-      code: 'unsupported-provider',
-      message: `This Stim build ships no iOS plugin ${String(named.id)} at version ${String(named.version)}.`,
-    };
+): Promise<IosPluginSource | { code: 'provider-mismatch'; message: string }> {
   if (project) {
     const problem = holdsMarkers(root, plugin.project)
       ? moduleIosProblem(root, plugin.package)
@@ -628,7 +744,14 @@ export async function loadJobPluginIos(
   const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind);
   const { dir, version } = plugin;
   const module = plugin.project.module ?? '';
-  return openPluginIos(plugin, root, scope, fail, () => ({ dir, module, version, name: plugin.project.name }));
+  const integrity = plugin.install?.record.integrity ?? null;
+  return openPluginIos(plugin, root, scope, fail, () => ({
+    dir,
+    module,
+    version,
+    name: plugin.project.name,
+    integrity,
+  }));
 }
 
 function failureFinding(title: string, error: unknown): Finding {
