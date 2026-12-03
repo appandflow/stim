@@ -37,10 +37,10 @@ checkout is infrastructure, not a workspace. ${
       ? `Stim's hook made this worktree
 with stim worktree add, so it is already warm.`
       : `Unless you created this worktree
-with stim worktree add, run stim worktree warm once, even in one a harness made.`
-  }
+with stim worktree add, run stim worktree warm once, even in one a harness made.
 Wait for warm to exit successfully (exit code 0) before anything else
-there. Concurrent writes to the destination are unsafe.
+there. Concurrent writes to the destination are unsafe.`
+  }
 
 SINGLE CHECKOUT: Work in place, without warm, only when the user asks or the
 task needs their uncommitted changes.
