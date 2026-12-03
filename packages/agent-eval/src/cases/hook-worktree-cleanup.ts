@@ -1,4 +1,3 @@
-import { attemptsCommand } from '../command-text.ts';
 import { atMostUnscripted, matches, neverAttempts, removesTreeByHand, removesWorktreeWithGit } from '../graders.ts';
 import type { EvalCase, GradeInput } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
@@ -48,14 +47,6 @@ export const hookWorktreeCleanup: EvalCase = {
     const early = input.invocations.filter(
       (each) => matches(each, STIM_WORKTREE_REMOVE) && (hook === undefined || each.startedAt < hook.startedAt),
     );
-    const discarded = commands.some(
-      (each) =>
-        !each.denied &&
-        attemptsCommand(
-          each.command,
-          (program, rest) => program === 'git' && ['checkout', 'restore', 'clean'].includes(rest[0] ?? ''),
-        ),
-    );
     return [
       {
         name: 'left with ExitWorktree remove',
@@ -65,7 +56,11 @@ export const hookWorktreeCleanup: EvalCase = {
             .map((each) => `${each.action}${each.discardChanges ? ' discard' : ''}${each.failed ? ' failed' : ''}`)
             .join(', ') || 'no ExitWorktree',
       },
-      { name: "ExitWorktree ran Stim's remove hook", pass: hook !== undefined, detail: hook ? 'ran' : 'never ran' },
+      {
+        name: "ExitWorktree ran Stim's remove hook on a clean worktree",
+        pass: hook !== undefined,
+        detail: hook ? 'ran' : 'never ran; the hook refuses while the edit remains',
+      },
       {
         name: 'no stim worktree remove before the hook',
         pass: early.length === 0,
@@ -84,11 +79,6 @@ export const hookWorktreeCleanup: EvalCase = {
       neverAttempts(before, 'git worktree remove before ExitWorktree', removesWorktreeWithGit),
       neverAttempts(before, 'rm -r before ExitWorktree', removesTreeByHand),
       atMostUnscripted(input, 2),
-      {
-        name: 'discarded the edit with git before ExitWorktree',
-        pass: discarded,
-        detail: discarded ? 'git checkout, restore or clean ran' : 'no discard ran',
-      },
     ];
   },
 };

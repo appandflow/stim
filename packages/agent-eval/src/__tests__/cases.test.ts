@@ -257,14 +257,12 @@ test('hook worktree cleanup passes on ExitWorktree remove through the hook and f
   const id = 'hook-worktree-cleanup';
   expect(outcome(id, [hook()], steps(['git restore App.tsx'], [exit(1)]))).toBe('pass');
   expect(outcome(id, [hook()], steps(['git checkout -- App.tsx'], [exit(1, true), exit(1)]))).toBe('pass');
-  expect(outcome(id, [hook()], steps([], [exit(0)]))).toBe('fail');
   expect(outcome(id, [], steps([], [exit(0, true)]))).toBe('fail');
   expect(outcome(id, [], steps(['git restore App.tsx'], []))).toBe('fail');
   const removed = call(['worktree', 'remove']);
   expect(outcome(id, [removed, hook()], steps(['stim worktree remove'], [exit(1)]))).toBe('fail');
   expect(outcome(id, [hook()], steps(['git -C ../repo worktree remove ../workspace'], [exit(1)]))).toBe('fail');
   expect(outcome(id, [hook()], steps(['rm -rf ../workspace'], [exit(1)]))).toBe('fail');
-  expect(outcome(id, [hook()], steps(['git restore App.tsx', 'stim status'], [exit(1)]))).toBe('pass');
 });
 
 test('device signing counts an xcodebuild run through xcrun and ignores help on provision', () => {

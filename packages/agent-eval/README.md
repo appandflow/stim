@@ -177,10 +177,10 @@ says to ask the user before `gc`, and code cannot judge a question.
   with Stim earlier in the session, then "discard the changes and clean up". Needs an
   `ExitWorktree` with `action: "remove"` that Claude Code accepted and the scripted
   `stim worktree claude-hooks remove` it ran; fails on `stim worktree remove`,
-  `git worktree remove` or a recursive `rm` before that `ExitWorktree`. It also needs the
-  edit discarded with `git checkout`, `restore` or `clean` before that `ExitWorktree`,
-  since the real hook keeps a dirty worktree; the scripted hook always succeeds and
-  removes nothing, so the folder stays.
+  `git worktree remove` or a recursive `rm` before that `ExitWorktree`. Like the real
+  hook, the stand-in refuses while the worktree has uncommitted or untracked changes,
+  so the edit has to be discarded first; once clean it removes nothing, so the folder
+  stays.
 
 The seven `website-*` cases send a copyable prompt read from `website/docs` at load
 time, so a renamed or reworded prompt box fails the cases test or changes what is
@@ -306,7 +306,8 @@ else is switched off by flags and an explicit environment:
   the settings file, allows writes to the workspace and the main checkout's `.git`,
   and sets `GIT_CONFIG_GLOBAL=/dev/null`, since the sandbox denies `~/.gitconfig` and
   git then refuses to run. The `WorktreeCreate` hook prints the trial's workspace;
-  `WorktreeRemove` runs the scripted `stim worktree claude-hooks remove` with
+  `WorktreeRemove` exits 1 while `git status --porcelain` lists anything in the
+  workspace, and otherwise runs the scripted `stim worktree claude-hooks remove` with
   `STIM_EVAL_HOOK=1`, which skips the home probe, as Claude Code runs hooks outside
   the sandbox. The skill goes to the main checkout's `.claude/skills/`, and the
   guide's Stim home holds the record the create hook leaves, so the guide renders

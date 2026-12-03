@@ -53,8 +53,8 @@ const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * Stand-ins for the hooks `stim doctor --fix` installs. Create hands Claude Code the trial's workspace, whose guide
- * record the runner wrote; remove runs the scripted `stim`, marked so its home probe is skipped, since Claude Code
- * runs hooks outside the sandbox.
+ * record the runner wrote; remove refuses a dirty workspace as Stim does, then runs the scripted `stim`, marked so
+ * its home probe is skipped, since Claude Code runs hooks outside the sandbox.
  */
 const hookCommand = (text: string): object[] => [{ hooks: [{ type: 'command', command: text }] }];
 
@@ -62,7 +62,8 @@ function worktreeHooks(paths: TrialPaths): object {
   return {
     WorktreeCreate: hookCommand(`printf '%s\\n' ${quoted(paths.workspace)}`),
     WorktreeRemove: hookCommand(
-      `cd ${quoted(paths.repo)} && STIM_EVAL_HOOK=1 ${quoted(join(paths.bin, 'stim'))} worktree claude-hooks remove`,
+      `test -z "$(git -C ${quoted(paths.workspace)} status --porcelain)" || { echo 'worktree has uncommitted or untracked changes' >&2; exit 1; }; ` +
+        `cd ${quoted(paths.repo)} && STIM_EVAL_HOOK=1 ${quoted(join(paths.bin, 'stim'))} worktree claude-hooks remove`,
     ),
   };
 }
