@@ -86,10 +86,10 @@ simulator sessions on, by MagicDNS name with an optional serve port (default
 \`stim remote add\` appends the machine to the machine-scope list, keeping the
 entries already there, asks it for build and device-host approval and prints
 the setup command for it. A person on that machine runs that command in its
-terminal; until then the entry stays pending (SETUP TICKETS in stim guide
-settings). A build approval grants full access to the
-account stim-server runs as on that machine: project code runs there
-unsandboxed. Approve only machines you trust. \`stim remote list\` contacts every listed machine
+terminal; until then the entry stays pending. A build approval grants full
+access to the account stim-server runs as on that machine: project code runs
+there unsandboxed. A device-host approval runs this machine's apps there, and a
+macOS app runs unsandboxed. Approve only machines you trust. \`stim remote list\` contacts every listed machine
 and reports both approvals; it asks nothing new. \`stim remote remove\` drops the
 entry and forgets this machine's credentials for it; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
@@ -113,7 +113,9 @@ command prints the version and the worker's staged, switched or refused answer.
 The order of \`remote.machines\` is the priority order: the
 simulator, emulator and macOS app each go to the first listed machine that
 has approval, a free slot and a 5-minute load per core under that machine's own
-\`server.maxLoadPerCore\`, and the next one in order only when it does not. A
+\`server.maxLoadPerCore\`, and the next one in order only when it does not; a
+machine the build preference names (--remote-build, STIM_REMOTE_BUILD or
+remote.build) goes ahead of the list. A
 machine at its caps, over its load limit, unreachable or lacking approval is
 skipped; load does not rank the machines that qualify, so the first one fills
 before the next is used. A build goes first to a machine that holds the exact
@@ -1381,7 +1383,8 @@ A build that leaves this machine goes to a remote machine that accepts it,
 meaning it has a free slot (\`concurrency.maxBuilds\`), enough disk, a matching
 toolchain, and a load per core under its own \`server.maxLoadPerCore\`. A machine
 past its limit is skipped like a full one. A machine that holds the exact
-completed artifact goes first and skips the slot, disk and load checks, since
+completed artifact goes first and skips the capacity, toolchain, plugin and
+CocoaPods checks (a SwiftPM app keeps the toolchain check), since
 that needs no build. Among the machines that accept a fresh build, one where this
 checkout last built goes first, then one with this checkout's dependency install
 or another checkout of the project built; \`remote.machines\` order breaks ties.
