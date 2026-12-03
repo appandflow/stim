@@ -189,8 +189,8 @@ describe('listSchemes and resolveScheme', () => {
         makeExecutor({
           async runFileAsync(_file, args = []) {
             redirected = args
-              .find((arg) => arg.startsWith('-IDECustomDerivedDataLocation='))
-              ?.slice('-IDECustomDerivedDataLocation='.length);
+              .find((arg) => arg.startsWith('-IDEDerivedDataPathOverride='))
+              ?.slice('-IDEDerivedDataPathOverride='.length);
             existedDuringListing = redirected !== undefined && existsSync(redirected);
             if (!ok) throw new Error('xcodebuild: error: unreadable project');
             return '{"project":{"name":"App","schemes":["App"]}}';

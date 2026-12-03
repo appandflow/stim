@@ -92,8 +92,8 @@ test('each project probe keeps DerivedData out of Xcode default and removes it a
     async runFileAsync(_file: string, args: string[]) {
       const dir =
         args
-          .find((arg) => arg.startsWith('-IDECustomDerivedDataLocation='))
-          ?.slice('-IDECustomDerivedDataLocation='.length) ?? '';
+          .find((arg) => arg.startsWith('-IDEDerivedDataPathOverride='))
+          ?.slice('-IDEDerivedDataPathOverride='.length) ?? '';
       probes.push({ dir, existed: dir !== '' && existsSync(dir) });
       return JSON.stringify([target()]);
     },

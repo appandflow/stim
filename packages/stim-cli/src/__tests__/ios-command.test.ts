@@ -111,6 +111,7 @@ import {
   COMPILATION_CACHE_UNAVAILABLE,
   readBundleId,
   readBundleExecutable,
+  xcodeDerivedData,
   type BuildIosResult,
 } from '../engine/xcode.ts';
 import { RELEASE_VERIFY_WAIT_MS, verifyLaunch } from '../engine/launch-verify.ts';
@@ -5040,6 +5041,23 @@ describe('explicit Xcode schemes', () => {
     expect(result.calls.order).toContain('resolveBuild');
     expect(result.calls.order).not.toContain('runPodInstall');
     expect(result.calls.order).not.toContain('buildIos');
+  });
+
+  test('the explicit scheme check clones Swift packages where that scheme build reads them', async () => {
+    reserve();
+    const packagesDirs: unknown[] = [];
+    const result = await run(
+      { scheme: 'App Staging', json: true },
+      {
+        ...schemeDeps,
+        resolveScheme: (_project, options) => {
+          packagesDirs.push(options?.packagesDir);
+          return { scheme: options?.scheme, schemes: ['App', 'App Staging'] };
+        },
+      },
+    );
+    expect(result.calls.args.buildIos.root).toBe(root);
+    expect(packagesDirs).toEqual([join(xcodeDerivedData(root, 'App Staging'), 'SourcePackages')]);
   });
 
   test('blank schemes refuse instead of silently selecting the default app', async () => {

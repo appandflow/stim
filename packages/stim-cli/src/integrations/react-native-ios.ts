@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import chalk from 'chalk';
 import { processContext } from '../cli-operation.ts';
 import {
@@ -25,6 +26,7 @@ import { iosMetroRuntime, iosProcessRuntime } from '../commands/ios/launch.ts';
 import { iosProviderRunOptions, isReleaseConfiguration, podAction } from '../commands/ios/support.ts';
 import type { FailArgs } from '../commands/ios/types.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
+import { xcodeDerivedData } from '../engine/xcode.ts';
 import { easDeviceBuildRemedy } from '../engine/eas-build.ts';
 import { copyAppAside, writeIpTxt } from '../engine/ios-lan.ts';
 import { prebuildPlanRefusal, planUnfingerprintedPrebuild, recordPrebuildAsync } from '../engine/prebuild.ts';
@@ -70,6 +72,10 @@ type ReactNativeIosDependencies = Pick<
   | 'swapJsBundle'
 >;
 
+function buildPackages(root: string, scheme: string): string {
+  return join(xcodeDerivedData(root, scheme), 'SourcePackages');
+}
+
 async function reactNativeIosSchemeProblem(
   root: string,
   iosDir: string,
@@ -87,7 +93,7 @@ async function reactNativeIosSchemeProblem(
   if (isExpo) return null;
   const project = d.discoverXcodeProject(root, iosDir);
   if (project.error) return project.error;
-  return (await d.resolveScheme(project, { scheme })).error ?? null;
+  return (await d.resolveScheme(project, { scheme, packagesDir: buildPackages(root, scheme) })).error ?? null;
 }
 
 const runtimeKind: IosProject['runtimeKind'] = (configuration) =>
@@ -431,7 +437,9 @@ function reactNativeIosArtifact(
       if (isExpo && buildScheme !== undefined) {
         const project = d.discoverXcodeProject(root, iosProject.dir);
         if (project.error) fail({ ...project.error });
-        const schemeError = (await d.resolveScheme(project, { scheme: buildScheme })).error;
+        const schemeError = (
+          await d.resolveScheme(project, { scheme: buildScheme, packagesDir: buildPackages(root, buildScheme) })
+        ).error;
         if (schemeError) fail({ ...schemeError });
       }
 

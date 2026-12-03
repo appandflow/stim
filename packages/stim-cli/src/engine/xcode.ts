@@ -126,12 +126,13 @@ async function probe(executor: Executor, file: string, args: string[], options: 
  * Runs an xcodebuild action that compiles nothing, such as `-list` or `-showBuildSettings`, with Xcode's
  * DerivedData in a temporary directory removed afterwards. Xcode otherwise leaves a `<Project>-<hash>` folder in
  * the user's DerivedData, and xcodebuild rejects `-derivedDataPath` without `-scheme`, so `run` gets the
- * `IDECustomDerivedDataLocation` user default to append instead.
+ * `IDEDerivedDataPathOverride` user default to append instead. It also takes precedence over a workspace's own
+ * DerivedData location setting.
  */
 export async function withTemporaryDerivedData<T>(run: (args: string[]) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'stim-xcode-probe-'));
   try {
-    return await run([`-IDECustomDerivedDataLocation=${dir}`]);
+    return await run([`-IDEDerivedDataPathOverride=${dir}`]);
   } finally {
     await removeTemporaryEntryAsync(dir).catch(() => {});
   }
@@ -628,6 +629,12 @@ export function compilationCacheActivityLine(activity: CompilationCacheActivity)
   return 'unavailable; Xcode did not report reliable statistics';
 }
 
+export function xcodeDerivedData(root: string, scheme: string | null): string {
+  return scheme
+    ? join(workspaceDerivedData(root), `scheme-${createHash('sha256').update(scheme).digest('hex')}`)
+    : workspaceDerivedData(root);
+}
+
 export function buildXcode(input: Parameters<typeof buildXcodeWithEnv>[0]): Promise<BuildIosResult> {
   const context = input.context ?? ambientContext();
   return withReleaseMetroCache(
@@ -692,11 +699,7 @@ async function buildXcodeWithEnv({
   if (!udid && !destination) throw new TypeError('buildXcode requires {udid} (or an explicit {destination})');
 
   const executor = exec || getExecutor();
-  const dd =
-    derivedDataPath ||
-    (scheme
-      ? join(workspaceDerivedData(root), `scheme-${createHash('sha256').update(scheme).digest('hex')}`)
-      : workspaceDerivedData(root));
+  const dd = derivedDataPath || xcodeDerivedData(root, scheme);
   const startedAt = clockStart ?? now();
   const elapsed = () => now() - startedAt;
 

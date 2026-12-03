@@ -13,6 +13,7 @@ const TRACKED_PREFIXES = [
   'stim-hosted-macos-',
   'stim-server-',
   'stim-ws-',
+  'stim-xcode-probe-',
   'TemporaryDirectory',
 ];
 const TMP_KEYS = process.platform === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR'];

@@ -22,7 +22,7 @@ const temporary = realpathSync(mkdtempSync(join(tmpdir(), 'stim-native-xcode-acc
 const source = join(temporary, 'source');
 const app = join(temporary, 'app');
 const home = join(temporary, 'stim-home');
-const listDerivedData = `-IDECustomDerivedDataLocation=${join(temporary, 'list-derived-data')}`;
+const listDerivedData = `-IDEDerivedDataPathOverride=${join(temporary, 'list-derived-data')}`;
 const cli = fileURLToPath(new URL('../../../packages/stim-cli/dist/cli.mjs', import.meta.url));
 const env = {
   ...process.env,
