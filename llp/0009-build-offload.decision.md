@@ -196,7 +196,13 @@ until it exits. While one is held, or cannot be read, the plugin store keeps
 the folder: `stim plugin add` and `update` of another version leave it in
 place for a later add to delete, and `stim plugin remove` refuses. A folder
 deleted between the host's lookup and its claim fails the child's check of
-its record, which refuses the build.
+its record, which refuses the build. A hold left by a killed stim-server
+reads as unresolved, and `remove` then names the command that deletes it.
+
+These remedies, the offer item's `fix`, which says what its commands do when
+they do not install what `reason` names, and the install holds are choices
+of the pull request for
+[#6871](https://github.com/appandflow/stim/issues/6871).
 
 Matching an added plugin on integrity as well as version, and the
 `package` and `integrity` fields, are choices of the pull request for

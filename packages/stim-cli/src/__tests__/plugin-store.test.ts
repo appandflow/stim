@@ -377,11 +377,16 @@ test('an install a build on this machine holds is kept: another version leaves i
   ]);
   await expect(removePlugin('@acme/stim-plugin@1.0.0')).rejects.toMatchObject({
     code: 'STIM_PLUGIN_REFUSED',
-    message: expect.stringContaining('A build on this machine is using @acme/stim-plugin@1.0.0'),
+    message: expect.stringContaining('A build on this machine may be using @acme/stim-plugin@1.0.0'),
   });
   expect(existsSync(held)).toBe(true);
 
   releaseClaim(acquired);
+  writeFileSync(pluginInstallClaimRoot(held), '');
+  await expect(removePlugin('@acme/stim-plugin@1.0.0')).rejects.toMatchObject({
+    remedy: `Once no build runs on this machine, run \`rm -rf '${pluginInstallClaimRoot(held)}'\`, then run this again.`,
+  });
+  rmSync(pluginInstallClaimRoot(held));
   expect(await removePlugin('@acme/stim-plugin@1.0.0')).toMatchObject({ installs: [held] });
   expect(existsSync(held)).toBe(false);
 });

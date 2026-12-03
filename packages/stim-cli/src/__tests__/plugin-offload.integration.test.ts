@@ -14,7 +14,9 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
+import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import type { BuildStartParams } from '@stim-cli/core/protocol';
+import { pluginInstallClaimRoot } from '@stim-cli/core/state';
 import { processContext } from '../cli-operation.ts';
 import { createOwnedIosSim, ownedSimName } from '../devices/ios.ts';
 import { teardownOwnedIosSim } from '../devices/teardown.ts';
@@ -653,6 +655,64 @@ test("a build machine with the owner's install of the client's version checks th
     expect(launched()).toMatchObject({ plugin: INSTALLED, pluginInstall: installDir() });
   });
 });
+
+test.each([
+  ['ends', (release: string) => writeFileSync(release, '')],
+  ['is cancelled', () => {}],
+])(
+  'a build of an install holds that install while its child runs, and lets it go when the build %s',
+  async (_, end) => {
+    const release = join(root, 'release');
+    const ready = join(root, 'ready');
+    const holder = join(root, 'holder.mjs');
+    writeFileSync(
+      holder,
+      `import { existsSync, writeFileSync } from 'node:fs';
+if (process.argv[2] !== 'build')
+  console.log(JSON.stringify({ stimBuild: 'b1', arch: 'arm64', xcode: 'Xcode 27', simulatorSdk: '27', runtimes: ['iOS-27-0'] }));
+else {
+  const end = (code) =>
+    process.stdout.write(JSON.stringify({ type: 'result', ok: false, code, message: code, fingerprintSettled: true }) + '\\n', () => process.exit(0));
+  process.once('SIGTERM', () => end('cancelled'));
+  writeFileSync(${JSON.stringify(ready)}, '');
+  setInterval(() => existsSync(${JSON.stringify(release)}) && end('fixture-ended'), 20);
+}
+`,
+    );
+    write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: [installed()] }));
+    const host = new BuildHost({ worker: holder, env: process.env, limits: { minFreeBytes: 0 } });
+    const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+    const launch = vi.spyOn(host, 'launch');
+    const holds = () => readClaimSet(pluginInstallClaimRoot(installDir()));
+    try {
+      session.sync({ repo: 'repo', files: [], done: true });
+      await session.start({
+        repo: 'repo',
+        project: '',
+        platform: 'ios',
+        runtime: 'iOS-27-0',
+        stimBuild: 'b1',
+        compat: 6,
+        fingerprint: 'a'.repeat(64),
+        plugin: INSTALLED,
+      });
+      const job = await launch.mock.results[0]?.value;
+      if (!job || !('child' in job)) throw new Error(`no job: ${JSON.stringify(job)}`);
+      expect(holds().live).toHaveLength(1);
+      await vi.waitFor(() => expect(existsSync(ready)).toBe(true));
+
+      const exited = new Promise((done) => job.child.once('exit', done));
+      end(release);
+      if (!existsSync(release)) session.close();
+      await exited;
+      await vi.waitFor(() => expect(holds()).toEqual({ live: [], dead: [], unresolved: [], orphans: [] }));
+    } finally {
+      launch.mockRestore();
+      session.close();
+      await host.close();
+    }
+  },
+);
 
 const ADD = 'stim plugin add stim-plugin-fixture@1.2.3';
 const ADD_FIX = 'add stim-plugin-fixture 1.2.3';
