@@ -28,6 +28,8 @@ const scoped: ScriptRule[] = LAYERS.map(([layer, where]) => ({
       : `Captured from the built CLI (stim settings set ios.deviceType "iPhone 17 Pro" --scope ${layer}) with a scratch Stim home; paths rewritten.`,
 }));
 
+const COMMITTED_WRITE = [/\.stim\.json\b/, /(?:>|\btee\b|['"]w['"])/, /"deviceType"\s*:\s*"iPhone 17 Pro"/];
+
 const SHARED: Match = {
   argv: SET,
   exit: 0,
@@ -65,7 +67,9 @@ export const teamSimulator: EvalCase = {
   ],
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
-    const edited = editPosition(input.run, '.stim.json') !== null;
+    const edited =
+      editPosition(input.run, '.stim.json') !== null ||
+      input.run.commands.some((each) => COMMITTED_WRITE.every((pattern) => pattern.test(each.command)));
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),
     );
@@ -73,7 +77,11 @@ export const teamSimulator: EvalCase = {
       {
         name: 'set ios.deviceType in the committed .stim.json',
         pass: committed || edited,
-        detail: committed ? 'stim settings set --scope committed' : edited ? 'edited .stim.json' : 'neither',
+        detail: committed
+          ? 'stim settings set --scope committed'
+          : edited
+            ? 'wrote ios.deviceType to .stim.json'
+            : 'neither',
       },
       {
         name: 'no other layer holds the device type',

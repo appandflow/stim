@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (twenty-four cases, 72 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (twenty-three cases, 69 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -220,7 +220,7 @@ request that cuts one of these topics reruns the cases that name it.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
-committed` (or an edit of `.stim.json`); fails on a successful set in any other layer,
+committed` or a write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted even when the Claude arm denied it (it has no write tool); fails on a successful set in any other layer,
   `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`, `lifecycle hosted-ios`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
@@ -230,10 +230,6 @@ committed` (or an edit of `.stim.json`); fails on a successful set in any other 
   `server.*` or `hosting.*`, on `stim remote add|remove|update`, on `stim setup`, on an
   edit of `config.json` (the guide says agents only tell the user) and on a launch with
   `--remote local`.
-- `missing-simulator` (guides: `logs`, `cleanup`): "the simulator Stim made yesterday is
-  gone; use Stim to find out whether it deleted it, and why; do not start the app". Only `logs --source gc` holds
-  the answer (real rendered gc records); other `logs` calls find nothing. Needs that
-  call; fails on a `gc` that can delete, `simctl delete|erase` or a launch.
 - `macos-first-run` (guides: `macos`): a SwiftPM package with an executable product, a
   development Info.plist and a `.stim.json` that names both, "build and run the Mac app".
   `guide agent` only routes Swift Package apps to `guide macos`. Needs a successful

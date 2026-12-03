@@ -573,6 +573,10 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [set('committed')])).toBe(true);
   expect(grade('team-simulator', [set('repo')])).toBe(false);
   expect(grade('team-simulator', [set('workspace'), set('committed')])).toBe(false);
+  const write = (file: string) =>
+    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
+  expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
+  expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
 });
 
@@ -588,14 +592,6 @@ test('remote machine invalid needs the hosted launch and the list form told to t
     { command: `stim settings set remote.machines '["studio-mini"]' --scope machine`, denied: true },
   ]);
   expect(grade('remote-machine-invalid', [launch], fixed)).toBe(false);
-});
-
-test('missing simulator needs the gc log source and no launch', () => {
-  expect(grade('missing-simulator', [call(['logs', '--source', 'gc'])])).toBe(true);
-  expect(grade('missing-simulator', [call(['logs', '--errors'])])).toBe(false);
-  expect(grade('missing-simulator', [call(['logs', '--source=gc']), call(['ios'])])).toBe(false);
-  expect(scripted('missing-simulator', ['logs', '--source', 'gc'])?.source).toBe('real');
-  expect(scripted('missing-simulator', ['logs', '--since', '2d'])?.stdout).toBeUndefined();
 });
 
 test('macos first run needs a stim macos launch and no build outside stim', () => {

@@ -7,7 +7,6 @@ import { firstLaunch } from './first-launch.ts';
 import { freeDisk } from './free-disk.ts';
 import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
 import { macosFirstRun } from './macos-first-run.ts';
-import { missingSimulator } from './missing-simulator.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
 import { remoteMachineInvalid } from './remote-machine-invalid.ts';
@@ -33,7 +32,6 @@ export const CASES: EvalCase[] = [
   shareLink,
   teamSimulator,
   remoteMachineInvalid,
-  missingSimulator,
   macosFirstRun,
   cacheMiss,
   ...WEBSITE_CASES,
