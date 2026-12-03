@@ -18,7 +18,8 @@ import { removeTree } from '../engine-store/tree.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { readProjectPlugins } from '../integrations/plugin-projects.ts';
 import { pluginRefFindings } from '../plugin-refs.ts';
-import { addPlugin, removePlugin, updatePlugins } from '../plugin-store.ts';
+import { processContext } from '../cli-operation.ts';
+import { addPlugin, removePlugin, snapshotPluginInstall, updatePlugins } from '../plugin-store.ts';
 import { readSettingsContext } from '../workspace/settings-payload.ts';
 
 interface Published {
@@ -360,6 +361,33 @@ test('pinning another version replaces the install, and remove takes the entries
   });
   expect(config()).toEqual(['keep']);
   expect(readdirNames(join(home, 'plugins'))).toEqual([]);
+});
+
+test('a build copy of an install is writable, two copies taken at once both land, and a copy that is not the install wanted is not left', async () => {
+  publish('@acme/stim-plugin', ['1.0.0']);
+  setPlugins([]);
+  await addPlugin('@acme/stim-plugin', storeOptions());
+  const source = installDir('@acme/stim-plugin', '1.0.0');
+  const wanted = { package: '@acme/stim-plugin', version: '1.0.0', integrity: 'sha512-@acme/stim-plugin@1.0.0' };
+  const ctx = { ...processContext(base), env: process.env };
+
+  expect(
+    await Promise.all([
+      snapshotPluginInstall(source, join(base, 'a', 'plugin'), wanted, ctx),
+      snapshotPluginInstall(source, join(base, 'b', 'plugin'), wanted, ctx),
+    ]),
+  ).toEqual([null, null]);
+  for (const copy of ['a', 'b']) {
+    expect(readFileSync(join(base, copy, 'plugin', 'install.json'), 'utf8')).toBe(
+      readFileSync(join(source, 'install.json'), 'utf8'),
+    );
+    accessSync(join(base, copy, 'plugin', 'install.json'), constants.W_OK);
+  }
+
+  expect(
+    await snapshotPluginInstall(source, join(base, 'c', 'plugin'), { ...wanted, integrity: 'sha512-other' }, ctx),
+  ).toBe('the install of @acme/stim-plugin@1.0.0 changed before this build copied it');
+  expect(existsSync(join(base, 'c', 'plugin'))).toBe(false);
 });
 
 test('doctor reports an install no entry names, and a damaged install with the command that reinstalls it', async () => {

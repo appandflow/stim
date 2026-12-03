@@ -174,7 +174,9 @@ integrity, building the project type the request names; a directory entry
 never matches. Once the job holds its repository area, the host copies that
 install folder, `node_modules` included, into the job's own
 `fingerprint-work/<job>/plugin` under the plugin store's lock: a
-copy-on-write clone where the volume can, else a copy. It checks the copy's
+copy-on-write clone where the volume can, else a copy. It waits for that
+lock briefly, since `stim plugin add` holds it through npm, and answers
+`build-busy` for capacity when the wait runs out. It checks the copy's
 record and lockfile against the request and refuses the build when they
 differ. The job record's `pluginInstall`, which no request field fills,
 names that copy, and the child, whose own Stim home holds no installs, reads

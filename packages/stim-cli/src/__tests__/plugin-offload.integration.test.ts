@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -714,6 +715,61 @@ else {
     await vi.waitFor(() => expect(existsSync(fingerprintTemp)).toBe(false));
   } finally {
     launch.mockRestore();
+    session.close();
+    await host.close();
+  }
+});
+
+test('a build whose install changes before the job copies it is refused, leaves no job folder and frees the repository', async () => {
+  const worker = join(root, 'ender.mjs');
+  writeFileSync(
+    worker,
+    `if (process.argv[2] !== 'build')
+  console.log(JSON.stringify({ stimBuild: 'b1', arch: 'arm64', xcode: 'Xcode 27', simulatorSdk: '27', runtimes: ['iOS-27-0'] }));
+else {
+  const line = JSON.stringify({ type: 'result', ok: false, code: 'fixture-ended', message: 'ended', fingerprintSettled: true });
+  process.stdout.write(line + '\\n', () => process.exit(0));
+}
+`,
+  );
+  write(join(machineHome(), 'config.json'), JSON.stringify({ plugins: [installed()] }));
+  const host = new BuildHost({ worker, env: process.env, limits: { minFreeBytes: 0 } });
+  const session = host.session('client', { OPEN: 1, readyState: 1, bufferedAmount: 0, send: () => {} }, () => {});
+  const launch = host.launch.bind(host);
+  const record = join(installDir(), 'install.json');
+  const kept = readFileSync(record, 'utf8');
+  vi.spyOn(host, 'launch').mockImplementationOnce(async (options) => {
+    writeFileSync(record, kept.replace(INSTALLED_PINS.integrity, 'sha512-other'));
+    return launch(options);
+  });
+  const start = () =>
+    session.start({
+      repo: 'repo',
+      project: '',
+      platform: 'ios',
+      runtime: 'iOS-27-0',
+      stimBuild: 'b1',
+      compat: 6,
+      fingerprint: 'a'.repeat(64),
+      plugin: INSTALLED,
+    });
+  const jobFolders = () =>
+    readdirSync(machineHome(), { recursive: true }).filter((path) => /fingerprint-work[\\/]./.test(String(path)));
+  try {
+    session.sync({ repo: 'repo', files: [], done: true });
+    expect(await start()).toEqual({
+      error: {
+        code: 'build-refused',
+        message:
+          'This machine cannot start the build: the install of stim-plugin-fixture@1.2.3 changed before this build copied it; retry the build.',
+      },
+    });
+    expect(jobFolders()).toEqual([]);
+
+    writeFileSync(record, kept);
+    expect(await start()).toMatchObject({ result: { job: expect.any(String) } });
+  } finally {
+    vi.restoreAllMocks();
     session.close();
     await host.close();
   }

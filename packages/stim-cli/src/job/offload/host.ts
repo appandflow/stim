@@ -788,6 +788,8 @@ export class BuildHost {
       const problem = await snapshotPluginInstall(job.pluginInstall, target, wanted, context);
       if (problem) return refusal('build-refused', `This machine cannot start the build: ${problem}; retry the build.`);
     } catch (error) {
+      if (isJsonObject(error) && error.code === 'STIM_LOCK_TIMEOUT')
+        return refusal('build-busy', 'This machine is changing its plugins; retry the build.', 'capacity');
       return refusal('build-refused', error instanceof Error ? error.message : String(error));
     }
     if (this.closed || signal.aborted) return refusal('build-refused', 'This offload job is ending.');

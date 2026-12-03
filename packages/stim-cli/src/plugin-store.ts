@@ -32,6 +32,7 @@ import { updateMachinePluginsAsync } from './workspace/config.ts';
 
 const NPM_TIMEOUT_MS = 10 * 60_000;
 const LOCK_WAIT_MS = 15 * 60_000;
+const SNAPSHOT_LOCK_WAIT_MS = 10_000;
 const STAGING_PREFIX = '.staging-';
 
 export class PluginStoreRefusal extends Error {
@@ -229,7 +230,10 @@ function place(staged: Staged & { staging: string }, pkg: string): string {
   return target;
 }
 
-async function withStore<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+async function withStore<T>(
+  fn: () => Promise<T>,
+  { signal, waitMs = LOCK_WAIT_MS }: { signal?: AbortSignal; waitMs?: number } = {},
+): Promise<T> {
   mkdirSync(pluginsRoot(), { recursive: true });
   // @ref LLP 0023#plugins-installed-from-npm -- one writer of the install folder at a time
   return withWorkspaceProcessLock(
@@ -239,7 +243,7 @@ async function withStore<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise
       sweepStaging(pluginsRoot());
       return fn();
     },
-    { external: true, waitMs: LOCK_WAIT_MS, signal },
+    { external: true, waitMs, signal },
   );
 }
 
@@ -247,7 +251,8 @@ async function withStore<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise
 /**
  * Copies the install folder `source` to `target`, which must not exist, under the store lock: a copy-on-write clone
  * where the volume can, else a copy. Returns why the copy is not a sound install of `wanted`, and then leaves no
- * copy, or null. The copy is writable, so whoever removes `target`'s parent removes it.
+ * copy, or null. The copy is writable, so whoever removes `target`'s parent removes it. It waits for the lock only
+ * briefly, since an add holds it through npm, and then throws with the code `STIM_LOCK_TIMEOUT`.
  */
 export async function snapshotPluginInstall(
   source: string,
@@ -255,25 +260,28 @@ export async function snapshotPluginInstall(
   wanted: { package: string; version: string; integrity: string },
   ctx: StimContext,
 ): Promise<string | null> {
-  return withStore(async () => {
-    try {
-      await cloneTree(source, target, ctx);
-      setWritable(target, true);
-    } catch (error) {
-      if (existsSync(target)) removeTree(target);
-      return `the install of ${wanted.package}@${wanted.version} could not be copied: ${error instanceof Error ? error.message : String(error)}`;
-    }
-    const record = readPluginInstallRecord(target);
-    if (
-      record?.package === wanted.package &&
-      record.version === wanted.version &&
-      record.integrity === wanted.integrity &&
-      !pluginInstallProblem({ package: record.package, version: record.version, dir: target, record })
-    )
-      return null;
-    removeTree(target);
-    return `the install of ${wanted.package}@${wanted.version} changed before this build copied it`;
-  }, ctx.signal);
+  return withStore(
+    async () => {
+      try {
+        await cloneTree(source, target, ctx);
+        setWritable(target, true);
+      } catch (error) {
+        if (existsSync(target)) removeTree(target);
+        return `the install of ${wanted.package}@${wanted.version} could not be copied: ${error instanceof Error ? error.message : String(error)}`;
+      }
+      const record = readPluginInstallRecord(target);
+      if (
+        record?.package === wanted.package &&
+        record.version === wanted.version &&
+        record.integrity === wanted.integrity &&
+        !pluginInstallProblem({ package: record.package, version: record.version, dir: target, record })
+      )
+        return null;
+      removeTree(target);
+      return `the install of ${wanted.package}@${wanted.version} changed before this build copied it`;
+    },
+    { signal: ctx.signal, waitMs: SNAPSHOT_LOCK_WAIT_MS },
+  );
 }
 
 const resolved = (entries: readonly unknown[]): Map<string, ProjectPluginEntry> =>
