@@ -206,7 +206,7 @@ export async function inspectDeviceHostMachines(
         note(
           'Invalid remote.machines setting',
           'Use a remote object with machines as an array of tailnet names. Existing hosting credentials and pinned keys are preserved.',
-          'Run `stim guide settings remote` and correct the setting before running doctor again.',
+          INVALID_MACHINES_REMEDY,
         ),
       ],
       machines: [],

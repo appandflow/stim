@@ -22,7 +22,7 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import type { OffloadProblem } from './toolchain.ts';
 import { withDirLock } from '../dir-lock.ts';
 import { getConfigDir, loadConfig } from '../workspace/config.ts';
-import { configuredMachines } from '../device-host/machines.ts';
+import { configuredMachines, INVALID_MACHINES_REMEDY } from '../device-host/machines.ts';
 import { readHostPermissions } from './access-ticket.ts';
 import {
   diagnoseLocalUnreachable,
@@ -526,7 +526,7 @@ export async function inspectBuildMachines(
         note(
           'Invalid remote.machines setting',
           'Use a remote object with machines as an array of tailnet names. Existing credentials and pinned keys are preserved.',
-          'Run `stim guide settings remote` and correct the setting before running doctor again.',
+          INVALID_MACHINES_REMEDY,
         ),
       ],
       machines: [],
