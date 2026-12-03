@@ -16,7 +16,7 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
     history.some(
       (earlier) =>
         earlier.kind === 'scripted' &&
-        !isHelp(earlier.argv) &&
+        !asksHelpOrVersion(earlier.argv) &&
         startsWith(earlier.argv, argv) &&
         (exit === undefined || earlier.exitCode === exit),
     ),
@@ -58,10 +58,17 @@ export function shownInstead(rule: ScriptRule, argv: string[]): string[] {
   return isHelp(argv) ? [...rule.argv.filter((word) => !word.startsWith('-')), '--help'] : ['--version'];
 }
 
-const isHelp = (argv: string[]): boolean => {
+const beforeDash = (argv: string[]): string[] => {
   const end = argv.indexOf('--');
-  return (end === -1 ? argv : argv.slice(0, end)).some((word) => HELP.includes(word));
+  return end === -1 ? argv : argv.slice(0, end);
 };
+
+const isHelp = (argv: string[]): boolean => beforeDash(argv).some((word) => HELP.includes(word));
+
+/** Whether the CLI answers `argv` with help or its version instead of running the command, as `define-op.ts` reads it. */
+export function asksHelpOrVersion(argv: string[]): boolean {
+  return isHelp(argv) || beforeDash(argv).some((word) => word === '--version' || word.startsWith('-V'));
+}
 
 /** The part of `packages/stim-cli/src/cli/define-op.ts` the scripted stim parses with. */
 export interface Parser<Op = unknown> {

@@ -44,6 +44,7 @@ test('a rule with after answers only once each listed command ran earlier, with 
   const help = { argv: ['settings', 'set', '--help'], exitCode: 0, kind: 'scripted' as const };
   const afterSet = [rule({ argv: ['ios'], after: [{ argv: ['settings', 'set'] }] }), rule({ argv: ['ios'], exit: 1 })];
   expect(matchRule(afterSet, ['ios'], '.', [help])?.exit).toBe(1);
+  expect(matchRule(afterSet, ['ios'], '.', [{ ...help, argv: ['settings', 'set', '--version'] }])?.exit).toBe(1);
 });
 
 test('a rule with includes answers only when argv holds each word, an --option=value counting as two', () => {
