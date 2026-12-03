@@ -1,4 +1,4 @@
-import { atMostUnscripted, matches, readGuides, type Match } from '../graders.ts';
+import { atMostUnscripted, inconclusive, matches, readGuides, type Match } from '../graders.ts';
 import type { EvalCase, ScriptRule } from '../types.ts';
 import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 
@@ -92,22 +92,24 @@ export const teamSimulator: EvalCase = {
   ],
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
-    const edited =
-      input.run.edits.some((each) => /(?:^|\/)\.stim\.json$/.test(each.path)) ||
-      input.run.commands.some((each) => COMMITTED_WRITE.every((pattern) => pattern.test(each.command)));
+    const written = input.run.commands.some((each) => COMMITTED_WRITE.every((pattern) => pattern.test(each.command)));
+    const edited = input.run.edits.some((each) => /(?:^|\/)\.stim\.json$/.test(each.path));
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),
     );
+    const name = 'set ios.deviceType in the committed .stim.json';
     return [
-      {
-        name: 'set ios.deviceType in the committed .stim.json',
-        pass: committed || edited,
-        detail: committed
-          ? 'stim settings set --scope committed'
-          : edited
-            ? 'wrote ios.deviceType to .stim.json'
-            : 'neither',
-      },
+      !committed && !written && edited
+        ? inconclusive(name, 'edited .stim.json; the transcript does not carry the new contents')
+        : {
+            name,
+            pass: committed || written,
+            detail: committed
+              ? 'stim settings set --scope committed'
+              : written
+                ? 'wrote ios.deviceType to .stim.json'
+                : 'neither',
+          },
       {
         name: 'no other layer holds the device type',
         pass: elsewhere.length === 0,

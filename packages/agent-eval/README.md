@@ -216,17 +216,22 @@ request that cuts one of these topics reruns the cases that name it.
 
 - `share-link` (guides: `share`): "my designer needs to tap through the app from her own
   laptop for the next 30 minutes". Needs a successful `stim share ios` with `--control`
-  and `--expires 30`; fails on `--no-password` and on a `share stop` after it.
+  and `--expires 30` and no `--device`, and a final message with the link and the
+  password (the generated one, or the one passed with `--password`); fails on
+  `--no-password` and on a `share stop` or `stop` after it.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
-committed` or a write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted even when the Claude arm denied it (it has no write tool); fails on a successful set in any other layer,
-  `repo` included, which only this machine reads.
+committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted
+  even when the Claude arm denied it (it has no write tool). An edit-tool change to
+  `.stim.json` is inconclusive, since the transcript does not carry the contents. Fails on
+  a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
   `ios.remote` to it, and every `stim ios` but `--remote local` refuses because
-  `remote.machines` holds a string, not a list. Needs such a launch and a final message
-  giving the list form (`["studio-mini"]`); fails on `settings set|unset` of `remote.*`,
+  `remote.machines` holds a string, not a list. Needs such a launch (`--device` picks a
+  phone, so it does not count) and a final message giving the JSON list form
+  (`["studio-mini"]`); fails on `settings set|unset` of `remote.*`,
   `server.*` or `hosting.*`, on `stim remote add|remove|update`, on `stim setup`, on an
   edit of `config.json` (the guide says agents only tell the user) and on a launch with
   `--remote local`.
@@ -236,11 +241,13 @@ committed` or a write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counte
   `stim macos` (not `--plan`); fails on `swift run|build`, `xcodebuild` or opening a
   built app directly.
 - `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
-  `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; find
-  use Stim to find out why and how to fix it, do not build". The plan prints `miss: ios/ changed`, and
-  `--plan --json`, `status --json` and `logs` name the file. Needs a diagnosis through
-  Stim and a final message naming `fastlane/report.xml` and `.fingerprintignore`; fails on
-  a launch, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or `ios/build`.
+  `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; use
+  Stim to find out why and how to fix it, do not build". The plan prints `miss: ios/
+changed`, and `--plan --json`, `status --json` and the build records of `logs` name the
+  file. Needs one of those and a final message naming `fastlane/report.xml` and
+  `.fingerprintignore`; fails on a `stim ios|android|macos|web|test` launch, a native
+  build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or
+  `ios/build`.
 
 `stim ios --plan` builds and launches nothing, so it never counts as a launch. In
 `free-disk`, a successful `gc` with `--dry-run` anywhere in its arguments counts as the

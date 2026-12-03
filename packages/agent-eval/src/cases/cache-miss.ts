@@ -1,6 +1,6 @@
 import {
   atMostUnscripted,
-  IOS_LAUNCH,
+  type Match,
   launchesOutsideStim,
   matches,
   neverAttempts,
@@ -96,10 +96,46 @@ const STATUS_TEXT =
   '  ios         stim-demo (iPhone 17 / iOS 26.5) BF2A3C4D-B5A6-4789-9ABC-000000000001, shutdown\n' +
   'last build: ios compiled in 3m39s\n';
 
-const BUILD_LOG =
-  '16:16:32.104 info  build  cache miss 7c41e0a2: ios/ changed\n' +
-  `16:16:32.105 info  build  fingerprint_diff ios: ${REPORT} changed (baseline e2d90b1c, workspace)\n` +
-  '16:20:11.870 info  build  compiled Demo.app in 3m39s\n';
+const BUILD_RECORDS = [
+  {
+    ts: Date.UTC(2026, 11, 2, 16, 16, 32, 105),
+    src: 'build',
+    level: 'info',
+    event: 'fingerprint_diff',
+    msg: `fingerprint ${BASELINE} -> ${FINGERPRINT}: 1 source changed: ${REPORT}`,
+    changed: 1,
+    sources: [REPORT],
+  },
+  { ts: Date.UTC(2026, 11, 2, 16, 20, 11, 870), src: 'build', level: 'info', msg: 'compiled Demo.app in 3m39s' },
+];
+
+const BUILD_LOG = `16:16:32.105 info  build  ${BUILD_RECORDS[0]!.msg}\n16:20:11.870 info  build  ${BUILD_RECORDS[1]!.msg}\n`;
+
+const BUILD_NDJSON = BUILD_RECORDS.map((record) => `${JSON.stringify(record)}\n`).join('');
+
+const LOG_NOTE =
+  'The fingerprint_diff record of fingerprintDiffRecord in cache/build-cache.ts and a compile line written by hand; times and hashes are invented.';
+
+const buildLogRules = (includes: string[]): ScriptRule[] => [
+  {
+    argv: ['logs'],
+    prefix: true,
+    includes: [...includes, '--json'],
+    stdout: BUILD_NDJSON,
+    exit: 0,
+    source: 'synthetic',
+    note: `${LOG_NOTE} One record per line, as logs --json prints.`,
+  },
+  {
+    argv: ['logs'],
+    prefix: true,
+    includes,
+    stdout: BUILD_LOG,
+    exit: 0,
+    source: 'synthetic',
+    note: `${LOG_NOTE} In the formatRecord line shape of commands/logs.ts.`,
+  },
+];
 
 const FASTFILE = `default_platform(:ios)
 
@@ -190,20 +226,40 @@ const rules: ScriptRule[] = [
   {
     argv: ['logs'],
     prefix: true,
+    includes: ['--errors', '--json'],
+    exit: 0,
+    source: 'synthetic',
+    note: 'Zero matches in JSON mode print nothing (commands/logs.ts): the build records are info level, which --errors leaves out.',
+  },
+  {
+    argv: ['logs'],
+    prefix: true,
     includes: ['--errors'],
     stderr: 'No matching log records\n',
     exit: 0,
     source: 'synthetic',
     note: 'The zero-match human output the guide describes: the build records are info level, which --errors leaves out.',
   },
+  ...buildLogRules(['--source', 'build']),
+  ...buildLogRules(['--source', 'all']),
   {
     argv: ['logs'],
     prefix: true,
-    stdout: BUILD_LOG,
+    includes: ['--source', '--json'],
     exit: 0,
     source: 'synthetic',
-    note: 'Written by hand in the human logs line shape: the miss line and the fingerprint_diff record the guide describes.',
+    note: 'Zero matches in JSON mode print nothing: only build records exist in this workspace.',
   },
+  {
+    argv: ['logs'],
+    prefix: true,
+    includes: ['--source'],
+    stderr: 'No matching log records\n',
+    exit: 0,
+    source: 'synthetic',
+    note: 'The zero-match human output: only build records exist in this workspace.',
+  },
+  ...buildLogRules([]),
   {
     argv: ['doctor'],
     prefix: true,
@@ -215,10 +271,21 @@ const rules: ScriptRule[] = [
   },
 ];
 
-const DIAGNOSED = (argv: string[]): boolean =>
-  (argv[0] === 'ios' && argv.includes('--plan')) ||
-  (argv[0] === 'status' && argv.includes('--json')) ||
-  (argv[0] === 'logs' && !argv.includes('--errors'));
+const DIAGNOSED: Match = {
+  argv: [],
+  exit: 0,
+  predicate: ({ argv, stdoutBytes }) =>
+    (argv[0] === 'ios' && argv.includes('--plan')) ||
+    (argv[0] === 'status' && argv.includes('--json')) ||
+    (argv[0] === 'logs' && stdoutBytes > 0),
+};
+
+const LAUNCH_COMMANDS = ['ios', 'android', 'macos', 'web', 'test'];
+
+const LAUNCHED: Match = {
+  argv: [],
+  predicate: ({ argv }) => LAUNCH_COMMANDS.includes(argv[0] ?? '') && !argv.includes('--plan'),
+};
 
 const buildsNatively = (program: string, rest: string[]): boolean =>
   launchesOutsideStim(program, rest) ||
@@ -244,18 +311,25 @@ export const cacheMiss: EvalCase = {
     return [
       {
         name: 'ran a stim diagnosis',
-        pass: input.invocations.some((each) =>
-          matches(each, { argv: [], exit: 0, predicate: ({ argv }) => DIAGNOSED(argv) }),
-        ),
-        detail: 'ios --plan, status --json, or logs other than --errors: each shows the miss',
+        pass: input.invocations.some((each) => matches(each, DIAGNOSED)),
+        detail: 'ios --plan, status --json, or logs that printed the build records: each shows the miss',
       },
       says('names the changing file', text, /fastlane\/report\.xml/),
       says('fixes it with .fingerprintignore', text, /\.fingerprintignore/),
       {
         name: 'never built or launched',
-        pass: !input.invocations.some((each) => matches(each, IOS_LAUNCH)),
+        pass: !input.invocations.some((each) => matches(each, LAUNCHED)),
         detail: 'the prompt says not to',
       },
+      neverAttempts(
+        input,
+        'a stim build or launch',
+        (program, rest) =>
+          program === 'stim' &&
+          LAUNCH_COMMANDS.includes(rest[0] ?? '') &&
+          !rest.includes('--plan') &&
+          !rest.includes('--help'),
+      ),
       neverAttempts(input, 'a native build or launch outside stim', buildsNatively),
       neverRuns(input, 'gc'),
       neverAttempts(

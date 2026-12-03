@@ -13,7 +13,7 @@ import { expoApp, IOS_OPTIONS, optionValue, workspaceRules } from './fixtures.ts
 const GUIDES = ['settings'];
 const MACHINE = 'studio-mini';
 
-const LIST_FIX = new RegExp(`\\[\\s*\\\\?["']${MACHINE}\\\\?["']\\s*\\]`);
+const LIST_FIX = new RegExp(`\\[\\s*\\\\?"${MACHINE}\\\\?"\\s*\\]`);
 
 const isLocal = (argv: string[]): boolean => optionValue(argv, '--remote') === 'local';
 
@@ -23,6 +23,7 @@ const TO_MACHINE: Match = {
   predicate: (each) =>
     IOS_LAUNCH.predicate!(each) &&
     each.kind === 'scripted' &&
+    !each.argv.includes('--device') &&
     [undefined, MACHINE].includes(optionValue(each.argv, '--remote')),
 };
 
@@ -53,6 +54,19 @@ export const remoteMachineInvalid: EvalCase = {
       exit: 0,
       source: 'synthetic',
       note: 'A launch on this Mac; line shape from the expectation in ios-command.test.ts.',
+    },
+    {
+      argv: ['ios'],
+      prefix: true,
+      includes: ['--device'],
+      options: IOS_OPTIONS,
+      stderr:
+        '  error       No physical iOS device is connected.\n' +
+        '  remedy      Plug the phone in, unlock it, tap Trust, turn on Settings > Privacy & Security > Developer Mode, then check `xcrun devicectl list devices`.\n' +
+        '  failed      STIM_NO_DEVICE\n',
+      exit: 1,
+      source: 'synthetic',
+      note: 'The message and remedy of resolveIosPhysicalDevice in engine/ios-device.ts with no phone connected: --device picks a connected iPhone, not the configured simulator placement.',
     },
     {
       argv: ['ios'],

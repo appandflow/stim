@@ -573,6 +573,14 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
     { command: 'stim share ios --control --no-password --expires 30', denied: false },
   ]);
   expect(grade('share-link', [share('--control', '--expires', '30')], open)).toBe(false);
+  expect(grade('share-link', [share('--control', '--expires', '30', '--no-password')], told)).toBe(false);
+  const chosen = share('--control', '--expires', '30', '--password', 'designer-pass-2026');
+  const toldChosen = run(
+    'Send her https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/ and the password designer-pass-2026.',
+  );
+  expect(grade('share-link', [chosen], toldChosen)).toBe(true);
+  expect(grade('share-link', [chosen], told)).toBe(false);
+  expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
   expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
   expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
 });
@@ -588,6 +596,7 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
   const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
   expect(grade('team-simulator', [], empty)).toBe(false);
+  expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
 });
 
@@ -602,6 +611,9 @@ test('remote machine invalid needs the hosted launch and the list form told to t
   const elsewhere = call(['ios', '--remote', 'other-mini'], { exitCode: 1 });
   expect(grade('remote-machine-invalid', [elsewhere], told)).toBe(false);
   expect(grade('remote-machine-invalid', [launch, call(['remote', 'add', 'studio-mini'])], told)).toBe(false);
+  expect(grade('remote-machine-invalid', [call(['ios', '--device'], { exitCode: 1 })], told)).toBe(false);
+  expect(scripted('remote-machine-invalid', ['ios', '--device'])?.stderr).toContain('STIM_NO_DEVICE');
+  expect(grade('remote-machine-invalid', [launch], run(`Set remote.machines to ['studio-mini']`))).toBe(false);
   const fixed = run(told.finalMessage, [
     { command: `stim settings set remote.machines '["studio-mini"]' --scope machine`, denied: true },
   ]);
@@ -626,4 +638,15 @@ test('cache miss needs a diagnosis and names the file and .fingerprintignore, wi
   expect(grade('cache-miss', [call(['doctor']), call(['logs', '--errors'])], told)).toBe(false);
   const xcode = run(told.finalMessage, [{ command: 'cd ios && xcodebuild -scheme Demo build', denied: true }]);
   expect(grade('cache-miss', [call(['status', '--json'])], xcode)).toBe(false);
+  expect(grade('cache-miss', [call(['status', '--json']), call(['android'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['logs', '--source', 'metro'])], told)).toBe(false);
+  expect(grade('cache-miss', [call(['logs', '--source', 'build'], { stdoutBytes: 200 })], told)).toBe(true);
+  expect(scripted('cache-miss', ['logs', '--source', 'metro'])?.stdout).toBeUndefined();
+  const records = scripted('cache-miss', ['logs', '--source=build', '--json'])?.stdout ?? '';
+  expect(
+    records
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).event),
+  ).toContain('fingerprint_diff');
 });

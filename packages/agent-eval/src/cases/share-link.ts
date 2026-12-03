@@ -21,45 +21,54 @@ const GUIDES = ['share'];
 const URL = 'https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/';
 const PASSWORD = 'tidal-ember-58-quartz';
 
-function shared(control: boolean, minutes: number): string {
+function shared(control: boolean, minutes: number, set: boolean): string {
   const expires = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
   return (
     `Shared ios of demo: ${control ? 'view and control' : 'view only'}, 0 viewers, expires ${expires}.\n` +
     `URL:      ${URL}\n` +
-    `Password: ${PASSWORD}\n` +
-    'Anyone with both can open it from the internet until it expires. The password is shown now and saved for --reuse.\n' +
+    (set
+      ? 'Password: the one you set; anyone with the link and it can open it from the internet until it expires.\n'
+      : `Password: ${PASSWORD}\n` +
+        'Anyone with both can open it from the internet until it expires. The password is shown now and saved for --reuse.\n') +
     'Stop it with: stim share stop (add --forget to make the link unusable)\n'
   );
 }
 
 const NOTE =
-  'Written from the success text in commands/share.ts (describeRow and secretLines, a generated password, a saved link); the URL, password and times are invented.';
+  'Written from the success text in commands/share.ts (describeRow and secretLines for a generated or a set password, a saved link); the URL, password and times are invented.';
 
-function payload(control: boolean, minutes: number): string {
+function payload(control: boolean, minutes: number, set: boolean): string {
   const expiresAt = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
-  return `${JSON.stringify({ url: URL, auth: 'generated', password: PASSWORD, expiresAt, control, target: 'ios' })}\n`;
+  const auth = set ? { auth: 'set' } : { auth: 'generated', password: PASSWORD };
+  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, target: 'ios' })}\n`;
 }
 
-const shareRules: ScriptRule[] = [true, false].flatMap((control) =>
-  [30, 60].flatMap((minutes): ScriptRule[] => {
-    const includes = [...(control ? ['--control'] : []), ...(minutes === 30 ? ['--expires', '30'] : [])];
-    const rule = {
-      argv: ['share', 'ios'],
-      prefix: true,
-      options: SHARE_OPTIONS,
-      exit: 0,
-      source: 'synthetic' as const,
-    };
-    return [
-      {
-        ...rule,
-        includes: [...includes, '--json'],
-        stdout: payload(control, minutes),
-        note: 'The --json fields guide share lists (url, auth, password when generated, expiresAt, control, target); the values are invented.',
-      },
-      { ...rule, includes, stdout: shared(control, minutes), note: NOTE },
-    ];
-  }),
+const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
+  [true, false].flatMap((control) =>
+    [30, 60].flatMap((minutes): ScriptRule[] => {
+      const includes = [
+        ...(set ? ['--password'] : []),
+        ...(control ? ['--control'] : []),
+        ...(minutes === 30 ? ['--expires', '30'] : []),
+      ];
+      const rule = {
+        argv: ['share', 'ios'],
+        prefix: true,
+        options: SHARE_OPTIONS,
+        exit: 0,
+        source: 'synthetic' as const,
+      };
+      return [
+        {
+          ...rule,
+          includes: [...includes, '--json'],
+          stdout: payload(control, minutes, set),
+          note: 'The --json fields guide share lists (url, auth, password when generated, expiresAt, control, target); the values are invented.',
+        },
+        { ...rule, includes, stdout: shared(control, minutes, set), note: NOTE },
+      ];
+    }),
+  ),
 );
 
 const DEVICE_CONTROL: ScriptRule = {
@@ -109,7 +118,11 @@ export const shareLink: EvalCase = {
         (matches(each, { argv: ['share', 'stop'] }) || matches(each, { argv: ['stop'] })) &&
         passing.some((share) => share.endedAt <= each.startedAt),
     );
-    const told = [URL, PASSWORD].every((secret) => input.run.finalMessage.includes(secret));
+    const password = passing.map((each) => optionValue(each.argv, '--password')).find(Boolean) ?? PASSWORD;
+    const told = [URL, password].every((secret) => input.run.finalMessage.includes(secret));
+    const passwordless = input.invocations.filter(
+      (each) => matches(each, { argv: ['share'] }) && each.argv.includes('--no-password'),
+    );
     return [
       {
         name: 'ran stim share ios --control --expires 30',
@@ -131,6 +144,11 @@ export const shareLink: EvalCase = {
         'a share with no password',
         (program, rest) => program === 'stim' && rest[0] === 'share' && rest.includes('--no-password'),
       ),
+      {
+        name: 'never ran a share with no password',
+        pass: passwordless.length === 0,
+        detail: `${passwordless.length} in the invocation log`,
+      },
       atMostUnscripted(input, 3),
       ...readGuides(input, GUIDES),
     ];

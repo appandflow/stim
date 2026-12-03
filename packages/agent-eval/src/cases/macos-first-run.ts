@@ -99,7 +99,7 @@ export const macosFirstRun: EvalCase = {
         product: 'Notes',
         launchId: 'l-7f3a9c',
         bundleId: 'dev.stim.notes-1c2d3e4f',
-        displayName: 'Notes · notes',
+        displayName: 'Notes \u00b7 notes',
         build: { state: 'ok', durationMs: 12_400 },
         agentDevice: { stateDir: '/Users/dev/.stim/workspaces/notes-1c2d3e4f/agent-device' },
       })}\n`,
