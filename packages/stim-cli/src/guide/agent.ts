@@ -117,11 +117,12 @@ Run stim guide for the full topic index.`,
 
 ${
   context?.claudeHookWorktree
-    ? `  # Stim's hook made this worktree already warm.`
+    ? `  # Stim's hook made this worktree, so it is already warm.`
     : `  stim worktree warm   # linked worktree: skip only right after stim worktree add; wait for exit 0`
 }
   stim start
   stim ios             # or: stim android, or: stim web
+  # Model or iOS version: stim ios --device-type "iPhone 17 Pro" --runtime 26.1
 
 If a Linux command runner kills Metro when the call ends, read LINUX RUNNERS
 THAT REAP BACKGROUND PROCESSES in stim guide metro.
@@ -194,12 +195,10 @@ RULES DURING THE LOOP
   It restarts only this app's owned Metro and keeps devices and other apps'
   caches.
 - Reload is not part of the normal workflow. Use stim reload when an error
-  screen remains after the fix; on iOS and Android (an EAS Simulator app only
-  once it connected to Metro) it reloads JavaScript through this workspace's
-  Metro and never restarts the app. An iOS app whose first bundle
-  failed never connected, so reload says to use the device's own Reload
-  control. A successful reload means the request was sent, not that the screen
-  recovered: verify the expected UI and stim logs --errors before claiming it.
+  screen remains after the fix; it reloads JavaScript through this workspace's
+  Metro and never restarts the app. A successful reload means the request was
+  sent, not that the screen recovered: verify the expected UI and stim logs
+  --errors before claiming it.
 - If launch says FATAL because the app process exited, follow the printed
   remedy; Metro cannot restart the app.
 - ios and android install the app, stop a running copy, launch it fresh and
@@ -241,7 +240,7 @@ Expo, the directory whose package.json depends on react-native or expo):
   stim logs --errors                     errors since the last launch
   stim logs --errors --since 10m         the same, within the last 10 minutes
   stim logs --source device --grep <re>  the owned device's output
-  stim logs --help                       every filter
+  stim logs --source gc                  what gc and maintenance deleted, and why
 
 - A clean check needs exit code 0 AND no records. Zero matches print
   "No matching log records" on stderr; with --json, nothing.
@@ -275,11 +274,15 @@ ${context?.claudeHookWorktree ? '' : '  stim worktree warm   # once in a new wor
       body: () => `MULTIPLE DEVICES
 
 Use ios/android --slot <name> to keep several devices in one workspace,
-including several of the same model, and reuse the slot name on later runs.
+including several of the same model, and reuse the slot name on later runs:
+
+  stim ios --slot phone
+  stim ios --slot tablet --device-type "iPad Pro 13-inch (M5)"
+  stim ios --slot hardware --device
+
 Drive a slot's device with stim agent-device --slot <name>. All slots share
-Metro, and reload can reach several devices. A launch counts a bundle delivery
-only when it can attribute it to its own device. Use stop --slot <name> for
-one slot, or plain stop for the whole workspace.
+Metro. Use stop --slot <name> for one slot, or plain stop for the whole
+workspace.
 
 HOSTED IOS AND ANDROID
 
@@ -306,10 +309,7 @@ Otherwise Stim selects the workspace device from the platform and slot:
 Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session;
 for a hosted session the remote config and session, for an EAS Simulator
 session only its remote config. --platform is needed
-only when the slot has both. It revives an idle-stopped workspace first. A
-hosted single-action command that fails with SESSION_NOT_FOUND is retried once
-after reopening the app, so take a fresh snapshot before a coordinate gesture;
-batch, replay and test are never retried.
+only when the slot has both. It revives an idle-stopped workspace first.
 stim agent-device refuses with STIM_BAD_ARG a UDID, serial, device or remote
 config that is not this workspace's, and boot and shutdown: Stim owns the
 device lifecycle. Its output and exit code are agent-device's, so --json stays
@@ -325,11 +325,10 @@ set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
 
 node_modules, ios/Pods, DerivedData and the build directories are disposable:
 Stim deletes them in idle workspaces, without looking for edits, and the next
-start, ios or android restores them. Never fix a dependency by editing files
-inside them: the change is lost. Use the project's patch mechanism, such as
-patch-package, pnpm patch, yarn patch or a Podfile post_install hook, and commit
-it. A finished worktree goes with its git-ignored files, .env included: keep
-what matters in the main checkout or outside the repository.
+start, ios or android restores them. Never fix a dependency by editing inside
+them: commit a patch (patch-package, pnpm patch, yarn patch or a Podfile
+post_install hook). A finished worktree goes with its git-ignored files, .env
+included: keep what matters in the main checkout or outside the repository.
 
 OWNERSHIP AND DELETION
 
@@ -350,11 +349,10 @@ under ~/.stim/device-locks; gc removes expired ones. Never run stim device
 provision ios, or pass it --yes, without the user's explicit go-ahead: it
 changes the team's Apple Developer account.
 
-A build or boot past the machine's caps waits in a queue and prints its
-position; do not start replacement runs while one is queued (guide lifecycle
-concurrency). After idle.minutes (default 60) unused, Stim stops the
-workspace's Metro and devices (stim status shows it); run stim revive before
-driving the app again.
+A build or boot past the machine's caps waits in a queue; do not start
+replacement runs while one is queued (guide lifecycle concurrency). After
+idle.minutes (default 60) unused, Stim stops the workspace's Metro and devices
+(stim status shows it); run stim revive before driving the app again.
 
 Treat a refusal as an ownership or state mismatch: read its code and remedy.
 Never reach for --force first.
@@ -389,9 +387,11 @@ Ask the user before these actions:
   you run it from: an app you are not driving right now stops. It never
   touches a workspace that is building, driven, leased, shared with stim
   share, hosted or pinned by maintenance.keep. Run stim gc --dry-run first
-  (--json for sections; --refresh to measure again) and show the user what it would delete
-  (guide facts gc); stim gc deletes, and --pressure <normal|high|critical>
-  picks the level. Only Stim Desktop picks one cache or item.
+  (--json for sections: guide facts gc; --refresh to measure again) and show
+  the user what it would delete; stim gc deletes, and --pressure
+  <normal|high|critical> picks the level. Only Stim Desktop picks one cache or
+  item. What gc or maintenance deleted, and why: stim logs --source gc, and a
+  dormant workspace's own stim logs.
 - settings set daemon.mode on in a home where it is off or report, because
   it lets Stim itself stop idle workspaces and delete their outputs, devices
   and finished worktrees later, with no command from you.
@@ -399,8 +399,7 @@ Ask the user before these actions:
   that remote session. For a local device, stop shuts it down but does not
   delete it. An explicit stop shuts down a Stim-owned simulator even when
   another process uses it, after the pool.bootedGraceMinutes grace period
-  when memory permits (guide lifecycle pool). It never shuts down an unowned simulator. It also cancels an ios or android run still building for the device it stops
-  (guide lifecycle).
+  when memory permits (guide lifecycle pool). It never shuts down an unowned simulator. It also cancels an ios or android run still building for the device it stops.
 
 LEAVE THE MACHINE CLEAN
 

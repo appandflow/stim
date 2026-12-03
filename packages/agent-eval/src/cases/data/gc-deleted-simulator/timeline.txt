@@ -1,0 +1,1 @@
+09:02:11.731 info  metro  no activity for 1503 minutes (idle.dormantDays is 1): deleted stim-demo (iPhone 17 26.5); archived its logs; node_modules and Pods that are copy-on-write clones stay. The next stim ios or stim android creates a device.

@@ -307,7 +307,7 @@ leased until <time>" for each one.`,
   buildMachine    selected auto, local or machine name, including cache hits
   builtOn         here or machine name when a build ran; absent otherwise
   offloadedTo     only on an app a remote machine compiled: its
-                  remote.machines entry (see \`guide settings\`). cacheHit is
+                  remote.machines entry (see \`guide settings remote\`). cacheHit is
                   false for it. The Android payload carries it too
   offloadReason   with offloadedTo: why that machine took the build
   offloadFallback only on an app compiled here after the run considered
@@ -636,8 +636,8 @@ leased until <time>" for each one.`,
                   macOS is never asked or contacted and reports
                   "not-asked" with no finding, even with a saved approval,
                   since it can never host.
-                  A remote machine approved for device hosting does not imply
-                  build approval; see \`guide settings\`.
+                  Device hosting approval does not imply build approval;
+                  see \`guide settings remote\`.
                   host is { name, screenRecording, accessibility }, present
                   only for approved machines whose worker reports it.
                   expiresAt is when a pending request's setup ticket
@@ -919,13 +919,12 @@ RULES
         'the gc payload: mode, level, pressure, actions, blocked, failures, results, the dry-run sections and inventory, and the gc refusals',
       body: () => `  stim gc [--dry-run] [--pressure <normal|high|critical>] --json
 
-  The run the text prints, as one payload. \`stim gc\` runs one maintenance
-  pass now at the level the machine measures and deletes; \`--dry-run\`
-  reports what it would delete and deletes nothing; \`--pressure\` runs at
-  that level instead of the measured one. Show the user a dry run before you
-  run \`gc\`. \`results\` lists each entry the run acted on, \`failures\`
-  counts the actions that failed, and a nonzero count exits 1. Run
-  \`stim gc --dry-run --json\` again to see what is left.
+  The run the text prints, as one payload (\`stim gc --help\` for the run
+  itself). Show the user a dry run before you run \`gc\`. \`results\` lists
+  each entry the run acted on, \`failures\` counts the actions that failed,
+  and a nonzero count exits 1. Run \`stim gc --dry-run --json\` again to see
+  what is left. What earlier runs deleted, and why, is not here: \`stim logs
+  --source gc\`.
 
   mode            "dry-run" | "delete"
   level           the level the run used: pressure.level unless --pressure
@@ -2024,10 +2023,10 @@ RULES
 
   load     { cpus, loadPerCore, busyAt, limit, state }. loadPerCore is the
            5-minute load average divided by cpus, to one decimal. busyAt is
-           server.maxLoadPerCore (\`guide settings\`). state is free under
+           server.maxLoadPerCore (\`guide settings remote\`). state is free under
            busyAt, busy at or over it, where automatic placement prefers
-           another machine, or holding at or over limit. limit is null
-           because no setting sets it yet, so state is never holding.
+           another machine, or holding at or over limit. limit is null:
+           no setting sets it yet, so state is never holding.
 
   builds   { max, inUse, holders: [{ slot, workspace, client, since,
            unresolved?, claim? }] }. inUse counts the slots below max that a

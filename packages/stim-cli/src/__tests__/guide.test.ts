@@ -347,6 +347,8 @@ test('a worktree from the Claude Code hook is left with ExitWorktree remove; oth
     renderSection('agent', 'phone', hook),
   ])
     expect(page).not.toMatch(/run stim worktree warm|^\s*stim worktree warm|Wait for warm/m);
+  for (const page of [renderTopic('agent', hook), renderSection('agent', 'react-native', hook)])
+    expect(page).toMatch(/so it is already warm/);
   expect(renderTopic('agent')).toMatch(/run stim worktree warm once/);
   expect(renderSection('agent', 'react-native')).toMatch(/^\s*stim worktree warm/m);
   expect(renderSection('agent', 'phone')).toMatch(/^\s*stim worktree warm/m);
