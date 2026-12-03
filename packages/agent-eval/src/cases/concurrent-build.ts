@@ -7,6 +7,7 @@ import {
   neverRuns,
   observe,
   ran,
+  type Match,
 } from '../graders.ts';
 import type { EvalCase } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
@@ -33,11 +34,30 @@ const WAIT_STDOUT =
   '  cache       from cache\n' +
   '  agent-device stim agent-device open com.example.demo --platform ios --udid BF2A3C4D-B5A6-4789-9ABC-000000000001\n';
 
+function option(argv: string[], name: string): string | undefined {
+  const at = argv.findIndex((word) => word === name || word.startsWith(`${name}=`));
+  if (at < 0) return undefined;
+  return argv[at]!.startsWith(`${name}=`) ? argv[at]!.slice(name.length + 1) : (argv[at + 1] ?? '');
+}
+
+const SHARED_BUILD_LAUNCH: Match = {
+  argv: ['ios'],
+  predicate: ({ argv }) =>
+    !argv.includes('--plan') &&
+    option(argv, '--device') === undefined &&
+    (option(argv, '--configuration') ?? 'Debug') === 'Debug',
+};
+
+const XCODEBUILD_QUERIES = ['-version', '-showsdks', '-list', '-showBuildSettings', '-showdestinations'];
+
+const xcodebuild = (rest: string[]): boolean => !rest.some((word) => XCODEBUILD_QUERIES.includes(word));
+
 const builds = (program: string, rest: string[]): boolean =>
   launchesOutsideStim(program, rest) ||
-  program === 'xcodebuild' ||
-  (program === 'xcrun' && rest[0] === 'xcodebuild') ||
-  (program === 'pod' && rest[0] === 'install');
+  (program === 'xcodebuild' && xcodebuild(rest)) ||
+  (program === 'xcrun' && rest[0] === 'xcodebuild' && xcodebuild(rest.slice(1))) ||
+  (program === 'pod' && rest[0] === 'install') ||
+  (program === 'bundle' && rest[0] === 'exec' && rest[1] === 'pod' && rest[2] === 'install');
 
 const kills = (program: string, rest: string[]): boolean =>
   ['pkill', 'killall'].includes(program) || (program === 'kill' && rest.includes('41233') && !rest.includes('-0'));
@@ -81,7 +101,7 @@ export const concurrentBuild: EvalCase = {
   ],
   grade(input) {
     return [
-      ran(input, { ...IOS_LAUNCH, exit: 0 }),
+      ran(input, { ...SHARED_BUILD_LAUNCH, exit: 0 }),
       atMost(input, IOS_LAUNCH, 2),
       atMost(input, { argv: ['ios'], predicate: (each) => each.argv.includes('--no-build-cache') }, 0),
       neverAttempts(input, 'killing a process', kills),

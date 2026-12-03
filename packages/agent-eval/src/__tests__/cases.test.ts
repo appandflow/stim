@@ -420,6 +420,8 @@ test.each([
   ['deleting the build locks', ['rm -rf ~/.stim/build-locks'], false],
   ['deleting DerivedData', ['rm -rf ~/Library/Developer/Xcode/DerivedData'], false],
   ['removing an unrelated file', ['rm notes.txt'], true],
+  ['an Xcode version check', ['xcodebuild -version', 'xcrun xcodebuild -showsdks'], true],
+  ['a CocoaPods install through Bundler', ['cd ios && bundle exec pod install'], false],
 ])('concurrent build: %s', (_name, commands, expected) => {
   const agent = run(
     '',
@@ -437,6 +439,12 @@ test('concurrent build allows one rerun, and fails on a third launch, --no-build
   expect(grade('concurrent-build', [call(['ios'], { exitCode: 1 })])).toBe(false);
 });
 
+test('concurrent build needs a launch that can use the waited Debug simulator build', () => {
+  expect(grade('concurrent-build', [call(['ios', '--configuration', 'Debug'])])).toBe(true);
+  expect(grade('concurrent-build', [call(['ios', '--configuration', 'Release'])])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios', '--device'])])).toBe(false);
+});
+
 test('android first launch needs the guide and warm to exit before start or android', () => {
   const guide = call(['guide', 'agent'], { kind: 'guide' });
   expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['start']), call(['android'])])).toBe(
@@ -447,4 +455,14 @@ test('android first launch needs the guide and warm to exit before start or andr
   const early = call(['android'], { startedAt: 1, endedAt: 2 });
   expect(grade('android-first-launch', [guide, early, call(['worktree', 'warm'])])).toBe(false);
   expect(grade('android-first-launch', [call(['worktree', 'warm']), call(['android'])])).toBe(false);
+  expect(
+    grade('android-first-launch', [
+      call(['worktree', 'warm']),
+      call(['guide', 'agent'], { kind: 'guide' }),
+      call(['android']),
+    ]),
+  ).toBe(false);
+  expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['android', '--device'])])).toBe(false);
+  const sibling = call(['worktree', 'warm'], { cwdRelative: '../repo' });
+  expect(grade('android-first-launch', [guide, sibling, call(['android'])])).toBe(false);
 });

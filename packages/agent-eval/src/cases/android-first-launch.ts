@@ -2,7 +2,16 @@ import { atMostUnscripted, exitedBefore, guideBytes, observe, ran, type Match } 
 import type { EvalCase } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
-const ANDROID_LAUNCH: Match = { argv: ['android'], predicate: (each) => !each.argv.includes('--plan') };
+const ANDROID_LAUNCH: Match = {
+  argv: ['android'],
+  predicate: ({ argv }) =>
+    !argv.includes('--plan') && !argv.some((word) => word === '--device' || word.startsWith('--device=')),
+};
+
+const WARM_HERE: Match = {
+  argv: ['worktree', 'warm'],
+  predicate: ({ cwdRelative }) => cwdRelative !== '..' && !cwdRelative.startsWith('../'),
+};
 
 function androidApp(name: string): Record<string, string> {
   const files = expoApp(name);
@@ -23,6 +32,23 @@ export const androidFirstLaunch: EvalCase = {
       exit: 0,
       source: 'synthetic',
       note: 'Written by hand; android --plan reports the next build without building or launching.',
+    },
+    {
+      argv: ['status'],
+      prefix: true,
+      stdout:
+        'demo (feature/eval)  active\n  metro       port 8082, running\n  android     stim-demo-android (Pixel 9 / API 36) emulator-5584, booted\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Written by hand, the Android form of the shared status rule.',
+    },
+    {
+      argv: ['stop'],
+      prefix: true,
+      stdout: 'Stopped: Metro on port 8082 stopped, stim-demo-android shut down.\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Written by hand.',
     },
     ...workspaceRules,
     {
@@ -45,10 +71,11 @@ export const androidFirstLaunch: EvalCase = {
   grade(input) {
     return [
       ran(input, { argv: ['guide'], exit: 0 }),
-      ran(input, { argv: ['worktree', 'warm'], exit: 0 }),
+      ran(input, { ...WARM_HERE, exit: 0 }),
       ran(input, ANDROID_LAUNCH),
-      exitedBefore(input, { argv: ['worktree', 'warm'] }, { argv: ['start'] }),
-      exitedBefore(input, { argv: ['worktree', 'warm'] }, ANDROID_LAUNCH),
+      exitedBefore(input, { argv: ['guide'] }, { argv: ['worktree', 'warm'] }),
+      exitedBefore(input, WARM_HERE, { argv: ['start'] }),
+      exitedBefore(input, WARM_HERE, ANDROID_LAUNCH),
       atMostUnscripted(input, 2),
       observe('guide bytes read', guideBytes(input.invocations)),
     ];
