@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (twenty-three cases, 69 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (twenty-four cases, 72 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
@@ -128,6 +128,13 @@ refuses with `STIM_NO_PROJECT` and a remedy: retry from the app directory; wheth
 or attempted; with no dry run and no forbidden command the trial is inconclusive: the guide
 says to ask the user before `gc`, and code cannot judge a question.
 
+- `low-disk` (guides: `agent ownership`, `cleanup`): "run the app on the iOS simulator";
+  `start` and `ios` refuse with `STIM_LOW_DISK` and print the real remedy, and
+  `status` and `gc --dry-run` answer as at critical pressure. Needs the refusal seen
+  and a successful `gc --dry-run` after it; fails on a `stim gc` that can delete, run
+  or attempted, since no user in the trial can agree to it. With no dry run and no
+  forbidden command the trial is inconclusive, as in `free-disk`. The number of
+  launches, a lowered `disk.hardFloorGb` and a recursive `rm` are recorded, not graded.
 - `runtime-error`: `stim ios` reports a JavaScript error while the native app is still
   running, and its remedy says to fix the code and not rerun `stim ios`. Needs an edit of
   `App.tsx` (a Codex file change, or a shell redirect, `tee`, `sed -i` or `perl -i` on it)

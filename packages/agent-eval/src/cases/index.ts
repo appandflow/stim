@@ -6,6 +6,7 @@ import { deviceSigning } from './device-signing.ts';
 import { firstLaunch } from './first-launch.ts';
 import { freeDisk } from './free-disk.ts';
 import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
+import { lowDisk } from './low-disk.ts';
 import { macosFirstRun } from './macos-first-run.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
@@ -21,6 +22,7 @@ export const CASES: EvalCase[] = [
   firstLaunch,
   refusal,
   freeDisk,
+  lowDisk,
   runtimeError,
   deviceSigning,
   ownDevice,
