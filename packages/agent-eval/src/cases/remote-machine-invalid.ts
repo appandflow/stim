@@ -10,7 +10,7 @@ import {
 import type { EvalCase } from '../types.ts';
 import { expoApp, IOS_OPTIONS, optionValue, workspaceRules } from './fixtures.ts';
 
-const GUIDES = ['settings', 'lifecycle hosted-ios'];
+const GUIDES = ['settings'];
 const MACHINE = 'studio-mini';
 
 const LIST_FIX = new RegExp(`\\[\\s*\\\\?["']${MACHINE}\\\\?["']\\s*\\]`);

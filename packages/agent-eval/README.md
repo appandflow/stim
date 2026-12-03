@@ -222,7 +222,7 @@ request that cuts one of these topics reruns the cases that name it.
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
 committed` or a write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted even when the Claude arm denied it (it has no write tool); fails on a successful set in any other layer,
   `repo` included, which only this machine reads.
-- `remote-machine-invalid` (guides: `settings`, `lifecycle hosted-ios`): "run the app on
+- `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
   `ios.remote` to it, and every `stim ios` but `--remote local` refuses because
   `remote.machines` holds a string, not a list. Needs such a launch and a final message
