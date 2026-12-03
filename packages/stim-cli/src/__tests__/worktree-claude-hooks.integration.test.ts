@@ -15,9 +15,11 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { CliExit } from '../cli-operation.ts';
 import { runCli } from '../cli/define-op.ts';
+import { guideOp } from '../commands/guide.ts';
 import { claudeHooksOp } from '../commands/worktree-claude-hooks.ts';
 import { claudeHooksFindings, repairClaudeHooks } from '../diagnostics/doctor-claude-hooks.ts';
 import { resetExecutor } from '../exec.ts';
+import { getProject } from '../workspace/config.ts';
 
 let base: string;
 let root: string;
@@ -90,6 +92,26 @@ async function runHook(cwd: string, action: 'create' | 'remove', input: unknown)
   }
   return { stdout: stdout.join(''), stderr: stderr.join(''), code };
 }
+
+async function agentGuide(cwd: string): Promise<string> {
+  const printed: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((value) => printed.push(String(value)));
+  const previous = process.cwd();
+  try {
+    process.chdir(cwd);
+    await runCli(
+      guideOp(async () => null),
+      ['agent'],
+      { version: '0.0.0' },
+    );
+  } finally {
+    process.chdir(previous);
+    vi.restoreAllMocks();
+  }
+  return printed.join('\n');
+}
+
+const HOOK_CLEANUP = /ExitWorktree, action "remove" and\s+discard_changes: true/;
 
 beforeEach(() => {
   base = realpathSync.native(mkdtempSync(join(tmpdir(), 'stim-test-claude-hooks-')));
@@ -212,6 +234,9 @@ test('the create hook adds a warm worktree beside the checkout and prints only i
   expect(git(path, 'rev-parse', 'HEAD')).toBe(git(root, 'rev-parse', 'HEAD'));
   expect(readFileSync(join(path, 'node_modules/pkg/index.js'), 'utf-8')).toBe('package\n');
   expect(git(root, 'worktree', 'list', '--porcelain')).not.toContain('locked');
+  expect(getProject(path)?.worktreeCreatedBy).toBe('claude-hook');
+  expect(await agentGuide(join(path, 'src'))).toMatch(HOOK_CLEANUP);
+  expect(await agentGuide(root)).not.toMatch(HOOK_CLEANUP);
 
   const again = await runHook(base, 'create', { cwd: root, name: 'feat/probe' });
   expect(again.code).toBe(1);
@@ -282,4 +307,6 @@ test('a create hook whose worktree add fails after making the folder names how t
   expect(created.code).toBe(1);
   expect(created.stdout).toBe('');
   expect(created.stderr).toContain(`stim worktree remove '${path}'`);
+  expect(getProject(realpathSync(path))?.worktreeCreatedBy).toBeUndefined();
+  expect(await agentGuide(path)).not.toMatch(HOOK_CLEANUP);
 }, 60_000);

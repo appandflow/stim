@@ -109,7 +109,33 @@ It exits 0 only when the folder is gone.
 
 Claude Code's `ExitWorktree` cannot check a hook-made worktree for changes, so
 it asks for `discard_changes: true` before it calls the remove hook. Stim's
-refusal of uncommitted or unpushed work still holds then.
+refusal of uncommitted or unpushed work still holds then. The hook cannot tell a
+discard from any other removal: in Claude Code CLI 2.1.284 its input holds the
+session fields (`session_id`, `transcript_path`, `cwd`, `permission_mode` and
+the like), `hook_event_name` and `worktree_path`, and nothing about
+`discard_changes`. Since every `ExitWorktree` removal of a hook-made worktree
+needs that flag, it would not mark a real discard even if Claude Code passed it.
+
+## The guide sends a hook worktree to ExitWorktree
+
+Issue #6812's fix idea proposes this; the maintainer has not stated it in these
+words. The create hook records `worktreeCreatedBy: "claude-hook"` on the workspace
+record of the worktree it made, after `worktree add` succeeded and before it
+prints the path. A failed add records nothing: Claude Code never got that
+folder, so only `stim worktree remove` can clean it up. The field is optional
+and older Stim versions ignore it, so the record keeps its format.
+
+When `stim guide agent` runs inside a worktree with that record, keyed by the
+worktree root, its cleanup text (CLEAN UP YOUR WORKTREE, the `ownership`
+section and the end of the `react-native` workflow) says to commit and push or
+discard the work, then leave with `ExitWorktree`, `action: "remove"` and
+`discard_changes: true`, and not to run `stim worktree remove` first. Reason:
+the remove hook already stops the workspace, parks its devices and removes the
+worktree and its branch. Agents that ran `stim worktree remove` themselves
+then saw `ExitWorktree` refuse, unable to verify the worktree, and fell back to
+`action: "keep"`. The text keeps `stim worktree remove`
+for an agent that has no worktree session to exit, such as a later session.
+Every other worktree keeps the `stim worktree remove` text.
 
 ## macOS and Linux only
 

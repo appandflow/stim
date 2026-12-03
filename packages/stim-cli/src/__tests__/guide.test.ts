@@ -318,6 +318,26 @@ test('the index lists every topic and the running version', () => {
   for (const name of topicNames()) expect(idx).toMatch(new RegExp(name));
 });
 
+test('a worktree from the Claude Code hook is left with ExitWorktree remove; others with stim worktree remove', () => {
+  const hook = { claudeHookWorktree: true };
+  const exit = /ExitWorktree, action "remove" and\s+discard_changes: true/;
+  const pages = (context?: typeof hook) => [
+    renderTopic('agent', context) ?? '',
+    renderSection('agent', 'ownership', context) ?? '',
+    renderSection('agent', 'react-native', context) ?? '',
+  ];
+  for (const page of pages(hook)) {
+    expect(page).toMatch(exit);
+    expect(page).not.toMatch(/^\s*stim worktree remove$/m);
+  }
+  expect(renderTopic('agent', hook)).toMatch(/Do not run\s+stim worktree remove\s+first/);
+  expect(renderSection('agent', 'ownership', hook)).toMatch(/never run\s+stim worktree remove\s+first/);
+  for (const page of pages()) {
+    expect(page).not.toContain('ExitWorktree');
+    expect(page).toMatch(/stim\s+worktree\s+remove/);
+  }
+});
+
 test('current guides require completed warming and create worktrees with worktree add', () => {
   const body = allBodies().join('\n');
   expect(renderTopic('agent')).toContain('stim worktree add -b <branch> <path> [<commit-ish>]');

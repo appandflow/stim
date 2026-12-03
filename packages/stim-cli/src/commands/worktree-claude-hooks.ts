@@ -5,6 +5,7 @@ import { quotedPath, type StimContext } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { defineOp, type Op } from '../cli/define-op.ts';
+import { upsertProject, withConfigLockAsync } from '../workspace/config.ts';
 import { repoRootAsync, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 
 type Json = Record<string, unknown>;
@@ -71,7 +72,10 @@ const createOp: Op = defineOp({
           );
         return 1;
       }
-      context.output('stdout', `${realpathSync(path)}\n`);
+      const target = realpathSync(path);
+      // @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- recorded only once Claude Code gets the path
+      await withConfigLockAsync(() => upsertProject(target, { worktreeCreatedBy: 'claude-hook' }), context.signal);
+      context.output('stdout', `${target}\n`);
       return 0;
     }),
 });
