@@ -186,9 +186,9 @@ RULES DURING THE LOOP
 - Never leave a fix in node_modules or ios/Pods: maintenance deletes them in
   idle workspaces without looking for edits, and the build cache counts a
   package by name and version only. Edit there only to try a change, built
-  with ios or android --no-build-cache --remote-build local. The fix ships as
-  a committed patch (pnpm patch, yarn patch, patch-package, or a Podfile
-  post_install hook for Pods), which is hashed.
+  with ios or android --no-build-cache --remote-build local (guide lifecycle
+  builds). The fix ships as a committed patch (pnpm patch, yarn patch or
+  patch-package), which is hashed.
 - For stale Metro transforms or file-map state, use stim start --reset-cache.
   It restarts only this app's owned Metro and keeps devices and other apps'
   caches.
@@ -253,10 +253,9 @@ Expo, the directory whose package.json depends on react-native or expo):
     },
     phone: {
       summary: 'Run on a connected iPhone or Android phone',
-      body: () => `PHYSICAL DEVICES
+      body: (context?: GuideContext) => `PHYSICAL DEVICES
 
-  stim worktree warm   # once in a new worktree
-  stim ios --device [udid]                  a connected iPhone or iPad, cable or Wi-Fi
+${context?.claudeHookWorktree ? '' : '  stim worktree warm   # once in a new worktree\n'}  stim ios --device [udid]                  a connected iPhone or iPad, cable or Wi-Fi
   stim android --device [serial]            a connected Android phone
   stim device lock ios <udid> --for 10m     keep the lease between runs
   stim device unlock                        give it back

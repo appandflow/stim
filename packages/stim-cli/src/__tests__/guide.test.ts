@@ -334,10 +334,15 @@ test('a worktree from the Claude Code hook is left with ExitWorktree remove; oth
   expect(renderSection('agent', 'react-native', hook)).toMatch(exit);
   expect(renderTopic('agent', hook)).toMatch(/Do not run\s+stim worktree remove\s+first/);
   expect(renderSection('agent', 'ownership', hook)).toMatch(/never run\s+stim worktree remove\s+first/);
-  for (const page of [renderTopic('agent', hook), renderSection('agent', 'react-native', hook)])
+  for (const page of [
+    renderTopic('agent', hook),
+    renderSection('agent', 'react-native', hook),
+    renderSection('agent', 'phone', hook),
+  ])
     expect(page).not.toMatch(/run stim worktree warm|^\s*stim worktree warm/m);
   expect(renderTopic('agent')).toMatch(/run stim worktree warm once/);
   expect(renderSection('agent', 'react-native')).toMatch(/^\s*stim worktree warm/m);
+  expect(renderSection('agent', 'phone')).toMatch(/^\s*stim worktree warm/m);
   for (const page of pages()) {
     expect(page).not.toContain('ExitWorktree');
     expect(page).toMatch(/stim\s+worktree\s+remove/);
