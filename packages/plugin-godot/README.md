@@ -9,7 +9,9 @@ emulator. The plugin has no iOS target.
 The package holds only a manifest: the `stimPlugin` block of its
 `package.json`. Stim reads it as data and runs no code from it.
 
-Stim ships this plugin and keeps it off until you name it once per machine.
+Stim ships this plugin and keeps it off until you name it once per machine
+in the `plugins` setting. The command below replaces the whole list, so add
+`godot` to it instead if `plugins` already names others, such as `exact`.
 If Stim is not installed globally, replace `stim` with `npx stim`.
 
 ```bash

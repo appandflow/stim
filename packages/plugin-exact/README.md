@@ -8,7 +8,9 @@ the workspace's simulator and launches the app without Metro.
 Exact builds in the checkout's `target/` folder, so Stim keeps no artifact
 cache for it, and a new worktree's first build compiles in full.
 
-Stim ships this plugin and keeps it off until you name it once per machine.
+Stim ships this plugin and keeps it off until you name it once per machine
+in the `plugins` setting. The command below replaces the whole list, so add
+`exact` to it instead if `plugins` already names others, such as `godot`.
 If Stim is not installed globally, replace `stim` with `npx stim`.
 
 ```bash
