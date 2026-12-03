@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getExecutor, type Executor, type ExecOptions } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
@@ -25,6 +26,7 @@ import { ambientContext, type StimContext } from '@stim-cli/core';
 import { killOnAbort } from '../workspace/git-read.ts';
 import { readPlistFile } from './app-schemes.ts';
 import { withReleaseMetroCache } from './release-metro.ts';
+import { removeTemporaryEntryAsync } from '../temporary.ts';
 
 export interface XcodeProject {
   kind?: string;
@@ -120,19 +122,42 @@ async function probe(executor: Executor, file: string, args: string[], options: 
   }
 }
 
+/**
+ * Runs an xcodebuild action that compiles nothing, such as `-list` or `-showBuildSettings`, with Xcode's
+ * DerivedData in a temporary directory removed afterwards. Xcode otherwise leaves a `<Project>-<hash>` folder in
+ * the user's DerivedData, and xcodebuild rejects `-derivedDataPath` without `-scheme`, so `run` gets the
+ * `IDEDerivedDataPathOverride` user default to append instead. It also takes precedence over a workspace's own
+ * DerivedData location setting.
+ */
+export async function withTemporaryDerivedData<T>(run: (args: string[]) => Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), 'stim-xcode-probe-'));
+  try {
+    return await run([`-IDEDerivedDataPathOverride=${dir}`]);
+  } finally {
+    await removeTemporaryEntryAsync(dir).catch(() => {});
+  }
+}
+
 async function listSchemes(
   project: XcodeProject,
-  { exec = null }: { exec?: Executor | null } = {},
+  { exec = null, packagesDir = null }: { exec?: Executor | null; packagesDir?: string | null } = {},
 ): Promise<{ name: string | null; schemes: string[] } | null> {
   const executor = exec || getExecutor();
   try {
-    const out = await probe(
-      executor,
-      'xcodebuild',
-      [project.flag as string, project.path as string, '-list', '-json'],
-      {
-        timeoutMs: LIST_TIMEOUT_MS,
-      },
+    const out = await withTemporaryDerivedData((redirect) =>
+      probe(
+        executor,
+        'xcodebuild',
+        [
+          project.flag as string,
+          project.path as string,
+          '-list',
+          '-json',
+          ...(packagesDir ? ['-clonedSourcePackagesDirPath', packagesDir] : []),
+          ...redirect,
+        ],
+        { timeoutMs: LIST_TIMEOUT_MS },
+      ),
     );
     return parseSchemeList(out);
   } catch {
@@ -142,9 +167,13 @@ async function listSchemes(
 
 export async function resolveScheme(
   project: XcodeProject,
-  { exec = null, scheme: requested = null }: { exec?: Executor | null; scheme?: string | null } = {},
+  {
+    exec = null,
+    scheme: requested = null,
+    packagesDir = null,
+  }: { exec?: Executor | null; scheme?: string | null; packagesDir?: string | null } = {},
 ): Promise<SchemeResult> {
-  const listing = await listSchemes(project, { exec });
+  const listing = await listSchemes(project, { exec, packagesDir });
   if (listing === null) {
     return {
       error: {
@@ -692,7 +721,12 @@ async function buildXcodeWithEnv({
   }
   const resolvedTarget = project;
 
-  const selected = await resolveScheme(resolvedTarget, { exec: executor, scheme });
+  const packages = extraArgs.indexOf('-clonedSourcePackagesDirPath');
+  const selected = await resolveScheme(resolvedTarget, {
+    exec: executor,
+    scheme,
+    packagesDir: packages >= 0 ? extraArgs[packages + 1] : join(dd, 'SourcePackages'),
+  });
   if (selected.error) {
     reportError(selected.error.message, selected.error.remedy);
     return failedResult({

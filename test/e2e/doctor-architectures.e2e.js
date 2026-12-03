@@ -41,6 +41,7 @@ test(
           '-json',
           '-disableAutomaticPackageResolution',
           '-skipPackageUpdates',
+          `-IDEDerivedDataPathOverride=${join(root, 'derived-data')}`,
         ],
         { timeoutMs: 15_000 },
       );

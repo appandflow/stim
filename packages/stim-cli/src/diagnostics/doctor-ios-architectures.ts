@@ -2,6 +2,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import type { Finding } from './doctor.ts';
 import { getExecutor } from '../exec.ts';
+import { withTemporaryDerivedData } from '../engine/xcode.ts';
 import { DEFAULT_IOS_PROJECT_PATH } from '../workspace/settings.ts';
 
 interface ArchitectureTarget {
@@ -148,22 +149,25 @@ async function inspect(projectRoot: string, iosRoot: string): Promise<Finding[]>
       continue;
     }
     try {
-      const output = await getExecutor().runFileAsync(
-        'xcodebuild',
-        [
-          '-project',
-          project,
-          '-alltargets',
-          '-configuration',
-          'Debug',
-          '-sdk',
-          'iphonesimulator',
-          '-showBuildSettings',
-          '-json',
-          '-disableAutomaticPackageResolution',
-          '-skipPackageUpdates',
-        ],
-        { cwd: iosRoot, timeoutMs },
+      const output = await withTemporaryDerivedData((redirect) =>
+        getExecutor().runFileAsync(
+          'xcodebuild',
+          [
+            '-project',
+            project,
+            '-alltargets',
+            '-configuration',
+            'Debug',
+            '-sdk',
+            'iphonesimulator',
+            '-showBuildSettings',
+            '-json',
+            '-disableAutomaticPackageResolution',
+            '-skipPackageUpdates',
+            ...redirect,
+          ],
+          { cwd: iosRoot, timeoutMs },
+        ),
       );
       const report = parseIosDebugArchitectures(output);
       if (report.unknown) unknown.push(label);

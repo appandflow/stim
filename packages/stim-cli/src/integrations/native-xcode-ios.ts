@@ -26,6 +26,7 @@ import {
   parseSwiftVersion,
   parseXcodeMajor,
   readBundleId,
+  withTemporaryDerivedData,
 } from '../engine/xcode.ts';
 import { readPodState, podsAreStale, runPodInstall, runCaptured } from '../engine/deps.ts';
 import { gateProfileForDevice } from '../engine/ios-signing.ts';
@@ -202,27 +203,30 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
       if (nativeXcodeHasPackages(selected)) {
         beforePrepare();
         context.phase('packages', 'resolving Swift package dependencies');
-        const result = await runCaptured({
-          cmd: 'xcodebuild',
-          args: [
-            selected.container.flag,
-            selected.container.path,
-            '-scheme',
-            selected.scheme,
-            '-resolvePackageDependencies',
-            '-clonedSourcePackagesDirPath',
-            nativeXcodePackages(root),
-          ],
-          cwd: root,
-          env: { ...env, NSUnbufferedIO: 'YES', FORCE_COLOR: '0' },
-          spawn: (file, args, opts) => getExecutor().spawn(file, args, opts),
-          now: Date.now,
-          heartbeatMs: HEARTBEAT_INTERVAL_MS,
-          onHeartbeat: context.note,
-          logWriter: context.logWriter(),
-          event: 'swift_packages',
-          label: 'packages',
-        });
+        const result = await withTemporaryDerivedData((redirect) =>
+          runCaptured({
+            cmd: 'xcodebuild',
+            args: [
+              selected.container.flag,
+              selected.container.path,
+              '-scheme',
+              selected.scheme,
+              '-resolvePackageDependencies',
+              '-clonedSourcePackagesDirPath',
+              nativeXcodePackages(root),
+              ...redirect,
+            ],
+            cwd: root,
+            env: { ...env, NSUnbufferedIO: 'YES', FORCE_COLOR: '0' },
+            spawn: (file, args, opts) => getExecutor().spawn(file, args, opts),
+            now: Date.now,
+            heartbeatMs: HEARTBEAT_INTERVAL_MS,
+            onHeartbeat: context.note,
+            logWriter: context.logWriter(),
+            event: 'swift_packages',
+            label: 'packages',
+          }),
+        );
         if (result.error || result.code !== 0)
           throw new IosRecipeRefusal({
             code: 'STIM_DEPS_FAILED',

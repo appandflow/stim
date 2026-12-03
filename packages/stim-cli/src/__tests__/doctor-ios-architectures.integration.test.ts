@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inspectIosDebugArchitectures, parseIosDebugArchitectures } from '../diagnostics/doctor-ios-architectures.ts';
@@ -83,4 +83,25 @@ test('a slow metadata child leaves the event loop responsive while preserving it
   await new Promise<void>((resolve) => setTimeout(resolve, 10));
   expect(finished).toBe(false);
   expect(await inspection).toEqual([expect.objectContaining({ code: 'ios-debug-architectures' })]);
+});
+
+test('each project probe keeps DerivedData out of Xcode default and removes it afterwards', async () => {
+  mkdirSync(join(project, 'ios', 'Pods', 'Pods.xcodeproj'), { recursive: true });
+  const probes: { dir: string; existed: boolean }[] = [];
+  setExecutor({
+    async runFileAsync(_file: string, args: string[]) {
+      const dir =
+        args
+          .find((arg) => arg.startsWith('-IDEDerivedDataPathOverride='))
+          ?.slice('-IDEDerivedDataPathOverride='.length) ?? '';
+      probes.push({ dir, existed: dir !== '' && existsSync(dir) });
+      return JSON.stringify([target()]);
+    },
+  });
+  await inspectIosDebugArchitectures(project);
+  expect(probes).toHaveLength(2);
+  for (const { dir, existed } of probes) {
+    expect(existed).toBe(true);
+    expect(existsSync(dir)).toBe(false);
+  }
 });

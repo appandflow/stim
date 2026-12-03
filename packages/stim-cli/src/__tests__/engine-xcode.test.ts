@@ -176,6 +176,33 @@ describe('listSchemes and resolveScheme', () => {
     });
     expect((await resolveScheme(project)).error?.remedy).toMatch(/tick Shared/);
   });
+
+  test.each([
+    ['lists', true],
+    ['fails', false],
+  ])(
+    'the scheme listing keeps DerivedData out of Xcode default and removes it when xcodebuild %s',
+    async (_label, ok) => {
+      let redirected: string | undefined;
+      let existedDuringListing = false;
+      setExecutor(
+        makeExecutor({
+          async runFileAsync(_file, args = []) {
+            redirected = args
+              .find((arg) => arg.startsWith('-IDEDerivedDataPathOverride='))
+              ?.slice('-IDEDerivedDataPathOverride='.length);
+            existedDuringListing = redirected !== undefined && existsSync(redirected);
+            if (!ok) throw new Error('xcodebuild: error: unreadable project');
+            return '{"project":{"name":"App","schemes":["App"]}}';
+          },
+        }),
+      );
+      expect((await resolveScheme(project)).scheme).toBe(ok ? 'App' : undefined);
+      expect(existedDuringListing).toBe(true);
+      assert(redirected);
+      expect(existsSync(redirected)).toBe(false);
+    },
+  );
 });
 
 describe('xcodebuildArgs', () => {
@@ -806,6 +833,36 @@ describe('buildIos with a mocked executor', () => {
 });
 
 describe('buildXcode with explicit project inputs', () => {
+  test.each([
+    ['the build DerivedData', [], join('derived', 'SourcePackages')],
+    [
+      'the package directory the build is given',
+      ['-clonedSourcePackagesDirPath', 'packages', '-disableAutomaticPackageResolution'],
+      'packages',
+    ],
+  ])('the scheme listing clones Swift packages into %s', async (_label, extraArgs, expected) => {
+    const listings: string[][] = [];
+    const result = await buildXcode({
+      root: tmp,
+      project: { flag: '-project', path: join(tmp, 'App.xcodeproj'), dir: tmp, name: 'App' },
+      compilationCache: [],
+      udid: 'owned-simulator',
+      derivedDataPath: join(tmp, 'derived'),
+      extraArgs: extraArgs.map((arg) => (arg === 'packages' ? join(tmp, arg) : arg)),
+      logWriter: recordingWriter(),
+      exec: makeExecutor({
+        runFile(_file, args = []) {
+          listings.push(args);
+          return '{"project":{"name":"App","schemes":[]}}';
+        },
+      }),
+    });
+    expect(result).toMatchObject({ ok: false, code: 'STIM_NO_SCHEME' });
+    expect(listings).toHaveLength(1);
+    const packages = listings[0]?.indexOf('-clonedSourcePackagesDirPath') ?? -1;
+    expect(listings[0]?.[packages + 1]).toBe(join(tmp, expected));
+  });
+
   test.each([true, false])(
     'resolves only the selected project application when a scheme builds several apps (present: %s)',
     async (present) => {
