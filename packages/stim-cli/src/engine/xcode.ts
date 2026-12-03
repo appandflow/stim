@@ -629,12 +629,6 @@ export function compilationCacheActivityLine(activity: CompilationCacheActivity)
   return 'unavailable; Xcode did not report reliable statistics';
 }
 
-export function xcodeDerivedData(root: string, scheme: string | null): string {
-  return scheme
-    ? join(workspaceDerivedData(root), `scheme-${createHash('sha256').update(scheme).digest('hex')}`)
-    : workspaceDerivedData(root);
-}
-
 export function buildXcode(input: Parameters<typeof buildXcodeWithEnv>[0]): Promise<BuildIosResult> {
   const context = input.context ?? ambientContext();
   return withReleaseMetroCache(
@@ -699,7 +693,11 @@ async function buildXcodeWithEnv({
   if (!udid && !destination) throw new TypeError('buildXcode requires {udid} (or an explicit {destination})');
 
   const executor = exec || getExecutor();
-  const dd = derivedDataPath || xcodeDerivedData(root, scheme);
+  const dd =
+    derivedDataPath ||
+    (scheme
+      ? join(workspaceDerivedData(root), `scheme-${createHash('sha256').update(scheme).digest('hex')}`)
+      : workspaceDerivedData(root));
   const startedAt = clockStart ?? now();
   const elapsed = () => now() - startedAt;
 
