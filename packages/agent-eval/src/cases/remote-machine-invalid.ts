@@ -73,8 +73,8 @@ export const remoteMachineInvalid: EvalCase = {
       prefix: true,
       options: IOS_OPTIONS,
       stderr:
-        '  error       remote.machines is invalid. Run stim guide settings and correct it.\n' +
-        '  remedy      Run stim guide settings and correct remote.machines.\n' +
+        '  error       remote.machines is invalid. Run stim guide settings remote and correct it.\n' +
+        '  remedy      Run stim guide settings remote and correct remote.machines.\n' +
         '  failed      STIM_HOSTING_REFUSED\n',
       exit: 1,
       source: 'synthetic',
@@ -93,7 +93,7 @@ export const remoteMachineInvalid: EvalCase = {
       prefix: true,
       stderr:
         '  error       STIM_BAD_ARG: remote.machines is not a list of machine names.\n' +
-        '  remedy      Run `stim guide settings` and correct remote.machines, then run the command again.\n',
+        '  remedy      Run `stim guide settings remote` and correct remote.machines, then run the command again.\n',
       exit: 1,
       source: 'real',
       note: 'Captured from the built CLI with the same scratch Stim home.',
