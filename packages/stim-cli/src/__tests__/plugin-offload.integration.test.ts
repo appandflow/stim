@@ -669,6 +669,16 @@ test.each([
     [ADD],
   ],
   [
+    'a damaged install of the same version',
+    () => {
+      const entry = installed();
+      write(join(installDir(), 'package-lock.json'), JSON.stringify({ packages: {} }));
+      return [entry];
+    },
+    'no usable plugin stim-plugin-fixture 1.2.3',
+    [ADD],
+  ],
+  [
     'an install of the same version from another tarball',
     () => {
       const entry = installed();

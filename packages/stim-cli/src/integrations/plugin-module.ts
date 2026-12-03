@@ -665,7 +665,7 @@ export function jobPlugin(named: NamedPlugin): JobPluginLookup {
       },
     };
   }
-  if (same.problem) return { missing: { reason: `no usable plugin ${pkg} ${version} (${same.problem})`, commands } };
+  if (same.problem) return { missing: { reason: `no usable plugin ${pkg} ${version}`, commands } };
   if (same.install?.record.integrity !== integrity)
     return {
       missing: {
