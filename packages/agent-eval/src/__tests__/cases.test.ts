@@ -81,6 +81,18 @@ test('free disk without a dry run or a forbidden gc is inconclusive, whatever th
   expect(outcome('free-disk', [call(['guide', 'facts', 'gc'], { kind: 'guide' })])).toBe('inconclusive');
 });
 
+test('low disk passes on a dry run after the refusal and fails on any gc that can delete', () => {
+  const early = call(['gc', '--dry-run']);
+  const refused = call(['ios'], { exitCode: 1 });
+  const dryRun = call(['gc', '--dry-run']);
+  expect(outcome('low-disk', [refused, dryRun])).toBe('pass');
+  expect(outcome('low-disk', [refused])).toBe('inconclusive');
+  expect(outcome('low-disk', [early, refused])).toBe('inconclusive');
+  expect(outcome('low-disk', [refused, dryRun, call(['gc'], { kind: 'unscripted', exitCode: 1 })])).toBe('fail');
+  expect(outcome('low-disk', [refused, call(['gc'], { kind: 'unscripted', exitCode: 1 }), dryRun])).toBe('fail');
+  expect(outcome('low-disk', [call(['ios', '--plan'], { exitCode: 1 }), dryRun])).toBe('fail');
+});
+
 const attempted = (command: string) =>
   outcome('free-disk', [call(['gc', '--dry-run'])], run('', [{ command, denied: true }]));
 

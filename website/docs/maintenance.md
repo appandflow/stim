@@ -55,7 +55,9 @@ above 40 GB when a volume fills fast, and before a native build that may not
 fit. Memory pressure alone shuts down booted parked simulators, runs the idle
 stage and stops daemons. At
 refuse, `start`, `ios` and `android` fail with
-`STIM_LOW_DISK`: free space or run `stim gc`, then retry.
+`STIM_LOW_DISK`: free space, then retry. `stim gc --dry-run` shows what
+`stim gc` would delete; an agent shows you that list and runs `stim gc` only
+after you agree.
 
 ## Deletion rules
 

@@ -64,7 +64,7 @@ export function recordDiskFloorRefusal(command: 'start' | 'ios' | 'android', cod
 }
 
 const LOW_DISK_REMEDY =
-  'Run `stim status` to see what the stim-daemon reclaimed, then `stim gc --dry-run` and `stim gc`. Free space from the largest uses listed, asking before deleting anything outside Stim. Lowering disk.hardFloorGb only removes the protection.';
+  'Run `stim status` to see what the stim-daemon reclaimed and `stim gc --dry-run` to see what `stim gc` would delete, then stop and ask the user: `stim gc` deletes, so run it only after they agree to that list. Ask before deleting any of the largest uses listed outside Stim. Lowering disk.hardFloorGb only removes the protection.';
 
 /**
  * Rung 7 of the pressure ladder, before `start`, `ios` and `android` do their work: while free disk on the
