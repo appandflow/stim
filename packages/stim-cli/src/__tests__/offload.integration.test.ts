@@ -221,6 +221,33 @@ test("a shipped plugin's build skips a machine that lacks its toolchain under th
   expect(candidates).toEqual([expect.objectContaining({ machine: 'mini', code: 'plugin-tools' })]);
 });
 
+test("an installed plugin's build skips a machine without the client's version and names what the commands fix", () => {
+  const INSTALLED: BuildTarget = {
+    ...IOS,
+    runtime: null,
+    plugin: { id: 'fixture', package: 'stim-plugin-fixture', version: '1.2.3', integrity: 'sha512-x', pins: {} },
+  };
+  const missing = [
+    {
+      reason: 'has stim-plugin-fixture 1.0.0, not 1.2.3',
+      fix: 'add stim-plugin-fixture 1.2.3',
+      commands: ['stim plugin add stim-plugin-fixture@1.2.3'],
+    },
+  ];
+  const lacking = offer({ plugin: { missing }, toolchain: { cocoapods: null } });
+  expect(offerProblems(lacking, INSTALLED)).toEqual([
+    {
+      code: 'plugin',
+      reason:
+        'the build machine has stim-plugin-fixture 1.0.0, not 1.2.3 (add stim-plugin-fixture 1.2.3: stim plugin add stim-plugin-fixture@1.2.3)',
+      commands: ['stim plugin add stim-plugin-fixture@1.2.3'],
+      lead: 'add stim-plugin-fixture 1.2.3',
+    },
+  ]);
+  const { candidates } = pickOffer({ here: IDLE, target: INSTALLED, offers: [{ machine: 'mini', offer: lacking }] });
+  expect(candidates).toEqual([expect.objectContaining({ machine: 'mini', code: 'plugin-tools' })]);
+});
+
 describe('pickOffer for an Xcode the worker does not select', () => {
   const app = (name: string, version: string, build: string, checks: Partial<XcodeApp> = {}): XcodeApp => ({
     path: `/Applications/${name}.app`,

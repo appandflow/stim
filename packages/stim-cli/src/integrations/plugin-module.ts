@@ -606,8 +606,15 @@ type Unsupported = { code: 'unsupported-provider'; message: string };
 /** How a request names its plugin, as the wire carries it before any check. */
 type NamedPlugin = { id?: unknown; package?: unknown; version?: unknown; integrity?: unknown };
 
+/** What a build machine lacks of a plugin a request names, as an offer reports it. */
+export type PluginLack = { reason: string; commands: string[]; fix: string };
+
 /** What a build machine has of the plugin a request names: the plugin, or what it lacks with the commands that add it. */
-export type JobPluginLookup = { plugin: JobPlugin } | { missing: { reason: string; commands: string[] } } | Unsupported;
+export type JobPluginLookup = { plugin: JobPlugin } | { missing: PluginLack } | Unsupported;
+
+/** A lack as one sentence about this machine, for a refusal its owner acts on. */
+export const pluginLackText = (lack: PluginLack): string =>
+  `This machine ${lack.reason}; its owner should ${lack.fix}: ${lack.commands.join(' && ')}.`;
 
 const unsupported = (message: string): Unsupported => ({ code: 'unsupported-provider', message });
 
@@ -651,32 +658,63 @@ export function jobPlugin(named: NamedPlugin): JobPluginLookup {
   const wanted = namedInstall(named);
   if (!wanted) return unsupported('A plugin build names an install by its npm package, exact version and integrity.');
   const { package: pkg, version, integrity } = wanted;
-  const commands = [`stim plugin add ${pkg}@${version}`];
-  const entries = freshProjectPlugins(bundledProjectIds()).filter(
-    (entry) => entry.source === 'npm' && entry.package === pkg && entry.install,
+  const add = [`stim plugin add ${pkg}@${version}`];
+  const all = freshProjectPlugins(bundledProjectIds());
+  const same = all.find(
+    (entry) => entry.source === 'npm' && entry.package === pkg && entry.install?.version === version,
   );
-  const same = entries.find((entry) => entry.install?.version === version);
+  if (same && !same.problem && same.install?.record.integrity === integrity) {
+    const plugin = jobIosPlugin(same, named.id);
+    return plugin
+      ? { plugin }
+      : unsupported(`The plugin ${pkg}@${version} installed here builds no iOS project ${String(named.id)}.`);
+  }
+  // @ref LLP 0009#plugin-builds -- an entry serving the project id blocks the add, so it goes first
+  const claimant = all.find(
+    (entry) =>
+      entry.project?.id === named.id && !entry.problem && !(entry.source !== 'directory' && entry.package === pkg),
+  );
+  if (claimant)
+    return {
+      missing:
+        claimant.source === 'directory'
+          ? {
+              reason: `has a plugin directory in plugins that serves the ${String(named.id)} project`,
+              fix: `take the directory serving the ${String(named.id)} project out of plugins (stim plugin list names it), then add ${pkg} ${version}`,
+              commands: add,
+            }
+          : {
+              reason: `has ${claimant.reference} in plugins, which serves the ${String(named.id)} project`,
+              fix: `remove ${claimant.reference}, then add ${pkg} ${version}`,
+              commands: [`stim plugin remove ${claimant.reference}`, ...add],
+            },
+    };
   if (!same) {
-    const other = entries[0]?.install?.version;
+    const other = all.find((entry) => entry.source === 'npm' && entry.package === pkg && entry.install)?.install;
     return {
       missing: {
-        reason: other === undefined ? `no plugin ${pkg} ${version}` : `no plugin ${pkg} ${version}, only ${other}`,
-        commands,
+        reason: other ? `has ${pkg} ${other.version}, not ${version}` : `has no plugin ${pkg} ${version}`,
+        fix: `add ${pkg} ${version}`,
+        commands: add,
       },
     };
   }
-  if (same.problem) return { missing: { reason: `no usable plugin ${pkg} ${version}`, commands } };
-  if (same.install?.record.integrity !== integrity)
+  if (same.problem)
     return {
       missing: {
-        reason: `no plugin ${pkg} ${version} with the client's integrity`,
-        commands: [`stim plugin remove ${pkg}`, ...commands],
+        reason: `has a damaged install of ${pkg} ${version}`,
+        fix: `reinstall ${pkg} ${version}`,
+        commands: add,
       },
     };
-  const plugin = jobIosPlugin(same, named.id);
-  return plugin
-    ? { plugin }
-    : unsupported(`The plugin ${pkg}@${version} installed here builds no iOS project ${String(named.id)}.`);
+  // @ref LLP 0009#plugin-builds -- another integrity keeps the install and points at the npm registry
+  return {
+    missing: {
+      reason: `has ${pkg} ${version} with another lockfile integrity than the client's`,
+      fix: `check that the npm registry it installs from is the client's, which serves ${pkg} ${version} with ${integrity}`,
+      commands: [`npm view ${pkg}@${version} dist.integrity`],
+    },
+  };
 }
 
 /**
@@ -700,7 +738,13 @@ function installedJobPlugin(named: NamedPlugin, dir: string | undefined): { plug
     pluginInstallProblem(install)
   )
     return unsupported(
-      `This machine holds no install of the plugin ${String(named.package)}@${String(named.version)} the build names.`,
+      wanted
+        ? pluginLackText({
+            reason: `has no usable install of ${wanted.package} ${wanted.version} for this build`,
+            fix: `add ${wanted.package} ${wanted.version}`,
+            commands: [`stim plugin add ${wanted.package}@${wanted.version}`],
+          })
+        : 'A plugin build names an install by its npm package, exact version and integrity.',
     );
   const read = readProjectPlugin(pluginPackageDir(install.dir, install.package), bundledProjectIds());
   const plugin = jobIosPlugin(

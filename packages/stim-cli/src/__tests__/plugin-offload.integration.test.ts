@@ -360,6 +360,12 @@ export const createProjectPlugin = () => ({
 test.each([
   ['a plugin this Stim build does not ship', { [MARKER]: '' }, { ...PLUGIN, id: 'other' }, 'unsupported-provider'],
   ['another version of the shipped plugin', { [MARKER]: '' }, { ...PLUGIN, version: '9.9.9' }, 'unsupported-provider'],
+  [
+    'another package with the id and version of the shipped plugin',
+    { [MARKER]: '' },
+    { ...PLUGIN, package: 'stim-plugin-fixture' },
+    'unsupported-provider',
+  ],
   ['a project without the plugin markers', { 'build.sh': BUILD }, PLUGIN, 'provider-mismatch'],
   [
     'a React Native project folder',
@@ -649,24 +655,34 @@ test("a build machine with the owner's install of the client's version checks th
 });
 
 const ADD = 'stim plugin add stim-plugin-fixture@1.2.3';
+const ADD_FIX = 'add stim-plugin-fixture 1.2.3';
 
 test.each([
-  ['no install of the package', () => [], 'no plugin stim-plugin-fixture 1.2.3', [ADD]],
+  ['no install of the package', () => [], 'has no plugin stim-plugin-fixture 1.2.3', ADD_FIX, [ADD]],
   [
     'the package at another version',
     () => [installPlugin(machineHome(), fixture.dir, 'stim-plugin-fixture', '1.0.0')],
-    'no plugin stim-plugin-fixture 1.2.3, only 1.0.0',
+    'has stim-plugin-fixture 1.0.0, not 1.2.3',
+    ADD_FIX,
     [ADD],
   ],
   [
-    'a directory of the same package and version',
+    'a directory of the same package and version, which serves the project',
     () => {
       const elsewhere = join(root, 'elsewhere');
       installPlugin(elsewhere, fixture.dir, 'stim-plugin-fixture', '1.2.3');
       return [join(elsewhere, 'plugins', 'stim-plugin-fixture@1.2.3', 'node_modules', 'stim-plugin-fixture')];
     },
-    'no plugin stim-plugin-fixture 1.2.3',
+    'has a plugin directory in plugins that serves the fixture project',
+    'take the directory serving the fixture project out of plugins (stim plugin list names it), then add stim-plugin-fixture 1.2.3',
     [ADD],
+  ],
+  [
+    'another package listed first that serves the project',
+    () => [installPlugin(machineHome(), fixture.dir, 'other-fixture', '2.0.0'), installed()],
+    'has other-fixture@2.0.0 in plugins, which serves the fixture project',
+    'remove other-fixture@2.0.0, then add stim-plugin-fixture 1.2.3',
+    ['stim plugin remove other-fixture@2.0.0', ADD],
   ],
   [
     'a damaged install of the same version',
@@ -675,7 +691,8 @@ test.each([
       write(join(installDir(), 'package-lock.json'), JSON.stringify({ packages: {} }));
       return [entry];
     },
-    'no usable plugin stim-plugin-fixture 1.2.3',
+    'has a damaged install of stim-plugin-fixture 1.2.3',
+    'reinstall stim-plugin-fixture 1.2.3',
     [ADD],
   ],
   [
@@ -689,20 +706,21 @@ test.each([
         );
       return [entry];
     },
-    "no plugin stim-plugin-fixture 1.2.3 with the client's integrity",
-    ['stim plugin remove stim-plugin-fixture', ADD],
+    "has stim-plugin-fixture 1.2.3 with another lockfile integrity than the client's",
+    "check that the npm registry it installs from is the client's, which serves stim-plugin-fixture 1.2.3 with sha512-stim-plugin-fixture@1.2.3",
+    ['npm view stim-plugin-fixture@1.2.3 dist.integrity'],
   ],
 ])(
-  'a build machine with %s answers the offer with the command that adds the client version, refuses the start and loads no plugin code',
-  async (_, entries, reason, commands) => {
+  'a build machine with %s answers the offer with its remedy, refuses the start and loads no plugin code',
+  async (_, entries, reason, fix, commands) => {
     await onMachine(entries(), async ({ offer, start, launched }) => {
       const answer = await offer();
       if (!('result' in answer)) throw new Error(answer.error.message);
-      expect(answer.result.plugin).toEqual({ missing: [{ reason, commands }] });
+      expect(answer.result.plugin).toEqual({ missing: [{ reason, fix, commands }] });
       expect(await start(INSTALLED)).toEqual({
         error: {
           code: 'build-refused',
-          message: `This machine has ${reason}; its owner adds it with ${commands.join(' && ')}.`,
+          message: `This machine ${reason}; its owner should ${fix}: ${commands.join(' && ')}.`,
         },
       });
       expect(launched()).toBeUndefined();
@@ -710,6 +728,29 @@ test.each([
     });
   },
 );
+
+test('a build machine answers a request without integrity with the plugin its Stim build ships, even beside an install of the same package', async () => {
+  const entry = installPlugin(machineHome(), fixture.dir, '@stim-cli/plugin-fixture', '1.2.3');
+  write(
+    join(
+      machineHome(),
+      'plugins',
+      '@stim-cli+plugin-fixture@1.2.3',
+      'node_modules',
+      '@stim-cli',
+      'plugin-fixture',
+      'plugin.mjs',
+    ),
+    "throw new Error('the installed copy loaded');\n",
+  );
+  await onMachine([entry], async ({ offer, start, launched }) => {
+    const { payload: _payload, checkout: _checkout, ...pins } = PLUGIN;
+    expect(await offer(pins)).toMatchObject({ result: { plugin: { missing: [] } } });
+    expect(readFileSync(loads, 'utf8')).toBe('loaded\n');
+    expect(await start(PLUGIN)).toMatchObject({ error: { message: 'launched' } });
+    expect(launched()).not.toHaveProperty('pluginInstall');
+  });
+});
 
 test('a build child loads the install folder its job host found, and builds nothing without it', async () => {
   installed();
@@ -724,3 +765,53 @@ test('a build child loads the install folder its job host found, and builds noth
   });
   expect(existsSync(loads)).toBe(false);
 });
+
+test.each([
+  [
+    'another integrity',
+    () => {
+      installed();
+      write(
+        join(installDir(), 'install.json'),
+        readFileSync(join(installDir(), 'install.json'), 'utf8').replace(INSTALLED_PINS.integrity, 'sha512-other'),
+      );
+      return installDir();
+    },
+  ],
+  [
+    'another version',
+    () => {
+      installPlugin(machineHome(), fixture.dir, 'stim-plugin-fixture', '1.0.0');
+      return installDir('1.0.0');
+    },
+  ],
+  [
+    'another package',
+    () => {
+      installPlugin(machineHome(), fixture.dir, 'other-fixture', '1.2.3');
+      return join(machineHome(), 'plugins', 'other-fixture@1.2.3');
+    },
+  ],
+  [
+    'a damaged folder',
+    () => {
+      installed();
+      write(join(installDir(), 'package-lock.json'), JSON.stringify({ packages: {} }));
+      return installDir();
+    },
+  ],
+])(
+  'a build child refuses an install folder with %s, names the command that adds the version and loads no plugin code',
+  async (_, folder) => {
+    const pluginInstall = folder();
+    process.env.STIM_HOME = join(root, 'area-home');
+
+    expect((await build({ [MARKER]: '', 'build.sh': BUILD }, INSTALLED, { pluginInstall })).result).toMatchObject({
+      ok: false,
+      code: 'unsupported-provider',
+      message:
+        'This machine has no usable install of stim-plugin-fixture 1.2.3 for this build; its owner should add stim-plugin-fixture 1.2.3: stim plugin add stim-plugin-fixture@1.2.3.',
+    });
+    expect(existsSync(loads)).toBe(false);
+  },
+);

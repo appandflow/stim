@@ -632,7 +632,10 @@ keeps the working folder.
 - `add` refuses a short name such as `godot` and prints the full package
   name. It writes `"<package>@<version>"` into `plugins`, in place of an entry
   that already names the package by any form, and removes the package's other
-  install, so a machine holds one version per package.
+  install, so a machine holds one version per package, except an install a
+  build machine's job holds
+  ([LLP 0009](./0009-build-offload.decision.md#plugin-builds)), which a later
+  `add` or `update` removes.
 - An entry is a directory, `<package>@<version>`, `<package>`, or a short
   name: the package name without `@stim-cli/plugin-`, or the whole name of
   another package. The last two name the installed version, the newest by
@@ -652,7 +655,8 @@ keeps the working folder.
 - `remove` takes any form, deletes the matching installs and takes the
   entries that name the package out of `plugins`; with `@<version>` it
   takes that pinned entry, that install, and the unpinned entries that
-  resolved to it.
+  resolved to it. It refuses, changing nothing, while a build machine's job
+  holds a matching install.
 - Doctor reports an entry with no usable install (missing, or a record,
   lockfile or manifest that disagrees with its folder) as `plugin-ref` with
   the reinstall command, and an install no entry names as `plugin-install`.

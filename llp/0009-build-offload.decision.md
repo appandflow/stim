@@ -174,14 +174,29 @@ integrity, building the project type the request names; a directory entry
 never matches. The host hands the build child that install's folder in the
 job record, which no request field fills, and the child, whose own Stim home
 holds no installs, reads the plugin from that folder after checking its
-record against the request. A machine whose owner has no such install
-answers the offer with the plugin problem
-`no plugin <package> <version>` (`, only <other>` when it holds another
-version) and the command `stim plugin add <package>@<version>`, loads no
-plugin code, and refuses a start with the same command; one whose install of
-that version has another integrity names `stim plugin remove <package>`
-first, since `add` keeps a healthy install of the same version. The job never
-runs npm: each build machine's owner installs plugins.
+record against the request; a folder that does not match is refused with
+the same `add` command as the host's. A machine whose owner has no such
+install answers the offer with a plugin problem that says what it has, what
+the commands fix and the commands, loads no plugin code, and refuses a start
+with the same text. Without the version, or with another one, the command is
+`stim plugin add <package>@<version>` with the client's version. When another
+accepted `plugins` entry serves the requested project id, which would make
+the added install conflict, the remedy removes that entry first:
+`stim plugin remove <entry>` for an install, or taking a directory out of
+`plugins`. A damaged install of that version gets the same `add`, which
+reinstalls it. An install of that version with another integrity is kept,
+since `add` keeps a healthy install of the same version and the cause is the
+npm registry the two machines install from; the remedy names
+`npm view <package>@<version> dist.integrity` and the client's integrity.
+The job never runs npm: each build machine's owner installs plugins.
+
+A job that loads an added plugin holds a shared claim on its install folder,
+at `$STIM_HOME/plugins/.claims/<folder>`, from before the build child starts
+until it exits. While one is held, or cannot be read, the plugin store keeps
+the folder: `stim plugin add` and `update` of another version leave it in
+place for a later add to delete, and `stim plugin remove` refuses. A folder
+deleted between the host's lookup and its claim fails the child's check of
+its record, which refuses the build.
 
 Matching an added plugin on integrity as well as version, and the
 `package` and `integrity` fields, are choices of the pull request for

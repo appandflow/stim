@@ -41,6 +41,7 @@ import {
   loadConfig,
   machineCapacity,
   maxOffloadedBuilds,
+  pluginInstallClaimRoot,
   saturation,
   stimBuildId,
   tryAcquireBuildSlotClaim,
@@ -107,7 +108,7 @@ import { spawnEntry } from '../../spawn-entry.ts';
 import { BuildArtifactCache, validArtifactIdentity } from '../../offload/build-artifact-cache.ts';
 import { processContext } from '../../cli-operation.ts';
 import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
-import { jobPlugin, loadJobPluginIos, type JobPluginLookup } from '../../integrations/plugin-module.ts';
+import { jobPlugin, loadJobPluginIos, pluginLackText, type JobPluginLookup } from '../../integrations/plugin-module.ts';
 import type { IosPluginSource } from '../../integrations/plugin-ios.ts';
 import { pluginCheckoutParam } from '../../integrations/plugin-offload.ts';
 import { runArtifactQuery, type ArtifactQueryResult } from './artifact-query.ts';
@@ -726,11 +727,7 @@ export class BuildHost {
   ): Promise<{ plugin: NonNullable<BuildStartParams['plugin']>; install?: string } | Refusal> {
     if (!isJsonObject(value)) return refusal('bad-request', 'build.start names no plugin this Stim builds.');
     const found = jobPlugin(value);
-    if ('missing' in found)
-      return refusal(
-        'build-refused',
-        `This machine has ${found.missing.reason}; its owner adds it with ${found.missing.commands.join(' && ')}.`,
-      );
+    if ('missing' in found) return refusal('build-refused', pluginLackText(found.missing));
     const install = 'plugin' in found ? found.plugin.install?.dir : undefined;
     return this.withJobPlugin(found, signal, async ({ id, package: pkg, integrity, offload }) => {
       const pins = offload.pins(value.pins);
@@ -1150,11 +1147,13 @@ export class BuildHost {
     }
     const id = randomUUID();
     let slot: ClaimHandle | null = null;
+    let pluginHold: ClaimHandle | null = null;
     const releaseClaims = () => {
       const slotReleased = !slot || releaseClaim(slot);
       const areaReleased = releaseClaim(claim);
       const engineReleased = !engineClaim || releaseClaim(engineClaim);
-      return slotReleased && areaReleased && engineReleased;
+      const pluginReleased = !pluginHold || releaseClaim(pluginHold);
+      return slotReleased && areaReleased && engineReleased && pluginReleased;
     };
     const maxBuilds = machineCapacity().maxBuilds;
     try {
@@ -1174,6 +1173,26 @@ export class BuildHost {
     } catch (error) {
       releaseClaim(claim);
       return refusal('build-refused', (error as Error).message);
+    }
+    if (typeof job.pluginInstall === 'string') {
+      try {
+        // @ref LLP 0009#plugin-builds -- an install an offloaded build holds is never deleted under it
+        const attempt = tryAcquireClaim({
+          root: pluginInstallClaimRoot(job.pluginInstall),
+          mode: 'shared',
+          label: 'plugin install',
+          details: { client, repo, job: id },
+        });
+        if (attempt.pending) releaseClaim(attempt.pending);
+        if (!attempt.acquired) {
+          releaseClaims();
+          return refusal('build-refused', 'The plugin install this build needs is unavailable; retry the build.');
+        }
+        pluginHold = attempt.acquired;
+      } catch (error) {
+        releaseClaims();
+        return refusal('build-refused', error instanceof Error ? error.message : String(error));
+      }
     }
     try {
       if (!areaHomeCurrent(area)) rmSync(join(area, BUILT_RECORD), { force: true });
@@ -1195,6 +1214,7 @@ export class BuildHost {
       markClaimChildPending(claim);
       if (slot) markClaimChildPending(slot);
       if (engineClaim) markClaimChildPending(engineClaim);
+      if (pluginHold) markClaimChildPending(pluginHold);
     } catch (error) {
       try {
         rmSync(fingerprintTemp, { recursive: true, force: true });
@@ -1278,7 +1298,7 @@ export class BuildHost {
       repo,
       platform: job.platform,
       workerPid: child.pid ?? null,
-      claims: [claim, slot, engineClaim].flatMap((held) =>
+      claims: [claim, slot, engineClaim, pluginHold].flatMap((held) =>
         held ? [{ label: held.label, id: held.claimId, path: held.path }] : [],
       ),
     });
@@ -1413,6 +1433,7 @@ export class BuildHost {
             area: !existsSync(claim.path),
             ...(slot ? { slot: !existsSync(slot.path) } : {}),
             ...(engineClaim ? { engine: !existsSync(engineClaim.path) } : {}),
+            ...(pluginHold ? { plugin: !existsSync(pluginHold.path) } : {}),
           };
           if (!released) {
             entry.cleanupSettled = false;
@@ -1422,7 +1443,9 @@ export class BuildHost {
               message: `Build cleanup is unresolved. Verify the worker and its descendants have stopped, then run \`${joinRemoveCommands(
                 [
                   claimRemoveCommand(fingerprintTemp),
-                  ...[claim, slot, engineClaim].flatMap((held) => (held ? [claimFilesRemoveCommand(held.path)] : [])),
+                  ...[claim, slot, engineClaim, pluginHold].flatMap((held) =>
+                    held ? [claimFilesRemoveCommand(held.path)] : [],
+                  ),
                 ],
               )}\` before retrying.`,
             };

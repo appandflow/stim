@@ -8,6 +8,7 @@ import {
   lockfileIntegrity,
   parsePluginPackageEntry,
   PLUGIN_INSTALL_RECORD,
+  pluginInstallClaimRoot,
   pluginInstallFolder,
   pluginInstallProblem,
   pluginInstalls,
@@ -17,6 +18,7 @@ import {
   type PluginInstall,
   type PluginInstallRecord,
 } from '@stim-cli/core/state';
+import { readClaimSet } from '@stim-cli/core/ownership-claim';
 import { compareVersions } from '../bin/route.mjs';
 import { npmEnv } from './engine-store/npm.ts';
 import { removeTree, setWritable } from './engine-store/tree.ts';
@@ -147,6 +149,13 @@ function validateStaged(staging: string, pkg: string): Staged | { problem: strin
 function foreignFolder(pkg: string, version: string): string | null {
   const target = join(pluginsRoot(), pluginInstallFolder(pkg, version));
   return existsSync(target) && !pluginInstalls().some((install) => install.dir === target) ? target : null;
+}
+
+// @ref LLP 0009#plugin-builds -- an install an offloaded build holds is never deleted under it
+/** Whether an offloaded build holds the install folder `dir`, or its claims cannot be read. */
+function installHeld(dir: string): boolean {
+  const { live, unresolved } = readClaimSet(pluginInstallClaimRoot(dir));
+  return live.length > 0 || unresolved.length > 0;
 }
 
 function sweepStaging(root: string): void {
@@ -280,7 +289,7 @@ async function select(
   });
   if (problem !== null) return problem;
   for (const install of pluginInstalls())
-    if (install.package === pkg && install.version !== version) removeTree(install.dir);
+    if (install.package === pkg && install.version !== version && !installHeld(install.dir)) removeTree(install.dir);
   return null;
 }
 
@@ -354,6 +363,12 @@ export async function removePlugin(given: string): Promise<PluginRemoval> {
     const matched = installsOf(parsed.package, pluginInstalls()).filter(
       (install) => parsed.version === null || install.version === parsed.version,
     );
+    const held = matched.find(({ dir }) => installHeld(dir));
+    if (held)
+      throw refused(
+        `A build on this machine is using ${held.package}@${held.version}, so Stim keeps its install.`,
+        'Run this again once that build ends.',
+      );
     const pkg = matched[0]?.package ?? fullPluginPackage(parsed.package);
     const gone = new Set(matched.map(({ dir }) => dir));
     const removed: string[] = [];
