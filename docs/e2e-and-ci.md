@@ -305,7 +305,7 @@ PATH).
   `desktop-release.yml` run it for a stable tag.
 
 - **`nightly-failures.yml`** -- "Nightly failures": when a scheduled `Full
-suite`, `Native E2E` or `Stim CI dogfood` run fails, opens an issue titled
+suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run fails, opens an issue titled
   `Nightly failure: <workflow>` labeled `source: nightly` with the failed jobs
   and the run link, or comments on the open one. It never closes an issue.
 
@@ -324,6 +324,19 @@ suite`, `Native E2E` or `Stim CI dogfood` run fails, opens an issue titled
 - The release gate in RELEASE.md section 4 is the `test (node 22)`,
   `test (node 24)` and `published runtime (node 22.12.0)` jobs of the push `CI` run on the release commit, and, for a stable
   version, a green `Full suite` run with the native E2E.
+
+- **`published-plugins.yml`** -- "Published plugins": builds Stim from the
+  checkout on `ubuntu-latest`, installs `@stim-cli/plugin-exact` and
+  `@stim-cli/plugin-godot` from npm `latest` with `stim plugin add` into a
+  scratch `STIM_HOME`, and checks them without a native toolchain:
+  `stim plugin list --json` shows each as a loadable npm install of the latest version,
+  `stim plugin test` passes on each, `stim doctor` in an Exact fixture returns
+  the published module's note, and `stim status` names a Godot and an Exact
+  fixture by their plugin. Repository tests install the plugins from
+  `packages/plugin-*`, so this is the only job that catches a `main` that breaks
+  the published versions.
+  It runs daily at 06:10 UTC, on dispatch, and on a pull request that changes
+  the workflow file.
 
 - **`desktop.yml`** -- "Desktop". On a pull request or push to `main` that
   touches a Desktop path (not its Markdown) it runs a Linux `checks` job (the

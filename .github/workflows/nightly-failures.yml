@@ -2,7 +2,7 @@ name: Nightly failures
 
 on:
   workflow_run:
-    workflows: [Full suite, Native E2E, Stim CI dogfood]
+    workflows: [Full suite, Native E2E, Stim CI dogfood, Published plugins]
     types: [completed]
 
 permissions:

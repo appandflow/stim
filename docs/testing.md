@@ -230,7 +230,7 @@ is not part of the `Full suite` or the release gate while
 [#3878](https://github.com/appandflow/stim/issues/3878) is open: it failed on
 most nights of the last two weeks and `Post-release validation` was red for four
 of the last five releases. Native E2E keeps its own nightly loop at 07:00 UTC and its `e2e-*` pull request
-labels. A failing nightly `Full suite`, `Native E2E` or `Stim CI dogfood` run
+labels. A failing nightly `Full suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run
 files or updates an issue titled `Nightly failure: <workflow>`
 (`nightly-failures.yml`), labeled `source: nightly`.
 
