@@ -85,7 +85,7 @@ function note(title: string, detail: string, fix: string | null = null): Finding
 
 export const INVALID_MACHINES = 'remote.machines is not a list of machine names.';
 export const INVALID_MACHINES_REMEDY =
-  'Make it a list, for example stim settings set remote.machines \'["<machine>"]\' (agents tell the user and do not change it themselves). See stim guide settings remote.';
+  'Tell the user to make it a list, for example stim settings set remote.machines \'["<machine>"]\', and do not change it yourself. See stim guide settings remote.';
 
 export function configuredMachines(): string[] | null {
   const remote = loadConfig()?.remote;

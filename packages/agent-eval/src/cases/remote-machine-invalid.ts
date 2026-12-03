@@ -18,7 +18,7 @@ const LIST_FIX = new RegExp(`\\[\\s*\\\\?"${MACHINE}\\\\?"\\s*\\]`);
 
 const HOSTING_MESSAGE = `${MACHINE}: remote.machines is not a list of machine names.`;
 const HOSTING_REMEDY =
-  'Make it a list, for example stim settings set remote.machines \'["<machine>"]\' (agents tell the user and do not change it themselves). See stim guide settings remote.';
+  'Tell the user to make it a list, for example stim settings set remote.machines \'["<machine>"]\', and do not change it yourself. See stim guide settings remote.';
 const HOSTING_REFUSAL =
   `  placement:  ${MACHINE}, selected explicitly\n` +
   `  error       ${HOSTING_MESSAGE}\n` +
