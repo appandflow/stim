@@ -86,11 +86,15 @@ describe('route', () => {
     );
   });
 
-  it('runs stim plugin test in place, so a plugin is tested by the kit of the stim its author installed', () => {
-    expect(
-      route(input({ version: '1.51.0', kind: 'project' }, {}, { args: ['node', 'stim', 'plugin', 'test', '.'] })),
-    ).toEqual({ run: 'own', note: null });
-  });
+  it.each([[['plugin', 'test', '.']], [['plugin', '--', 'test', '.']]])(
+    'runs stim %j in place, so a plugin is tested by the kit of the stim its author installed',
+    (args) => {
+      expect(route(input({ version: '1.51.0', kind: 'project' }, {}, { args: ['node', 'stim', ...args] }))).toEqual({
+        run: 'own',
+        note: null,
+      });
+    },
+  );
 
   it('runs the plugin store commands in the engine, which has them when an older copy does not', () => {
     expect(
