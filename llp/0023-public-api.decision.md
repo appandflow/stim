@@ -206,7 +206,8 @@ release like the other two.
 - The object `createProjectPlugin(host)` returns may give a top-level
   `doctor`, with or without `ios`. Every `stim doctor` of a folder the
   plugin serves, unscoped or with `--platform ios` or `android`, reports its
-  findings, for the plugin serving each platform the doctor checks. An iOS
+  findings, for the plugin serving each platform the doctor checks; the
+  unscoped doctor checks macOS, so a plugin serving only macOS reports there. An iOS
   doctor runs it, then `ios.doctor`, in the plugin's iOS worker, and runs
   `ios.doctor` and the build machine plan in a new worker when the
   top-level call ended the first; otherwise it runs in a fresh worker whose host is bound to the project root, under

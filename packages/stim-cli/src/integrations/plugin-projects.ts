@@ -359,6 +359,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       const android = androidMatch?.project.targets?.android;
       const androidModule = android && androidMatch?.project.module !== undefined ? androidMatch : undefined;
       const macos = macosMatch?.project.targets?.macos;
+      const macosModule = macos && macosMatch?.project.module !== undefined ? macosMatch : undefined;
       const served = [
         ...(ios ? (['ios'] as const) : []),
         ...(android ? (['android'] as const) : []),
@@ -410,15 +411,25 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             }
           : {}),
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
-        ...(ios || androidModule
+        ...(ios || androidModule || macosModule
           ? {
               doctorLoadsModule: true,
               doctor: async (operations) => {
                 const iosServed = ios && operations?.includes('ios') ? ios : null;
-                const topLevel =
-                  androidModule && operations?.includes('android') && androidModule.dir !== iosServed?.dir
-                    ? androidModule
-                    : null;
+                const providers = { android: androidModule, macos: macosModule };
+                const selected = (['android', 'macos'] as const).filter(
+                  (operation) =>
+                    operations?.includes(operation) &&
+                    providers[operation] !== undefined &&
+                    providers[operation].dir !== iosServed?.dir,
+                );
+                const provider = selected[0] && providers[selected[0]];
+                const topLevel = provider
+                  ? {
+                      plugin: provider,
+                      operations: selected.filter((operation) => providers[operation]?.dir === provider.dir),
+                    }
+                  : null;
                 if (!iosServed && !topLevel) return { inspect: () => [] };
                 return (await import('./plugin-module.ts')).pluginDoctorFor(iosServed, topLevel, root, lexicalStart);
               },
