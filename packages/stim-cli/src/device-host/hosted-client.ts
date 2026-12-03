@@ -73,8 +73,8 @@ function hostingCredential(machine: string): DeviceHostMachineCredential {
   const configured = configuredMachines();
   if (configured === null)
     throw credentialRefusal(
-      'remote.machines is invalid. Run stim guide settings and correct it.',
-      'Run stim guide settings and correct remote.machines.',
+      'remote.machines is invalid. Run stim guide settings remote and correct it.',
+      'Run stim guide settings remote and correct remote.machines.',
     );
   if (!configured.includes(machine)) {
     throw Object.assign(

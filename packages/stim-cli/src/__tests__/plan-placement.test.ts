@@ -137,7 +137,8 @@ test('remote-only with no remote machines plans the STIM_HOSTING_REFUSED a run g
     kind: 'refused',
     code: 'STIM_HOSTING_REFUSED',
     message: 'no remote machines configured; remote-only never runs here',
-    remedy: 'Add an approved Mac to remote.machines (stim guide settings), or select a placement that may run here.',
+    remedy:
+      'Add an approved Mac to remote.machines (stim guide settings remote), or select a placement that may run here.',
   });
 });
 

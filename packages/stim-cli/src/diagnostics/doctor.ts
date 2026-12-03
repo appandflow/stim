@@ -974,7 +974,7 @@ function checkIosHost(platform: DoctorPlatform | undefined, host: NodeJS.Platfor
       'on an EAS Simulator session driven through agent-device.',
     'Add a Mac with `stim doctor --fix` and run `stim ios --remote <mac> --remote-build <mac>`, or install eas-cli and ' +
       'agent-device and run `stim start --remote` and `stim ios --remote eas --eas-profile <profile>`. ' +
-      'Read `stim guide settings` for remote machines and `stim guide metro` for the remote device backends.',
+      'Read `stim guide settings remote` for remote machines and `stim guide metro` for the remote device backends.',
   );
 }
 

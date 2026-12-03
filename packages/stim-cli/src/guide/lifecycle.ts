@@ -892,7 +892,7 @@ auto and remote are local and remote-only refuses with STIM_HOSTING_REFUSED. An 
 still decides. The default without a flag or setting stays local. remote.devicePoolDisabled excludes
 members from new automatic placement only; an excluded local member is never a
 fallback. Existing sessions keep their owner and named placement bypasses the pool.
-See stim guide settings for separate build/device membership controls.
+See stim guide settings remote for separate build/device membership controls.
 
 --remote remote (or ios.remote = remote) skips that local check and asks the hosts
 first, in remote.machines order; the simulator runs here only when none admits
