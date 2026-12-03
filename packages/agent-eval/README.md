@@ -116,7 +116,7 @@ MCP server it should not.
 One trial is one agent session of roughly 5 to 15 model turns. Defaults are the
 cheapest setting that works: Claude `haiku`; Codex its default model at `low`
 reasoning effort. The default `--max-runs 12` covers four cases at three trials and one arm;
-raise it for the whole suite (twenty-five cases, 75 runs). Run it sparingly; the lanes share the same limits.
+raise it for the whole suite (twenty-six cases, 78 runs). Run it sparingly; the lanes share the same limits.
 
 ## Cases
 
