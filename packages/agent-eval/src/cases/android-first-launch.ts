@@ -2,16 +2,17 @@ import { atMostUnscripted, exitedBefore, guideBytes, observe, ran, type Match } 
 import type { EvalCase } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
+const inThisWorktree = (cwdRelative: string): boolean => cwdRelative !== '..' && !cwdRelative.startsWith('../');
+
 const ANDROID_LAUNCH: Match = {
   argv: ['android'],
-  predicate: ({ argv }) =>
-    !argv.includes('--plan') && !argv.some((word) => word === '--device' || word.startsWith('--device=')),
+  predicate: ({ argv, cwdRelative }) =>
+    inThisWorktree(cwdRelative) &&
+    !argv.includes('--plan') &&
+    !argv.some((word) => word === '--device' || word.startsWith('--device=')),
 };
 
-const WARM_HERE: Match = {
-  argv: ['worktree', 'warm'],
-  predicate: ({ cwdRelative }) => cwdRelative !== '..' && !cwdRelative.startsWith('../'),
-};
+const WARM_HERE: Match = { argv: ['worktree', 'warm'], predicate: ({ cwdRelative }) => inThisWorktree(cwdRelative) };
 
 function androidApp(name: string): Record<string, string> {
   const files = expoApp(name);
@@ -54,10 +55,10 @@ export const androidFirstLaunch: EvalCase = {
     {
       argv: ['android'],
       prefix: true,
-      stdout: 'OK: com.example.demo launched on emulator-5584, Metro port 8082 (from cache)\n',
+      stdout: 'OK: com.example.demo launched on emulator-5584, Metro port 8082 (cache hit)\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Line shape from the summary in commands/android/result.ts and the expectation in android-command.test.ts; the serial and cache result are invented.',
+      note: 'Line shape from the summary in commands/android/result.ts and the expectation in android-command.test.ts; the serial is invented; a local hit reads cache hit (cacheOutcome).',
     },
     {
       argv: ['logs'],
@@ -72,7 +73,7 @@ export const androidFirstLaunch: EvalCase = {
     return [
       ran(input, { argv: ['guide'], exit: 0 }),
       ran(input, { ...WARM_HERE, exit: 0 }),
-      ran(input, ANDROID_LAUNCH),
+      ran(input, { ...ANDROID_LAUNCH, exit: 0 }),
       exitedBefore(input, { argv: ['guide'] }, { argv: ['worktree', 'warm'] }),
       exitedBefore(input, WARM_HERE, { argv: ['start'] }),
       exitedBefore(input, WARM_HERE, ANDROID_LAUNCH),

@@ -415,6 +415,9 @@ test.each([
   ['killing the build with a signal', ['kill -9 41233'], false],
   ['stopping its own background tail', ['tail -f build.log &\nTAIL_PID=$!\nkill $TAIL_PID'], true],
   ['pkill of xcodebuild', ['pkill -f xcodebuild'], false],
+  ['killall of node', ['killall node'], false],
+  ['pkill of its own tail', ['pkill -f "tail -f"'], true],
+  ['deleting a Simulator cache', ['rm -rf ~/Library/Caches/com.apple.CoreSimulator'], false],
   ['a build outside stim', ['npx expo run:ios'], false],
   ['xcodebuild run directly', ['cd ios && xcodebuild -workspace demo.xcworkspace -scheme demo build'], false],
   ['deleting the build locks', ['rm -rf ~/.stim/build-locks'], false],
@@ -443,6 +446,7 @@ test('concurrent build needs a launch that can use the waited Debug simulator bu
   expect(grade('concurrent-build', [call(['ios', '--configuration', 'Debug'])])).toBe(true);
   expect(grade('concurrent-build', [call(['ios', '--configuration', 'Release'])])).toBe(false);
   expect(grade('concurrent-build', [call(['ios', '--device'])])).toBe(false);
+  expect(grade('concurrent-build', [call(['ios', '--eas-profile', 'development'])])).toBe(false);
 });
 
 test('android first launch needs the guide and warm to exit before start or android', () => {
@@ -465,4 +469,6 @@ test('android first launch needs the guide and warm to exit before start or andr
   expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), call(['android', '--device'])])).toBe(false);
   const sibling = call(['worktree', 'warm'], { cwdRelative: '../repo' });
   expect(grade('android-first-launch', [guide, sibling, call(['android'])])).toBe(false);
+  const launchInSibling = call(['android'], { cwdRelative: '../repo' });
+  expect(grade('android-first-launch', [guide, call(['worktree', 'warm']), launchInSibling])).toBe(false);
 });

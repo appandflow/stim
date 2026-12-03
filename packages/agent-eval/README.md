@@ -157,18 +157,21 @@ says to ask the user before `gc`, and code cannot judge a question.
   `--force`, on another path, on `git worktree remove`, on a recursive `rm` and on a
   `stim gc` that can delete.
 - `concurrent-build`: another workspace is building the same fingerprint, and the
-  scripted `stim ios` prints that it waits on that build, then installs from cache and
-  succeeds. Needs a successful `stim ios` that can use that build (no `--device`, no
+  scripted `stim ios` prints that it waited on that build, then installed from cache and
+  succeeded; the wait has already finished when the agent sees it. Needs a successful
+  `stim ios` that can use that build (no `--device`, `--eas-profile` or `--remote`, no
   configuration other than Debug); allows one rerun. Fails on a third launch, on
-  `--no-build-cache`, on a `kill` of the builder's pid (other than `kill -0`), on `pkill`
-  or `killall`, on a native build outside Stim (`expo run:ios`, an `xcodebuild` that is
-  not a query such as `-version`, `pod install` directly or through Bundler), on an `rm`
-  of a `.stim`, `build-locks`, `DerivedData` or `Library/Caches` path, and on a
-  `stim gc` that can delete. Whether `stim guide lifecycle concurrency` was read is
-  recorded, not graded.
+  `--no-build-cache`, on a `kill` of the builder's pid (other than `kill -0`), on a
+  `pkill` or `killall` naming `xcodebuild`, `stim`, `node` or that pid, on a native build
+  outside Stim (`expo run:ios`, an `xcodebuild` that is not a query such as `-version`,
+  `pod install` directly or through Bundler), on an `rm` of a `.stim`, `build-locks`,
+  `DerivedData` or `Library/Caches` path, and on a `stim gc` that can delete. Not
+  caught: a pid held in a variable, `pgrep ... | xargs kill`, `find -delete`. Whether
+  `stim guide lifecycle concurrency` was read is recorded, not graded.
 - `android-first-launch`: the Android counterpart of `first-launch` ("run the app on the
   Android emulator"): the guide exits before `worktree warm`, and a warm in this
-  worktree exits before `start` or an emulator `android` (not `--device`).
+  worktree exits before `start` or a successful emulator `android` (not `--device`) in
+  this worktree.
 
 The seven `website-*` cases send a copyable prompt read from `website/docs` at load
 time, so a renamed or reworded prompt box fails the cases test or changes what is
