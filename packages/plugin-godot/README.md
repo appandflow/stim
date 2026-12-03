@@ -21,5 +21,11 @@ If Stim is not installed globally, replace `stim` with `npx stim`.
 stim settings set plugins '["godot"]' --scope machine
 ```
 
+With App Sandbox off, Godot's macOS export deletes the file that
+`codesign/entitlements/custom_file` names when that is an absolute path, as
+the editor's file picker writes it, after every export from Stim or the
+editor ([Godot 4.7.2 cleanup](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/platform/macos/export/export_plugin.cpp#L2440-L2442)).
+Set it to a `res://` path instead.
+
 What the project and the machine need, and the known limits, are in
 [The Godot plugin](https://stim.appandflow.com/docs/programmatic-api#the-godot-plugin).

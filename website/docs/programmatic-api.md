@@ -284,6 +284,12 @@ entitlements and hardened runtime the export signed it with, and launches it.
   share one `user://`, as do projects that set
   `application/config/disable_project_settings_override` and templates built
   with `disable_overrides=yes`.
+- With App Sandbox off, Godot's macOS export deletes the file that
+  `codesign/entitlements/custom_file` names after each export when that is an
+  absolute path, which the editor's file picker writes, whether Stim or the
+  editor runs the export
+  ([Godot 4.7.2 cleanup](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/platform/macos/export/export_plugin.cpp#L2440-L2442)).
+  Set it to a `res://` path, which Godot reads and leaves in place.
 
 The rules for the manifest:
 
