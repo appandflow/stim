@@ -381,6 +381,7 @@
 [project] interface ProjectPluginIosOffload { @@3 sibling: string | null;
 [project] interface ProjectPluginMacosTarget {
 [project] interface ProjectPluginMacosTarget { @@1 build: {
+[project] interface ProjectPluginMacosTarget { @@1 resources?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginMacosTarget { @@2 debug: ProjectPluginCommand;
 [project] interface ProjectPluginMacosTarget { @@2 output: "app";
 [project] interface ProjectPluginMacosTarget { @@2 release?: ProjectPluginCommand;

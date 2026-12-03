@@ -235,6 +235,9 @@ command shape writing an app bundle. The shipped Godot plugin declares:
     "debug": ["godot", "--headless", "--path", "{root}", "--export-debug", "macOS", "{output}"],
     "release": ["godot", "--headless", "--path", "{root}", "--export-release", "macOS", "{output}"],
     "output": "app"
+  },
+  "resources": {
+    "override.cfg": "[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"{bundleId}\"\n"
   }
 }
 ```
@@ -251,6 +254,11 @@ entitlements and hardened runtime the export signed it with, and launches it.
   `Contents/MacOS`. A bundle that is a symbolic link, or whose `Info.plist` or
   executable resolves outside it, refuses. Code nested in the bundle keeps the signature the command
   gave it.
+- `resources` is optional: at most 4 files that Stim writes into
+  `Contents/Resources` before it signs the bundle. Each key is a plain file
+  name, and each value is the file's text, at most 4096 characters, with every
+  `{bundleId}` replaced by the workspace's bundle id. A file the export already
+  wrote there refuses.
 - Stim checks the `release` list but builds only `debug`.
 - The build is never cached and never runs on a build machine, and the app
   runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
@@ -260,10 +268,13 @@ entitlements and hardened runtime the export signed it with, and launches it.
   macOS target.
 - For Godot, the project needs an export preset named `macOS` with
   `application/bundle_identifier` set, the macOS export template, and
-  `rendering/textures/vram_compression/import_etc2_astc=true`. Godot keeps
-  `user://` in `~/Library/Application Support/Godot/app_userdata/<name>`
-  whatever the bundle id, so worktrees of one game share it unless the
-  project sets `application/config/use_custom_user_dir`.
+  `rendering/textures/vram_compression/import_etc2_astc=true`. Godot picks
+  `user://` from the project name, not the bundle id, so the plugin's
+  `override.cfg`, which Godot reads next to the exported `.pck`, sets
+  `application/config/custom_user_dir_name` to the workspace's bundle id: each
+  worktree keeps its saves in `~/Library/Application Support/<bundle id>`,
+  apart from the others and from an installed copy. `stim worktree remove`
+  leaves that folder, as it leaves a Swift package app's data.
 
 The rules for the manifest:
 
@@ -493,9 +504,10 @@ cleanOutput(dir, { dryRun }) {
 
 Name `godot` in `plugins` and run Stim from the folder that holds
 `project.godot`. `stim status` names it a Godot project, `stim android`
-exports it and runs it on the workspace's emulator, and `stim ios`, `stim macos`
-and `stim start` refuse with a message that names Godot. What the project and
-the machine need:
+exports it and runs it on the workspace's emulator, `stim macos` exports it
+and runs it on this Mac (what that needs is in
+[A macOS build](#a-macos-build)), and `stim ios` and `stim start` refuse with a
+message that names Godot. What the project and the machine need for Android:
 
 - An export preset named `Android` in `export_presets.cfg`, with
   `package/unique_name` set and the `arm64-v8a` architecture on. Commit that

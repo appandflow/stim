@@ -43,6 +43,12 @@ export interface ProjectPluginMacosTarget {
      */
     output: 'app';
   };
+  /**
+   * Files Stim writes into `Contents/Resources` of the app before it signs it, at most 4: each key is a plain file
+   * name the export does not write, and each value is the file's text, at most 4096 characters, where every
+   * `{bundleId}` becomes the workspace's bundle id.
+   */
+  resources?: Readonly<Record<string, string>>;
 }
 
 /** The iOS target of a project plugin, `kinds.project` 2 only: an empty object. The plugin's `module` builds it. */
@@ -504,7 +510,7 @@ function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMac
   if (!isJsonObject(macos) || !isJsonObject(macos.build))
     return { error: `${at} must be an object with a build object` };
   const { build } = macos;
-  const unknown = unknownKey(macos, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
+  const unknown = unknownKey(macos, ['build', 'resources']) ?? unknownKey(build, ['debug', 'release', 'output']);
   if (unknown !== undefined)
     return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}` };
   if (build.output !== 'app')
@@ -513,8 +519,25 @@ function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMac
   if ('error' in debug) return debug;
   const release = build.release === undefined ? null : readCommand(build.release, `${at}.build.release`, 'app bundle');
   if (release && 'error' in release) return release;
+  const { resources } = macos;
+  const files: Record<string, string> = {};
+  if (resources !== undefined) {
+    const entries = isJsonObject(resources) ? Object.entries(resources) : [];
+    if (entries.length === 0 || entries.length > 4)
+      return { error: `${at}.resources must be an object of 1 to 4 files` };
+    for (const [name, text] of entries) {
+      if (!MODULE_SEGMENT.test(name) || typeof text !== 'string' || text.length > 4096)
+        return {
+          error: `${at}.resources holds ${JSON.stringify(name)}; each key is a plain file name and each value a string of at most 4096 characters`,
+        };
+      files[name] = text;
+    }
+  }
   return {
-    target: { build: { debug: debug.command, ...(release ? { release: release.command } : {}), output: 'app' } },
+    target: {
+      build: { debug: debug.command, ...(release ? { release: release.command } : {}), output: 'app' },
+      ...(resources === undefined ? {} : { resources: files }),
+    },
   };
 }
 

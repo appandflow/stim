@@ -67,6 +67,9 @@
               "{output}"
             ],
             "output": "app"
+          },
+          "resources": {
+            "override.cfg": "[application]\nconfig/use_custom_user_dir=true\nconfig/custom_user_dir_name=\"{bundleId}\"\n"
           }
         }
       }

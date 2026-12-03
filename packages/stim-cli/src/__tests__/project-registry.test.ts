@@ -427,6 +427,18 @@ test.each([
     /macos holds "sign", which this stim does not know; stim engine update moves to a newer stim/,
   ],
   [
+    'a macOS resource named with a path',
+    { ...godot, targets: { macos: { build: { debug: exportApp, output: 'app' }, resources: { '../x.cfg': '' } } } },
+    { project: 2 },
+    /macos\.resources holds "\.\.\/x\.cfg"; each key is a plain file name/,
+  ],
+  [
+    'a macOS resource that is not text',
+    { ...godot, targets: { macos: { build: { debug: exportApp, output: 'app' }, resources: { 'x.cfg': 7 } } } },
+    { project: 2 },
+    /macos\.resources holds "x\.cfg"; each key is a plain file name and each value a string/,
+  ],
+  [
     'a target this Stim does not build under kinds.project 2',
     { ...godot, targets: { windows: {} } },
     { project: 2 },

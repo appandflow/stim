@@ -25,7 +25,7 @@ async function isFile(path: string): Promise<boolean> {
 export function pluginMacosProject(
   root: string,
   plugin: { id: string; name: string; package: string; dir: string },
-  { build }: ProjectPluginMacosTarget,
+  { build, resources = {} }: ProjectPluginMacosTarget,
 ): MacosProject {
   const local = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   return {
@@ -127,6 +127,24 @@ export function pluginMacosProject(
                 `The app the plugin ${plugin.package} built links ${file} outside its bundle.`,
                 `Make ${manifest} write ${file} as a regular file inside the app bundle.`,
               );
+          }
+          const folder = join(bundle, 'Contents', 'Resources');
+          if (Object.keys(resources).length) {
+            await fs.mkdir(folder, { recursive: true });
+            if (!`${await fs.realpath(folder)}${sep}`.startsWith(inside))
+              throw failure(
+                `The app the plugin ${plugin.package} built links Contents/Resources outside its bundle.`,
+                `Make ${manifest} write Contents/Resources as a folder inside the app bundle.`,
+              );
+          }
+          for (const [name, text] of Object.entries(resources)) {
+            const file = join(folder, name);
+            if (await fs.lstat(file).catch(() => null))
+              throw failure(
+                `The app the plugin ${plugin.package} built already holds Contents/Resources/${name}, which the plugin writes there itself.`,
+                `Remove ${name} from the ${plugin.name} export, or update the plugin ${plugin.package}.`,
+              );
+            await fs.writeFile(file, text.replaceAll('{bundleId}', bundleId), { flag: 'wx' });
           }
           const entitlements = () =>
             getExecutor()

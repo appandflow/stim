@@ -345,9 +345,19 @@ release like the other two.
   or refuse when `remote.devicePoolDisabled` excludes `local`, and `--remote
 local` still launches. macOS uses the first entry with a macOS target, as iOS
   does, and a Swift package in the same root keeps its own macOS build. The
-  macOS-only manifest needs no `module`. These are choices of the pull request
-  for [#6784](https://github.com/appandflow/stim/issues/6784) under the
-  maintainer decision quoted in LLP 0014.
+  macOS-only manifest needs no `module`. An optional `targets.macos.resources`
+  names at most 4 plain file names whose text, at most 4096 characters with
+  `{bundleId}` replaced by the workspace's bundle id, Stim writes into
+  `Contents/Resources` before signing, refusing a file the export wrote. It
+  exists because Godot picks `user://` from the project name, not the bundle
+  id: the Godot plugin writes an `override.cfg`, which Godot reads next to the
+  exported `.pck`, setting `application/config/custom_user_dir_name` to the
+  bundle id, so worktrees of one game keep separate saves the way a Swift
+  package app's data follows its bundle id. `XDG_DATA_HOME` is ignored by
+  Godot on macOS, no command-line flag sets the folder, and a per-launch
+  `HOME` would move every other path the game reads. These are choices of the
+  pull request for [#6784](https://github.com/appandflow/stim/issues/6784)
+  under the maintainer decision quoted in LLP 0014.
 - For version 1 and manifest-only Android targets, a match yields an
   operation to a bundled integration that serves it in the same root.
 - A target key or field this Stim does not know rejects the manifest. A

@@ -37,6 +37,14 @@ else if (mode === 'symlinked-contents') {
   mkdirSync(macos, { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict>' + keys + '</dict></plist>\\n');
   const file = join(macos, executable);
+  if (mode === 'symlinked-resources') {
+    mkdirSync(join(root, '..', 'outside'));
+    symlinkSync(join(root, '..', 'outside'), join(app, 'Contents', 'Resources'));
+  }
+  if (mode === 'resource-exists') {
+    mkdirSync(join(app, 'Contents', 'Resources'));
+    writeFileSync(join(app, 'Contents', 'Resources', 'stim.cfg'), 'shipped');
+  }
   if (mode === 'sandboxed') copyFileSync('/usr/bin/true', file);
   else writeFileSync(file, '#!/bin/sh\\necho "FIXTURE ready"\\ntrap "exit 0" TERM\\nwhile :; do sleep 1; done\\n');
   chmodSync(file, 0o755);
@@ -73,6 +81,7 @@ beforeEach(() => {
           targets: {
             macos: {
               build: { debug: [process.execPath, join(plugin, 'export.mjs'), '{root}', '{output}'], output: 'app' },
+              resources: { 'stim.cfg': 'bundle={bundleId}\n' },
             },
           },
         },
@@ -120,6 +129,9 @@ test.skipIf(process.platform !== 'darwin')(
       expect(record.bundle).toBe(join(realpathSync(macosDir(root)), 'fixture-game.app'));
       expect(record.executable).toBe(join(record.bundle, 'Contents', 'MacOS', 'Fixture Game'));
       expect(readFileSync(join(record.bundle, 'Contents', 'Info.plist'), 'utf8')).toContain(bundleId);
+      expect(readFileSync(join(record.bundle, 'Contents', 'Resources', 'stim.cfg'), 'utf8')).toBe(
+        `bundle=${bundleId}\n`,
+      );
       await real.runFileAsync('codesign', ['--verify', '--strict', record.bundle], { timeoutMs: 30_000 });
       expect(inspectProcessIdentity(app)).toBe('same');
 
@@ -203,6 +215,12 @@ describe.skipIf(process.platform !== 'darwin')('a plugin export that is not a we
     ],
     ['is a symbolic link to another app', 'symlinked-output', /wrote a symbolic link at /],
     ['links its Contents to another app', 'symlinked-contents', /links Contents\/Info\.plist outside its bundle/],
+    ['already holds a resource the plugin writes', 'resource-exists', /already holds Contents\/Resources\/stim\.cfg/],
+    [
+      'links its Contents/Resources to a folder outside it',
+      'symlinked-resources',
+      /links Contents\/Resources outside its bundle/,
+    ],
   ])(
     'refuses an export that %s, and leaves every file outside the workspace state as it was',
     async (_, mode, message) => {
@@ -214,6 +232,7 @@ describe.skipIf(process.platform !== 'darwin')('a plugin export that is not a we
       ).rejects.toMatchObject({ code: 'STIM_BUILD_FAILED', message: expect.stringMatching(message) });
       expect(snapshot()).toEqual(before);
       expect(before.signed).toBe(false);
+      expect(existsSync(join(dir, 'outside', 'stim.cfg'))).toBe(false);
     },
   );
 });
