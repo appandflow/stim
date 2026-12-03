@@ -631,7 +631,7 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
       body: () => `STIM_BAD_ARG / STIM_NO_PROJECT
   The command refused before doing anything: an unusable --wait value, a known
   setting with the wrong type ("Invalid <key> setting <value>. Expected <shape>."
-  -- \`guide settings\` names the type each key takes), an invalid
+  -- the \`stim guide settings\` section for the key names its type), an invalid
   Metro tunnel setting, \`stim macos\` with macos.product or macos.infoPlist
   unset (set both explicitly in .stim.json; see \`stim guide macos\`),
   \`stim macos --remote eas|proxy|auto\` (name a hosting Mac instead),

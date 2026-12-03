@@ -136,8 +136,9 @@ they hold: this checkout's last build, then this checkout's dependency install
 or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
 device or app and --remote-build <machine> for the build. A project plugin's
-macOS app always builds and runs here: auto and remote launch it here, and
-remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
+macOS app always builds and runs here: auto and remote launch it here (or
+refuse with STIM_HOSTING_REFUSED when remote.devicePoolDisabled excludes
+local), and remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -264,8 +265,10 @@ const IOS = `IOS SETTINGS
                         --remote: "local" here, even when a lower layer says
                         otherwise; "auto" here, and on an approved Mac from
                         remote.machines when this machine is full or busy;
-                        "remote" on the first approved Mac in remote.machines
-                        order with room, here only when none takes it;
+                        "remote" on an approved Mac with room: the one the
+                        build preference names (--remote-build,
+                        STIM_REMOTE_BUILD or remote.build) first, then
+                        remote.machines order, here only when none takes it;
                         "remote-only" the same but never here; a named
                         approved Mac exactly that Mac; "proxy" or "eas" a
                         remote device backend. Unset runs here. A --device run
@@ -615,9 +618,12 @@ const PROJECT = `MACOS, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
   macos.remote          where stim macos launches the app, with the words of
                         ios.remote except "eas" and "proxy": "local" here;
                         "auto" here unless this machine is busy, then an
-                        approved Mac in remote.machines; "remote" on the
-                        first approved Mac in order with room, here only when
-                        none takes it; "remote-only" the same but never here,
+                        approved Mac in remote.machines; "remote" on an
+                        approved Mac with room: the one the build preference
+                        names (--remote-build, STIM_REMOTE_BUILD or
+                        remote.build) first, then remote.machines order, here
+                        only when none takes it; the build itself follows
+                        remote.build (stim guide settings builds); "remote-only" the same but never here,
                         which keeps the app from taking focus on this Mac; a
                         named Mac exactly that Mac. The --remote flag
                         overrides it. A recorded hosted app keeps its Mac
@@ -2028,7 +2034,7 @@ config file that is not a valid JSON object. It skips the \`projects\`
 registry, where an entry for a deleted checkout is normal and \`gc\` owns the
 cleanup.
 
-${REMOTE_INTRO} Agents never set STIM_ACCESS_TICKET or approve requests; see stim guide settings setup.`,
+${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET or approve requests; see stim guide settings setup.`,
   sections: {
     ios: {
       summary:
