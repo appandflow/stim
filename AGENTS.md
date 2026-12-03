@@ -432,6 +432,13 @@ Rendered guide and skill sizes are budgeted in bytes in
 raises the number deliberately in the same pull request. Lower a budget only
 when a change already shrinks that guide.
 
+A pull request that changes `guide agent`, the skill or a printed remedy agents
+act on runs the affected `packages/agent-eval` cases with `--agent claude
+--trials 3` and puts the results table in the pull request. One that adds an
+agent-facing workflow or safety rule adds a case, or says in the pull request
+why code cannot grade it. Use one agent and the default `--max-runs 12`; the
+whole suite runs before a stable release (`RELEASE.md`).
+
 When adding or changing a user-facing feature, update the affected website
 pages under `website/docs/` and their command examples alongside the CLI guides.
 Include a copyable agent prompt when it helps users try the feature. Keep
