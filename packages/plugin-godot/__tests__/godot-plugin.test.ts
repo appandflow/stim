@@ -104,25 +104,63 @@ describe.skipIf(process.platform === 'win32')('the Godot doctor', () => {
     expect(await doctor()).toEqual([]);
   });
 
-  test('the templates folder is named by the version without its build name, a .mono build included', async () => {
+  test('a godot that runs but reports no version is named as such, not as missing from PATH', async () => {
     presets({ name: 'Android', platform: 'Android' });
-    godotPrints('4.4.1.stable.mono.official.49a5bc7b6');
-    installTemplates('4.4.1.stable.mono', ['android_debug.apk', 'android_release.apk']);
+    writeFileSync(join(bin, 'godot'), '#!/bin/sh\nexit 3\n');
+    chmodSync(join(bin, 'godot'), 0o755);
+    expect(await doctor()).toEqual([
+      expect.objectContaining({
+        code: 'godot-binary',
+        title: 'godot --version did not report a Godot version',
+        detail: expect.stringContaining('godot --version exited with 3'),
+      }),
+    ]);
+  });
+
+  test.each([
+    { build: 'a .mono build', version: '4.4.1.stable.mono.official.49a5bc7b6', folder: '4.4.1.stable.mono' },
+    {
+      build: 'a double-precision build',
+      version: '4.7.2.stable.double.custom_build.ed1daf0bf',
+      folder: '4.7.2.stable.double',
+    },
+  ])('the templates folder is named by the version without its build name, for $build', async ({ version, folder }) => {
+    presets({ name: 'Android', platform: 'Android' });
+    godotPrints(version);
+    installTemplates(folder, ['android_debug.apk', 'android_release.apk']);
     expect(await codes()).toEqual([]);
   });
 
   test.each([
     {
-      case: 'a custom template',
-      options: ['custom_template/debug="/opt/t.apk"', 'gradle_build/use_gradle_build=false'],
-      found: [],
+      case: 'custom templates for both modes that exist',
+      options: (t: string) => [`custom_template/debug="${t}"`, `custom_template/release="${t}"`],
+      lacks: [],
     },
-    { case: 'a Gradle build', options: ['gradle_build/use_gradle_build=true'], found: [] },
-    { case: 'the installed templates', options: ['custom_template/debug=""'], found: ['godot-templates'] },
-  ])('an Android preset exported with $case needs the installed templates only then', async ({ options, found }) => {
-    presets({ name: 'Android', platform: 'Android', options });
+    {
+      case: 'a custom release template only, which leaves debug to the installed template',
+      options: (t: string) => [`custom_template/debug=""`, `custom_template/release="${t}"`],
+      lacks: ['which lacks android_debug.apk.'],
+    },
+    {
+      case: 'a custom template that is not on this machine',
+      options: (t: string) => [`custom_template/debug="${t}.gone"`, `custom_template/release="${t}"`],
+      lacks: ['t.apk.gone'],
+    },
+    { case: 'a Gradle build', options: () => ['gradle_build/use_gradle_build=true'], lacks: [] },
+    {
+      case: 'the installed templates',
+      options: () => ['custom_template/debug=""'],
+      lacks: ['which lacks android_debug.apk, android_release.apk.'],
+    },
+  ])('an Android preset exported with $case', async ({ options, lacks }) => {
+    const custom = join(root, 't.apk');
+    writeFileSync(custom, '');
+    presets({ name: 'Android', platform: 'Android', options: options(custom) });
     godotPrints('4.7.2.stable.official.ed1daf0bf');
-    expect(await codes()).toEqual(found);
+    expect(await doctor()).toEqual(
+      lacks.map((part) => expect.objectContaining({ code: 'godot-templates', detail: expect.stringContaining(part) })),
+    );
   });
 
   test('a project with no Android or macOS preset, or one under another name, reports the preset', async () => {
@@ -171,6 +209,22 @@ describe.skipIf(process.platform === 'win32')('the Godot doctor', () => {
       version: '4.7.2',
       lines: ['[rendering]', 'renderer/rendering_method.mobile="gl_compatibility"'],
       found: false,
+    },
+    {
+      case: 'an Android override of the Compatibility renderer',
+      version: '4.7.2',
+      lines: ['[rendering]', 'renderer/rendering_method.android="gl_compatibility"'],
+      found: false,
+    },
+    {
+      case: 'an Android override of Forward+ over a Compatibility mobile renderer',
+      version: '4.7.2',
+      lines: [
+        '[rendering]',
+        'renderer/rendering_method.mobile="gl_compatibility"',
+        'renderer/rendering_method.android="forward_plus"',
+      ],
+      found: true,
     },
     { case: 'Godot 4.8, which fixed it', version: '4.8', lines: [], found: false },
     { case: 'Godot 4.4, the first with frame pacing', version: '4.4', lines: [], found: true },

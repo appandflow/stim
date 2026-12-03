@@ -1,14 +1,16 @@
 /** @import { ProjectPluginFinding, ProjectPluginHost, ProjectPluginTargets } from 'stim/plugin' */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 // The doctor call and the host.exec it awaits share Stim's 30-second member limit.
 const VERSION_TIMEOUT_MS = 20_000;
-// `godot --version` prints <major>.<minor>[.<patch>].<status>[.mono].<build>[.<hash>]; the export templates folder is
-// named by the part before the build name (Godot's GODOT_VERSION_FULL_CONFIG).
-const GODOT_VERSION = /^(\d+)\.(\d+)(?:\.\d+)?\.[a-z]+\d*(?:\.mono)?(?=\.)/m;
-const TEMPLATES = { Android: ['android_debug.apk', 'android_release.apk'], macOS: ['macos.zip'] };
+// `godot --version` prints <major>.<minor>[.<patch>].<status>[.mono][.double].<build>[.<hash>]; the export templates
+// folder is named by the part before the build name (Godot's GODOT_VERSION_FULL_CONFIG).
+const GODOT_VERSION = /^(\d+)\.(\d+)(?:\.\d+)?\.[a-z]+\d*(?:\.mono)?(?:\.double)?(?=\.)/m;
+const MODES = /** @type {const} */ (['debug', 'release']);
+/** @type {Record<'Android' | 'macOS', (mode: 'debug' | 'release') => string>} */
+const TEMPLATE = { Android: (mode) => `android_${mode}.apk`, macOS: () => 'macos.zip' };
 // The Android frame pacing setting (Swappy) exists from Godot 4.4, on by default; godotengine/godot#121035 is its black
 // screen on the Android Emulator, fixed in 4.8.
 const FRAME_PACING_MINORS = { first: 4, last: 7 };
@@ -16,7 +18,7 @@ const EDITOR_PROJECT_EXPORT = "the Godot editor's Project > Export";
 
 /**
  * The `key=value` lines of a Godot config file (`project.godot`, `export_presets.cfg`) by section, each value as written
- * with the quotes of a string removed. Lines inside a multi-line value are skipped. Null when the file cannot be read.
+ * with the quotes of a string removed. Null when the file cannot be read.
  * @param {string} path
  * @returns {Map<string, Map<string, string>> | null}
  */
@@ -47,8 +49,8 @@ function readConfig(path) {
 }
 
 /**
- * The export presets of `export_presets.cfg` in `root`, with whether Godot exports each from its installed templates:
- * not with a custom template or an Android Gradle build.
+ * The export presets of `export_presets.cfg` in `root`, with the template Godot exports each mode from: the custom
+ * template the preset names for that mode, else the installed one. An Android Gradle build uses neither.
  * @param {string} root
  */
 function exportPresets(root) {
@@ -57,12 +59,19 @@ function exportPresets(root) {
   return [...config].flatMap(([name, values]) => {
     if (!/^preset\.\d+$/.test(name)) return [];
     const options = config.get(`${name}.options`);
-    const custom = ['custom_template/debug', 'custom_template/release'].some((key) => options?.get(key));
+    const gradle = options?.get('gradle_build/use_gradle_build') === 'true';
+    /** @param {string} path */
+    const inProject = (path) => (isAbsolute(path) ? path : join(root, path.replace(/^res:\/\//, '')));
     return [
       {
         name: values.get('name') ?? '',
         platform: values.get('platform') ?? '',
-        installedTemplates: !custom && options?.get('gradle_build/use_gradle_build') !== 'true',
+        templates: gradle
+          ? []
+          : MODES.map((mode) => {
+              const custom = options?.get(`custom_template/${mode}`);
+              return { mode, custom: custom ? inProject(custom) : null };
+            }),
       },
     ];
   });
@@ -72,21 +81,51 @@ function exportPresets(root) {
 const firstLine = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /**
- * The version of `godot` on PATH, or why it cannot be read.
+ * `godot` as the build commands run it: the bare name, except on Windows, where a program in the working folder (the
+ * project) would come before PATH, so the first `godot` with a PATHEXT extension in a PATH folder. Null when Windows
+ * has none.
+ */
+function godotProgram() {
+  if (process.platform !== 'win32') return 'godot';
+  const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key.toUpperCase(), value]));
+  const extensions = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
+  for (const folder of (env.PATH ?? '').split(delimiter)) {
+    const dir = folder.replace(/^"(.*)"$/, '$1');
+    if (!isAbsolute(dir)) continue;
+    for (const extension of extensions) {
+      const candidate = join(dir, `godot${extension}`);
+      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
+    }
+  }
+  return null;
+}
+
+/** @param {unknown} error */
+const notFound = (error) =>
+  (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') || /\bENOENT\b/.test(firstLine(error));
+
+/**
+ * The version of `godot` on PATH, or why it cannot be read: `missing` when no `godot` is on PATH.
  * @param {ProjectPluginHost} host
- * @returns {Promise<{ major: number, minor: number, full: string } | { problem: string }>}
+ * @returns {Promise<{ major: number, minor: number, full: string } | { problem: string, missing: boolean }>}
  */
 async function godotVersion(host) {
+  const program = godotProgram();
+  if (!program) return { problem: 'no godot program is in a PATH folder', missing: true };
   let ran;
   try {
-    ran = await host.exec('godot', ['--version'], { timeoutMs: VERSION_TIMEOUT_MS });
+    ran = await host.exec(program, ['--version'], { timeoutMs: VERSION_TIMEOUT_MS });
   } catch (error) {
     host.signal.throwIfAborted();
-    return { problem: `godot --version failed: ${firstLine(error)}` };
+    return { problem: `godot --version failed: ${firstLine(error)}`, missing: notFound(error) };
   }
-  if (ran.code !== 0) return { problem: `godot --version exited with ${ran.code ?? 'a signal'}` };
+  if (ran.code !== 0) return { problem: `godot --version exited with ${ran.code ?? 'a signal'}`, missing: false };
   const match = GODOT_VERSION.exec(ran.stdout);
-  if (!match) return { problem: `godot --version printed no Godot version: ${ran.stdout.trim().split('\n')[0] ?? ''}` };
+  if (!match)
+    return {
+      problem: `godot --version printed no Godot version: ${ran.stdout.trim().split('\n')[0] ?? ''}`,
+      missing: false,
+    };
   return { major: Number(match[1]), minor: Number(match[2]), full: match[0] };
 }
 
@@ -141,7 +180,7 @@ async function godotDoctor(host) {
     findings.push({
       code: 'godot-binary',
       level: 'cost',
-      title: 'Godot is not on PATH',
+      title: version.missing ? 'Godot is not on PATH' : 'godot --version did not report a Godot version',
       detail: `stim android and stim macos run godot from PATH to export this project; ${version.problem}.`,
       fix: 'Install Godot 4 and put its binary on PATH as godot; on macOS, brew install --cask godot does both.',
     });
@@ -159,13 +198,23 @@ async function godotDoctor(host) {
   }
 
   const dir = join(templatesDir(), version.full);
-  const missing = [
-    ...new Set(
-      served.flatMap((platform) =>
-        ofPlatform(platform).some((preset) => preset.installedTemplates) ? TEMPLATES[platform] : [],
-      ),
-    ),
-  ].filter((file) => !existsSync(join(dir, file)));
+  const used = served.flatMap((platform) =>
+    ofPlatform(platform).flatMap((preset) => preset.templates.map((template) => ({ ...template, platform }))),
+  );
+  const missing = [...new Set(used.flatMap((use) => (use.custom ? [] : [TEMPLATE[use.platform](use.mode)])))].filter(
+    (file) => !existsSync(join(dir, file)),
+  );
+  const missingCustom = [...new Set(used.flatMap((use) => (use.custom ? [use.custom] : [])))].filter(
+    (path) => !existsSync(path),
+  );
+  if (missingCustom.length)
+    findings.push({
+      code: 'godot-templates',
+      level: 'cost',
+      title: 'A custom export template of this project is missing',
+      detail: `An export preset names a custom template that is not on this machine: ${missingCustom.join(', ')}.`,
+      fix: `Put the template there, or clear Custom Template in ${EDITOR_PROJECT_EXPORT} to use the installed templates.`,
+    });
   if (missing.length)
     findings.push({
       code: 'godot-templates',
@@ -176,7 +225,11 @@ async function godotDoctor(host) {
     });
 
   const project = readConfig(join(host.root, 'project.godot'));
-  const renderer = project?.get('rendering')?.get('renderer/rendering_method.mobile') ?? 'mobile';
+  const rendering = project?.get('rendering');
+  const renderer =
+    rendering?.get('renderer/rendering_method.android') ??
+    rendering?.get('renderer/rendering_method.mobile') ??
+    'mobile';
   const pacing = project?.get('display')?.get('window/frame_pacing/android/enable_frame_pacing');
   if (
     served.includes('Android') &&
@@ -190,7 +243,7 @@ async function godotDoctor(host) {
       level: 'cost',
       title: `Godot ${version.major}.${version.minor} shows a black screen on Stim's Android emulator`,
       detail:
-        'With the Mobile renderer and Android frame pacing on, Godot 4.7 and earlier cannot present on the Android Emulator (godotengine/godot#121035, fixed in 4.8), and stim android still reports the launch alive.',
+        'With the Forward+ or Mobile renderer and Android frame pacing on, Godot 4.4 to 4.7 cannot present on the Android Emulator (godotengine/godot#121035, fixed in 4.8), and stim android still reports the launch alive.',
       fix: 'Set display/window/frame_pacing/android/enable_frame_pacing=false in Project Settings, or use the Compatibility renderer.',
     });
   return findings;

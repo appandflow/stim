@@ -14,7 +14,7 @@ package's module, `godot-plugin.mjs`, runs only for `stim doctor` in a Godot
 project: it reports a missing `godot` or one that is not Godot 4, missing
 export templates of that version, a missing or misnamed `Android` or `macOS`
 export preset, and the Android frame pacing setting that leaves Stim's
-emulator on a black screen with Godot 4.7 and earlier.
+emulator on a black screen with Godot 4.4 to 4.7.
 
 Install it once on each machine that runs Godot projects, including CI
 hosts. `stim plugin add` installs the package into a folder Stim owns and

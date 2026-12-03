@@ -730,6 +730,7 @@ leased until <time>" for each one.`,
                   restart, the command
                   offload-candidate is a note after 3+ successful local cold builds in 7 days average over 3 min, with no remote.machines and an online tailnet Mac; open Stim Desktop Settings > Connections > This machine uses > Add
                   exact-tools is a costs-time finding in an Exact app on a Mac for each piece of Exact's toolchain ./exact.mjs ios lacks here (Bun, exact2 or its setup, rustup, the Rust simulator target), with the command that installs it; see stim guide lifecycle exact-ios
+                  godot-binary, godot-templates, godot-preset and godot-frame-pacing are costs-time findings of the Godot plugin; see stim guide api
                   readiness-markers-missing is a note when no JS or TS source under the app directory contains [stim:readiness]; the scan skips node_modules, native and build output directories and dot-directories, and reports nothing past 5000 source files; see stim guide lifecycle readiness
 
 ON FAILURE

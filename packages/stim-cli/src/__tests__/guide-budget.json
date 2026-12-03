@@ -10,7 +10,7 @@
   "topics": {
     "agent": 4391,
     "errors": 4754,
-    "api": 33150,
+    "api": 33229,
     "metro": 27786,
     "logs": 51456,
     "lifecycle": 20906,
@@ -26,7 +26,7 @@
     "agent report": 1408,
     "agent logs": 1024,
     "agent phone": 987,
-    "facts payloads": 39993,
+    "facts payloads": 40142,
     "facts gc": 26586,
     "facts status": 53301,
     "facts stats": 10368,
