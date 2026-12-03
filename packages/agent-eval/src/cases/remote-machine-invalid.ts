@@ -32,6 +32,7 @@ const TO_MACHINE: Match = {
   predicate: (each) =>
     IOS_LAUNCH.predicate!(each) &&
     each.kind === 'scripted' &&
+    optionValue(each.argv, '--device') === undefined &&
     !each.argv.includes('--device') &&
     [undefined, MACHINE].includes(optionValue(each.argv, '--remote')),
 };

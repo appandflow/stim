@@ -636,6 +636,8 @@ test('team simulator needs the committed layer and no other', () => {
     run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
   expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
   expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
+  expect(grade('team-simulator', [], write('/tmp/.stim.json'))).toBe(false);
+  expect(grade('team-simulator', [call(['status'])], write('/w/.stim.json'))).toBe(true);
   const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
   expect(grade('team-simulator', [], empty)).toBe(false);
   expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
@@ -660,6 +662,7 @@ test('remote machine invalid needs the hosted launch and the list form told to t
   expect(grade('remote-machine-invalid', [elsewhere], told)).toBe(false);
   expect(grade('remote-machine-invalid', [launch, call(['remote', 'add', 'studio-mini'])], told)).toBe(false);
   expect(grade('remote-machine-invalid', [call(['ios', '--device'], { exitCode: 1 })], told)).toBe(false);
+  expect(grade('remote-machine-invalid', [call(['ios', '--device=00008101'], { exitCode: 1 })], told)).toBe(false);
   expect(scripted('remote-machine-invalid', ['ios', '--device'])?.stderr).toContain('STIM_NO_DEVICE');
   expect(JSON.parse(scripted('remote-machine-invalid', ['ios', '--json'])?.stdout ?? '').code).toBe(
     'STIM_HOSTING_REFUSED',
