@@ -525,11 +525,18 @@ function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMac
     const entries = isJsonObject(resources) ? Object.entries(resources) : [];
     if (entries.length === 0 || entries.length > 4)
       return { error: `${at}.resources must be an object of 1 to 4 files` };
+    const folded = new Set<string>();
     for (const [name, text] of entries) {
       if (!MODULE_SEGMENT.test(name) || typeof text !== 'string' || text.length > 4096)
         return {
           error: `${at}.resources holds ${JSON.stringify(name)}; each key is a plain file name and each value a string of at most 4096 characters`,
         };
+      const key = name.normalize('NFC').toLowerCase();
+      if (folded.has(key))
+        return {
+          error: `${at}.resources holds ${JSON.stringify(name)} and another name that differs only in case or Unicode form; macOS folders treat them as one file`,
+        };
+      folded.add(key);
       files[name] = text;
     }
   }

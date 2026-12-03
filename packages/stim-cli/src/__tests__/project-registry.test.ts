@@ -433,6 +433,17 @@ test.each([
     /macos\.resources holds "\.\.\/x\.cfg"; each key is a plain file name/,
   ],
   [
+    'two macOS resources whose names differ only in case',
+    {
+      ...godot,
+      targets: {
+        macos: { build: { debug: exportApp, output: 'app' }, resources: { 'override.cfg': '', 'Override.cfg': '' } },
+      },
+    },
+    { project: 2 },
+    /macos\.resources holds "Override\.cfg" and another name that differs only in case/,
+  ],
+  [
     'a macOS resource that is not text',
     { ...godot, targets: { macos: { build: { debug: exportApp, output: 'app' }, resources: { 'x.cfg': 7 } } } },
     { project: 2 },

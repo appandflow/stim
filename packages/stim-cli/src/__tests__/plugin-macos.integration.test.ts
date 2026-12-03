@@ -1,6 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readMacosRecord } from '@stim-cli/core/state';
@@ -37,9 +46,22 @@ else if (mode === 'symlinked-contents') {
   mkdirSync(macos, { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict>' + keys + '</dict></plist>\\n');
   const file = join(macos, executable);
+  const outside = join(root, '..', 'outside');
   if (mode === 'symlinked-resources') {
-    mkdirSync(join(root, '..', 'outside'));
-    symlinkSync(join(root, '..', 'outside'), join(app, 'Contents', 'Resources'));
+    mkdirSync(outside);
+    symlinkSync(outside, join(app, 'Contents', 'Resources'));
+  }
+  if (mode === 'symlinked-signature') {
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'sentinel'), 'kept');
+    symlinkSync(outside, join(app, 'Contents', '_CodeSignature'));
+  }
+  if (mode === 'dangling') symlinkSync(join(outside, 'missing'), join(app, 'Contents', 'Resources'));
+  if (mode === '') {
+    mkdirSync(join(app, 'Contents', 'Resources', 'v1'), { recursive: true });
+    writeFileSync(join(app, 'Contents', 'Resources', 'v1', 'data'), 'data');
+    symlinkSync('v1', join(app, 'Contents', 'Resources', 'Current'));
+    symlinkSync('.', join(app, 'Contents', 'Resources', 'loop'));
   }
   if (mode === 'resource-exists') {
     mkdirSync(join(app, 'Contents', 'Resources'));
@@ -214,12 +236,26 @@ describe.skipIf(process.platform !== 'darwin')('a plugin export that is not a we
       /CFBundleExecutable that is a file in Contents\/MacOS: .*CFBundleExecutable/,
     ],
     ['is a symbolic link to another app', 'symlinked-output', /wrote a symbolic link at /],
-    ['links its Contents to another app', 'symlinked-contents', /links Contents\/Info\.plist outside its bundle/],
+    [
+      'links its Contents to another app',
+      'symlinked-contents',
+      /holds Contents, a symbolic link that resolves outside/,
+    ],
     ['already holds a resource the plugin writes', 'resource-exists', /already holds Contents\/Resources\/stim\.cfg/],
     [
       'links its Contents/Resources to a folder outside it',
       'symlinked-resources',
-      /links Contents\/Resources outside its bundle/,
+      /holds Contents\/Resources, a symbolic link/,
+    ],
+    [
+      'links its _CodeSignature to a folder outside it',
+      'symlinked-signature',
+      /holds Contents\/_CodeSignature, a symbolic link/,
+    ],
+    [
+      'holds a symbolic link to nothing',
+      'dangling',
+      /holds Contents\/Resources, a symbolic link that resolves outside the bundle or nowhere/,
     ],
   ])(
     'refuses an export that %s, and leaves every file outside the workspace state as it was',
@@ -233,6 +269,8 @@ describe.skipIf(process.platform !== 'darwin')('a plugin export that is not a we
       expect(snapshot()).toEqual(before);
       expect(before.signed).toBe(false);
       expect(existsSync(join(dir, 'outside', 'stim.cfg'))).toBe(false);
+      expect(existsSync(join(dir, 'outside', 'CodeResources'))).toBe(false);
+      if (mode === 'symlinked-signature') expect(readdirSync(join(dir, 'outside'))).toEqual(['sentinel']);
     },
   );
 });

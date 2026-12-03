@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { isAbsolute, join, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { throwIfCancelled } from '../cancellation.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
@@ -21,6 +21,20 @@ async function isFile(path: string): Promise<boolean> {
   return (await fs.stat(path).catch(() => null))?.isFile() ?? false;
 }
 
+async function linkOutside(dir: string, root: string): Promise<string | null> {
+  for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      const target = await fs.realpath(path).catch(() => null);
+      if (target === null || (target !== root && !target.startsWith(`${root}${sep}`))) return path;
+    } else if (entry.isDirectory()) {
+      const found = await linkOutside(path, root);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
 // @ref LLP 0014#use-fixed-invocations -- the manifest's program and argument list run as written, with no shell
 export function pluginMacosProject(
   root: string,
@@ -32,6 +46,7 @@ export function pluginMacosProject(
     async prepare(context, settings) {
       const configured = settingValueAt(settings, 'macos.arguments');
       const manifest = `the macOS build command in the package.json of the plugin ${plugin.package}`;
+      const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
       const recipe: MacosArtifactRecipe = {
         product: plugin.id,
         arguments: Array.isArray(configured) ? configured.filter((arg) => typeof arg === 'string') : [],
@@ -77,7 +92,6 @@ export function pluginMacosProject(
               `The macOS build command of the plugin ${plugin.package} (${executable}) ${run.code === null ? `was stopped by ${run.signal ?? 'a signal'}` : `exited with code ${run.code}`}.`,
               `Read the build output with stim logs --source build, fix the ${plugin.name} project or ${manifest}, then retry.`,
             );
-          const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
           const written = await fs.lstat(output).catch(() => null);
           if (!written?.isDirectory())
             throw failure(
@@ -119,24 +133,18 @@ export function pluginMacosProject(
         async stage(bin, bundle, bundleId, displayName) {
           await fs.rm(bundle, { recursive: true, force: true });
           await fs.rename(bin, bundle);
-          const inside = `${await fs.realpath(bundle)}${sep}`;
-          for (const file of [join('Contents', 'Info.plist'), join('Contents', 'MacOS', recipe.product)]) {
-            const path = await fs.realpath(join(bundle, file)).catch(() => '');
-            if (!path.startsWith(inside) || !(await isFile(path)))
-              throw failure(
-                `The app the plugin ${plugin.package} built links ${file} outside its bundle.`,
-                `Make ${manifest} write ${file} as a regular file inside the app bundle.`,
-              );
-          }
+          const real = await fs.realpath(bundle);
+          const escape = await linkOutside(bundle, real);
+          if (escape !== null)
+            throw failure(
+              `The app the plugin ${plugin.package} built holds ${relative(bundle, escape)}, a symbolic link that resolves outside the bundle or nowhere.`,
+              `Make ${manifest} write an app bundle whose links stay inside it.`,
+            );
+          for (const file of [join('Contents', 'Info.plist'), join('Contents', 'MacOS', recipe.product)])
+            if (!(await isFile(join(bundle, file))))
+              throw failure(`The app the plugin ${plugin.package} built has no file at ${file}.`, wrote);
           const folder = join(bundle, 'Contents', 'Resources');
-          if (Object.keys(resources).length) {
-            await fs.mkdir(folder, { recursive: true });
-            if (!`${await fs.realpath(folder)}${sep}`.startsWith(inside))
-              throw failure(
-                `The app the plugin ${plugin.package} built links Contents/Resources outside its bundle.`,
-                `Make ${manifest} write Contents/Resources as a folder inside the app bundle.`,
-              );
-          }
+          if (Object.keys(resources).length) await fs.mkdir(folder, { recursive: true });
           for (const [name, text] of Object.entries(resources)) {
             const file = join(folder, name);
             if (await fs.lstat(file).catch(() => null))
