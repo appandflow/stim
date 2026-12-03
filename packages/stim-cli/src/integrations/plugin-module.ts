@@ -541,16 +541,17 @@ function samePlugin(current: PluginMatch, plugin: PluginMatch): boolean {
 }
 
 /**
- * Whether a fresh read of the plugins and the markers at `root` still selects `plugin`, with its module, for Android or
- * macOS.
+ * Whether a fresh read of the plugins and the markers at `root` still selects `plugin`, with its module, for one of
+ * `operations`.
  */
-function selectedForTopLevel(plugin: PluginMatch, root: string): boolean {
+function selectedForTopLevel(plugin: PluginMatch, root: string, operations: readonly ('android' | 'macos')[]): boolean {
   const current = [...matchingProjectPlugins(root, bundledProjectIds(), true)];
   const android = current.find(({ project: { targets } }) => !targets?.ios || targets.android);
   const macos = current.find(({ project: { targets } }) => targets?.macos);
-  return [android?.project.targets?.android ? android : undefined, macos].some(
-    (match) => match !== undefined && samePlugin(match, plugin),
-  );
+  return [
+    operations.includes('android') && android?.project.targets?.android ? android : undefined,
+    operations.includes('macos') ? macos : undefined,
+  ].some((match) => match !== undefined && samePlugin(match, plugin));
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds
@@ -825,13 +826,14 @@ function pluginIosDoctorFor(
 /** The findings of `plugin`'s top-level `doctor`, in a fresh worker; none in a built-in project folder or without the member. */
 async function topLevelFindings(
   plugin: PluginMatch,
+  operations: readonly ('android' | 'macos')[],
   root: string,
   lexicalStart: string,
   operation: StimContext | undefined,
   deadline: number,
 ): Promise<Finding[]> {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor rereads the selection right before it loads a module
-  if (!selectedForTopLevel(plugin, root))
+  if (!selectedForTopLevel(plugin, root, operations))
     return [
       failureFinding(
         `The plugin ${plugin.package} cannot load`,
@@ -865,12 +867,12 @@ async function topLevelFindings(
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
 /**
  * The doctor of a plugin project at `root`: `ios`, the plugin serving iOS when the doctor checks iOS, runs its top-level
- * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin serving Android or macOS for the doctor, runs its
- * top-level `doctor` in a worker of its own.
+ * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin selected for the doctor's Android or macOS
+ * `operations`, runs its top-level `doctor` in a worker of its own.
  */
 export function pluginDoctorFor(
   ios: PluginMatch | null,
-  topLevel: PluginMatch | null,
+  topLevel: { plugin: PluginMatch; operations: readonly ('android' | 'macos')[] } | null,
   root: string,
   lexicalStart: string,
 ): ProjectDoctor {
@@ -882,7 +884,9 @@ export function pluginDoctorFor(
       // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a plugin's doctor calls share a deadline that leaves the report time to finish
       const deadline = remaining === undefined ? Infinity : performance.now() + remaining - REPORT_RESERVE_MS;
       return [
-        ...(topLevel ? await topLevelFindings(topLevel, root, lexicalStart, operation, deadline) : []),
+        ...(topLevel
+          ? await topLevelFindings(topLevel.plugin, topLevel.operations, root, lexicalStart, operation, deadline)
+          : []),
         ...(iosDoctor ? await iosDoctor.inspect(context, deadline) : []),
       ];
     },

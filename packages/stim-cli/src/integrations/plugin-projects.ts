@@ -416,11 +416,17 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
               doctorLoadsModule: true,
               doctor: async (operations) => {
                 const iosServed = ios && operations?.includes('ios') ? ios : null;
-                const topLevel =
-                  [
-                    operations?.includes('android') ? androidModule : undefined,
-                    operations?.includes('macos') ? macosModule : undefined,
-                  ].find((match) => match !== undefined && match.dir !== iosServed?.dir) ?? null;
+                const providers = { android: androidModule, macos: macosModule };
+                const selected = (['android', 'macos'] as const).filter(
+                  (served) =>
+                    operations?.includes(served) &&
+                    providers[served] !== undefined &&
+                    providers[served].dir !== iosServed?.dir,
+                );
+                const plugin = selected.length ? providers[selected[0]!] : undefined;
+                const topLevel = plugin
+                  ? { plugin, operations: selected.filter((served) => providers[served]?.dir === plugin.dir) }
+                  : null;
                 if (!iosServed && !topLevel) return { inspect: () => [] };
                 return (await import('./plugin-module.ts')).pluginDoctorFor(iosServed, topLevel, root, lexicalStart);
               },
