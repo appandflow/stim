@@ -138,8 +138,12 @@ stim android --remote run-mac`}
 
 Builds default to `remote.build=auto`. Devices and macOS apps run here unless
 you set `ios.remote`, `android.remote` or `macos.remote`, or pass `--remote`.
-Machines are tried in `remote.machines` order. Stop a running device before you
-switch its host.
+A build goes first to a machine that holds the exact finished app, then to one
+that last built this checkout, then to one with its dependencies or another
+checkout of the project. `remote.machines` order breaks ties. A device or macOS
+app goes first to the machine that `--remote-build`, `STIM_REMOTE_BUILD` or
+`remote.build` names, then to the others in `remote.machines` order. Stop a
+running device before you switch its host.
 
 ### Automatic machine pools
 
@@ -152,8 +156,8 @@ settings, where `local` means this machine. A named machine bypasses them.
 
 With `--remote auto`, a device runs here while this machine has a free device
 slot and normal memory, disk and load. Otherwise Stim asks each approved host
-and takes the first with room. If none has room, the run waits in the local
-queue.
+and takes the first with room in that order. If none has room, the run waits in
+the local queue.
 
 `remote.easFallback` can send that run to an EAS Simulator instead. EAS Simulator
 is billed, so it defaults to `false`. The session bills until `stim stop` or
