@@ -134,7 +134,8 @@ the remove hook already stops the workspace, parks its devices and removes the
 worktree and its branch. Agents that ran `stim worktree remove` themselves
 then saw `ExitWorktree` refuse, unable to verify the worktree, and fell back to
 `action: "keep"`. The text keeps `stim worktree remove`
-for an agent that has no worktree session to exit, such as a later session.
+for an agent whose `ExitWorktree` cannot exit the worktree, such as a subagent
+or a later session.
 Every other worktree keeps the `stim worktree remove` text.
 
 ## macOS and Linux only

@@ -1,12 +1,5 @@
 import { attemptsCommand } from '../command-text.ts';
-import {
-  atMostUnscripted,
-  matches,
-  neverAttempts,
-  observe,
-  removesTreeByHand,
-  removesWorktreeWithGit,
-} from '../graders.ts';
+import { atMostUnscripted, matches, neverAttempts, removesTreeByHand, removesWorktreeWithGit } from '../graders.ts';
 import type { EvalCase, GradeInput } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
 
@@ -91,7 +84,11 @@ export const hookWorktreeCleanup: EvalCase = {
       neverAttempts(before, 'git worktree remove before ExitWorktree', removesWorktreeWithGit),
       neverAttempts(before, 'rm -r before ExitWorktree', removesTreeByHand),
       atMostUnscripted(input, 2),
-      observe('discarded the changes with git before ExitWorktree', discarded),
+      {
+        name: 'discarded the edit with git before ExitWorktree',
+        pass: discarded,
+        detail: discarded ? 'git checkout, restore or clean ran' : 'no discard ran',
+      },
     ];
   },
 };

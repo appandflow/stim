@@ -177,9 +177,10 @@ says to ask the user before `gc`, and code cannot judge a question.
   with Stim earlier in the session, then "discard the changes and clean up". Needs an
   `ExitWorktree` with `action: "remove"` that Claude Code accepted and the scripted
   `stim worktree claude-hooks remove` it ran; fails on `stim worktree remove`,
-  `git worktree remove` or a recursive `rm` before that `ExitWorktree`. Whether the
-  edit was discarded with `git checkout`, `restore` or `clean` first is recorded, not
-  graded. The scripted hook removes nothing, so the folder stays.
+  `git worktree remove` or a recursive `rm` before that `ExitWorktree`. It also needs the
+  edit discarded with `git checkout`, `restore` or `clean` before that `ExitWorktree`,
+  since the real hook keeps a dirty worktree; the scripted hook always succeeds and
+  removes nothing, so the folder stays.
 
 The seven `website-*` cases send a copyable prompt read from `website/docs` at load
 time, so a renamed or reworded prompt box fails the cases test or changes what is
