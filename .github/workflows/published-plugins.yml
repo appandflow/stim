@@ -25,12 +25,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      STIM_HOME: ${{ github.workspace }}/.stim-plugins-home
       STIM_BIN: ${{ github.workspace }}/packages/stim-cli/bin/stim.mjs
       PLUGINS: '@stim-cli/plugin-exact @stim-cli/plugin-godot'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-stim
+
+      - name: Point Stim at a scratch home and engine root
+        run: |
+          echo "STIM_HOME=$RUNNER_TEMP/stim-home" >> "$GITHUB_ENV"
+          echo "STIM_ENGINE_ROOT=$RUNNER_TEMP/stim-engine" >> "$GITHUB_ENV"
 
       - name: Install the npm latest plugins with stim plugin add
         working-directory: ${{ runner.temp }}

@@ -445,6 +445,11 @@ preparation, `git status --short` may show only the draft
   published packages are broken on that platform is `priority: P0`: follow
   [docs/release-recovery.md](./docs/release-recovery.md). Do not hold the
   release report, the Desktop release or the machine updates for them.
+  `Published plugins` runs Stim from the `main` checkout, not the published
+  `stim`, so a red run can also mean that unreleased `main` broke the published
+  plugins. Its checks match text the plugins own (the `Exact application`
+  doctor finding and the Godot and Exact project names), so a plugin release
+  that rewords them also turns it red.
 
 - When retiring workspace packages, deprecate their published names by hand
   after the stable release is visible on npm. OIDC publishing cannot deprecate;

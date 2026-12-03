@@ -334,7 +334,7 @@ suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run fails, opens 
   the published module's note, and `stim status` names a Godot and an Exact
   fixture by their plugin. Repository tests install the plugins from
   `packages/plugin-*`, so this is the only job that catches a `main` that breaks
-  the published versions or a published version that differs from the source.
+  the published versions.
   It runs daily at 06:10 UTC, on dispatch, and on a pull request that changes
   the workflow file.
 
