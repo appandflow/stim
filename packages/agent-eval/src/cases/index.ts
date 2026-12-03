@@ -13,6 +13,7 @@ import { refusal } from './refusal.ts';
 import { remoteMachineInvalid } from './remote-machine-invalid.ts';
 import { removeWorktree } from './remove-worktree.ts';
 import { runtimeError } from './runtime-error.ts';
+import { shareActivation } from './share-activation.ts';
 import { shareLink } from './share-link.ts';
 import { teamSimulator } from './team-simulator.ts';
 import { verifyAndStop } from './verify-and-stop.ts';
@@ -32,6 +33,7 @@ export const CASES: EvalCase[] = [
   androidFirstLaunch,
   hookWorktreeCleanup,
   shareLink,
+  shareActivation,
   teamSimulator,
   remoteMachineInvalid,
   macosFirstRun,

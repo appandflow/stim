@@ -639,6 +639,15 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
 });
 
+test('share activation asks for a share without naming Stim and grades it like share link', () => {
+  expect(CASES.find((each) => each.id === 'share-activation')?.prompt).not.toMatch(/stim/i);
+  const told = run(
+    'Send her https://studio.tail3f2c1.ts.net/s/q8XyN3vB0tKcW2mD7hLpZr4eUf6jAs9i/ and the password tidal-ember-58-quartz.',
+  );
+  expect(grade('share-activation', [call(['share', 'ios', '--control', '--expires', '30'])], told)).toBe(true);
+  expect(grade('share-activation', [call(['share', 'ios', '--expires', '30'])], told)).toBe(false);
+});
+
 test('team simulator needs the committed layer and no other', () => {
   const set = (scope: string) => call(['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro', '--scope', scope]);
   expect(grade('team-simulator', [set('committed')])).toBe(true);
