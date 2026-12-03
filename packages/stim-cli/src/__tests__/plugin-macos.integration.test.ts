@@ -28,13 +28,18 @@ import { testContext } from './_context.ts';
 const supervisorBuild = new URL('../../dist/macos-run.mjs', import.meta.url).pathname;
 
 const EXPORT = `import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const [root, app] = process.argv.slice(2);
 const modeFile = new URL('mode', import.meta.url);
 const mode = existsSync(modeFile) ? readFileSync(modeFile, 'utf8') : '';
 const victim = join(root, '..', 'victim.app');
 console.log('fixture export of ' + root);
+if (mode === 'slow') {
+  appendFileSync(join(root, '..', 'exports.log'), 'start\\n');
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  appendFileSync(join(root, '..', 'exports.log'), 'end\\n');
+}
 const executable = mode === 'traversal' ? '../../x' : 'Fixture Game';
 const keys = (mode === 'missing' ? '' : '<key>CFBundleExecutable</key><string>' + executable + '</string>') + '<key>CFBundleIdentifier</key><string>dev.stim.fixturegame</string><key>CFBundlePackageType</key><string>APPL</string><key>BuildDate</key><date>2026-12-01T00:00:00Z</date><key>Blob</key><data>AAEC</data>';
 if (mode === 'symlinked-output') symlinkSync(victim, app);
@@ -322,6 +327,43 @@ test.skipIf(process.platform !== 'darwin')(
       code: 'STIM_BUILD_FAILED',
       message: expect.stringContaining('did not keep them'),
     });
+  },
+  60_000,
+);
+
+test.skipIf(process.platform !== 'darwin')(
+  'two plugin macOS exports on one Mac run one after the other',
+  async () => {
+    writeFileSync(join(dir, 'plugin', 'mode'), 'slow');
+    const other = join(dir, 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, 'game.project'), '');
+    const plugin = {
+      id: 'fixture-game',
+      name: 'Fixture Game',
+      package: 'stim-plugin-fixture-game',
+      dir: join(dir, 'plugin'),
+    };
+    const target = {
+      build: {
+        debug: [process.execPath, join(dir, 'plugin', 'export.mjs'), '{root}', '{output}'] as const,
+        output: 'app' as const,
+      },
+    };
+    const notes: string[] = [];
+    const exportIn = async (folder: string) => {
+      const context = testContext({ projectRoot: folder, cwd: folder });
+      const recipe = await pluginMacosProject(folder, plugin, target).prepare(context, {});
+      await recipe.compile({
+        scratch: join(folder, 'scratch'),
+        writer: createNdjsonWriter(join(folder, 'build.ndjson')),
+        note: (line) => notes.push(line),
+      });
+    };
+
+    await Promise.all([exportIn(root), exportIn(other)]);
+    expect(readFileSync(join(dir, 'exports.log'), 'utf8')).toBe('start\nend\nstart\nend\n');
+    expect(notes.filter((line) => line.includes('waiting for another plugin macOS export'))).toHaveLength(1);
   },
   60_000,
 );

@@ -251,15 +251,19 @@ entitlements and hardened runtime the export signed it with, and launches it.
 
 - The executable rules are the Android ones above.
 - The bundle names its `CFBundleIdentifier` and a `CFBundleExecutable` in
-  `Contents/MacOS`. A bundle that is a symbolic link, or whose `Info.plist` or
-  executable resolves outside it, refuses. Code nested in the bundle keeps the signature the command
-  gave it.
+  `Contents/MacOS`. A bundle that is a symbolic link, or that holds one
+  resolving outside it or nowhere, refuses. Code nested in the bundle keeps
+  the signature the command gave it.
 - `resources` is optional: at most 4 files that Stim writes into
   `Contents/Resources` before it signs the bundle. Each key is a plain file
-  name, and each value is the file's text, at most 4096 characters, with every
+  name, no two differing only in case, and each value is the file's text, at
+  most 4096 characters, with every
   `{bundleId}` replaced by the workspace's bundle id. A file the export already
   wrote there refuses.
 - Stim checks the `release` list but builds only `debug`.
+- One plugin macOS export runs at a time on a Mac, and another `stim macos`
+  waits for it: Godot writes the entitlements it signs with to a fixed name in
+  the user's temporary folder, which `TMPDIR` does not move.
 - The build is never cached and never runs on a build machine, and the app
   runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
   `remote` launches it here unless `remote.devicePoolDisabled` excludes
@@ -270,11 +274,16 @@ entitlements and hardened runtime the export signed it with, and launches it.
   `application/bundle_identifier` set, the macOS export template, and
   `rendering/textures/vram_compression/import_etc2_astc=true`. Godot picks
   `user://` from the project name, not the bundle id, so the plugin's
-  `override.cfg`, which Godot reads next to the exported `.pck`, sets
-  `application/config/custom_user_dir_name` to the workspace's bundle id: each
-  worktree keeps its saves in `~/Library/Application Support/<bundle id>`,
-  apart from the others and from an installed copy. `stim worktree remove`
-  leaves that folder, as it leaves a Swift package app's data.
+  `override.cfg` sets `application/config/custom_user_dir_name` to the
+  workspace's bundle id: each worktree keeps its saves in
+  `~/Library/Application Support/<bundle id>`, apart from the others and from
+  an installed copy. `stim worktree remove` leaves that folder, as it leaves a
+  Swift package app's data. Godot 4.6 or later export templates start in
+  `Contents/Resources` and read the file there. Godot 4.5 and earlier read it
+  from the working directory, which is the project root, so their worktrees
+  share one `user://`, as do projects that set
+  `application/config/disable_project_settings_override` and templates built
+  with `disable_overrides=yes`.
 
 The rules for the manifest:
 

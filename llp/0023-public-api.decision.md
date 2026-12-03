@@ -348,12 +348,19 @@ local` still launches. macOS uses the first entry with a macOS target, as iOS
   macOS-only manifest needs no `module`. An optional `targets.macos.resources`
   names at most 4 plain file names whose text, at most 4096 characters with
   `{bundleId}` replaced by the workspace's bundle id, Stim writes into
-  `Contents/Resources` before signing, refusing a file the export wrote. It
-  exists because Godot picks `user://` from the project name, not the bundle
-  id: the Godot plugin writes an `override.cfg`, which Godot reads next to the
-  exported `.pck`, setting `application/config/custom_user_dir_name` to the
-  bundle id, so worktrees of one game keep separate saves the way a Swift
-  package app's data follows its bundle id. `XDG_DATA_HOME` is ignored by
+  `Contents/Resources` before signing, refusing a file the export wrote and
+  two names that differ only in case or Unicode form, which one macOS folder
+  holds as one file. It exists because Godot picks `user://` from the project
+  name, not the bundle id: the Godot plugin writes an `override.cfg` setting
+  `application/config/custom_user_dir_name` to the bundle id, so worktrees of
+  one game keep separate saves the way a Swift package app's data follows its
+  bundle id. Godot 4.6 and later export templates change directory to
+  `Contents/Resources` at start and read `override.cfg` from there; 4.5 and
+  earlier read it from the working directory, which `stim macos` sets to the
+  project root, so their worktrees share saves. The plugin declares no Godot
+  version, so Stim cannot refuse an older one, and `Contents/MacOS`, which
+  every version reads, holds only code: a text file there fails
+  `codesign --verify --strict`. `XDG_DATA_HOME` is ignored by
   Godot on macOS, no command-line flag sets the folder, and a per-launch
   `HOME` would move every other path the game reads. These are choices of the
   pull request for [#6784](https://github.com/appandflow/stim/issues/6784)

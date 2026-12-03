@@ -461,8 +461,8 @@ and iOS 27 simulators run arm64 only.
 
 stim macos runs --export-debug macOS: it needs a preset named macOS with
 application/bundle_identifier, the same import_etc2_astc setting and the macOS
-template. Its override.cfg resource gives each worktree its own user://,
-which stim worktree remove leaves:
+template. Its override.cfg resource gives each worktree its own user:// on
+Godot 4.6 or later, which stim worktree remove leaves:
 
   ~/Library/Application Support/<CFBundleIdentifier>.stim.<hash>
 

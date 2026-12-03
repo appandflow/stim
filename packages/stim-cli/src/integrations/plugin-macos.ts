@@ -1,12 +1,15 @@
 import { promises as fs } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { throwIfCancelled } from '../cancellation.ts';
+import { phaseLine } from '../command-output.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
+import { withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import { HEARTBEAT_INTERVAL_MS } from '../engine/xcode.ts';
 import { getExecutor } from '../exec.ts';
 import { reidentifyBundle } from '../macos/stage.ts';
 import type { ProjectPluginMacosTarget } from '../project-plugin.ts';
+import { getConfigDir } from '../workspace/config.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { settingValueAt } from '../workspace/settings.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
@@ -67,20 +70,36 @@ export function pluginMacosProject(
           await fs.rm(folder, { recursive: true, force: true });
           await fs.mkdir(folder, { recursive: true });
           const output = join(folder, `${plugin.id}.app`);
-          const run = await runCaptured({
-            cmd: program,
-            args: declared.map((arg) => (arg === '{root}' ? root : arg === '{output}' ? output : arg)),
-            cwd: root,
-            env: context.env,
-            spawn: (file, args, options) => getExecutor().spawn(file, args, options),
-            managedContext: context,
-            now: Date.now,
-            heartbeatMs: HEARTBEAT_INTERVAL_MS,
-            onHeartbeat: note,
-            logWriter: writer,
-            event: 'plugin_build',
-            label: 'build',
-          });
+          let waiting = false;
+          // Godot's macOS export writes and deletes `<name>.entitlements` in NSTemporaryDirectory(), which TMPDIR does not move, so two exports of one game collide.
+          const run = await withWorkspaceProcessLock(
+            getConfigDir(),
+            'plugin-macos-export',
+            () =>
+              runCaptured({
+                cmd: program,
+                args: declared.map((arg) => (arg === '{root}' ? root : arg === '{output}' ? output : arg)),
+                cwd: root,
+                env: context.env,
+                spawn: (file, args, options) => getExecutor().spawn(file, args, options),
+                managedContext: context,
+                now: Date.now,
+                heartbeatMs: HEARTBEAT_INTERVAL_MS,
+                onHeartbeat: note,
+                logWriter: writer,
+                event: 'plugin_build',
+                label: 'build',
+              }),
+            {
+              external: true,
+              signal,
+              waitMs: Number.POSITIVE_INFINITY,
+              onHeld: () => {
+                if (!waiting) note(phaseLine('build:', 'waiting for another plugin macOS export on this Mac to end'));
+                waiting = true;
+              },
+            },
+          );
           throwIfCancelled(signal, 'macOS build');
           if (run.error)
             throw failure(

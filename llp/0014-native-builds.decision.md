@@ -69,8 +69,10 @@ like Android: Stim runs the declared export, then copies, re-identifies and
 re-signs the bundle and runs it with the existing `stim macos` launch, logs
 and stop. Extends the LLP 0014 fixed-invocation passage to macOS." The
 `{output}` path, moving the bundle rather than copying it, refusing a bundle
-that is a symbolic link or whose `Info.plist` or executable resolves outside
-it, launching here for `--remote` or `macos.remote` `auto` and `remote` unless
+that is a symbolic link or holds one resolving outside it or nowhere, running
+one plugin macOS export at a time on a Mac (Godot writes the entitlements it
+signs with to a fixed name in the user's temporary folder, which `TMPDIR` does
+not move, and deletes it when it ends), launching here for `--remote` or `macos.remote` `auto` and `remote` unless
 `remote.devicePoolDisabled` excludes `local`, refusing `remote-only` and a
 machine name, and building only `debug`, because `stim macos`
 has no configuration selector, are choices of the pull request for
