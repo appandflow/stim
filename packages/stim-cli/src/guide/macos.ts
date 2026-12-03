@@ -12,6 +12,14 @@ explicit executable product in Debug, creates an isolated development app,
 and launches it. It does not use package scripts, Metro, simulators, Xcode
 projects, release builds, provisioning, or store distribution.
 
+A folder a project plugin builds for macOS (plugins setting; stim guide api),
+such as a Godot game with the godot plugin on, builds instead with the
+plugin's declared export: stim macos takes the .app it wrote, renames and
+signs it as below and launches it with the same logs and stop. That build
+and its app always run on this Mac with no cache: --remote auto and remote
+launch here unless remote.devicePoolDisabled excludes local, remote-only or a
+machine name refuses.
+
 Set macos.product and macos.infoPlist explicitly in .stim.json. Optional
 macos.arguments is an array of arguments passed directly to the executable:
 

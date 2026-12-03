@@ -43,7 +43,9 @@ export async function reidentifyBundle(context: StimContext, bundle: string, id:
   const plist = join(bundle, 'Contents', 'Info.plist');
   await tool(context, 'plutil', ['-replace', 'CFBundleIdentifier', '-string', id, plist], { timeoutMs: 10_000 });
   if (name !== undefined) await setBundleName(context, plist, name);
-  await tool(context, 'codesign', ['--force', '--sign', '-', bundle], { timeoutMs: 'unbounded' });
+  await tool(context, 'codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements,flags', bundle], {
+    timeoutMs: 'unbounded',
+  });
 }
 
 export interface BundleExtras {

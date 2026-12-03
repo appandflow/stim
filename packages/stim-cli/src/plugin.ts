@@ -75,6 +75,7 @@ export {
   type ProjectPluginIos,
   type ProjectPluginIosOffload,
   type ProjectPluginIosTarget,
+  type ProjectPluginMacosTarget,
   type ProjectPluginManifest,
   type ProjectPluginModule,
   type ProjectPluginOutput,

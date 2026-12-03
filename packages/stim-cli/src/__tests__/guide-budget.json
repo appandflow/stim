@@ -10,14 +10,14 @@
   "topics": {
     "agent": 4460,
     "errors": 5000,
-    "api": 31200,
+    "api": 32100,
     "metro": 27786,
     "logs": 52280,
     "lifecycle": 20910,
     "cleanup": 30600,
     "settings": 139250,
     "share": 29250,
-    "macos": 35750
+    "macos": 36150
   },
   "sections": {
     "agent react-native": 8050,

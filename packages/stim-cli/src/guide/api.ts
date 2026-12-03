@@ -349,7 +349,7 @@ Stim ships, by package name or short name, or a plugin directory by absolute
 path (a leading ~ is the home folder). A shipped plugin's package name,
 @stim-cli/plugin-<name>, is its id, and <name> is its short form; both name
 the same plugin. Stim ships @stim-cli/plugin-godot (godot), which builds Godot
-projects for Android, and @stim-cli/plugin-exact (exact), which builds Exact
+projects for Android and macOS, and @stim-cli/plugin-exact (exact), which builds Exact
 apps for iOS. A shipped plugin that is not named stays off, an unknown
 name is a rejected entry, and any other package name is refused.
 
@@ -381,6 +381,15 @@ and a .exe on Windows. {root} and {output} are whole arguments and the only
 placeholders; {output} appears once. An optional release list serves
 --variant release. No cache, no offload, and no physical or hosted device.
 An unknown target key or field rejects the manifest.
+
+kinds.project 2 adds project.targets.macos, the same command shape with
+"output": "app". stim macos runs debug with {output} a path ending in .app in
+an empty folder Stim owns, then re-identifies (<CFBundleIdentifier>.stim.<hash>),
+signs ad hoc with the export's entitlements and launches it. Optional
+resources ({ "<name>": "<text>" }, at most 4) go into Contents/Resources
+before signing, {bundleId} replaced. release is checked, not built. No
+cache or offload; --remote remote-only or a machine name refuses.
+Package.swift in the folder keeps its Swift build.
 
 kinds.project 2 adds an iOS target built by the plugin's module:
 
@@ -449,6 +458,13 @@ screen while Stim reports the launch alive (godotengine/godot#121035, fixed in
 the Compatibility renderer. There is no iOS target: Godot's official iOS
 templates ship an x86_64-only simulator library (godotengine/godot#118161),
 and iOS 27 simulators run arm64 only.
+
+stim macos runs --export-debug macOS: it needs a preset named macOS with
+application/bundle_identifier, the same import_etc2_astc setting and the macOS
+template. Its override.cfg resource gives each worktree its own user:// on
+Godot 4.6 or later, which stim worktree remove leaves:
+
+  ~/Library/Application Support/<CFBundleIdentifier>.stim.<hash>
 
   stim plugin list [--json]
   stim plugin test <plugin> [--json]

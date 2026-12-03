@@ -916,14 +916,13 @@ describe('macOS build placement and promotion', () => {
       root,
       recipe,
       bundle,
-      bundleId,
+      identify: () => ({ bundleId, displayName: extras.displayName }),
       scratch: join(dir, 'scratch'),
       writer,
       note: () => {},
       record: buildRecord,
       buildMachine: extras.buildMachine ?? 'remote',
       hostServerKey: extras.hostServerKey,
-      displayName: extras.displayName,
     });
   };
   function remoteBundle(valid = true): string {
@@ -1100,11 +1099,11 @@ describe('macOS build placement and promotion', () => {
       writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.product', 'Sample');
       writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.infoPlist', 'Info.plist');
       vi.spyOn(nativeBuild, 'buildMacosBundle').mockImplementation(
-        async ({ bundle: targetBundle, bundleId: targetId }) => {
+        async ({ bundle: targetBundle, identify, recipe }) => {
           mkdirSync(workspaceLogsDir(root), { recursive: true });
           mkdirSync(join(targetBundle, 'Contents', 'MacOS'), { recursive: true });
           writeFileSync(join(targetBundle, 'Contents', 'MacOS', 'Sample'), 'fixture');
-          return { bundleId: targetId, offloadedTo: null, offloadFallback: null, handoff: null };
+          return { ...identify(recipe), offloadedTo: null, offloadFallback: null, handoff: null };
         },
       );
       vi.spyOn(registration, 'waitForMacosRegistration').mockImplementation(
@@ -1166,11 +1165,11 @@ describe('macOS build placement and promotion', () => {
       writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.product', 'Sample');
       writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.infoPlist', 'Info.plist');
       vi.spyOn(nativeBuild, 'buildMacosBundle').mockImplementation(
-        async ({ bundle: targetBundle, bundleId: targetId }) => {
+        async ({ bundle: targetBundle, identify, recipe }) => {
           mkdirSync(workspaceLogsDir(root), { recursive: true });
           mkdirSync(join(targetBundle, 'Contents', 'MacOS'), { recursive: true });
           writeFileSync(join(targetBundle, 'Contents', 'MacOS', 'Sample'), 'fixture');
-          return { bundleId: targetId, offloadedTo: null, offloadFallback: null, handoff: null };
+          return { ...identify(recipe), offloadedTo: null, offloadFallback: null, handoff: null };
         },
       );
       vi.spyOn(registration, 'waitForMacosRegistration').mockImplementation(
@@ -1224,11 +1223,11 @@ describe('macOS build placement and promotion', () => {
       writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.infoPlist', 'Info.plist');
       writeConfigSetting({ scope: 'machine' }, 'concurrency.maxMacosApps', 2);
       vi.spyOn(nativeBuild, 'buildMacosBundle').mockImplementation(
-        async ({ bundle: targetBundle, bundleId: targetId }) => {
+        async ({ bundle: targetBundle, identify, recipe }) => {
           mkdirSync(workspaceLogsDir(root), { recursive: true });
           mkdirSync(join(targetBundle, 'Contents', 'MacOS'), { recursive: true });
           writeFileSync(join(targetBundle, 'Contents', 'MacOS', 'Sample'), 'fixture');
-          return { bundleId: targetId, offloadedTo: null, offloadFallback: null, handoff: null };
+          return { ...identify(recipe), offloadedTo: null, offloadFallback: null, handoff: null };
         },
       );
       vi.spyOn(registration, 'waitForMacosRegistration').mockImplementation(

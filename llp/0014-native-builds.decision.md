@@ -48,6 +48,37 @@ relative path rejects the manifest. Stim spawns the absolute result, fills
   `android.variant` picks between the declared `debug` and `release` lists,
   and the program reads the project's files as its input.
 
+The same passage covers a `kinds.project` 2 plugin's macOS build,
+`targets.macos.build` with `"output": "app"`. The program and argument rules,
+the `PATH` lookup from the plugin's directory and the spawn with no shell are
+the Android ones. `{output}` is a path ending in `.app` in an empty folder of
+the workspace's state, and the command writes one app bundle there. Stim then
+moves that bundle into the workspace's macOS folder, gives it the workspace's
+bundle id and name, writes the files the manifest's `resources` declares into
+`Contents/Resources`, signs it ad hoc as it signs a Swift package's app but
+keeping the entitlements and hardened runtime the export signed it with, and
+runs it with the `stim macos` launch, logs and stop
+([LLP 0017](./0017-macos-app-supervisor.decision.md)). The build is never
+cached and never goes to a build machine, and the app never runs on another
+Mac. Maintainer decision: "Yes, declared command", 2026-12-01
+([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
+The question was whether to add a macOS target to the plugin contract so
+`stim macos` can build and run Godot's macOS export, and the chosen option
+read: "Manifest `targets.macos.build.{debug,release}` with `output: "app"`,
+like Android: Stim runs the declared export, then copies, re-identifies and
+re-signs the bundle and runs it with the existing `stim macos` launch, logs
+and stop. Extends the LLP 0014 fixed-invocation passage to macOS." The
+`{output}` path, moving the bundle rather than copying it, refusing a bundle
+that is a symbolic link or holds one resolving outside it or nowhere, running
+one plugin macOS export at a time on a Mac (Godot writes the entitlements it
+signs with to a fixed name in the user's temporary folder, which `TMPDIR` does
+not move, and deletes it when it ends), launching here for `--remote` or `macos.remote` `auto` and `remote` unless
+`remote.devicePoolDisabled` excludes `local`, refusing `remote-only` and a
+machine name, and building only `debug`, because `stim macos`
+has no configuration selector, are choices of the pull request for
+[#6784](https://github.com/appandflow/stim/issues/6784), not the maintainer's
+words. Which configuration selects `release` is an open product question.
+
 Stim owns port and device selection, build selectors, and lifecycle cleanup. Fixed calls keep those choices explicit. Exact needs the owned simulator only for a native-module roster read, so it can build without booting a device when the manifest declares no modules. [Exact iOS recipe](https://github.com/appandflow/stim/pull/5397), [Exact build-only support](https://github.com/appandflow/stim/pull/5451). The plugin passage is meant to keep the rule's purpose: the person who owns the machine chooses the program and its arguments, and neither the manifest rules nor Stim's lookup let a checkout replace them. The maintainer decided that the Android target is built ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7236966014)) and approved this passage ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7240810807)).
 
 A project plugin that declares `kinds.project` 2 builds its iOS target

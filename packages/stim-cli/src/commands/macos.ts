@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, openSync, realpathSync } from 'node:fs';
+import { closeSync, existsSync, openSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
 import { LOG_ROTATE_BYTES, ambientEnv, type StimContext } from '@stim-cli/core';
 import { processContext, runProcessOperation } from '../cli-operation.ts';
 import {
+  automaticMachineEnabled,
   placementWord,
   validHostedAppArguments,
   validRunId,
@@ -58,7 +59,7 @@ import {
   workspaceLogsDir,
   workspaceAgentDeviceDir,
 } from '../workspace/paths.ts';
-import { findProjectRoot } from '../workspace/project.ts';
+import { findProjectRoot, NO_PROJECT_REFUSAL, noProjectRefusal } from '../workspace/project.ts';
 import {
   resolveProjectSettingsAsync,
   settingShapeErrors,
@@ -97,9 +98,32 @@ export async function runMacos(
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
   const buildMachine = selected.selected;
   const configured = settingValueAt(settings, 'macos.remote');
-  const requested = remoteFlag ?? (typeof configured === 'string' ? configured : undefined);
+  let requested = remoteFlag ?? (typeof configured === 'string' ? configured : undefined);
   refuseDeviceBackend(requested);
   const macos = await (await operation.load()).prepare(context, settings);
+  if ('unsupported' in macos.offload && requested !== undefined) {
+    const word = placementWord(requested);
+    if (word === 'remote-only' || word === null)
+      throw Object.assign(
+        new Error(
+          `${remoteFlag === undefined ? 'macos.remote' : '--remote'} ${requested} cannot place this app: ${macos.offload.unsupported}, and its app runs only on this Mac.`,
+        ),
+        { code: 'STIM_BAD_ARG', remedy: 'Run stim macos without --remote, and unset macos.remote or set it to local.' },
+      );
+    if (word !== 'local' && !automaticMachineEnabled('device', 'local'))
+      throw Object.assign(
+        new Error(
+          `${remoteFlag === undefined ? 'macos.remote' : '--remote'} ${requested} cannot place this app: local is disabled in remote.devicePoolDisabled, and ${macos.offload.unsupported}, so its app runs only on this Mac.`,
+        ),
+        {
+          code: 'STIM_HOSTING_REFUSED',
+          remedy:
+            'Run stim macos --remote local to launch it here anyway, or enable local in remote.devicePoolDisabled.',
+        },
+      );
+    if (word !== 'local') note(phaseLine('placement:', `here (${macos.offload.unsupported})`));
+    requested = undefined;
+  }
   await ensureWorkspaceStorageAsync(root, context.signal);
   return withNativeBuildRun(
     context,
@@ -311,16 +335,16 @@ async function buildBundle(
   await writeWorkspaceStateAsync(root, { macos: record });
   const writer = tapBuildLog(createNdjsonWriter(macosLogFile(root), { maxBytes: LOG_ROTATE_BYTES }), progress);
   try {
-    const base = recipe.bundleId;
-    const bundleId = hosted ? base : `${base}.stim.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
-    const displayName = workspaceAppName(root, record.product);
+    const workspace = createHash('sha256').update(root).digest('hex').slice(0, 12);
     const built = await buildMacosBundle({
       context,
       root,
       recipe,
       bundle: record.bundle,
-      bundleId,
-      displayName,
+      identify: ({ bundleId, product }) => ({
+        bundleId: hosted ? bundleId : `${bundleId}.stim.${workspace}`,
+        displayName: workspaceAppName(root, product),
+      }),
       scratch,
       writer,
       note,
@@ -329,8 +353,9 @@ async function buildBundle(
       buildMachine: record.build.buildMachine!,
       hostServerKey,
     });
+    record.product = recipe.product;
     record.bundleId = built.bundleId;
-    record.displayName = displayName;
+    record.displayName = built.displayName;
     record.bundle = realpathSync(record.bundle);
     record.executable = realpathSync(join(record.bundle, 'Contents', 'MacOS', record.product));
     record.build = {
@@ -522,6 +547,17 @@ function launchPayload(root: string, record: MacosAppRecord): Record<string, unk
   return { agentDevice, platform: 'macos', product, displayName, launchId, build, host };
 }
 
+function noMacosProject(): Error {
+  const refusal = noProjectRefusal(process.cwd());
+  return Object.assign(
+    new Error(refusal === NO_PROJECT_REFUSAL ? 'No Swift package was found from this directory.' : refusal.message),
+    {
+      code: 'STIM_NO_PROJECT',
+      remedy: refusal === NO_PROJECT_REFUSAL ? 'Run stim macos from the Swift Package directory.' : refusal.remedy,
+    },
+  );
+}
+
 function macosOp(): Op {
   return defineOp({
     name: 'macos',
@@ -551,21 +587,23 @@ function macosOp(): Op {
       const root = findProjectRoot(process.cwd());
       if (options.plan) {
         try {
-          if (!root)
-            throw Object.assign(new Error('No Swift package was found from this directory.'), {
-              code: 'STIM_NO_PROJECT',
-              remedy: 'Run stim macos from the Swift Package directory.',
-            });
+          if (!root) throw noMacosProject();
           if (options.remote !== undefined)
             throw Object.assign(new Error('--remote selects a launch host and does not apply to --plan.'), {
               code: 'STIM_BAD_ARG',
             });
           const plan = await planMacos(processContext(root, new AbortController().signal), root, options.remoteBuild);
           if (options.json) console.log(JSON.stringify(plan));
-          else {
+          else if (existsSync(join(root, 'Package.swift'))) {
             console.log(phaseLine('plan', `macos ${plan.product}: SwiftPM Debug build, then stage and launch`));
             console.log(phaseLine('build', `selection: ${plan.buildMachine}; worker availability is not checked`));
             console.log(phaseLine('expect', 'unknown: SwiftPM determines incremental work when the build runs'));
+          } else {
+            console.log(
+              phaseLine('plan', `macos ${plan.product}: the plugin's declared export, then stage and launch`),
+            );
+            console.log(phaseLine('build', 'here: a plugin build never goes to a build machine'));
+            console.log(phaseLine('expect', 'a full export: a plugin build is never cached'));
           }
         } catch (error) {
           const remedy = (error as { remedy?: string }).remedy;
@@ -581,11 +619,7 @@ function macosOp(): Op {
         }
         return;
       }
-      if (!root)
-        throw Object.assign(new Error('No Swift package was found from this directory.'), {
-          code: 'STIM_NO_PROJECT',
-          remedy: 'Run stim macos from the Swift Package directory.',
-        });
+      if (!root) throw noMacosProject();
       const { value: record } = await runProcessOperation(root, (context) =>
         runMacos(context, root, console.error, options.remote, options.remoteBuild),
       ).catch((error) => {

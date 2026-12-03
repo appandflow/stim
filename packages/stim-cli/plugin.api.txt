@@ -280,6 +280,7 @@
 [project] export type ProjectPluginIos
 [project] export type ProjectPluginIosOffload
 [project] export type ProjectPluginIosTarget
+[project] export type ProjectPluginMacosTarget
 [project] export type ProjectPluginManifest
 [project] export type ProjectPluginModule
 [project] export type ProjectPluginOutput
@@ -378,6 +379,12 @@
 [project] interface ProjectPluginIosOffload { @@2p source: string | null;
 [project] interface ProjectPluginIosOffload { @@3 name: string;
 [project] interface ProjectPluginIosOffload { @@3 sibling: string | null;
+[project] interface ProjectPluginMacosTarget {
+[project] interface ProjectPluginMacosTarget { @@1 build: {
+[project] interface ProjectPluginMacosTarget { @@1 resources?: Readonly<Record<string, string>>;
+[project] interface ProjectPluginMacosTarget { @@2 debug: ProjectPluginCommand;
+[project] interface ProjectPluginMacosTarget { @@2 output: "app";
+[project] interface ProjectPluginMacosTarget { @@2 release?: ProjectPluginCommand;
 [project] interface ProjectPluginManifest {
 [project] interface ProjectPluginManifest { @@1 caches?: readonly ProjectPluginCache[];
 [project] interface ProjectPluginManifest { @@1 headroomGb?: {
@@ -391,6 +398,7 @@
 [project] interface ProjectPluginManifest { @@2 android?: number;
 [project] interface ProjectPluginManifest { @@2 ios?: ProjectPluginIosTarget;
 [project] interface ProjectPluginManifest { @@2 ios?: number;
+[project] interface ProjectPluginManifest { @@2 macos?: ProjectPluginMacosTarget;
 [project] interface ProjectPluginModule {
 [project] interface ProjectPluginModule { @@1 createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets | Promise<ProjectPluginTargets>;
 [project] interface ProjectPluginOutput {

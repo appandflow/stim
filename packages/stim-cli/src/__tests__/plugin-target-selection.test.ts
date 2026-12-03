@@ -87,7 +87,7 @@ throw new Error('fixture iOS module imported');
       }
       expect(existsSync(sentinel)).toBe(false);
       expect(projectRegistry.detectProject(root, resolved).platforms).toEqual(
-        recognitionOnly ? ['ios'] : ['ios', 'android'],
+        recognitionOnly ? ['ios', 'macos'] : ['ios', 'android', 'macos'],
       );
 
       const ios = projectRegistry.selectIos(root);
