@@ -277,10 +277,14 @@ else is switched off by flags and an explicit environment:
   Claude Code's own read-only list (`du`, for one), which run, but inside the sandbox.
 - Settings passed with `--settings` (a file in `<trial>/bin`): `sandbox.enabled`,
   `failIfUnavailable`, `allowUnsandboxedCommands: false`, `autoAllowBashIfSandboxed:
-false`, `filesystem.denyRead: ["~/"]`, `allowRead` for the checkout packages and the Node
-  install, `allowWrite` for the harness directory, and `permissions.deny:
-["Read(~/**)"]`. A live canary showed `cat` and `ls` of the home folder denied by the
-  sandbox, the Read, Glob and Grep tools denied, and the scripted `stim` working.
+false`, `filesystem.denyRead` for `~/` and `packages/agent-eval`, `allowRead` for the
+  checkout's `packages` folder, its packages and the Node install, `allowWrite` for the
+  harness directory, and `permissions.deny: ["Read(~/**)"]`. A live canary showed `cat`
+  and `ls` of the home folder denied by the sandbox, the Read, Glob and Grep tools
+  denied, and the scripted `stim` working. A second one showed `ls packages` and
+  `stim guide agent` from source working (it lists `packages` to find the shipped
+  plugins), and `ls` and `cat` of `packages/agent-eval` denied: the more specific
+  `denyRead` wins over the `allowRead` of `packages`.
   Claude Code ignores a settings file that fails validation without saying so, so a
   change to these keys needs a live canary.
 - `PATH` is `<trial>/bin:/usr/bin:/bin:/usr/sbin:/sbin` and `SHELL=/bin/bash`, so
