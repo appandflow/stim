@@ -424,7 +424,13 @@ test.each([
     'a macOS target field this Stim does not know',
     macosTarget({ sign: true }),
     { project: 2 },
-    /macos holds "sign", which this stim does not know/,
+    /macos holds "sign", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a target this Stim does not build under kinds.project 2',
+    { ...godot, targets: { windows: {} } },
+    { project: 2 },
+    /targets declares "windows"; android, ios and macos are the targets this stim builds; stim engine update moves to a newer stim/,
   ],
   ['another integer', godot, { project: 3 }, /speaks project 3, this stim speaks 1 and 2/],
   [

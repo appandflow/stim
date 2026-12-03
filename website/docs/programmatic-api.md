@@ -242,17 +242,20 @@ command shape writing an app bundle. The shipped Godot plugin declares:
 `stim macos` in such a project runs the `debug` list with `{output}` set to a
 path ending in `.app`, in an empty folder of Stim's state for the workspace.
 It takes the bundle the command wrote, gives it the workspace's own bundle id
-and name as it does for a Swift package, signs it ad hoc and launches it.
+and name as it does for a Swift package, signs it ad hoc with the
+entitlements and hardened runtime the export signed it with, and launches it.
 `stim logs` shows the app's output and `stim stop` ends it.
 
 - The executable rules are the Android ones above.
 - The bundle names its `CFBundleIdentifier` and a `CFBundleExecutable` in
-  `Contents/MacOS`. Code nested in the bundle keeps the signature the command
+  `Contents/MacOS`. A bundle that is a symbolic link, or whose `Info.plist` or
+  executable resolves outside it, refuses. Code nested in the bundle keeps the signature the command
   gave it.
 - Stim checks the `release` list but builds only `debug`.
 - The build is never cached and never runs on a build machine, and the app
   runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
-  `remote` launches it here, and `remote-only` or a machine name refuses. A folder that also holds `Package.swift` keeps its Swift package
+  `remote` launches it here unless `remote.devicePoolDisabled` excludes
+  `local`, and `remote-only` or a machine name refuses. A folder that also holds `Package.swift` keeps its Swift package
   build. Among plugins whose markers match, macOS uses the first entry with a
   macOS target.
 - For Godot, the project needs an export preset named `macOS` with

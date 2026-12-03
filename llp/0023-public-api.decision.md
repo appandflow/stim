@@ -341,7 +341,9 @@ release like the other two.
   ([LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations)). It
   builds no `release`, since `stim macos` has no configuration selector. The
   build is never cached or offloaded, and a `--remote` or `macos.remote` of
-  `remote-only` or a machine name refuses; `auto` and `remote` launch here. macOS uses the first entry with a macOS target, as iOS
+  `remote-only` or a machine name refuses; `auto` and `remote` launch here,
+  or refuse when `remote.devicePoolDisabled` excludes `local`, and `--remote
+local` still launches. macOS uses the first entry with a macOS target, as iOS
   does, and a Swift package in the same root keeps its own macOS build. The
   macOS-only manifest needs no `module`. These are choices of the pull request
   for [#6784](https://github.com/appandflow/stim/issues/6784) under the

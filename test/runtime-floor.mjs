@@ -263,7 +263,7 @@ try {
     writeFileSync(join(pluginHome, 'config.json'), JSON.stringify({ plugins: [name] }));
     assert.deepEqual(
       plugin('list', '--json').plugins.find((each) => each.name === name),
-      { name, source: 'machine', kinds: { project: 1 }, selectedBy: ['plugins'], accepted: true },
+      { name, source: 'machine', kinds: { project: 2 }, selectedBy: ['plugins'], accepted: true },
       `the built package resolves the shipped plugin ${name}`,
     );
   }

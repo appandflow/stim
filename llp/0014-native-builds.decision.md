@@ -54,7 +54,8 @@ the `PATH` lookup from the plugin's directory and the spawn with no shell are
 the Android ones. `{output}` is a path ending in `.app` in an empty folder of
 the workspace's state, and the command writes one app bundle there. Stim then
 moves that bundle into the workspace's macOS folder, gives it the workspace's
-bundle id and name, signs it ad hoc as it signs a Swift package's app, and
+bundle id and name, signs it ad hoc as it signs a Swift package's app but
+keeping the entitlements and hardened runtime the export signed it with, and
 runs it with the `stim macos` launch, logs and stop
 ([LLP 0017](./0017-macos-app-supervisor.decision.md)). The build is never
 cached and never goes to a build machine, and the app never runs on another
@@ -66,9 +67,11 @@ read: "Manifest `targets.macos.build.{debug,release}` with `output: "app"`,
 like Android: Stim runs the declared export, then copies, re-identifies and
 re-signs the bundle and runs it with the existing `stim macos` launch, logs
 and stop. Extends the LLP 0014 fixed-invocation passage to macOS." The
-`{output}` path, moving the bundle rather than copying it, launching here for
-`--remote` or `macos.remote` `auto` and `remote` and refusing `remote-only`
-and a machine name, and building only `debug`, because `stim macos`
+`{output}` path, moving the bundle rather than copying it, refusing a bundle
+that is a symbolic link or whose `Info.plist` or executable resolves outside
+it, launching here for `--remote` or `macos.remote` `auto` and `remote` unless
+`remote.devicePoolDisabled` excludes `local`, refusing `remote-only` and a
+machine name, and building only `debug`, because `stim macos`
 has no configuration selector, are choices of the pull request for
 [#6784](https://github.com/appandflow/stim/issues/6784), not the maintainer's
 words. Which configuration selects `release` is an open product question.

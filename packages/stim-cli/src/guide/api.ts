@@ -385,9 +385,10 @@ An unknown target key or field rejects the manifest.
 kinds.project 2 adds project.targets.macos, the same command shape with
 "output": "app". stim macos runs debug with {output} a path ending in .app in
 an empty folder Stim owns, then re-identifies (<CFBundleIdentifier>.stim.<hash>),
-signs ad hoc and launches the bundle as for a Swift package. release is
-checked, not built. No cache or offload; --remote remote-only or a machine
-name refuses. Package.swift in the folder keeps the Swift package build.
+signs ad hoc with the export's entitlements and launches the bundle as for a
+Swift package. release is checked, not built. No cache or offload; --remote
+remote-only or a machine name refuses. Package.swift in the folder keeps the
+Swift package build.
 
 kinds.project 2 adds an iOS target built by the plugin's module:
 

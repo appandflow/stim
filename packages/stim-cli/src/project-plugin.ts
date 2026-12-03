@@ -444,6 +444,8 @@ function readCommand(
       };
 }
 
+const NEWER_STIM = '; stim engine update moves to a newer stim that may know it';
+
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a target field this Stim does not know rejects the manifest
 function readTargets(
   targets: unknown,
@@ -456,7 +458,7 @@ function readTargets(
   const target = unknownKey(targets, withIos ? ['android', 'ios', 'macos'] : ['android']);
   if (target !== undefined)
     return {
-      error: `${at} declares ${JSON.stringify(target)}; ${withIos ? 'android, ios and macos are the targets' : 'android is the only target'} this stim builds`,
+      error: `${at} declares ${JSON.stringify(target)}; ${withIos ? `android, ios and macos are the targets this stim builds${NEWER_STIM}` : 'android is the only target this stim builds'}`,
     };
   const { android, ios } = targets;
   if (ios !== undefined && (!isJsonObject(ios) || Object.keys(ios).length > 0))
@@ -503,7 +505,8 @@ function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMac
     return { error: `${at} must be an object with a build object` };
   const { build } = macos;
   const unknown = unknownKey(macos, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
-  if (unknown !== undefined) return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know` };
+  if (unknown !== undefined)
+    return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}` };
   if (build.output !== 'app')
     return { error: `${at}.build.output is ${JSON.stringify(build.output)}; it must be "app"` };
   const debug = readCommand(build.debug, `${at}.build.debug`, 'app bundle');

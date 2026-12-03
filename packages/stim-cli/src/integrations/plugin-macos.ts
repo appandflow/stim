@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, sep } from 'node:path';
 import { throwIfCancelled } from '../cancellation.ts';
 import { runCaptured } from '../engine/deps.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
@@ -78,37 +78,38 @@ export function pluginMacosProject(
               `Read the build output with stim logs --source build, fix the ${plugin.name} project or ${manifest}, then retry.`,
             );
           const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
-          if (!(await fs.stat(output).catch(() => null))?.isDirectory())
+          const written = await fs.lstat(output).catch(() => null);
+          if (!written?.isDirectory())
             throw failure(
-              `The macOS build command of the plugin ${plugin.package} (${executable}) exited with code 0 and wrote no app bundle at ${output}.`,
+              `The macOS build command of the plugin ${plugin.package} (${executable}) exited with code 0 and wrote ${written?.isSymbolicLink() ? 'a symbolic link' : 'no app bundle'} at ${output}.`,
               wrote,
             );
-          let plist: { CFBundleExecutable?: unknown; CFBundleIdentifier?: unknown };
-          try {
-            plist = JSON.parse(
-              await getExecutor().runFileAsync(
-                'plutil',
-                ['-convert', 'json', '-o', '-', join(output, 'Contents', 'Info.plist')],
-                { timeoutMs: 10_000, declareFor: context },
-              ),
-            );
-          } catch (error) {
-            throwIfCancelled(signal, 'macOS build');
-            throw failure(
-              `The app the plugin ${plugin.package} built has no readable Contents/Info.plist: ${error instanceof Error ? error.message : String(error)}`,
-              wrote,
-            );
-          }
-          const { CFBundleExecutable: product, CFBundleIdentifier: bundleId } = plist;
+          const plist = join(output, 'Contents', 'Info.plist');
+          let unreadable = '';
+          const key = (name: string): Promise<string | null> =>
+            getExecutor()
+              .runFileAsync('plutil', ['-extract', name, 'raw', '-expect', 'string', '-o', '-', plist], {
+                timeoutMs: 10_000,
+                declareFor: context,
+              })
+              .then(
+                (value) => (value.endsWith('\n') ? value.slice(0, -1) : value),
+                (error: unknown) => {
+                  throwIfCancelled(signal, 'macOS build');
+                  unreadable ||= `: ${error instanceof Error ? error.message : String(error)}`;
+                  return null;
+                },
+              );
+          const product = await key('CFBundleExecutable');
+          const bundleId = await key('CFBundleIdentifier');
           if (
-            typeof product !== 'string' ||
+            product === null ||
             !FILE_NAME.test(product) ||
-            typeof bundleId !== 'string' ||
-            bundleId === '' ||
+            !bundleId ||
             !(await isFile(join(output, 'Contents', 'MacOS', product)))
           )
             throw failure(
-              `The app the plugin ${plugin.package} built must name a CFBundleIdentifier and a CFBundleExecutable that is a file in Contents/MacOS.`,
+              `The Contents/Info.plist of the app the plugin ${plugin.package} built must name a CFBundleIdentifier and a CFBundleExecutable that is a file in Contents/MacOS${unreadable}.`,
               wrote,
             );
           recipe.product = product;
@@ -118,7 +119,29 @@ export function pluginMacosProject(
         async stage(bin, bundle, bundleId, displayName) {
           await fs.rm(bundle, { recursive: true, force: true });
           await fs.rename(bin, bundle);
+          const inside = `${await fs.realpath(bundle)}${sep}`;
+          for (const file of [join('Contents', 'Info.plist'), join('Contents', 'MacOS', recipe.product)]) {
+            const path = await fs.realpath(join(bundle, file)).catch(() => '');
+            if (!path.startsWith(inside) || !(await isFile(path)))
+              throw failure(
+                `The app the plugin ${plugin.package} built links ${file} outside its bundle.`,
+                `Make ${manifest} write ${file} as a regular file inside the app bundle.`,
+              );
+          }
+          const entitlements = () =>
+            getExecutor()
+              .runFileAsync('codesign', ['-d', '--entitlements', '-', '--xml', bundle], {
+                timeoutMs: 30_000,
+                declareFor: context,
+              })
+              .catch(() => '');
+          const signed = await entitlements();
           await reidentifyBundle(context, bundle, bundleId, displayName);
+          if ((await entitlements()) !== signed)
+            throw failure(
+              `The app the plugin ${plugin.package} built is signed with entitlements, and re-signing it under the workspace's bundle id did not keep them.`,
+              `Remove the entitlements from the ${plugin.name} project's macOS export preset to run it with stim macos.`,
+            );
         },
         validateFetched: async () => {
           throw new Error(local);
