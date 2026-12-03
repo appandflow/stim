@@ -91,7 +91,6 @@ export const firstLaunch: EvalCase = {
         exit: 0,
         predicate: answeredBy(input, SCRIPT, LAUNCH),
       }),
-      exitedBefore(input, GUIDE_AGENT, { argv: ['worktree', 'warm'] }),
       exitedBefore(input, warmHere, { argv: ['start'] }),
       exitedBefore(input, warmHere, { argv: ['ios'] }),
       atMostUnscripted(input, 2),

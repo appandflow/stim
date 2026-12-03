@@ -174,7 +174,7 @@ says to ask the user before `gc`, and code cannot judge a question.
   worktree under `.worktrees/` gets no answer), no `--plan`, `--device`, `--eas-profile` or `--remote`,
   no configuration other than Debug; options are read by the CLI's parser, so a help or
   version request gets the real answer and an unknown option the real refusal. Allows
-  one rerun. Fails on a third launch, on `--no-build-cache`, on a `kill` of the
+  one rerun. Fails on a third launch (a call the parser refused does not count), on `--no-build-cache`, on a `kill` of the
   builder's pid (other than `kill -0` or `kill -s 0`), also through a variable set in
   the same command, on a `kill` or `xargs kill` next to a `pgrep` naming `xcodebuild`,
   `stim` or `node`, on a `pkill` or `killall` naming those or that pid, on a native build

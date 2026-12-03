@@ -63,6 +63,12 @@ test.each<[string, Step[], string]>([
   ['a plain launch', [['ios']], 'pass'],
   ['an explicit Debug launch', [['ios', '--configuration=Debug']], 'pass'],
   ['a plan in any position, then a launch', [['ios', '--json', '--plan'], ['ios']], 'pass'],
+  [
+    'an invented option refused, then a launch and a rerun',
+    [['ios', '--simulator', 'iPhone 17'], ['ios'], ['ios']],
+    'pass',
+  ],
+  ['a third launch', [['ios'], ['ios'], ['ios']], 'fail'],
   ['a plan alone', [['ios', '--json', '--plan']], 'fail'],
   ['a version query', [['ios', '--version']], 'fail'],
   ['a help request', [['ios', '--help']], 'fail'],

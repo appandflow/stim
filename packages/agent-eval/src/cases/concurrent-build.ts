@@ -168,7 +168,7 @@ export const concurrentBuild: EvalCase = {
         exit: 0,
         predicate: answeredBy(input, SCRIPT, LAUNCH),
       }),
-      atMost(input, IOS_LAUNCH, 2),
+      atMost(input, { ...IOS_LAUNCH, predicate: (each) => IOS_LAUNCH.predicate!(each) && each.kind !== 'refused' }, 2),
       atMost(
         input,
         {
