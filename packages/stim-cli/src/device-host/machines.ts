@@ -83,6 +83,10 @@ function note(title: string, detail: string, fix: string | null = null): Finding
   return { code: 'device-host-machine', level: 'note', title, detail, fix };
 }
 
+export const INVALID_MACHINES = 'remote.machines is not a list of machine names.';
+export const INVALID_MACHINES_REMEDY =
+  'Make it a list, for example stim settings set remote.machines \'["<machine>"]\' (agents tell the user and do not change it themselves). See stim guide settings remote.';
+
 export function configuredMachines(): string[] | null {
   const remote = loadConfig()?.remote;
   if (remote !== undefined && !isJsonObject(remote)) return null;

@@ -11,7 +11,13 @@ import {
 import type { Finding } from '../diagnostics/doctor.ts';
 import { processContext } from '../cli-operation.ts';
 import { phaseLine } from '../command-output.ts';
-import { configuredMachines, forgetDeviceHostMachine, inspectDeviceHostMachines } from '../device-host/machines.ts';
+import {
+  configuredMachines,
+  forgetDeviceHostMachine,
+  INVALID_MACHINES,
+  INVALID_MACHINES_REMEDY,
+  inspectDeviceHostMachines,
+} from '../device-host/machines.ts';
 import { forgetBuildMachine, inspectBuildMachines } from '../offload/build-machines.ts';
 import {
   doctorIo,
@@ -37,11 +43,7 @@ function refusal(code: string, message: string, remedy: string | null): Error & 
 }
 
 function invalidSetting(): Error & Refusal {
-  return refusal(
-    'STIM_BAD_ARG',
-    'remote.machines is not a list of machine names.',
-    'Run `stim guide settings remote` and correct remote.machines, then run the command again.',
-  );
+  return refusal('STIM_BAD_ARG', INVALID_MACHINES, INVALID_MACHINES_REMEDY);
 }
 
 function asRefusal(error: unknown): Refusal | null {

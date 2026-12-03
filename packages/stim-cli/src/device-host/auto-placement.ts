@@ -23,7 +23,7 @@ import { peekDeviceSlots } from '../engine/device-capacity.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { IosSimRecord } from '../devices/ios.ts';
 import { getProject, loadConfig } from '../workspace/config.ts';
-import { hostingMachines } from './machines.ts';
+import { hostingMachines, INVALID_MACHINES, INVALID_MACHINES_REMEDY } from './machines.ts';
 import { call, connectHost, type HostConnection } from './hosted-client.ts';
 import { prepareHostedNative, type HostedNativeTarget } from './hosted-native.ts';
 import { readHostedNative, writeHostedNativeAsync } from '../workspace/placement-state.ts';
@@ -258,9 +258,7 @@ export async function automaticDevicePlacement(
   const configured = await machines();
   signal?.throwIfAborted();
   if (configured === null)
-    throw Object.assign(new Error('remote.machines is invalid. Run stim guide settings remote and correct it.'), {
-      code: 'STIM_HOSTING_REFUSED',
-    });
+    throw Object.assign(new Error(INVALID_MACHINES), { code: 'STIM_HOSTING_REFUSED', remedy: INVALID_MACHINES_REMEDY });
   const config = loadConfig();
   const entries = configured.filter((machine) => automaticMachineEnabled('device', machine, config));
   const preference = resolveBuildMachine(buildMachine, ambientEnv().STIM_REMOTE_BUILD, config?.remote?.build);
