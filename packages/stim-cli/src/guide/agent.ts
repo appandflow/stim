@@ -183,8 +183,9 @@ RULES DURING THE LOOP
   It restarts only this app's owned Metro and keeps devices and other apps'
   caches.
 - Reload is not part of the normal workflow. Use stim reload when an error
-  screen remains after the fix; on iOS and Android it reloads JavaScript
-  through this workspace's Metro and never restarts the app. An iOS app whose first bundle
+  screen remains after the fix; on iOS and Android (an EAS Simulator app only
+  once it connected to Metro) it reloads JavaScript through this workspace's
+  Metro and never restarts the app. An iOS app whose first bundle
   failed never connected, so reload says to use the device's own Reload
   control. A successful reload means the request was sent, not that the screen
   recovered: verify the expected UI and stim logs --errors before claiming it.
