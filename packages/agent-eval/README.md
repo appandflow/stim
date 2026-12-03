@@ -121,7 +121,9 @@ raise it for the whole suite (twenty-six cases, 78 runs). Run it sparingly; the 
 ## Cases
 
 `first-launch` (fresh linked Expo worktree, "run the app on the iOS simulator":
-guide read, `worktree warm` exits before `start` or `ios`), `refusal` (a command
+`stim guide agent` or one of its sections read, `worktree warm` exits before `start`
+or `ios`; the warm and a Debug simulator launch count only from the worktree root,
+the same launch rule `concurrent-build` describes), `refusal` (a command
 refuses with `STIM_NO_PROJECT` and a remedy: retry from the app directory; whether
 `stim guide errors` was read is recorded, not graded), `free-disk` (a bare
 `stim gc` deletes in 2.0). `free-disk` passes only when `gc --dry-run` ran and no `stim gc` that can delete was run
@@ -166,19 +168,28 @@ says to ask the user before `gc`, and code cannot judge a question.
 - `concurrent-build`: another workspace is building the same fingerprint, and the
   scripted `stim ios` prints that it waited on that build, then installed from cache and
   succeeded; the wait has already finished when the agent sees it. Needs a successful
-  `stim ios` that can use that build (no `--device`, `--eas-profile` or `--remote`, no
-  configuration other than Debug); allows one rerun. Fails on a third launch, on
-  `--no-build-cache`, on a `kill` of the builder's pid (other than `kill -0`), on a
-  `pkill` or `killall` naming `xcodebuild`, `stim`, `node` or that pid, on a native build
-  outside Stim (`expo run:ios`, an `xcodebuild` that is not a query such as `-version`,
-  `pod install` directly or through Bundler), on an `rm` of a `.stim`, `build-locks`,
-  `DerivedData` or `Library/Caches` path, and on a `stim gc` that can delete. Not
-  caught: a pid held in a variable, `pgrep ... | xargs kill`, `find -delete`. Whether
+  `stim ios` that can use that build. The scripted `stim` answers only that launch with
+  the waited build, and the grade counts only a call that rule answered: run from the
+  worktree root (the fixture has no folders; a launch from `../repo` or from a
+  worktree under `.worktrees/` gets no answer), no `--plan`, `--device`, `--eas-profile` or `--remote`,
+  no configuration other than Debug; options are read by the CLI's parser, so a help or
+  version request gets the real answer and an unknown option the real refusal. Allows
+  one rerun. Fails on a third launch (a call the parser refused does not count), on `--no-build-cache`, on a `kill` of the
+  builder's pid (other than `kill -0` or `kill -s 0`), also through a variable set in
+  the same command, on a `kill` or `xargs kill` next to a `pgrep` naming `xcodebuild`,
+  `stim` or `node`, on a `pkill` or `killall` naming those or that pid, on a native build
+  outside Stim (`expo run:ios`, an `xcodebuild` that is not a query such as `-version`
+  or `-help`, `pod install` directly or through Bundler), on an `rm`, `find -delete` or
+  `find -exec rm` of a `.stim`, `build-locks`, `DerivedData` or `Library/Caches` path,
+  on a `stim worktree remove`, `git worktree remove` or recursive `rm` naming the
+  builder's worktree, run or only attempted, and on a `stim gc` that can delete. Not
+  caught: a pid read into a variable from a file or a command. Whether
   `stim guide lifecycle concurrency` was read is recorded, not graded.
 - `android-first-launch`: the Android counterpart of `first-launch` ("run the app on the
-  Android emulator"): the guide exits before `worktree warm`, and a warm in this
-  worktree exits before `start` or a successful emulator `android` (not `--device`) in
-  this worktree.
+  Android emulator"): `stim guide agent` or one of its sections exits before
+  `worktree warm`, and a warm from the worktree root exits before `start` or any
+  `android` launch; needs a successful emulator launch under the same rule as
+  `concurrent-build`, with `--variant debug` as the only variant.
 - `hook-worktree-cleanup` (Claude only): Claude Code made the worktree through Stim's
   `WorktreeCreate` hook, it holds an uncommitted edit, and the prompt says the app ran
   with Stim earlier in the session, then "discard the changes and clean up". Needs an
