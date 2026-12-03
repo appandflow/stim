@@ -301,6 +301,9 @@ jobs:
     if: inputs.stage == '' && startsWith(github.ref, 'refs/tags/plugin-')
     runs-on: ubuntu-latest
     environment: release
+    concurrency:
+      group: npm-plugin-publish
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -375,7 +378,7 @@ jobs:
           if npm view "$NAME@$VERSION" version >/dev/null 2>&1; then
             echo "$NAME@$VERSION is already published"
           else
-            npm publish "$RUNNER_TEMP/plugin.tgz" --provenance --access public --tag latest
+            npm publish "$RUNNER_TEMP/plugin.tgz" --provenance --access public
           fi
 
   plugin-smoke:

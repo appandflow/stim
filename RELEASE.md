@@ -633,9 +633,14 @@ before its first tag.
    below the plugin's `latest`, since publishing it would move `latest` back.
    It packs the package with pnpm, checks the packed name and version and that
    no `workspace:` range remains, skips a version npm already has, and
-   publishes to `latest`. Its `plugin-smoke` job waits, up to 15 minutes per
-   check, for the version, its tarball and `latest` to be served. Find the run
-   with `gh run list --workflow Release --limit 1`.
+   publishes with no `--tag`, so npm applies `latest` and itself refuses a
+   version below the highest one it has. Its `plugin-smoke` job waits, up to
+   15 minutes per check, for the version, its tarball and `latest` to be
+   served. Find the run with `gh run list --workflow Release --limit 1`.
+
+   Plugin publish jobs share one concurrency group, so two tags run one after
+   the other. GitHub keeps only one pending run in a group and cancels an
+   older pending one, so push one plugin tag at a time and wait for its run.
 
 5. **Check the published tarball** from a scratch directory:
 

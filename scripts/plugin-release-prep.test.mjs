@@ -70,7 +70,11 @@ test.each([
     /carries 1\.2\.0, but the tag is 1\.3\.0/,
   ],
   ['a prerelease tag', ['--tag', 'plugin-godot-v1.2.0-rc.1'], /not a plugin tag/],
-  ['a Stim release tag', ['--tag', 'v1.2.0'], /not a plugin tag/],
+  [
+    'a latest that is not a release version',
+    ['--tag', 'plugin-godot-v1.2.0', '--latest', '2.0.0-rc.1'],
+    /--latest takes/,
+  ],
   ['a version below latest', ['--tag', 'plugin-godot-v1.2.0', '--latest', '1.10.0'], /would move latest back/],
 ])('a tag release refuses %s', (_, args, message) => {
   const result = prep(...args);

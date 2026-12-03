@@ -56,13 +56,15 @@ if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
 if (args[0] === '--tag') {
   const [, tag, flag, latest] = args;
   if (!tag || (flag !== undefined && flag !== '--latest') || args.length > 4) fail(usage);
+  if (flag !== undefined && !versionPattern.test(latest ?? ''))
+    fail(`--latest takes the X.Y.Z version latest points to, not "${latest ?? ''}"`);
   const match = tagPattern.exec(tag);
   if (!match || !versionPattern.test(match[2]))
     fail(`"${tag}" is not a plugin tag. A plugin tag is plugin-<name>-v<X.Y.Z>, with no prerelease suffix.`);
   const [, name, version] = match;
   const { dir, manifest } = readPlugin(name);
   if (manifest.version !== version) fail(`${dir}/package.json carries ${manifest.version}, but the tag is ${version}`);
-  if (latest && versionPattern.test(latest) && compareVersions(version, latest) < 0)
+  if (latest && compareVersions(version, latest) < 0)
     fail(
       `${manifest.name}@${version} is below ${latest}, which latest points to; publishing it would move latest back`,
     );
