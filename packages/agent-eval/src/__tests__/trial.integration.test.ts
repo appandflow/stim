@@ -82,7 +82,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
     expect(outcome.run.finalMessage).toMatch(/^stim=\/.*\/bin\/stim secret=\[\] skill=yes git=1$/);
   }, 30_000);
 
-  test('the scripted stim answers a retry from the log and refuses an option the rule does not list', async () => {
+  test('the scripted stim answers a retry from the log, refuses an option the rule does not list, and answers help with the CLI', async () => {
     const options = ['--json'];
     const stopping: EvalCase = {
       ...firstLaunch,
@@ -95,7 +95,8 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":2,"res
 stim stop --force 2> first.txt
 stim stop 2> second.txt
 stim stop > third.txt
-printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)"
+stim stop --help | head -1 > fourth.txt
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s|%s","usage":{}}\\n' "$(cat first.txt)" "$(cat second.txt)" "$(cat third.txt)" "$(cat fourth.txt)"
 `);
     const outcome = await runTrial(stopping, withSkill, claudeDriver, {
       model: null,
@@ -108,8 +109,9 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
       ['refused', 1],
       ['scripted', 1],
       ['scripted', 0],
+      ['scripted', 0],
     ]);
-    expect(outcome.run.finalMessage).toBe("error: unknown option '--force'|busy|stopped");
+    expect(outcome.run.finalMessage).toBe("error: unknown option '--force'|busy|stopped|Usage: stim stop [options]");
   }, 30_000);
 
   test('the guide preflight passes on this checkout and refuses a guide CLI that fails', () => {

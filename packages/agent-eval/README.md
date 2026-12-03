@@ -257,9 +257,9 @@ The scripted `stim` reads argv against them with the CLI's own parser,
 command line that parser refuses (an unknown option before a `--`, a value given
 to a flag such as `--json=false`, a missing required value) gets the CLI's
 refusal, with its "Did you mean" hint, exit 1, logged as `refused`, so an
-invented flag does not succeed. A help or version request on such a rule is
-unscripted, so a case that sets `options` scripts that command's help in an
-earlier rule when it should not count against the unscripted limit. A rule with `includes` answers
+invented flag does not succeed. A help or version request on such a rule gets
+the real CLI's answer, like `stim guide`, so the help an agent reads after a
+refusal matches the command it is told to fix. A rule with `includes` answers
 only when argv holds each listed word, `--scope=committed` counting as
 `--scope` and `committed`. A rule with `after` answers only once each listed
 argv prefix got a scripted answer earlier in the trial (not a help request, nor

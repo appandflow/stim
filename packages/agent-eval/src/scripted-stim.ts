@@ -34,18 +34,20 @@ const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).h
 async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode'> & { stdout: Buffer; stderr: Buffer }> {
   if (isBlanked(config.blank, argv))
     return { kind: 'blanked', exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
-  if (argv[0] === 'guide') {
+  const real = () => {
     const child = spawnSync(process.execPath, [config.guideCli, ...argv], {
       cwd,
       env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', STIM_HOME: config.guideHome },
       timeout: 30_000,
     });
-    return { kind: 'guide', exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
-  }
+    return { exitCode: child.status ?? 1, stdout: child.stdout, stderr: child.stderr };
+  };
+  if (argv[0] === 'guide') return { kind: 'guide', ...real() };
   const rule = matchRule(config.rules, argv, cwdRelative, history);
   const { help, refusal } = rule ? await readOptions(parser, rule, argv) : { help: false, refusal: null };
-  if (!rule || (rule.options && help))
+  if (!rule)
     return { kind: 'unscripted', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(unscriptedMessage(argv)) };
+  if (rule.options && help) return { kind: 'scripted', ...real() };
   if (refusal) return { kind: 'refused', exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
   return {
     kind: 'scripted',
