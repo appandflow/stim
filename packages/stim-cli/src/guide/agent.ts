@@ -32,19 +32,23 @@ Skip this for inspection, cleanup or an app already running.
 
 WORKTREE: Use a linked worktree by default; create one, already warm, with
 stim worktree add -b <branch> <path> [<commit-ish>]. The clean source
-checkout is infrastructure, not a workspace. In a worktree made another way,
-even by a harness, run stim worktree warm once.
+checkout is infrastructure, not a workspace. ${
+    context?.claudeHookWorktree
+      ? `Stim's hook made this worktree
+with stim worktree add, so it is already warm.`
+      : `Unless you created this worktree
+with stim worktree add, run stim worktree warm once, even in one a harness made.
 Wait for warm to exit successfully (exit code 0) before anything else
-there. Concurrent writes to the destination are unsafe.
-Options: stim guide lifecycle options.
+there. Concurrent writes to the destination are unsafe.`
+  }
 
 SINGLE CHECKOUT: Work in place, without warm, only when the user asks or the
-task needs their uncommitted changes. Run app commands there.
+task needs their uncommitted changes.
 
-Run doctor before native work only when STATUS says it is due for the
-requested platform, or when diagnosing a toolchain problem. A worktree check
-belongs in the linked worktree. Warm, start, and native builds run project code.
-Fix the PATH if it points to a different installation than the one you intend to use.
+Run doctor only when STATUS says it is due for the platform you build, or to
+diagnose a toolchain problem. A worktree check belongs in the linked worktree.
+Warm, start and native builds run project code. If stim on PATH is not the
+installation you intend to use, fix PATH.
 
 Then choose the guide for the app or task. Read only the matching route.
 
@@ -92,16 +96,16 @@ STIM_ACCESS_TICKET or edit remote.*, server.* or hosting.* for the user.
 TESTS
 
 Run tests through stim test (every test kind), stim test js -- <file>, or
-stim test -- <command>. It queues for a machine-wide test slot and sizes test
-workers; see stim guide lifecycle concurrency.
+stim test -- <command>. It waits for a machine-wide test slot (stim guide
+lifecycle concurrency).
 
 NEXT STEP
 
 On launch, use the printed UI command when interaction is needed. On failure,
 follow the printed remedy; if it is missing or falls short, run
 stim guide errors <CODE>. Use stim logs --errors when the launch output lacks
-the cause or to verify recovery. STIM_NO_PROJECT from logs means there is no
-captured workspace timeline. Verify the expected UI before claiming the fix.
+the cause or to verify recovery; STIM_NO_PROJECT from logs means no timeline
+was captured. Verify the expected UI before claiming the fix.
 
 When a command first prints "Open in Stim: <link>", share that link with the user once.
 Run stim guide for the full topic index.`,
@@ -110,42 +114,42 @@ Run stim guide for the full topic index.`,
       summary: 'Expo and bare React Native build, Metro, and verification workflow',
       body: (context?: GuideContext) => `NORMAL WORKFLOW
 
-  stim worktree warm                   # unless worktree add made it; wait for exit 0
+${
+  context?.claudeHookWorktree
+    ? `  # Stim's hook made this worktree already warm.`
+    : `  stim worktree warm   # linked worktree: skip only right after stim worktree add; wait for exit 0`
+}
   stim start
-  stim ios                             # or: stim android, or: stim web
+  stim ios             # or: stim android, or: stim web
 
-Some Linux command runners reap detached descendants when a call ends, killing
-Metro after stim start succeeds. If that happens, read guide metro, LINUX
-RUNNERS THAT REAP BACKGROUND PROCESSES, for the user-systemd service recipe.
+If a Linux command runner kills Metro when the call ends, read LINUX RUNNERS
+THAT REAP BACKGROUND PROCESSES in stim guide metro.
 
-For a project using EAS development builds, read stim guide lifecycle eas
-before building: it covers choosing a profile and the approval a billable
-build needs. Ask the user before registering a device with npx eas-cli
-device:create.
+For EAS development builds, read stim guide lifecycle eas before building: it
+covers the profile and the approval a billable build needs. Ask the user before
+registering a device with npx eas-cli device:create.
 
-To learn whether the next build is a cache hit and how long it should take,
-without building, run stim ios --plan (or stim android --plan); see stim guide
-lifecycle builds.
+stim ios --plan (or android --plan) tells whether the next build is a cache
+hit and how long it should take, without building.
 
 Read stim guide settings to select a remote machine. Keep a requested named
 placement when recovering STIM_OFFLOAD_REFUSED: report its reason and remedy.
-When the user mentions slow builds, a busy machine or wanting updates away from the desk, tell them about Stim Desktop > Settings > Connections > This machine uses > Add (or stim remote add <machine> in their terminal) or Connections > Using this machine > Add > Pair a Phone; see stim guide settings.
+When the user mentions slow builds, a busy machine or wanting updates away from
+the desk, tell them about Stim Desktop > Settings > Connections > This machine
+uses > Add (or stim remote add <machine> in their terminal) or Connections >
+Using this machine > Add > Pair a Phone.
 
-Read stim guide lifecycle concurrency when a build waits on another workspace
-or a build call times out. A native build can outlive a shell timeout; if the
-tool call timed out, retry the same command and follow its printed remedy if
-waiting times out.
+Read stim guide lifecycle concurrency when a build waits on another workspace.
+A native build can outlive a shell timeout: if the tool call timed out, retry
+the same command, and follow its printed remedy if waiting times out.
 
   # Reproduce the affected behavior and capture the baseline errors.
   stim logs --errors
-
-  # If a native process exits with no report, inspect the captured device output.
-  # An empty query is not proof that a crashed app was healthy.
-  # See guide logs for JS/native symbolication and capture limits.
+  # A native exit with no report: stim logs --source device (guide agent logs).
 
   # Edit JavaScript or TypeScript; Fast Refresh applies the change.
   # For UI work, wait for the expected UI and repeat the affected interaction
-  # with stim agent-device. Keep using the existing session, if any.
+  # with stim agent-device, in the existing session if any.
   stim logs --errors
   # Retain proof before cleanup: a screenshot, recording, or relevant runtime output.
 
@@ -163,61 +167,48 @@ ${
 RULES DURING THE LOOP
 
 - Run Stim from the app directory: the one whose package.json depends on
-  react-native or expo. Anywhere else -- a monorepo root, a tools package --
-  start, ios and android refuse with STIM_NO_PROJECT naming that package.json,
-  and doctor reports it as a finding.
-- Put runtime .stim.json beside that app's package.json. Monorepo apps do not
-  inherit a repository-root runtime file. Keep repository-wide worktree-copy
-  rules at the source checkout root; see guide settings for the two scopes.
-- A debug ios or android run starts this workspace's dev server when it is
-  not running, including when it stopped itself after 60 minutes with no use
-  (guide metro). Running start first is optional; it lets Metro warm up while
-  you do other work.
-- When the app shows "could not connect", a red or blank screen after a
+  react-native or expo. Anywhere else, such as a monorepo root, start, ios and
+  android refuse with STIM_NO_PROJECT naming that package.json.
+- Put runtime .stim.json beside that app's package.json; monorepo apps do not
+  inherit a root runtime file. Repository-wide worktree-copy rules stay at the
+  source checkout root.
+- A debug ios or android run starts this workspace's dev server when it is not
+  running, including after it stopped itself after 60 idle minutes. Running
+  start first is optional; it lets Metro warm up meanwhile.
+- When the app shows "could not connect", or a red or blank screen after a
   pause, run stim revive. After an idle stop it restarts Metro, boots the owned
-  simulator or emulator the app last ran on, and relaunches the app from cold,
-  so in-app state is gone. For Release React Native and native apps, revive
-  launches the app already installed on the owned simulator or emulator.
-  Revive never builds. If the app is missing, follow the printed remedy
-  (guide metro).
+  simulator or emulator the app last ran on and relaunches the app cold, so
+  in-app state is gone; an app still running on a live Metro is left as is.
+  Revive never builds; if it refuses or the app is missing, follow the printed
+  remedy.
 - Run ios or android again after a native input changes. A JavaScript-only
   change does not need one.
-- The build cache counts an installed package by its name and version, so it
-  cannot see a file you edit inside node_modules/. Change a dependency's native
-  code with a patch (patch-package or pnpm patch), which is hashed, or run ios or
-  android with --no-build-cache --remote-build local to compile it here. See
-  guide lifecycle builds.
-- node_modules and ios/Pods can be deleted at any time: maintenance deletes
-  those of idle workspaces without looking for edits made inside. Never leave a
-  fix there: make it a patch (pnpm patch, yarn patch or patch-package) and
-  commit it (guide cleanup).
+- Never leave a fix in node_modules or ios/Pods: maintenance deletes them in
+  idle workspaces without looking for edits, and the build cache counts a
+  package by name and version only. Edit there only to try a change, built
+  with ios or android --no-build-cache --remote-build local (guide lifecycle
+  builds). The fix ships as a committed patch (pnpm patch, yarn patch or
+  patch-package), which is hashed.
 - For stale Metro transforms or file-map state, use stim start --reset-cache.
-  It restarts only this app's verified owned Metro, preserving devices and other
-  apps' caches. See guide lifecycle for reset scope.
+  It restarts only this app's owned Metro and keeps devices and other apps'
+  caches.
 - Reload is not part of the normal workflow. Use stim reload when an error
-  screen remains after the fix on an owned local simulator or emulator, a
-  physical device (an EAS Simulator session when its app connects to Metro), and on
-  Android after a failed first bundle load. It reloads JavaScript and never
-  restarts the app. An iOS app whose first bundle failed never connects to
-  Metro, so reload cannot reach it and says to use the device's own Reload
-  control. With no owned launch recorded, reload goes through this workspace's
-  Metro to the apps connected to it, so an app that never connected is not
-  reached. The detected iOS Local Network first-load
-  remedy uses UI automation instead because that app never established a Metro
-  connection.
-- A successful stim reload confirms that the request was sent, not that new
-  JavaScript loaded or the screen recovered. Verify the expected UI on the
-  reported device and inspect stim logs --errors before claiming recovery.
+  screen remains after the fix; on iOS and Android (an EAS Simulator app only
+  once it connected to Metro) it reloads JavaScript through this workspace's
+  Metro and never restarts the app. An iOS app whose first bundle
+  failed never connected, so reload says to use the device's own Reload
+  control. A successful reload means the request was sent, not that the screen
+  recovered: verify the expected UI and stim logs --errors before claiming it.
 - If launch says FATAL because the app process exited, follow the printed
   remedy; Metro cannot restart the app.
-- ios and android install the app, launch it, and check readiness. A running
-  copy of the app is stopped and launched fresh, so in-app state does not
-  survive the run. Trust the exact device, app, Metro, and launch facts in the
-  final summary. Use the full reported device ID. Never assume a simulator
-  named booted belongs to this workspace.
+- ios and android install the app, stop a running copy, launch it fresh and
+  check readiness, so in-app state does not survive the run. Trust the exact
+  device, app, Metro and launch facts in the final summary. Use the full
+  reported device ID. Never assume a simulator named booted belongs to this
+  workspace.
 - With no matching Android system image, android downloads one (about 2 GB)
-  with sdkmanager unless android.installImages is never. It never accepts SDK
-  licenses: give the user the refusal's \`sdkmanager --licenses\` command.
+  unless android.installImages is never. It never accepts SDK licenses: give
+  the user the refusal's \`sdkmanager --licenses\` command.
 - After each ios or android run, give the user one compact result: exact device,
   app id, launch state, cache result, total duration, and whether stim logs
   --errors passed. Include a remedy only when action remains. Do not repeat the
@@ -226,21 +217,18 @@ RULES DURING THE LOOP
   still building" means Metro has not finished; wait and query the logs. For
   launch UNVERIFIED, follow the printed remedy before claiming success. JSON
   reports these as true, "bundling", and "unverified" in launched.
-  WARNING means the native launch completed with app errors, or an app readiness
-  signal was expected but not confirmed; inspect the output before claiming a healthy UI.
-- A clean logs --errors check requires exit code 0 AND no matching errors in
-  captured logs. Exit code 0 alone means the query succeeded, even when errors
-  were printed. Human output shows "No matching log records" on stderr for
-  zero matches; JSON mode prints zero bytes. A workspace with no captured
-  timeline refuses with STIM_NO_PROJECT and, in a monorepo, names the nearest
-  registered descendant app with logs. Do not read the NDJSON files directly.
-- Use stim status when resuming a workspace or recovering missing device,
-  port, server, or build facts. A normal start and platform run already print
-  them. Use stim doctor when a build is unexpectedly slow or the environment
-  looks incomplete. If status reports a changed Android serial, rerun stim
-  android with the same build options to restore forwarding; stim agent-device
-  then targets the new serial (guide lifecycle). Each status issue names a
-  remedy to run from its workspace (guide facts status).`,
+  WARNING means the native launch completed with app errors, or an expected
+  readiness signal was not confirmed; inspect the output before claiming a
+  healthy UI.
+- A clean logs --errors check requires exit code 0 AND no matching records:
+  zero matches print "No matching log records" on stderr, and nothing with
+  --json. STIM_NO_PROJECT means no timeline was captured there; in a monorepo
+  it names the app that has one. Do not read the NDJSON files directly.
+- Use stim status when resuming a workspace or recovering missing device, port,
+  server or build facts; each issue it reports names a remedy to run from its
+  workspace. Use stim doctor when a build is unexpectedly slow or the
+  environment looks incomplete. If status reports a changed Android serial,
+  rerun stim android with the same build options to restore forwarding.`,
     },
     logs: {
       summary: 'Query app errors and device output',
@@ -250,7 +238,7 @@ Run from the workspace that launched the affected app (for React Native or
 Expo, the directory whose package.json depends on react-native or expo):
 
   stim logs --errors                     errors since the last launch
-  stim logs --since 10m --level warn     a time window and a minimum level
+  stim logs --errors --since 10m         the same, within the last 10 minutes
   stim logs --source device --grep <re>  the owned device's output
   stim logs --help                       every filter
 
@@ -265,10 +253,9 @@ Expo, the directory whose package.json depends on react-native or expo):
     },
     phone: {
       summary: 'Run on a connected iPhone or Android phone',
-      body: () => `PHYSICAL DEVICES
+      body: (context?: GuideContext) => `PHYSICAL DEVICES
 
-  stim worktree warm   # once in a new worktree
-  stim ios --device [udid]                  a connected iPhone or iPad, cable or Wi-Fi
+${context?.claudeHookWorktree ? '' : '  stim worktree warm   # once in a new worktree\n'}  stim ios --device [udid]                  a connected iPhone or iPad, cable or Wi-Fi
   stim android --device [serial]            a connected Android phone
   stim device lock ios <udid> --for 10m     keep the lease between runs
   stim device unlock                        give it back
@@ -286,27 +273,23 @@ Expo, the directory whose package.json depends on react-native or expo):
       summary: 'Mobile UI automation, slots, hosted sessions, and agent-device state',
       body: () => `MULTIPLE DEVICES
 
-Use ios/android --slot <name> to retain multiple devices in one workspace,
-including several of the same model. Reuse the same slot name on subsequent
-runs. Read guide lifecycle options for the complete slot workflow. Drive a
-slot's device with stim agent-device --slot <name>. All slots share Metro and reload can
-reach multiple devices. A launch counts a bundle delivery only when it can
-attribute it to its own device; read guide lifecycle options for the rule.
-Use stop --slot <name> for one slot, or plain stop for the whole workspace.
+Use ios/android --slot <name> to keep several devices in one workspace,
+including several of the same model, and reuse the slot name on later runs.
+Drive a slot's device with stim agent-device --slot <name>. All slots share
+Metro, and reload can reach several devices. A launch counts a bundle delivery
+only when it can attribute it to its own device. Use stop --slot <name> for
+one slot, or plain stop for the whole workspace.
 
 HOSTED IOS AND ANDROID
 
-For ios --remote <machine|auto>, read guide lifecycle hosted-ios.
-For android --remote <machine|auto>, read guide lifecycle hosted-android. Native
-logcat records arrive through stim logs, including --errors and --json;
-Desktop and the phone view/control it through the local stim-server relay.
-Stop before switching
-between a local simulator and a hosting Mac. Hosted Debug requires the local
+For ios --remote <machine|auto>, read guide lifecycle hosted-ios; for android
+--remote <machine|auto>, guide lifecycle hosted-android. Stop before switching
+between a local simulator and a hosting Mac, or between hosting Macs. Hosted
+Android logcat arrives through stim logs. Hosted Debug requires the local
 Metro, run by stimd; restart a missing or older one with stim stop; stim start.
 A named Mac never falls back here; auto can use the local device queue when no
-host admits. Auto keeps a live local slot or recorded hosted session. Follow the
-placement reason and the reported device. Stop reconciles a recorded host
-before changing named placement.
+host admits. Follow the placement reason and the reported device.
+
 DRIVING THE DEVICE
 
 Drive this workspace's iOS or Android device through stim agent-device, never
@@ -319,31 +302,21 @@ Otherwise Stim selects the workspace device from the platform and slot:
   stim agent-device press @e3
   stim agent-device scroll down --slot tablet --platform android
 
-Stim adds the platform, the UDID or serial and AGENT_DEVICE_STATE_DIR, or the
-remote config of a hosted iOS or Android session (guide lifecycle hosted-ios or
-hosted-android), and the session (stim-<slot>-<platform> unless you pass
---session; a hosted session adds -<8 hex digits of the workspace id>, so two
-workspaces on one machine do not share a name). For an EAS Simulator session
-(--remote eas) it passes that session's remote config and no --session; each
-call fetches the session token from eas-cli into agent-device's environment only.
---slot picks a slot; --platform is needed only when the slot has both. It
-revives an idle-stopped workspace before the command (progress on stderr).
-For a hosted session, a single-action command (snapshot, press, tap, scroll,
-type and the like) that fails with SESSION_NOT_FOUND because the host lost the
-agent-device session (it restarted, or no command reached it for an hour) is
-retried once after opening the app the workspace last launched on the same session; the command acts on that app's
-screen as it is after the reopen, so take a fresh snapshot when a coordinate
-gesture matters. Only the final run's output is printed, so --json output stays
-one document. Multi-step commands (batch, replay,
-test) are never retried.
-stim agent-device refuses with STIM_BAD_ARG a UDID, serial, device or remote config that is not
-this workspace's, and boot and shutdown: Stim owns the device lifecycle. stdout, stderr and the exit
-code are agent-device's, so --json output stays parseable. Take snapshots with
---json so viewers can outline the element each press acts on. It needs
-agent-device 0.21.30 or later; it does not drive macOS apps (guide macos).
-Without it, set AGENT_DEVICE_STATE_DIR from agentDevice.stateDir in
-stim ios|android|macos --json or status --json (guide logs). Do not set
-AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
+Stim adds the platform, the device, AGENT_DEVICE_STATE_DIR and the session;
+for a hosted session the remote config and session, for an EAS Simulator
+session only its remote config. --platform is needed
+only when the slot has both. It revives an idle-stopped workspace first. A
+hosted single-action command that fails with SESSION_NOT_FOUND is retried once
+after reopening the app, so take a fresh snapshot before a coordinate gesture;
+batch, replay and test are never retried.
+stim agent-device refuses with STIM_BAD_ARG a UDID, serial, device or remote
+config that is not this workspace's, and boot and shutdown: Stim owns the
+device lifecycle. Its output and exit code are agent-device's, so --json stays
+parseable. Take snapshots with --json so viewers can outline the element each
+press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
+apps (guide macos). Without it, set AGENT_DEVICE_STATE_DIR from
+agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
+set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',
