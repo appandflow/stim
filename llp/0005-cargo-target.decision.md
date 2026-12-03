@@ -431,6 +431,36 @@ around the app: each costs at most regenerable build output. Apple-built Exact
 apps always hold relative links from `swift build --scratch-path`, and Exact's
 clean does not follow links.
 
+## Godot projects clean through the Godot plugin
+
+The `godot` plugin declares `.godot` beside `project.godot` as a whole-deleted
+output, the first kind above, and its module gives `cleanOutput`. Stim never
+deletes `.godot` whole. A whole delete of it, from the dormant reduction, the
+idle stage, the build-output pass or `stim gc`, goes to that cleaner, which
+removes only the real directories Godot rebuilds from the project's files:
+`imported/` (the import cache), `exported/` (export-time conversions),
+`shader_cache/` and `mono/` (C# build output). A link of one of those names
+stays. Everything else stays, among it `export_credentials.cfg`, where the
+editor writes the export presets' keystore paths, users and passwords and the
+script encryption key, which exist nowhere else, and `editor/`, the editor's
+state. Without the plugin installed by Stim, and for a `godot` entry loaded
+from a directory, Stim loads no code and the whole delete keeps `.godot`
+(Which targets Stim manages, above). The trims find no Cargo profile in it and
+remove nothing. The manifest sets no `notCopied`: a copied `.godot` imports
+with no reimport in another folder, so warm keeps copying it.
+
+Maintainer decision: "Cleanup and outputs", 2026-12-01, for the Godot plugin
+([#6780](https://github.com/appandflow/stim/issues/6780)), with the module
+member decision in LLP 0023 (Frozen and experimental plugin kinds), "Yes,
+allow it", 2026-12-01, whose option unlocks "cleanup of `.godot/imported` and
+caches while keeping `export_credentials.cfg` and editor state." Choices of the
+pull request for #6780, not the maintainer's words: the four directory names,
+and declaring `.godot` whole-deleted so its delete reaches the cleaner rather
+than nested outputs (`dir` sits directly in the project root). The cleaner
+adds no check of its own for an open editor beyond Stim's process check before
+a whole delete: following the maintainer's rule for cleanup findings, the worst
+case is a reimport of regenerable output.
+
 ## Leftovers of the staged trim
 
 Earlier engines staged removals in `target/.stim-trimmed/` and kept what they

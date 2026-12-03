@@ -595,10 +595,13 @@ Limits:
   altogether
   ([godotengine/godot#122365](https://github.com/godotengine/godot/pull/122365)).
 - Stim's build-output cleanup, in `stim gc` and stimd's passes, never deletes
-  `.godot/` of a checkout that stays: besides Godot's import cache it holds
-  `export_credentials.cfg` (keystore secrets) and editor state. The manifest
-  declares no build output, so `android/build` stays too. Removing a finished
-  linked worktree still deletes the whole folder, `.godot/` included.
+  `.godot/` of a checkout that stays. With the plugin installed it removes
+  only what Godot rebuilds from the project: `imported/`, `exported/`,
+  `shader_cache/` and `mono/`. `export_credentials.cfg` (keystore secrets) and
+  `editor/` (editor state) stay, and so does all of `.godot/` on a machine
+  without the plugin. `.godot/` is the only build output the manifest
+  declares, so `android/build` stays. Removing a finished linked worktree
+  still deletes the whole folder, `.godot/` included.
 
 Stim rereads the list when the setting or a named `package.json` changes.
 `stim plugin list` shows each entry and why Stim rejects one,

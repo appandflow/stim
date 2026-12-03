@@ -1265,8 +1265,8 @@ a project it handles, or it holds every marker of the godot or exact plugin
 (installed or not), itself or through a direct child of its apps, examples or
 packages folder; a folder only a plugin manifest recognises gets no build
 output except what that manifest declares, so a Godot project's android/build
-and .godot/ stay (.godot/ holds export_credentials.cfg, the preset's keystore
-secrets, and editor state), while its dependency folders and finished linked worktrees follow the
+stays and only the installed godot plugin empties .godot/ of what Godot
+rebuilds (export_credentials.cfg, the keystore secrets, and editor state stay), while its dependency folders and finished linked worktrees follow the
 usual rules; of a plain Node checkout (git, a root package.json) only its
 finished linked worktrees are removed, nothing else; any other folder is ignored. A linked worktree is acted on only
 inside its repository's main checkout folder, a folder holding a known project,
