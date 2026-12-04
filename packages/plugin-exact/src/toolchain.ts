@@ -1,7 +1,7 @@
-/** @import { ProjectPluginHost } from 'stim/plugin' */
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, delimiter, join, resolve } from 'node:path';
+import type { ProjectPluginHost } from 'stim/plugin';
 
 /** The Rust target an Exact iOS simulator build compiles for; Exact's own setup does not install it. */
 export const EXACT_SIM_TARGET = 'aarch64-apple-ios-sim';
@@ -9,34 +9,27 @@ export const SHA = /^[0-9a-f]{40}$/;
 const RUST_CHANNEL = /^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$/;
 const GIT_TIMEOUT_MS = 10_000;
 
-/** @typedef {{ reason: string, commands: string[] }} ToolProblem */
+export interface ToolProblem {
+  reason: string;
+  commands: string[];
+}
 
-/**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-export const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * The app's `app.json` as an object, or null.
- * @param {string} root
- * @returns {Record<string, unknown> | null}
  */
-export function readManifest(root) {
+export function readManifest(root: string): Record<string, unknown> | null {
   try {
-    /** @type {unknown} */
-    const manifest = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
+    const manifest: unknown = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
     return isObject(manifest) ? manifest : null;
   } catch {
     return null;
   }
 }
 
-/**
- * @param {string} root
- * @returns {string | null}
- */
-export function readLauncher(root) {
+export function readLauncher(root: string): string | null {
   try {
     return readFileSync(join(root, 'exact.mjs'), 'utf8');
   } catch {
@@ -46,55 +39,40 @@ export function readLauncher(root) {
 
 /**
  * The Bun version and default exact2 path the app's `exact.mjs` launcher pins.
- * @param {string} launcher
  */
-export function launcherPins(launcher) {
+export function launcherPins(launcher: string): { bun: string | null; exact2Default: string | null } {
   return {
     bun: /ensureBun\(\s*["'](\d+\.\d+\.\d+)["']\s*\)/.exec(launcher)?.[1] ?? null,
     exact2Default: /process\.env\.EXACT2\s*\?\?\s*(["'])([^"'\n]+)\1/.exec(launcher)?.[2] ?? null,
   };
 }
 
-/**
- * @param {string} toolchain
- * @returns {string | null}
- */
-export function rustChannel(toolchain) {
+export function rustChannel(toolchain: string): string | null {
   const channel = /^\s*channel\s*=\s*"([^"]+)"/m.exec(toolchain)?.[1];
   return channel && RUST_CHANNEL.test(channel) ? channel : null;
 }
 
-/** @param {NodeJS.ProcessEnv} env */
-export const homeOf = (env) => env.HOME ?? homedir();
+export const homeOf = (env: NodeJS.ProcessEnv): string => env.HOME ?? homedir();
 
-/**
- * @param {string} path
- * @param {string} home
- */
-export const shownPath = (path, home) =>
+export const shownPath = (path: string, home: string): string =>
   path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 
-/** @param {string} pin */
-export const bunInstall = (pin) =>
+export const bunInstall = (pin: string): string =>
   `curl -fsSL https://bun.sh/install | BUN_INSTALL="$HOME/.bun-${pin}" bash -s "bun-v${pin}"`;
 
-/**
- * @param {string} checkout
- * @param {string} cargoHome
- */
-export const setupRan = (checkout, cargoHome) =>
+export const setupRan = (checkout: string, cargoHome: string): boolean =>
   existsSync(join(checkout, 'node_modules')) && existsSync(join(cargoHome, 'hermes-lean-sys'));
 
 /**
  * Runs `file` through the host and returns its trimmed output when it exits 0, else null. A cancelled operation throws.
- * @param {ProjectPluginHost} host
- * @param {string} file
- * @param {string[]} args
- * @param {number} timeoutMs
- * @param {Record<string, string>} [env]
- * @returns {Promise<string | null>}
  */
-export async function run(host, file, args, timeoutMs, env) {
+export async function run(
+  host: ProjectPluginHost,
+  file: string,
+  args: string[],
+  timeoutMs: number,
+  env?: Record<string, string>,
+): Promise<string | null> {
   try {
     const { code, stdout } = await host.exec(file, args, { timeoutMs, ...(env ? { env } : {}) });
     return code === 0 ? stdout.trim() : null;
@@ -107,11 +85,8 @@ export async function run(host, file, args, timeoutMs, env) {
 
 /**
  * Read-only git in `dir`, without optional locks, hooks or fsmonitor.
- * @param {ProjectPluginHost} host
- * @param {string} dir
- * @param {string[]} args
  */
-export const git = (host, dir, args) =>
+export const git = (host: ProjectPluginHost, dir: string, args: string[]): Promise<string | null> =>
   run(
     host,
     'git',
@@ -121,11 +96,8 @@ export const git = (host, dir, args) =>
 
 /**
  * The absolute path of the executable `name` on `env.PATH`, or null.
- * @param {string} name
- * @param {NodeJS.ProcessEnv} env
- * @returns {string | null}
  */
-function onPath(name, env) {
+function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
   for (const dir of (env.PATH ?? '').split(delimiter).filter(Boolean)) {
     const path = resolve(dir, name);
     try {
@@ -136,14 +108,12 @@ function onPath(name, env) {
   return null;
 }
 
-/**
- * @param {ProjectPluginHost} host
- * @param {string | null} rust
- * @param {string | null} rustup
- * @param {number} timeoutMs
- * @returns {Promise<ToolProblem[]>}
- */
-export async function rustProblems(host, rust, rustup, timeoutMs) {
+export async function rustProblems(
+  host: ProjectPluginHost,
+  rust: string | null,
+  rustup: string | null,
+  timeoutMs: number,
+): Promise<ToolProblem[]> {
   const installToolchain = `rustup toolchain install ${rust ?? 'stable'} --profile minimal --target ${EXACT_SIM_TARGET}`;
   if (!rustup)
     return [
@@ -170,17 +140,12 @@ export async function rustProblems(host, rust, rustup, timeoutMs) {
   return [];
 }
 
-/** @param {string} launcher */
-function launcherFallbackBun(launcher) {
+function launcherFallbackBun(launcher: string): string {
   const fallback = /else exec ('(?:[^']|'\\'')*'|\S+) "\$0"/.exec(launcher)?.[1] ?? 'bun';
   return fallback.startsWith("'") ? fallback.slice(1, -1).replaceAll("'\\''", "'") : fallback;
 }
 
-/**
- * @param {string} have
- * @param {string} want
- */
-function olderVersion(have, want) {
+function olderVersion(have: string, want: string): boolean {
   const a = have.split('.').map(Number);
   const b = want.split('.').map(Number);
   if (a.length < 3 || a.some((n) => !Number.isFinite(n))) return true;
@@ -193,13 +158,13 @@ function olderVersion(have, want) {
  * `$BUN`, then `~/.bun-<pin>`, then the launcher's fallback, at the pinned version or newer; exact2 at `EXACT2` or
  * the launcher's default, set up; and rustup with `RUSTUP_TOOLCHAIN` or the app's Rust toolchain and the simulator
  * target. Runs only `bun --version` and `rustup`, at the same time, each within `timeoutMs`.
- * @param {ProjectPluginHost} host
- * @param {string} root
- * @param {NodeJS.ProcessEnv} env
- * @param {number} timeoutMs
- * @returns {Promise<ToolProblem[]>}
  */
-export async function localToolProblems(host, root, env, timeoutMs) {
+export async function localToolProblems(
+  host: ProjectPluginHost,
+  root: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<ToolProblem[]> {
   const launcher = readLauncher(root);
   if (launcher === null) return [];
   const { bun: pin, exact2Default } = launcherPins(launcher);
@@ -224,8 +189,7 @@ export async function localToolProblems(host, root, env, timeoutMs) {
     bun ? run(host, bun, ['--version'], timeoutMs) : Promise.resolve(null),
     rustProblems(host, rust, existsSync(rustup) ? rustup : onPath('rustup', env), timeoutMs),
   ]);
-  /** @type {ToolProblem[]} */
-  const problems = [];
+  const problems: ToolProblem[] = [];
   let bunCommand = `~/.bun-${pin}/bin/bun`;
   if (!bun || version === null)
     problems.push({

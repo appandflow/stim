@@ -9,14 +9,17 @@
     "directory": "packages/plugin-exact"
   },
   "files": [
-    "exact-plugin.mjs",
-    "offload.mjs",
-    "outputs.mjs",
-    "toolchain.mjs",
+    "dist/exact-plugin.mjs",
+    "dist/offload.mjs",
+    "dist/outputs.mjs",
+    "dist/toolchain.mjs",
     "README.md",
     "LICENSE"
   ],
   "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/plugin-build.mjs"
+  },
   "stimPlugin": {
     "kinds": {
       "project": 2
@@ -28,7 +31,7 @@
         "exact.mjs",
         "app.json"
       ],
-      "module": "exact-plugin.mjs",
+      "module": "dist/exact-plugin.mjs",
       "targets": {
         "ios": {}
       },

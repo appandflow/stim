@@ -3,7 +3,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectPluginHost } from 'stim/plugin';
-import { createProjectPlugin } from '../godot-plugin.mjs';
+import type * as GodotPlugin from '../src/godot-plugin.ts';
+
+const built = (file: string) => import(new URL(`../dist/${file}`, import.meta.url).href);
+const { createProjectPlugin }: typeof GodotPlugin = await built('godot-plugin.mjs');
 
 let root: string;
 let project: string;

@@ -49,15 +49,15 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
       ignoreDependencies: production ? ['@stim-cli/*', 'unique-pid'] : [],
     },
     'packages/plugin-exact': {
-      // Stim imports the module by the path its manifest's `module` names.
-      entry: ['exact-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
+      // Stim imports the module its manifest's `module` names, built from this source.
+      entry: ['src/exact-plugin.ts!'],
+      // The module takes only types from stim/plugin, which the build erases.
       ignoreDependencies: ['stim'],
     },
     'packages/plugin-godot': {
-      // Stim imports the module by the path its manifest's `module` names.
-      entry: ['godot-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
+      // Stim imports the module its manifest's `module` names, built from this source.
+      entry: ['src/godot-plugin.ts!'],
+      // The module takes only types from stim/plugin, which the build erases.
       ignoreDependencies: ['stim'],
     },
     'packages/agent-eval': {

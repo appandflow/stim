@@ -3,8 +3,12 @@ import { chmodSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectPluginHost } from 'stim/plugin';
-import { exactOffload } from '../offload.mjs';
-import { EXACT_SIM_TARGET, localToolProblems } from '../toolchain.mjs';
+import type * as Offload from '../src/offload.ts';
+import type * as Toolchain from '../src/toolchain.ts';
+
+const built = (file: string) => import(new URL(`../dist/${file}`, import.meta.url).href);
+const { exactOffload }: typeof Offload = await built('offload.mjs');
+const { EXACT_SIM_TARGET, localToolProblems }: typeof Toolchain = await built('toolchain.mjs');
 
 let root: string;
 let app: string;
