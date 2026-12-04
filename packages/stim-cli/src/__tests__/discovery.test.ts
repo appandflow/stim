@@ -25,6 +25,7 @@ import {
   targetedCheckouts,
   discoveredOutside,
   isBroadFolder,
+  recognition,
   selectDiscovered,
   type DiscoveryChild,
 } from '../workspace/discovery.ts';
@@ -314,6 +315,42 @@ describe('discoverCheckouts', () => {
     const config: Config = { maintenance: { managedFolders: [roots] }, projects: {}, repos: {} };
     const found = await discoverCheckouts(config, []);
     expect(found.map(({ path, origin }) => [path, origin])).toEqual([[join(roots, 'game'), 'root']]);
+  });
+
+  it('lists a folder that a plugin without targets matches as one project, and not the native folders it owns', async () => {
+    vi.stubEnv('STIM_HOME', join(base, 'home'));
+    const plugin = join(base, 'nitro-ui');
+    mkdirSync(plugin);
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'nitro-ui',
+        stimPlugin: {
+          kinds: { project: 3 },
+          project: {
+            id: 'nitro-ui',
+            name: 'NitroUI',
+            markers: ['app.json'],
+            packageDependencies: ['nitro-ui-core'],
+            ownedDirs: ['ios', 'android'],
+          },
+        },
+      }),
+    );
+    mkdirSync(join(base, 'home'));
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [plugin] }));
+    const roots = join(base, 'roots');
+    const nitro = join(roots, 'app');
+    mkdirSync(join(nitro, 'ios', 'App.xcodeproj'), { recursive: true });
+    mkdirSync(join(nitro, 'android'));
+    writeFileSync(join(nitro, 'ios', 'App.xcodeproj', 'project.pbxproj'), '');
+    for (const name of ['settings.gradle.kts', 'gradlew']) writeFileSync(join(nitro, 'android', name), '');
+    writeFileSync(join(nitro, 'app.json'), '{}');
+    writeFileSync(join(nitro, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+    const config: Config = { maintenance: { managedFolders: [roots, nitro] }, projects: {}, repos: {} };
+
+    expect([nitro, join(nitro, 'ios'), join(nitro, 'android')].map(recognition)).toEqual([true, false, false]);
+    expect((await discoverCheckouts(config, [])).map(({ path }) => path)).toEqual([nitro]);
   });
 
   it('starts no folder read while an earlier read is still pending, and finds the child once it settles', async () => {

@@ -291,7 +291,7 @@ test.each([
   ['different package names', 'stim-plugin-recognize', 'stim-plugin-godot'],
   ['the same package name', 'stim-plugin-same', 'stim-plugin-same'],
 ])(
-  'status names the plugin iOS selected when a recognition-only plugin with %s matches the folder first',
+  'status names a recognition-only plugin with %s that matches the folder before an iOS plugin',
   async (_, recognizePackage, iosPackage) => {
     const game = join(tmpHome, 'game');
     const sentinel = join(tmpHome, 'module-imported');
@@ -322,8 +322,8 @@ test.each([
 
     const logs = await runStatus();
 
-    expect(logs).toContainEqual(expect.stringContaining(`project: Godot (plugin ${iosPackage})`));
-    expect(logs.join('\n')).not.toContain('Recognize');
+    expect(logs).toContainEqual(expect.stringContaining(`project: Recognize (plugin ${recognizePackage})`));
+    expect(logs.join('\n')).not.toContain('Godot');
     expect(existsSync(sentinel)).toBe(false);
   },
 );

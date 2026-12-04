@@ -6,7 +6,7 @@ import { isScopedHome, type StimContext } from '@stim-cli/core';
 import { machineSettingValue, readDiscoveryScan, type Config } from '@stim-cli/core/state';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
-import { projectRegistry } from '../integrations/projects.ts';
+import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
 import { holdsMarkers } from '../project-plugin.ts';
 import { answered } from './bounded-read.ts';
 import { isProtectedLocation } from './protected-locations.ts';
@@ -98,8 +98,8 @@ const PROJECT_FOLDER_ENTRIES = 50;
 const READ_TIMEOUT_MS = 3000;
 
 /**
- * Whether project detection recognises the folder as a project, or it holds every marker of a known plugin;
- * `'unknown'` when it could not read what decides that.
+ * Whether project detection recognises the folder as a project, it holds every marker of a known plugin, or a plugin
+ * `plugins` turns on matches it; `'unknown'` when it could not read what decides that.
  */
 function projectState(path: string): boolean | 'unknown' {
   try {
@@ -107,7 +107,8 @@ function projectState(path: string): boolean | 'unknown' {
     if (problem === null) return true;
     if (problem.kind === 'unreadable') return 'unknown';
     // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin is recognised whether it is installed or not
-    return KNOWN_PLUGINS.some((known) => holdsMarkers(path, known));
+    // @ref LLP 0023#project-plugin-detection -- a folder a plugin that is on matches is recognised, with or without targets
+    return KNOWN_PLUGINS.some((known) => holdsMarkers(path, known)) || projectPluginAt(path) !== null;
   } catch {
     return 'unknown';
   }

@@ -266,7 +266,7 @@
 [cache-provider] interface LoadCacheProviderResult { @@1 none?: true;
 [cache-provider] interface LoadCacheProviderResult { @@1 provider?: CacheProvider;
 [cache-provider] interface LoadCacheProviderResult { @@1 unavailable?: string;
-[project] declare const PROJECT_API_VERSION: 2;
+[project] declare const PROJECT_API_VERSION: 3;
 [project] declare function runProjectContract(options: ProjectContractOptions): Promise<ProjectContractResult[]>;
 [project] export PROJECT_API_VERSION
 [project] export runProjectContract
@@ -393,6 +393,8 @@
 [project] interface ProjectPluginManifest { @@1 module?: string;
 [project] interface ProjectPluginManifest { @@1 name: string;
 [project] interface ProjectPluginManifest { @@1 outputs?: readonly ProjectPluginOutput[];
+[project] interface ProjectPluginManifest { @@1 ownedDirs?: readonly string[];
+[project] interface ProjectPluginManifest { @@1 packageDependencies?: readonly string[];
 [project] interface ProjectPluginManifest { @@1 targets?: {
 [project] interface ProjectPluginManifest { @@2 android?: ProjectPluginAndroidTarget;
 [project] interface ProjectPluginManifest { @@2 android?: number;

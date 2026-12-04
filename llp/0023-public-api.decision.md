@@ -88,8 +88,9 @@ The `project` kind is experimental as well, and it is the one experimental kind
 that loads from outside the package. A project plugin is a directory whose
 `package.json` declares `stimPlugin.kinds.project` and a `stimPlugin.project`
 block (`ProjectPluginManifest`: `id`, `name`, `markers`, the optional
-`targets`, and under `kinds.project` 2 the optional `module`). The block and,
-under 2, the module interface (`ProjectPluginModule`) are the whole contract,
+`targets`, from `kinds.project` 2 the optional `module`, and under 3 the
+optional `packageDependencies` and `ownedDirs`). The block and, from 2, the
+module interface (`ProjectPluginModule`) are the whole contract,
 so the kind exposes no host internals, and its integer may change in a minor
 release like the other two.
 
@@ -131,12 +132,11 @@ release like the other two.
   original path, so a selected module-backed iOS operation requires an SDK
   upgrade when that path is missing or unverifiable. Built-in operations and
   manifest-only plugins continue to work over run-op v1.
-- Among plugins whose markers match, iOS uses the first entry with an iOS
-  target. Android uses the first entry after skipping iOS-only modules.
-  An earlier recognition-only match still refuses a plugin Android build
-  even if a later entry declares Android. A built-in integration that serves
-  the operation takes precedence.
-- Stim accepts `kinds.project` 1 and 2 and refuses any other integer with
+- One plugin serves a project: the first entry whose detection matches the
+  folder serves every platform there, and a later entry never serves or
+  loads in that folder (Project plugin detection). A built-in integration
+  that serves the operation takes precedence.
+- Stim accepts `kinds.project` 1, 2 and 3 and refuses any other integer with
   `stim engine update`. A 1 manifest reads as it always did: `android` is its
   only target, and a `module` it names is ignored. A 2 manifest may name
   `module`, a relative path of plain segments, and may also declare
@@ -144,7 +144,21 @@ release like the other two.
   cannot say which members the module gives, so each load site requires the
   member it calls: `ios` for an iOS operation, the output members for a
   cleanup pass, and `doctor` for the top-level doctor, whose absence means no
-  findings.
+  findings. A 3 manifest may declare everything a 2 manifest may, and the
+  detection fields of Project plugin detection; a 1 or 2 manifest that
+  declares those is rejected. Under 3 the `stimPlugin.project` block is
+  strict: a key Stim does not know in the block, in a target, in
+  `targets.ios`, or in an `outputs`, `caches` or `headroomGb` entry rejects
+  the manifest, and every such rejection ends with the `stim engine update`
+  remedy, so `stim plugin update` keeps the installed version. A 1 or 2
+  manifest reads exactly as before: an unknown key in the block is ignored,
+  as a 2.3.0 engine ignores it, and its rejections keep their wording.
+  Maintainer decision: "Accept all (Recommended)", 2026-12-04
+  ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+  answering, among other questions of the design on #6912, "Add
+  `kinds.project` 3?", whose recommendation was "Yes. 2 shipped in 2.3.0,
+  and a 2.3.0 engine silently ignores unknown top-level keys, so new
+  behaviour on a 2 manifest would half-work there."
 - The module is a file inside the plugin directory, both resolved through
   symbolic links. The selected operation imports it by file URL in its worker
   and calls `createProjectPlugin(host)` once. The host exposes the project root,
@@ -182,8 +196,8 @@ release like the other two.
   that its own `plugins` setting turns on, never in a built-in project
   folder, in the same worker
   with the same limits and the same environment without `STIM_ACCESS_TICKET`.
-  `offload` is additive under `kinds.project` 2, which no release has
-  shipped; this is a choice of the pull request for
+  `offload` is additive under `kinds.project` 2, and 2.3.0 shipped it with
+  that integer; this is a choice of the pull request for
   [#6741](https://github.com/appandflow/stim/issues/6741).
 - `ios.buildTool`, a string read once when the module loads, is the tool
   Stim names as running the build in its progress line and a failed build's
@@ -341,8 +355,8 @@ release like the other two.
   build is never cached or offloaded, and a `--remote` or `macos.remote` of
   `remote-only` or a machine name refuses; `auto` and `remote` launch here,
   or refuse when `remote.devicePoolDisabled` excludes `local`, and `--remote
-local` still launches. macOS uses the first entry with a macOS target, as iOS
-  does, and a Swift package in the same root keeps its own macOS build. The
+local` still launches. The plugin that serves the folder builds macOS when
+  it declares a macOS target, and a Swift package in the same root keeps its own macOS build. The
   macOS-only manifest needs no `module`. An optional `targets.macos.resources`
   names at most 4 plain file names whose text, at most 4096 characters with
   `{bundleId}` replaced by the workspace's bundle id, Stim writes into
@@ -375,6 +389,63 @@ local` still launches. macOS uses the first entry with a macOS target, as iOS
   request that added them, not the maintainer's words.
 - The list is read again when `config.json` or a named `package.json` changes
   on disk, so stimd follows `stim settings set plugins` without a restart.
+
+## Project plugin detection
+
+A folder is a project of a plugin's type when it holds every file `markers`
+names and, when the manifest declares `packageDependencies`, its
+`package.json`, read as JSON with no module resolution, declares one of those
+names in `dependencies`, `devDependencies` or `peerDependencies`.
+`package.json` then need not be a marker. A `package.json` that is missing or
+does not parse means no match and never an error, so one broken file in an
+unrelated folder does not disturb `status`. `packageDependencies` holds 1 to 8
+npm package names, and a `known-plugins.ts` row carries the same field. This is
+the data form of the rule by which Stim recognises React Native and Expo.
+
+`ownedDirs` names up to 4 folders directly in the project root that belong to
+the project, each a plain file name; a declared folder that does not exist is
+ignored. The plugin's match returns them as owned roots, so a command run from
+`ios/` or `android/` of the project resolves to its root, and an operation run
+there prints "belongs to the project at ...", as in the native folders of a
+React Native app. The rule that blocks a module in a built-in project folder
+still judges the root the module would run in.
+
+Both fields are `kinds.project` 3 only.
+
+One plugin serves a project. Of the entries `plugins` turns on, the first
+whose detection matches the folder serves every platform and every operation
+there; Stim never picks a plugin per platform. A later entry that also matches
+never serves the folder or loads its module there.
+
+Discovery recognises a folder that an accepted entry matches, with or without
+targets, and does not list the folders it owns as separate projects
+([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-projects-in-discovery)).
+
+Maintainer decision: "Accept all (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)).
+Among the questions of the design on #6912 it answered "Detection by
+`packageDependencies` plus `ownedDirs`, or by path markers?", whose
+recommendation was "`packageDependencies` and `ownedDirs`", and "The
+one-plugin-per-project rule is not on `main` yet. Should PR 1 implement it
+(one match serves every platform, no per-platform pick) and record it in LLP
+0023?", whose recommendation was "Yes, in PR 1, before more per-platform
+fields exist."
+
+Choices of the pull request that added `kinds.project` 3, not the maintainer's
+words:
+
+- A later entry does not serve the folder when the first match refuses it,
+  for example an iOS module in a native folder a React Native app owns, or
+  declares no target for the operation. The first match answers with its own
+  refusal.
+- An npm package name is lowercase, with an optional scope, at most 214
+  characters.
+- The cleanup rule for a folder recognised only through a plugin manifest
+  matches markers alone and does not read `packageDependencies`. It treats
+  more folders as plugin folders, which keeps more.
+- The integer refusal names the engine's reader only. A `stim` on `PATH`
+  older than the engine still answers with its own older reader; Stim doctor
+  already reports that package.
 
 ## Project plugin manifest data
 
@@ -457,8 +528,8 @@ its build path before Exact moves.
   outputs but those its manifest declares
   ([LLP 0004](./0004-discovered-checkouts.decision.md#plugin-folders-get-only-their-declared-build-output)).
 - Choices of the pull request for #6739, not the maintainer's words: the keys
-  live under `kinds.project` 2 (the coordinator's choice, since no release has
-  shipped 2), and a 1 manifest that declares any of them is rejected rather
+  live under `kinds.project` 2 (the coordinator's choice, made before 2.3.0
+  shipped 2 with them), and a 1 manifest that declares any of them is rejected rather
   than read without them; an unknown field inside an entry rejects the
   manifest; the limits above; reading the data from the stim package's
   shipped plugins at most once per process; keeping a plugin's declared

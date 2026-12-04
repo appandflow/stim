@@ -84,7 +84,7 @@ test('plugin list names the bundled plugins and a cache provider it cannot load'
   const { payload, exitCode } = await stim(['list', '--json'], app);
   expect(exitCode).toBe(0);
   expect(payload).toEqual({
-    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 1, project: 2 },
+    api: { 'cache-provider': 1, transport: 1, 'agent-driver': 1, project: 3 },
     plugins: [
       expect.objectContaining({ name: 'builtin:local', kinds: { transport: 1 }, accepted: true }),
       expect.objectContaining({ name: 'builtin:tailscale', kinds: { transport: 1 }, accepted: true }),
@@ -351,7 +351,7 @@ test('a plugin under test sees only its scratch environment, and its output neve
 });
 
 test.skipIf(process.platform === 'win32')(
-  'verified PWD preserves iOS ownership and Godot Android',
+  'verified PWD preserves iOS ownership and plugin Android',
   () => {
     const cli = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
     const owner = join(base, 'app');
@@ -366,8 +366,7 @@ test.skipIf(process.platform === 'win32')(
     symlinkSync(target, link, 'dir');
     mkdirSync(join(target, 'child'));
     symlinkSync(join(target, 'child'), jump, 'dir');
-    installKnownPlugin('godot', join(base, 'home'));
-    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir, 'godot'] }));
+    writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
     writeFileSync(
       join(pluginDir, 'package.json'),
       JSON.stringify({
@@ -379,7 +378,7 @@ test.skipIf(process.platform === 'win32')(
             name: 'Fixture',
             markers: ['project.godot'],
             module: 'plugin.mjs',
-            targets: { ios: {} },
+            targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
           },
         },
       }),
@@ -444,7 +443,7 @@ test.skipIf(process.platform === 'win32')(
         expect(android.status).toBe(0);
         expect(JSON.parse(android.stdout)).toMatchObject({
           platform: 'android',
-          missReason: { summary: expect.stringContaining('@stim-cli/plugin-godot') },
+          missReason: { summary: expect.stringContaining('fixture') },
         });
       }
 
@@ -462,31 +461,6 @@ test.skipIf(process.platform === 'win32')(
         rmSync(sentinel);
       }
 
-      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [pluginDir] }));
-      writeFileSync(
-        join(pluginDir, 'package.json'),
-        JSON.stringify({
-          name: 'fixture',
-          stimPlugin: {
-            kinds: { project: 2 },
-            project: {
-              id: 'fixture',
-              name: 'Fixture',
-              markers: ['project.godot'],
-              module: 'plugin.mjs',
-              targets: { ios: {}, android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } },
-            },
-          },
-        }),
-      );
-      for (const pwd of [target, link]) {
-        const android = run(['android', '--plan'], pwd);
-        expect(android.status).toBe(0);
-        expect(JSON.parse(android.stdout)).toMatchObject({
-          platform: 'android',
-          missReason: { summary: expect.stringContaining('fixture') },
-        });
-      }
       expect(JSON.parse(run(['ios', '--plan'], link).stdout)).toMatchObject({ code: 'STIM_NO_PROJECT' });
       expect(existsSync(sentinel)).toBe(false);
     } finally {

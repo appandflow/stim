@@ -30,7 +30,6 @@ interface ProjectMatch {
   /** The match's `doctor` imports plugin code. */
   doctorLoadsModule?: boolean;
   recognizesWithoutIos?: boolean;
-  recognizesWithoutModule?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
@@ -157,18 +156,14 @@ export function moduleProjectAdmission(
   root: string,
   plugin: string,
   from: string,
-  {
-    recognizesWithoutIos,
-    recognizesWithoutModule,
-  }: Pick<ProjectMatch, 'recognizesWithoutIos' | 'recognizesWithoutModule'>,
+  { recognizesWithoutIos }: Pick<ProjectMatch, 'recognizesWithoutIos'>,
 ): { iosModuleRefusal: ProjectMatch['iosModuleRefusal']; rootRefused: boolean } {
   const canonicalRoot = canonicalPath(root);
   const iosModuleRefusal = moduleIosRefusal(canonicalRoot, plugin, from);
   const nativeOwner = iosModuleRefusal?.nativeOwner;
   const rootRefused =
     !!iosModuleRefusal &&
-    (!recognizesWithoutIos ||
-      (!!nativeOwner && !recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
+    (!recognizesWithoutIos || (!!nativeOwner && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
   return { iosModuleRefusal, rootRefused };
 }
 

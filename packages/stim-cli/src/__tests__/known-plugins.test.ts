@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { pluginShortName } from '@stim-cli/core/state';
 import { KNOWN_PLUGINS } from '../integrations/known-plugins.ts';
 
-test('the table holds every packages/plugin-* package, and only those, with what its manifest declares', () => {
+test('the table holds every published packages/plugin-* package, and only those, with what its manifest declares', () => {
   const packages = fileURLToPath(new URL('../../../', import.meta.url));
   const declared = readdirSync(packages)
     .filter((folder) => folder.startsWith('plugin-'))
-    .map((folder) => {
-      const manifest = JSON.parse(readFileSync(join(packages, folder, 'package.json'), 'utf8'));
+    .map((folder) => JSON.parse(readFileSync(join(packages, folder, 'package.json'), 'utf8')))
+    .filter((manifest) => manifest.private !== true)
+    .map((manifest) => {
       const { project } = manifest.stimPlugin;
       return {
         package: manifest.name,
@@ -17,6 +18,7 @@ test('the table holds every packages/plugin-* package, and only those, with what
         id: project.id,
         title: project.name,
         markers: project.markers,
+        packageDependencies: project.packageDependencies,
         keepWhole: project.outputs ?? [],
       };
     });

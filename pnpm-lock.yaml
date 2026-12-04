@@ -457,6 +457,8 @@ importers:
 
   packages/plugin-godot: {}
 
+  packages/plugin-nitro-ui: {}
+
   packages/server:
     dependencies:
       '@stim-cli/agent-driver':

@@ -15,8 +15,9 @@ off by default"), they find them in three places: linked worktrees of the reposi
 projects (`git worktree list`), direct children of the folders that hold
 registered checkouts, and direct children of the folders in
 `maintenance.managedFolders`. A child counts only when Stim's project detection
-recognises it, or it holds every marker of a plugin of this repository
-(`known-plugins.ts`), installed or not (LLP 0023, Project plugin manifest data), itself or
+recognises it, it holds every marker of a plugin of this repository
+(`known-plugins.ts`), installed or not (LLP 0023, Project plugin manifest data),
+or a plugin `plugins` turns on matches it (see "Plugin projects in discovery"), itself or
 through a direct child of its `apps`, `examples` or `packages` folder, or as a
 plain Node checkout for one rule only (see "Plain Node checkouts"). A folder
 recognised only through a plugin manifest gets no build output except what
@@ -851,6 +852,35 @@ one (so an older engine loses the folders after a write), that unsetting the old
 name removes only the old key, and that the compatibility path is permanent
 rather than ending at a release.
 
+## Plugin projects in discovery
+
+Discovery recognises a folder that an accepted `plugins` entry matches
+(LLP 0023, Project plugin detection), also when the plugin declares no target
+and so refuses every operation there, unless the plugin's iOS module is
+refused in that root. The folders the plugin declares in `ownedDirs` belong to
+that project: a command run in one resolves to the project root and refuses
+with "belongs to the project at ...", so discovery lists the root once and
+does not list an Xcode project in `ios/` or a Gradle project in `android/` of
+it as a project of its own. Like every recognition, this reads the manifest
+and runs no plugin code.
+
+A NitroUI app is such a folder. Its root holds a `package.json` that declares
+no React Native or Expo, so it is recognised only through the plugin, and the
+fixed Gradle outputs under its `android/` are not cleaned (see "Plugin
+folders get only their declared build output").
+
+Maintainer decision: "Accept all (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)), accepting
+with the other recommendations of the design on #6912 "Gradle outputs under
+`android/` of a NitroUI app are not cleaned in the first pass (4.2). Accept
+that until `outputs` can name a path under an owned folder?", recommended
+"Yes. It keeps too much, never too little."
+
+Recognising a plugin folder that has no target, which the design expected but
+had not checked in this code, is a choice of the pull request that added
+`kinds.project` 3, not the maintainer's words. Without it discovery did not
+find a NitroUI app while its plugin builds nothing.
+
 ## Plugin folders get only their declared build output
 
 A folder recognised only through a project plugin manifest gets none of the
@@ -884,7 +914,7 @@ the coordinator and the pull request for #6739, not by the maintainer.
 
 ## Links
 
-- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683, #6684. Pull request: #5519.
+- Issues: #5512, #5515, #5757, #5762, #5765, #5775, #5896, #5957, #6023, #6024, #6643, #6644, #6683, #6684, #6912. Pull request: #5519.
 - Code: `packages/stim-cli/src/workspace/discovery.ts`,
   `packages/stim-cli/src/workspace/discovery-scan.ts`,
   `packages/stim-cli/src/workspace/discovery-census.ts`,

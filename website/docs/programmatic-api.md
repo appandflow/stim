@@ -280,8 +280,7 @@ entitlements and hardened runtime the export signed it with, and launches it.
   runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
   `remote` launches it here unless `remote.devicePoolDisabled` excludes
   `local`, and `remote-only` or a machine name refuses. A folder that also holds `Package.swift` keeps its Swift package
-  build. Among plugins whose markers match, macOS uses the first entry with a
-  macOS target.
+  build.
 - For Godot, the project needs an export preset named `macOS` with
   `application/bundle_identifier` set, the macOS export template, and
   `rendering/textures/vram_compression/import_etc2_astc=true`. Godot picks
@@ -314,6 +313,44 @@ The rules for the manifest:
 An entry that declares an id an earlier entry holds is rejected, so with
 `["godot", "~/src/stim-plugin-godot"]` the directory is rejected, and with the
 order reversed the installed plugin is.
+
+One plugin serves a project. Of the entries in `plugins`, the first whose
+detection matches a folder serves every platform there, and a later entry
+that also matches never serves that folder or loads its module there, even
+when the first builds nothing for the operation.
+
+#### Detection by package dependency and owned folders
+
+A manifest that declares `kinds.project` 3 can recognise a project by a
+dependency its `package.json` declares, and can claim native folders inside
+it:
+
+```json
+{
+  "kinds": { "project": 3 },
+  "project": {
+    "id": "my-ui",
+    "name": "My UI",
+    "markers": ["app.json"],
+    "packageDependencies": ["my-ui-core"],
+    "ownedDirs": ["ios", "android"]
+  }
+}
+```
+
+- `packageDependencies` lists 1 to 8 npm package names. A folder that holds
+  every marker matches only when its `package.json` declares one of them in
+  `dependencies`, `devDependencies` or `peerDependencies`. A missing or
+  invalid `package.json` means no match, never an error.
+- `ownedDirs` lists up to 4 folders directly in the project root that belong
+  to the project. Run from `ios/` or `android/`, Stim resolves to the project
+  root and refuses there with the root's path, and discovery lists the root
+  alone, not an Xcode or Gradle project inside it.
+- Under 3 the `project` block is strict: a key this Stim does not know, at its
+  top or in a target, output, cache or headroom entry, rejects the manifest,
+  and `stim plugin list` says to run `stim engine update`. Under 1 and 2 an
+  unknown key at the top of the block is ignored. Either key under 1 or 2
+  rejects the manifest.
 
 #### An iOS build
 
@@ -355,11 +392,7 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   It does not search other directories for symlinks pointing back to the
   folder. A direct visit to an external symlink target needs its own
   built-in project evidence if neither ancestor chain identifies an owner.
-- Among plugins whose markers match, iOS uses the first entry with an iOS
-  target. Android uses the first entry after skipping iOS-only modules.
-  An earlier recognition-only match still refuses a plugin Android build
-  even if a later entry declares Android. A built-in integration that serves
-  the operation takes precedence.
+- A built-in integration that serves the operation takes precedence.
 - The module exports `createProjectPlugin(host)` (`ProjectPluginModule` in
   `stim/plugin`). `host.exec(file, args, { timeoutMs })` runs a program in
   the project root with no shell and returns its exit code and output.

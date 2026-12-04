@@ -12,6 +12,8 @@ export interface KnownPlugin {
   title: string;
   /** The files that together mark a project root of its type, `stimPlugin.project.markers`. */
   markers: readonly string[];
+  /** The packages one of which the root's package.json must declare, `stimPlugin.project.packageDependencies`. */
+  packageDependencies?: readonly string[];
   /** The build-output folders its manifest declares, `stimPlugin.project.outputs`, which Stim keeps whole without it. */
   keepWhole: readonly ProjectPluginOutput[];
 }
