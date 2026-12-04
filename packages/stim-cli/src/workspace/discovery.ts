@@ -99,16 +99,20 @@ const READ_TIMEOUT_MS = 3000;
 
 /**
  * Whether project detection recognises the folder as a project, it holds every marker of a known plugin, or a plugin
- * `plugins` turns on matches it; `'unknown'` when it could not read what decides that.
+ * `plugins` turns on matches it, and no project above owns it; `'unknown'` when it could not read what decides that.
  */
 function projectState(path: string): boolean | 'unknown' {
   try {
     const { problem } = projectRegistry.selectDoctor(path);
-    if (problem === null) return true;
-    if (problem.kind === 'unreadable') return 'unknown';
-    // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin is recognised whether it is installed or not
-    // @ref LLP 0023#project-plugin-detection -- a folder a plugin that is on matches is recognised, with or without targets
-    return KNOWN_PLUGINS.some((known) => holdsMarkers(path, known)) || projectPluginAt(path) !== null;
+    if (problem?.kind === 'unreadable') return 'unknown';
+    const recognised =
+      problem === null ||
+      // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin is recognised whether it is installed or not
+      KNOWN_PLUGINS.some((known) => holdsMarkers(path, known)) ||
+      // @ref LLP 0023#project-plugin-detection -- a folder a plugin that is on matches is recognised, with or without targets
+      projectPluginAt(path) !== null;
+    // @ref LLP 0004#plugin-projects-in-discovery -- a folder a plugin's project owns is never listed on its own
+    return recognised && projectRegistry.ownerOf(path) === null;
   } catch {
     return 'unknown';
   }

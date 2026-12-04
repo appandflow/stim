@@ -323,6 +323,7 @@ export function knownPluginOffAt(
 export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, string>): ProjectIntegration {
   return {
     id: PLUGIN_PROJECT_ID,
+    holdsOwnedRoots: true,
     inspect(root, lexicalStart = root) {
       const plugin = pluginProjectAt(root, bundled());
       if (!plugin) {

@@ -492,6 +492,18 @@ test.each([
     /outputs\[0\] holds "cleaner", which this stim does not know; stim engine update moves to a newer stim/,
   ],
   [
+    'a cache field this Stim does not know under kinds.project 3',
+    { ...godot, caches: [{ inHome: ['.cache', 'godot'], label: 'Godot cache', note: '', path: 'x' }] },
+    { project: 3 },
+    /caches\[0\] holds "path", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a headroom platform this Stim does not know under kinds.project 3',
+    { ...godot, headroomGb: { macos: 2 } },
+    { project: 3 },
+    /headroomGb declares "macos"; ios and android are the platforms; stim engine update moves to a newer stim/,
+  ],
+  [
     'package dependencies under kinds.project 2',
     { ...godot, packageDependencies: ['nitro-ui-core'] },
     { project: 2 },
@@ -629,21 +641,26 @@ test('packageDependencies makes a folder a project only when its package.json de
 test.each([
   ['packages/plugin-nitro-ui, which owns', true],
   ['a plugin that does not own', false],
-] as const)('%s ios/ and android/, decides the root found from them', (_, owns) => {
+] as const)('%s ios/ and android/, decides the root found from them and from a folder inside', (_, owns) => {
   const app = join(dir, 'app');
   write(join(app, 'app.json'), '{}');
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
   write(join(app, 'ios', 'App.xcodeproj', 'project.pbxproj'));
   for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
   write(join(app, 'android', 'package.json'), JSON.stringify({ name: 'gradle-tools' }));
+  write(join(app, 'ios', 'Tools', 'Package.swift'));
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(owns ? NITRO_UI_DIR : projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
   expect(configuredProjectPlugins()).toEqual([expect.objectContaining({ problem: null })]);
-  for (const native of ['ios', 'android'] as const) {
-    const at = join(app, native);
+  for (const [folder, operation] of [
+    ['ios', 'ios'],
+    ['android', 'android'],
+    [join('ios', 'Tools'), 'macos'],
+  ] as const) {
+    const at = join(app, folder);
     expect(projectRegistry.findProjectRoot(at)).toBe(owns ? app : at);
     expect(
-      projectRegistry.projectProblem(at, native)?.message.includes(`belongs to the project at ${app}`) ?? false,
+      projectRegistry.projectProblem(at, operation)?.message.includes(`belongs to the project at ${app}`) ?? false,
     ).toBe(owns);
   }
   expect(projectRegistry.projectProblem(app, 'ios')?.message).toBe(

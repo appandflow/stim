@@ -155,7 +155,7 @@ release like the other two.
   as a 2.3.0 engine ignores it, and its rejections keep their wording.
   Maintainer decision: "Accept all (Recommended)", 2026-12-04
   ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
-  answering, among other questions of the design on #6912, "Add
+  answering, among other questions of the [design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074), "Add
   `kinds.project` 3?", whose recommendation was "Yes. 2 shipped in 2.3.0,
   and a 2.3.0 engine silently ignores unknown top-level keys, so new
   behaviour on a 2 manifest would half-work there."
@@ -407,15 +407,18 @@ the project, each a plain file name; a declared folder that does not exist is
 ignored. The plugin's match returns them as owned roots, so a command run from
 `ios/` or `android/` of the project resolves to its root, and an operation run
 there prints "belongs to the project at ...", as in the native folders of a
-React Native app. An owned folder is never a project root of its own, even
-when it holds a `package.json` of its own tooling. The rule that blocks a
+React Native app. An owned folder, and any folder inside it, is never a
+project root of its own, even when it holds a `package.json` or
+`Package.swift` of its own tooling; a command run there resolves to the
+project that owns it. The rule that blocks a
 module in a built-in project folder still judges the root the module would
 run in.
 
 A plugin's cleaner (Project plugin output members) runs for an output folder
 only when the project beside it declares one of the plugin's
-`packageDependencies`; otherwise Stim keeps the folder whole, as it keeps the
-output of a plugin whose code it does not load.
+`packageDependencies` and, for a folder no known plugin's row claims, no
+earlier plugin serves that project; otherwise Stim keeps the folder whole, as
+it keeps the output of a plugin whose code it does not load.
 
 Both fields are `kinds.project` 3 only.
 
@@ -430,7 +433,7 @@ targets, and does not list the folders it owns as separate projects
 
 Maintainer decision: "Accept all (Recommended)", 2026-12-04
 ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)).
-Among the questions of the design on #6912 it answered "Detection by
+Among the questions of the [design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074) it answered "Detection by
 `packageDependencies` plus `ownedDirs`, or by path markers?", whose
 recommendation was "`packageDependencies` and `ownedDirs`", and "The
 one-plugin-per-project rule is not on `main` yet. Should PR 1 implement it
@@ -447,11 +450,12 @@ words:
   refusal.
 - An npm package name is lowercase, with an optional scope, at most 214
   characters.
-- An owned folder holding its own `package.json` is not a root; this holds
-  for `ownedDirs` only, and a React Native app's native folders keep the
-  rule they had.
+- An owned folder, or a folder inside it, holding its own `package.json` or
+  `Package.swift` is not a root; this holds for `ownedDirs` only, and a React
+  Native app's native folders keep the rule they had.
 - The cleaner check above, which keeps the folder whole rather than hand it
-  to another plugin's cleaner or to Stim's own remover.
+  to another plugin's cleaner or to Stim's own remover. A folder a known
+  plugin's row claims still goes only to that plugin's install, as before.
 - The cleanup rule for a folder recognised only through a plugin manifest
   matches markers alone and does not read `packageDependencies`. It treats
   more folders as plugin folders, which keeps more.
@@ -580,24 +584,26 @@ build may lead stimd to load a plugin".
 - Stim loads the module only when a cleanup pass reaches a folder that plugin
   claims, and never before: `outputUse` for a `target/` that holds one of its
   outputs' `useRecord`, and `cleanOutput` for the whole delete of its declared
-  output beside its project, after Stim's own checks (no recent use, no process
-  in the app), a dry run first. A pass that meets no such folder loads nothing.
-  A whole delete that dates no other use (the idle stage, `stim gc`'s
-  lightening, Desktop's clear item) still reads the records of a `target/`
-  that holds them, and keeps it unless `outputUse` succeeds and dates every
-  use more than a day back. For a plugin added
-  with `stim plugin add`, the records of the project beside the `target/`,
-  whose `cleanOutput` the delete goes to, are left to that cleaner, which
-  judges each unit by them, as Exact's cleaner did before Exact moved into its
+  output beside its project, after Stim's own checks (no recent use, no
+  process in the app), a dry run first, and, for a folder no known plugin's
+  row claims, only when that plugin is the one that serves the project
+  (Project plugin detection); otherwise the folder stays whole. A pass that
+  meets no such folder loads nothing. A whole delete that dates no other use
+  (the idle stage, `stim gc`'s lightening, Desktop's clear item) still reads
+  the records of a `target/` that holds them, and keeps it unless `outputUse`
+  succeeds and dates every use more than a day back. For a plugin added with
+  `stim plugin add`, the records of the project beside the `target/`, whose
+  `cleanOutput` the delete goes to, are left to that cleaner, which judges
+  each unit by them, as Exact's cleaner did before Exact moved into its
   plugin; a plugin named by its directory keeps the rule above. Limiting this
   to shipped plugins was a choice of the pull request for
   [#6738](https://github.com/appandflow/stim/issues/6738); the pull request
   for [#6863](https://github.com/appandflow/stim/issues/6863) extends it to
-  every install (Plugins installed from npm).
-  The passes are stimd's maintenance lane, idle stage, dormant reduction and
-  pressure ladder, including the ladder a build headroom request from any
-  project starts, and `stim gc`, whose report mode dates targets in its own
-  process. No other command reaches them.
+  every install (Plugins installed from npm). The passes are stimd's
+  maintenance lane, idle stage, dormant reduction and pressure ladder,
+  including the ladder a build headroom request from any project starts, and
+  `stim gc`, whose report mode dates targets in its own process. No other
+  command reaches them.
 - Never in a built-in project folder: Stim does not load the module when the
   folder holding the output folder is one, or cannot be read to tell.
 - Each call starts a fresh worker and ends it after. Startup and `outputUse`

@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Config } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
+import { projectPluginAt } from '../integrations/projects.ts';
 import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
@@ -345,11 +346,16 @@ describe('discoverCheckouts', () => {
     mkdirSync(join(nitro, 'android'));
     writeFileSync(join(nitro, 'ios', 'App.xcodeproj', 'project.pbxproj'), '');
     for (const name of ['settings.gradle.kts', 'gradlew']) writeFileSync(join(nitro, 'android', name), '');
-    writeFileSync(join(nitro, 'android', 'package.json'), JSON.stringify({ name: 'gradle-tools' }));
+    writeFileSync(
+      join(nitro, 'android', 'package.json'),
+      JSON.stringify({ name: 'gradle-tools', dependencies: { 'nitro-ui-core': '1.0.0' } }),
+    );
+    writeFileSync(join(nitro, 'android', 'app.json'), '{}');
     writeFileSync(join(nitro, 'app.json'), '{}');
     writeFileSync(join(nitro, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
     const config: Config = { maintenance: { managedFolders: [roots, nitro] }, projects: {}, repos: {} };
 
+    expect(projectPluginAt(join(nitro, 'android'))).not.toBeNull();
     expect([nitro, join(nitro, 'ios'), join(nitro, 'android')].map(recognition)).toEqual([true, false, false]);
     expect((await discoverCheckouts(config, [])).map(({ path }) => path)).toEqual([nitro]);
   });

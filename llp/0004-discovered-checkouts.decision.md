@@ -861,8 +861,9 @@ refused in that root. The folders the plugin declares in `ownedDirs` belong to
 that project: a command run in one resolves to the project root and refuses
 with "belongs to the project at ...", so discovery lists the root once and
 does not list an Xcode project in `ios/` or a Gradle project in `android/` of
-it as a project of its own. Like every recognition, this reads the manifest
-and runs no plugin code.
+it, or a folder inside them, as a project of its own, even one a plugin
+matches. Like every recognition, this reads the manifest and runs no plugin
+code.
 
 A NitroUI app is such a folder. Its root holds a `package.json` that declares
 no React Native or Expo, so it is recognised only through the plugin, and the
@@ -871,7 +872,7 @@ folders get only their declared build output").
 
 Maintainer decision: "Accept all (Recommended)", 2026-12-04
 ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)), accepting
-with the other recommendations of the design on #6912 "Gradle outputs under
+with the other recommendations of the [design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074) "Gradle outputs under
 `android/` of a NitroUI app are not cleaned in the first pass (4.2). Accept
 that until `outputs` can name a path under an owned folder?", recommended
 "Yes. It keeps too much, never too little."

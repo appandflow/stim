@@ -46,6 +46,8 @@ interface ProjectMatch {
 
 export interface ProjectIntegration {
   id: string;
+  /** Whether its matches may set `holdsOwnedRoots`; only such integrations are inspected in the folders above a root. */
+  holdsOwnedRoots?: boolean;
   inspect(root: string, lexicalStart?: string): ProjectMatch | null;
 }
 
@@ -78,6 +80,8 @@ export interface ProjectRegistry {
   };
   isMobileProject(root: string): boolean;
   keepsWorkspace(root: string): boolean;
+  /** The folder above `root` whose project owns `root` or a folder above it (a plugin's `ownedDirs`), or null. */
+  ownerOf(root: string): string | null;
   /** The detected platforms, and whether an integration of the app serves `dev-server` (Metro), from one inspection. */
   detectProject(root: string, resolved: ResolvedProjectSettings): { platforms: ProjectPlatform[]; devServer: boolean };
 }
@@ -268,16 +272,22 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
   }
 
   // @ref LLP 0023#project-plugin-detection -- a folder a plugin owns is never a root of its own, whatever it holds
-  /** The parent of `root` when a project there holds `root` among its owned roots, else null. */
-  function holdingParent(root: string): string | null {
-    const parent = dirname(root);
-    if (parent === root) return null;
+  /** The nearest folder above `root` whose project holds `root`, or a folder above it, among its owned roots; else null. */
+  function holdingAncestor(root: string): string | null {
+    const holders = integrations.filter((integration) => integration.holdsOwnedRoots);
+    if (!holders.length) return null;
     const own = canonicalPath(root);
-    return inspect(parent).some(
-      (match) => match.root && match.holdsOwnedRoots && match.ownedRoots?.some((dir) => canonicalPath(dir) === own),
-    )
-      ? parent
-      : null;
+    for (const dir of projectRootDirectories(dirname(own))) {
+      if (dir === own) return null;
+      const holds = projectMatches(holders, dir, dir).some(
+        (match) =>
+          match.root &&
+          match.holdsOwnedRoots &&
+          match.ownedRoots?.some((owned) => isPathPrefix(canonicalPath(owned), own)),
+      );
+      if (holds) return dir;
+    }
+    return null;
   }
 
   function findProjectRoot(startDir: string, lexicalStart: string | null = startDir, read = inspect): string | null {
@@ -287,9 +297,16 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
       const owner = excludedNativeOwner(matches);
       if (owner) return candidates[0] ?? owner;
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
-      if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
+      const held = matches
+        .flatMap((match) => (match.holdsOwnedRoots ? (match.ownedRoots ?? []) : []))
+        .map(canonicalPath);
+      if (owned.size)
+        candidates = candidates.filter((candidate) => {
+          const path = canonicalPath(candidate);
+          return !owned.has(path) && !held.some((dir) => isPathPrefix(dir, path));
+        });
       const explicit = matches.some((match) => match.root === 'explicit');
-      if (explicit && holdingParent(root)) continue;
+      if (explicit && holdingAncestor(root)) continue;
       if (explicit) return candidates[0] ?? root;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
       if (matches.some((match) => match.stops)) return candidates[0] ?? null;
@@ -305,7 +322,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
   }
 
   function ownedRootProblem(root: string, matches: ReturnType<typeof inspect>): ProjectProblem | null {
-    const holder = matches.some((match) => match.root === 'explicit') ? holdingParent(root) : null;
+    const holder = matches.some((match) => match.root === 'explicit') ? holdingAncestor(root) : null;
     if (holder)
       return {
         kind: 'not-an-app',
@@ -463,6 +480,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     selectDoctor,
     isMobileProject,
     keepsWorkspace,
+    ownerOf: holdingAncestor,
     detectProject,
   };
 }

@@ -552,7 +552,10 @@ cleanOutput(dir, { dryRun }) {
   allows, and a delete of the whole folder keeps it after any use in the last
   day.
 - `cleanOutput` runs when Stim deletes the idle declared folder beside its
-  project: first with `dryRun: true`, then for real.
+  project: first with `dryRun: true`, then for real. It runs only when the
+  plugin serves that project, so the project declares one of its
+  `packageDependencies` and no earlier `plugins` entry matches it first;
+  otherwise Stim keeps the folder whole.
 - The passes are Stim's background maintenance, the disk pressure steps
   (including those another project's build starts when the disk is short) and
   `stim gc`. A pass that meets no such folder loads nothing.

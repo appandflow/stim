@@ -138,11 +138,33 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
   });
 
   test.each([
-    ['does not declare', { other: '1.0.0' }, false, ['the V3 Fixture project beside it']],
-    ['declares', { 'fixture-core': '1.0.0' }, true, []],
+    [
+      'a project without its package dependency',
+      { other: '1.0.0' },
+      false,
+      false,
+      ['the V3 Fixture project beside it'],
+    ],
+    [
+      'a project an earlier plugin serves',
+      { 'fixture-core': '1.0.0' },
+      true,
+      false,
+      ['the V3 Fixture project beside it'],
+    ],
+    ['its own project', { 'fixture-core': '1.0.0' }, false, true, []],
   ] as const)(
-    'a plugin whose package dependency the project %s cleans its output only then',
-    async (_, dependencies, cleans, kept) => {
+    "a plugin's cleaner runs for %s only when that plugin serves it",
+    async (_, dependencies, earlier, cleans, kept) => {
+      const first = join(base, 'first-plugin');
+      mkdirSync(first);
+      writeFileSync(
+        join(first, 'package.json'),
+        JSON.stringify({
+          name: 'first-fixture',
+          stimPlugin: { kinds: { project: 3 }, project: { id: 'first', name: 'First', markers: ['app.json'] } },
+        }),
+      );
       const v3 = join(base, 'v3-plugin');
       mkdirSync(v3);
       writeFileSync(join(v3, 'plugin.mjs'), readFileSync(join(fixtureSource.dir, 'plugin.mjs')));
@@ -163,7 +185,7 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
           },
         }),
       );
-      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [v3] }));
+      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: earlier ? [first, v3] : [v3] }));
       writeFileSync(join(app, 'app.json'), '{}');
       writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies }));
       profile('debug');
