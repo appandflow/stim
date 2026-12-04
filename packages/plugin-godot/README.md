@@ -45,4 +45,5 @@ What the project and the machine need, and the known limits, are in
 The module is TypeScript in `src/`, typed against `stim/plugin`.
 `pnpm run build` in this folder, or the workspace's `pnpm run build`,
 compiles it to `dist/godot-plugin.mjs`, the file the manifest's `module`
-names and the package ships. Stim never loads the TypeScript source.
+names and the package ships. Stim never loads the TypeScript source. The tests load `dist/`, so rebuild
+after editing `src/`.

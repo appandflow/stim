@@ -16,7 +16,7 @@ test.each(pluginFolders)(
     const packed: { files: Array<{ path: string }> } = JSON.parse(
       execFileSync('pnpm', ['pack', '--dry-run', '--json'], { cwd: dir, encoding: 'utf8' }),
     );
-    const paths = packed.files.map((file) => file.path).toSorted();
+    const paths = packed.files.map((file) => file.path.replaceAll('\\', '/')).toSorted();
     expect(paths).toEqual(['package.json', ...manifest.files].toSorted());
     const { module } = manifest.stimPlugin.project;
     const built = existsSync(join(dir, 'dist')) ? readdirSync(join(dir, 'dist')).map((name) => `dist/${name}`) : [];

@@ -27,4 +27,5 @@ The module is TypeScript in `src/`, typed against `stim/plugin`.
 `pnpm run build` in this folder, or the workspace's `pnpm run build`,
 compiles each source file to its own file in `dist/`; the manifest's
 `module` names `dist/exact-plugin.mjs`, and the package ships only `dist/`.
-Stim never loads the TypeScript source.
+Stim never loads the TypeScript source. The tests load `dist/`, so rebuild
+after editing `src/`.

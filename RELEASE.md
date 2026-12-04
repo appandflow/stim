@@ -645,8 +645,8 @@ before its first tag.
    `main`, then runs `node scripts/plugin-release-prep.mjs --tag` on the tag,
    which refuses a tag whose version the manifest does not carry and a version
    below the plugin's `latest`, since publishing it would move `latest` back.
-   It installs the workspace, builds the plugin's TypeScript to `dist/` with
-   `pnpm run build` in the package, packs the package with pnpm, checks the packed name and version and that
+   It installs the root's build tools with no install scripts, builds the
+   plugin's TypeScript to `dist/` with `pnpm run build` in the package, packs the package with pnpm, checks the packed name and version and that
    no `workspace:` range remains, and publishes with no `--tag`, so npm
    applies `latest` and itself refuses a version below the highest one it
    has. A version npm already has is skipped when its `dist.integrity` equals

@@ -344,8 +344,8 @@ jobs:
             exit 1
           fi
           node scripts/plugin-release-prep.mjs --tag "$GITHUB_REF_NAME" --latest "${latest:-0.0.0}" >> "$GITHUB_OUTPUT"
-      - name: Install (lifecycle scripts stay blocked)
-        run: pnpm install --frozen-lockfile
+      - name: Install the build tools, running no install scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter stim-monorepo
       - name: Build the plugin
         env:
           PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
