@@ -648,8 +648,9 @@ before its first tag.
    plugin's TypeScript to `dist/` with `pnpm run build` in the package, packs
    the package with pnpm and uploads the tarball. The `plugin-publish` job then
    runs in the `release` environment, with the same npm trusted publisher as
-   Stim and `--provenance`, and runs no build tool: it takes that tarball,
-   checks the packed name and version and that
+   Stim and `--provenance`, and runs no build tool: it checks `latest` again
+   inside the publish lock, takes that tarball, checks the packed name and
+   version and that
    no `workspace:` range remains, and publishes with no `--tag`, so npm
    applies `latest` and itself refuses a version below the highest one it
    has. A version npm already has is skipped when its `dist.integrity` equals

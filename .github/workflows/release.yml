@@ -360,6 +360,7 @@ jobs:
           name: plugin-tarball
           path: ${{ runner.temp }}/plugin/plugin.tgz
           if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   plugin-publish:
@@ -377,11 +378,28 @@ jobs:
       NAME: ${{ needs.plugin-pack.outputs.name }}
       VERSION: ${{ needs.plugin-pack.outputs.version }}
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
+      - name: The version is not below latest, read inside the publish lock
+        env:
+          npm_config_prefer_online: 'true'
+        run: |
+          err_log="$(mktemp)"
+          if latest=$(npm view "$NAME" dist-tags.latest 2>"$err_log"); then
+            :
+          elif grep -q 'code E404' "$err_log"; then
+            latest=
+          else
+            echo "::error::npm view $NAME failed and did not report E404: $(cat "$err_log")"
+            exit 1
+          fi
+          node scripts/plugin-release-prep.mjs --tag "$GITHUB_REF_NAME" --latest "${latest:-0.0.0}" > /dev/null
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: plugin-tarball
