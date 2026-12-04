@@ -1,4 +1,4 @@
-import type { WorkspaceState } from '@stim-cli/core/state';
+import { isJsonObject, type WorkspaceState } from '@stim-cli/core/state';
 import {
   readWorkspaceState,
   withWorkspaceStateLock,
@@ -56,6 +56,10 @@ export interface WorkspaceLaunchRecord {
   launchedAt: string;
   avdName?: string;
   artifact?: LaunchedArtifact;
+  /** The iOS launch arguments the app was launched with, resolved; a relaunch passes them again. */
+  launchArguments?: string[];
+  /** The Android string extras the app was launched with, resolved; a relaunch passes them again. */
+  launchExtras?: Record<string, string>;
 }
 
 interface ExpoTunnelRecord {
@@ -134,6 +138,17 @@ function parseWorkspaceLaunchRecord(value: unknown): WorkspaceLaunchRecord | nul
   if (typeof record.release !== 'boolean') return null;
   if (record.runtime !== undefined && (record.runtime !== 'process' || record.metroPort !== null)) return null;
   if (typeof record.launchedAt !== 'string') return null;
+  const { launchArguments, launchExtras } = record;
+  if (
+    launchArguments !== undefined &&
+    !(Array.isArray(launchArguments) && launchArguments.every((arg) => typeof arg === 'string'))
+  )
+    return null;
+  if (
+    launchExtras !== undefined &&
+    !(isJsonObject(launchExtras) && Object.values(launchExtras).every((extra) => typeof extra === 'string'))
+  )
+    return null;
   return record as WorkspaceLaunchRecord;
 }
 

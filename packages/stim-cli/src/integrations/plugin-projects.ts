@@ -391,7 +391,12 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                   import('./plugin-module.ts'),
                   import('./plugin-ios.ts'),
                 ]);
-                return pluginIosProject(root, await loadPluginIos(ios, root, scope, lexicalStart), scope);
+                return pluginIosProject(
+                  root,
+                  await loadPluginIos(ios, root, scope, lexicalStart),
+                  scope,
+                  targets?.ios?.launch,
+                );
               },
             }
           : {}),

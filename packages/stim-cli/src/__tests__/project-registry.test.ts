@@ -528,6 +528,57 @@ test.each([
     /ownedDirs must be an array of 1 to 4 file names/,
   ],
   [
+    'iOS launch arguments under kinds.project 2',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { arguments: ['-Flag'] } } } },
+    { project: 2 },
+    /targets\.ios\.launch needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'Android launch extras under kinds.project 1',
+    { ...godot, targets: { android: { build: { debug: exportApk, output: 'apk' }, launch: { extras: { K: 'v' } } } } },
+    { project: 1 },
+    /targets\.android\.launch needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'an iOS launch field this Stim does not know under kinds.project 3',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { devServerArguments: ['{devServerUrl}'] } } } },
+    { project: 3 },
+    /targets\.ios\.launch holds "devServerArguments", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a placeholder in an iOS launch argument',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { arguments: ['-Url', 'http://{host}'] } } } },
+    { project: 3 },
+    /launch\.arguments\[1\] holds \{host\}, a placeholder this stim does not fill there; stim engine update/,
+  ],
+  [
+    'more than 16 iOS launch arguments',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { arguments: Array(17).fill('-x') } } } },
+    { project: 3 },
+    /launch\.arguments must be an array of at most 16 strings/,
+  ],
+  [
+    'an iOS launch argument with a control character',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { arguments: ['a\u0000b'] } } } },
+    { project: 3 },
+    /launch\.arguments\[0\] must be a string of at most 256 characters with no control character/,
+  ],
+  [
+    'an Android extra whose name is not an extra name',
+    {
+      ...godot,
+      targets: { android: { build: { debug: exportApk, output: 'apk' }, launch: { extras: { 'a b': 'v' } } } },
+    },
+    { project: 3 },
+    /launch\.extras holds "a b"; an extra's name matches/,
+  ],
+  [
+    'an Android extra that is not a string',
+    { ...godot, targets: { android: { build: { debug: exportApk, output: 'apk' }, launch: { extras: { K: 1 } } } } },
+    { project: 3 },
+    /launch\.extras\.K must be a string of at most 256 characters/,
+  ],
+  [
     'an iOS target with no module',
     { ...godot, targets: { ios: {} } },
     { project: 2 },
@@ -618,6 +669,24 @@ test('kinds.project 2 ignores a project field it does not know, which kinds.proj
     setPlugins(projectPlugin('stim-plugin-godot', { ...godot, sweeper: 'sweep.mjs' }, { project }));
     expect(projectRegistry.findProjectRoot(dir)).toBe(accepted ? dir : null);
   }
+});
+
+test('kinds.project 3 reads iOS launch arguments and Android launch extras as written', () => {
+  for (const marker of godot.markers) write(join(dir, marker));
+  const launch = {
+    ios: { launch: { arguments: ['-DevServerURL', 'http://localhost:8081', ''] } },
+    android: {
+      build: { debug: exportApk, output: 'apk' },
+      launch: { extras: { 'app.devServerUrl': "it's http://localhost:8081" } },
+    },
+  };
+  setPlugins(projectPlugin('stim-plugin-godot', { ...godot, module: 'plugin.mjs', targets: launch }, { project: 3 }));
+  expect(configuredProjectPlugins()).toEqual([
+    expect.objectContaining({
+      problem: null,
+      project: expect.objectContaining({ targets: expect.objectContaining(launch) }),
+    }),
+  ]);
 });
 
 test('packageDependencies makes a folder a project only when its package.json declares one of them', () => {

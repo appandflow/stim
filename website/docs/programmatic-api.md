@@ -347,7 +347,7 @@ it:
   root and refuses there with the root's path, and discovery lists the root
   alone, not an Xcode or Gradle project inside it.
 - Under 3 the `project` block is strict: a key this Stim does not know, at its
-  top or in a target, output, cache or headroom entry, rejects the manifest,
+  top or in a target, launch block, output, cache or headroom entry, rejects the manifest,
   and `stim plugin list` says to run `stim engine update`. Under 1 and 2 an
   unknown key at the top of the block is ignored. Either key under 1 or 2
   rejects the manifest.
@@ -453,6 +453,35 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   or cancellation. A new operation reads updated plugin code.
 - The worker isolates the module's lifetime and shares Stim's OS permissions.
   Children spawned directly by the module fall outside the host's exec drain.
+
+#### Launch arguments
+
+A manifest that declares `kinds.project` 3 can give the app fixed launch
+arguments on iOS and string extras on Android:
+
+```json
+"targets": {
+  "ios": { "launch": { "arguments": ["-MyEngineVerbose", "YES"] } },
+  "android": {
+    "build": { "debug": ["my-engine", "--export-apk", "{output}"], "output": "apk" },
+    "launch": { "extras": { "MyEngineVerbose": "YES" } }
+  }
+}
+```
+
+- `stim ios` passes `arguments` to `simctl launch` after the bundle id, and
+  `stim android` passes each extra to `am start` as `--es <name> <value>`.
+- At most 16 arguments and 16 extras. Each value is a string of at most 256
+  characters with no control character, and an extra's name matches
+  `[A-Za-z_][A-Za-z0-9_.]*`. A value holding `{name}` rejects the manifest:
+  placeholders are reserved for values Stim computes.
+- Stim records the values it passed. `stim revive` and every relaunch pass
+  the recorded values and load no plugin code, so a manifest edit takes
+  effect on the next `stim ios` or `stim android`.
+- A hosted simulator cannot pass launch arguments: with `arguments`, `--remote
+<machine>` refuses and `auto` launches on this Mac. On Android, an app with
+  no launcher activity cannot get extras, so that launch fails.
+- Either `launch` under `kinds.project` 1 or 2 rejects the manifest.
 
 #### A doctor of its own
 

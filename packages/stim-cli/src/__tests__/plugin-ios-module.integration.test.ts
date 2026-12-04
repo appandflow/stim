@@ -74,7 +74,7 @@ const ios = `{
   doctor: () => [],
 }`;
 
-function fixture(source: string, targets: Record<string, unknown> = { ios: {} }): string {
+function fixture(source: string, targets: Record<string, unknown> = { ios: {} }, project = 2): string {
   const plugin = join(dir, 'plugin');
   mkdirSync(plugin);
   writeFileSync(
@@ -82,7 +82,7 @@ function fixture(source: string, targets: Record<string, unknown> = { ios: {} })
     JSON.stringify({
       name: 'fixture',
       stimPlugin: {
-        kinds: { project: 2 },
+        kinds: { project },
         project: {
           id: 'fixture',
           name: 'Fixture',
@@ -440,6 +440,31 @@ test.each([
     code: 'STIM_BUILD_FAILED',
   });
   expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining(message));
+});
+
+test('a module whose manifest declares launch arguments refuses a hosted simulator, which cannot pass them', async () => {
+  const root = fixture(
+    `export const createProjectPlugin = () => ({ ios: ${ios} });`,
+    { ios: { launch: { arguments: ['-DevServerURL', 'http://localhost:8081'] } } },
+    3,
+  );
+  const hosted = vi.spyOn(planPlacement, 'planHostedDevice');
+  try {
+    const result = await readIosBuildPlan(
+      processContext(root),
+      { remote: 'mini', remoteBuild: 'local' },
+      { ...DEFAULT_DEPS, hostPlatform: () => 'darwin' },
+    );
+    expect(result).toMatchObject({
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        message: expect.stringContaining('does not pass the launch arguments its plugin declares'),
+      },
+    });
+    expect(hosted).not.toHaveBeenCalled();
+  } finally {
+    hosted.mockRestore();
+  }
 });
 
 test('a non-Mac module plan refuses compilation even with a hosted simulator and approved builder', async () => {

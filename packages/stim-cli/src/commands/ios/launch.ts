@@ -89,6 +89,7 @@ interface IosRuntimeRoute {
   devClientScheme?: string;
   devMenuParams: boolean;
   payloadUrl: string | null;
+  launchArguments?: readonly string[];
 }
 
 type IosRuntimeLaunchResult = Awaited<ReturnType<IosDeps['launchIosApp']>> | { error: FailArgs };
@@ -110,6 +111,8 @@ export interface IosRuntimePlan extends RuntimePlan<
   RuntimeReadiness
 > {
   kind: IosRuntimeKind;
+  /** The arguments every launch passes after the bundle id; the launch record holds them for a relaunch. */
+  launchArguments: readonly string[];
   devMenuParams(root: string, d: IosDeps): boolean;
   scheme(root: string, appPath: string | null, d: IosDeps): string | undefined;
   verificationWaitMs: number;
@@ -118,14 +121,17 @@ export interface IosRuntimePlan extends RuntimePlan<
 export function iosProcessRuntime(
   prepare: IosRuntimePlan['prepare'],
   kind: 'embedded-js' | 'process' = 'process',
+  launchArguments: readonly string[] = [],
 ): IosRuntimePlan {
   return {
     kind,
     prepare,
+    launchArguments,
     devMenuParams: () => false,
     scheme: () => undefined,
     verificationWaitMs: RELEASE_VERIFY_WAIT_MS,
-    launch: async (_prepared, { launch }) => launch({ metroPort: null, devMenuParams: false, payloadUrl: null }),
+    launch: async (_prepared, { launch }) =>
+      launch({ metroPort: null, devMenuParams: false, payloadUrl: null, launchArguments }),
     verify: async (_prepared, context) =>
       verifyIosProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
   };
@@ -135,6 +141,7 @@ export function iosMetroRuntime(prepare: IosRuntimePlan['prepare']): IosRuntimeP
   return {
     kind: 'metro',
     prepare,
+    launchArguments: [],
     devMenuParams: (root, d) => d.devClientTakesDevMenuParams(root),
     scheme: (root, appPath, d) => d.devClientScheme(root, appPath),
     verificationWaitMs: DEBUG_VERIFY_STEP_MS,
@@ -822,6 +829,7 @@ async function recordIosReloadTarget({
   metroPort,
   release,
   runtimeKind,
+  launchArguments,
   launchedAt,
   artifact,
   note,
@@ -836,6 +844,7 @@ async function recordIosReloadTarget({
   metroPort: number | null;
   release: boolean;
   runtimeKind: IosRuntimeKind;
+  launchArguments: readonly string[];
   launchedAt: number;
   artifact: LaunchedArtifact | null;
   note: (line: string) => void;
@@ -862,6 +871,8 @@ async function recordIosReloadTarget({
       ...(runtimeKind === 'process' ? { runtime: 'process' as const } : {}),
       launchedAt: new Date(launchedAt).toISOString(),
       ...(artifact ? { artifact } : {}),
+      // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded arguments, never the manifest's
+      ...(launchArguments.length ? { launchArguments: [...launchArguments] } : {}),
     });
   } catch (error) {
     note(chalk.yellow(phaseLine('state', `could not record iOS launch: ${(error as Error)?.message || error}`)));
@@ -1249,13 +1260,14 @@ export async function finishIosRun({
       scheme,
       devMenuParams,
       lanAddress,
-      launch: async ({ metroPort: port, devClientScheme, devMenuParams: menuParams }) =>
+      launch: async ({ metroPort: port, devClientScheme, devMenuParams: menuParams, launchArguments }) =>
         d.launchIosApp({
           udid,
           bundleId: bundleId!,
           metroPort: port,
           devClientScheme,
           devMenuParams: menuParams,
+          launchArguments,
           consolePaths: await simulatorConsolePaths(
             { deviceId: udid, appId: bundleId!, since: launchedAt },
             true,
@@ -1296,6 +1308,7 @@ export async function finishIosRun({
     metroPort,
     release,
     runtimeKind: runtime.kind,
+    launchArguments: runtime.launchArguments,
     launchedAt,
     artifact: appPath
       ? {

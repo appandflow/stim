@@ -156,6 +156,8 @@ export interface AndroidRuntimePlan extends RuntimePlan<
   RuntimeReadiness
 > {
   kind: AndroidRuntimeKind;
+  /** The string extras every launch passes; the launch record holds them for a relaunch. */
+  launchExtras: Readonly<Record<string, string>>;
   scheme(
     root: string,
     apkPath: string | null,
@@ -167,16 +169,18 @@ export interface AndroidRuntimePlan extends RuntimePlan<
 export function androidProcessRuntime(
   prepare: AndroidRuntimePlan['prepare'],
   kind: 'embedded-js' | 'process' = 'process',
+  launchExtras: Readonly<Record<string, string>> = {},
 ): AndroidRuntimePlan {
   return {
     kind,
     prepare,
+    launchExtras,
     scheme: () => undefined,
     verificationWaitMs: RELEASE_VERIFY_WAIT_MS,
     launch: async (_prepared, { serial, androidPackage, remoteDevice, launchRelease }) =>
       remoteDevice
         ? remoteDevice.launch({ serial, packageName: androidPackage, metroPort: null })
-        : launchRelease({ serial, packageName: androidPackage }),
+        : launchRelease({ serial, packageName: androidPackage, launchExtras }),
     verify: async (_prepared, context) =>
       verifyAndroidProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
   };
@@ -186,6 +190,7 @@ export function androidMetroRuntime(prepare: AndroidRuntimePlan['prepare']): And
   return {
     kind: 'metro',
     prepare,
+    launchExtras: {},
     scheme: (root, apkPath, resolve) => resolve(root, apkPath),
     verificationWaitMs: DEBUG_VERIFY_STEP_MS,
     launch: async ({ metroPort }, { serial, androidPackage, scheme, physical, launch }) =>
@@ -1199,6 +1204,8 @@ export async function finishAndroidRun({
         ...(runtime.kind === 'process' ? { runtime: 'process' as const } : {}),
         launchedAt: new Date(launchedAt).toISOString(),
         ...launchedIdentity(device, apkPath, variant, record, Boolean(installedApp)),
+        // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded extras, never the manifest's
+        ...(Object.keys(runtime.launchExtras).length ? { launchExtras: { ...runtime.launchExtras } } : {}),
       });
     } catch (error) {
       out(phaseLine('state', chalk.yellow(`could not record Android launch: ${(error as Error)?.message || error}`)));

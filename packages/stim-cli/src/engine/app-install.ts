@@ -379,6 +379,7 @@ export async function launchIosApp(
     devClientScheme = null,
     devMenuParams = false,
     consolePaths,
+    launchArguments = [],
   }: {
     udid: string;
     bundleId: string;
@@ -386,6 +387,8 @@ export async function launchIosApp(
     devClientScheme?: string | null;
     devMenuParams?: boolean;
     consolePaths?: { stdout: string; stderr: string };
+    /** Arguments `simctl launch` passes to the app after its bundle id. */
+    launchArguments?: readonly string[];
   },
   { exec = null }: ExecOpt = {},
 ): Promise<IosLaunchResult> {
@@ -418,6 +421,7 @@ export async function launchIosApp(
     ...(stateUnknown || (running.state === 'running' && launchRestarts) ? ['--terminate-running-process'] : []),
     udid,
     bundleId,
+    ...launchArguments,
   ];
   const restart: { restartedPid?: number } = {};
   if (running.state === 'running' && launchRestarts) {
@@ -893,18 +897,39 @@ export async function launchAndroidApp(
 }
 
 export async function launchAndroidReleaseApp(
-  { serial, packageName }: { serial: string; packageName: string },
+  {
+    serial,
+    packageName,
+    launchExtras = {},
+  }: {
+    serial: string;
+    packageName: string;
+    /** String extras of the launch intent, passed as `am start --es <name> <value>`. */
+    launchExtras?: Readonly<Record<string, string>>;
+  },
   { exec = null }: ExecOpt = {},
 ): Promise<AndroidLaunchResult> {
   const e = exec || getExecutor();
   const { stopOnStart = false, ...restart } = await stopRunningAndroidApp(serial, packageName, e);
   if (restart.failed) return restart;
   const component = await resolveLaunchActivity(serial, packageName, { exec: e });
+  const extras = Object.entries(launchExtras);
   if (component) {
     try {
       await e.runFileAsync(
         'adb',
-        ['-s', serial, 'shell', 'am', 'start', ...(stopOnStart ? ['-S'] : []), '-n', component],
+        [
+          '-s',
+          serial,
+          'shell',
+          'am',
+          'start',
+          ...(stopOnStart ? ['-S'] : []),
+          '-n',
+          component,
+          // adb shell joins its arguments into one command line for the device's sh, so each value is quoted.
+          ...extras.flatMap(([name, value]) => ['--es', name, deviceShellArg(value)]),
+        ],
         ADB_SHELL_OPTIONS,
       );
       return { ok: true, mode: 'am-start', component, ...restart };
@@ -916,6 +941,12 @@ export async function launchAndroidReleaseApp(
       };
     }
   }
+  if (extras.length)
+    return {
+      failed: true,
+      code: LAUNCH_ERROR,
+      reason: `Could not launch ${packageName} on ${serial}: no launcher activity resolved, and monkey cannot pass the launch extras ${extras.map(([name]) => name).join(', ')}`,
+    };
   try {
     await launchAndroidWithMonkey(serial, packageName, stopOnStart, e);
     return { ok: true, mode: 'monkey', ...restart };

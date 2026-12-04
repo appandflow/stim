@@ -272,12 +272,14 @@
 [project] export runProjectContract
 [project] export type ProjectContractOptions
 [project] export type ProjectContractResult
+[project] export type ProjectPluginAndroidLaunch
 [project] export type ProjectPluginAndroidTarget
 [project] export type ProjectPluginCache
 [project] export type ProjectPluginCommand
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
 [project] export type ProjectPluginIos
+[project] export type ProjectPluginIosLaunch
 [project] export type ProjectPluginIosOffload
 [project] export type ProjectPluginIosTarget
 [project] export type ProjectPluginMacosTarget
@@ -294,8 +296,11 @@
 [project] interface ProjectContractResult { @@1 error?: string;
 [project] interface ProjectContractResult { @@1 name: string;
 [project] interface ProjectContractResult { @@1 passed: boolean;
+[project] interface ProjectPluginAndroidLaunch {
+[project] interface ProjectPluginAndroidLaunch { @@1 extras?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginAndroidTarget {
 [project] interface ProjectPluginAndroidTarget { @@1 build: {
+[project] interface ProjectPluginAndroidTarget { @@1 launch?: ProjectPluginAndroidLaunch;
 [project] interface ProjectPluginAndroidTarget { @@2 debug: ProjectPluginCommand;
 [project] interface ProjectPluginAndroidTarget { @@2 output: "apk";
 [project] interface ProjectPluginAndroidTarget { @@2 release?: ProjectPluginCommand;
@@ -351,6 +356,8 @@
 [project] interface ProjectPluginIos { @@2p simulator: string | null;
 [project] interface ProjectPluginIos { @@3 message: string;
 [project] interface ProjectPluginIos { @@3 remedy: string;
+[project] interface ProjectPluginIosLaunch {
+[project] interface ProjectPluginIosLaunch { @@1 arguments?: readonly string[];
 [project] interface ProjectPluginIosOffload {
 [project] interface ProjectPluginIosOffload { @@1 check(pins: Record<string, unknown>, payload: Record<string, unknown> | null): Awaitable<string | null>;
 [project] interface ProjectPluginIosOffload { @@1 env?(input: {
@@ -422,7 +429,8 @@
 [project] interface ProjectPluginTargets { @@2p dryRun: boolean;
 [project] type Awaitable<T> = T | Promise<T>;
 [project] type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
-[project] type ProjectPluginIosTarget = Record<string, never>;
+[project] type ProjectPluginIosTarget = Record<string, never> | {
+[project] type ProjectPluginIosTarget = Record<string, never> | { @@1 launch?: ProjectPluginIosLaunch;
 [project] type ProjectPluginOutputClean = {
 [project] type ProjectPluginOutputClean = { @@1 error?: string;
 [project] type ProjectPluginOutputClean = { @@1 held: string[];

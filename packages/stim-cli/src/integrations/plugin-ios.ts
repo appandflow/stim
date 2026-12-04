@@ -29,7 +29,7 @@ import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { iosSyncPlan } from '../offload/signing-files.ts';
-import type { ProjectPluginIos } from '../project-plugin.ts';
+import type { ProjectPluginIos, ProjectPluginIosLaunch } from '../project-plugin.ts';
 import {
   parseIosRemote,
   remoteIosSetting,
@@ -421,6 +421,7 @@ async function pluginBuildPlacement(
 async function planPluginIos(
   root: string,
   source: IosPluginSource,
+  launch: ProjectPluginIosLaunch,
   options: IosCommandOptions,
   { context, settings }: ResolvedProjectSettings,
   operation: StimContext,
@@ -442,7 +443,7 @@ async function planPluginIos(
       },
     };
   const { ios } = source;
-  const hostedUnsupported = (await ios.simulator(root))?.reason;
+  const hostedUnsupported = await hostedProblem(ios, root, launch);
   if (remote && hostedUnsupported && (remote.machine !== 'auto' || remote.placement === 'remote-only'))
     return {
       refusal: {
@@ -550,16 +551,29 @@ async function planPluginIos(
   };
 }
 
+// @ref LLP 0023#project-plugin-launch-data -- a hosted simulator's launch takes no arguments, so a plugin that declares some runs here only
+async function hostedProblem(
+  ios: IosPlugin,
+  root: string,
+  launch: ProjectPluginIosLaunch,
+): Promise<string | undefined> {
+  return (
+    (await ios.simulator(root))?.reason ??
+    (launch.arguments?.length ? 'a hosted simulator does not pass the launch arguments its plugin declares' : undefined)
+  );
+}
+
 export async function pluginIosProject(
   root: string,
   source: IosPluginSource,
   scope?: IosOperationScope,
+  launch: ProjectPluginIosLaunch = {},
 ): Promise<IosProject> {
   const { ios } = source;
-  const hostedUnsupported = (await ios.simulator(root))?.reason;
+  const hostedUnsupported = await hostedProblem(ios, root, launch);
   return {
     plan: (options, resolved, operation) =>
-      planPluginIos(root, source, options, resolved, operation ?? processContext(root)),
+      planPluginIos(root, source, launch, options, resolved, operation ?? processContext(root)),
     isExpo: false,
     targets: hostedUnsupported ? ['simulator'] : ['simulator', 'hosted'],
     ...(hostedUnsupported ? { hostedUnsupported } : {}),
@@ -568,7 +582,8 @@ export async function pluginIosProject(
     runtimeKind: () => 'process',
     bundleId: () => ios.bundleId(root),
     schemeProblem: (scheme, configuration) => schemeProblem(ios, scheme, configuration),
-    runtime: () => iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } })),
+    runtime: () =>
+      iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
     artifact: (context) => pluginRecipe(root, source, context, scope),
   };
 }

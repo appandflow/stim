@@ -32,7 +32,7 @@ export function startsWithoutLookup(program: string, platform: NodeJS.Platform =
 export function pluginAndroidProject(
   root: string,
   plugin: { name: string; package: string; dir: string },
-  { build }: ProjectPluginAndroidTarget,
+  { build, launch }: ProjectPluginAndroidTarget,
 ): AndroidProject {
   const uncached = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   const variantProblem: AndroidProject['variantProblem'] = (variant) =>
@@ -83,10 +83,14 @@ export function pluginAndroidProject(
       };
     },
     runtime: ({ phase }) =>
-      androidProcessRuntime(async () => {
-        phase('metro', 'skipped (native process)');
-        return { ok: true, prepared: { metroPort: null } };
-      }),
+      androidProcessRuntime(
+        async () => {
+          phase('metro', 'skipped (native process)');
+          return { ok: true, prepared: { metroPort: null } };
+        },
+        'process',
+        launch?.extras,
+      ),
     artifact: ({ operation, writer, buildPlan, target, out, estimates }) => ({
       compiler: `the plugin ${plugin.package}`,
       identity: async () => ({ cacheIneligible: uncached }),
