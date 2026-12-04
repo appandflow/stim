@@ -315,7 +315,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('a refused iOS module needs an independent manifest to claim a React Native Android folder', () => {
+test('a plugin listed after a refused iOS module never claims a React Native Android folder', () => {
   const sentinel = join(home, 'imported');
   const source = sentinelSource(sentinel);
   setPlugins(plugin('sentinel', source));
@@ -359,6 +359,8 @@ test('a refused iOS module needs an independent manifest to claim a React Native
       }),
     );
     setPlugins(combined, independent);
+    expect(projectRegistry.findProjectRoot(native)).toBe(owner);
+    setPlugins(independent);
     expect(projectRegistry.findProjectRoot(native)).toBe(native);
     expect(projectRegistry.selectAndroid(native)).toMatchObject({ id: 'native-android' });
   }
@@ -606,34 +608,6 @@ test('a top-level doctor that is not a function fails only the doctor call: the 
     }),
     expect.objectContaining({ title: 'Fixture app' }),
   ]);
-});
-
-test('an iOS plugin and an Android plugin with a module at one root each run their own doctors', async () => {
-  const finding = (title: string) => `[{ level: 'note', title: '${title}', detail: 'checked', fix: null }]`;
-  setPlugins(
-    plugin(
-      'apple',
-      `export const createProjectPlugin = () => ({
-  doctor: () => ${finding('Apple tools')},
-  ios: { build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ app: null, diagnostics: [] }), doctor: () => ${finding('Apple iOS')} },
-});
-`,
-    ),
-    plugin('droid', `export const createProjectPlugin = () => ({ doctor: () => ${finding('Droid tools')} });\n`, {
-      targets: { android: { build: { debug: ['godot', '--export-debug', 'Android', '{output}'], output: 'apk' } } },
-    }),
-  );
-  const own = root('fixture', { [MARKER]: '' });
-  const titles = async (platform?: 'ios' | 'android') => {
-    const found = [];
-    for (const doctor of await projectRegistry.selectDoctor(own, platform).load())
-      found.push(...(await doctor.inspect(doctorContext(own, platform))));
-    return found.map((each) => each.title);
-  };
-
-  expect(await titles('android')).toEqual(['Droid tools']);
-  expect(await titles('ios')).toEqual(['Apple tools', 'Apple iOS']);
-  expect(await titles()).toEqual(['Droid tools', 'Apple tools', 'Apple iOS']);
 });
 
 test.skipIf(process.platform === 'win32')(

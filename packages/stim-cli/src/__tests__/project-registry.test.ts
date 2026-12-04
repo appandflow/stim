@@ -10,13 +10,21 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createProjectRegistry, type ProjectIntegration } from '../integrations/project-registry.ts';
-import { configuredProjectPlugins, projectIntegrations, projectRegistry } from '../integrations/projects.ts';
+import {
+  configuredProjectPlugins,
+  projectIntegrations,
+  projectPluginAt,
+  projectRegistry,
+} from '../integrations/projects.ts';
 import { findServerWorkspace, noProjectRefusal } from '../workspace/project.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { testContext } from './_context.ts';
 import { installKnownPlugin } from './_plugin-fixture.ts';
+
+const NITRO_UI_DIR = fileURLToPath(new URL('../../../plugin-nitro-ui', import.meta.url));
 
 const testIos: ProjectIntegration = {
   id: 'test-ios',
@@ -403,7 +411,7 @@ test.each([
     'a target field this Stim does not know',
     androidTarget({ needsBootedDevice: true }),
     { project: 1 },
-    /android holds "needsBootedDevice", which this stim does not know/,
+    /android holds "needsBootedDevice", which this stim does not know(?!; stim engine update)/,
   ],
   [
     'a macOS target under kinds.project 1',
@@ -458,7 +466,67 @@ test.each([
     { project: 2 },
     /targets declares "windows"; android, ios and macos are the targets this stim builds; stim engine update moves to a newer stim/,
   ],
-  ['another integer', godot, { project: 3 }, /speaks project 3, this stim speaks 1 and 2/],
+  ['another integer', godot, { project: 4 }, /speaks project 4, this stim speaks 1, 2 and 3/],
+  [
+    'a project field this Stim does not know under kinds.project 3',
+    { ...godot, sweeper: 'sweep.mjs' },
+    { project: 3 },
+    /stimPlugin\.project holds "sweeper", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'an Android target field this Stim does not know under kinds.project 3',
+    androidTarget({ needsBootedDevice: true }),
+    { project: 3 },
+    /android holds "needsBootedDevice", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'an iOS target field under kinds.project 3',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { build: {} } } },
+    { project: 3 },
+    /targets\.ios holds "build", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a build output field this Stim does not know under kinds.project 3',
+    { ...godot, outputs: [{ dir: 'target', beside: ['project.godot'], cleaner: 'sweep.mjs' }] },
+    { project: 3 },
+    /outputs\[0\] holds "cleaner", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a cache field this Stim does not know under kinds.project 3',
+    { ...godot, caches: [{ inHome: ['.cache', 'godot'], label: 'Godot cache', note: '', path: 'x' }] },
+    { project: 3 },
+    /caches\[0\] holds "path", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a headroom platform this Stim does not know under kinds.project 3',
+    { ...godot, headroomGb: { macos: 2 } },
+    { project: 3 },
+    /headroomGb declares "macos"; ios and android are the platforms; stim engine update moves to a newer stim/,
+  ],
+  [
+    'package dependencies under kinds.project 2',
+    { ...godot, packageDependencies: ['nitro-ui-core'] },
+    { project: 2 },
+    /stimPlugin\.project\.packageDependencies needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'owned folders under kinds.project 2',
+    { ...godot, ownedDirs: ['ios'] },
+    { project: 2 },
+    /stimPlugin\.project\.ownedDirs needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'a package dependency that is not an npm name',
+    { ...godot, packageDependencies: ['Nitro UI'] },
+    { project: 3 },
+    /packageDependencies must be an array of 1 to 8 npm package names/,
+  ],
+  [
+    'an owned folder below the project root',
+    { ...godot, ownedDirs: ['ios/Pods'] },
+    { project: 3 },
+    /ownedDirs must be an array of 1 to 4 file names/,
+  ],
   [
     'an iOS target with no module',
     { ...godot, targets: { ios: {} } },
@@ -511,7 +579,7 @@ test.each([
     'a build output field this Stim does not know',
     { ...godot, outputs: [{ dir: 'target', beside: ['project.godot'], cleaner: 'sweep.mjs' }] },
     { project: 2 },
-    /outputs\[0\] holds "cleaner", which this stim does not know/,
+    /outputs\[0\] holds "cleaner", which this stim does not know(?!; stim engine update)/,
   ],
   [
     'a cache outside the home folder',
@@ -539,6 +607,65 @@ test.each([
   expect(configuredProjectPlugins()).toEqual([
     expect.objectContaining({ project: null, problem: expect.stringMatching(reason) }),
   ]);
+});
+
+test('kinds.project 2 ignores a project field it does not know, which kinds.project 3 refuses', () => {
+  for (const marker of godot.markers) write(join(dir, marker));
+  for (const [project, accepted] of [
+    [2, true],
+    [3, false],
+  ] as const) {
+    setPlugins(projectPlugin('stim-plugin-godot', { ...godot, sweeper: 'sweep.mjs' }, { project }));
+    expect(projectRegistry.findProjectRoot(dir)).toBe(accepted ? dir : null);
+  }
+});
+
+test('packageDependencies makes a folder a project only when its package.json declares one of them', () => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
+  setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
+  expect(projectPluginAt(app)).toBeNull();
+  for (const [manifest, matches] of [
+    ['{', false],
+    [JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }), false],
+    [JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }), true],
+    [JSON.stringify({ devDependencies: { 'nitro-ui-core': '1.0.0' } }), true],
+    [JSON.stringify({ peerDependencies: { 'nitro-ui-core': '1.0.0' } }), true],
+  ] as const) {
+    write(join(app, 'package.json'), manifest);
+    expect(projectPluginAt(app)?.name ?? null).toBe(matches ? 'NitroUI' : null);
+  }
+});
+
+test.each([
+  ['packages/plugin-nitro-ui, which owns', true],
+  ['a plugin that does not own', false],
+] as const)('%s ios/ and android/, decides the root found from them and from a folder inside', (_, owns) => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  write(join(app, 'ios', 'App.xcodeproj', 'project.pbxproj'));
+  for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
+  write(join(app, 'android', 'package.json'), JSON.stringify({ name: 'gradle-tools' }));
+  write(join(app, 'ios', 'Tools', 'Package.swift'));
+  const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
+  setPlugins(owns ? NITRO_UI_DIR : projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
+  expect(configuredProjectPlugins()).toEqual([expect.objectContaining({ problem: null })]);
+  for (const [folder, operation] of [
+    ['ios', 'ios'],
+    ['android', 'android'],
+    [join('ios', 'Tools'), 'macos'],
+  ] as const) {
+    const at = join(app, folder);
+    expect(projectRegistry.findProjectRoot(at)).toBe(owns ? app : at);
+    expect(
+      projectRegistry.projectProblem(at, operation)?.message.includes(`belongs to the project at ${app}`) ?? false,
+    ).toBe(owns);
+  }
+  expect(projectRegistry.projectProblem(app, 'ios')?.message).toBe(
+    `The plugin ${owns ? '@stim-cli/plugin-nitro-ui' : 'stim-plugin-nitro-ui'} recognises ${app} as a NitroUI project and adds no build or run for it.`,
+  );
 });
 
 test('a package.json edit is read without a settings change, and a second plugin cannot take an accepted id', () => {

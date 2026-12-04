@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'nod
 import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { releaseReserveWhenFull } from '../disk-reserve.ts';
+import { declaresPackage } from '../project-plugin.ts';
 import { getExecutor } from '../exec.ts';
 import { addSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import {
@@ -11,6 +12,8 @@ import {
   type OutputClean,
   type ProjectOutputs,
 } from '../integrations/project-outputs.ts';
+import { pluginProjectAt } from '../integrations/plugin-projects.ts';
+import { bundledProjectIds } from '../integrations/projects.ts';
 import { withCargoLocks } from './cargo-lock.ts';
 import { cargoTargetDirsAsync } from './regenerable-dirs.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
@@ -130,7 +133,9 @@ async function removableEntries(target: string, rules: OutputRules): Promise<str
  * link counts too. A folder a known plugin's row claims goes only to a member of that package Stim installed whose
  * manifest claims it too, and any other folder to the first member in `plugins` order that claims it. `kept` names the
  * project whose folder stays whole instead: the known row with no such member, or a plugin's declared output whose code
- * Stim does not run (`withoutCode`), even when another plugin's cleaner also claims it.
+ * Stim does not run (`withoutCode`), even when another plugin's cleaner also claims it, or the cleaner's project when
+ * `app` declares none of its package dependencies or, for a folder no known row claims, another plugin serves `app`
+ * (`pluginProjectAt`).
  */
 function outputCleaner(
   app: string,
@@ -148,7 +153,15 @@ function outputCleaner(
   const own =
     known && members.find((each) => each.stimInstalled && each.project.plugin === known.plugin && claims(each.project));
   const kept = known && !own ? known : withoutCode(rules, members).find(({ project }) => claims(project))?.project;
-  return kept ? { kept } : { cleaner: own ?? members.find(({ project }) => claims(project)) };
+  if (kept) return { kept };
+  const cleaner = own ?? members.find(({ project }) => claims(project));
+  if (!cleaner) return { cleaner };
+  // @ref LLP 0023#project-plugin-detection -- a cleaner runs only for a project its package dependencies match and no other plugin serves
+  const dependencies = cleaner.project.packageDependencies;
+  const served = pluginProjectAt(app, bundledProjectIds())?.package;
+  return (dependencies && !declaresPackage(app, dependencies)) || (!own && served && served !== cleaner.project.plugin)
+    ? { kept: cleaner.project }
+    : { cleaner };
 }
 
 /** Why the project type `name`'s cleaner removed nothing, for a kept detail. */

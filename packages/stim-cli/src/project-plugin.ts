@@ -2,9 +2,13 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 
-export const PROJECT_API_VERSION = 2 as const;
+export const PROJECT_API_VERSION = 3 as const;
 
-const PROJECT_API_VERSIONS: readonly number[] = [1, PROJECT_API_VERSION];
+const PROJECT_API_VERSIONS: readonly number[] = [1, 2, PROJECT_API_VERSION];
+const SPOKEN = `${PROJECT_API_VERSIONS.slice(0, -1).join(', ')} and ${PROJECT_API_VERSION}`;
+
+/** Whether a manifest's `kinds.project` integer is `at` or a later one, so it may use what `at` added. */
+const speaks = (version: unknown, at: number): boolean => typeof version === 'number' && version >= at;
 
 /**
  * One build command of a project plugin target: the executable, then its arguments. The executable is an absolute
@@ -28,7 +32,7 @@ export interface ProjectPluginAndroidTarget {
 }
 
 /**
- * The macOS build of a project plugin, `kinds.project` 2 only: `stim macos` runs it, then copies the app bundle it
+ * The macOS build of a project plugin, `kinds.project` 2 or later: `stim macos` runs it, then copies the app bundle it
  * wrote into the workspace, gives the copy the workspace's bundle id, signs it ad hoc and launches it.
  */
 export interface ProjectPluginMacosTarget {
@@ -51,7 +55,7 @@ export interface ProjectPluginMacosTarget {
   resources?: Readonly<Record<string, string>>;
 }
 
-/** The iOS target of a project plugin, `kinds.project` 2 only: an empty object. The plugin's `module` builds it. */
+/** The iOS target of a project plugin, `kinds.project` 2 or later: an empty object. The plugin's `module` builds it. */
 export type ProjectPluginIosTarget = Record<string, never>;
 
 /**
@@ -69,7 +73,19 @@ export interface ProjectPluginManifest {
   /** One to 16 names of files directly in the project root: no path separator, no glob character. */
   markers: readonly string[];
   /**
-   * `kinds.project` 2 only, and required by `targets.ios`: the plugin's ES module, a relative path of plain segments
+   * `kinds.project` 3 only: 1 to 8 npm package names. A folder holding every marker is a project of this type only when
+   * its `package.json` declares at least one of them in `dependencies`, `devDependencies` or `peerDependencies`. Stim
+   * reads the file as JSON and resolves no module; a missing or unparseable `package.json` is no match.
+   */
+  packageDependencies?: readonly string[];
+  /**
+   * `kinds.project` 3 only: 1 to 4 names of folders directly in the project root that belong to the project, such as
+   * `ios` and `android`. A command run in one of them acts on the project root, and discovery lists no separate project
+   * there. A declared folder that does not exist is ignored.
+   */
+  ownedDirs?: readonly string[];
+  /**
+   * `kinds.project` 2 or later, and required by `targets.ios`: the plugin's ES module, a relative path of plain segments
    * that resolves, symbolic links followed, to a file inside the plugin directory. A plugin without `targets.ios` may
    * name one for the top-level `doctor` and the output members.
    */
@@ -80,11 +96,11 @@ export interface ProjectPluginManifest {
     ios?: ProjectPluginIosTarget;
     macos?: ProjectPluginMacosTarget;
   };
-  /** `kinds.project` 2 only: the build-output folders a project of this type owns. At most 8. */
+  /** `kinds.project` 2 or later: the build-output folders a project of this type owns. At most 8. */
   outputs?: readonly ProjectPluginOutput[];
-  /** `kinds.project` 2 only: the type's tool caches outside the project that Stim reports and never deletes. At most 8. */
+  /** `kinds.project` 2 or later: the type's tool caches outside the project that Stim reports and never deletes. At most 8. */
   caches?: readonly ProjectPluginCache[];
-  /** `kinds.project` 2 only: the GB a cold build of the type writes per platform, until the project has recorded builds. */
+  /** `kinds.project` 2 or later: the GB a cold build of the type writes per platform, until the project has recorded builds. */
   headroomGb?: { ios?: number; android?: number };
 }
 
@@ -376,7 +392,7 @@ function kindsError(kinds: unknown, dir: string): string | null {
     return `${dir} is not a project plugin: its stimPlugin.kinds declares ${Object.keys(kinds).join(', ') || 'no kind'}`;
   return typeof found === 'number' && PROJECT_API_VERSIONS.includes(found)
     ? null
-    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${PROJECT_API_VERSIONS.join(' and ')}${NEWER_INTEGER}`;
+    : `plugin ${dir} speaks project ${String(found)}, this stim speaks ${SPOKEN}${NEWER_INTEGER}`;
 }
 
 function idError(id: unknown): string | null {
@@ -465,13 +481,18 @@ function readTargets(
   const at = 'stimPlugin.project.targets';
   if (targets === undefined) return {};
   if (!isJsonObject(targets)) return { error: `${at} must be an object` };
-  const withIos = version === PROJECT_API_VERSION;
+  const withIos = speaks(version, 2);
+  const unknownField = speaks(version, 3)
+    ? `, which this stim does not know${NEWER_STIM}`
+    : ', which this stim does not know';
   const target = unknownKey(targets, withIos ? ['android', 'ios', 'macos'] : ['android']);
   if (target !== undefined)
     return {
       error: `${at} declares ${JSON.stringify(target)}; ${withIos ? `android, ios and macos are the targets this stim builds${NEWER_STIM}` : 'android is the only target this stim builds'}`,
     };
   const { android, ios } = targets;
+  const iosField = speaks(version, 3) && isJsonObject(ios) ? Object.keys(ios)[0] : undefined;
+  if (iosField !== undefined) return { error: `${at}.ios holds ${JSON.stringify(iosField)}${unknownField}` };
   if (ios !== undefined && (!isJsonObject(ios) || Object.keys(ios).length > 0))
     return {
       error: `${at}.ios must be an empty object: the plugin's module builds it`,
@@ -486,7 +507,7 @@ function readTargets(
   const unknown = unknownKey(android, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
   if (unknown !== undefined)
     return {
-      error: `${at}.android holds ${JSON.stringify(unknown)}, which this stim does not know`,
+      error: `${at}.android holds ${JSON.stringify(unknown)}${unknownField}`,
     };
   if (build.output !== 'apk')
     return {
@@ -596,10 +617,11 @@ const MAX_DECLARED = 8;
 const MAX_NAMES = 32;
 const MAX_HEADROOM_GB = 1024;
 
-function outputError(output: unknown, at: string): string | null {
+function outputError(output: unknown, at: string, strict = false): string | null {
   if (!isJsonObject(output)) return `${at} must be an object`;
   const unknown = unknownKey(output, OUTPUT_KEYS);
-  if (unknown !== undefined) return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know`;
+  if (unknown !== undefined)
+    return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${strict ? NEWER_STIM : ''}`;
   if (!fileName(output.dir)) return `${at}.dir must be the name of a folder directly in the project root`;
   const lists = ['ownedEntries', 'keptFiles', 'unenteredDirs', 'notProfiles'] as const;
   return (
@@ -618,10 +640,11 @@ function outputError(output: unknown, at: string): string | null {
   );
 }
 
-function cacheError(cache: unknown, at: string): string | null {
+function cacheError(cache: unknown, at: string, strict = false): string | null {
   if (!isJsonObject(cache)) return `${at} must be an object`;
   const unknown = unknownKey(cache, ['inHome', 'label', 'note']);
-  if (unknown !== undefined) return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know`;
+  if (unknown !== undefined)
+    return `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${strict ? NEWER_STIM : ''}`;
   return (
     namesError(cache.inHome, `${at}.inHome`, 1, MAX_DECLARED) ??
     (oneLine(cache.label, 1, 80) ? null : `${at}.label must be one line of 1 to 80 characters`) ??
@@ -629,10 +652,11 @@ function cacheError(cache: unknown, at: string): string | null {
   );
 }
 
-function headroomError(headroom: unknown, at: string): string | null {
+function headroomError(headroom: unknown, at: string, strict = false): string | null {
   if (!isJsonObject(headroom)) return `${at} must be an object`;
   const unknown = unknownKey(headroom, ['ios', 'android']);
-  if (unknown !== undefined) return `${at} declares ${JSON.stringify(unknown)}; ios and android are the platforms`;
+  if (unknown !== undefined)
+    return `${at} declares ${JSON.stringify(unknown)}; ios and android are the platforms${strict ? NEWER_STIM : ''}`;
   const bad = Object.entries(headroom).find(
     ([, gb]) => typeof gb !== 'number' || !Number.isFinite(gb) || gb <= 0 || gb > MAX_HEADROOM_GB,
   );
@@ -643,13 +667,65 @@ function headroomError(headroom: unknown, at: string): string | null {
 function projectDataError(block: Record<string, unknown>, version: unknown): string | null {
   const keys = (['outputs', 'caches', 'headroomGb'] as const).filter((key) => block[key] !== undefined);
   if (!keys.length) return null;
-  if (version !== PROJECT_API_VERSION)
-    return `stimPlugin.project.${keys[0]} needs "stimPlugin": { "kinds": { "project": ${PROJECT_API_VERSION} } }`;
+  if (!speaks(version, 2)) return `stimPlugin.project.${keys[0]} needs "stimPlugin": { "kinds": { "project": 2 } }`;
+  const strict = speaks(version, 3);
   return (
-    (block.outputs === undefined ? null : listError(block.outputs, 'stimPlugin.project.outputs', outputError)) ??
-    (block.caches === undefined ? null : listError(block.caches, 'stimPlugin.project.caches', cacheError)) ??
-    (block.headroomGb === undefined ? null : headroomError(block.headroomGb, 'stimPlugin.project.headroomGb'))
+    (block.outputs === undefined
+      ? null
+      : listError(block.outputs, 'stimPlugin.project.outputs', (entry, at) => outputError(entry, at, strict))) ??
+    (block.caches === undefined
+      ? null
+      : listError(block.caches, 'stimPlugin.project.caches', (entry, at) => cacheError(entry, at, strict))) ??
+    (block.headroomGb === undefined ? null : headroomError(block.headroomGb, 'stimPlugin.project.headroomGb', strict))
   );
+}
+
+const BLOCK_KEYS = [
+  'id',
+  'name',
+  'markers',
+  'module',
+  'targets',
+  'outputs',
+  'caches',
+  'headroomGb',
+  'packageDependencies',
+  'ownedDirs',
+];
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- under kinds.project 3 a key of the block this Stim does not know rejects the manifest
+function blockKeyError(block: Record<string, unknown>, version: unknown): string | null {
+  if (!speaks(version, 3)) return null;
+  const unknown = unknownKey(block, BLOCK_KEYS);
+  return unknown === undefined
+    ? null
+    : `stimPlugin.project holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}`;
+}
+
+const MAX_PACKAGE_DEPENDENCIES = 8;
+const MAX_OWNED_DIRS = 4;
+const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/;
+
+const isPackageName = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 214 && NPM_NAME.test(value);
+
+// @ref LLP 0023#project-plugin-detection -- packageDependencies and ownedDirs are kinds.project 3 data, read without the module
+function detectionError(block: Record<string, unknown>, version: unknown): string | null {
+  const keys = (['packageDependencies', 'ownedDirs'] as const).filter((key) => block[key] !== undefined);
+  if (!keys.length) return null;
+  if (!speaks(version, 3)) return `stimPlugin.project.${keys[0]} needs "stimPlugin": { "kinds": { "project": 3 } }`;
+  const { packageDependencies, ownedDirs } = block;
+  if (
+    packageDependencies !== undefined &&
+    !(
+      Array.isArray(packageDependencies) &&
+      packageDependencies.length >= 1 &&
+      packageDependencies.length <= MAX_PACKAGE_DEPENDENCIES &&
+      packageDependencies.every(isPackageName)
+    )
+  )
+    return `stimPlugin.project.packageDependencies must be an array of 1 to ${MAX_PACKAGE_DEPENDENCIES} npm package names`;
+  return ownedDirs === undefined ? null : namesError(ownedDirs, 'stimPlugin.project.ownedDirs', 1, MAX_OWNED_DIRS);
 }
 
 function listError(value: unknown, at: string, check: (entry: unknown, at: string) => string | null): string | null {
@@ -661,6 +737,7 @@ const isOutputs = (value: unknown): value is ProjectPluginOutput[] => listError(
 const isCaches = (value: unknown): value is ProjectPluginCache[] => listError(value, '', cacheError) === null;
 const isHeadroom = (value: unknown): value is NonNullable<ProjectPluginManifest['headroomGb']> =>
   headroomError(value, '') === null;
+const isPackageNames = (value: unknown): value is string[] => Array.isArray(value) && value.every(isPackageName);
 
 /**
  * The file `module` names in the plugin directory `dir`, both resolved through symbolic links, or why it is not a file
@@ -712,7 +789,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   const checks: ManifestCheck[] = [
     { name: 'package.json is a JSON object', error: null },
     {
-      name: `stimPlugin.kinds declares project ${PROJECT_API_VERSIONS.join(' or ')}`,
+      name: `stimPlugin.kinds declares project ${PROJECT_API_VERSIONS.slice(0, -1).join(', ')} or ${PROJECT_API_VERSION}`,
       error: kindsError(plugin.kinds, dir),
     },
     {
@@ -721,6 +798,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
     },
     ...(block
       ? [
+          ...(speaks(version, 3)
+            ? [{ name: 'stimPlugin.project holds only keys this stim knows', error: blockKeyError(block, version) }]
+            : []),
           {
             name: 'stimPlugin.project.id is a lowercase id',
             error: idError(block.id),
@@ -753,7 +833,15 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                 },
               ]
             : []),
-          ...(version === PROJECT_API_VERSION && (ios || block.module !== undefined)
+          ...(['packageDependencies', 'ownedDirs'].some((key) => block[key] !== undefined)
+            ? [
+                {
+                  name: 'stimPlugin.project packageDependencies and ownedDirs are well formed',
+                  error: detectionError(block, version),
+                },
+              ]
+            : []),
+          ...(speaks(version, 2) && (ios || block.module !== undefined)
             ? [
                 {
                   name: 'stimPlugin.project.module names a module in the plugin directory',
@@ -764,7 +852,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
         ]
       : []),
   ];
-  const { id, name, markers, module, outputs, caches, headroomGb } = block ?? {};
+  const { id, name, markers, module, outputs, caches, headroomGb, packageDependencies, ownedDirs } = block ?? {};
   const accepted =
     checks.every((check) => check.error === null) &&
     typeof id === 'string' &&
@@ -780,7 +868,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           id,
           name,
           markers,
-          ...(version === PROJECT_API_VERSION && typeof module === 'string' ? { module } : {}),
+          ...(speaks(version, 2) && typeof module === 'string' ? { module } : {}),
+          ...(isPackageNames(packageDependencies) ? { packageDependencies } : {}),
+          ...(isStrings(ownedDirs) ? { ownedDirs } : {}),
           ...('targets' in declared && declared.targets ? { targets: declared.targets } : {}),
           ...(isOutputs(outputs) ? { outputs } : {}),
           ...(isCaches(caches) ? { caches } : {}),
@@ -790,13 +880,34 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   };
 }
 
-export function holdsMarkers(root: string, project: Pick<ProjectPluginManifest, 'markers'>): boolean {
-  return project.markers.every((marker) => {
+// @ref LLP 0023#project-plugin-detection -- every marker is a file, and the package.json declares one of packageDependencies
+/** Whether `root` is a project root of the type: it holds every marker as a file, and declares a package it names. */
+export function holdsMarkers(
+  root: string,
+  project: Pick<ProjectPluginManifest, 'markers' | 'packageDependencies'>,
+): boolean {
+  const markers = project.markers.every((marker) => {
     try {
       return statSync(join(root, marker)).isFile();
     } catch {
       return false;
     }
+  });
+  return markers && (project.packageDependencies === undefined || declaresPackage(root, project.packageDependencies));
+}
+
+/** Whether the package.json in `root`, read as JSON, declares one of `names` in its dependencies; false when unreadable. */
+export function declaresPackage(root: string, names: readonly string[]): boolean {
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  } catch {
+    return false;
+  }
+  if (!isJsonObject(manifest)) return false;
+  return (['dependencies', 'devDependencies', 'peerDependencies'] as const).some((field) => {
+    const declared = manifest[field];
+    return isJsonObject(declared) && names.some((name) => Object.hasOwn(declared, name));
   });
 }
 

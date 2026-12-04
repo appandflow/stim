@@ -1418,56 +1418,59 @@ test.each([
   120_000,
 );
 
-test.each(['iOS-only', 'combined'] as const)('warm skips an excluded %s plugin and falls back to v1', async (kind) => {
-  const ios = join(base, 'ios-plugin');
-  const legacy = join(base, 'legacy-plugin');
-  const marker = 'fixture.marker';
-  write(
-    ios,
-    'package.json',
-    JSON.stringify({
-      name: 'ios-fixture',
-      stimPlugin: {
-        kinds: { project: 2 },
-        project: {
-          id: 'ios-fixture',
-          name: 'iOS Fixture',
-          markers: [marker],
-          module: 'plugin.mjs',
-          targets: {
-            ios: {},
-            ...(kind === 'combined' && { android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } }),
+test.each(['iOS-only', 'combined'] as const)(
+  'warm skips an excluded %s plugin, which a later plugin never replaces',
+  async (kind) => {
+    const ios = join(base, 'ios-plugin');
+    const legacy = join(base, 'legacy-plugin');
+    const marker = 'fixture.marker';
+    write(
+      ios,
+      'package.json',
+      JSON.stringify({
+        name: 'ios-fixture',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'ios-fixture',
+            name: 'iOS Fixture',
+            markers: [marker],
+            module: 'plugin.mjs',
+            targets: {
+              ios: {},
+              ...(kind === 'combined' && { android: { build: { debug: ['fixture', '{output}'], output: 'apk' } } }),
+            },
           },
         },
-      },
-    }),
-  );
-  write(ios, 'plugin.mjs', 'throw new Error("unexpected plugin import");');
-  write(
-    legacy,
-    'package.json',
-    JSON.stringify({
-      name: 'legacy-fixture',
-      stimPlugin: {
-        kinds: { project: 1 },
-        project: { id: 'legacy-fixture', name: 'Legacy Fixture', markers: [marker] },
-      },
-    }),
-  );
-  write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios] }));
-  write(target, 'package.json', JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
-  write(target, `android/${marker}`, '');
-  const android = join(target, 'android');
-  upsertProject(join(root, 'android'), {});
-  expect(warmedWorkspace(root, target, android)).toBe(target);
-  expect(projectPluginAt(android)).toBeNull();
+      }),
+    );
+    write(ios, 'plugin.mjs', 'throw new Error("unexpected plugin import");');
+    write(
+      legacy,
+      'package.json',
+      JSON.stringify({
+        name: 'legacy-fixture',
+        stimPlugin: {
+          kinds: { project: 1 },
+          project: { id: 'legacy-fixture', name: 'Legacy Fixture', markers: [marker] },
+        },
+      }),
+    );
+    write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios] }));
+    write(target, 'package.json', JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
+    write(target, `android/${marker}`, '');
+    const android = join(target, 'android');
+    upsertProject(join(root, 'android'), {});
+    expect(warmedWorkspace(root, target, android)).toBe(target);
+    expect(projectPluginAt(android)).toBeNull();
 
-  write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios, legacy] }));
-  const result = await runWarm(android);
-  expect(result.code).toBe(0);
-  expect(getProject(android)).not.toBeNull();
-  expect(projectPluginAt(android)).toEqual({ name: 'Legacy Fixture', package: 'legacy-fixture' });
-});
+    write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [ios, legacy] }));
+    expect(warmedWorkspace(root, target, android)).toBe(target);
+    expect(projectPluginAt(android)).toBeNull();
+    write(join(base, 'home'), 'config.json', JSON.stringify({ plugins: [legacy] }));
+    expect(projectPluginAt(android)).toEqual({ name: 'Legacy Fixture', package: 'legacy-fixture' });
+  },
+);
 
 test('registers a plugin project in a worktree made with git worktree add, and status names its type', async () => {
   const plugin = join(base, 'stim-plugin-godot');

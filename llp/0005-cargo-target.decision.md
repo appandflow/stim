@@ -72,7 +72,9 @@ Stim loads no code, so that output is kept whole by the whole delete instead
 of going to the remover or to a cleaner, and a `target/` holding its
 `useRecord` is kept by the trims and by every whole delete, with or without
 the use dating. A project type's cleaner gets a `target/` only when that type
-declares an output of that folder's name beside the app. In a folder recognised only through a plugin manifest, Stim finds no
+declares an output of that folder's name beside the app, the app declares one
+of its `packageDependencies`, and, unless a known plugin's row claims the folder, no earlier plugin serves the app (LLP 0023,
+Project plugin detection); otherwise the folder stays whole. In a folder recognised only through a plugin manifest, Stim finds no
 Cargo `target/` by itself: only the outputs the manifest declares count
 (LLP 0004, Plugin folders get only their declared build output).
 Maintainer decision: "Yes, manifests only", 2026-11-30

@@ -243,25 +243,22 @@ export function projectPlugins(bundled: ReadonlyMap<string, string>): readonly P
 
 type ProjectPluginMatch = ProjectPluginEntry & { project: ProjectPluginManifest };
 
-export function* matchingProjectPlugins(
-  root: string,
-  bundled: ReadonlyMap<string, string>,
-  fresh = false,
-): Generator<ProjectPluginMatch> {
-  const entries = fresh ? freshProjectPlugins(bundled) : projectPlugins(bundled);
-  for (const entry of entries) {
-    const { project } = entry;
-    if (project && holdsMarkers(root, project)) yield { ...entry, project };
-  }
-}
-
+// @ref LLP 0023#project-plugin-detection -- a project matches only one plugin, the first entry whose markers it holds
+/**
+ * The plugin a project at `root` is of: the first accepted `plugins` entry whose markers and package dependencies it
+ * holds, which serves every platform it declares; null when none matches. With `target`, null also when that plugin
+ * does not declare it: a later entry never serves the project.
+ */
 export function pluginProjectAt(
   root: string,
   bundled: ReadonlyMap<string, string>,
-  { fresh = false, target }: { fresh?: boolean; target?: 'ios' } = {},
+  { fresh = false, target }: { fresh?: boolean; target?: 'ios' | 'android' | 'macos' } = {},
 ): ProjectPluginMatch | null {
-  for (const plugin of matchingProjectPlugins(root, bundled, fresh)) {
-    if (!target || plugin.project.targets?.[target]) return plugin;
+  const entries = fresh ? freshProjectPlugins(bundled) : projectPlugins(bundled);
+  for (const entry of entries) {
+    const { project } = entry;
+    if (project && holdsMarkers(root, project))
+      return !target || project.targets?.[target] ? { ...entry, project } : null;
   }
   return null;
 }
@@ -326,20 +323,9 @@ export function knownPluginOffAt(
 export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, string>): ProjectIntegration {
   return {
     id: PLUGIN_PROJECT_ID,
+    holdsOwnedRoots: true,
     inspect(root, lexicalStart = root) {
-      let plugin: ProjectPluginMatch | undefined;
-      const ios = pluginProjectAt(root, bundled(), { target: 'ios' }) ?? undefined;
-      let androidMatch: ProjectPluginMatch | undefined;
-      let macosMatch: ProjectPluginMatch | undefined;
-      let recognizesWithoutModule = false;
-      for (const match of matchingProjectPlugins(root, bundled())) {
-        plugin ??= match;
-        const { targets } = match.project;
-        if (!targets?.ios || targets.android) androidMatch ??= match;
-        if (targets?.macos) macosMatch ??= match;
-        if (!targets?.ios) recognizesWithoutModule = true;
-        if (ios && recognizesWithoutModule && macosMatch) break;
-      }
+      const plugin = pluginProjectAt(root, bundled());
       if (!plugin) {
         // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
         const off = knownPluginOffAt(root, bundled());
@@ -356,51 +342,50 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             }
           : null;
       }
-      const android = androidMatch?.project.targets?.android;
-      const androidModule = android && androidMatch?.project.module !== undefined ? androidMatch : undefined;
-      const macos = macosMatch?.project.targets?.macos;
-      const macosModule = macos && macosMatch?.project.module !== undefined ? macosMatch : undefined;
+      const { targets, module, ownedDirs = [] } = plugin.project;
+      const ios = targets?.ios ? plugin : undefined;
+      const android = targets?.android;
+      const macos = targets?.macos;
+      const androidModule = android && module !== undefined ? plugin : undefined;
+      const macosModule = macos && module !== undefined ? plugin : undefined;
       const served = [
         ...(ios ? (['ios'] as const) : []),
         ...(android ? (['android'] as const) : []),
         ...(macos ? (['macos'] as const) : []),
       ];
-      const problemFor = (match: ProjectPluginMatch) => {
-        const { name, targets } = match.project;
-        const primary = (['ios', 'android', 'macos'] as const).filter((platform) => targets?.[platform]);
-        const label = { ios: 'iOS', android: 'Android', macos: 'macOS' };
-        const where = { ios: "this workspace's simulator", android: "this workspace's emulator", macos: 'this Mac' };
-        const listed = primary.map((platform) => label[platform]);
-        const only =
-          listed.length > 2 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed.join(' and ');
-        return {
-          kind: 'not-an-app' as const,
-          ...(primary.length
-            ? {
-                message: `The plugin ${match.package} builds the ${name} project at ${root} for ${only} only.`,
-                remedy: `Run ${primary.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on ${primary.map((platform) => where[platform]).join(' or ')}. Use ${name}'s own tools for anything else.`,
-              }
-            : {
-                message: `The plugin ${match.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
-                remedy: `Build and run the ${name} project with ${name}'s own tools. stim worktree add, list and remove manage worktrees of this folder.`,
-              }),
-        };
+      const { name } = plugin.project;
+      const label = { ios: 'iOS', android: 'Android', macos: 'macOS' };
+      const where = { ios: "this workspace's simulator", android: "this workspace's emulator", macos: 'this Mac' };
+      const listed = served.map((platform) => label[platform]);
+      const only = listed.length > 2 ? `${listed.slice(0, -1).join(', ')} and ${listed.at(-1)}` : listed.join(' and ');
+      const problem = {
+        kind: 'not-an-app' as const,
+        ...(served.length
+          ? {
+              message: `The plugin ${plugin.package} builds the ${name} project at ${root} for ${only} only.`,
+              remedy: `Run ${served.map((platform) => `stim ${platform}`).join(' or ')} to build and run it on ${served.map((platform) => where[platform]).join(' or ')}. Use ${name}'s own tools for anything else.`,
+            }
+          : {
+              message: `The plugin ${plugin.package} recognises ${root} as a ${name} project and adds no build or run for it.`,
+              remedy: `Build and run the ${name} project with ${name}'s own tools. stim worktree add, list and remove manage worktrees of this folder.`,
+            }),
       };
       return {
         root: 'explicit',
         application: true,
         yields: true,
+        // @ref LLP 0023#project-plugin-detection -- ownedDirs are the project's, so a command run in one acts on the root
+        ...(ownedDirs.length ? { ownedRoots: ownedDirs.map((dir) => join(root, dir)), holdsOwnedRoots: true } : {}),
         platforms: () => [...served],
         validate: (operation) =>
           (operation === 'ios' || operation === 'android' || operation === 'macos') && served.includes(operation)
             ? null
-            : problemFor(operation === 'android' ? (androidMatch ?? plugin) : plugin),
+            : problem,
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
         ...(ios
           ? {
               iosModulePackage: ios.package,
-              recognizesWithoutIos: androidMatch !== undefined || macosMatch !== undefined,
-              recognizesWithoutModule,
+              recognizesWithoutIos: android !== undefined || macos !== undefined,
               ios: async (_settings, scope) => {
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
                   import('./plugin-module.ts'),
@@ -435,27 +420,22 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
               },
             }
           : {}),
-        ...(androidMatch && android
+        ...(android
           ? {
               android: async () =>
                 (await import('./plugin-android.ts')).pluginAndroidProject(
                   root,
-                  { name: androidMatch.project.name, package: androidMatch.package, dir: androidMatch.dir },
+                  { name: plugin.project.name, package: plugin.package, dir: plugin.dir },
                   android,
                 ),
             }
           : {}),
-        ...(macosMatch && macos
+        ...(macos
           ? {
               macos: async () =>
                 (await import('./plugin-macos.ts')).pluginMacosProject(
                   root,
-                  {
-                    id: macosMatch.project.id,
-                    name: macosMatch.project.name,
-                    package: macosMatch.package,
-                    dir: macosMatch.dir,
-                  },
+                  { id: plugin.project.id, name: plugin.project.name, package: plugin.package, dir: plugin.dir },
                   macos,
                 ),
             }

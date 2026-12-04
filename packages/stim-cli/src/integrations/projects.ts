@@ -21,7 +21,7 @@ import {
 } from '../workspace/settings.ts';
 import { nativeXcodeProjectIntegration } from './native-xcode-project.ts';
 import {
-  matchingProjectPlugins,
+  pluginProjectAt,
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
@@ -176,17 +176,16 @@ export function projectPluginProblems(
 }
 
 export function projectPluginAt(root: string): { name: string; package: string } | null {
-  for (const plugin of matchingProjectPlugins(root, bundledProjectIds())) {
-    const { targets } = plugin.project;
-    if (
-      targets?.ios &&
-      moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!(targets.android || targets.macos) })
-        .rootRefused
-    )
-      continue;
-    return { name: plugin.project.name, package: plugin.package };
-  }
-  return null;
+  const plugin = pluginProjectAt(root, bundledProjectIds());
+  if (!plugin) return null;
+  const { targets } = plugin.project;
+  if (
+    targets?.ios &&
+    moduleProjectAdmission(root, plugin.package, root, { recognizesWithoutIos: !!(targets.android || targets.macos) })
+      .rootRefused
+  )
+    return null;
+  return { name: plugin.project.name, package: plugin.package };
 }
 export const projectRegistry: ProjectRegistry = createProjectRegistry(projectIntegrations);
 

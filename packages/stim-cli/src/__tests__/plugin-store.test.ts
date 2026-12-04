@@ -183,7 +183,7 @@ test('update keeps the installed version when the latest speaks a newer project 
   publish('@acme/stim-plugin', ['1.0.0']);
   setPlugins([]);
   await addPlugin('@acme/stim-plugin', storeOptions());
-  publish('@acme/stim-plugin', ['1.0.0'], ['2.0.0', 3]);
+  publish('@acme/stim-plugin', ['1.0.0'], ['2.0.0', 4]);
 
   const [result] = await updatePlugins(undefined, storeOptions());
 

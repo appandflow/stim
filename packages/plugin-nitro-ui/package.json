@@ -1,0 +1,46 @@
+{
+  "name": "@stim-cli/plugin-nitro-ui",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stim project plugin that recognizes NitroUI apps",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/appandflow/stim.git",
+    "directory": "packages/plugin-nitro-ui"
+  },
+  "files": [
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "stimPlugin": {
+    "kinds": {
+      "project": 3
+    },
+    "project": {
+      "id": "nitro-ui",
+      "name": "NitroUI",
+      "markers": [
+        "app.json"
+      ],
+      "packageDependencies": [
+        "nitro-ui-core"
+      ],
+      "ownedDirs": [
+        "ios",
+        "android"
+      ],
+      "outputs": [
+        {
+          "dir": ".nitro",
+          "beside": [
+            "app.json",
+            "package.json"
+          ],
+          "notCopied": "NitroUI's .nitro holds absolute paths of the checkout that wrote it; nitro-ui prepare writes this worktree's own"
+        }
+      ]
+    }
+  }
+}

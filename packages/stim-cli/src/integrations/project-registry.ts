@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { isPathPrefix, projectRootDirectories } from '@stim-cli/core/state';
 import { builtInProjectFolder } from './project-folder.ts';
 import type { AndroidProject } from './android-project.ts';
@@ -30,9 +30,10 @@ interface ProjectMatch {
   /** The match's `doctor` imports plugin code. */
   doctorLoadsModule?: boolean;
   recognizesWithoutIos?: boolean;
-  recognizesWithoutModule?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
+  /** `ownedRoots` stay this project's even when one holds a project of its own. */
+  holdsOwnedRoots?: boolean;
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
   android?(resolved: ResolvedProjectSettings): Promise<AndroidProject>;
   ios?(settings: SettingsObject, scope?: IosOperationScope): Promise<IosProject>;
@@ -45,6 +46,8 @@ interface ProjectMatch {
 
 export interface ProjectIntegration {
   id: string;
+  /** Whether its matches may set `holdsOwnedRoots`; only such integrations are inspected in the folders above a root. */
+  holdsOwnedRoots?: boolean;
   inspect(root: string, lexicalStart?: string): ProjectMatch | null;
 }
 
@@ -77,6 +80,8 @@ export interface ProjectRegistry {
   };
   isMobileProject(root: string): boolean;
   keepsWorkspace(root: string): boolean;
+  /** The folder above `root` whose project owns `root` or a folder above it (a plugin's `ownedDirs`), or null. */
+  ownerOf(root: string): string | null;
   /** The detected platforms, and whether an integration of the app serves `dev-server` (Metro), from one inspection. */
   detectProject(root: string, resolved: ResolvedProjectSettings): { platforms: ProjectPlatform[]; devServer: boolean };
 }
@@ -157,18 +162,14 @@ export function moduleProjectAdmission(
   root: string,
   plugin: string,
   from: string,
-  {
-    recognizesWithoutIos,
-    recognizesWithoutModule,
-  }: Pick<ProjectMatch, 'recognizesWithoutIos' | 'recognizesWithoutModule'>,
+  { recognizesWithoutIos }: Pick<ProjectMatch, 'recognizesWithoutIos'>,
 ): { iosModuleRefusal: ProjectMatch['iosModuleRefusal']; rootRefused: boolean } {
   const canonicalRoot = canonicalPath(root);
   const iosModuleRefusal = moduleIosRefusal(canonicalRoot, plugin, from);
   const nativeOwner = iosModuleRefusal?.nativeOwner;
   const rootRefused =
     !!iosModuleRefusal &&
-    (!recognizesWithoutIos ||
-      (!!nativeOwner && !recognizesWithoutModule && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
+    (!recognizesWithoutIos || (!!nativeOwner && isPathPrefix(canonicalPath(nativeOwner), canonicalRoot)));
   return { iosModuleRefusal, rootRefused };
 }
 
@@ -270,6 +271,25 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     return { root, matches };
   }
 
+  // @ref LLP 0023#project-plugin-detection -- a folder a plugin owns is never a root of its own, whatever it holds
+  /** The nearest folder above `root` whose project holds `root`, or a folder above it, among its owned roots; else null. */
+  function holdingAncestor(root: string): string | null {
+    const holders = integrations.filter((integration) => integration.holdsOwnedRoots);
+    if (!holders.length) return null;
+    const own = canonicalPath(root);
+    for (const dir of projectRootDirectories(dirname(own))) {
+      if (dir === own) return null;
+      const holds = projectMatches(holders, dir, dir).some(
+        (match) =>
+          match.root &&
+          match.holdsOwnedRoots &&
+          match.ownedRoots?.some((owned) => isPathPrefix(canonicalPath(owned), own)),
+      );
+      if (holds) return dir;
+    }
+    return null;
+  }
+
   function findProjectRoot(startDir: string, lexicalStart: string | null = startDir, read = inspect): string | null {
     let candidates: string[] = [];
     for (const root of projectRootDirectories(startDir)) {
@@ -277,8 +297,17 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
       const owner = excludedNativeOwner(matches);
       if (owner) return candidates[0] ?? owner;
       const owned = new Set(matches.flatMap((match) => match.ownedRoots ?? []).map(canonicalPath));
-      if (owned.size) candidates = candidates.filter((candidate) => !owned.has(canonicalPath(candidate)));
-      if (matches.some((match) => match.root === 'explicit')) return candidates[0] ?? root;
+      const held = matches
+        .flatMap((match) => (match.holdsOwnedRoots ? (match.ownedRoots ?? []) : []))
+        .map(canonicalPath);
+      if (owned.size)
+        candidates = candidates.filter((candidate) => {
+          const path = canonicalPath(candidate);
+          return !owned.has(path) && !held.some((dir) => isPathPrefix(dir, path));
+        });
+      const explicit = matches.some((match) => match.root === 'explicit');
+      if (explicit && holdingAncestor(root)) continue;
+      if (explicit) return candidates[0] ?? root;
       if (matches.some((match) => match.root === 'candidate')) candidates.push(root);
       if (matches.some((match) => match.stops)) return candidates[0] ?? null;
     }
@@ -293,6 +322,13 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
   }
 
   function ownedRootProblem(root: string, matches: ReturnType<typeof inspect>): ProjectProblem | null {
+    const holder = matches.some((match) => match.root === 'explicit') ? holdingAncestor(root) : null;
+    if (holder)
+      return {
+        kind: 'not-an-app',
+        message: `${root} belongs to the project at ${holder}.`,
+        remedy: `Run this from ${holder}.`,
+      };
     if (matches.some((match) => match.root === 'candidate')) {
       const owner =
         excludedNativeOwner(matches) ??
@@ -444,6 +480,7 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     selectDoctor,
     isMobileProject,
     keepsWorkspace,
+    ownerOf: holdingAncestor,
     detectProject,
   };
 }

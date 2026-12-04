@@ -5,7 +5,7 @@ import { phaseLine } from '../command-output.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { diskThresholds } from '../daemon/pressure.ts';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
-import { matchingProjectPlugins, PLUGIN_PROJECT_ID } from '../integrations/plugin-projects.ts';
+import { PLUGIN_PROJECT_ID, pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
 import { formatSpace } from '../status.ts';
 import { loadConfig } from '../workspace/config.ts';
@@ -25,10 +25,7 @@ function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildPro
   const id = 'id' in selected ? selected.id : null;
   // @ref LLP 0023#project-plugin-manifest-data -- a plugin build takes the headroom of the plugin that serves it
   if (id === PLUGIN_PROJECT_ID)
-    return (
-      [...matchingProjectPlugins(root, bundledProjectIds())].find(({ project }) => project.targets?.[platform])?.project
-        .headroomGb ?? 'native'
-    );
+    return pluginProjectAt(root, bundledProjectIds(), { target: platform })?.project.headroomGb ?? 'native';
   if (id === 'react-native') return detectIsExpo(root) ? 'expo' : 'react-native';
   return 'native';
 }

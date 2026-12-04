@@ -435,6 +435,12 @@ platform the plugin serves there reports it, ios.doctor only an iOS doctor. Same
 limits and code rule; never in a built-in project folder or for a machine
 access request.
 
+kinds.project 3 adds packageDependencies (1 to 8 npm names, one of which the
+root's package.json declares) and ownedDirs (up to 4 root folders, such as ios
+and android, that resolve to the project root). Under 3 an unknown key in the
+project block rejects the manifest with stim engine update. The first plugin
+whose detection matches a folder serves every platform there; a later one never.
+
 The factory may also return outputUse(dir), the last use per Cargo profile
 from the project's records ({ lastUse: { debug: ms }, recent }), and
 cleanOutput(dir, { dryRun }), the project's own cleaner. Only for a plugin

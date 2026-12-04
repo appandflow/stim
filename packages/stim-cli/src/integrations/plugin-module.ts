@@ -32,13 +32,7 @@ import {
   type ProjectPluginHost,
   type ProjectPluginManifest,
 } from '../project-plugin.ts';
-import {
-  freshProjectPlugins,
-  isStimInstalled,
-  matchingProjectPlugins,
-  pluginProjectAt,
-  type ProjectPluginEntry,
-} from './plugin-projects.ts';
+import { freshProjectPlugins, isStimInstalled, pluginProjectAt, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds } from './projects.ts';
 import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
@@ -545,13 +539,12 @@ function samePlugin(current: PluginMatch, plugin: PluginMatch): boolean {
  * `operations`.
  */
 function selectedForTopLevel(plugin: PluginMatch, root: string, operations: readonly ('android' | 'macos')[]): boolean {
-  const current = [...matchingProjectPlugins(root, bundledProjectIds(), true)];
-  const android = current.find(({ project: { targets } }) => !targets?.ios || targets.android);
-  const macos = current.find(({ project: { targets } }) => targets?.macos);
-  return [
-    operations.includes('android') && android?.project.targets?.android ? android : undefined,
-    operations.includes('macos') ? macos : undefined,
-  ].some((match) => match !== undefined && samePlugin(match, plugin));
+  const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true });
+  return (
+    current !== null &&
+    samePlugin(current, plugin) &&
+    operations.some((operation) => current.project.targets?.[operation] !== undefined)
+  );
 }
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds

@@ -145,7 +145,7 @@ test('add, list, update and remove a plugin through real npm and a local registr
     },
   });
 
-  await publish('2.0.0', 3);
+  await publish('2.0.0', 4);
   expect(await stim(['update', '--json'])).toMatchObject({
     exitCode: 0,
     payload: {
