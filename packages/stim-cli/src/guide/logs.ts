@@ -385,7 +385,9 @@ shutdown past 10 awake minutes writes daemon_shutdown_timeout (waiting names wha
 waits on) and is forced. With daemon.mode off, each loop while stimd stays up
 writes daemon_tick_off.
 On macOS a libuv pool refresh round still open after 10 checks writes
-daemon_pool_stuck (warn) once: filesystem and DNS work may not finish.
+daemon_pool_stuck (warn) once: filesystem and DNS work may not finish. A
+refresh that cannot start or whose thread fails writes
+daemon_pool_refresh_failed (warn) and stops.
 Each daemon_tick has phases (ms per pass) and tail, the ms of the work after
 the passes: stateMs, pendingMs, pacerMs, snapshotMs, engineDirsMs,
 engineCheckMs, updateMs; a part that rounds to 0 ms is absent. A main-thread stall of
