@@ -668,9 +668,7 @@ baseline from `main`.
 
 Choices of the pull request for
 [#6738](https://github.com/appandflow/stim/issues/6738), not the maintainer's
-words: the module ships as plain ES module JavaScript (`*.mjs`, typechecked
-with `checkJs` against `stim/plugin`) with no build step, so the files the
-build copies are the files tests load; React Native's "not a React Native or
+words: React Native's "not a React Native or
 Expo app" refusal gives way to the command that turns on a shipped plugin
 that is off, when the folder holds that plugin's markers; an Exact folder
 keeps the fixed build-output rules (LLP 0004, Plugin folders get only their
@@ -682,6 +680,29 @@ the names a build machine keeps at the top of a build area
 (`job/offload/worker.ts`), so an app whose exact2 path lands on one builds on
 the client as before. A plugin cannot import Stim at runtime, so nothing ties
 the two lists together; a new area entry needs the copy updated.
+
+## Plugins in this repository are TypeScript
+
+Each `packages/plugin-*` package writes its module in TypeScript under
+`src/`, typed against `stim/plugin`, and `scripts/plugin-build.mjs` compiles
+it with tsdown to `dist/`, one ES module per source file. The manifest's
+`module` names the built entry, `dist/<name>.mjs` from `src/<name>.ts`, and
+the package's `files` list the built files, so the tarball holds no source
+or test. Stim's loader, its workers and build machines import that built file
+as before. A manifest that names no module builds nothing.
+
+Maintainer decision: "can we make plugins in TS instead", 2026-12-04
+([#6919](https://github.com/appandflow/stim/issues/6919)).
+
+Choices of the pull request for
+[#6919](https://github.com/appandflow/stim/issues/6919), not the maintainer's
+words: the module is compiled rather than loaded as `.ts`, because Node
+refuses to strip types under `node_modules`, where `stim plugin add` installs
+plugins, and Node 22.12, Stim's floor, does not strip types by default; the
+workspace build builds the plugins, so every CI lane that builds before its
+tests loads the built files, and the Release workflow's `plugin-publish` job
+installs and builds before it packs; a plugin's own tests import its built
+`dist/` files and take their types from `src/`.
 
 ## Plugins installed from npm
 

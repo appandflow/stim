@@ -18,3 +18,10 @@ Until it is published, turn it on by adding this folder to the machine setting
 ```bash
 stim settings set plugins '["/path/to/stim/packages/plugin-nitro-ui"]'
 ```
+
+## Development
+
+The plugin has no module yet. Its module is written in TypeScript in `src/`,
+typed against `stim/plugin`, and `pnpm run build` compiles the source file
+the manifest's `module` names as `dist/<name>.mjs` from `src/<name>.ts`.
+While the manifest names no module, the build writes nothing.

@@ -645,7 +645,8 @@ before its first tag.
    `main`, then runs `node scripts/plugin-release-prep.mjs --tag` on the tag,
    which refuses a tag whose version the manifest does not carry and a version
    below the plugin's `latest`, since publishing it would move `latest` back.
-   It packs the package with pnpm, checks the packed name and version and that
+   It installs the workspace, builds the plugin's TypeScript to `dist/` with
+   `pnpm run build` in the package, packs the package with pnpm, checks the packed name and version and that
    no `workspace:` range remains, and publishes with no `--tag`, so npm
    applies `latest` and itself refuses a version below the highest one it
    has. A version npm already has is skipped when its `dist.integrity` equals
@@ -664,7 +665,9 @@ before its first tag.
    cd /tmp && npm pack "@stim-cli/plugin-<name>@X.Y.Z" --dry-run
    ```
 
-   It lists exactly `package.json` and the `files` of the plugin's manifest.
+   It lists exactly `package.json` and the `files` of the plugin's manifest:
+   the built `dist/*.mjs` files, `README.md` and `LICENSE`, and no TypeScript
+   source.
 
 Never move or force-push a published plugin tag. A broken plugin version is
 fixed by a new version. Re-running the workflow of an older plugin tag after a

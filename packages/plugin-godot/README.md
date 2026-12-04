@@ -10,7 +10,7 @@ or later (earlier versions share one `user://` across worktrees). The plugin
 has no iOS target.
 
 Stim reads the `stimPlugin` block of its `package.json` as data. The
-package's module, `godot-plugin.mjs`, runs for `stim doctor` in a Godot
+package's module, `dist/godot-plugin.mjs`, runs for `stim doctor` in a Godot
 project: it reports a missing `godot` or one that is not Godot 4, missing
 export templates of that version, a missing or misnamed `Android` or `macOS`
 export preset, and the Android frame pacing setting that leaves Stim's
@@ -39,3 +39,10 @@ Set it to a `res://` path instead.
 
 What the project and the machine need, and the known limits, are in
 [The Godot plugin](https://stim.appandflow.com/docs/programmatic-api#the-godot-plugin).
+
+## Development
+
+The module is TypeScript in `src/`, typed against `stim/plugin`.
+`pnpm run build` in this folder, or the workspace's `pnpm run build`,
+compiles it to `dist/godot-plugin.mjs`, the file the manifest's `module`
+names and the package ships. Stim never loads the TypeScript source.
