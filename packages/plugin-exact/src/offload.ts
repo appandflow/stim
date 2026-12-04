@@ -1,8 +1,7 @@
-/** @import { ProjectPluginHost, ProjectPluginIosOffload } from 'stim/plugin' */
-/** @import { ToolProblem } from './toolchain.mjs' */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { parseEnv } from 'node:util';
+import type { ProjectPluginHost, ProjectPluginIosOffload } from 'stim/plugin';
 import {
   SHA,
   bunInstall,
@@ -17,7 +16,8 @@ import {
   rustProblems,
   setupRan,
   shownPath,
-} from './toolchain.mjs';
+} from './toolchain.ts';
+import type { ToolProblem } from './toolchain.ts';
 
 const BUN_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const RUST_CHANNEL = /^[0-9A-Za-z][0-9A-Za-z.-]{0,39}$/;
@@ -33,8 +33,14 @@ const TOOL_TIMEOUT_MS = 15_000;
 /**
  * The versions of Bun, Rust and exact2 an Exact app builds with, the name of the folder that holds that exact2 checkout,
  * and a remote URL that has the exact2 commit, when one is known.
- * @typedef {{ exact2: string, bun: string, rust: string, checkout: string, url: string | null }} ExactPins
  */
+interface ExactPins {
+  exact2: string;
+  bun: string;
+  rust: string;
+  checkout: string;
+  url: string | null;
+}
 
 // Stim's build machine keeps these names at the top of a repository's build area (job/offload/worker.ts), and refuses
 // to place a second checkout on one; a plan whose exact2 path lands there builds on the client instead.
@@ -55,15 +61,10 @@ const AREA_ENTRIES = new Set([
   'last-used',
 ]);
 
-/** @param {string} name */
-const reservedAreaEntry = (name) =>
+const reservedAreaEntry = (name: string) =>
   AREA_ENTRIES.has(name) || name.startsWith('.artifact-fetch-') || name.startsWith('.stim-exact2-');
 
-/**
- * @param {Record<string, unknown>} manifest
- * @returns {string[]}
- */
-function declaredSettings(manifest) {
+function declaredSettings(manifest: Record<string, unknown>): string[] {
   return Array.isArray(manifest.env)
     ? [...new Set(manifest.env.filter((name) => typeof name === 'string' && SETTING.test(name)))]
     : [];
@@ -72,14 +73,14 @@ function declaredSettings(manifest) {
 /**
  * The declared settings' values in Exact's order: this process's environment, then `.env.local`, then `.env`, each in
  * Node's dotenv grammar as Exact parses them.
- * @param {readonly string[]} names
- * @param {NodeJS.ProcessEnv} env
- * @param {readonly string[]} files
  */
-function settingValues(names, env, files) {
+function settingValues(
+  names: readonly string[],
+  env: NodeJS.ProcessEnv,
+  files: readonly string[],
+): Record<string, string> {
   const parsed = files.map((text) => parseEnv(text));
-  /** @type {Record<string, string>} */
-  const values = {};
+  const values: Record<string, string> = {};
   for (const name of names) {
     const value = env[name] ?? parsed.find((file) => Object.hasOwn(file, name))?.[name];
     if (value !== undefined) values[name] = value;
@@ -91,12 +92,12 @@ function settingValues(names, env, files) {
  * The path from the app directory to exact2 as the app's Cargo manifests name it, when it leaves the repository: Exact
  * writes it relative when the two share their top directory and absolute otherwise (exact2 `scripts/app.mjs`
  * `pathFrom`). Null when exact2 is inside the repository.
- * @param {ProjectPluginHost} host
- * @param {string} app
- * @param {string} exact2Dir
- * @returns {Promise<string | null | { unsupported: string }>}
  */
-async function exact2Link(host, app, exact2Dir) {
+async function exact2Link(
+  host: ProjectPluginHost,
+  app: string,
+  exact2Dir: string,
+): Promise<string | null | { unsupported: string }> {
   const top = await git(host, app, ['rev-parse', '--show-toplevel']);
   const repo = top ? realpathSync(top) : app;
   const inRepo = relative(repo, exact2Dir);
@@ -125,10 +126,8 @@ async function exact2Link(host, app, exact2Dir) {
 
 /**
  * A remote URL of the exact2 checkout whose fetched branches hold its commit, without credentials; null when none does.
- * @param {ProjectPluginHost} host
- * @param {string} exact2Dir
  */
-async function remoteUrl(host, exact2Dir) {
+async function remoteUrl(host: ProjectPluginHost, exact2Dir: string): Promise<string | null> {
   const branches = await git(host, exact2Dir, ['branch', '-r', '--contains', 'HEAD', '--format=%(refname:lstrip=2)']);
   const remotes = ((await git(host, exact2Dir, ['remote'])) ?? '').split('\n').filter(Boolean);
   for (const branch of (branches ?? '').split('\n')) {
@@ -143,10 +142,8 @@ async function remoteUrl(host, exact2Dir) {
 
 /**
  * The pins a request carries, as a build machine reads them; null when they are malformed.
- * @param {unknown} value
- * @returns {ExactPins | null}
  */
-function readPins(value) {
+function readPins(value: unknown): ExactPins | null {
   if (!isObject(value)) return null;
   const { exact2, bun, rust, checkout = exact2, url = null } = value;
   return typeof exact2 === 'string' &&
@@ -164,14 +161,11 @@ function readPins(value) {
 
 /**
  * The settings' values a build request carries; null when malformed.
- * @param {unknown} value
- * @returns {Record<string, string> | null}
  */
-function readSettings(value) {
+function readSettings(value: unknown): Record<string, string> | null {
   if (!isObject(value) || !isObject(value.env)) return null;
   const entries = Object.entries(value.env);
-  /** @type {Record<string, string>} */
-  const settings = {};
+  const settings: Record<string, string> = {};
   if (entries.length > MAX_SETTINGS) return null;
   for (const [key, setting] of entries) {
     if (
@@ -189,19 +183,14 @@ function readSettings(value) {
 /**
  * The folders a build machine may keep exact2 for `pins` in, under Exact's own `~/.exact/exact2`: one named by the
  * commit, then one named like the client's checkout folder.
- * @param {ExactPins} pins
- * @param {string} home
  */
-const checkoutCandidates = (pins, home) =>
+const checkoutCandidates = (pins: ExactPins, home: string) =>
   [...new Set([pins.exact2, pins.checkout])].map((name) => join(home, '.exact', 'exact2', name));
 
 /**
  * The first candidate folder at the pinned commit.
- * @param {ProjectPluginHost} host
- * @param {ExactPins} pins
- * @param {string} home
  */
-async function pinnedCheckout(host, pins, home) {
+async function pinnedCheckout(host: ProjectPluginHost, pins: ExactPins, home: string): Promise<string | undefined> {
   for (const dir of checkoutCandidates(pins, home))
     if (
       existsSync(join(dir, 'scripts', 'app-cli.mjs')) &&
@@ -214,17 +203,16 @@ async function pinnedCheckout(host, pins, home) {
 /**
  * What keeps a build machine from building with exact2 for `pins`: no candidate folder holds the commit cleanly and set
  * up. The remedy fetches the commit from the client's remote, which may be a fork of exact2.
- * @param {ProjectPluginHost} host
- * @param {ExactPins} pins
- * @param {string} home
- * @param {string} cargoHome
- * @returns {Promise<ToolProblem | null>}
  */
-async function exact2Problem(host, pins, home, cargoHome) {
+async function exact2Problem(
+  host: ProjectPluginHost,
+  pins: ExactPins,
+  home: string,
+  cargoHome: string,
+): Promise<ToolProblem | null> {
   const short = pins.exact2.slice(0, 10);
   const source = pins.url ?? 'https://github.com/expo/exact';
-  /** @param {string} shown */
-  const setup = (shown) => `cd ${shown} && ~/.bun-${pins.bun}/bin/bun scripts/exact.mjs setup`;
+  const setup = (shown: string) => `cd ${shown} && ~/.bun-${pins.bun}/bin/bun scripts/exact.mjs setup`;
   const ready = await pinnedCheckout(host, pins, home);
   if (!ready) {
     const dir = join(home, '.exact', 'exact2', pins.exact2);
@@ -261,10 +249,8 @@ async function exact2Problem(host, pins, home, cargoHome) {
 
 /**
  * How an Exact app's iOS build goes to a build machine.
- * @param {ProjectPluginHost} host
- * @returns {ProjectPluginIosOffload}
  */
-export function exactOffload(host) {
+export function exactOffload(host: ProjectPluginHost): ProjectPluginIosOffload {
   return {
     async plan(root, env) {
       const manifest = readManifest(root);
@@ -306,8 +292,7 @@ export function exactOffload(host) {
       }
       const link = await exact2Link(host, canonicalRoot, exact2Dir);
       if (typeof link === 'object' && link !== null) return link;
-      /** @type {string[]} */
-      const files = [];
+      const files: string[] = [];
       for (const file of ['.env.local', '.env']) {
         try {
           if (existsSync(join(root, file))) files.push(readFileSync(join(root, file), 'utf8'));
@@ -340,8 +325,7 @@ export function exactOffload(host) {
         rustProblems(host, pins.rust, existsSync(rustup) ? rustup : null, TOOL_TIMEOUT_MS),
         exact2Problem(host, pins, home, cargoHome),
       ]);
-      /** @type {ToolProblem[]} */
-      const problems = [];
+      const problems: ToolProblem[] = [];
       if (bunVersion !== pins.bun)
         problems.push({
           reason: `no Bun ${pins.bun} at ~/.bun-${pins.bun}${bunVersion ? ` (it runs ${bunVersion})` : ''}`,
@@ -361,8 +345,7 @@ export function exactOffload(host) {
       };
     },
     project(root, payload) {
-      /** @type {unknown} */
-      let manifest;
+      let manifest: unknown;
       try {
         manifest = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
       } catch {
@@ -377,8 +360,7 @@ export function exactOffload(host) {
     },
     env({ root, payload, env, source, sibling }) {
       const declared = declaredSettings(readManifest(root) ?? {});
-      /** @type {NodeJS.ProcessEnv} */
-      const built = {};
+      const built: NodeJS.ProcessEnv = {};
       for (const [key, value] of Object.entries(env))
         if (
           !declared.includes(key) &&

@@ -9,11 +9,14 @@
     "directory": "packages/plugin-godot"
   },
   "files": [
-    "godot-plugin.mjs",
+    "dist/godot-plugin.mjs",
     "README.md",
     "LICENSE"
   ],
   "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/plugin-build.mjs"
+  },
   "stimPlugin": {
     "kinds": {
       "project": 2
@@ -24,7 +27,7 @@
       "markers": [
         "project.godot"
       ],
-      "module": "godot-plugin.mjs",
+      "module": "dist/godot-plugin.mjs",
       "targets": {
         "android": {
           "build": {

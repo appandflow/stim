@@ -1,9 +1,9 @@
-/** @import { ProjectPluginHost, ProjectPluginIos, ProjectPluginTargets } from 'stim/plugin' */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { exactOffload } from './offload.mjs';
-import { exactCleanOutput, exactOutputUse } from './outputs.mjs';
-import { isObject, localToolProblems, readManifest } from './toolchain.mjs';
+import type { ProjectPluginHost, ProjectPluginIos, ProjectPluginTargets } from 'stim/plugin';
+import { exactOffload } from './offload.ts';
+import { exactCleanOutput, exactOutputUse } from './outputs.ts';
+import { isObject, localToolProblems, readManifest } from './toolchain.ts';
 
 const EXACT_CLI = 'exact.mjs';
 const BUILT_APP = /^host\/apple: (\/.+?\.app)(?: on | \(|$)/;
@@ -18,15 +18,13 @@ const DOCTOR_PROBE_TIMEOUT_MS = 20_000;
 
 /**
  * Whether `app.json` declares native modules, whose roster Exact may read by running code on a simulator.
- * @param {Record<string, unknown>} manifest
  */
-function declaresModules(manifest) {
+function declaresModules(manifest: Record<string, unknown>): boolean {
   const { modules } = manifest;
   return Array.isArray(modules) ? modules.length > 0 : modules !== undefined && modules !== null;
 }
 
-/** @param {readonly string[]} lines */
-function builtApp(lines) {
+function builtApp(lines: readonly string[]): string | null {
   for (const line of lines.toReversed()) {
     const app = BUILT_APP.exec(line)?.[1];
     if (app) return app;
@@ -34,11 +32,7 @@ function builtApp(lines) {
   return null;
 }
 
-/**
- * @param {ProjectPluginHost} host
- * @returns {ProjectPluginIos}
- */
-function exactIos(host) {
+function exactIos(host: ProjectPluginHost): ProjectPluginIos {
   return {
     cacheIneligible: 'Exact builds incrementally in its own target/ directory',
     buildTool: EXACT_CLI,
@@ -118,7 +112,7 @@ function exactIos(host) {
         },
         ...tools.map(({ reason, commands }) => ({
           code: 'exact-tools',
-          level: /** @type {const} */ ('cost'),
+          level: 'cost' as const,
           title: "This Mac lacks part of Exact's toolchain",
           detail: `${reason}. ./${EXACT_CLI} ios needs it to build this app.`,
           fix: commands.join(' && '),
@@ -129,11 +123,7 @@ function exactIos(host) {
   };
 }
 
-/**
- * @param {ProjectPluginHost} host
- * @returns {ProjectPluginTargets}
- */
-export function createProjectPlugin(host) {
+export function createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets {
   return {
     ios: exactIos(host),
     outputUse: exactOutputUse,

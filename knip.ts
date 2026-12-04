@@ -48,16 +48,10 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
       // tsdown bundles the workspace packages; their bare unique-pid import stays external.
       ignoreDependencies: production ? ['@stim-cli/*', 'unique-pid'] : [],
     },
-    'packages/plugin-exact': {
-      // Stim imports the module by the path its manifest's `module` names.
-      entry: ['exact-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
-      ignoreDependencies: ['stim'],
-    },
-    'packages/plugin-godot': {
-      // Stim imports the module by the path its manifest's `module` names.
-      entry: ['godot-plugin.mjs!'],
-      // The module takes only JSDoc types from stim/plugin, which the npm package does not resolve.
+    'packages/plugin-*': {
+      // Stim imports the module its manifest's `module` names, built from this source by scripts/plugin-build.mjs.
+      entry: ['src/*-plugin.ts!'],
+      // The module takes only types from stim/plugin, which the build erases.
       ignoreDependencies: ['stim'],
     },
     'packages/agent-eval': {

@@ -1,8 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
     "module": "nodenext",
     "moduleResolution": "nodenext",
     "isolatedDeclarations": false,
@@ -12,5 +10,5 @@
     },
     "types": ["node", "vitest/globals"]
   },
-  "include": ["*.mjs", "__tests__/*.ts"]
+  "include": ["src/*.ts", "__tests__/*.ts"]
 }

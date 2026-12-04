@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "isolatedDeclarations": false,
+    "declaration": false,
+    "paths": {
+      "stim/plugin": ["../stim-cli/dist/plugin.d.mts"]
+    },
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["src/*.ts", "__tests__/*.ts"]
+}

@@ -1,7 +1,7 @@
-/** @import { ProjectPluginHost, ProjectPluginOutputClean, ProjectPluginOutputUse } from 'stim/plugin' */
 import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { homeOf, isObject } from './toolchain.mjs';
+import type { ProjectPluginHost, ProjectPluginOutputClean, ProjectPluginOutputUse } from 'stim/plugin';
+import { homeOf, isObject } from './toolchain.ts';
 
 const LEDGER = '.exact-sweep.json';
 const RECENT = "Exact's ledger stamps a unit in that time";
@@ -14,12 +14,9 @@ const CLEAN_TIMEOUT_MS = 170_000;
 /**
  * The newest stamp per profile in Exact's `.exact-sweep.json` ledger (`{ units: { "<profile>#<hash>": ms } }`), which
  * Exact refreshes from the fingerprint files a build read. Null when the text is not that shape.
- * @param {string} text
- * @returns {Record<string, number> | null}
  */
-function newestPerProfile(text) {
-  /** @type {unknown} */
-  let parsed;
+function newestPerProfile(text: string): Record<string, number> | null {
+  let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
@@ -27,8 +24,7 @@ function newestPerProfile(text) {
   }
   const units = isObject(parsed) ? parsed.units : undefined;
   if (!isObject(units)) return null;
-  /** @type {Record<string, number>} */
-  const newest = {};
+  const newest: Record<string, number> = {};
   for (const [key, at] of Object.entries(units)) {
     const profile = key.split('#')[0];
     if (!profile || typeof at !== 'number' || !Number.isFinite(at)) return null;
@@ -39,10 +35,8 @@ function newestPerProfile(text) {
 
 /**
  * When each Cargo profile of the `target/` `dir` was last used, by Exact's ledger.
- * @param {string} dir
- * @returns {ProjectPluginOutputUse}
  */
-export function exactOutputUse(dir) {
+export function exactOutputUse(dir: string): ProjectPluginOutputUse {
   const ledgerPath = join(dir, LEDGER);
   if (!lstatSync(ledgerPath, { throwIfNoEntry: false })) return { lastUse: {}, recent: RECENT };
   let text;
@@ -55,21 +49,15 @@ export function exactOutputUse(dir) {
   return newest ? { lastUse: newest, recent: RECENT } : { unknown: `Exact's ${ledgerPath} is not a unit ledger` };
 }
 
-/**
- * @param {unknown} value
- * @returns {value is string[]}
- */
-const isStrings = (value) => Array.isArray(value) && value.every((entry) => typeof entry === 'string');
+const isStrings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === 'string');
 
 /**
  * The report in `stdout` when it is exactly one version 1 object of Exact's `sweep.mjs clean --json`
  * (appandflow/exact#41), or null.
- * @param {string} stdout
- * @returns {ProjectPluginOutputClean | null}
  */
-function parseReport(stdout) {
-  /** @type {unknown} */
-  let parsed;
+function parseReport(stdout: string): ProjectPluginOutputClean | null {
+  let parsed: unknown;
   try {
     parsed = JSON.parse(stdout.trim());
   } catch {
@@ -84,8 +72,7 @@ function parseReport(stdout) {
     !Array.isArray(kept)
   )
     return null;
-  /** @type {{ path: string, why: string }[]} */
-  const keptEntries = [];
+  const keptEntries: { path: string; why: string }[] = [];
   for (const entry of kept) {
     if (!isObject(entry) || typeof entry.path !== 'string' || typeof entry.why !== 'string') return null;
     keptEntries.push({ path: entry.path, why: entry.why });
@@ -93,8 +80,7 @@ function parseReport(stdout) {
   return { status, remove, kept: keptEntries, held, ...(typeof error === 'string' ? { error } : {}) };
 }
 
-/** @param {unknown} error */
-const firstLine = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /**
  * Runs Exact's own cleaner on the idle Exact app that holds the `target/` `dir`: `<bun> <checkout>/scripts/sweep.mjs
@@ -103,16 +89,15 @@ const firstLine = (error) => (error instanceof Error ? error.message : String(er
  * checkout's `package.json` pins, both from `~/.bun-<version>`. A dry run without one version 1 report, such as an
  * older checkout that prints no JSON, is `unsupported`, which keeps the target. A clean that ends without one is
  * `unknown`: it may have removed part.
- * @param {ProjectPluginHost} host
- * @param {string} dir
- * @param {{ dryRun: boolean }} options
- * @returns {Promise<ProjectPluginOutputClean>}
  */
-export async function exactCleanOutput(host, dir, { dryRun }) {
+export async function exactCleanOutput(
+  host: ProjectPluginHost,
+  dir: string,
+  { dryRun }: { dryRun: boolean },
+): Promise<ProjectPluginOutputClean> {
   const app = dirname(dir);
   const home = homeOf(process.env);
-  /** @param {string} version */
-  const bunAt = (version) => join(home, `.bun-${version}`, 'bin', 'bun');
+  const bunAt = (version: string) => join(home, `.bun-${version}`, 'bin', 'bun');
   let launcher;
   try {
     launcher = readFileSync(join(app, 'exact.mjs'), 'utf8');
@@ -132,8 +117,7 @@ export async function exactCleanOutput(host, dir, { dryRun }) {
   }
   const checkout = /^Exact checkout: (\/.*) at [0-9a-f]+$/m.exec(help.trim().split('\n').at(-1) ?? '')?.[1];
   if (!checkout) return { unsupported: 'bun exact.mjs help does not name its Exact checkout' };
-  /** @type {unknown} */
-  let pinned;
+  let pinned: unknown;
   try {
     pinned = JSON.parse(readFileSync(join(checkout, 'package.json'), 'utf8'));
   } catch {

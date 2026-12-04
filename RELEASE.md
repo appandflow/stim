@@ -640,12 +640,17 @@ before its first tag.
    ```
 
 4. **The `Release` workflow publishes it.** The tag starts the
-   `plugin-publish` job in the `release` environment, with the same npm trusted
-   publisher as Stim and `--provenance`. It refuses a tag that is not on
-   `main`, then runs `node scripts/plugin-release-prep.mjs --tag` on the tag,
-   which refuses a tag whose version the manifest does not carry and a version
-   below the plugin's `latest`, since publishing it would move `latest` back.
-   It packs the package with pnpm, checks the packed name and version and that
+   `plugin-pack` job, which holds no publishing access. It refuses a tag that
+   is not on `main`, then runs `node scripts/plugin-release-prep.mjs --tag` on
+   the tag, which refuses a tag whose version the manifest does not carry and a
+   version below the plugin's `latest`, since publishing it would move `latest`
+   back. It installs the root's build tools with no install scripts, builds the
+   plugin's TypeScript to `dist/` with `pnpm run build` in the package, packs
+   the package with pnpm and uploads the tarball. The `plugin-publish` job then
+   runs in the `release` environment, with the same npm trusted publisher as
+   Stim and `--provenance`, and runs no build tool: it checks `latest` again
+   inside the publish lock, takes that tarball, checks the packed name and
+   version and that
    no `workspace:` range remains, and publishes with no `--tag`, so npm
    applies `latest` and itself refuses a version below the highest one it
    has. A version npm already has is skipped when its `dist.integrity` equals
@@ -664,7 +669,9 @@ before its first tag.
    cd /tmp && npm pack "@stim-cli/plugin-<name>@X.Y.Z" --dry-run
    ```
 
-   It lists exactly `package.json` and the `files` of the plugin's manifest.
+   It lists exactly `package.json` and the `files` of the plugin's manifest:
+   the built `dist/*.mjs` files, `README.md` and `LICENSE`, and no TypeScript
+   source.
 
 Never move or force-push a published plugin tag. A broken plugin version is
 fixed by a new version. Re-running the workflow of an older plugin tag after a

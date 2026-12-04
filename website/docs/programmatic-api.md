@@ -372,6 +372,12 @@ the plugin's own module:
 
 - `module` is a path inside the plugin directory. A path that climbs out,
   or a symbolic link to a file outside it, rejects the plugin.
+- Stim imports the module with Node as JavaScript and never strips
+  TypeScript types: Node refuses to strip them under `node_modules`, where
+  `stim plugin add` installs plugins. A plugin written in TypeScript compiles
+  to `.mjs` before it is packed and names the built file, as the plugins in
+  Stim's repository do (`dist/exact-plugin.mjs`, built from
+  `src/exact-plugin.ts` and typed against `stim/plugin`).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
   checks, for the top-level `doctor` below, on a build machine for an
   added plugin's offloaded build, and for the cleanup members below. Plain `stim

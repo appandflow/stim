@@ -763,7 +763,7 @@
       }
     },
     {
-      "files": ["packages/plugin-exact/*.mjs"],
+      "files": ["packages/plugin-exact/src/*.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -776,7 +776,7 @@
             ],
             "patterns": [
               {
-                "group": ["*", "!node:*", "!./*.mjs"],
+                "group": ["*", "!node:*", "!./*.ts"],
                 "allowTypeImports": true,
                 "message": "A plugin module imports only Node built-ins, its own files and the plugin types."
               }

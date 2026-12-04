@@ -1,16 +1,23 @@
-/** @import { ProjectPluginFinding, ProjectPluginHost, ProjectPluginOutputClean, ProjectPluginTargets } from 'stim/plugin' */
 import { accessSync, constants, existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import type {
+  ProjectPluginFinding,
+  ProjectPluginHost,
+  ProjectPluginOutputClean,
+  ProjectPluginTargets,
+} from 'stim/plugin';
 
 // The doctor call and the host.exec it awaits share Stim's 30-second member limit.
 const VERSION_TIMEOUT_MS = 20_000;
 // `godot --version` prints <major>.<minor>[.<patch>].<status>[.mono][.double].<build>[.<hash>]; the export templates
 // folder is named by the part before the build name (Godot's GODOT_VERSION_FULL_CONFIG).
 const GODOT_VERSION = /^(\d+)\.(\d+)(?:\.\d+)?\.[a-z]+\d*(?:\.mono)?(?:\.double)?(?=\.)/m;
-const MODES = /** @type {const} */ (['debug', 'release']);
-/** @type {Record<'Android' | 'macOS', (mode: 'debug' | 'release') => string>} */
-const TEMPLATE = { Android: (mode) => `android_${mode}.apk`, macOS: () => 'macos.zip' };
+const MODES = ['debug', 'release'] as const;
+const TEMPLATE: Record<'Android' | 'macOS', (mode: 'debug' | 'release') => string> = {
+  Android: (mode) => `android_${mode}.apk`,
+  macOS: () => 'macos.zip',
+};
 // The Android frame pacing setting (Swappy) exists from Godot 4.4, on by default; godotengine/godot#121035 is its black
 // screen on the Android Emulator, fixed in 4.8.
 const FRAME_PACING_MINORS = { first: 4, last: 7 };
@@ -28,11 +35,9 @@ const NO_REIMPORT_KEPT = 'imported';
 /**
  * Whether Godot may skip rebuilding missing imported files for the project in `root`: `project.godot` or an
  * `override.cfg` beside it mentions the setting at all, or cannot be read.
- * @param {string} root
  */
-function mayNotReimport(root) {
-  /** @param {string} name @param {boolean} required */
-  const mentions = (name, required) => {
+function mayNotReimport(root: string): boolean {
+  const mentions = (name: string, required: boolean) => {
     try {
       return readFileSync(join(root, name), 'utf8').includes(NO_REIMPORT_KEY);
     } catch (error) {
@@ -45,18 +50,15 @@ function mayNotReimport(root) {
 /**
  * The `key=value` lines of a Godot config file (`project.godot`, `export_presets.cfg`) by section, each value as written
  * with the quotes of a string removed. Null when the file cannot be read.
- * @param {string} path
- * @returns {Map<string, Map<string, string>> | null}
  */
-function readConfig(path) {
+function readConfig(path: string): Map<string, Map<string, string>> | null {
   let text;
   try {
     text = readFileSync(path, 'utf8');
   } catch {
     return null;
   }
-  /** @type {Map<string, Map<string, string>>} */
-  const sections = new Map([['', new Map()]]);
+  const sections = new Map<string, Map<string, string>>([['', new Map()]]);
   let section = sections.get('') ?? new Map();
   for (const line of text.split(/\r?\n/)) {
     const header = /^\[([^\]]+)\]\s*$/.exec(line);
@@ -77,17 +79,15 @@ function readConfig(path) {
 /**
  * The export presets of `export_presets.cfg` in `root`, with the template Godot exports each mode from: the custom
  * template the preset names for that mode, else the installed one. An Android Gradle build uses neither.
- * @param {string} root
  */
-function exportPresets(root) {
+function exportPresets(root: string) {
   const config = readConfig(join(root, 'export_presets.cfg'));
   if (!config) return [];
   return [...config].flatMap(([name, values]) => {
     if (!/^preset\.\d+$/.test(name)) return [];
     const options = config.get(`${name}.options`);
     const gradle = options?.get('gradle_build/use_gradle_build') === 'true';
-    /** @param {string} path */
-    const inProject = (path) => (isAbsolute(path) ? path : join(root, path.replace(/^res:\/\//, '')));
+    const inProject = (path: string) => (isAbsolute(path) ? path : join(root, path.replace(/^res:\/\//, '')));
     return [
       {
         name: values.get('name') ?? '',
@@ -103,15 +103,14 @@ function exportPresets(root) {
   });
 }
 
-/** @param {unknown} error */
-const firstLine = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
+const firstLine = (error: unknown) => (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /**
  * The absolute path of the first `godot` in an absolute PATH folder, or null. Relative and empty PATH entries are skipped,
  * so a `godot` in the project, the working folder of `host.exec`, never runs. On Windows the name takes a PATHEXT
  * extension; elsewhere it is a regular file this user can execute. An entry that cannot be read is skipped.
  */
-function godotProgram() {
+function godotProgram(): string | null {
   const env = Object.fromEntries(Object.entries(process.env).map(([key, value]) => [key.toUpperCase(), value]));
   const windows = process.platform === 'win32';
   const names = windows
@@ -137,16 +136,15 @@ function godotProgram() {
   return null;
 }
 
-/** @param {unknown} error */
-const notFound = (error) =>
+const notFound = (error: unknown) =>
   (error instanceof Error && Reflect.get(error, 'code') === 'ENOENT') || /\bENOENT\b/.test(firstLine(error));
 
 /**
  * The version of `godot` on PATH, or why it cannot be read: `missing` when no `godot` is on PATH.
- * @param {ProjectPluginHost} host
- * @returns {Promise<{ major: number, minor: number, full: string } | { problem: string, missing: boolean }>}
  */
-async function godotVersion(host) {
+async function godotVersion(
+  host: ProjectPluginHost,
+): Promise<{ major: number; minor: number; full: string } | { problem: string; missing: boolean }> {
   const program = godotProgram();
   if (!program) return { problem: 'no godot program is in a PATH folder', missing: true };
   let ran;
@@ -167,7 +165,7 @@ async function godotVersion(host) {
 }
 
 /** Where Godot's editor installs export templates on this OS (`EditorPaths::get_export_templates_dir`). */
-function templatesDir() {
+function templatesDir(): string {
   const home = process.env.HOME ?? homedir();
   if (process.platform === 'darwin') return join(home, 'Library', 'Application Support', 'Godot', 'export_templates');
   if (process.platform === 'win32')
@@ -179,16 +177,12 @@ function templatesDir() {
  * What `stim android` and `stim macos` need from this machine and project, read from the export presets: `godot` 4 on
  * PATH, the export templates of its version, presets named as the build commands export them, and the frame pacing
  * setting that blacks out the Android Emulator.
- * @param {ProjectPluginHost} host
- * @returns {Promise<ProjectPluginFinding[]>}
  */
-async function godotDoctor(host) {
+async function godotDoctor(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {
   const presets = exportPresets(host.root);
-  /** @type {ProjectPluginFinding[]} */
-  const findings = [];
-  /** @param {string} platform */
-  const ofPlatform = (platform) => presets.filter((preset) => preset.platform === platform);
-  const served = /** @type {const} */ (['Android', 'macOS']).filter(
+  const findings: ProjectPluginFinding[] = [];
+  const ofPlatform = (platform: string) => presets.filter((preset) => preset.platform === platform);
+  const served = (['Android', 'macOS'] as const).filter(
     (platform) => ofPlatform(platform).length && (platform === 'Android' || process.platform === 'darwin'),
   );
   if (!ofPlatform('Android').length && !ofPlatform('macOS').length)
@@ -289,11 +283,8 @@ async function godotDoctor(host) {
 /**
  * Removes, or with `dryRun` lists, the folders of the idle `.godot` folder `dir` that Godot regenerates, never through a
  * link.
- * @param {string} dir
- * @param {{ dryRun: boolean }} options
- * @returns {ProjectPluginOutputClean}
  */
-function godotCleanOutput(dir, { dryRun }) {
+function godotCleanOutput(dir: string, { dryRun }: { dryRun: boolean }): ProjectPluginOutputClean {
   const noReimport = mayNotReimport(dirname(dir));
   const kept = noReimport
     ? [
@@ -307,8 +298,7 @@ function godotCleanOutput(dir, { dryRun }) {
     .map((name) => join(dir, name))
     .filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
   if (dryRun) return { status: 'ok', remove, kept, held: [] };
-  /** @type {string[]} */
-  const removed = [];
+  const removed: string[] = [];
   for (const path of remove) {
     try {
       rmSync(path, { recursive: true, force: true });
@@ -320,10 +310,6 @@ function godotCleanOutput(dir, { dryRun }) {
   return { status: 'ok', remove: removed, kept, held: [] };
 }
 
-/**
- * @param {ProjectPluginHost} host
- * @returns {ProjectPluginTargets}
- */
-export function createProjectPlugin(host) {
+export function createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets {
   return { doctor: () => godotDoctor(host), cleanOutput: godotCleanOutput };
 }
