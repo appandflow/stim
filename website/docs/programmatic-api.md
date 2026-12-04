@@ -476,7 +476,7 @@ arguments on iOS and string extras on Android:
   `[A-Za-z_][A-Za-z0-9_.]*`. A value holding `{name}` rejects the manifest:
   placeholders are reserved for values Stim computes.
 - Stim records the values it passed. `stim revive` and every relaunch pass
-  the recorded values and load no plugin code, so a manifest edit takes
+  the recorded values, not the manifest's, so a manifest edit takes
   effect on the next `stim ios` or `stim android`.
 - A hosted simulator cannot pass launch arguments: with `arguments`, `--remote
 <machine>` refuses and `auto` launches on this Mac. On Android, an app with

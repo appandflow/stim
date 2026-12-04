@@ -442,6 +442,7 @@ describe('android: install and launch', () => {
     );
     expect(result).toMatchObject({ failed: true, code: LAUNCH_ERROR });
     expect(result.reason).toMatch(/monkey cannot pass the launch extras K/);
+    expect(result.remedy).toMatch(/targets.android.launch.extras/);
     expect(exec.calls.some((call) => call.includes('monkey'))).toBe(false);
   });
 

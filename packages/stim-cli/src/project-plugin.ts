@@ -579,6 +579,10 @@ const MAX_LAUNCH_VALUES = 16;
 const MAX_LAUNCH_VALUE = 256;
 const EXTRA_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/;
 
+export function isLaunchExtraName(name: string): boolean {
+  return EXTRA_NAME.test(name) && name.length <= MAX_LAUNCH_VALUE;
+}
+
 // @ref LLP 0023#project-plugin-launch-data -- a launch value is passed as written; {name} stays reserved for values Stim computes
 function readLaunchValue(value: unknown, at: string): { value: string } | { error: string } {
   if (typeof value !== 'string' || value.length > MAX_LAUNCH_VALUE || /\p{Cc}/u.test(value))
@@ -622,7 +626,7 @@ function readAndroidLaunch(launch: unknown, at: string): { launch: ProjectPlugin
   const entries = isJsonObject(extras) ? Object.entries(extras) : null;
   if (!entries || entries.length > MAX_LAUNCH_VALUES)
     return { error: `${at}.extras must be an object of at most ${MAX_LAUNCH_VALUES} extras` };
-  const badName = entries.find(([name]) => !EXTRA_NAME.test(name) || name.length > MAX_LAUNCH_VALUE)?.[0];
+  const badName = entries.find(([name]) => !isLaunchExtraName(name))?.[0];
   if (badName !== undefined)
     return {
       error: `${at}.extras holds ${JSON.stringify(badName)}; an extra's name matches [A-Za-z_][A-Za-z0-9_.]* and is at most ${MAX_LAUNCH_VALUE} characters`,

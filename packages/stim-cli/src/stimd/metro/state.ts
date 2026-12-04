@@ -7,6 +7,7 @@ import {
   clearWorkspaceStateKey,
 } from '../../workspace/workspace-state.ts';
 import { deviceSlotKey, parseDeviceSlotKey } from '../../devices/device-slots.ts';
+import { isLaunchExtraName } from '../../project-plugin.ts';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { detectIsExpo, detectRepackConfig } from '../../workspace/project-files.ts';
 import { supervisorPidFile, workspaceStateFile } from '../../workspace/paths.ts';
@@ -146,7 +147,10 @@ function parseWorkspaceLaunchRecord(value: unknown): WorkspaceLaunchRecord | nul
     return null;
   if (
     launchExtras !== undefined &&
-    !(isJsonObject(launchExtras) && Object.values(launchExtras).every((extra) => typeof extra === 'string'))
+    !(
+      isJsonObject(launchExtras) &&
+      Object.entries(launchExtras).every(([name, extra]) => isLaunchExtraName(name) && typeof extra === 'string')
+    )
   )
     return null;
   return record as WorkspaceLaunchRecord;

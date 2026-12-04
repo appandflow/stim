@@ -389,7 +389,7 @@ export async function runRevive({
         : {
             appId: target.record.appId,
             kind: target.record.runtime === 'process' ? 'process' : 'embedded-js',
-            // @ref LLP 0023#project-plugin-launch-data -- revive relaunches with what the record holds and loads no plugin code
+            // @ref LLP 0023#project-plugin-launch-data -- revive relaunches with the launch data the record holds
             ...(target.record.launchArguments ? { launchArguments: target.record.launchArguments } : {}),
             ...(target.record.launchExtras ? { launchExtras: target.record.launchExtras } : {}),
           },

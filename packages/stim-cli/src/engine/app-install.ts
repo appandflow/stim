@@ -138,6 +138,7 @@ export type AndroidLaunchResult = {
   failed?: boolean;
   code?: string;
   reason?: string;
+  remedy?: string;
 };
 
 export async function installIosApp(
@@ -946,6 +947,8 @@ export async function launchAndroidReleaseApp(
       failed: true,
       code: LAUNCH_ERROR,
       reason: `Could not launch ${packageName} on ${serial}: no launcher activity resolved, and monkey cannot pass the launch extras ${extras.map(([name]) => name).join(', ')}`,
+      remedy:
+        'Give the app an activity with the MAIN action and the LAUNCHER category, or remove targets.android.launch.extras from the plugin manifest, then run `stim android` again.',
     };
   try {
     await launchAndroidWithMonkey(serial, packageName, stopOnStart, e);

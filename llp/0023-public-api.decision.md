@@ -576,11 +576,14 @@ way.
 Stim reads the launch data from the manifest only when it plans a launch, and
 writes the values it passed into the workspace's launch record
 (`launchArguments`, `launchExtras`). `stim revive` and every relaunch from the
-record pass what the record holds, never the manifest of the moment, and load
-no plugin code, following the LLP 0027 rule
-[Stim runs only what it recorded](./0027-workspace-services.decision.md#stim-runs-only-what-it-recorded).
-A record with a malformed `launchArguments` or `launchExtras` is dropped like
-any other malformed record.
+record pass what the record holds, never the manifest of the moment, following
+the LLP 0027 rule
+[Stim runs only what it recorded](./0027-workspace-services.decision.md#stim-runs-only-what-it-recorded),
+so the launch data needs no plugin code. An iOS revive still loads the
+plugin's module to describe the project before it relaunches
+([#6923](https://github.com/appandflow/stim/issues/6923)).
+A record with a malformed `launchArguments` or `launchExtras`, an extra name
+included, is dropped like any other malformed record.
 
 Maintainer decision: "Accept all (Recommended)", 2026-12-04
 ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),

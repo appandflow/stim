@@ -1164,9 +1164,14 @@ export async function finishAndroidRun({
       signal,
       env,
     );
-    return fail(launched.code || LAUNCH_FAILED, launched.reason, launchRemedy(remoteDevice, serial, androidPackage), {
-      lastBuildStatus: !installedApp,
-    });
+    return fail(
+      launched.code || LAUNCH_FAILED,
+      launched.reason,
+      launched.remedy ?? launchRemedy(remoteDevice, serial, androidPackage),
+      {
+        lastBuildStatus: !installedApp,
+      },
+    );
   }
   writer.write({
     src: 'build',
