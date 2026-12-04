@@ -736,6 +736,8 @@ interface RunStimdOptions {
    * `daemon.mode` off, and ends when its stdin closes or on a signal, through `endAttached`.
    */
   attached?: { handover: boolean };
+  /** Whether this stimd is its process's whole job (the `__stimd` entry), so it may end the process to restart. */
+  ownsProcess?: boolean;
 }
 
 /** Whether the engine's `bin/stimd` shim, which a service job runs, already starts `build`. */
@@ -872,6 +874,7 @@ async function runStimdInner(
     unit,
     inJob = false,
     attached,
+    ownsProcess,
   }: RunStimdOptions,
   startup: StimdStartup,
   netEnv: NodeJS.ProcessEnv,
@@ -2445,20 +2448,20 @@ async function runStimdInner(
   });
   const stopStallWatch = watchStalls(log);
   // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- only sync calls and a spawn, then SIGKILL, so no step waits on the pool
+  let poolHoldLogged = false;
   const restartForWedgedPool = () => {
-    if (closing || ending || switchedTo) return;
-    if (attached) {
-      log('warn', 'daemon_pool_restart_held', 'an attached stimd ends with its client, so it does not restart itself');
-      return;
-    }
+    if (closing || ending || switchedTo || follower?.selecting()) return;
     const restarted = recentPoolRestart(readStimdBoots(), Date.now());
-    if (restarted) {
-      log(
-        'error',
-        'daemon_pool_restart_held',
-        `the stimd of pid ${restarted.pid} already restarted for a wedged pool within the hour; this one stays up`,
-        { previous: restarted.pid },
-      );
+    const held = attached
+      ? 'an attached stimd ends with its client, so it does not restart itself'
+      : !ownsProcess
+        ? 'a stimd inside `stim serve` ends with that command, so it does not restart itself'
+        : restarted
+          ? `the stimd of pid ${restarted.pid} restarted for a wedged pool within the hour; this one restarts once that hour has passed`
+          : null;
+    if (held) {
+      if (!poolHoldLogged) log('error', 'daemon_pool_restart_held', held, restarted ? { previous: restarted.pid } : {});
+      poolHoldLogged = true;
       return;
     }
     const byJob = inJob && unit ? unit : null;
@@ -2913,6 +2916,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       service,
       unit: successor ?? job?.label,
       inJob: job?.followsEngine === true,
+      ownsProcess: true,
       ...(argv.includes(ATTACHED_ARG) ? { attached: { handover: !argv.includes(NO_HANDOVER_ARG) } } : {}),
     };
     const served = await runStimd(options);

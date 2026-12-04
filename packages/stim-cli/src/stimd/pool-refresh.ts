@@ -61,8 +61,8 @@ const pendingRequests = (): Record<string, number> => {
  * sockets still run (https://github.com/libuv/libuv/issues/5280). A burst that has not ended skips the next ones. One
  * still open after 10 checks writes `daemon_pool_stuck` once; counting checks rather than time keeps a sleep from
  * reading as a stuck pool. A queued job goes to the first worker that frees, so a burst none of whose jobs ended in
- * those checks means no worker took any work in that time, and `wedged` is called; one that ended some jobs is only
- * slow. The checks count only once that much process uptime has passed, so checks run back to back cannot add up to
+ * those checks means no worker took any work in that time, and `wedged` is called at that check and every later one
+ * until a job ends, so a caller that declines can act later; one that ended some jobs is only slow. The checks count only once that much process uptime has passed, so checks run back to back cannot add up to
  * it. Returns the function that stops it.
  */
 export function refreshPoolWaiters(
@@ -86,19 +86,19 @@ export function refreshPoolWaiters(
   let postedAt = 0;
   const timer = setInterval(() => {
     if (left > 0) {
-      if (reported) return;
       checks++;
       if (checks < STUCK_CHECKS || (process.uptime() - postedAt) * 1000 < (STUCK_CHECKS - 1) * intervalMs) return;
-      reported = true;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
-      log(
-        'warn',
-        'daemon_pool_stuck',
-        stuck.completed === 0
-          ? `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`
-          : `a libuv threadpool wake burst has not ended after ${STUCK_CHECKS} checks; filesystem and DNS work may not finish`,
-        { ...stuck },
-      );
+      if (!reported)
+        log(
+          'warn',
+          'daemon_pool_stuck',
+          stuck.completed === 0
+            ? `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`
+            : `a libuv threadpool wake burst has not ended after ${STUCK_CHECKS} checks; filesystem and DNS work may not finish`,
+          { ...stuck },
+        );
+      reported = true;
       if (stuck.completed === 0) wedged(stuck);
       return;
     }

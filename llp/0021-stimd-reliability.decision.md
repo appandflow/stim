@@ -200,9 +200,13 @@ children run in their own process groups and are adopted by the new stimd;
 work of the net thread (served builds, shares, hosted devices) ends, and its
 clients see a closed connection. A stimd restarts itself for a wedged pool at
 most once an hour across this home: when the boots record such a restart in the
-last hour it logs `daemon_pool_restart_held` and stays up, as it did before
-this rule. An attached stimd ends with its client and does not restart itself;
-it logs `daemon_pool_restart_held`. As an `unknown` exit, a restart never blames
+last hour it logs `daemon_pool_restart_held` once, stays up, and restarts at the
+first check after that hour if no job has ended by then. It waits while the
+engine selector runs, because the selector's store locks belong to this
+process, and does nothing once a shutdown or handover has begun. Only a stimd
+that is its process's whole job restarts itself: an attached stimd ends with
+its client, and one inside a foreground `stim serve` ends with that command, so
+both log `daemon_pool_restart_held` instead. As an `unknown` exit, a restart never blames
 the build and counts toward the five unknown deaths in 10 minutes that hold
 stimd; one an hour cannot reach that alone. This is a narrow exception to "A
 watchdog or replacement stays undecided" and to #5774 leaving the end of a

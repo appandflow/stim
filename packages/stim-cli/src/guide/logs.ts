@@ -388,7 +388,7 @@ On macOS a libuv pool wake burst still open after 10 checks writes
 daemon_pool_stuck (warn; completed, pending) once. With completed 0 the pool
 takes no work: a detached stimd writes daemon_pool_restart (error), starts a new
 stimd and ends with SIGKILL, or writes daemon_pool_restart_held when it is
-attached or one restarted in the last hour.
+attached, runs inside stim serve, or one restarted in the last hour.
 Each daemon_tick has phases (ms per pass) and tail, the ms of the work after
 the passes: stateMs, pendingMs, pacerMs, snapshotMs, engineDirsMs,
 engineCheckMs, updateMs; a part that rounds to 0 ms is absent. A main-thread stall of

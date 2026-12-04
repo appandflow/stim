@@ -38,7 +38,7 @@ test('each round posts one pool job per worker in one turn, and the next waits u
   stop();
 });
 
-test('a burst none of whose jobs ended in ten checks is reported once and calls wedged with the evidence', async () => {
+test('a burst none of whose jobs ended in ten checks is reported once and calls wedged at every later check', async () => {
   const log = vi.fn<DaemonLog>();
   const wedged = vi.fn<(stuck: PoolStuck) => void>();
   const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
@@ -51,8 +51,11 @@ test('a burst none of whose jobs ended in ten checks is reported once and calls 
   expect(wedged).toHaveBeenCalledWith(evidence);
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(log).toHaveBeenCalledTimes(1);
-  expect(wedged).toHaveBeenCalledTimes(1);
+  expect(wedged).toHaveBeenCalledTimes(31);
   expect(jobs).toHaveLength(16);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(wedged).toHaveBeenCalledTimes(31);
   stop();
 });
 
