@@ -154,6 +154,23 @@ implementing lane of #5981 and its coordinating session, not the maintainer.
 The forced exit ends on SIGKILL, not code 75, for the reason under "Every exit
 leaves a record".
 
+## The thread pool is woken every minute on macOS
+
+On macOS, once a minute, stimd posts one blocking read of a private FIFO per
+libuv pool worker and writes the bytes 100 ms later, so every parked worker
+wakes and parks again. A round that has not ended skips the next ones; one
+still open after 10 checks logs `daemon_pool_stuck` once. Checks are counted
+rather than timed, so a sleep does not read as a stuck pool. The record only
+logs. Reason: on Darwin a pool worker that stays parked while the others go
+through 2^23 waits can no longer be signalled, and then no signal reaches any
+worker ([libuv#5280](https://github.com/libuv/libuv/issues/5280)); every
+filesystem and DNS request in the process waits forever while timers and
+sockets still run. A stimd showed that state for 20 hours (#6913). The
+refresh, its interval and hold were chosen by the implementing lane of #6913,
+not the maintainer, and it stays until libuv or macOS fixes the defect. It
+cannot recover a pool already wedged: once the counters are equal no signal
+reaches the kernel.
+
 ## A handover with no successor
 
 When a stimd hands the home over and its successor does not bind within 10 s, or the

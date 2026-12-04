@@ -146,6 +146,7 @@ import {
 import { invocation, traceInvocation, withInvocation, type Invocation } from './forwarded.ts';
 import { createPassesLane, createThreadTable } from './threads.ts';
 import { markSegment, watchStalls } from './stall-watch.ts';
+import { refreshPoolWaiters } from './pool-refresh.ts';
 import { awakeTimeout } from './awake-timer.ts';
 import { endWorkers } from './workers.ts';
 import { createCleanupWatch, isUnverifiedCleanup } from './cleanup-watch.ts';
@@ -2443,6 +2444,8 @@ async function runStimdInner(
     },
   });
   const stopStallWatch = watchStalls(log);
+  // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
+  const stopPoolRefresh = refreshPoolWaiters(log);
   for (;;) {
     if (!tickRequested && !closing) {
       await new Promise<void>((done) => {
@@ -2710,6 +2713,7 @@ async function runStimdInner(
     stopBuildEndTimer();
     clearTimeout(attachedWatchdog);
     stopStallWatch();
+    stopPoolRefresh();
   }
   return true;
 }
