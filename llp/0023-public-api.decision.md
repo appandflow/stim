@@ -407,8 +407,15 @@ the project, each a plain file name; a declared folder that does not exist is
 ignored. The plugin's match returns them as owned roots, so a command run from
 `ios/` or `android/` of the project resolves to its root, and an operation run
 there prints "belongs to the project at ...", as in the native folders of a
-React Native app. The rule that blocks a module in a built-in project folder
-still judges the root the module would run in.
+React Native app. An owned folder is never a project root of its own, even
+when it holds a `package.json` of its own tooling. The rule that blocks a
+module in a built-in project folder still judges the root the module would
+run in.
+
+A plugin's cleaner (Project plugin output members) runs for an output folder
+only when the project beside it declares one of the plugin's
+`packageDependencies`; otherwise Stim keeps the folder whole, as it keeps the
+output of a plugin whose code it does not load.
 
 Both fields are `kinds.project` 3 only.
 
@@ -440,6 +447,11 @@ words:
   refusal.
 - An npm package name is lowercase, with an optional scope, at most 214
   characters.
+- An owned folder holding its own `package.json` is not a root; this holds
+  for `ownedDirs` only, and a React Native app's native folders keep the
+  rule they had.
+- The cleaner check above, which keeps the folder whole rather than hand it
+  to another plugin's cleaner or to Stim's own remover.
 - The cleanup rule for a folder recognised only through a plugin manifest
   matches markers alone and does not read `packageDependencies`. It treats
   more folders as plugin folders, which keeps more.

@@ -2,6 +2,7 @@ import { lstatSync, readdirSync, realpathSync, statSync, type Dirent } from 'nod
 import { lstat, readdir, realpath, rmdir, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { releaseReserveWhenFull } from '../disk-reserve.ts';
+import { declaresPackage } from '../project-plugin.ts';
 import { getExecutor } from '../exec.ts';
 import { addSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import {
@@ -148,7 +149,11 @@ function outputCleaner(
   const own =
     known && members.find((each) => each.stimInstalled && each.project.plugin === known.plugin && claims(each.project));
   const kept = known && !own ? known : withoutCode(rules, members).find(({ project }) => claims(project))?.project;
-  return kept ? { kept } : { cleaner: own ?? members.find(({ project }) => claims(project)) };
+  if (kept) return { kept };
+  const cleaner = own ?? members.find(({ project }) => claims(project));
+  // @ref LLP 0023#project-plugin-detection -- a cleaner runs only for a project its package dependencies match
+  const dependencies = cleaner?.project.packageDependencies;
+  return cleaner && dependencies && !declaresPackage(app, dependencies) ? { kept: cleaner.project } : { cleaner };
 }
 
 /** Why the project type `name`'s cleaner removed nothing, for a kept detail. */

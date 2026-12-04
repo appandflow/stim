@@ -345,6 +345,7 @@ describe('discoverCheckouts', () => {
     mkdirSync(join(nitro, 'android'));
     writeFileSync(join(nitro, 'ios', 'App.xcodeproj', 'project.pbxproj'), '');
     for (const name of ['settings.gradle.kts', 'gradlew']) writeFileSync(join(nitro, 'android', name), '');
+    writeFileSync(join(nitro, 'android', 'package.json'), JSON.stringify({ name: 'gradle-tools' }));
     writeFileSync(join(nitro, 'app.json'), '{}');
     writeFileSync(join(nitro, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
     const config: Config = { maintenance: { managedFolders: [roots, nitro] }, projects: {}, repos: {} };

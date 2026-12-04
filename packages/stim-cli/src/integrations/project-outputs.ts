@@ -12,6 +12,8 @@ export interface ProjectOutputs {
   name: string;
   /** The files that together mark a project root of this type. */
   markers: readonly string[];
+  /** The packages one of which the root's package.json must declare, or undefined when the type names none. */
+  packageDependencies: readonly string[] | undefined;
   /** The build-output folders the project owns. */
   outputs: readonly ProjectOutput[];
   /** Folders outside the project that the last rung of the pressure ladder reports and never deletes. */
@@ -59,6 +61,7 @@ function fromManifest(plugin: string, project: ProjectPluginManifest): ProjectOu
     id: project.id,
     name: project.name,
     markers: project.markers,
+    packageDependencies: project.packageDependencies,
     outputs: (project.outputs ?? []).map((output) => ({
       dir: output.dir,
       beside: output.beside,
@@ -82,6 +85,7 @@ const fromKnown = (known: KnownPlugin): ProjectOutputs => ({
     id: known.name,
     name: known.title,
     markers: known.markers,
+    ...(known.packageDependencies && { packageDependencies: known.packageDependencies }),
     outputs: known.keepWhole,
   }),
   known: true,

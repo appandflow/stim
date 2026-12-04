@@ -635,6 +635,7 @@ test.each([
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
   write(join(app, 'ios', 'App.xcodeproj', 'project.pbxproj'));
   for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
+  write(join(app, 'android', 'package.json'), JSON.stringify({ name: 'gradle-tools' }));
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(owns ? NITRO_UI_DIR : projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
   expect(configuredProjectPlugins()).toEqual([expect.objectContaining({ problem: null })]);

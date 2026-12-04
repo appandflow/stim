@@ -896,7 +896,8 @@ export function holdsMarkers(
   return markers && (project.packageDependencies === undefined || declaresPackage(root, project.packageDependencies));
 }
 
-function declaresPackage(root: string, names: readonly string[]): boolean {
+/** Whether the package.json in `root`, read as JSON, declares one of `names` in its dependencies; false when unreadable. */
+export function declaresPackage(root: string, names: readonly string[]): boolean {
   let manifest: unknown;
   try {
     manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));

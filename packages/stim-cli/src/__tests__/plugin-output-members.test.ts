@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
@@ -135,6 +136,46 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
       `cleanOutput ${target} false ${app} none`,
     ]);
   });
+
+  test.each([
+    ['does not declare', { other: '1.0.0' }, false, ['the V3 Fixture project beside it']],
+    ['declares', { 'fixture-core': '1.0.0' }, true, []],
+  ] as const)(
+    'a plugin whose package dependency the project %s cleans its output only then',
+    async (_, dependencies, cleans, kept) => {
+      const v3 = join(base, 'v3-plugin');
+      mkdirSync(v3);
+      writeFileSync(join(v3, 'plugin.mjs'), readFileSync(join(fixtureSource.dir, 'plugin.mjs')));
+      writeFileSync(
+        join(v3, 'package.json'),
+        JSON.stringify({
+          name: 'v3-fixture',
+          stimPlugin: {
+            kinds: { project: 3 },
+            project: {
+              id: 'v3-fixture',
+              name: 'V3 Fixture',
+              markers: ['app.json'],
+              packageDependencies: ['fixture-core'],
+              module: 'plugin.mjs',
+              outputs: [{ dir: 'target', beside: ['app.json'], deletedWhole: true }],
+            },
+          },
+        }),
+      );
+      writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [v3] }));
+      writeFileSync(join(app, 'app.json'), '{}');
+      writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies }));
+      profile('debug');
+      ageTree(target);
+
+      const result = await deleteCargoTarget(target, { idleMs: DAY });
+
+      expect(plugin.calls().length > 0).toBe(cleans);
+      expect(existsSync(join(target, 'debug'))).toBe(!cleans);
+      expect(result.kept).toEqual(kept.map((why) => expect.stringContaining(why)));
+    },
+  );
 
   test("a known plugin's package named by its directory gets no members, so its target stays whole and its module never loads", async () => {
     writeFileSync(join(base, 'home', 'config.json'), JSON.stringify({ plugins: [fixtureSource.dir] }));

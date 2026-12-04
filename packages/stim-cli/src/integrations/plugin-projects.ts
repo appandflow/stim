@@ -374,7 +374,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         application: true,
         yields: true,
         // @ref LLP 0023#project-plugin-detection -- ownedDirs are the project's, so a command run in one acts on the root
-        ...(ownedDirs.length ? { ownedRoots: ownedDirs.map((dir) => join(root, dir)) } : {}),
+        ...(ownedDirs.length ? { ownedRoots: ownedDirs.map((dir) => join(root, dir)), holdsOwnedRoots: true } : {}),
         platforms: () => [...served],
         validate: (operation) =>
           (operation === 'ios' || operation === 'android' || operation === 'macos') && served.includes(operation)
