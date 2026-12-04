@@ -156,31 +156,27 @@ leaves a record".
 
 ## The thread pool is woken every minute on macOS
 
-On macOS, once a minute, stimd posts one blocking read of a private FIFO per
-libuv pool worker, and a small releaser thread writes the bytes 100 ms later,
-so every parked worker wakes and parks again. The release runs off the main
-thread so a main-thread stall cannot stretch the hold over the other threads'
-filesystem work. The releaser writes before it subtracts what it wrote, and a
-round adds to what is owed rather than setting it, so neither a release nor the
-next round can lose bytes in between. Stopping the refresh, the releaser's own
-exit, and the process's exit each write whatever is still owed: libuv joins
-every pool thread at exit, and one left in a read would never join. The exit release runs before other `exit`
-listeners, since one that throws skips the rest. A round that has not ended
-skips the next ones; one still open after 10 checks logs `daemon_pool_stuck`
-once. Checks are counted rather than timed, so a sleep does not read as a stuck
-pool. The record only logs. Reason: the best-supported cause of a stimd that
-showed every filesystem and DNS request waiting for 20 hours while its timers
-and sockets ran (#6913) is a Darwin condition-variable defect, in which a pool
-worker that stays parked while the others go through 2^23 waits can no longer
-be signalled, and then no signal reaches any worker
+On macOS, once a minute, stimd posts one short `crypto.pbkdf2` job per libuv
+pool worker in one synchronous turn. Each job runs far longer than the posting
+loop, so every worker, including one that has stayed parked, takes one job and
+parks again at the current generation. A burst that has not ended skips the
+next ones; one still open after 10 checks logs `daemon_pool_stuck` once. Checks
+are counted rather than timed, so a sleep does not read as a stuck pool. The
+record only logs. Reason: the best-supported cause of a stimd that showed every
+filesystem and DNS request waiting for 20 hours while its timers and sockets
+ran (#6913) is a Darwin condition-variable defect, in which a pool worker that
+stays parked while the others go through 2^23 waits can no longer be signalled,
+and then no signal reaches any worker
 ([libuv#5280](https://github.com/libuv/libuv/issues/5280)). Upstream has not
 fully explained or fixed it. A plain Node `fs.promises.stat` loop wedged the
 same way on the same machine and Node build, and that hung process's condition
 variable showed the counters the upstream report predicts; the stimd's own
-counters were never read. The refresh, its interval and hold were chosen by the
-implementing lane of #6913, not the maintainer, and it stays until libuv or
-macOS fixes the defect. It cannot recover a pool already wedged: once the
-counters are equal no signal reaches the kernel.
+counters were never read. A burst of compute jobs needs no release step: the
+jobs end on their own, so nothing has to be undone at stop or exit. The burst,
+its interval and job size were chosen by the implementing lane of #6913, not
+the maintainer, and it stays until libuv or macOS fixes the defect. It cannot
+recover a pool already wedged: once the counters are equal no signal reaches
+the kernel, and the burst stays queued with the rest of the pool's work.
 
 ## A handover with no successor
 

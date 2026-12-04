@@ -1,88 +1,44 @@
 import type { DaemonLog } from '../daemon/step-timing.ts';
-import { refreshPoolWaiters, threadpoolSize, type PoolHold } from '../stimd/pool-refresh.ts';
+import { refreshPoolWaiters, threadpoolSize } from '../stimd/pool-refresh.ts';
 
-test('a round that never ends blocks later rounds and is reported once after ten checks', async () => {
+const jobs = vi.hoisted<(() => void)[]>(() => []);
+
+vi.mock('node:crypto', async (original) => ({
+  ...(await original<typeof import('node:crypto')>()),
+  pbkdf2: (...args: unknown[]) => jobs.push(args.at(-1) as () => void),
+}));
+
+beforeEach(() => {
+  jobs.length = 0;
+});
+
+test('each round posts one pool job per worker in one turn, and the next waits until they all end', async () => {
   const log = vi.fn<DaemonLog>();
-  const hold = vi.fn<PoolHold['hold']>();
-  const stop = refreshPoolWaiters(log, {
-    platform: 'darwin',
-    threads: 16,
-    createHold: async () => ({ hold, release() {}, close() {} }),
-  });
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16 });
 
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(hold).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(jobs).toHaveLength(16);
+  jobs.slice(0, 15).forEach((done) => done());
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(jobs).toHaveLength(16);
+  jobs[15]?.();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(jobs).toHaveLength(32);
+  expect(log).not.toHaveBeenCalled();
+  stop();
+});
+
+test('a burst still open after ten checks is reported once', async () => {
+  const log = vi.fn<DaemonLog>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16 });
+
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(log).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), { threads: 16 });
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(log).toHaveBeenCalledTimes(1);
-  expect(hold).toHaveBeenCalledTimes(1);
-  stop();
-});
-
-test('a round that ends lets the next interval start another', async () => {
-  const log = vi.fn<DaemonLog>();
-  const hold = vi.fn<PoolHold['hold']>((_threads, done) => done());
-  const stop = refreshPoolWaiters(log, {
-    platform: 'darwin',
-    threads: 4,
-    createHold: async () => ({ hold, release() {}, close() {} }),
-  });
-
-  await vi.advanceTimersByTimeAsync(3 * 60_000);
-  expect(hold).toHaveBeenCalledTimes(3);
-  expect(log).not.toHaveBeenCalled();
-  stop();
-});
-
-test('stopping closes the hold', async () => {
-  const close = vi.fn<() => void>();
-  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), {
-    platform: 'darwin',
-    threads: 4,
-    createHold: async () => ({ hold() {}, release() {}, close }),
-  });
-
-  await vi.advanceTimersByTimeAsync(60_000);
-  stop();
-  expect(close).toHaveBeenCalledTimes(1);
-});
-
-test('a lost releaser is reported and stops the rounds', async () => {
-  const log = vi.fn<DaemonLog>();
-  const hold = vi.fn<PoolHold['hold']>((_threads, done) => done());
-  let lose: (error?: Error) => void = () => {};
-  const stop = refreshPoolWaiters(log, {
-    platform: 'darwin',
-    threads: 4,
-    createHold: async (onLost) => ((lose = onLost), { hold, release() {}, close() {} }),
-  });
-
-  await vi.advanceTimersByTimeAsync(60_000);
-  lose(new Error('the pool releaser thread exited with code 1'));
-  await vi.advanceTimersByTimeAsync(5 * 60_000);
-  expect(hold).toHaveBeenCalledTimes(1);
-  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_refresh_failed', 'the pool releaser thread exited with code 1');
-  stop();
-});
-
-test('a terminated releaser stops the rounds without a report', async () => {
-  const log = vi.fn<DaemonLog>();
-  const hold = vi.fn<PoolHold['hold']>((_threads, done) => done());
-  let lose: (error?: Error) => void = () => {};
-  const stop = refreshPoolWaiters(log, {
-    platform: 'darwin',
-    threads: 4,
-    createHold: async (onLost) => ((lose = onLost), { hold, release() {}, close() {} }),
-  });
-
-  await vi.advanceTimersByTimeAsync(60_000);
-  lose();
-  await vi.advanceTimersByTimeAsync(5 * 60_000);
-  expect(hold).toHaveBeenCalledTimes(1);
-  expect(log).not.toHaveBeenCalled();
+  expect(jobs).toHaveLength(16);
   stop();
 });
 
