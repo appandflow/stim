@@ -700,8 +700,10 @@ words: the module is compiled rather than loaded as `.ts`, because Node
 refuses to strip types under `node_modules`, where `stim plugin add` installs
 plugins, and Node 22.12, Stim's floor, does not strip types by default; the
 workspace build builds the plugins, so every CI lane that builds before its
-tests loads the built files, and the Release workflow's `plugin-publish` job
-installs and builds before it packs; a plugin's own tests import its built
+tests loads the built files; the Release workflow builds and packs a plugin
+in a `plugin-pack` job without publishing access, and `plugin-publish`, which
+holds the npm OIDC token, publishes that tarball without running the build
+toolchain; a plugin's own tests import its built
 `dist/` files and take their types from `src/`.
 
 ## Plugins installed from npm

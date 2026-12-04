@@ -297,17 +297,15 @@ jobs:
           wait_for "npx stim@$version ci --version" ci_runs
           wait_for "npx stim@$version serve --version" server_runs
 
-  plugin-publish:
+  plugin-pack:
     if: inputs.stage == '' && startsWith(github.ref, 'refs/tags/plugin-')
     runs-on: ubuntu-latest
-    environment: release
-    concurrency:
-      group: npm-plugin-publish
-      cancel-in-progress: false
     permissions:
       contents: read
-      id-token: write
-    timeout-minutes: 90
+    timeout-minutes: 30
+    outputs:
+      name: ${{ steps.plugin.outputs.name }}
+      version: ${{ steps.plugin.outputs.version }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -323,7 +321,6 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
           package-manager-cache: false
       - uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2.0.2
         with:
@@ -354,16 +351,44 @@ jobs:
         env:
           PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
         run: |
-          mkdir -p "$RUNNER_TEMP/tarballs"
+          mkdir -p "$RUNNER_TEMP/tarballs" "$RUNNER_TEMP/plugin"
           tarball=$(cd "$PLUGIN_DIR" && pnpm pack --pack-destination "$RUNNER_TEMP/tarballs" | tail -1)
-          mv "$tarball" "$RUNNER_TEMP/plugin.tgz"
-          tar -tzf "$RUNNER_TEMP/plugin.tgz"
-          tar -xzOf "$RUNNER_TEMP/plugin.tgz" package/package.json > "$RUNNER_TEMP/plugin.package.json"
+          mv "$tarball" "$RUNNER_TEMP/plugin/plugin.tgz"
+          tar -tzf "$RUNNER_TEMP/plugin/plugin.tgz"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: plugin-tarball
+          path: ${{ runner.temp }}/plugin/plugin.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  plugin-publish:
+    needs: plugin-pack
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: npm-plugin-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: 60
+    env:
+      NAME: ${{ needs.plugin-pack.outputs.name }}
+      VERSION: ${{ needs.plugin-pack.outputs.version }}
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: plugin-tarball
+          path: ${{ runner.temp }}
       - name: The packed manifest names the tag version and no workspace range
-        env:
-          NAME: ${{ steps.plugin.outputs.name }}
-          VERSION: ${{ steps.plugin.outputs.version }}
         run: |
+          tar -xzOf "$RUNNER_TEMP/plugin.tgz" package/package.json > "$RUNNER_TEMP/plugin.package.json"
           if grep -n '"workspace:' "$RUNNER_TEMP/plugin.package.json"; then
             echo "::error::$NAME packed an unsubstituted workspace: range"; exit 1
           fi
@@ -375,9 +400,6 @@ jobs:
             }
           ' "$RUNNER_TEMP/plugin.package.json"
       - name: Publish the plugin
-        env:
-          NAME: ${{ steps.plugin.outputs.name }}
-          VERSION: ${{ steps.plugin.outputs.version }}
         run: |
           if published=$(npm view "$NAME@$VERSION" dist.integrity 2>/dev/null) && [ -n "$published" ]; then
             packed="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/plugin.tgz" | base64 -w0)"
@@ -391,8 +413,6 @@ jobs:
           fi
       - name: Wait until npm serves the version, its tarball and latest
         env:
-          NAME: ${{ steps.plugin.outputs.name }}
-          VERSION: ${{ steps.plugin.outputs.version }}
           npm_config_prefer_online: 'true'
         run: |
           budget=900
