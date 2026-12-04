@@ -30,12 +30,13 @@ export function threadpoolSize(env: NodeJS.ProcessEnv = process.env): number {
 
 const RELEASER = `const { parentPort, workerData } = process.getBuiltinModule('node:worker_threads');
 const { writeSync } = process.getBuiltinModule('node:fs');
-const { fd, owed, holdMs } = workerData;
+const { fd, owed, holdMs, pauseAfterWriteMs } = workerData;
 parentPort.on('message', () =>
   setTimeout(() => {
     const bytes = Atomics.load(owed, 0);
     if (bytes <= 0) return;
     writeSync(fd, Buffer.alloc(bytes));
+    if (pauseAfterWriteMs > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pauseAfterWriteMs);
     Atomics.sub(owed, 0, bytes);
   }, holdMs),
 );`;
@@ -44,12 +45,17 @@ parentPort.on('message', () =>
  * Posts one blocking one-byte read of a private FIFO per worker; a releaser thread writes the bytes `holdMs` later,
  * so a stalled main thread cannot prolong the hold. A worker blocked in one read cannot take another, so the reads
  * occupy distinct workers. The FIFO is opened read-write, so neither the open nor a write waits on the pool, and its
- * name is removed once it is open. The releaser writes before it clears what it owed, so a `release` that lands
- * between the two writes the bytes again rather than not at all; extra bytes only end later reads early. libuv joins
+ * name is removed once it is open. The releaser writes before it subtracts what it wrote, and a round adds to what is
+ * owed rather than setting it, so a `release` between the write and the subtraction writes the bytes again rather
+ * than not at all, and a round that starts there keeps its count; extra bytes only end later reads early. libuv joins
  * every pool thread when the process exits, and a thread left in a read would never join. `onLost` gets the error
- * when the releaser fails, and nothing when it was terminated.
+ * when the releaser fails, and nothing when it was terminated. `pauseAfterWriteMs` lets tests widen the window between
+ * the write and the subtraction.
  */
-async function fifoHold(onLost: (error?: Error) => void, holdMs: number): Promise<PoolHold> {
+export async function fifoHold(
+  onLost: (error?: Error) => void,
+  { holdMs, pauseAfterWriteMs = 0 }: { holdMs: number; pauseAfterWriteMs?: number },
+): Promise<PoolHold> {
   const dir = mkdtempSync(join(tmpdir(), 'stimd-pool-'));
   let fd: number;
   try {
@@ -64,7 +70,9 @@ async function fifoHold(onLost: (error?: Error) => void, holdMs: number): Promis
     const bytes = Atomics.exchange(owed, 0, 0);
     if (bytes > 0) writeSync(fd, Buffer.alloc(bytes));
   };
-  const releaser = trackWorker(new Worker(RELEASER, { eval: true, workerData: { fd, owed, holdMs } }));
+  const releaser = trackWorker(
+    new Worker(RELEASER, { eval: true, workerData: { fd, owed, holdMs, pauseAfterWriteMs } }),
+  );
   releaser.unref();
   let pending = 0;
   let exited = false;
@@ -95,7 +103,7 @@ async function fifoHold(onLost: (error?: Error) => void, holdMs: number): Promis
           closeWhenIdle();
           if (--left === 0) done();
         });
-      Atomics.store(owed, 0, threads);
+      Atomics.add(owed, 0, threads);
       releaser.postMessage(null);
     },
     release,
@@ -125,7 +133,7 @@ export function refreshPoolWaiters(
     threads = threadpoolSize(),
     intervalMs = REFRESH_MS,
     holdMs = HOLD_MS,
-    createHold = (onLost) => fifoHold(onLost, holdMs),
+    createHold = (onLost) => fifoHold(onLost, { holdMs }),
   }: {
     platform?: NodeJS.Platform;
     threads?: number;

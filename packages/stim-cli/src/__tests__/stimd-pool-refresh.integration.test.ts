@@ -53,21 +53,23 @@ describe.skipIf(process.platform === 'win32')('the libuv pool refresh (POSIX fif
   }, 20_000);
 
   /**
-   * Runs a process that runs `setup`, holds the pool with a releaser that never writes, then runs `body`; resolves how
-   * it ended.
+   * Runs a process that runs `setup`, starts a refresh with `refresh` (by default a releaser that never writes), waits
+   * until a round holds the pool when `waitForHold`, then runs `body`; resolves how it ended.
    */
-  async function heldProcess(body: string, setup = ''): Promise<{ out: string; signal: string | null }> {
+  async function heldProcess(
+    body: string,
+    { setup = '', refresh = 'holdMs: 600_000', waitForHold = true } = {},
+  ): Promise<{ out: string; signal: string | null }> {
     const script = `
 import { stat } from 'node:fs/promises';
 import { withAmbientContext } from '@stim-cli/core';
 import { testContext } from ${source('./_context.ts')};
-import { refreshPoolWaiters } from ${source('../stimd/pool-refresh.ts')};
+import { fifoHold, refreshPoolWaiters } from ${source('../stimd/pool-refresh.ts')};
 import { endWorkers } from ${source('../stimd/workers.ts')};
 ${setup}
-withAmbientContext(testContext(), () => refreshPoolWaiters(() => {}, { platform: 'darwin', intervalMs: 20, holdMs: 600_000 }));
+withAmbientContext(testContext(), () => refreshPoolWaiters(() => {}, { platform: 'darwin', intervalMs: 20, ${refresh} }));
 const held = () => Promise.race([stat('.').then(() => false), new Promise((done) => setTimeout(() => done(true), 300))]);
-while (!(await held()));
-console.log('held');
+${waitForHold ? "while (!(await held())); console.log('held');" : ''}
 ${body}
 `;
     const child = spawn(
@@ -89,7 +91,7 @@ ${body}
 
   test('the exit release runs even when an earlier exit listener throws', async () => {
     expect(
-      await heldProcess('process.exit(0);', `process.on('exit', () => { throw new Error('listener'); });`),
+      await heldProcess('process.exit(0);', { setup: `process.on('exit', () => { throw new Error('listener'); });` }),
     ).toEqual({ out: 'held\n', signal: null });
   }, 20_000);
 
@@ -98,5 +100,22 @@ ${body}
       out: 'held\n',
       signal: null,
     });
+  }, 20_000);
+
+  test('a round that starts before the releaser subtracts what it wrote keeps its count', async () => {
+    const body = `
+for (const until = Date.now() + 2_000; Date.now() < until; )
+  if (await Promise.race([stat('.').then(() => false), new Promise((done) => setTimeout(() => done(true), 1_000))])) {
+    console.log('stuck');
+    break;
+  }
+console.log('done');
+process.exit(0);`;
+    expect(
+      await heldProcess(body, {
+        refresh: 'createHold: (onLost) => fifoHold(onLost, { holdMs: 10, pauseAfterWriteMs: 200 })',
+        waitForHold: false,
+      }),
+    ).toEqual({ out: 'done\n', signal: null });
   }, 20_000);
 });

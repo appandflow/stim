@@ -160,10 +160,11 @@ On macOS, once a minute, stimd posts one blocking read of a private FIFO per
 libuv pool worker, and a small releaser thread writes the bytes 100 ms later,
 so every parked worker wakes and parks again. The release runs off the main
 thread so a main-thread stall cannot stretch the hold over the other threads'
-filesystem work. The releaser writes before it clears what it owes, and
-stopping the refresh, the releaser's own exit, and the process's exit each
-write whatever is still owed: libuv joins every pool thread at exit, and one
-left in a read would never join. The exit release runs before other `exit`
+filesystem work. The releaser writes before it subtracts what it wrote, and a
+round adds to what is owed rather than setting it, so neither a release nor the
+next round can lose bytes in between. Stopping the refresh, the releaser's own
+exit, and the process's exit each write whatever is still owed: libuv joins
+every pool thread at exit, and one left in a read would never join. The exit release runs before other `exit`
 listeners, since one that throws skips the rest. A round that has not ended
 skips the next ones; one still open after 10 checks logs `daemon_pool_stuck`
 once. Checks are counted rather than timed, so a sleep does not read as a stuck
