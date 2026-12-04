@@ -605,6 +605,12 @@ words:
 - When no launcher activity resolves, the monkey fallback cannot pass
   extras, so a launch that declares extras fails with the names it could not
   pass instead of starting the app without them.
+- `ProjectPluginIosTarget` is `Record<string, never> | { launch?: ... }`, a
+  wider union in a type the plugin builds, which The gate counts as additive,
+  so the field needs no new integer beyond 3.
+- Revive carries the launch data when it relaunches an installed app. A
+  revive that reinstalls a recorded cached build does not, which no plugin
+  build reaches while plugin builds are never cached.
 
 ## Project plugin output members
 
