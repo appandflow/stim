@@ -1,5 +1,11 @@
 import type { DaemonLog } from '../daemon/step-timing.ts';
-import { refreshPoolWaiters, threadpoolSize } from '../stimd/pool-refresh.ts';
+import {
+  POOL_RESTART_REASON,
+  recentPoolRestart,
+  refreshPoolWaiters,
+  threadpoolSize,
+  type PoolStuck,
+} from '../stimd/pool-refresh.ts';
 
 const jobs = vi.hoisted<(() => void)[]>(() => []);
 
@@ -8,8 +14,12 @@ vi.mock('node:crypto', async (original) => ({
   pbkdf2: (...args: unknown[]) => jobs.push(args.at(-1) as () => void),
 }));
 
+let uptime: () => number;
+
 beforeEach(() => {
   jobs.length = 0;
+  uptime = () => Date.now() / 1000;
+  vi.spyOn(process, 'uptime').mockImplementation(() => uptime());
 });
 
 test('each round posts one pool job per worker in one turn, and the next waits until they all end', async () => {
@@ -28,18 +38,66 @@ test('each round posts one pool job per worker in one turn, and the next waits u
   stop();
 });
 
-test('a burst still open after ten checks is reported once', async () => {
+test('a burst none of whose jobs ended in ten checks is reported once and calls wedged with the evidence', async () => {
   const log = vi.fn<DaemonLog>();
-  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16 });
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
 
   await vi.advanceTimersByTimeAsync(10 * 60_000);
   expect(log).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), { threads: 16 });
+  const evidence = { threads: 16, checks: 10, completed: 0, pending: expect.any(Object) };
+  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
+  expect(wedged).toHaveBeenCalledWith(evidence);
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(log).toHaveBeenCalledTimes(1);
+  expect(wedged).toHaveBeenCalledTimes(1);
   expect(jobs).toHaveLength(16);
   stop();
+});
+
+test('a burst that ended some jobs is only slow: it is reported but not called wedged', async () => {
+  const log = vi.fn<DaemonLog>();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(log).toHaveBeenCalledWith(
+    'warn',
+    'daemon_pool_stuck',
+    expect.any(String),
+    expect.objectContaining({ completed: 1 }),
+  );
+  expect(wedged).not.toHaveBeenCalled();
+  stop();
+});
+
+test('checks that fire back to back with no process time passing never call the pool wedged', async () => {
+  const start = Date.now() / 1000;
+  uptime = () => start;
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(wedged).not.toHaveBeenCalled();
+  stop();
+});
+
+test('a pool restart holds the next one for an hour', () => {
+  const now = 10 * 3_600_000;
+  const boot = (exitedAt: number, reason = POOL_RESTART_REASON) => ({
+    at: exitedAt - 1,
+    build: 'b',
+    pid: 7,
+    abnormal: true as const,
+    reason,
+    exitedAt,
+  });
+  expect(recentPoolRestart([boot(now - 59 * 60_000)], now)).toMatchObject({ pid: 7 });
+  expect(recentPoolRestart([boot(now - 61 * 60_000)], now)).toBeUndefined();
+  expect(recentPoolRestart([boot(now - 60_000, 'exit code 1')], now)).toBeUndefined();
 });
 
 test('the pool size is read the way libuv reads UV_THREADPOOL_SIZE', () => {

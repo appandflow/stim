@@ -146,7 +146,7 @@ import {
 import { invocation, traceInvocation, withInvocation, type Invocation } from './forwarded.ts';
 import { createPassesLane, createThreadTable } from './threads.ts';
 import { markSegment, watchStalls } from './stall-watch.ts';
-import { refreshPoolWaiters } from './pool-refresh.ts';
+import { POOL_RESTART_REASON, recentPoolRestart, refreshPoolWaiters } from './pool-refresh.ts';
 import { awakeTimeout } from './awake-timer.ts';
 import { endWorkers } from './workers.ts';
 import { createCleanupWatch, isUnverifiedCleanup } from './cleanup-watch.ts';
@@ -2444,8 +2444,49 @@ async function runStimdInner(
     },
   });
   const stopStallWatch = watchStalls(log);
+  // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- only sync calls and a spawn, then SIGKILL, so no step waits on the pool
+  const restartForWedgedPool = () => {
+    if (closing || ending || switchedTo) return;
+    if (attached) {
+      log('warn', 'daemon_pool_restart_held', 'an attached stimd ends with its client, so it does not restart itself');
+      return;
+    }
+    const restarted = recentPoolRestart(readStimdBoots(), Date.now());
+    if (restarted) {
+      log(
+        'error',
+        'daemon_pool_restart_held',
+        `the stimd of pid ${restarted.pid} already restarted for a wedged pool within the hour; this one stays up`,
+        { previous: restarted.pid },
+      );
+      return;
+    }
+    const byJob = inJob && unit ? unit : null;
+    const running = net.running();
+    const carried = running && netServes ? { ...netServes, shareOnly: running.shareOnly } : null;
+    log(
+      'error',
+      'daemon_pool_restart',
+      `restarting: ${byJob ? `the ${byJob} job starts the next stimd` : 'a new stimd starts first'}; Metro and tunnel children keep running for it to adopt, and work of the net thread ends`,
+      { job: byJob, devServers: metroRootsEndingWithStimd(), net: Boolean(running) },
+    );
+    if (!byJob) {
+      try {
+        launchStimd(
+          process.env,
+          startMode,
+          process.platform,
+          spawnEntry('cli'),
+          serveArgs(carried, service || serviceNet, unit),
+        );
+      } catch (error) {
+        successorMissing({ build, version: identity.version }, `the launch failed: ${errorText(error)}`);
+      }
+    }
+    forceExit(POOL_RESTART_REASON, 'unknown');
+  };
   // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
-  const stopPoolRefresh = refreshPoolWaiters(log);
+  const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
   for (;;) {
     if (!tickRequested && !closing) {
       await new Promise<void>((done) => {

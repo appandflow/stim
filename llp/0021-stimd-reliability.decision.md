@@ -160,13 +160,14 @@ On macOS, once a minute, stimd posts one short `crypto.pbkdf2` job per libuv
 pool worker in one synchronous turn. Each job runs far longer than the posting
 loop, so every worker, including one that has stayed parked, takes one job and
 parks again at the current generation. A burst that has not ended skips the
-next ones; one still open after 10 checks logs `daemon_pool_stuck` once. Checks
-are counted rather than timed, so a sleep does not read as a stuck pool. The
-record only logs. Reason: the best-supported cause of a stimd that showed every
-filesystem and DNS request waiting for 20 hours while its timers and sockets
-ran (#6913) is a Darwin condition-variable defect, in which a pool worker that
-stays parked while the others go through 2^23 waits can no longer be signalled,
-and then no signal reaches any worker
+next ones; one still open after 10 checks logs `daemon_pool_stuck` once with
+the evidence (`completed`, the jobs of the burst that ended, and `pending`, the
+main thread's queued request types). Checks are counted rather than timed, so a
+sleep does not read as a stuck pool. Reason: the best-supported cause of a stimd
+that showed every filesystem and DNS request waiting for 20 hours while its
+timers and sockets ran (#6913) is a Darwin condition-variable defect, in which a
+pool worker that stays parked while the others go through 2^23 waits can no
+longer be signalled, and then no signal reaches any worker
 ([libuv#5280](https://github.com/libuv/libuv/issues/5280)). Upstream has not
 fully explained or fixed it. A plain Node `fs.promises.stat` loop wedged the
 same way on the same machine and Node build, and that hung process's condition
@@ -174,9 +175,44 @@ variable showed the counters the upstream report predicts; the stimd's own
 counters were never read. A burst of compute jobs needs no release step: the
 jobs end on their own, so nothing has to be undone at stop or exit. The burst,
 its interval and job size were chosen by the implementing lane of #6913, not
-the maintainer, and it stays until libuv or macOS fixes the defect. It cannot
-recover a pool already wedged: once the counters are equal no signal reaches
-the kernel, and the burst stays queued with the rest of the pool's work.
+the maintainer, and it stays until libuv or macOS fixes the defect. The burst
+cannot unwedge a pool: once the counters are equal no signal reaches the
+kernel, and the burst stays queued with the rest of the pool's work.
+
+## A wedged thread pool restarts stimd
+
+When a burst none of whose jobs ended stays open for 10 checks (10 awake
+minutes, and at least 9 minutes of process uptime, so checks that fire back to
+back do not add up), a detached stimd restarts itself. The pool is shared by every thread
+of the process and a queued job goes to the first worker that frees, so no
+completion in that time means no worker took any work. A pool that is only
+busy ends some jobs and is logged, not restarted. Every worker blocked in a
+system call that never returns (#5909) cannot be told apart from a wedge and is
+restarted the same way. After `daemon_pool_stuck` it logs `daemon_pool_restart`
+(who starts the next stimd, the Metro roots that end with it, whether the net
+thread ran), starts a stimd with the arguments a handover passes, records the
+boot as abnormal with cause `unknown` and the reason `restarted for a wedged
+libuv thread pool`, and ends with SIGKILL, as a forced exit does: every step is
+a synchronous call or a spawn, because `process.exit` would wait to join the
+pool threads. Under a service unit it only exits, and the unit restarts it. The
+new stimd takes the claims as after any killed stimd. Metro and tunnel
+children run in their own process groups and are adopted by the new stimd;
+work of the net thread (served builds, shares, hosted devices) ends, and its
+clients see a closed connection. A stimd restarts itself for a wedged pool at
+most once an hour across this home: when the boots record such a restart in the
+last hour it logs `daemon_pool_restart_held` and stays up, as it did before
+this rule. An attached stimd ends with its client and does not restart itself;
+it logs `daemon_pool_restart_held`. As an `unknown` exit, a restart never blames
+the build and counts toward the five unknown deaths in 10 minutes that hold
+stimd; one an hour cannot reach that alone. This is a narrow exception to "A
+watchdog or replacement stays undecided" and to #5774 leaving the end of a
+stuck stimd to the maintainer: it applies only to a pool detected as wedged.
+
+Maintainer decision: "I think I would prefer restarting stimd if we detect issue like this", 2026-12-04.
+[Issue #6913](https://github.com/appandflow/stim/issues/6913#issuecomment-7425257443).
+The implementing lane of #6913 chose the detection rule, the 10 checks, the
+hour between restarts, the `unknown` cause and the attached stimd staying up;
+none of these is the maintainer's wording.
 
 ## A handover with no successor
 
