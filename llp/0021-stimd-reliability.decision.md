@@ -157,8 +157,12 @@ leaves a record".
 ## The thread pool is woken every minute on macOS
 
 On macOS, once a minute, stimd posts one blocking read of a private FIFO per
-libuv pool worker and writes the bytes 100 ms later, so every parked worker
-wakes and parks again. A round that has not ended skips the next ones; one
+libuv pool worker, and a small releaser thread writes the bytes 100 ms later,
+so every parked worker wakes and parks again. The release runs off the main
+thread so a main-thread stall cannot stretch the hold over the other threads'
+filesystem work. Stopping the refresh, and the process's exit, write any bytes
+still owed: libuv joins every pool thread at exit, and one left in a read would
+never join. A round that has not ended skips the next ones; one
 still open after 10 checks logs `daemon_pool_stuck` once. Checks are counted
 rather than timed, so a sleep does not read as a stuck pool. The record only
 logs. Reason: on Darwin a pool worker that stays parked while the others go
