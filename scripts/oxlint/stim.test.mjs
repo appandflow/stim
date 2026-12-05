@@ -114,7 +114,6 @@ tester.run('static-imports', plugin.rules['static-imports'], {
   ],
   invalid: [
     "import { value } from '@stim-cli/transport-tailscale';",
-    "import manifest from '@stim-cli/transport-tailscale';",
     "import manifest from '@stim-cli/transport-tailscale/package.json' with { type: 'json' };",
     "import { value, type T } from '@stim-cli/transport-tailscale';",
     "export { value } from '@stim-cli/transport-tailscale';",

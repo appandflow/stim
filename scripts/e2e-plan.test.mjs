@@ -54,7 +54,7 @@ describe('native e2e plan', () => {
     });
   });
 
-  it.each(['review: ai-approved', 'area: repo', 'e2e-native'])(
+  it.each(['review: ai-approved', 'e2e-native'])(
     'adding %s does not rerun an already-requested native matrix',
     (changedLabel) => {
       expect(

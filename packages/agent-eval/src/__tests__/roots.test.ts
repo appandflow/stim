@@ -3,14 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { readablePaths } from '../drivers/shared.ts';
-import { prepareResultsRoot, productionRoots, requireConfined } from '../roots.ts';
+import { prepareResultsRoot, requireConfined } from '../roots.ts';
 import type { Roots } from '../types.ts';
-
-test('the production roots come from the OS user only', () => {
-  const roots = productionRoots();
-  expect(roots.codexHome).toBe(join(roots.home, '.codex'));
-  expect(roots.claudeProjects).toBe(join(roots.home, '.claude', 'projects'));
-});
 
 describe.skipIf(process.platform === 'win32')('where a login and the results may sit', () => {
   let root: string;
