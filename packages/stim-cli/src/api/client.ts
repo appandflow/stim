@@ -51,6 +51,7 @@ import { runMacos } from '../commands/macos.ts';
 import { runWeb } from '../commands/web.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { readAndroidBuildPlan } from '../commands/android/next-build.ts';
+import { isProjectPluginFailure } from '../integrations/ios-operation-scope.ts';
 import { planMacos } from '../macos/plan.ts';
 import { releaseWorkspaceLeasesAsync } from '../engine/device-lease.ts';
 import { validateDeviceSlot } from '../devices/device-slots.ts';
@@ -348,10 +349,22 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
               remedy: 'Pass platform ios, android or macos.',
             });
           const selectors = { slot: validateDeviceSlot(request.slot) };
-          const result =
+          const result = await (
             request.platform === 'ios'
-              ? await readIosBuildPlan(context, selectors, undefined, lexicalStart)
-              : await readAndroidBuildPlan(context, selectors, {}, lexicalStart);
+              ? readIosBuildPlan(context, selectors, undefined, lexicalStart)
+              : readAndroidBuildPlan(context, selectors, {}, lexicalStart)
+          ).catch((error: unknown) => {
+            if (!(error instanceof Error) || !isProjectPluginFailure(error) || context.signal.aborted) throw error;
+            const text = (key: string) => {
+              const value: unknown = Reflect.get(error, key);
+              return typeof value === 'string' ? value : null;
+            };
+            throw new StimError({
+              code: text('code') ?? 'STIM_NO_PROJECT',
+              message: error.message,
+              remedy: text('remedy'),
+            });
+          });
           context.signal.throwIfAborted();
           if ('platform' in result) return result;
           throw new StimError({ ...result.refusal, details: { lines: result.lines } });

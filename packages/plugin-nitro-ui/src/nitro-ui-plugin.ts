@@ -322,6 +322,10 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
       };
     },
     async build({ root, variant, release, abi, env }) {
+      if (process.platform === 'win32')
+        throw new Error(
+          'Stim runs only a native .exe for a plugin build on Windows, and NitroUI builds with gradlew.bat; build on macOS or Linux',
+        );
       if (abi !== null && !NITRO_ABIS.includes(abi))
         throw new Error(`NitroUI builds only ${NITRO_ABIS.join(' and ')}, and this emulator runs ${abi}`);
       await prepare(host, env, 'android');
@@ -331,7 +335,7 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
         throw new Error(`app.json names the Android variant ${selected}, which NitroUI rejects`);
       const task = `:${config.module}:record${selected.charAt(0).toUpperCase()}${selected.slice(1)}NitroUIApk`;
       built = { root, variant: selected, abi };
-      const gradlew = join(config.project, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
+      const gradlew = join(config.project, 'gradlew');
       // Gradle builds the project in its working folder, the app root here, unless -p names another.
       return { argv: [gradlew, '-p', config.project, task, ...(abi === null ? [] : [`-PnitroUIAbis=${abi}`])], env };
     },

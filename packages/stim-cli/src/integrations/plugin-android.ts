@@ -20,6 +20,7 @@ import type {
   ProjectPluginAndroidTarget,
 } from '../project-plugin.ts';
 import { workspaceDir } from '../workspace/paths.ts';
+import { namedBuildMachine, OffloadRefusal, requireLocalBuild } from '../build-placement.ts';
 import type { AndroidProject } from './android-project.ts';
 import { inspectApk } from './native-android-cache.ts';
 
@@ -64,6 +65,22 @@ const failedBuild: Failed = (reason, remedy, run) => ({
   lastLines: run?.transcript.slice(-TAIL_LINES) ?? [],
   durationMs: run?.durationMs ?? 0,
 });
+
+/** The refusal a run gives when the build placement keeps a plugin build, which never offloads, off this machine. */
+function placementRefusal(
+  selected: string | undefined,
+  reason: string,
+): { code: string; message: string; remedy: string } | null {
+  if (selected === undefined) return null;
+  try {
+    if (namedBuildMachine(selected)) throw new OffloadRefusal(selected, reason);
+    requireLocalBuild(selected, reason);
+    return null;
+  } catch (error) {
+    if (!(error instanceof OffloadRefusal)) throw error;
+    return { code: error.code, message: error.message, remedy: error.remedy };
+  }
+}
 
 /** Why the SDK at `sdk` cannot verify a plugin's APK, or null when it has apksigner and aapt2. */
 function verifierProblem(sdk: string): BuildAndroidResult | null {
@@ -110,6 +127,8 @@ export function pluginAndroidProject(
     plan: async (options, { context, settings }) => {
       if (options.easProfile !== undefined) return { refusal: planFlagRefusal('--eas-profile') };
       if (options.remote !== undefined) return { refusal: planFlagRefusal('--remote') };
+      const placed = placementRefusal(options.remoteBuild, uncached);
+      if (placed) return { refusal: placed };
       const refused = variantProblem(resolveVariant(options.variant, settings));
       if (refused) return { refusal: { code: refused.code, message: refused.reason, remedy: refused.remedy } };
       const planned = planPayload(
@@ -268,6 +287,8 @@ export function pluginAndroidModuleProject(
     plan: async (options, { context, settings }) => {
       if (options.easProfile !== undefined) return { refusal: planFlagRefusal('--eas-profile') };
       if (options.remote !== undefined) return { refusal: planFlagRefusal('--remote') };
+      const placed = placementRefusal(options.remoteBuild, uncached);
+      if (placed) return { refusal: placed };
       const refused = await variantProblem(resolveVariant(options.variant, settings));
       if (refused) return { refusal: { code: refused.code, message: refused.reason, remedy: refused.remedy } };
       const planned = planPayload(
@@ -351,6 +372,7 @@ export function pluginAndroidModuleProject(
           cwd: root,
           env,
           spawn: (file, spawnArgs, options) => getExecutor().spawn(file, spawnArgs, options),
+          managedContext: operation,
           now: Date.now,
           heartbeatMs: HEARTBEAT_INTERVAL_MS,
           onHeartbeat: out,

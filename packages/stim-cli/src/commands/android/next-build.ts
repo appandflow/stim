@@ -1,7 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
 import type { ProjectPlanResult } from '../../integrations/project-plan.ts';
-import { runProcessOperation } from '../../cli-operation.ts';
-import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
+import { runProcessOperation, verifiedProjectPwd } from '../../cli-operation.ts';
+import { isProjectPluginFailure, withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { findProjectRoot, noProjectRefusal } from '../../workspace/project.ts';
 import { resolveProjectSettingsAsync, type ResolvedProjectSettings } from '../../workspace/settings.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
@@ -80,12 +80,12 @@ export function readAndroidBuildPlan(
   operation: StimContext,
   opts: AndroidPlanOptions,
   overrides: Partial<AndroidPlanDeps> = {},
-  lexicalStart?: string | null,
+  lexicalStart: string | null = operation.projectRoot,
 ): Promise<ProjectPlanResult> {
   const deps = { findRoot: findProjectRoot, projectRegistry, ...overrides };
   return withIosOperationScope(operation, (scope) =>
     readBuildPlan('android', operation, opts, runOnlyFlag(opts), {
-      findRoot: deps.findRoot,
+      findRoot: (root) => deps.findRoot(root, lexicalStart),
       select: (root) => {
         const selected = deps.projectRegistry.selectAndroid(root, lexicalStart);
         return 'problem' in selected ? selected : { load: (resolved) => selected.load(resolved, scope) };
@@ -107,5 +107,19 @@ export async function planBuild<Options extends { json?: boolean }>(
 }
 
 export function planAndroid(opts: AndroidPlanOptions, overrides: Partial<AndroidPlanDeps> = {}): Promise<void> {
-  return planBuild(opts, (operation) => readAndroidBuildPlan(operation, opts, overrides));
+  const lexicalStart = verifiedProjectPwd(process.cwd());
+  return planBuild(opts, async (operation) => {
+    try {
+      return await readAndroidBuildPlan(operation, opts, overrides, lexicalStart);
+    } catch (error) {
+      if (!operation.signal.aborted || !isProjectPluginFailure(error)) throw error;
+      return {
+        refusal: {
+          code: 'STIM_CANCELLED',
+          message: 'The Android build plan was cancelled.',
+          remedy: 'Run the command again to plan the build.',
+        },
+      };
+    }
+  });
 }
