@@ -24,8 +24,8 @@ const placement = {
   agent: { driver: 'none', setting: 'hosting.agentDriver' },
 };
 
-test('unreadable ownership remains discoverable', () => {
-  const state = { ios: { host: { ...placement, session: '' } } };
+test.each([{ machine: '' }, { session: '' }])('unreadable ownership remains discoverable: %j', (changed) => {
+  const state = { ios: { host: { ...placement, ...changed } } };
   expect(parseHostedIosPlacement(state.ios.host)).toBeNull();
   expect(hostedIosPlacements(state)).toEqual({});
   expect(hostedIosRecords(state)).toEqual({ default: state.ios.host });

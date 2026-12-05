@@ -432,6 +432,7 @@ describe('stim share', () => {
           {},
         ],
         ['a link saved for another slot', () => plant(), { slot: 'tablet' }],
+        ['a link saved for the simulator when the device is asked for', () => plant(), { device: true }],
       ])('does the same for %s', async (_name, arrange, opts) => {
         arrange();
         const { result } = await fallsBack(opts);

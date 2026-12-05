@@ -19,6 +19,7 @@ import { EventEmitter } from 'node:events';
 import { captureProcessToken } from '../process-identity.ts';
 import { makeConfig } from './_factories.ts';
 import { holdDaemonClaim, serveStimdSocket } from './_stimd-socket.ts';
+import service from '../commands/service.ts';
 import statusOp, { readVolumes, runStatusWatch } from '../commands/status.ts';
 import { runCli } from '../cli/define-op.ts';
 import type { NdjsonRecord } from '../ndjson.ts';
@@ -2139,3 +2140,20 @@ test.each([
     expect(registration).toHaveBeenCalledTimes(healthy ? 1 : 3);
   },
 );
+
+test('non-macOS service status omits the helper line and preserves its JSON OS state', async () => {
+  vi.stubEnv('HOME', tmpHome);
+  const bin = join(tmpHome, 'service-bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'systemctl'), '#!/bin/sh\nprintf "LoadState=not-found\\n"\n');
+  chmodSync(join(bin, 'systemctl'), 0o755);
+  vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  await runCli(service, ['status'], { version: '1' });
+  expect(log.mock.calls.flat().join('\n')).not.toContain('Runaway service helper:');
+  log.mockClear();
+  await runCli(service, ['status', '--json'], { version: '1' });
+  expect(log.mock.calls).toHaveLength(1);
+  expect(JSON.parse(String(log.mock.calls[0]?.[0])).helper).toBe('unavailable on this OS');
+});

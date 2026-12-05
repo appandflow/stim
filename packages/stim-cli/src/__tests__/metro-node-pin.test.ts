@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { resetExecutor, setExecutor } from '../exec.ts';
+import { commandServerLaunch } from '../stimd/metro/server-command.ts';
 import { expoServerLaunch } from '../stimd/metro/server-expo.ts';
 import { repackServerLaunch } from '../stimd/metro/server-repack.ts';
 import { makeExecutor, makeWriter } from './_factories.ts';
@@ -11,40 +12,49 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-test('Expo Metro uses the nearest installed Node pin within its repository boundary', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'stim-metro-node-'));
-  try {
-    const repo = join(dir, 'repo');
-    const root = join(repo, 'apps', 'mobile');
-    const nvm = join(dir, 'nvm');
-    const bins = ['1.2.0', '2.0.0'].map((version) => join(nvm, 'versions', 'node', `v${version}`, 'bin'));
-    for (const bin of bins) {
-      mkdirSync(bin, { recursive: true });
-      writeFileSync(join(bin, 'node'), '');
-    }
-    mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
-    const expo = join(root, 'node_modules', '.bin', 'expo');
-    writeFileSync(expo, '#!/bin/sh\n');
-    chmodSync(expo, 0o755);
-    writeFileSync(join(repo, '.git'), 'gitdir: ../worktrees/mobile\n');
-    writeFileSync(join(repo, '.nvmrc'), '1.2.0\n');
-    vi.stubEnv('NVM_DIR', nvm);
-    vi.stubEnv('STIM_HOME', join(dir, 'stim-home'));
-    setExecutor(makeExecutor({ runFileQuiet: () => '99.0.0' }));
-    const childPath = async () =>
-      (await expoServerLaunch({ root, port: 8095, logsDir: join(dir, 'logs'), platform: 'darwin' })).env.PATH;
+test.each(['expo', 'command'] as const)(
+  '%s Metro uses the nearest installed Node pin within its repository boundary',
+  async (mode) => {
+    const dir = mkdtempSync(join(tmpdir(), 'stim-metro-node-'));
+    try {
+      const repo = join(dir, 'repo');
+      const root = join(repo, 'apps', 'mobile');
+      const nvm = join(dir, 'nvm');
+      const bins = ['1.2.0', '2.0.0'].map((version) => join(nvm, 'versions', 'node', `v${version}`, 'bin'));
+      for (const bin of bins) {
+        mkdirSync(bin, { recursive: true });
+        writeFileSync(join(bin, 'node'), '');
+      }
+      mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
+      const expo = join(root, 'node_modules', '.bin', 'expo');
+      writeFileSync(expo, '#!/bin/sh\n');
+      chmodSync(expo, 0o755);
+      writeFileSync(join(repo, '.git'), 'gitdir: ../worktrees/mobile\n');
+      writeFileSync(join(repo, '.nvmrc'), '1.2.0\n');
+      vi.stubEnv('NVM_DIR', nvm);
+      vi.stubEnv('STIM_HOME', join(dir, 'stim-home'));
+      setExecutor(makeExecutor({ runFileQuiet: () => '99.0.0' }));
+      const childPath = async () => {
+        const options = { root, port: 8095, logsDir: join(dir, 'logs'), platform: 'darwin' as const };
+        const launch =
+          mode === 'expo'
+            ? await expoServerLaunch(options)
+            : commandServerLaunch({ ...options, command: ['node', 'metro.js', '--port', '{port}'] });
+        return launch.env.PATH;
+      };
 
-    expect((await childPath())?.split(delimiter)[0]).toBe(bins[0]);
-    writeFileSync(join(root, '.node-version'), '2.0.0\n');
-    expect((await childPath())?.split(delimiter)[0]).toBe(bins[1]);
-    rmSync(join(root, '.node-version'));
-    rmSync(join(repo, '.nvmrc'));
-    writeFileSync(join(dir, '.nvmrc'), '1.2.0\n');
-    expect(await childPath()).toBe(process.env.PATH);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+      expect((await childPath())?.split(delimiter)[0]).toBe(bins[0]);
+      writeFileSync(join(root, '.node-version'), '2.0.0\n');
+      expect((await childPath())?.split(delimiter)[0]).toBe(bins[1]);
+      rmSync(join(root, '.node-version'));
+      rmSync(join(repo, '.nvmrc'));
+      writeFileSync(join(dir, '.nvmrc'), '1.2.0\n');
+      expect(await childPath()).toBe(process.env.PATH);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
 
 test.each(['expo-package', 'expo-shim', 'repack'] as const)(
   'Windows %s reports which Node runs the server and where the pin applies',

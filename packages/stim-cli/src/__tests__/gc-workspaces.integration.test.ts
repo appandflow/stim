@@ -980,6 +980,23 @@ test('gc lists, and the workspace-outputs item clears, a workspace with only mac
   expect(existsSync(join(dir, 'workspace.json'))).toBe(true);
 });
 
+test('the workspace-outputs item clears idle workspaces and keeps one in use', async () => {
+  const recent = builtWorkspace('recent', { usedDaysAgo: 1 });
+  const stale = builtWorkspace('stale', { usedDaysAgo: 10 });
+  const busy = builtWorkspace('busy', { usedDaysAgo: 30 });
+  holdNativeRun(busy.root);
+
+  const { results } = await deleteGcItem({ kind: 'workspace-outputs' });
+  for (const output of OUTPUTS) {
+    expect(existsSync(join(stale.dir, output))).toBe(false);
+    expect(existsSync(join(recent.dir, output))).toBe(false);
+    expect(existsSync(join(busy.dir, output))).toBe(true);
+  }
+  expect(results).toContainEqual(
+    expect.objectContaining({ kind: 'workspaceOutputs', status: 'kept', label: busy.root }),
+  );
+});
+
 test('gc at high leaves a workspace whose dev server runs, and the workspace-outputs item lightens it, but never a building or just-built one, or the build cache', async () => {
   hideMachineTools();
   const iosBuild = (minutesAgo: number) => ({

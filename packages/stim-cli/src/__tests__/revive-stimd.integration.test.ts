@@ -19,8 +19,30 @@ vi.mock('../commands/android.ts', () => ({
   runAndroidOperation: vi.fn<typeof import('../commands/android.ts').runAndroidOperation>(),
 }));
 import { runIosOperation } from '../commands/ios.ts';
+import { runAndroidOperation } from '../commands/android.ts';
 
 const entry = fileURLToPath(new URL('../../bin/cli.ts', import.meta.url));
+
+test('revive selects the project with the path the command ran from', async () => {
+  vi.mocked(runIosOperation).mockResolvedValue(null);
+  vi.mocked(runAndroidOperation).mockResolvedValue({ ok: false });
+  const context = processOperation('/project');
+  const request = {
+    slot: 'default',
+    expectedDevice: 'U1',
+    installedApp: null,
+    configuration: null,
+    recordedBuild: null,
+  };
+  try {
+    await reviveDeps(context.context, '/linked/app').run('ios', '/project', request);
+    await reviveDeps(context.context, '/linked/app').run('android', '/project', request);
+  } finally {
+    context.dispose();
+  }
+  expect(vi.mocked(runIosOperation).mock.calls[0]?.[5]).toBe('/linked/app');
+  expect(vi.mocked(runAndroidOperation).mock.calls[0]?.[3]).toBe('/linked/app');
+});
 
 test.skipIf(process.platform === 'win32')(
   'revive records device logs through its CLI admission',

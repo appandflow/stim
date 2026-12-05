@@ -3,11 +3,12 @@ import { tmpdir } from 'os';
 import { resolve, join } from 'path';
 import { projectRegistry } from '../integrations/projects.ts';
 import { detectIsExpo, ownedDeviceLabel } from '../workspace/project.ts';
-import { detectAppIds, detectBundleId } from '../workspace/app-id.ts';
+import { detectAndroidPackage, detectAppIds, detectBundleId } from '../workspace/app-id.ts';
 import { getExecutor } from '../exec.ts';
 
 const FIXTURES = resolve(import.meta.dirname, 'fixtures');
 const EXPO_PROJ = join(FIXTURES, 'sample-expo-project');
+const BARE_PROJ = join(FIXTURES, 'sample-bare-project');
 
 test('owned device labels distinguish worktrees and apps, collapse equal basenames, and resolve symlinks', () => {
   const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'stim-labels-')));
@@ -161,6 +162,10 @@ describe('detectPlatforms without running project code', () => {
 
 test('detectBundleId reads ios.bundleIdentifier from app.json', async () => {
   expect(await detectBundleId(EXPO_PROJ)).toBe('com.example.sample');
+});
+
+test('detectAndroidPackage falls back to android/app/build.gradle (namespace)', async () => {
+  expect(await detectAndroidPackage(BARE_PROJ)).toBe('me.sample');
 });
 
 test('an Android id that is not a dotted package name is not detected, and the problem is reported', async () => {

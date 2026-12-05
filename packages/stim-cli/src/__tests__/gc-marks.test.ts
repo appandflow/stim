@@ -1260,7 +1260,7 @@ describe('gc marks written by the lane', () => {
       20_000,
     );
 
-    it.each(['warm', 'pin', 'sharing'] as const)(
+    it.each(['warm', 'pin', 'sharing', 'setting'] as const)(
       'normal source dependencies preserve current %s protection after selection',
       async (change) => {
         const { root, modules, age, cache } = await normalSourceDependencies();
@@ -1273,7 +1273,10 @@ describe('gc marks written by the lane', () => {
           if (change === 'warm') recordWarmedFrom(root);
           else if (change === 'pin')
             writeFileSync(join(root, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
-          else {
+          else if (change === 'setting') {
+            config.idle = { dormantDays: 0, sourceDormantDays: 0 };
+            saveConfig(config);
+          } else {
             const linked = join(roots, 'new-sharing-worktree');
             execFileSync('git', [
               '-C',

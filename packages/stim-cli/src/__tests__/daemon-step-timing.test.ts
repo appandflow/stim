@@ -65,6 +65,18 @@ test('a throw while the signal is aborted is recorded as aborted, without an err
   expect(log.mock.calls[0]?.[3]).not.toHaveProperty('error');
 });
 
+test('a thrown value that cannot be described is still the value that is rethrown', async () => {
+  const odd = {
+    toString() {
+      throw new Error('no string');
+    },
+  };
+
+  await expect(timedStep(log, 'plan_history', () => Promise.reject(odd))).rejects.toBe(odd);
+
+  expect(log.mock.calls[0]?.[3]).toMatchObject({ outcome: 'threw' });
+});
+
 test('through the shape every daemon log writer builds, the record keeps its severity and the pressure level', async () => {
   const written: Record<string, unknown>[] = [];
   const writer: DaemonLog = (level, event, msg, fields = {}) =>

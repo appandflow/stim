@@ -924,6 +924,15 @@ describe('a web share', () => {
       expect(page.body).not.toContain('stim-app');
     });
 
+    it('falls back to a generic title when the app name cannot be read', async () => {
+      f.status(running('dev.unknown'));
+      const share = await started(f, { control: true });
+      const url = local(share, f.hub.port ?? 0);
+      const page = await http(url, { cookie: await login(url, share.password ?? '') });
+      expect(title(page.body)).toBe('Live iOS app \u00b7 iPhone 17 \u00b7 Stim');
+      expect(title((await http(url)).body)).toBe('Shared app \u00b7 Stim');
+    });
+
     it('sends the title to a viewer and again when the app changes', async () => {
       f.appNames['dev.one'] = 'One';
       f.appNames['dev.two'] = 'Two';

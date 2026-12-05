@@ -3359,6 +3359,19 @@ function writeLeaseFile({
 }
 
 describe('expired device leases', () => {
+  test('a dry run reports an expired lease and removes nothing', async () => {
+    saveConfig({ version: 2, projects: {}, repos: {} });
+    installExecutor();
+    const path = writeLeaseFile({ expiresInMs: -1000 });
+
+    expect(collectDeviceLeases(Date.now()).expired).toEqual([
+      expect.objectContaining({ path, id: 'UDID-LEASE', lease: expect.objectContaining({ holder: '/w/holder' }) }),
+    ]);
+    const payload = await gcJson({ dryRun: true, pressure: 'normal' }, true);
+    expect(payload.actions).toContainEqual(expect.objectContaining({ kind: 'delete-device-lease', outcome: 'would' }));
+    expect(existsSync(path)).toBe(true);
+  });
+
   test('gc removes the expired lease and leaves a live one alone', async () => {
     saveConfig({ version: 2, projects: {}, repos: {} });
     installExecutor();
