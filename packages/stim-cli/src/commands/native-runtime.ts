@@ -6,6 +6,8 @@ import { resolveProjectMetro } from '../metro.ts';
 import { metroCommandSetting, metroPortSetting } from '../workspace/settings.ts';
 import { repackReachRefusal } from '../stimd/metro/server-repack.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
+import { devServerAnswers } from '../ports.ts';
+import type { LaunchDevServer } from '../stimd/metro/state.ts';
 import { startDevServer, type StartDevServerRequest } from './start.ts';
 import { ensureWorkspaceStorageAsync } from '../workspace/paths.ts';
 import { LAUNCH_BUNDLING, LAUNCH_UNVERIFIED } from '../engine/launch-verify.ts';
@@ -17,6 +19,23 @@ export interface InstalledLaunch {
   launchArguments?: readonly string[];
   /** The Android string extras the launch record holds. */
   launchExtras?: Readonly<Record<string, string>>;
+  /** The plugin dev server the launch record holds. */
+  devServer?: LaunchDevServer;
+}
+
+// @ref LLP 0023#project-plugin-dev-server -- a launch that loads its JavaScript from a plugin's dev server is verified only while that server answers
+export async function devServerReadiness(
+  readiness: RuntimeReadiness,
+  devServer: LaunchDevServer | null,
+  phase: (label: string, text: string) => void,
+): Promise<RuntimeReadiness> {
+  if (readiness.state !== true || !devServer) return readiness;
+  if (await devServerAnswers(devServer.port, { path: devServer.path })) {
+    phase('verify', `dev server answers on port ${devServer.port}`);
+    return readiness;
+  }
+  phase('verify', chalk.yellow(`UNVERIFIED: the dev server on port ${devServer.port} does not answer`));
+  return { state: LAUNCH_UNVERIFIED };
 }
 
 export interface MobileRuntimePreparation {

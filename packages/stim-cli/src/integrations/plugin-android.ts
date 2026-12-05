@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import chalk from 'chalk';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { skippedMissReason } from '../cache/miss-reason.ts';
@@ -18,13 +17,11 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import {
   fillDevServerUrl,
   type ProjectPluginAndroid,
+  type ProjectPluginDevServer,
   type ProjectPluginAndroidLaunch,
   type ProjectPluginAndroidTarget,
 } from '../project-plugin.ts';
-import { devServerAnswers } from '../ports.ts';
-import { recordedDevServerProbe } from '../stimd/metro/state.ts';
-import { LAUNCH_UNVERIFIED } from '../engine/launch-verify.ts';
-import { reverseMetroPorts } from '../engine/app-install.ts';
+import { devServerProbeFor } from '../stimd/metro/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { namedBuildMachine, OffloadRefusal, requireLocalBuild } from '../build-placement.ts';
 import type { AndroidProject } from './android-project.ts';
@@ -112,7 +109,7 @@ export function pluginAndroidProject(
   root: string,
   plugin: { name: string; package: string; dir: string },
   { build, launch = {} }: ProjectPluginAndroidTarget & { build: NonNullable<ProjectPluginAndroidTarget['build']> },
-  devServer = false,
+  devServer: ProjectPluginDevServer | null = null,
 ): AndroidProject {
   const uncached = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   const variantProblem = (variant: string | null) =>
@@ -269,56 +266,36 @@ function devServerRuntime(
   root: string,
   prepareMetro: AndroidRuntimePlan['prepare'],
   launch: ProjectPluginAndroidLaunch,
+  devServer: ProjectPluginDevServer,
 ): AndroidRuntimePlan {
-  let port: number | null = null;
-  const base = androidProcessRuntime(
-    async () => ({ ok: true, prepared: { metroPort: null } }),
-    'process',
-    launch.extras,
-  );
-  const plan: AndroidRuntimePlan = {
-    ...base,
-    prepare: async () => {
+  const plan = androidProcessRuntime(
+    async () => {
       const prepared = await prepareMetro();
       if (!prepared.ok) return prepared;
       const at = prepared.prepared.metroPort;
-      port = at;
-      const url: Record<string, string> = {};
-      if (at !== null)
+      if (at !== null) {
+        const url: Record<string, string> = {};
         for (const [name, value] of Object.entries(launch.devServerExtras ?? {}))
           url[name] = fillDevServerUrl(value, at);
-      plan.launchExtras = { ...launch.extras, ...url };
+        plan.launchExtras = { ...launch.extras, ...url };
+        plan.devServer = { port: at, path: devServerProbeFor(root, devServer.ready)?.path ?? '/status' };
+      }
       return { ok: true, prepared: { metroPort: null } };
     },
-    launch: async (_prepared, { serial, androidPackage, launchRelease }) => {
-      if (port !== null) {
-        const reversed = await reverseMetroPorts({ serial, metroPort: port });
-        if (reversed.failed) return reversed;
-      }
-      return launchRelease({ serial, packageName: androidPackage, launchExtras: plan.launchExtras });
-    },
-    verify: async (prepared, context) => {
-      const readiness = await base.verify(prepared, context);
-      if (readiness.state !== true || port === null) return readiness;
-      if (await devServerAnswers(port, recordedDevServerProbe(root))) {
-        context.phase('verify', `dev server answers on port ${port}`);
-        return readiness;
-      }
-      context.phase('verify', chalk.yellow(`UNVERIFIED: the dev server on port ${port} does not answer`));
-      return { state: LAUNCH_UNVERIFIED };
-    },
-  };
+    'process',
+    launch.extras,
+  );
   return plan;
 }
 
 function pluginAndroidRuntime(
   root: string,
   launch: ProjectPluginAndroidLaunch,
-  devServer: boolean,
+  devServer: ProjectPluginDevServer | null,
   { build, prepareMetro, phase }: Parameters<AndroidProject['runtime']>[0],
 ): AndroidRuntimePlan {
   return devServer && !build.release
-    ? devServerRuntime(root, prepareMetro, launch)
+    ? devServerRuntime(root, prepareMetro, launch, devServer)
     : androidProcessRuntime(
         async () => {
           phase('metro', 'skipped (native process)');
@@ -333,7 +310,7 @@ export function pluginAndroidModuleProject(
   root: string,
   source: AndroidPluginSource,
   launch: ProjectPluginAndroidLaunch = {},
-  devServer = false,
+  devServer: ProjectPluginDevServer | null = null,
 ): AndroidProject {
   const { android } = source;
   const uncached = `the plugin ${source.package} builds this ${source.name} project with its own module, on this machine and with no cache`;

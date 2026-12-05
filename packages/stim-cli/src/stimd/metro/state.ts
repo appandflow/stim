@@ -49,6 +49,12 @@ export function recordedDevServerProbe(root: string): DevServerProbe | null {
   return devServerProbeOf(readWorkspaceState(root)?.supervisor);
 }
 
+/** The probe of the dev server on `root`'s port: the recorded one when Stim records a server there, else `fallback`. */
+export function devServerProbeFor(root: string, fallback: DevServerProbe | null): DevServerProbe | null {
+  const supervisor = readWorkspaceState(root)?.supervisor;
+  return supervisor ? devServerProbeOf(supervisor) : fallback;
+}
+
 export function workspaceDevServerMode(root: string): string {
   const mode = readWorkspaceState(root)?.supervisor?.mode;
   return typeof mode === 'string' ? mode : detectDevServer(root).mode;
@@ -76,6 +82,14 @@ export interface WorkspaceLaunchRecord {
   launchArguments?: string[];
   /** The Android string extras the app was launched with, resolved; a relaunch passes them again. */
   launchExtras?: Record<string, string>;
+  /** The plugin dev server the app loads its JavaScript from: a relaunch checks it answers and reverses its port. */
+  devServer?: LaunchDevServer;
+}
+
+/** The port of a plugin's dev server a launch passed to the app, and the path that answers when it is ready. */
+export interface LaunchDevServer {
+  port: number;
+  path: string;
 }
 
 interface ExpoTunnelRecord {
@@ -154,7 +168,17 @@ function parseWorkspaceLaunchRecord(value: unknown): WorkspaceLaunchRecord | nul
   if (typeof record.release !== 'boolean') return null;
   if (record.runtime !== undefined && (record.runtime !== 'process' || record.metroPort !== null)) return null;
   if (typeof record.launchedAt !== 'string') return null;
-  const { launchArguments, launchExtras } = record;
+  const { launchArguments, launchExtras, devServer } = record;
+  if (
+    devServer !== undefined &&
+    !(
+      isJsonObject(devServer) &&
+      Number.isInteger(devServer.port) &&
+      typeof devServer.path === 'string' &&
+      devServer.path.startsWith('/')
+    )
+  )
+    return null;
   if (
     launchArguments !== undefined &&
     !(Array.isArray(launchArguments) && launchArguments.every((arg) => typeof arg === 'string'))

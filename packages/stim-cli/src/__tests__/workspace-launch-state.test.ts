@@ -41,11 +41,20 @@ test('invalid launch entries are ignored instead of becoming reload targets', ()
       'android:contradictory-runtime': { ...launch('native', 'emulator-5558'), runtime: 'process' },
       'android:shell-name-extra': { ...launch('native', 'emulator-5560'), launchExtras: { 'a;reboot': 'x' } },
       'ios:non-string-argument': { ...launch('native', 'U1'), launchArguments: ['-Flag', 1] },
+      'ios:fractional-dev-server-port': { ...launch('native', 'U2'), devServer: { port: 80.5, path: '/client.js' } },
+      'ios:relative-dev-server-path': { ...launch('native', 'U3'), devServer: { port: 8082, path: 'client.js' } },
       android: launch('com.example.android', 'emulator-5554'),
     },
   });
 
   expect(readWorkspaceLaunches(root)).toEqual({ android: launch('com.example.android', 'emulator-5554') });
+});
+
+test('a launch record keeps the plugin dev server it names', () => {
+  const record = { ...launch('dev.stim.fixture', 'U1'), devServer: { port: 8082, path: '/client.js' } };
+  writeWorkspaceState(root, { launches: { ios: record } });
+
+  expect(readWorkspaceLaunches(root)).toEqual({ ios: record });
 });
 
 test('a sibling whose device state cannot be read counts as running, so it can never lend its bundle', async () => {

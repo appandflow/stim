@@ -4,6 +4,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { processContext } from '../cli-operation.ts';
+import { androidProcessRuntime } from '../commands/android/launch.ts';
+import { devServerReadiness } from '../commands/native-runtime.ts';
+import { LAUNCH_UNVERIFIED } from '../engine/launch-verify.ts';
 import { getExecutor } from '../exec.ts';
 import type { AndroidProject } from '../integrations/android-project.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
@@ -12,6 +15,7 @@ import { projectRegistry } from '../integrations/projects.ts';
 import { devServerAnswers, devServerProbeOf } from '../ports.ts';
 import { fillDevServerUrl } from '../project-plugin.ts';
 import { detectDevServer, MODE_COMMAND } from '../stimd/metro/state.ts';
+import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 
 let dir: string;
 let home: string;
@@ -171,6 +175,18 @@ describe('the probe of a dev server', () => {
     await once(server, 'close');
     expect(await devServerAnswers(port, { path: '/client.js' })).toBe(false);
   });
+
+  test('a verified launch stays verified only while the dev server it names answers', async () => {
+    const phase = vi.fn<(label: string, text: string) => void>();
+    expect(await devServerReadiness({ state: true }, { port, path: '/client.js' }, phase)).toEqual({ state: true });
+    expect(phase).toHaveBeenLastCalledWith('verify', `dev server answers on port ${port}`);
+    expect(await devServerReadiness({ state: true }, { port, path: '/missing' }, phase)).toEqual({
+      state: LAUNCH_UNVERIFIED,
+    });
+    expect(await devServerReadiness({ state: true }, null, phase)).toEqual({ state: true });
+    expect(await devServerReadiness({ state: false }, { port, path: '/missing' }, phase)).toEqual({ state: false });
+    expect(phase).toHaveBeenCalledTimes(2);
+  });
 });
 
 test('the selected plugin with devServer serves stim start, and metro.command still wins', () => {
@@ -195,6 +211,7 @@ test('a Debug iOS launch ensures the dev server and passes its URL after the sta
     expect(prepareMetro).toHaveBeenCalledTimes(1);
     const launchArguments = ['-Static', '1', '-DevServerURL', 'http://localhost:8090'];
     expect(runtime.launchArguments).toEqual(launchArguments);
+    expect(runtime.devServer).toEqual({ port: 8090, path: '/client.js' });
     const launch = vi.fn<() => Promise<{ pid: number }>>(async () => ({ pid: 1 }));
     await runtime.launch({ metroPort: null }, { devMenuParams: false, lanAddress: null, launch });
     expect(launch).toHaveBeenCalledWith(expect.objectContaining({ metroPort: null, launchArguments }));
@@ -208,6 +225,23 @@ test('a Release iOS launch starts no dev server and passes only the static argum
     expect(await runtime.prepare()).toEqual({ ok: true, prepared: { metroPort: null } });
     expect(prepareMetro).not.toHaveBeenCalled();
     expect(runtime.launchArguments).toEqual(['-Static', '1']);
+    expect(runtime.devServer ?? null).toBeNull();
+  });
+});
+
+test.each([
+  ['the probe Stim recorded for the server on the port', { mode: MODE_COMMAND, probe: { path: '/ready' } }, '/ready'],
+  ['Metro status for a recorded server with no probe', { mode: 'bare-inproc' }, '/status'],
+])('a debug launch checks %s, not the manifest', async (_name, supervisor, path) => {
+  writeWorkspaceState(root, { supervisor });
+  await useIos(async (project) => {
+    const runtime = project.runtime({
+      configuration: 'Debug',
+      prepareMetro: prepared(8090),
+      prepareEmbedded: embedded,
+    });
+    await runtime.prepare();
+    expect(runtime.devServer).toEqual({ port: 8090, path });
   });
 });
 
@@ -219,6 +253,7 @@ test('a debug Android launch ensures the dev server, reverses its port and passe
     expect(await runtime.prepare()).toEqual({ ok: true, prepared: { metroPort: null } });
     const launchExtras = { Static: '1', DevServerURL: 'http://localhost:8092/app' };
     expect(runtime.launchExtras).toEqual(launchExtras);
+    expect(runtime.devServer).toEqual({ port: 8092, path: '/client.js' });
     const launchRelease = vi.fn<() => Promise<object>>(async () => ({}));
     const launch = vi.fn<() => Promise<object>>(async () => ({}));
     await runtime.launch(
@@ -306,5 +341,37 @@ test('a declared Android build command gets the dev server and its URL in a debu
     const runtime = project.runtime({ build: androidBuild(false), prepareMetro: prepared(8094), phase: () => {} });
     await runtime.prepare();
     expect(runtime.launchExtras).toEqual({ DevServerURL: 'http://localhost:8094' });
+  });
+});
+
+test('a relaunch of an installed app reverses the port of the dev server its record names before the app starts', async () => {
+  const adb = vi.spyOn(getExecutor(), 'runFileAsync').mockResolvedValue('');
+  const runtime = androidProcessRuntime(
+    async () => ({ ok: true, prepared: { metroPort: null } }),
+    'process',
+    { DevServerURL: 'http://localhost:8095' },
+    { port: 8095, path: '/client.js' },
+  );
+  const launchRelease = vi.fn<() => Promise<object>>(async () => ({}));
+  await runtime.launch(
+    { metroPort: null },
+    {
+      serial: 'emulator-5554',
+      androidPackage: 'dev.stim.fixture',
+      physical: false,
+      remoteDevice: null,
+      launch: vi.fn<() => Promise<object>>(),
+      launchRelease,
+    },
+  );
+  expect(adb).toHaveBeenCalledWith(
+    'adb',
+    ['-s', 'emulator-5554', 'reverse', 'tcp:8095', 'tcp:8095'],
+    expect.anything(),
+  );
+  expect(launchRelease).toHaveBeenCalledWith({
+    serial: 'emulator-5554',
+    packageName: 'dev.stim.fixture',
+    launchExtras: { DevServerURL: 'http://localhost:8095' },
   });
 });

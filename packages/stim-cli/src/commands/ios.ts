@@ -1084,6 +1084,7 @@ async function runIos(
               async () => ({ ok: true, prepared: { metroPort: null } }),
               opts.installedApp.kind,
               opts.installedApp.launchArguments,
+              opts.installedApp.devServer ?? null,
             )
           : integration.runtime({
               configuration,

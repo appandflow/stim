@@ -5397,6 +5397,20 @@ describe('a recorded build', () => {
     expect(readWorkspaceLaunches(root).ios).toMatchObject({ runtime: 'process', launchArguments });
   });
 
+  test('an installed process app whose recorded dev server does not answer relaunches unverified', async () => {
+    reserve();
+    const container = join(root, 'device', 'Fixture.app');
+    mkdirSync(container, { recursive: true });
+    const devServer = { port: 1, path: '/client.js' };
+    const { exitCode, logs } = await run(
+      { json: true, installedApp: { appId: 'dev.fixture.app', kind: 'process', devServer } },
+      { installedIosApp: async (_udid, bundleId) => (bundleId === 'dev.fixture.app' ? container : null) },
+    );
+    expect(exitCode).toBe(null);
+    expect(parseFirst(logs).launched).toBe('unverified');
+    expect(readWorkspaceLaunches(root).ios).toMatchObject({ runtime: 'process', devServer });
+  });
+
   test.each([true, false])(
     'installed-only revival preserves the last build and ledger, launch succeeds=%s',
     async (launches) => {

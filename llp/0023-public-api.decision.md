@@ -684,11 +684,14 @@ not a module member because stimd starts and adopts dev servers, and
   launch on an Android emulator, of a plugin with `devServer` ensures the dev
   server first, reverses its port with `adb reverse` on Android, and passes
   these after the static launch data. The launch record holds the resolved
-  values, so a relaunch passes the URL it was given. A Release launch is the
+  values and the dev server's port and probe (`devServer: { port, path }`),
+  so a relaunch passes the URL it was given. A Release launch is the
   process launch it was.
 - The launch is `true` when the app's process is alive and the dev server
-  answers its probe, and `'unverified'` otherwise. Stim does not observe the
-  app's request for its JavaScript.
+  answers its probe, and `'unverified'` otherwise. The probe is the one Stim
+  recorded for the server on that port, or the manifest's `ready.path` when
+  Stim records no server there, as for a server started outside Stim. Stim
+  does not observe the app's request for its JavaScript.
 - A hosted simulator cannot reach the dev server on this Mac, so a Debug
   launch of such a plugin refuses a hosted device, naming the dev server: a
   named machine or `remote-only` refuses, and `auto` runs it on this Mac. A
@@ -709,10 +712,15 @@ Choices of the pull request that added the block, not the maintainer's words:
 - Port reclaim still probes a port with Metro's `/status`; a free-port check
   guards it, so a plugin dev server is never reclaimed by mistake.
 - `stim revive` relaunches a plugin's debug launch from the record, as an
-  installed native-process app, with the URL the record holds. It does not
-  start the dev server again or apply `adb reverse` again, so after an idle
-  stop the app shows its own error until the next `stim ios` or
-  `stim android`.
+  installed native-process app, with the URL the record holds. On Android it
+  applies `adb reverse` for the recorded port again, and on both platforms
+  the relaunch is `true` only when the recorded dev server answers. It does
+  not start the dev server again, so after an idle stop the relaunch is
+  `'unverified'` and the app shows its own error until the next `stim ios`,
+  `stim android` or `stim start`.
+- Stim passes no host to the dev server. A server that listens on every
+  interface, as NitroUI's does and as Metro's does by default, is reachable
+  from the network the Mac is on; the plugin's command decides that.
 
 ## Project plugin output members
 

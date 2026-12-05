@@ -392,6 +392,8 @@ export async function runRevive({
             // @ref LLP 0023#project-plugin-launch-data -- revive relaunches with the launch data the record holds
             ...(target.record.launchArguments ? { launchArguments: target.record.launchArguments } : {}),
             ...(target.record.launchExtras ? { launchExtras: target.record.launchExtras } : {}),
+            // @ref LLP 0023#project-plugin-dev-server -- revive verifies the relaunch against the dev server the record names
+            ...(target.record.devServer ? { devServer: target.record.devServer } : {}),
           },
       expectedDevice: target.expectedDevice,
     });
