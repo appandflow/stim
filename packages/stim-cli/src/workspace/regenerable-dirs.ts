@@ -29,9 +29,9 @@ function* namesIn(path: string): DirReads<string[]> {
   return Array.isArray(names) ? names : [];
 }
 
-function* declaredPackages(path: string): DirReads<string[]> {
+function* declaredPackages(path: string): DirReads<string[] | null> {
   const names = yield { manifest: path };
-  return Array.isArray(names) ? names : [];
+  return Array.isArray(names) ? names : null;
 }
 
 function* realDirectory(path: string): DirReads<boolean> {
@@ -46,15 +46,15 @@ export function signatureHeads(text: string): boolean {
 
 const MANIFEST_DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'];
 
-/** The packages `text`, a `package.json`, declares in its dependencies, devDependencies or peerDependencies; none when it does not parse. */
-export function declaredPackagesText(text: string): string[] {
+/** The packages `text`, a `package.json`, declares in its dependencies, devDependencies or peerDependencies; false when it is not a JSON object. */
+export function declaredPackagesText(text: string): string[] | false {
   let pkg: unknown;
   try {
     pkg = JSON.parse(text);
   } catch {
-    return [];
+    return false;
   }
-  if (!pkg || typeof pkg !== 'object') return [];
+  if (!pkg || typeof pkg !== 'object') return false;
   return MANIFEST_DEPENDENCY_FIELDS.flatMap((field) => {
     const declared: unknown = Reflect.get(pkg, field);
     return declared && typeof declared === 'object' ? Object.keys(declared) : [];
@@ -67,7 +67,7 @@ function answerSync(read: DirRead): string[] | boolean {
     if ('signature' in read) return signatureHeads(readFileSync(read.signature, 'utf8').slice(0, 64));
     return 'names' in read ? readdirSync(read.names) : lstatSync(read.directory).isDirectory();
   } catch {
-    return 'names' in read || 'manifest' in read ? [] : false;
+    return 'names' in read ? [] : false;
   }
 }
 
@@ -96,7 +96,7 @@ async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[
     if (error instanceof Unanswered || signal?.aborted) throw error;
     if (signal && !(error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR')))
       throw error;
-    return 'names' in read || 'manifest' in read ? [] : false;
+    return 'names' in read ? [] : false;
   }
 }
 
@@ -191,6 +191,7 @@ function* pluginOnlyReads(root: string): DirReads<boolean> {
     return false;
   for (const name of names) if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(root, name)))) return false;
   const declared = names.includes('package.json') ? yield* declaredPackages(join(root, 'package.json')) : [];
+  if (declared === null) return true;
   if (APP_DEPENDENCIES.some((name) => declared.includes(name))) return false;
   return matched.some(
     ({ packageDependencies }) =>

@@ -914,10 +914,9 @@ loses those edits and breaks the next Gradle export, and discovery recognises
 a Godot folder whether `godot` is turned on or not. The rule, and
 that a folder holding both a plugin's markers and an unreadable or oversized
 `package.json` counts as the plugin's only, which keeps more, were chosen by
-the coordinator and the pull request for #6739, not by the maintainer. For a
-plugin that names `packageDependencies`, such a `package.json` declares none,
-so the folder keeps the fixed outputs, as detection does not match it either;
-that is a choice of the pull request that published NitroUI.
+the coordinator and the pull request for #6739, not by the maintainer. That holds for a
+plugin that names `packageDependencies` too, a choice of the pull request
+that published NitroUI.
 
 ## Links
 

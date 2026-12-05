@@ -104,13 +104,14 @@ test('the output a known plugin that is not installed declares is build output b
 });
 
 test.each([
-  ['declares none of its package dependencies', { express: '5.0.0' }, true],
-  ['declares one of its package dependencies', { 'nitro-ui-core': '1.0.0' }, false],
+  ['declares none of its package dependencies', JSON.stringify({ dependencies: { express: '5.0.0' } }), true],
+  ['declares one of its package dependencies', JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }), false],
+  ['does not parse', '{', false],
 ])(
   'a folder holding the NitroUI plugin markers whose package.json %s keeps the fixed build output ($2)',
-  async (_, dependencies, fixed) => {
+  async (_, manifest, fixed) => {
     writeFileSync(join(root, 'app.json'), '{}');
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }));
+    writeFileSync(join(root, 'package.json'), manifest);
     dir('android', 'app', 'build');
     expect(await existingBuildDirsAsync(root)).toEqual(fixed ? [join(root, 'android', 'app', 'build')] : []);
   },
