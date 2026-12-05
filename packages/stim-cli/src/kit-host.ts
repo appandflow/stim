@@ -109,7 +109,7 @@ export async function startKitWorker({
   disposeHost?: () => Promise<string[] | void>;
   /**
    * With `topLevel`, the factory's object gives its top-level members (`doctor` and the output members) and needs no
-   * `ios`. `memberTimeoutMs` as a function is read at each call.
+   * `ios` or `android`. `memberTimeoutMs` as a function is read at each call.
    */
   project?: {
     id: string;
@@ -117,6 +117,8 @@ export async function startKitWorker({
     signal?: AbortSignal;
     memberTimeoutMs?: number | (() => number);
     topLevel?: true;
+    /** The target whose members the factory's object gives; default `ios`. */
+    target?: 'ios' | 'android';
   };
   timeoutMs?: number;
 }): Promise<KitWorker | { unavailable: string }> {
@@ -156,6 +158,7 @@ export async function startKitWorker({
           root: project.root,
           signal: controller?.signal,
           ...(project.topLevel ? { topLevel: true } : {}),
+          ...(project.target === 'android' ? { target: 'android' } : {}),
         },
       },
     });

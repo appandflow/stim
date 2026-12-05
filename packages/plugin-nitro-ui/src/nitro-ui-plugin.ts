@@ -1,7 +1,14 @@
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
-import type { ProjectPluginFinding, ProjectPluginHost, ProjectPluginIos, ProjectPluginTargets } from 'stim/plugin';
+import type {
+  ProjectPluginAndroid,
+  ProjectPluginFinding,
+  ProjectPluginHost,
+  ProjectPluginIos,
+  ProjectPluginTargets,
+} from 'stim/plugin';
 
 // nitro-ui-cli 0.3.0 builds into this DerivedData folder (buildIOS.ts), so a build here reuses the CLI's own.
 const DERIVED_DATA = join('.nitro', 'build');
@@ -13,6 +20,9 @@ const SETTINGS_TIMEOUT_MS = 25_000;
 const REASON_LENGTH = 300;
 const MIN_XCODE = 27;
 const JSONC_BUN = [1, 3, 6];
+// nitro-ui-cli 0.3.0 (buildAndroid.ts) builds only these ABIs and checks variant names with this pattern.
+const NITRO_ABIS = ['arm64-v8a', 'x86_64'];
+const VARIANT = /^[A-Za-z][A-Za-z0-9]*$/;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -32,6 +42,28 @@ function iosConfig(root: string): { project: string; scheme: string; target: str
     project: resolve(root, text('project') ?? 'ios/NitroUI.xcodeproj'),
     scheme: text('scheme') ?? 'NitroUI',
     target: text('target'),
+  };
+}
+
+/** The `android` block of the app's `app.json`, with nitro-ui-cli's defaults (appConfig.ts). */
+function androidConfig(root: string): {
+  project: string;
+  module: string;
+  debugVariant: string;
+  releaseVariant: string;
+} {
+  let android: unknown;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(root, 'app.json'), 'utf8'));
+    android = isObject(parsed) ? parsed.android : undefined;
+  } catch {}
+  const text = (key: string) =>
+    isObject(android) && typeof android[key] === 'string' && android[key] !== '' ? android[key] : null;
+  return {
+    project: resolve(root, text('project') ?? 'android'),
+    module: text('module') ?? 'app',
+    debugVariant: text('debugVariant') ?? 'debug',
+    releaseVariant: text('releaseVariant') ?? 'release',
   };
 }
 
@@ -86,7 +118,7 @@ async function bunVersion(host: ProjectPluginHost, bun: string): Promise<{ versi
  * Runs `nitro-ui prepare`, which writes `.nitro/` with this checkout's absolute paths and records the Bun it ran with
  * for the Xcode build phase that bundles the JavaScript. Throws with the reason in its first line when it fails.
  */
-async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv): Promise<void> {
+async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv, platform: 'ios' | 'android'): Promise<void> {
   const cli = nitroCli(host.root);
   if (!cli) throw new Error(`nitro-ui-cli is not installed in ${host.root}; run bun install there`);
   const bun = onPath('bun', env);
@@ -106,7 +138,7 @@ async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv): Promise
   const fix =
     found && !found.jsonc
       ? `this Bun has no Bun.JSONC; install a newer one with ${BUN_INSTALL} and put it first on PATH`
-      : 'stim doctor --platform ios checks the setup';
+      : `stim doctor --platform ${platform} checks the setup`;
   throw new Error(
     `nitro-ui prepare with Bun ${found?.version ?? '(version unknown)'} at ${bun} failed: ${said}; ${fix}`,
   );
@@ -190,7 +222,7 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
     async build({ root, configuration, simulator, arch, env }) {
       const xcodebuild = onPath('xcodebuild', env);
       if (!xcodebuild) throw new Error('no xcodebuild is on PATH; install Xcode');
-      await prepare(host, env);
+      await prepare(host, env, 'ios');
       const { project, scheme, target } = iosConfig(root);
       const args = [
         '-project',
@@ -236,6 +268,146 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
   };
 }
 
+/**
+ * The APK that `record<Variant>NitroUIApk` listed in `.nitro/android/apks/<variant>.json`, picked as nitro-ui-cli 0.3.0
+ * does (buildAndroid.ts): the one element whose ABI filters all name `abi`, which a universal APK with no filters
+ * always matches.
+ */
+function recordedApk(root: string, variant: string, abi: string | null): string {
+  const metadata = join(root, '.nitro', 'android', 'apks', `${variant}.json`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(metadata, 'utf8'));
+  } catch (error) {
+    throw new Error(`the build wrote no readable ${metadata}: ${firstLine(error)}`, { cause: error });
+  }
+  const elements = isObject(parsed) && Array.isArray(parsed.elements) ? parsed.elements : [];
+  const apks = elements.flatMap((element: unknown) => {
+    if (!isObject(element) || typeof element.outputFile !== 'string' || !Array.isArray(element.filters)) return [];
+    const matches = element.filters.every(
+      (filter: unknown) => isObject(filter) && filter.type === 'ABI' && filter.identifier === abi,
+    );
+    return matches ? [element.outputFile] : [];
+  });
+  const [apk] = apks;
+  if (apks.length !== 1 || !apk)
+    throw new Error(
+      `${metadata} lists ${apks.length} APKs for ${abi ?? 'every ABI'}; the variant must build a universal APK or one APK for that ABI`,
+    );
+  return apk;
+}
+
+/** The lines Gradle prints under `* What went wrong:`, or its last line. */
+function gradleErrors(lines: readonly string[]): string[] {
+  const start = lines.findIndex((line) => line.trim() === '* What went wrong:');
+  if (start === -1) return lines.slice(-1);
+  const errors: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === '' || line.startsWith('* ')) break;
+    errors.push(line.trim());
+  }
+  return errors.length ? errors : lines.slice(-1);
+}
+
+function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
+  let built: { root: string; variant: string; abi: string | null } | null = null;
+  return {
+    buildTool: 'gradle',
+    variantProblem(variant) {
+      if (variant === null || VARIANT.test(variant)) return null;
+      return {
+        message: `A NitroUI app builds a Gradle variant named with letters and digits, and "${variant}" is not one.`,
+        remedy:
+          'Pass a variant such as debug or release, or unset the android.variant setting with stim settings unset.',
+      };
+    },
+    async build({ root, variant, release, abi, env }) {
+      if (process.platform === 'win32')
+        throw new Error(
+          'Stim runs only a native .exe for a plugin build on Windows, and NitroUI builds with gradlew.bat; build on macOS or Linux',
+        );
+      if (abi !== null && !NITRO_ABIS.includes(abi))
+        throw new Error(`NitroUI builds only ${NITRO_ABIS.join(' and ')}, and this emulator runs ${abi}`);
+      await prepare(host, env, 'android');
+      const config = androidConfig(root);
+      const selected = variant ?? (release ? config.releaseVariant : config.debugVariant);
+      if (!VARIANT.test(selected))
+        throw new Error(`app.json names the Android variant ${selected}, which NitroUI rejects`);
+      const task = `:${config.module}:record${selected.charAt(0).toUpperCase()}${selected.slice(1)}NitroUIApk`;
+      built = { root, variant: selected, abi };
+      const gradlew = join(config.project, 'gradlew');
+      // Gradle builds the project in its working folder, the app root here, unless -p names another.
+      return { argv: [gradlew, '-p', config.project, task, ...(abi === null ? [] : [`-PnitroUIAbis=${abi}`])], env };
+    },
+    result({ lines, exitCode, error }) {
+      if (error) return { apk: null, diagnostics: [`could not run Gradle: ${error}`] };
+      if (exitCode !== 0) return { apk: null, diagnostics: gradleErrors(lines) };
+      if (!built) return { apk: null, diagnostics: [] };
+      try {
+        return { apk: recordedApk(built.root, built.variant, built.abi), diagnostics: [] };
+      } catch (problem) {
+        return { apk: null, diagnostics: [firstLine(problem)] };
+      }
+    },
+    doctor: () => [
+      ...ndkProblem(host.root),
+      {
+        level: 'note',
+        title: 'NitroUI application',
+        detail:
+          'stim android runs nitro-ui prepare with the first bun on PATH, then the Gradle wrapper task record<Variant>NitroUIApk for the emulator ABI, as nitro-ui android does, and launches the app without a dev server.',
+        fix: null,
+      },
+    ],
+  };
+}
+
+/** The Android SDK folder Android Studio installs to, unless ANDROID_HOME or ANDROID_SDK_ROOT names another. */
+function androidSdk(env: NodeJS.ProcessEnv): string {
+  const named = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
+  if (named) return named;
+  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Android', 'sdk');
+  if (process.platform === 'win32') return join(env.LOCALAPPDATA ?? homedir(), 'Android', 'Sdk');
+  return join(homedir(), 'Android', 'Sdk');
+}
+
+// The Android Gradle plugin takes sdk.dir from local.properties before ANDROID_HOME.
+function localSdkDir(project: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(join(project, 'local.properties'), 'utf8');
+  } catch {
+    return null;
+  }
+  const value = /^[ \t]*sdk\.dir[ \t]*[=:][ \t]*(.*?)[ \t]*$/m.exec(text)?.[1];
+  return value ? value.replace(/\\(.)/g, '$1') : null;
+}
+
+/** A finding when the SDK lacks the NDK the app module's Gradle file pins with `ndkVersion`. */
+function ndkProblem(root: string): ProjectPluginFinding[] {
+  const { project, module } = androidConfig(root);
+  const dir = join(project, ...module.split(':').filter(Boolean));
+  let version: string | undefined;
+  for (const file of ['build.gradle.kts', 'build.gradle']) {
+    try {
+      version = /^\s*ndkVersion\s*=?\s*["']([^"'\s]+)["']/m.exec(readFileSync(join(dir, file), 'utf8'))?.[1];
+      break;
+    } catch {}
+  }
+  if (!version) return [];
+  const sdk = localSdkDir(project) ?? androidSdk(process.env);
+  if (existsSync(join(sdk, 'ndk', version))) return [];
+  return [
+    {
+      code: 'nitro-ui-ndk',
+      level: 'cost',
+      title: `NitroUI's Android build needs NDK ${version}`,
+      detail: `The app's Gradle file sets ndkVersion ${version}, and the Android SDK at ${sdk} does not have it.`,
+      fix: `sdkmanager --sdk_root="${sdk}" --install "ndk;${version}"`,
+    },
+  ];
+}
+
 /** A finding when the selected Xcode is older than 27, which NitroUI 0.3.0 needs for its Swift tools 6.4 packages. */
 async function xcodeProblem(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {
   const xcodebuild = onPath('xcodebuild', process.env);
@@ -261,7 +433,6 @@ async function xcodeProblem(host: ProjectPluginHost): Promise<ProjectPluginFindi
 }
 
 async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {
-  if (process.platform !== 'darwin') return [];
   const findings: ProjectPluginFinding[] = [];
   if (!nitroCli(host.root))
     findings.push({
@@ -278,9 +449,7 @@ async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFindin
       code: 'nitro-ui-bun',
       level: 'cost',
       title: 'NitroUI needs Bun on PATH',
-      detail: bun
-        ? `${bun} does not run.`
-        : 'No bun is on PATH; nitro-ui prepare and the Xcode build phase run with it.',
+      detail: bun ? `${bun} does not run.` : 'No bun is on PATH; nitro-ui prepare and the native builds run with it.',
       fix: BUN_INSTALL,
     });
   else if (!found.jsonc)
@@ -295,5 +464,5 @@ async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFindin
 }
 
 export function createProjectPlugin(host: ProjectPluginHost): ProjectPluginTargets {
-  return { ios: nitroIos(host), doctor: () => nitroDoctor(host) };
+  return { ios: nitroIos(host), android: nitroAndroid(host), doctor: () => nitroDoctor(host) };
 }

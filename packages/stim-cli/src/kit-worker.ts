@@ -1,7 +1,12 @@
 import nodeModule, { register } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
 import { BUILTIN_PREFIX, TOP_LEVEL_DOCTOR } from './plugin-builtins.ts';
-import type { ProjectPluginIos, ProjectPluginIosOffload, ProjectPluginTargets } from './project-plugin.ts';
+import type {
+  ProjectPluginAndroid,
+  ProjectPluginIos,
+  ProjectPluginIosOffload,
+  ProjectPluginTargets,
+} from './project-plugin.ts';
 
 const BUILTIN_MODULES: Readonly<Record<string, () => Promise<unknown>>> = {
   local: () => import('@stim-cli/transport-local'),
@@ -18,6 +23,12 @@ const PROJECT_MEMBERS = [
   'doctor',
 ] as const satisfies readonly (keyof ProjectPluginIos)[];
 const REQUIRED_PROJECT_MEMBERS: readonly string[] = ['build', 'result'] satisfies readonly (keyof ProjectPluginIos)[];
+const ANDROID_MEMBERS = [
+  'variantProblem',
+  'build',
+  'result',
+  'doctor',
+] as const satisfies readonly (keyof ProjectPluginAndroid)[];
 const OFFLOAD_MEMBERS = [
   'plan',
   'check',
@@ -82,6 +93,19 @@ function isMember(value: unknown): value is Member {
 
 function reason(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).split('\n')[0]?.trim() || 'unknown error';
+}
+
+function buildToolMetadata(target: 'ios' | 'android', buildTool: unknown): { buildTool?: string } {
+  if (buildTool === undefined) return {};
+  if (
+    typeof buildTool !== 'string' ||
+    !buildTool ||
+    buildTool.length > 40 ||
+    buildTool !== buildTool.trim() ||
+    /\p{C}/u.test(buildTool)
+  )
+    throw new Error(`${target}.buildTool is not one line of 1 to 40 characters with no surrounding space`);
+  return { buildTool };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -165,7 +189,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
     moduleCapabilities: string[];
     idMember: string;
     hostMembers: string[];
-    project?: { id: string; root: string; signal: AbortSignal; topLevel?: true };
+    project?: { id: string; root: string; signal: AbortSignal; topLevel?: true; target?: 'android' };
   };
   const post = (reply: KitReply) => port.postMessage(reply);
   const host = hostMembers.length > 0 ? hostProxy(port, hostMembers) : null;
@@ -211,6 +235,20 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       }
       projectMetadata = {};
       instance = made;
+    } else if (project?.target === 'android') {
+      const android = isRecord(made) ? made.android : undefined;
+      if (!isRecord(android)) throw new Error('returned no android object');
+      for (const name of ANDROID_MEMBERS) {
+        const method = android[name];
+        if (isMember(method)) projectMethods.set(name, method);
+        else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`android has no ${name}() function`);
+        else if (method !== undefined) throw new Error(`android.${name} is not a function`);
+      }
+      const doctor = isRecord(made) ? made.doctor : undefined;
+      if (isMember(doctor)) projectMethods.set(TOP_LEVEL_DOCTOR, doctor.bind(made));
+      else if (doctor !== undefined) projectMethods.set(TOP_LEVEL_DOCTOR, notAFunction('doctor'));
+      projectMetadata = buildToolMetadata('android', android.buildTool);
+      instance = android;
     } else if (project) {
       const ios = isRecord(made) ? made.ios : undefined;
       if (!isRecord(ios)) throw new Error('returned no ios object');
@@ -234,19 +272,9 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
       const { cacheIneligible } = ios;
       if (cacheIneligible !== undefined && typeof cacheIneligible !== 'string')
         throw new Error('ios.cacheIneligible is not a string');
-      const { buildTool } = ios;
-      if (
-        buildTool !== undefined &&
-        (typeof buildTool !== 'string' ||
-          !buildTool ||
-          buildTool.length > 40 ||
-          buildTool !== buildTool.trim() ||
-          /\p{C}/u.test(buildTool))
-      )
-        throw new Error('ios.buildTool is not one line of 1 to 40 characters with no surrounding space');
       projectMetadata = {
         ...(cacheIneligible === undefined ? {} : { cacheIneligible }),
-        ...(buildTool === undefined ? {} : { buildTool }),
+        ...buildToolMetadata('ios', ios.buildTool),
       };
       instance = ios;
     } else {

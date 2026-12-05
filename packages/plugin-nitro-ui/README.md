@@ -11,8 +11,15 @@ The plugin runs `nitro-ui prepare` with the first `bun` on `PATH`, then
 `ios/NitroUI.xcodeproj` and `NitroUI`) into `.nitro/build`, as `nitro-ui ios`
 does. `--configuration` takes `Debug`, the default, or `Release`. A Debug
 build launches without a dev server, so it shows NitroUI's server list; Stim
-does not run `nitro-ui start` yet. Stim caches no NitroUI build, and `stim
-android` answers that the plugin builds for iOS only.
+does not run `nitro-ui start` yet.
+
+`stim android` builds the app for the workspace's own emulator and launches
+it. The plugin runs `nitro-ui prepare`, then the Gradle wrapper of the Android
+project `app.json` names (by default `android/`) with the task
+`:app:record<Variant>NitroUIApk`, as `nitro-ui android` does, and installs the
+APK that `.nitro/android/apks/<variant>.json` lists. A Debug build covers the
+emulator's ABI only; `--variant release` builds every ABI NitroUI supports. A
+Debug build also launches without a dev server. Stim caches no NitroUI build.
 
 `stim doctor` reports an app whose dependencies are not installed and a `bun`
 on `PATH` too old for `nitro-ui prepare`.

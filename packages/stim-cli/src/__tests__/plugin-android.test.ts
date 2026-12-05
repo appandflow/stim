@@ -1,9 +1,20 @@
 import { withAmbientContext } from '@stim-cli/core';
+import { workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { buildAndroidOperation } from '../commands/android/build.ts';
+import { readAndroidBuildPlan } from '../commands/android/next-build.ts';
 import { startsWithoutLookup } from '../integrations/plugin-android.ts';
 import { androidBuildToolName } from '../devices/android.ts';
 import { getExecutor, resetExecutor, setExecutor, type Executor } from '../exec.ts';
@@ -179,10 +190,100 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
+test.each(['remote-only', 'builder.example.ts.net'])(
+  'a plan with --remote-build %s refuses, since a plugin build never leaves this machine',
+  async (remoteBuild) => {
+    const context = testContext({ cwd: root, projectRoot: root });
+    const plan = await withAmbientContext(context, () => readAndroidBuildPlan(context, { remoteBuild }));
+    expect(plan).toMatchObject({ refusal: { code: 'STIM_OFFLOAD_REFUSED' } });
+  },
+);
+
 test.each([
   ['win32', 'C:\\Godot\\Godot.EXE', true],
   ['win32', 'C:\\tools\\export.cmd', false],
   ['linux', '/usr/local/bin/godot', true],
 ] as const)('on %s a plugin build may start %s: %s', (platform, program, allowed) => {
   expect(startsWithoutLookup(program, platform)).toBe(allowed);
+});
+
+describe.skipIf(process.platform === 'win32')('a kinds.project 3 module that builds Android', () => {
+  const log = () => join(directory, 'module-input.json');
+
+  beforeEach(() => {
+    const dir = join(directory, 'stim-plugin-game');
+    write(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'stim-plugin-game',
+        stimPlugin: {
+          kinds: { project: 3 },
+          project: {
+            id: 'game',
+            name: 'Game',
+            markers: ['game.project'],
+            module: 'plugin.mjs',
+            targets: { android: {} },
+          },
+        },
+      }),
+    );
+    write(
+      join(dir, 'plugin.mjs'),
+      `import { existsSync, writeFileSync } from 'node:fs';
+export const createProjectPlugin = () => ({
+  android: {
+    buildTool: 'fixture-gradle',
+    variantProblem: (variant) => {
+      writeFileSync(${JSON.stringify(join(directory, 'variant-claimed'))}, String(existsSync(${JSON.stringify(workspaceNativeRunClaim(root))})));
+      return variant === 'staging' ? { message: 'No staging.', remedy: 'Use debug.' } : null;
+    },
+    build: ({ root, variant, release, abi, env }) => {
+      writeFileSync(${JSON.stringify(log())}, JSON.stringify({ variant, release, abi, ticket: env.STIM_ACCESS_TICKET ?? null }));
+      return { argv: [root + '/gradlew', 'assemble'], env };
+    },
+    result: ({ lines }) => ({ apk: 'out/app.apk', diagnostics: lines.filter((line) => line.startsWith('ERROR')) }),
+  },
+});
+`,
+    );
+    write(
+      join(root, 'gradlew'),
+      `#!/bin/sh\necho "$PWD $*" >> ran\nmkdir -p out\necho apk > out/app.apk\n[ -f fail ] || exit 0\necho 'ERROR: the export preset was not found' >&2\nexit 1\n`,
+    );
+    chmodSync(join(root, 'gradlew'), 0o755);
+    vi.stubEnv('STIM_ACCESS_TICKET', 'secret');
+  });
+
+  test('runs the argv build returns in the root and installs the APK result names, relative to the root', async () => {
+    const debug = await build();
+    expect(readFileSync(join(root, 'ran'), 'utf8')).toBe(`${root} assemble\n`);
+    expect(JSON.parse(readFileSync(log(), 'utf8'))).toEqual({
+      variant: null,
+      release: false,
+      abi: 'arm64-v8a',
+      ticket: null,
+    });
+    expect(readFileSync(join(directory, 'variant-claimed'), 'utf8')).toBe('true');
+    expect(debug).toMatchObject({ androidPackage: 'dev.example.game', cacheSkipped: true, cacheKey: null });
+    expect(readFileSync(debug.apkPath, 'utf8')).toBe('apk\n');
+  });
+
+  test('a build that exits non-zero fails with the diagnostics result returns, even when it names an APK', async () => {
+    write(join(root, 'fail'));
+    await expect(build()).rejects.toMatchObject({
+      code: 'STIM_BUILD_FAILED',
+      message: 'fixture-gradle exited with code 1.',
+      details: { diagnostics: ['ERROR: the export preset was not found'] },
+    });
+  });
+
+  test('a variant the module refuses fails before anything runs', async () => {
+    await expect(build('staging')).rejects.toMatchObject({
+      code: 'STIM_BAD_ARG',
+      message: 'No staging.',
+      remedy: 'Use debug.',
+    });
+    expect(existsSync(join(root, 'ran'))).toBe(false);
+  });
 });

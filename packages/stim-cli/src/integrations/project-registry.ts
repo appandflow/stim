@@ -27,15 +27,19 @@ interface ProjectMatch {
   // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a yielding match serves an operation only when no other match does
   yields?: boolean;
   iosModulePackage?: string;
+  /** The plugin package whose module builds Android, for a module-built Android target. */
+  androidModulePackage?: string;
   /** The match's `doctor` imports plugin code. */
   doctorLoadsModule?: boolean;
+  /** The match is an application without its module: it declares an Android or macOS build command. */
   recognizesWithoutIos?: boolean;
   iosModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
+  androidModuleRefusal?: { problem: ProjectProblem; nativeOwner?: string };
   ownedRoots?: readonly string[];
   /** `ownedRoots` stay this project's even when one holds a project of its own. */
   holdsOwnedRoots?: boolean;
   platforms(resolved: ResolvedProjectSettings): ProjectPlatform[];
-  android?(resolved: ResolvedProjectSettings): Promise<AndroidProject>;
+  android?(resolved: ResolvedProjectSettings, scope?: IosOperationScope): Promise<AndroidProject>;
   ios?(settings: SettingsObject, scope?: IosOperationScope): Promise<IosProject>;
   macos?(): Promise<MacosProject>;
   web?(): Promise<WebProject>;
@@ -56,7 +60,14 @@ export interface ProjectRegistry {
   projectProblem(root: string, operation: ProjectOperation, lexicalStart?: string | null): ProjectProblem | null;
   selectAndroid(
     root: string,
-  ): { id: string; load: (resolved: ResolvedProjectSettings) => Promise<AndroidProject> } | { problem: ProjectProblem };
+    lexicalStart?: string | null,
+  ):
+    | {
+        id: string;
+        androidModulePackage?: string;
+        load: (resolved: ResolvedProjectSettings, scope?: IosOperationScope) => Promise<AndroidProject>;
+      }
+    | { problem: ProjectProblem };
   selectIos(
     root: string,
     lexicalStart?: string | null,
@@ -120,6 +131,7 @@ function operationSelection(
     const { match } = providers[0]!;
     // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module iOS is admitted only outside built-in project folders
     if (operation === 'ios' && match.iosModuleRefusal) return { problem: match.iosModuleRefusal.problem };
+    if (operation === 'android' && match.androidModuleRefusal) return { problem: match.androidModuleRefusal.problem };
     return { match };
   }
   return {
@@ -131,11 +143,23 @@ function operationSelection(
   };
 }
 
-export function moduleIosProblem(root: string, plugin: string, lexicalStart: string = root): ProjectProblem | null {
-  return moduleIosRefusal(canonicalPath(root), plugin, lexicalStart)?.problem ?? null;
+type ModulePlatform = 'iOS' | 'Android';
+
+export function moduleIosProblem(
+  root: string,
+  plugin: string,
+  lexicalStart: string = root,
+  platform: ModulePlatform = 'iOS',
+): ProjectProblem | null {
+  return moduleIosRefusal(canonicalPath(root), plugin, lexicalStart, platform)?.problem ?? null;
 }
 
-function moduleIosRefusal(root: string, plugin: string, from: string): ProjectMatch['iosModuleRefusal'] {
+function moduleIosRefusal(
+  root: string,
+  plugin: string,
+  from: string,
+  platform: ModulePlatform = 'iOS',
+): ProjectMatch['iosModuleRefusal'] {
   try {
     const project = builtInProjectFolder(root, from);
     if (!project) return undefined;
@@ -143,7 +167,7 @@ function moduleIosRefusal(root: string, plugin: string, from: string): ProjectMa
       nativeOwner: project.nativeOwner,
       problem: {
         kind: 'not-an-app',
-        message: `The plugin ${plugin} cannot serve iOS at ${root}. Stim recognises this as ${project.type}.`,
+        message: `The plugin ${plugin} cannot serve ${platform} at ${root}. Stim recognises this as ${project.type}.`,
         remedy: 'Run the plugin from its own project folder.',
       },
     };
@@ -223,7 +247,8 @@ function doctorSelection(
         ? []
         : Promise.all(
             [...providers.values()].flatMap(({ match, operations: served }) =>
-              match.doctor && !(withoutModules && (match.iosModulePackage || match.doctorLoadsModule))
+              match.doctor &&
+              !(withoutModules && (match.iosModulePackage || match.androidModulePackage || match.doctorLoadsModule))
                 ? [match.doctor(served)]
                 : [],
             ),
@@ -235,12 +260,21 @@ function projectMatches(integrations: readonly ProjectIntegration[], root: strin
   return integrations.flatMap((integration) => {
     const match = integration.inspect(root, from);
     if (!match) return [];
-    const admission = match.iosModulePackage && moduleProjectAdmission(root, match.iosModulePackage, from, match);
+    const modulePackage = match.iosModulePackage ?? match.androidModulePackage;
+    const admission = modulePackage && moduleProjectAdmission(root, modulePackage, from, match);
+    const androidModuleRefusal =
+      admission &&
+      admission.iosModuleRefusal &&
+      match.androidModulePackage &&
+      moduleIosRefusal(canonicalPath(root), match.androidModulePackage, from, 'Android');
     return [
       {
         id: integration.id,
         ...match,
-        ...(admission && admission.iosModuleRefusal && { iosModuleRefusal: admission.iosModuleRefusal }),
+        ...(admission &&
+          admission.iosModuleRefusal &&
+          match.iosModulePackage && { iosModuleRefusal: admission.iosModuleRefusal }),
+        ...(androidModuleRefusal && { androidModuleRefusal }),
         ...(admission && admission.rootRefused && { root: false as const, application: false }),
       },
     ];
@@ -262,6 +296,15 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
             problem: {
               kind: 'not-an-app',
               message: `Stim cannot verify the supplied project path for the iOS plugin ${match.iosModulePackage}.`,
+              remedy:
+                'Upgrade the stim package in the SDK caller and pass the original project directory as projectRoot.',
+            },
+          };
+        if (match.androidModulePackage && !match.androidModuleRefusal)
+          match.androidModuleRefusal = {
+            problem: {
+              kind: 'not-an-app',
+              message: `Stim cannot verify the supplied project path for the Android plugin ${match.androidModulePackage}.`,
               remedy:
                 'Upgrade the stim package in the SDK caller and pass the original project directory as projectRoot.',
             },
@@ -316,8 +359,11 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
 
   function excludedNativeOwner(matches: ReturnType<typeof inspect>): string | undefined {
     if (matches.some((match) => match.root === 'explicit' && match.application)) return undefined;
-    const owner = matches.find((match) => !match.root && match.iosModuleRefusal?.nativeOwner)?.iosModuleRefusal
-      ?.nativeOwner;
+    const refusal = matches
+      .filter((match) => !match.root)
+      .map((match) => match.iosModuleRefusal ?? match.androidModuleRefusal)
+      .find((each) => each?.nativeOwner);
+    const owner = refusal?.nativeOwner;
     return owner && canonicalPath(owner);
   }
 
@@ -354,13 +400,16 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     return ownedRootProblem(root, matches) ?? operationProblem(root, matches, operation);
   }
 
-  function selectAndroid(from: string): ReturnType<ProjectRegistry['selectAndroid']> {
-    const { root, matches } = inspectRoot(from);
+  function selectAndroid(from: string, lexicalStart?: string | null): ReturnType<ProjectRegistry['selectAndroid']> {
+    const { root, matches } = inspectRoot(from, lexicalStart);
     const problem = ownedRootProblem(root, matches);
     if (problem) return { problem };
     const selected = operationSelection(root, matches, 'android');
     if ('problem' in selected) return selected;
-    if (selected.match.android) return { id: selected.match.id, load: selected.match.android };
+    if (selected.match.android) {
+      const { id, androidModulePackage, android: load } = selected.match;
+      return { id, ...(androidModulePackage && { androidModulePackage }), load };
+    }
     return {
       problem: {
         kind: 'not-an-app',
@@ -453,7 +502,10 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     const platforms = new Set(
       matches.flatMap((match) => {
         const detected = match.platforms(resolved);
-        return match.iosModuleRefusal ? detected.filter((platform) => platform !== 'ios') : detected;
+        return detected.filter(
+          (platform) =>
+            !(platform === 'ios' && match.iosModuleRefusal) && !(platform === 'android' && match.androidModuleRefusal),
+        );
       }),
     );
     const ordered: ProjectPlatform[] = ['ios', 'android', 'macos', 'web'];

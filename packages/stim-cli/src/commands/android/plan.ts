@@ -153,7 +153,9 @@ export interface AndroidBuildPlanDependencies {
   warn: (label: 'setting' | 'cache', message: string) => void;
   resolveCompilerCache?: typeof androidCompilerCache;
   resolveCacheProvider?: typeof resolveCacheProviderConfig;
-  variantProblem: (variant: string | null) => ReturnType<typeof productFlavorRefusal>;
+  variantProblem: (
+    variant: string | null,
+  ) => ReturnType<typeof productFlavorRefusal> | Promise<ReturnType<typeof productFlavorRefusal>>;
   detectExpo?: () => boolean;
 }
 
@@ -243,7 +245,7 @@ function androidCompilerCache({
   return { cas, optimizations: resolved, warning: `Warning: ${message}` };
 }
 
-export function resolveAndroidBuildPlan(
+export async function resolveAndroidBuildPlan(
   {
     settings,
     settingsContext,
@@ -260,7 +262,7 @@ export function resolveAndroidBuildPlan(
     variantProblem,
     detectExpo = () => detectIsExpo(settingsContext.projectPath),
   }: AndroidBuildPlanDependencies,
-): PlanResult<AndroidBuildPlan> {
+): Promise<PlanResult<AndroidBuildPlan>> {
   const root = settingsContext.projectPath;
   const [shapeError, ...moreShapeErrors] = settingShapeErrors(settings);
   if (shapeError) return fail('STIM_BAD_ARG', shapeError, SETTING_SHAPE_REMEDY, { lines: moreShapeErrors });
@@ -286,7 +288,7 @@ export function resolveAndroidBuildPlan(
   const cacheProviderError = cacheProviderSettingError(settings);
   if (cacheProviderError) warn('cache', `${cacheProviderError} Using the local cache.`);
   const variant = easProfile !== undefined ? 'debug' : resolveVariant(variantFlag, settings);
-  const flavorRefusal = variantProblem(variant);
+  const flavorRefusal = await variantProblem(variant);
   if (flavorRefusal) return fail(flavorRefusal.code, flavorRefusal.reason, flavorRefusal.remedy);
   const release = isReleaseVariant(variant);
   const cachePolicy = artifactCachePolicy(
@@ -370,7 +372,7 @@ export async function resolveAndroidRunPlan(
   if (shapeError) {
     return fail('STIM_BAD_ARG', shapeError, SETTING_SHAPE_REMEDY, { lines: moreShapeErrors });
   }
-  const plannedBuild = resolveAndroidBuildPlan(
+  const plannedBuild = await resolveAndroidBuildPlan(
     { settings, settingsContext, env, easProfile, variant: variantFlag, buildCache: requestedBuildCache },
     { warn, runtimeKind, resolveCompilerCache, resolveCacheProvider, variantProblem, detectExpo },
   );

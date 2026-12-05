@@ -35,6 +35,7 @@ import { resolveAndroidBuildPlan } from './plan.ts';
 import { finishAndroidUpload, persistLastBuild } from './result.ts';
 import type { AndroidRecord } from './types.ts';
 import type { AndroidArtifactContext } from '../../integrations/android-project.ts';
+import { withIosOperationScope, type IosOperationScope } from '../../integrations/ios-operation-scope.ts';
 
 export type AndroidBuildOptions = Omit<Extract<PlatformBuildOptions, { platform: 'android' }>, 'platform'> & {
   /** Downloads this EAS profile's completed development build instead of compiling; not part of the Desktop transport. */
@@ -69,9 +70,29 @@ export async function buildAndroidOperation(
     artifactScope?: AndroidArtifactContext['artifactScope'];
     cachePolicy?: { read: boolean; write: boolean; remote: boolean };
   } = {},
+  lexicalStart?: string | null,
+): Promise<AndroidBuildFacts> {
+  return withIosOperationScope(context, (scope) =>
+    buildAndroidInScope(context, root, options, { artifactScope, cachePolicy }, lexicalStart, scope),
+  );
+}
+
+async function buildAndroidInScope(
+  context: StimContext,
+  root: string,
+  options: AndroidBuildOptions,
+  {
+    artifactScope,
+    cachePolicy,
+  }: {
+    artifactScope?: AndroidArtifactContext['artifactScope'];
+    cachePolicy?: { read: boolean; write: boolean; remote: boolean };
+  },
+  lexicalStart: string | null | undefined,
+  scope: IosOperationScope,
 ): Promise<AndroidBuildFacts> {
   const note = (line: string) => context.output('stderr', `${line}\n`);
-  const selected = projectRegistry.selectAndroid(root);
+  const selected = projectRegistry.selectAndroid(root, lexicalStart);
   if ('problem' in selected)
     throw Object.assign(new Error(selected.problem.message), {
       code: 'STIM_NO_PROJECT',
@@ -81,35 +102,35 @@ export async function buildAndroidOperation(
     env: context.env,
     signal: runCancellationSignal(context) ?? context.signal,
   });
-  const integration = await selected.load({ context: settingsContext, settings });
   const phase = (label: unknown, line: string) => note(phaseLine(label, line));
-  const plan = resolveAndroidBuildPlan(
-    {
-      settings,
-      settingsContext,
-      env: context.env,
-      easProfile: options.easProfile,
-      variant: options.variant ?? null,
-      buildCache: options.buildCache !== false,
-    },
-    {
-      warn: phase,
-      runtimeKind: integration.runtimeKind,
-      variantProblem: integration.variantProblem,
-      detectExpo: () => integration.isExpo,
-    },
-  );
-  if (!plan.ok) throw Object.assign(new Error(plan.message), plan, { details: { lines: plan.lines } });
+  const loadAndPlan = async () => {
+    const integration = await selected.load({ context: settingsContext, settings }, scope);
+    const plan = await resolveAndroidBuildPlan(
+      {
+        settings,
+        settingsContext,
+        env: context.env,
+        easProfile: options.easProfile,
+        variant: options.variant ?? null,
+        buildCache: options.buildCache !== false,
+      },
+      {
+        warn: phase,
+        runtimeKind: integration.runtimeKind,
+        variantProblem: integration.variantProblem,
+        detectExpo: () => integration.isExpo,
+      },
+    );
+    if (!plan.ok) throw Object.assign(new Error(plan.message), plan, { details: { lines: plan.lines } });
+    return { integration, plan };
+  };
+  const builtIn = selected.androidModulePackage ? null : await loadAndPlan();
   const placement = resolveBuildPlacement(options.remoteBuild);
   if (placement.failure) throw Object.assign(new Error(placement.failure.message), placement.failure);
   if (options.abi !== undefined && !['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64', 'all'].includes(options.abi))
     throw Object.assign(new Error('Android build abi must be arm64-v8a, armeabi-v7a, x86, x86_64 or all.'), {
       code: 'STIM_BAD_ARG',
     });
-  const abi =
-    options.abi === 'all'
-      ? null
-      : (options.abi ?? (plan.plan.build.targetAbiOnly && !plan.plan.build.release ? hostSystemImageArch() : null));
   await ensureWorkspaceStorageSafely(root, { note });
   return withDrainingCancellation(context, context.signal, () =>
     withNativeBuildRun(
@@ -117,6 +138,12 @@ export async function buildAndroidOperation(
       root,
       { command: 'build', platform: 'android' },
       async (claim) => {
+        const { integration, plan } = builtIn ?? (await loadAndPlan());
+        const abi =
+          options.abi === 'all'
+            ? null
+            : (options.abi ??
+              (plan.plan.build.targetAbiOnly && !plan.plan.build.release ? hostSystemImageArch() : null));
         await withConfigLockAsync(() => {
           if (!getProject(root)) upsertProject(root, {});
         });

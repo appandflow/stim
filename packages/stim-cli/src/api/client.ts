@@ -51,6 +51,7 @@ import { runMacos } from '../commands/macos.ts';
 import { runWeb } from '../commands/web.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { readAndroidBuildPlan } from '../commands/android/next-build.ts';
+import { isProjectPluginFailure } from '../integrations/ios-operation-scope.ts';
 import { planMacos } from '../macos/plan.ts';
 import { releaseWorkspaceLeasesAsync } from '../engine/device-lease.ts';
 import { validateDeviceSlot } from '../devices/device-slots.ts';
@@ -348,10 +349,22 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
               remedy: 'Pass platform ios, android or macos.',
             });
           const selectors = { slot: validateDeviceSlot(request.slot) };
-          const result =
+          const result = await (
             request.platform === 'ios'
-              ? await readIosBuildPlan(context, selectors, undefined, lexicalStart)
-              : await readAndroidBuildPlan(context, selectors);
+              ? readIosBuildPlan(context, selectors, undefined, lexicalStart)
+              : readAndroidBuildPlan(context, selectors, {}, lexicalStart)
+          ).catch((error: unknown) => {
+            if (!(error instanceof Error) || !isProjectPluginFailure(error) || context.signal.aborted) throw error;
+            const text = (key: string) => {
+              const value: unknown = Reflect.get(error, key);
+              return typeof value === 'string' ? value : null;
+            };
+            throw new StimError({
+              code: text('code') ?? 'STIM_NO_PROJECT',
+              message: error.message,
+              remedy: text('remedy'),
+            });
+          });
           context.signal.throwIfAborted();
           if ('platform' in result) return result;
           throw new StimError({ ...result.refusal, details: { lines: result.lines } });
@@ -960,7 +973,7 @@ async function build(
     case 'ios':
       return { platform: 'ios', facts: await buildIosOperation(context, root, options, lexicalStart) };
     case 'android':
-      return { platform: 'android', facts: await buildAndroidOperation(context, root, options) };
+      return { platform: 'android', facts: await buildAndroidOperation(context, root, options, {}, lexicalStart) };
     case 'macos':
       return { platform: 'macos', facts: await buildMacosOperation(context, root, options) };
     default:
@@ -1012,7 +1025,7 @@ async function run(
       return { platform: 'ios', facts: result.facts };
     }
     case 'android': {
-      const result = await runAndroidOperation(context, root, options);
+      const result = await runAndroidOperation(context, root, options, lexicalStart);
       if (!result.ok || !result.facts)
         throw new StimError({
           code: result.error?.code ?? 'STIM_RUN_FAILED',

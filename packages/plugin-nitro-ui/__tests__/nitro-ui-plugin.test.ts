@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
+import type { ProjectPluginAndroid, ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
 import type * as NitroUiPlugin from '../src/nitro-ui-plugin.ts';
 
 const built = (file: string) => import(new URL(`../dist/${file}`, import.meta.url).href);
@@ -44,6 +44,12 @@ function host(): ProjectPluginHost {
 const ios = (): ProjectPluginIos => {
   const plugin = createProjectPlugin(host()).ios;
   if (!plugin) throw new Error('no ios target');
+  return plugin;
+};
+
+const android = (): ProjectPluginAndroid => {
+  const plugin = createProjectPlugin(host()).android;
+  if (!plugin) throw new Error('no android target');
   return plugin;
 };
 
@@ -267,23 +273,142 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     rmSync(join(app, 'node_modules'), { recursive: true });
   };
 
-  test.skipIf(process.platform === 'darwin')('doctor checks nothing where the plugin builds nothing', async () => {
-    breakSetup();
+  test('doctor names a Bun before 1.3.6 and a missing install, and runs no bunfig.toml preload', async () => {
+    writeFileSync(join(app, 'bunfig.toml'), 'preload = ["./pre.ts"]\n');
+    bun('1.3.6');
     expect(await doctor()).toEqual([]);
+    breakSetup();
+    expect(await doctor()).toMatchObject([
+      { code: 'nitro-ui-install', fix: 'bun install' },
+      { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.5 at ${join(bin, 'bun')}`) },
+    ]);
+    expect(existsSync(join(root, 'preloaded'))).toBe(false);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the NitroUI Android build', () => {
+  /** The `.nitro/android/apks/<variant>.json` that `record<Variant>NitroUIApk` writes. */
+  function recorded(variant: string, ...elements: { apk: string; abi?: string }[]): void {
+    mkdirSync(join(app, '.nitro', 'android', 'apks'), { recursive: true });
+    writeFileSync(
+      join(app, '.nitro', 'android', 'apks', `${variant}.json`),
+      JSON.stringify({
+        applicationId: 'com.example.shop',
+        elements: elements.map(({ apk, abi }) => ({
+          outputFile: join(root, apk),
+          filters: abi ? [{ type: 'ABI', identifier: abi }] : [],
+        })),
+      }),
+    );
+  }
+
+  test.each([
+    [
+      'a Debug build for the emulator ABI runs the app.json debug variant task',
+      { project: 'native', module: 'shop', debugVariant: 'freeDebug' },
+      { variant: null, release: false, abi: 'x86_64' },
+      ['native', ':shop:recordFreeDebugNitroUIApk', '-PnitroUIAbis=x86_64'],
+    ],
+    [
+      'a release build covers every ABI',
+      {},
+      { variant: 'release', release: true, abi: null },
+      ['android', ':app:recordReleaseNitroUIApk'],
+    ],
+  ])('%s, after nitro-ui prepare', async (_name, config, input, [project, ...args]) => {
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', android: config }));
+    const run = await android().build({ root: app, ...input, env: env() });
+    expect(readFileSync(join(root, 'prepared'), 'utf8').trim()).toBe(
+      `${join(app, 'node_modules', 'nitro-ui-cli', 'src', 'bin.js')} prepare`,
+    );
+    expect(run.argv).toEqual([join(app, project ?? '', 'gradlew'), '-p', join(app, project ?? ''), ...args]);
   });
 
-  test.skipIf(process.platform !== 'darwin')(
-    'doctor names a Bun before 1.3.6 and a missing install, and runs no bunfig.toml preload',
-    async () => {
-      writeFileSync(join(app, 'bunfig.toml'), 'preload = ["./pre.ts"]\n');
-      bun('1.3.6');
-      expect(await doctor()).toEqual([]);
-      breakSetup();
-      expect(await doctor()).toMatchObject([
-        { code: 'nitro-ui-install', fix: 'bun install' },
-        { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.5 at ${join(bin, 'bun')}`) },
-      ]);
-      expect(existsSync(join(root, 'preloaded'))).toBe(false);
-    },
-  );
+  test('an emulator ABI NitroUI does not build fails before prepare', async () => {
+    await expect(
+      android().build({ root: app, variant: null, release: false, abi: 'armeabi-v7a', env: env() }),
+    ).rejects.toThrow('NitroUI builds only arm64-v8a and x86_64');
+    expect(existsSync(join(root, 'prepared'))).toBe(false);
+  });
+
+  test.each([
+    ['the universal APK for the emulator ABI', 'x86_64', [{ apk: 'universal.apk' }], 'universal.apk'],
+    [
+      'the split APK for the emulator ABI',
+      'x86_64',
+      [
+        { apk: 'arm.apk', abi: 'arm64-v8a' },
+        { apk: 'x86.apk', abi: 'x86_64' },
+      ],
+      'x86.apk',
+    ],
+    [
+      'no APK for every ABI when the build split them',
+      null,
+      [
+        { apk: 'arm.apk', abi: 'arm64-v8a' },
+        { apk: 'x86.apk', abi: 'x86_64' },
+      ],
+      null,
+    ],
+    ['no APK when the build recorded none', 'x86_64', null, null],
+  ] as const)('a successful build names %s', async (_name, abi, elements, apk) => {
+    const plugin = android();
+    await plugin.build({ root: app, variant: null, release: false, abi, env: env() });
+    if (elements) recorded('debug', ...elements);
+    const result = await plugin.result({ lines: ['BUILD SUCCESSFUL in 9s'], exitCode: 0, error: null });
+    expect(result.apk).toBe(apk && join(root, apk));
+    expect(result.diagnostics).toHaveLength(apk ? 0 : 1);
+  });
+
+  test('a failed build names no APK and reports what Gradle says went wrong', async () => {
+    const plugin = android();
+    await plugin.build({ root: app, variant: null, release: false, abi: 'x86_64', env: env() });
+    recorded('debug', { apk: 'stale.apk' });
+    const lines = [
+      'FAILURE: Build failed with an exception.',
+      '',
+      '* What went wrong:',
+      'NDK not found.',
+      '',
+      '* Try:',
+    ];
+    expect(await plugin.result({ lines, exitCode: 1, error: null })).toEqual({
+      apk: null,
+      diagnostics: ['NDK not found.'],
+    });
+  });
+
+  test('the Android doctor names an NDK the app module pins that the SDK lacks', async () => {
+    const sdk = join(root, 'sdk');
+    vi.stubEnv('ANDROID_HOME', sdk);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', android: { module: 'shop' } }));
+    mkdirSync(join(app, 'android', 'shop'), { recursive: true });
+    writeFileSync(join(app, 'android', 'shop', 'build.gradle.kts'), 'android {\n  ndkVersion = "29.0.14206865"\n}\n');
+    const codes = async () => ((await android().doctor?.()) ?? []).flatMap((finding) => finding.code ?? []);
+    expect(await codes()).toEqual(['nitro-ui-ndk']);
+    mkdirSync(join(sdk, 'ndk', '29.0.14206865'), { recursive: true });
+    expect(await codes()).toEqual([]);
+    const local = join(root, 'local sdk');
+    writeFileSync(join(app, 'android', 'local.properties'), `sdk.dir=${local.replaceAll(':', '\\:')}\n`);
+    expect(await android().doctor?.()).toContainEqual(
+      expect.objectContaining({
+        code: 'nitro-ui-ndk',
+        fix: `sdkmanager --sdk_root="${local}" --install "ndk;29.0.14206865"`,
+      }),
+    );
+    mkdirSync(join(local, 'ndk', '29.0.14206865'), { recursive: true });
+    expect(await codes()).toEqual([]);
+  });
+
+  test.each([
+    [null, true],
+    ['freeRelease', true],
+    ['free-release', false],
+  ])('variant %s builds: %s', async (variant, builds) => {
+    expect((await android().variantProblem?.(variant)) === null).toBe(builds);
+  });
 });

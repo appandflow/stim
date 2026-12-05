@@ -35,6 +35,7 @@ import {
 import { freshProjectPlugins, isStimInstalled, pluginProjectAt, type ProjectPluginEntry } from './plugin-projects.ts';
 import { bundledProjectIds } from './projects.ts';
 import type { IosPlugin, IosPluginOffload, IosPluginSource } from './plugin-ios.ts';
+import type { AndroidPlugin, AndroidPluginSource } from './plugin-android.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 
 const LOAD_TIMEOUT_MS = 30_000;
@@ -62,8 +63,12 @@ function reason(error: unknown): string {
 
 type FailureKind = 'manifest' | 'module' | { member: string };
 
-/** The name a plugin author knows the worker member `member` by. */
-const memberName = (member: string) => (member === TOP_LEVEL_DOCTOR ? 'doctor' : `ios.${member}`);
+/** The platform target whose members a project worker serves. */
+type ModuleTarget = 'ios' | 'android';
+
+/** The name a plugin author knows the worker member `member` of `target` by. */
+const memberName = (member: string, target: ModuleTarget = 'ios') =>
+  member === TOP_LEVEL_DOCTOR ? 'doctor' : `${target}.${member}`;
 
 /** What to do about a plugin Stim installed that fails: update or remove it, since its files are not the user's to fix. */
 const installedRemedy = (plugin: PluginMatch): string =>
@@ -71,7 +76,13 @@ const installedRemedy = (plugin: PluginMatch): string =>
     ? `Update the plugin with stim plugin update ${plugin.package}, or remove it with stim plugin remove ${plugin.package}.`
     : 'Update Stim with stim engine update, or remove the plugin from the machine setting plugins.';
 
-function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKind = 'manifest'): Error {
+function failure(
+  plugin: PluginMatch,
+  root: string,
+  why: string,
+  kind: FailureKind = 'manifest',
+  target: ModuleTarget = 'ios',
+): Error {
   return Object.assign(
     new Error(`The plugin ${plugin.package} cannot serve the ${plugin.project.name} project at ${root}: ${why}.`),
     {
@@ -80,9 +91,9 @@ function failure(plugin: PluginMatch, root: string, why: string, kind: FailureKi
       remedy: isStimInstalled(plugin)
         ? installedRemedy(plugin)
         : typeof kind === 'object'
-          ? `Fix ${memberName(kind.member)}() in the plugin at ${plugin.dir}, then retry.`
+          ? `Fix ${memberName(kind.member, target)}() in the plugin at ${plugin.dir}, then retry.`
           : kind === 'module'
-            ? `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor --platform ios in ${root} to check that it loads.`
+            ? `Fix ${plugin.project.module ?? 'the module'} in the plugin at ${plugin.dir}, then run stim doctor --platform ${target} in ${root} to check that it loads.`
             : `Fix the plugin at ${plugin.dir} (stim plugin test ${plugin.dir} checks its package.json), then retry.`,
     },
   );
@@ -247,10 +258,11 @@ function memberCall(
   worker: KitWorker,
   fail: (why: string, kind: FailureKind) => Error,
   invoke: ReturnType<typeof execHost>['invoke'],
+  target: ModuleTarget = 'ios',
 ): MemberCall {
   return async (member, args, valid, fallback) => {
     if (fallback && !worker.members.includes(member)) return fallback();
-    const name = memberName(member);
+    const name = memberName(member, target);
     const value = await invoke(async () => {
       try {
         return await worker.call(member, ...args);
@@ -376,6 +388,50 @@ function checkedIos(
   };
 }
 
+function checkedAndroid(
+  keepsCodes: boolean,
+  call: MemberCall,
+  fail: (why: string, kind: FailureKind) => Error,
+): AndroidPlugin {
+  return {
+    variantProblem: (variant) =>
+      call(
+        'variantProblem',
+        [variant],
+        (value) => value === null || isProblem(value),
+        () => null,
+      ),
+    build: async (input) => {
+      const built = await call(
+        'build',
+        [{ ...input, env: moduleEnv(input.env) }],
+        (value): value is Awaited<ReturnType<AndroidPlugin['build']>> =>
+          isJsonObject(value) &&
+          Array.isArray(value.argv) &&
+          value.argv.length > 0 &&
+          value.argv.every(isString) &&
+          isEnv(value.env),
+      );
+      if (!isAbsolute(built.argv[0]))
+        throw fail(`its android.build() returned the program ${JSON.stringify(built.argv[0])}, not an absolute path`, {
+          member: 'build',
+        });
+      return built;
+    },
+    result: (run) =>
+      call(
+        'result',
+        [run],
+        (value): value is Awaited<ReturnType<AndroidPlugin['result']>> =>
+          isJsonObject(value) &&
+          (value.apk === null || isString(value.apk)) &&
+          Array.isArray(value.diagnostics) &&
+          value.diagnostics.every(isString),
+      ),
+    doctor: () => doctorFindings(call, 'doctor', keepsCodes),
+  };
+}
+
 function localOnly(unsupported: string): IosPluginOffload {
   return {
     plan: () => ({ unsupported }),
@@ -451,12 +507,64 @@ function moduleOffload(name: string, call: MemberCall): IosPluginOffload {
 /** A module's iOS source, with its top-level `doctor` called in the same worker, and whether that worker has ended. */
 type ModuleIosSource = IosPluginSource & { topLevelDoctor(): Promise<Finding[]>; ended(): boolean };
 
+/** A module's Android source, with its top-level `doctor` called in the same worker, and whether that worker has ended. */
+type ModuleAndroidSource = AndroidPluginSource & { topLevelDoctor(): Promise<Finding[]>; ended(): boolean };
+
 interface Opened {
   dir: string;
   module: string;
   version: string;
   name: string;
   integrity: string | null;
+}
+
+/** Starts the module of `plugin` for `target` in a worker that `scope` ends, with its members checked by `call`. */
+async function openProjectWorker(
+  plugin: PluginMatch,
+  root: string,
+  scope: IosOperationScope,
+  fail: (why: string, kind?: FailureKind) => Error,
+  select: () => Opened,
+  deadline: number,
+  target: ModuleTarget,
+): Promise<Opened & { worker: KitWorker; call: MemberCall }> {
+  const { context } = scope;
+  const runSignal = runCancellationSignal(context);
+  const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
+  const { exec, invoke, dispose, checkCleanup } = execHost(root, context, signal, true);
+  let started: ReturnType<typeof startKitWorker> | undefined;
+  const opening = invoke(async () => {
+    const opened = select();
+    const found = containedModule(opened.dir, opened.module);
+    if ('error' in found) throw fail(found.error);
+
+    started = startKitWorker({
+      href: pathToFileURL(found.file).href,
+      factory: 'createProjectPlugin',
+      env: moduleEnv(context.env),
+      project: {
+        id: plugin.project.id,
+        root,
+        signal,
+        memberTimeoutMs: () => until(deadline, LOAD_TIMEOUT_MS),
+        ...(target === 'android' ? { target } : {}),
+      },
+      host: { exec },
+      disposeHost: dispose,
+      timeoutMs: until(deadline, LOAD_TIMEOUT_MS),
+    });
+    return { ...opened, worker: await started };
+  });
+  scope.own(async () => {
+    const worker = await started;
+    if (worker && !('unavailable' in worker)) await worker.terminate();
+    checkCleanup();
+  });
+  const { worker, ...opened } = await opening;
+  if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
+  if (!worker.project)
+    throw fail(`the worker returned no ${target === 'ios' ? 'iOS' : 'Android'} project metadata`, 'module');
+  return { ...opened, worker, call: memberCall(worker, fail, invoke, target) };
 }
 
 async function openPluginIos(
@@ -467,36 +575,15 @@ async function openPluginIos(
   select: () => Opened,
   deadline = Infinity,
 ): Promise<ModuleIosSource> {
-  const { context } = scope;
-  const runSignal = runCancellationSignal(context);
-  const signal = runSignal ? AbortSignal.any([context.signal, runSignal]) : context.signal;
-  const { exec, invoke, dispose, checkCleanup } = execHost(root, context, signal, true);
-  let started: ReturnType<typeof startKitWorker> | undefined;
-  const opening = invoke(async () => {
-    const { dir, module, version, name, integrity } = select();
-    const found = containedModule(dir, module);
-    if ('error' in found) throw fail(found.error);
-
-    started = startKitWorker({
-      href: pathToFileURL(found.file).href,
-      factory: 'createProjectPlugin',
-      env: moduleEnv(context.env),
-      project: { id: plugin.project.id, root, signal, memberTimeoutMs: () => until(deadline, LOAD_TIMEOUT_MS) },
-      host: { exec },
-      disposeHost: dispose,
-      timeoutMs: until(deadline, LOAD_TIMEOUT_MS),
-    });
-    return { worker: await started, module, version, name, integrity };
-  });
-  scope.own(async () => {
-    const worker = await started;
-    if (worker && !('unavailable' in worker)) await worker.terminate();
-    checkCleanup();
-  });
-  const { worker, module, version, name, integrity } = await opening;
-  if ('unavailable' in worker) throw fail(worker.unavailable, 'module');
-  if (!worker.project) throw fail('the worker returned no iOS project metadata', 'module');
-  const call = memberCall(worker, fail, invoke);
+  const { worker, call, module, version, name, integrity } = await openProjectWorker(
+    plugin,
+    root,
+    scope,
+    fail,
+    select,
+    deadline,
+    'ios',
+  );
   const keepsCodes = isStimInstalled(plugin);
   return {
     id: plugin.project.id,
@@ -504,10 +591,10 @@ async function openPluginIos(
     package: plugin.package,
     version,
     ...(integrity === null ? {} : { integrity }),
-    buildTool: worker.project.buildTool ?? module,
+    buildTool: worker.project?.buildTool ?? module,
     ios: checkedIos(
       keepsCodes,
-      worker.project.cacheIneligible ??
+      worker.project?.cacheIneligible ??
         `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
       call,
       fail,
@@ -586,6 +673,56 @@ export async function loadPluginIos(
     },
     deadline,
   );
+}
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a module-built Android target loads like iOS, outside built-in project folders
+export async function loadPluginAndroid(
+  plugin: PluginMatch,
+  root: string,
+  scope?: IosOperationScope,
+  lexicalStart: string = root,
+  deadline: number = Infinity,
+): Promise<ModuleAndroidSource> {
+  const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind, 'android');
+  if (!scope) throw fail('an Android operation is required to run its module');
+  const { worker, call, module, name } = await openProjectWorker(
+    plugin,
+    root,
+    scope,
+    fail,
+    () => {
+      const problem = moduleIosProblem(root, plugin.package, lexicalStart, 'Android');
+      if (problem)
+        throw Object.assign(new Error(problem.message), {
+          code: 'STIM_NO_PROJECT',
+          projectPluginFailure: true,
+          remedy: problem.remedy,
+        });
+      const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true, target: 'android' });
+      const path = current?.project.module;
+      if (!current || path === undefined || current.project.targets?.android?.build || !samePlugin(current, plugin))
+        throw fail('the Android project selection changed; select the project again');
+      return {
+        dir: current.dir,
+        module: path,
+        version: current.version,
+        name: current.project.name,
+        integrity: current.install?.record.integrity ?? null,
+      };
+    },
+    deadline,
+    'android',
+  );
+  const keepsCodes = isStimInstalled(plugin);
+  return {
+    id: plugin.project.id,
+    name,
+    package: plugin.package,
+    buildTool: worker.project?.buildTool ?? module,
+    android: checkedAndroid(keepsCodes, call, fail),
+    topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
+    ended: () => worker.ended,
+  };
 }
 
 type JobPlugin = PluginMatch & { version: string };
@@ -776,10 +913,14 @@ function pluginIosDoctorFor(
   lexicalStart: string,
 ): Pick<ProjectDoctor, 'offloadTargets'> & {
   inspect(context: Parameters<ProjectDoctor['inspect']>[0], deadline: number): Promise<Finding[]>;
+  ranTopLevel(): boolean;
 } {
   let planned: { source: IosPluginSource; plan: Parameters<typeof pluginOffloadTarget>[2] } | null = null;
+  let topLevelRan = false;
   return {
+    ranTopLevel: () => topLevelRan,
     async inspect(context, deadline) {
+      topLevelRan = false;
       if (context.options.platform === 'android') return [];
       return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
         const findings: Finding[] = [];
@@ -787,6 +928,7 @@ function pluginIosDoctorFor(
         try {
           if (late()) return findings;
           let source = await loadPluginIos(plugin, root, scope, lexicalStart, deadline);
+          topLevelRan = true;
           findings.push(...(await source.topLevelDoctor()));
           if (late()) return findings;
           // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a top-level doctor that ends the worker leaves the iOS checks to a new one
@@ -814,6 +956,37 @@ function pluginIosDoctorFor(
         : null;
     },
   };
+}
+
+/**
+ * The Android doctor of `plugin`, whose module builds Android: `android.doctor` in its Android worker, after the
+ * top-level `doctor` when `withTopLevel`, with a new worker for `android.doctor` when the top-level call ended the first.
+ */
+async function pluginAndroidDoctor(
+  plugin: PluginMatch,
+  root: string,
+  lexicalStart: string,
+  context: Parameters<ProjectDoctor['inspect']>[0],
+  deadline: number,
+  withTopLevel: boolean,
+): Promise<Finding[]> {
+  return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
+    const findings: Finding[] = [];
+    const late = () => performance.now() >= deadline && findings.push(outOfTime(plugin)) > 0;
+    try {
+      if (late()) return findings;
+      let source = await loadPluginAndroid(plugin, root, scope, lexicalStart, deadline);
+      if (withTopLevel) {
+        findings.push(...(await source.topLevelDoctor()));
+        if (late()) return findings;
+        if (source.ended()) source = await loadPluginAndroid(plugin, root, scope, lexicalStart, deadline);
+      }
+      findings.push(...(await source.android.doctor()));
+    } catch (error) {
+      findings.push(failureFinding(`The plugin ${plugin.package} cannot load`, error));
+    }
+    return findings;
+  });
 }
 
 /** The findings of `plugin`'s top-level `doctor`, in a fresh worker; none in a built-in project folder or without the member. */
@@ -860,14 +1033,18 @@ async function topLevelFindings(
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- doctor loads a module only for the plugins serving the operations it checks
 /**
  * The doctor of a plugin project at `root`: `ios`, the plugin serving iOS when the doctor checks iOS, runs its top-level
- * `doctor` and `ios.doctor` in its iOS worker; `topLevel`, another plugin selected for the doctor's Android or macOS
- * `operations`, runs its top-level `doctor` in a worker of its own.
+ * `doctor` and `ios.doctor` in its iOS worker; `android`, the plugin whose module builds Android when the doctor checks
+ * Android, runs `android.doctor` in its Android worker, after the top-level `doctor` when the iOS worker did not load
+ * and run it;
+ * `topLevel`, another plugin selected for the doctor's Android or macOS `operations`, runs its top-level `doctor` in a
+ * worker of its own.
  */
 export function pluginDoctorFor(
   ios: PluginMatch | null,
   topLevel: { plugin: PluginMatch; operations: readonly ('android' | 'macos')[] } | null,
   root: string,
   lexicalStart: string,
+  android: PluginMatch | null = null,
 ): ProjectDoctor {
   const iosDoctor = ios && pluginIosDoctorFor(ios, root, lexicalStart);
   return {
@@ -881,6 +1058,9 @@ export function pluginDoctorFor(
           ? await topLevelFindings(topLevel.plugin, topLevel.operations, root, lexicalStart, operation, deadline)
           : []),
         ...(iosDoctor ? await iosDoctor.inspect(context, deadline) : []),
+        ...(android && context.options.platform !== 'ios'
+          ? await pluginAndroidDoctor(android, root, lexicalStart, context, deadline, !iosDoctor?.ranTopLevel())
+          : []),
       ];
     },
     ...(iosDoctor?.offloadTargets ? { offloadTargets: iosDoctor.offloadTargets } : {}),

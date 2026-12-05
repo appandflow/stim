@@ -90,12 +90,12 @@ function inspection(events: string[]): AndroidPlanDependencies {
   };
 }
 
-test('build planning refuses a custom Gradle layout on an Expo app and passes it to the compiler cache', () => {
+test('build planning refuses a custom Gradle layout on an Expo app and passes it to the compiler cache', async () => {
   mkdirSync(join(root, 'native', 'app'), { recursive: true });
   writeFileSync(join(root, 'native', 'settings.gradle'), '');
   writeFileSync(join(root, 'native', 'app', 'build.gradle'), '');
   const settings = { android: { gradleRoot: 'native' } };
-  const refused = resolveAndroidBuildPlan(inputs({ settings }), {
+  const refused = await resolveAndroidBuildPlan(inputs({ settings }), {
     ...inspection([]),
     variantProblem: () => null,
     detectExpo: () => true,
@@ -107,7 +107,7 @@ test('build planning refuses a custom Gradle layout on an Expo app and passes it
   });
 
   const layouts: unknown[] = [];
-  const planned = resolveAndroidBuildPlan(inputs({ settings }), {
+  const planned = await resolveAndroidBuildPlan(inputs({ settings }), {
     ...inspection([]),
     variantProblem: () => null,
     detectExpo: () => false,

@@ -101,7 +101,8 @@ release like the other two.
   Maintainer decision: "I think plugins can be code as long as we don't execute any code while running regular commands for projects of other types", 2026-11-28
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7242137981)).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, for `stim doctor` in a folder the plugin serves (the top-level
+  checks, for the same Android ones when the module builds the Android target
+  (below), for `stim doctor` in a folder the plugin serves (the top-level
   `doctor`, below), in a build machine's job for an offloaded build of a
   plugin Stim installed (below), and, for a plugin `plugins` names, when a cleanup pass
   reaches an output folder its manifest declares (Project plugin output
@@ -142,9 +143,11 @@ release like the other two.
   `module`, a relative path of plain segments, and may also declare
   `targets.ios`, an empty object, which requires `module`. Under 3,
   `targets.ios` may hold `launch` and `targets.android` may hold `launch`
-  (Project plugin launch data). The manifest
+  (Project plugin launch data), and `targets.android` may leave out `build`,
+  which requires `module`: the module then builds Android. The manifest
   cannot say which members the module gives, so each load site requires the
-  member it calls: `ios` for an iOS operation, the output members for a
+  member it calls: `ios` for an iOS operation, `android` for an Android
+  operation of a target the module builds, the output members for a
   cleanup pass, and `doctor` for the top-level doctor, whose absence means no
   findings. A 3 manifest may declare everything a 2 manifest may, and the
   detection fields of Project plugin detection; a 1 or 2 manifest that
@@ -187,6 +190,34 @@ release like the other two.
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
   build is never cached.
+- Under `kinds.project` 3, a `targets.android` without `build` is built by
+  the module, which loads for an Android operation exactly as for an iOS one:
+  the same admission, worker, limits, environment and refusals, with
+  `stim doctor --platform android` in the remedy. The factory returns
+  `android` (`ProjectPluginAndroid`). Its required members, `build` and
+  `result`, give the build program and environment for the selected variant,
+  release flag and emulator ABI (null for every ABI), and the APK, absolute
+  or relative to the project root, and diagnostics read from its output.
+  `variantProblem`, `buildTool` and `doctor` are optional and take the
+  defaults their type states: every variant accepted, the `module` path,
+  no findings. Stim runs the build in the root with no shell, adds
+  `ANDROID_HOME` when neither it nor `ANDROID_SDK_ROOT` is set and Stim's SDK
+  exists, as the native Gradle build does, and trusts the APK only after an
+  exit with code 0; then it verifies the APK and reads its package as for a
+  declared build, and installs and launches it on the owned emulator. The
+  build is never cached or offloaded, and a physical or hosted device refuses,
+  as for a declared build. A `targets.android` that declares `build` runs it
+  and never loads the module for Android.
+  Maintainer decision: "Accept all (Recommended)", 2026-12-04
+  ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+  answering, among the questions of the design on #6912, "Record D2 as: the
+  module returns plain data and commands, Stim runs the commands and keeps
+  the simulator, the cache decision, signing and the launch?" with its
+  recommendation, and starting the stack whose fourth pull request is this
+  target. Choices of that pull request, not the maintainer's words: the
+  member names and which are optional, `build` and `result` mirroring `ios`,
+  the `ANDROID_HOME` default, the exit-code rule, and reusing the iOS
+  admission and worker unchanged.
 - A plugin added with `stim plugin add`
   whose `ios` declares the optional `offload` object
   (`ProjectPluginIosOffload`) may build on a build machine
@@ -228,7 +259,11 @@ release like the other two.
   `ios.doctor` and the build machine plan in a new worker when the
   top-level call ended the first; otherwise it runs in a fresh worker whose host is bound to the project root, under
   the doctor's environment without `STIM_ACCESS_TICKET`, and ends after the
-  call. Startup and the call have the 30-second limits, and a call that
+  call. For a target the module builds, `stim doctor --platform android`
+  runs it, then `android.doctor`, in one Android worker, and a doctor that
+  also checks iOS runs it in the iOS worker and only `android.doctor` in the
+  Android worker, so it reports once; when the iOS worker does not load, the
+  Android worker runs it. Startup and the call have the 30-second limits, and a call that
   fails, runs past its limit or returns the wrong shape reports the finding
   `ios.doctor` reports; a module that does not load reports that the plugin
   cannot load. Stim never loads it in a built-in project folder, for a
@@ -346,7 +381,8 @@ release like the other two.
   a bare name found on `PATH`, never a relative path, and on Windows a native
   `.exe`. `{root}` and `{output}`
   are whole arguments and the only placeholders. The build is never cached or
-  offloaded, and a physical or hosted device refuses.
+  offloaded, and a physical or hosted device refuses. Under 1 and 2 `build`
+  is required; under 3 a target without it is built by the module (above).
 - Under `kinds.project` 2, `targets.macos.build` declares a macOS build with
   the Android command rules and `"output": "app"`: a `debug` list and an
   optional `release` one. `stim macos` runs `debug` with `{output}` a path
@@ -579,8 +615,9 @@ writes the values it passed into the workspace's launch record
 record pass what the record holds, never the manifest of the moment, following
 the LLP 0027 rule
 [Stim runs only what it recorded](./0027-workspace-services.decision.md#stim-runs-only-what-it-recorded),
-so the launch data needs no plugin code. An iOS revive still loads the
-plugin's module to describe the project before it relaunches
+so the launch data needs no plugin code. An iOS revive, and an Android revive
+of a target the module builds, still load the plugin's module to describe the
+project before they relaunch
 ([#6923](https://github.com/appandflow/stim/issues/6923)).
 A record with a malformed `launchArguments` or `launchExtras`, an extra name
 included, is dropped like any other malformed record.
