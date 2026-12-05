@@ -47,8 +47,9 @@ that file. Commit it, or each new worktree builds once more.
 workspace's port, and `stim stop` stops it. A hosted simulator does not run a
 Debug build, because it cannot reach the dev server on this Mac.
 
-`stim doctor` reports an app whose dependencies are not installed and a `bun`
-on `PATH` too old for `nitro-ui prepare`.
+`stim doctor` reports an app whose dependencies are not installed, a missing
+`bun` or one too old for `nitro-ui prepare`, an Xcode older than 27, and an
+NDK version the app's Gradle file pins that the Android SDK lacks.
 
 Stim reads the `stimPlugin` block of its `package.json` as data. It declares
 the `.nitro` folder as a build output that Stim keeps whole and that

@@ -765,6 +765,27 @@ test('warm leaves behind the target/ a known plugin that is not installed declar
   expect(readFileSync(join(target, 'apps/rust/target/debug/unit.d'), 'utf-8')).toBe('plain cargo');
 }, 30_000);
 
+test('warm leaves behind the .nitro of a NitroUI app, and carries one beside an app.json that declares no nitro-ui-core', async () => {
+  write(root, '.gitignore', readFileSync(join(root, '.gitignore'), 'utf-8') + '.nitro/\n');
+  const apps: [string, string][] = [
+    ['apps/nitro', 'nitro-ui-core'],
+    ['apps/other', 'express'],
+  ];
+  for (const [app, dependency] of apps) {
+    write(root, `${app}/app.json`, '{}');
+    write(root, `${app}/package.json`, JSON.stringify({ dependencies: { [dependency]: '1.0.0' } }));
+  }
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'apps');
+  git(target, 'merge', '-q', 'main');
+  for (const app of ['apps/nitro', 'apps/other']) write(root, `${app}/.nitro/state.json`, 'from main');
+  const result = await runWarm(target);
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain('left out apps/nitro/.nitro: ');
+  expect(existsSync(join(target, 'apps/nitro/.nitro'))).toBe(false);
+  expect(readFileSync(join(target, 'apps/other/.nitro/state.json'), 'utf-8')).toBe('from main');
+}, 30_000);
+
 test('directly copied ignored files stay invisible to Git status and git add', async () => {
   write(root, '.env', 'source secret');
   const observations: { status: string; add: string; staged: string }[] = [];

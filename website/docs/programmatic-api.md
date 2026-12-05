@@ -829,10 +829,12 @@ in that folder refuse and print the `stim plugin add` command.
   and passes its URL to the app, so the app loads its JavaScript from it
   ([A dev server](#a-dev-server)). `stim start` runs the same server and
   `stim stop` stops it. A Release build launches without one.
-- Stim caches Debug builds in this machine's build cache, and another
-  worktree of the app reuses them
-  ([Caching a plugin's build](#caching-a-plugins-build)). Release builds are
-  not cached, because they compile the app's JavaScript into the app.
+- Stim caches a Debug build on iOS, and a `debug` variant or one ending in
+  `Debug` on Android, in this machine's build cache, and another worktree of
+  the app reuses it
+  ([Caching a plugin's build](#caching-a-plugins-build)). Release builds and
+  other variants are not cached, because they compile the app's JavaScript
+  into the app.
 - `stim doctor` reports an app whose dependencies are not installed, a missing
   or too old `bun`, an Xcode older than 27, and an NDK version the app's
   Gradle file pins that the Android SDK lacks.

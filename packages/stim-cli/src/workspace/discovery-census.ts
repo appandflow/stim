@@ -24,7 +24,7 @@ import { scanDescends } from './scan-rules.ts';
 import {
   ARTIFACT_DIRS,
   existingBuildDirsReads,
-  appManifestText,
+  declaredPackagesText,
   signatureHeads,
   type DirRead,
   type DirReads,
@@ -194,7 +194,7 @@ function boundedReader(io: CensusIo, deadline: number, signal: AbortSignal, time
           ? directory(request.directory)
           : 'signature' in request
             ? signature(request.signature)
-            : appManifestText((await head(request.appManifest, APP_MANIFEST_BYTES)) ?? ''),
+            : declaredPackagesText((await head(request.manifest, APP_MANIFEST_BYTES)) ?? ''),
   };
 }
 

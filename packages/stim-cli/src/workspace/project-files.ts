@@ -47,7 +47,7 @@ export function readPackageJson(projectRoot: string): PackageJson | null {
   return loadPackageJson(projectRoot).pkg;
 }
 
-const APP_DEPENDENCIES = ['react-native', 'expo'];
+export const APP_DEPENDENCIES: readonly string[] = ['react-native', 'expo'];
 
 export interface AppProjectProblem {
   kind: 'not-an-app' | 'unreadable';
