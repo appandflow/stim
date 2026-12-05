@@ -406,9 +406,12 @@ async function loadedProject(
   try {
     return await load();
   } catch (error) {
-    if (!isProjectPluginFailure(error) || signal.aborted) throw error;
-    const { code, message, remedy } = error as Error & { code?: string; remedy?: string };
-    return { refusal: [code, message, remedy] };
+    if (!(error instanceof Error) || !isProjectPluginFailure(error) || signal.aborted) throw error;
+    const text = (key: string) => {
+      const value: unknown = Reflect.get(error, key);
+      return typeof value === 'string' ? value : undefined;
+    };
+    return { refusal: [text('code'), error.message, text('remedy')] };
   }
 }
 
