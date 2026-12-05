@@ -425,8 +425,10 @@ test.each(['heartbeat', 'release'])('accepts the real client lease %s scope and 
 
 test.each([
   { command: 'install' },
+  { command: 'install_source' },
   { command: 'open', flags: { launchArgs: ['--debug'] } },
   { command: 'open', input: { osVersion: 'latest' } },
+  { command: 'reinstall' },
   { command: 'uninstall' },
   { command: 'shutdown' },
   { command: 'boot' },
