@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 20
     env:
       STIM_BIN: ${{ github.workspace }}/packages/stim-cli/bin/stim.mjs
-      PLUGINS: '@stim-cli/plugin-exact @stim-cli/plugin-godot'
+      PLUGINS: '@stim-cli/plugin-exact @stim-cli/plugin-godot @stim-cli/plugin-nitro-ui'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +45,7 @@ jobs:
             node "$STIM_BIN" plugin add "$package"
           done
 
-      - name: List both as npm installs of the latest version, turned on and loadable
+      - name: List each as an npm install of the latest version, turned on and loadable
         working-directory: ${{ runner.temp }}
         run: |
           node "$STIM_BIN" plugin list --json > plugins.json
@@ -65,14 +65,16 @@ jobs:
             node "$STIM_BIN" plugin test "$package"
           done
 
-      - name: Create a Godot and an Exact fixture
+      - name: Create a Godot, an Exact and a NitroUI fixture
         working-directory: ${{ runner.temp }}
         run: |
-          mkdir -p fixtures/godot fixtures/exact
+          mkdir -p fixtures/godot fixtures/exact fixtures/nitro-ui
           touch fixtures/godot/project.godot
           echo '{"name":"shop"}' > fixtures/exact/package.json
           echo '{"app":{"id":"com.example.shop"}}' > fixtures/exact/app.json
           touch fixtures/exact/exact.mjs
+          echo '{"name":"notes","dependencies":{"nitro-ui-core":"0.3.0"}}' > fixtures/nitro-ui/package.json
+          echo '{"name":"Notes","bundleId":"com.example.notes"}' > fixtures/nitro-ui/app.json
 
       - name: Load the Exact module through stim doctor
         working-directory: ${{ runner.temp }}/fixtures/exact
@@ -81,12 +83,21 @@ jobs:
           jq '.findings' "$RUNNER_TEMP/exact-doctor.json"
           jq -e '.findings | any(.title == "Exact application")' "$RUNNER_TEMP/exact-doctor.json"
 
-      - name: Detect both fixtures by plugin in stim status
+      - name: Load the NitroUI module through stim doctor
+        working-directory: ${{ runner.temp }}/fixtures/nitro-ui
+        run: |
+          node "$STIM_BIN" doctor --json > "$RUNNER_TEMP/nitro-ui-doctor.json"
+          jq '.findings' "$RUNNER_TEMP/nitro-ui-doctor.json"
+          jq -e '.findings | any(.title == "This NitroUI app has no installed nitro-ui-cli")' "$RUNNER_TEMP/nitro-ui-doctor.json"
+
+      - name: Detect each fixture by plugin in stim status
         working-directory: ${{ runner.temp }}
         run: |
           (cd fixtures/godot && node "$STIM_BIN" ports get web)
           (cd fixtures/exact && node "$STIM_BIN" ports get web)
+          (cd fixtures/nitro-ui && node "$STIM_BIN" ports get web)
           node "$STIM_BIN" status > status.txt
           cat status.txt
           grep -F 'project: Godot (plugin @stim-cli/plugin-godot)' status.txt
           grep -F 'project: Exact (plugin @stim-cli/plugin-exact)' status.txt
+          grep -F 'project: NitroUI (plugin @stim-cli/plugin-nitro-ui)' status.txt
