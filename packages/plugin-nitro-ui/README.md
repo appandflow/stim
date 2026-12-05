@@ -1,10 +1,21 @@
 # @stim-cli/plugin-nitro-ui
 
 A [Stim](https://github.com/appandflow/stim) project plugin for NitroUI apps.
-It is not published yet and adds no build or run. Stim recognizes a folder that
-holds `app.json` and whose `package.json` declares `nitro-ui-core`, treats its
-`ios/` and `android/` folders as part of that one project, and answers
-`stim ios` and `stim android` there with the plugin's own message.
+It is not published yet. Stim recognizes a folder that holds `app.json` and
+whose `package.json` declares `nitro-ui-core`, and treats its `ios/` and
+`android/` folders as part of that one project.
+
+`stim ios` builds the app for the workspace's own simulator and launches it.
+The plugin runs `nitro-ui prepare` with the first `bun` on `PATH`, then
+`xcodebuild` on the Xcode project and scheme `app.json` names (by default
+`ios/NitroUI.xcodeproj` and `NitroUI`) into `.nitro/build`, as `nitro-ui ios`
+does. `--configuration` takes `Debug`, the default, or `Release`. A Debug
+build launches without a dev server, so it shows NitroUI's server list; Stim
+does not run `nitro-ui start` yet. Stim caches no NitroUI build, and `stim
+android` answers that the plugin builds for iOS only.
+
+`stim doctor` reports an app whose dependencies are not installed and a `bun`
+on `PATH` too old for `nitro-ui prepare`.
 
 Stim reads the `stimPlugin` block of its `package.json` as data. It declares
 the `.nitro` folder as a build output that Stim keeps whole and that
@@ -21,7 +32,6 @@ stim settings set plugins '["/path/to/stim/packages/plugin-nitro-ui"]'
 
 ## Development
 
-The plugin has no module yet. Its module is written in TypeScript in `src/`,
-typed against `stim/plugin`, and `pnpm run build` compiles the source file
-the manifest's `module` names as `dist/<name>.mjs` from `src/<name>.ts`.
-While the manifest names no module, the build writes nothing.
+The module is written in TypeScript in `src/`, typed against `stim/plugin`.
+`pnpm run build` compiles `src/nitro-ui-plugin.ts`, which the manifest's
+`module` names, to `dist/nitro-ui-plugin.mjs`.

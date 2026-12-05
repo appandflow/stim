@@ -732,8 +732,15 @@ test.each([
       projectRegistry.projectProblem(at, operation)?.message.includes(`belongs to the project at ${app}`) ?? false,
     ).toBe(owns);
   }
-  expect(projectRegistry.projectProblem(app, 'ios')?.message).toBe(
-    `The plugin ${owns ? '@stim-cli/plugin-nitro-ui' : 'stim-plugin-nitro-ui'} recognises ${app} as a NitroUI project and adds no build or run for it.`,
+  expect(projectRegistry.projectProblem(app, 'ios')?.message ?? null).toBe(
+    owns
+      ? null
+      : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
+  );
+  expect(projectRegistry.projectProblem(app, 'android')?.message).toBe(
+    owns
+      ? `The plugin @stim-cli/plugin-nitro-ui builds the NitroUI project at ${app} for iOS only.`
+      : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
   );
 });
 
