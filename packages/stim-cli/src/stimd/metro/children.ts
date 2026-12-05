@@ -1133,6 +1133,8 @@ async function ensure(
   const child = children.get(root);
   if (child?.stopping && cleanupFailure) throw cleanupFailure;
   if (child) child.ensuredAt = Date.now();
+  // @ref LLP 0023#project-plugin-dev-server -- a same-port replacement runs the plugin's dev server Stim recorded
+  const recorded = child && child.port === port ? (child.launch.server ?? null) : null;
   if (child && child.port === port && running(child)) {
     // compat C6 permanent
     if (launch && child.digest !== injectedDigest())
@@ -1158,7 +1160,15 @@ async function ensure(
   if (found.notOurs) return { op: 'error', code: 'port-taken', message: found.notOurs };
   if (signal?.aborted) return { op: 'error', code: 'cancelled', message: 'the operation ended' };
   const { resetCache = false, ...how } = options;
-  return start(root, port, log, operationEnv, how, resetCache, signal);
+  return start(
+    root,
+    port,
+    log,
+    operationEnv,
+    recorded && !how.server ? { ...how, server: recorded } : how,
+    resetCache,
+    signal,
+  );
 }
 
 /**

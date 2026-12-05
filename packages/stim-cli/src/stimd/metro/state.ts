@@ -17,6 +17,7 @@ import type { ProcessRecord } from '@stim-cli/core/process-identity';
 import { devServerProbeOf, type DevServerProbe } from '../../ports.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
 import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
+import { resolveProjectSettings, runnableMetroCommand } from '../../workspace/settings.ts';
 
 const MODE_BARE = 'bare-inproc';
 export const MODE_EXPO = 'expo-child';
@@ -49,10 +50,19 @@ export function recordedDevServerProbe(root: string): DevServerProbe | null {
   return devServerProbeOf(readWorkspaceState(root)?.supervisor);
 }
 
-/** The probe of the dev server on `root`'s port: the recorded one when Stim records a server there, else `fallback`. */
-export function devServerProbeFor(root: string, fallback: DevServerProbe | null): DevServerProbe | null {
+/**
+ * What shows `root`'s dev server answers: the probe Stim recorded when it started one, else the probe of the plugin
+ * dev server it would start, else null for Metro's `/status`. A server Stim did not start is probed as Stim would
+ * start one.
+ */
+export function devServerProbeAt(
+  root: string,
+  metroCommand: readonly string[] | null = runnableMetroCommand(resolveProjectSettings(root).settings),
+): DevServerProbe | null {
   const supervisor = readWorkspaceState(root)?.supervisor;
-  return supervisor ? devServerProbeOf(supervisor) : fallback;
+  if (supervisor) return devServerProbeOf(supervisor);
+  const plugin = metroCommand ? null : projectRegistry.pluginDevServer(root);
+  return plugin ? { path: plugin.devServer.ready.path } : null;
 }
 
 export function workspaceDevServerMode(root: string): string {
@@ -86,10 +96,13 @@ export interface WorkspaceLaunchRecord {
   devServer?: LaunchDevServer;
 }
 
-/** The port of a plugin's dev server a launch passed to the app, and the path that answers when it is ready. */
+/**
+ * The port of the dev server a plugin's launch passed to the app, and the path whose 2xx shows it is ready; with no
+ * path, a Metro that `metro.command` runs in the plugin's place, probed with `/status`.
+ */
 export interface LaunchDevServer {
   port: number;
-  path: string;
+  path?: string;
 }
 
 interface ExpoTunnelRecord {
@@ -174,8 +187,7 @@ function parseWorkspaceLaunchRecord(value: unknown): WorkspaceLaunchRecord | nul
     !(
       isJsonObject(devServer) &&
       Number.isInteger(devServer.port) &&
-      typeof devServer.path === 'string' &&
-      devServer.path.startsWith('/')
+      (devServer.path === undefined || (typeof devServer.path === 'string' && devServer.path.startsWith('/')))
     )
   )
     return null;

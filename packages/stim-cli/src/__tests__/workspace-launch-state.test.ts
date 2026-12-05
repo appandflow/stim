@@ -50,11 +50,12 @@ test('invalid launch entries are ignored instead of becoming reload targets', ()
   expect(readWorkspaceLaunches(root)).toEqual({ android: launch('com.example.android', 'emulator-5554') });
 });
 
-test('a launch record keeps the plugin dev server it names', () => {
-  const record = { ...launch('dev.stim.fixture', 'U1'), devServer: { port: 8082, path: '/client.js' } };
-  writeWorkspaceState(root, { launches: { ios: record } });
+test('a launch record keeps the plugin dev server it names, with or without a probe path', () => {
+  const ios = { ...launch('dev.stim.fixture', 'U1'), devServer: { port: 8082, path: '/client.js' } };
+  const android = { ...launch('dev.stim.fixture', 'emulator-5554'), devServer: { port: 8082 } };
+  writeWorkspaceState(root, { launches: { ios, android } });
 
-  expect(readWorkspaceLaunches(root)).toEqual({ ios: record });
+  expect(readWorkspaceLaunches(root)).toEqual({ ios, android });
 });
 
 test('a sibling whose device state cannot be read counts as running, so it can never lend its bundle', async () => {

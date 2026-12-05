@@ -819,8 +819,10 @@ function readDevServer(
   const command = readCommand(devServer.command, `${at}.command`, null);
   if ('error' in command) return command;
   const { ready, env } = devServer;
-  if (!isJsonObject(ready) || unknownKey(ready, ['path']) !== undefined)
-    return { error: `${at}.ready must be an object with only path` };
+  if (!isJsonObject(ready)) return { error: `${at}.ready must be an object with path` };
+  const readyField = unknownKey(ready, ['path']);
+  if (readyField !== undefined)
+    return { error: `${at}.ready holds ${JSON.stringify(readyField)}, which this stim does not know${NEWER_STIM}` };
   if (typeof ready.path !== 'string' || !READY_PATH.test(ready.path))
     return {
       error: `${at}.ready.path is ${JSON.stringify(ready.path)}; it starts with / and is at most 256 printable characters with no space`,

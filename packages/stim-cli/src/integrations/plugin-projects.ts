@@ -404,7 +404,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                   await loadPluginIos(ios, root, scope, lexicalStart),
                   scope,
                   targets?.ios?.launch,
-                  devServer ?? null,
+                  devServer !== undefined,
                 );
               },
             }
@@ -452,14 +452,14 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                     root,
                     { name: plugin.project.name, package: plugin.package, dir: plugin.dir },
                     { ...android, build: androidBuild },
-                    devServer ?? null,
+                    devServer !== undefined,
                   );
                 const { loadPluginAndroid } = await import('./plugin-module.ts');
                 return pluginAndroidModuleProject(
                   root,
                   await loadPluginAndroid(plugin, root, scope, lexicalStart),
                   android.launch,
-                  devServer ?? null,
+                  devServer !== undefined,
                 );
               },
             }

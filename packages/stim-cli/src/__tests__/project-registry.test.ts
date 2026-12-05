@@ -577,7 +577,13 @@ test.each([
     'a devServer without ready',
     { ...godot, devServer: { command: ['srv'] } },
     { project: 3 },
-    /devServer\.ready must be an object with only path/,
+    /devServer\.ready must be an object with path/,
+  ],
+  [
+    'a devServer ready key this Stim does not know',
+    { ...godot, devServer: { command: ['srv'], ready: { path: '/', timeoutMs: 1000 } } },
+    { project: 3 },
+    /devServer\.ready holds "timeoutMs", which this stim does not know; stim engine update moves to a newer stim/,
   ],
   [
     'a devServer ready path that does not start with a slash',
@@ -805,7 +811,7 @@ test.each([
   expect(projectRegistry.pluginDevServer(app)?.devServer ?? null).toEqual(
     owns
       ? {
-          command: ['bun', 'node_modules/nitro-ui-cli/src/bin.js', 'start'],
+          command: ['bun', 'run', 'nitro-ui', 'start'],
           env: { NITRO_DEV_SERVER_URL: 'http://localhost:{port}' },
           ready: { path: '/client.js' },
         }

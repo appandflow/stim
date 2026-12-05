@@ -546,6 +546,27 @@ test('reload reaches the owned Chrome page when it is the only live target, and 
   ).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_PROBE_FAILED' } });
 });
 
+test('with a plugin dev server, a native reload refuses and a bare reload still reaches the owned Chrome page', async () => {
+  writeWorkspaceState('/project', { supervisor: { mode: 'command-child', probe: { path: '/client.js' } } });
+  const reloaded: string[] = [];
+  const reloadPage = async (record: { targetId: string }) => {
+    reloaded.push(record.targetId);
+    return 'http://localhost:8082/';
+  };
+  for (const platform of ['ios', 'android'] as const)
+    expect(
+      await runReload({ root: '/project', platform, deps: reloadDeps({ readBrowser: () => browser, reloadPage }) }),
+    ).toMatchObject({ ok: false, error: { code: 'STIM_NO_METRO' } });
+  expect(await runReload({ root: '/project', deps: reloadDeps() })).toMatchObject({
+    ok: false,
+    error: { code: 'STIM_NO_METRO' },
+  });
+  expect(
+    await runReload({ root: '/project', deps: reloadDeps({ readBrowser: () => browser, reloadPage }) }),
+  ).toMatchObject({ ok: true, facts: { platform: 'web', strategy: 'cdp' } });
+  expect(reloaded).toEqual(['PAGE']);
+});
+
 test.each<[string, string, Partial<ReloadDeps>, string]>([
   [
     'a shut-down owned simulator',

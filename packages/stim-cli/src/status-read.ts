@@ -72,12 +72,7 @@ import { resolveSettings, workspaceHiddenSetting } from './workspace/settings.ts
 import { listLeaseFiles, parseWorkspaceLeases } from './engine/device-lease.ts';
 import { readIosDevices, type IosDeviceEntry } from './engine/ios-device.ts';
 import { readEasSessionLedger } from './engine/eas-session-ledger.ts';
-import {
-  readMetroTunnel,
-  readRemoteSession,
-  readWorkspaceLaunches,
-  recordedDevServerProbe,
-} from './stimd/metro/state.ts';
+import { readMetroTunnel, readRemoteSession, readWorkspaceLaunches, devServerProbeAt } from './stimd/metro/state.ts';
 import {
   hostedIosPlacements,
   hostedAndroidRecords,
@@ -956,7 +951,7 @@ const answerKey = (port: number, probe: DevServerProbe | null) => `${port} ${pro
 async function portLookup(metroPorts: { port: number; path: string }[]): Promise<PortLookup> {
   const probes = new Map<string, { port: number; probe: DevServerProbe | null }>();
   for (const { port, path } of metroPorts) {
-    const probe = recordedDevServerProbe(path);
+    const probe = devServerProbeAt(path);
     probes.set(answerKey(port, probe), { port, probe });
   }
   const answering = new Map(
@@ -978,7 +973,7 @@ async function portLookup(metroPorts: { port: number; path: string }[]): Promise
 }
 
 async function resolveOnPort(port: number, path: string, lookup: PortLookup): Promise<MetroResolution> {
-  const probe = recordedDevServerProbe(path);
+  const probe = devServerProbeAt(path);
   const running = lookup.answering.get(answerKey(port, probe)) ?? (await devServerAnswers(port, probe));
   return running ? resolveProjectMetro(port, path, lookup) : { missing: true };
 }

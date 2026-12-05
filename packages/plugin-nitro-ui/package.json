@@ -56,7 +56,8 @@
       "devServer": {
         "command": [
           "bun",
-          "node_modules/nitro-ui-cli/src/bin.js",
+          "run",
+          "nitro-ui",
           "start"
         ],
         "env": {

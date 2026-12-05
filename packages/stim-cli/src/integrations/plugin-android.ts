@@ -17,11 +17,10 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import {
   fillDevServerUrl,
   type ProjectPluginAndroid,
-  type ProjectPluginDevServer,
   type ProjectPluginAndroidLaunch,
   type ProjectPluginAndroidTarget,
 } from '../project-plugin.ts';
-import { devServerProbeFor } from '../stimd/metro/state.ts';
+import { devServerProbeAt } from '../stimd/metro/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { namedBuildMachine, OffloadRefusal, requireLocalBuild } from '../build-placement.ts';
 import type { AndroidProject } from './android-project.ts';
@@ -109,7 +108,7 @@ export function pluginAndroidProject(
   root: string,
   plugin: { name: string; package: string; dir: string },
   { build, launch = {} }: ProjectPluginAndroidTarget & { build: NonNullable<ProjectPluginAndroidTarget['build']> },
-  devServer: ProjectPluginDevServer | null = null,
+  devServer = false,
 ): AndroidProject {
   const uncached = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
   const variantProblem = (variant: string | null) =>
@@ -266,7 +265,6 @@ function devServerRuntime(
   root: string,
   prepareMetro: AndroidRuntimePlan['prepare'],
   launch: ProjectPluginAndroidLaunch,
-  devServer: ProjectPluginDevServer,
 ): AndroidRuntimePlan {
   const plan = androidProcessRuntime(
     async () => {
@@ -278,7 +276,8 @@ function devServerRuntime(
         for (const [name, value] of Object.entries(launch.devServerExtras ?? {}))
           url[name] = fillDevServerUrl(value, at);
         plan.launchExtras = { ...launch.extras, ...url };
-        plan.devServer = { port: at, path: devServerProbeFor(root, devServer.ready)?.path ?? '/status' };
+        const probe = devServerProbeAt(root);
+        plan.devServer = probe ? { port: at, path: probe.path } : { port: at };
       }
       return { ok: true, prepared: { metroPort: null } };
     },
@@ -291,11 +290,11 @@ function devServerRuntime(
 function pluginAndroidRuntime(
   root: string,
   launch: ProjectPluginAndroidLaunch,
-  devServer: ProjectPluginDevServer | null,
+  devServer: boolean,
   { build, prepareMetro, phase }: Parameters<AndroidProject['runtime']>[0],
 ): AndroidRuntimePlan {
   return devServer && !build.release
-    ? devServerRuntime(root, prepareMetro, launch, devServer)
+    ? devServerRuntime(root, prepareMetro, launch)
     : androidProcessRuntime(
         async () => {
           phase('metro', 'skipped (native process)');
@@ -310,7 +309,7 @@ export function pluginAndroidModuleProject(
   root: string,
   source: AndroidPluginSource,
   launch: ProjectPluginAndroidLaunch = {},
-  devServer: ProjectPluginDevServer | null = null,
+  devServer = false,
 ): AndroidProject {
   const { android } = source;
   const uncached = `the plugin ${source.package} builds this ${source.name} project with its own module, on this machine and with no cache`;

@@ -30,7 +30,7 @@ export async function devServerReadiness(
   phase: (label: string, text: string) => void,
 ): Promise<RuntimeReadiness> {
   if (readiness.state !== true || !devServer) return readiness;
-  if (await devServerAnswers(devServer.port, { path: devServer.path })) {
+  if (await devServerAnswers(devServer.port, devServer.path === undefined ? null : { path: devServer.path })) {
     phase('verify', `dev server answers on port ${devServer.port}`);
     return readiness;
   }

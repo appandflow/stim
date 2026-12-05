@@ -23,20 +23,14 @@ import {
   workspaceLogsDir,
   workspaceAgentDeviceDir,
 } from '../workspace/paths.ts';
-import {
-  createPortProbe,
-  devServerAnswers,
-  devServerProbeOf,
-  reserveMetroPort,
-  type DevServerProbe,
-} from '../ports.ts';
+import { createPortProbe, devServerAnswers, reserveMetroPort, type DevServerProbe } from '../ports.ts';
 import { PORT_INSPECTION_REMEDY, PortInspectionError } from '../listening-ports.ts';
 import { projectProblem, detectIsExpo, findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import { detectAppIds } from '../workspace/app-id.ts';
 import { remoteCliInvocation } from '../engine/node-cli.ts';
 import { writeAgentDeviceBootHook } from '../engine/agent-device.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
-import { MODE_EXPO, detectDevServer, readMetroTunnel } from '../stimd/metro/state.ts';
+import { MODE_EXPO, detectDevServer, devServerProbeAt, readMetroTunnel } from '../stimd/metro/state.ts';
 import { repackReachRefusal } from '../stimd/metro/server-repack.ts';
 import {
   clearWorkspaceStateKeys,
@@ -96,17 +90,6 @@ const DEFAULT_WAIT_SECONDS = 60;
 const POLL_MS = 500;
 const LOG_TAIL_LINES = 5;
 const ERROR_EVIDENCE_RECORDS = 8;
-
-/**
- * What shows this workspace's dev server answers: the probe Stim recorded when it started one, else the probe of the
- * plugin dev server it would start, else Metro's `/status`.
- */
-function startupProbe(root: string, metroCommand: readonly string[] | null): DevServerProbe | null {
-  const recorded = readWorkspaceState(root)?.supervisor;
-  if (recorded) return devServerProbeOf(recorded);
-  const plugin = detectDevServer(root, metroCommand).plugin;
-  return plugin ? { path: plugin.devServer.ready.path } : null;
-}
 
 /** Why `stim start` cannot run a plugin's dev server as asked, or null when it can. */
 function pluginServerRefusal(
@@ -580,7 +563,7 @@ export async function startDevServer(
   const metroCommand = metroCommandSetting(settings);
   const { mode: serverMode, config: serverConfig, plugin: pluginServer } = detectDevServer(root, metroCommand);
   const expoServer = serverMode === MODE_EXPO;
-  const probeAt = (candidate: number) => resolveStartupMetro(candidate, root, startupProbe(root, metroCommand));
+  const probeAt = (candidate: number) => resolveStartupMetro(candidate, root, devServerProbeAt(root, metroCommand));
   const worktreeRoot = settingsContext.repoRoot ?? root;
   const run = async (): Promise<StartFacts> => {
     const settingError = metroTunnelSettingError(settings);
@@ -1183,7 +1166,7 @@ export async function startDevServer(
           outcome.error instanceof Error &&
           'code' in outcome.error &&
           outcome.error.code === 'STIM_CANCELLED' &&
-          (await devServerAnswers(port, startupProbe(root, metroCommand), AbortSignal.timeout(500)))
+          (await devServerAnswers(port, devServerProbeAt(root, metroCommand), AbortSignal.timeout(500)))
         )
           return fail({
             code: 'STIM_CANCELLED',
@@ -1357,7 +1340,7 @@ export async function resolveWorkspaceMetroPort(
     }
   }
   if (pinned !== null) {
-    const held = await resolveStartupMetro(pinned, root, startupProbe(root, metroCommandSetting(settings)));
+    const held = await resolveStartupMetro(pinned, root, devServerProbeAt(root, metroCommandSetting(settings)));
     if (held.notOurs) {
       return {
         code: 'STIM_BAD_ARG',
@@ -1368,7 +1351,7 @@ export async function resolveWorkspaceMetroPort(
     if (hostedPorts && !held.metro && !(await hostedPorts.free(pinned))) return hostedPorts.busy(pinned);
     if (recorded === pinned) return recorded;
   } else if (recorded) {
-    const held = await resolveStartupMetro(recorded, root, startupProbe(root, metroCommandSetting(settings)));
+    const held = await resolveStartupMetro(recorded, root, devServerProbeAt(root, metroCommandSetting(settings)));
     const hostBusy =
       !held.notOurs && hostedPorts && !held.metro && !(await hostedPorts.free(recorded)) ? hostedPorts.machine : null;
     if (!held.notOurs && !hostBusy) return recorded;

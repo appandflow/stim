@@ -14,7 +14,7 @@ import type { IosProject } from '../integrations/ios-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { devServerAnswers, devServerProbeOf } from '../ports.ts';
 import { fillDevServerUrl } from '../project-plugin.ts';
-import { detectDevServer, MODE_COMMAND } from '../stimd/metro/state.ts';
+import { detectDevServer, devServerProbeAt, MODE_COMMAND } from '../stimd/metro/state.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 
 let dir: string;
@@ -150,8 +150,8 @@ describe('the probe of a dev server', () => {
 
   beforeEach(async () => {
     server = createServer((req, res) => {
-      res.statusCode = req.url === '/client.js' ? 200 : req.url === '/moved' ? 302 : 404;
-      res.end(req.url === '/client.js' ? 'x'.repeat(200_000) : 'not found');
+      res.statusCode = req.url === '/client.js' || req.url === '/status' ? 200 : req.url === '/moved' ? 302 : 404;
+      res.end(req.url === '/client.js' ? 'x'.repeat(200_000) : req.url === '/status' ? 'not Metro' : 'not found');
     });
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -163,10 +163,10 @@ describe('the probe of a dev server', () => {
     server.close();
   });
 
-  test('answers when the recorded path returns 2xx, and a missing probe is Metro /status', async () => {
+  test('answers when the recorded path returns 2xx, and a missing probe needs Metro own /status answer', async () => {
     expect(await devServerAnswers(port, { path: '/client.js' })).toBe(true);
     expect(await devServerAnswers(port, { path: '/moved' })).toBe(false);
-    expect(await devServerAnswers(port, { path: '/status' })).toBe(false);
+    expect(await devServerAnswers(port, { path: '/status' })).toBe(true);
     expect(await devServerAnswers(port, null)).toBe(false);
   });
 
@@ -183,9 +183,10 @@ describe('the probe of a dev server', () => {
     expect(await devServerReadiness({ state: true }, { port, path: '/missing' }, phase)).toEqual({
       state: LAUNCH_UNVERIFIED,
     });
+    expect(await devServerReadiness({ state: true }, { port }, phase)).toEqual({ state: LAUNCH_UNVERIFIED });
     expect(await devServerReadiness({ state: true }, null, phase)).toEqual({ state: true });
     expect(await devServerReadiness({ state: false }, { port, path: '/missing' }, phase)).toEqual({ state: false });
-    expect(phase).toHaveBeenCalledTimes(2);
+    expect(phase).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -231,7 +232,7 @@ test('a Release iOS launch starts no dev server and passes only the static argum
 
 test.each([
   ['the probe Stim recorded for the server on the port', { mode: MODE_COMMAND, probe: { path: '/ready' } }, '/ready'],
-  ['Metro status for a recorded server with no probe', { mode: 'bare-inproc' }, '/status'],
+  ['Metro for a recorded server with no probe', { mode: 'bare-inproc' }, undefined],
 ])('a debug launch checks %s, not the manifest', async (_name, supervisor, path) => {
   writeWorkspaceState(root, { supervisor });
   await useIos(async (project) => {
@@ -241,8 +242,15 @@ test.each([
       prepareEmbedded: embedded,
     });
     await runtime.prepare();
-    expect(runtime.devServer).toEqual({ port: 8090, path });
+    expect(runtime.devServer).toEqual(path ? { port: 8090, path } : { port: 8090 });
   });
+});
+
+test('a server Stim did not start is probed as Stim would start one', () => {
+  expect(devServerProbeAt(root, null)).toEqual({ path: '/client.js' });
+  expect(devServerProbeAt(root, ['node', 'server.js', '{port}'])).toBeNull();
+  writeWorkspaceState(root, { supervisor: { mode: MODE_COMMAND, probe: { path: '/ready' } } });
+  expect(devServerProbeAt(root, ['node', 'server.js', '{port}'])).toEqual({ path: '/ready' });
 });
 
 test('a debug Android launch ensures the dev server, reverses its port and passes its URL beside the static extras', async () => {

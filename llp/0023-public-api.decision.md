@@ -672,10 +672,14 @@ not a module member because stimd starts and adopts dev servers, and
   dev server's claim keeps the resolved argv, the environment variables and
   the probe, and the supervisor record keeps the probe (`probe: { path }`),
   so a restart, an adoption, `stim status` and `stim stop` read what Stim
-  recorded, never the manifest of the moment. A supervisor record with no
-  `probe` is a Metro record, probed with `/status`.
+  recorded, never the manifest of the moment. A restart on the same port
+  after a failed health check runs the recorded command too. A supervisor
+  record with no `probe` is a Metro record, probed with `/status`. A server
+  on the port that Stim did not start is probed as Stim would start one: by
+  `stim start`, `stim status` and a launch alike.
 - `stim reload` and `--reset-cache` are Metro features and refuse for a
-  plugin dev server, as does Windows, where `metro.command` refuses too.
+  plugin dev server, as does Windows, where `metro.command` refuses too. A
+  bare `stim reload` still reloads the owned Chrome page when one runs.
 - `targets.ios.launch.devServerArguments` (at most 16) and
   `targets.android.launch.devServerExtras` (at most 16, none also named in
   `extras`) follow the rules of `arguments` and `extras`, except that each
@@ -684,14 +688,13 @@ not a module member because stimd starts and adopts dev servers, and
   launch on an Android emulator, of a plugin with `devServer` ensures the dev
   server first, reverses its port with `adb reverse` on Android, and passes
   these after the static launch data. The launch record holds the resolved
-  values and the dev server's port and probe (`devServer: { port, path }`),
+  values and the dev server's port and probe (`devServer: { port, path }`,
+  with no `path` when `metro.command` runs a Metro in the plugin's place),
   so a relaunch passes the URL it was given. A Release launch is the
   process launch it was.
 - The launch is `true` when the app's process is alive and the dev server
-  answers its probe, and `'unverified'` otherwise. The probe is the one Stim
-  recorded for the server on that port, or the manifest's `ready.path` when
-  Stim records no server there, as for a server started outside Stim. Stim
-  does not observe the app's request for its JavaScript.
+  answers its probe, and `'unverified'` otherwise. Stim does not observe the
+  app's request for its JavaScript.
 - A hosted simulator cannot reach the dev server on this Mac, so a Debug
   launch of such a plugin refuses a hosted device, naming the dev server: a
   named machine or `remote-only` refuses, and `auto` runs it on this Mac. A

@@ -30,12 +30,7 @@ import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { iosSyncPlan } from '../offload/signing-files.ts';
-import {
-  fillDevServerUrl,
-  type ProjectPluginDevServer,
-  type ProjectPluginIos,
-  type ProjectPluginIosLaunch,
-} from '../project-plugin.ts';
+import { fillDevServerUrl, type ProjectPluginIos, type ProjectPluginIosLaunch } from '../project-plugin.ts';
 import {
   parseIosRemote,
   remoteIosSetting,
@@ -43,7 +38,7 @@ import {
   SETTING_SHAPE_REMEDY,
   settingShapeErrors,
 } from '../workspace/settings.ts';
-import { devServerProbeFor } from '../stimd/metro/state.ts';
+import { devServerProbeAt } from '../stimd/metro/state.ts';
 import { readHostedNative } from '../workspace/placement-state.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
@@ -581,7 +576,6 @@ function devServerRuntime(
   root: string,
   prepareMetro: IosRuntimePlan['prepare'],
   launch: ProjectPluginIosLaunch,
-  devServer: ProjectPluginDevServer,
 ): IosRuntimePlan {
   const plan = iosProcessRuntime(
     async () => {
@@ -591,7 +585,8 @@ function devServerRuntime(
       if (at !== null) {
         const url = (launch.devServerArguments ?? []).map((arg) => fillDevServerUrl(arg, at));
         plan.launchArguments = [...(launch.arguments ?? []), ...url];
-        plan.devServer = { port: at, path: devServerProbeFor(root, devServer.ready)?.path ?? '/status' };
+        const probe = devServerProbeAt(root);
+        plan.devServer = probe ? { port: at, path: probe.path } : { port: at };
       }
       return { ok: true, prepared: { metroPort: null } };
     },
@@ -606,13 +601,13 @@ export async function pluginIosProject(
   source: IosPluginSource,
   scope?: IosOperationScope,
   launch: ProjectPluginIosLaunch = {},
-  devServer: ProjectPluginDevServer | null = null,
+  devServer = false,
 ): Promise<IosProject> {
   const { ios } = source;
   const hostedUnsupported = await hostedProblem(ios, root, launch);
   return {
     plan: (options, resolved, operation) =>
-      planPluginIos(root, source, launch, devServer !== null, options, resolved, operation ?? processContext(root)),
+      planPluginIos(root, source, launch, devServer, options, resolved, operation ?? processContext(root)),
     isExpo: false,
     targets: hostedUnsupported ? ['simulator'] : ['simulator', 'hosted'],
     ...(hostedUnsupported ? { hostedUnsupported } : {}),
@@ -624,7 +619,7 @@ export async function pluginIosProject(
     schemeProblem: (scheme, configuration) => schemeProblem(ios, scheme, configuration),
     runtime: ({ configuration, prepareMetro }) =>
       devServer && !isReleaseConfiguration(configuration)
-        ? devServerRuntime(root, prepareMetro, launch, devServer)
+        ? devServerRuntime(root, prepareMetro, launch)
         : iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
     artifact: (context) => pluginRecipe(root, source, context, scope),
   };

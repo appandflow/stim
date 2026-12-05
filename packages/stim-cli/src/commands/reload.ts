@@ -427,6 +427,24 @@ function isTargetFailure(value: LiveTarget | TargetFailure): value is TargetFail
   return 'error' in value;
 }
 
+const PLUGIN_SERVER_RELOAD: ReloadResult = {
+  ok: false,
+  error: failure(
+    'STIM_NO_METRO',
+    "This workspace's dev server is a project plugin's, which Stim cannot ask to reload the app.",
+    'Save a source file for the dev server to update the app, or run `stim ios` or `stim android` again to relaunch it.',
+  ),
+};
+
+function pluginServerReload(
+  browser: (WebRecord & { targetId: string }) | null,
+  project: ProjectRecord,
+  d: ReloadDeps,
+  signal?: AbortSignal,
+): Promise<ReloadResult> | ReloadResult {
+  return browser ? reloadBrowser(browser, project.metroPort ?? null, d, signal) : PLUGIN_SERVER_RELOAD;
+}
+
 export async function runReload({
   root,
   platform = null,
@@ -458,16 +476,9 @@ export async function runReload({
       error: failure('STIM_NO_PROJECT', `No Stim environment is registered for ${root}.`, 'Run `stim start` first.'),
     };
   }
-  // @ref LLP 0023#project-plugin-dev-server -- Stim knows no reload endpoint of a plugin's dev server
-  if (platform !== 'web' && recordedDevServerProbe(root))
-    return {
-      ok: false,
-      error: failure(
-        'STIM_NO_METRO',
-        "This workspace's dev server is a project plugin's, which Stim cannot ask to reload the app.",
-        'Save a source file for the dev server to update the app, or run `stim ios` or `stim android` again to relaunch it.',
-      ),
-    };
+  // @ref LLP 0023#project-plugin-dev-server -- Stim knows no reload endpoint of a plugin's dev server; the owned Chrome still reloads
+  const pluginServer = platform !== 'web' && recordedDevServerProbe(root) !== null;
+  if (pluginServer && platform !== null) return PLUGIN_SERVER_RELOAD;
   const read = platform === null || platform === 'web' ? await d.readBrowser(root) : null;
   throwIfCancelled(signal, 'reload');
   if (platform === 'web' && read === 'unverified') {
@@ -493,6 +504,7 @@ export async function runReload({
           ),
         };
   }
+  if (pluginServer) return pluginServerReload(browser, project, d, signal);
   const hosted = {
     ios: platform === 'android' ? {} : readHostedNative(root, 'ios'),
     android: platform === 'ios' ? {} : readHostedNative(root, 'android'),
