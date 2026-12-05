@@ -75,7 +75,7 @@ export interface ActiveBuildRecord {
   loadPerCore?: number;
   /** When the run's first owned-device boot started, and the load per core then. */
   boot?: { startedAt: string; loadPerCore: number };
-  /** The build cache key of the app the run installs, once acquired; cleanup keeps that entry while the record lasts. */
+  /** The build cache key of the app the run installs, once acquired; cleanup keeps that entry while the run's claim is not stale. */
   cacheKey?: string;
 }
 
