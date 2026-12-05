@@ -1579,6 +1579,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
       record.cacheKey = recordedCache.key;
       record.cacheHit = recordedCache.hit;
     }
+    progress.cacheEntry(record.cacheKey);
     preparedArtifact = artifact;
     const { apkPath } = artifact;
     ccacheActivity = artifact.ccache;
