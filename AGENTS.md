@@ -551,7 +551,8 @@ input rows or their bytes change; the golden preimage tests pin each schema.
 
 `launched` can be `true`, `'bundling'`, `'unverified'`, or `false`. Use `true`
 only for a proven bundle request, or a live process of an app whose runtime has
-no Metro (a release build, or a native Xcode, Gradle or Exact app). Use `'bundling'`
+no Metro (a release build, or a native Xcode, Gradle or Exact app), or a live
+process of a plugin's debug launch whose dev server answers its recorded probe. Use `'bundling'`
 only for positive, non-error evidence from this workspace's Metro port. Use
 `'unverified'` when there is no evidence. Only `'unverified'` gets launch
 remedies. `false` is reserved and is not produced today.

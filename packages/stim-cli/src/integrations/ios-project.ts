@@ -122,6 +122,8 @@ export interface IosProject {
   targets: readonly ('simulator' | 'physical' | 'remote' | 'hosted')[];
   /** Why this project leaves out the hosted target, which refusals and automatic placement name. */
   hostedUnsupported?: string;
+  /** Why a launch in a Debug configuration leaves out the hosted target, which a Release launch keeps. */
+  debugHostedUnsupported?: string;
   /** A plugin module's project whose builds can go to a build machine, so a non-Mac host does not refuse them up front. */
   offloads?: true;
   eas: boolean;

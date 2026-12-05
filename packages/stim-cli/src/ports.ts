@@ -1,4 +1,5 @@
 import { request } from 'http';
+import { isJsonObject } from '@stim-cli/core/state';
 import { existsSync } from 'fs';
 import {
   loadConfig,
@@ -49,6 +50,41 @@ export function isMetroRunning(port: number, signal?: AbortSignal): Promise<bool
       res.on('end', () => finish(data.includes('packager-status:running')));
       res.on('error', () => finish(false));
       res.on('aborted', () => finish(false));
+    });
+    const deadline = setTimeout(() => finish(false), 2000);
+    const finish = (running: boolean) => {
+      clearTimeout(deadline);
+      req.destroy();
+      resolve(running);
+    };
+    req.on('error', () => finish(false));
+    req.on('timeout', () => finish(false));
+    req.end();
+  });
+}
+
+/** What a plugin's dev server answers to show it runs: a GET of `path` returning a 2xx status. */
+export interface DevServerProbe {
+  path: string;
+}
+
+/** The probe a supervisor record, or a recorded plugin launch, holds; null for a Metro. */
+export function devServerProbeOf(record: unknown): DevServerProbe | null {
+  const probe = isJsonObject(record) ? record.probe : undefined;
+  return isJsonObject(probe) && typeof probe.path === 'string' && probe.path.startsWith('/')
+    ? { path: probe.path }
+    : null;
+}
+
+/**
+ * Whether the dev server on `port` answers: Metro's `/status` without a probe, else a 2xx answer to the probe's path,
+ * decided on the status line alone so a large body is never read.
+ */
+export function devServerAnswers(port: number, probe: DevServerProbe | null, signal?: AbortSignal): Promise<boolean> {
+  if (!probe) return isMetroRunning(port, signal);
+  return new Promise<boolean>((resolve) => {
+    const req = request({ hostname: 'localhost', port, path: probe.path, timeout: 2000, signal }, (res) => {
+      finish((res.statusCode ?? 0) >= 200 && (res.statusCode ?? 0) < 300);
     });
     const deadline = setTimeout(() => finish(false), 2000);
     const finish = (running: boolean) => {

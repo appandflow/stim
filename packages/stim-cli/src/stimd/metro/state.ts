@@ -14,6 +14,9 @@ import { supervisorPidFile, workspaceStateFile } from '../../workspace/paths.ts'
 import type { ManagedProvider } from '../../engine/metro-reach.ts';
 import { sameProcessRecord } from '../../process-identity.ts';
 import type { ProcessRecord } from '@stim-cli/core/process-identity';
+import { devServerProbeOf, type DevServerProbe } from '../../ports.ts';
+import { projectRegistry } from '../../integrations/projects.ts';
+import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
 
 const MODE_BARE = 'bare-inproc';
 export const MODE_EXPO = 'expo-child';
@@ -21,17 +24,29 @@ export const MODE_COMMAND = 'command-child';
 export const MODE_REPACK = 'repack-child';
 
 /**
- * The dev server Stim runs for `root`, with the config file that decided it: metro.command, then a Rock or React
- * Native CLI config that imports Re.Pack, then Expo, then Stim's in-process Metro.
+ * The dev server Stim runs for `root`, with the config file that decided it: metro.command, then the dev server of the
+ * project plugin selected for `stim start`, then a Rock or React Native CLI config that imports Re.Pack, then Expo,
+ * then Stim's in-process Metro. A plugin's dev server runs in command mode and names the plugin as its `config`.
  */
 export function detectDevServer(
   root: string,
   command: readonly string[] | null = null,
-): { mode: string; config: string | null } {
+): { mode: string; config: string | null; plugin?: PluginDevServerSource } {
   if (command) return { mode: MODE_COMMAND, config: null };
+  // @ref LLP 0023#project-plugin-dev-server -- the user's metro.command wins over the plugin's dev server
+  const plugin = projectRegistry.pluginDevServer(root);
+  if (plugin) return { mode: MODE_COMMAND, config: plugin.package, plugin };
   const repack = detectRepackConfig(root);
   if (repack) return { mode: MODE_REPACK, config: repack.config };
   return { mode: detectIsExpo(root) ? MODE_EXPO : MODE_BARE, config: null };
+}
+
+/**
+ * The probe of the dev server Stim recorded for `root`, or null for a Metro, which answers `/status`. Status, stop and
+ * reload read it from the record and never from the plugin's manifest.
+ */
+export function recordedDevServerProbe(root: string): DevServerProbe | null {
+  return devServerProbeOf(readWorkspaceState(root)?.supervisor);
 }
 
 export function workspaceDevServerMode(root: string): string {

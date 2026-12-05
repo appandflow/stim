@@ -9,7 +9,7 @@ function commandArgv(command: readonly string[], port: number): string[] {
   return command.map((arg) => arg.replaceAll(METRO_COMMAND_PORT, String(port)));
 }
 
-/** The `metro.command` argv with `{port}` replaced, run from the app directory with the project's Node. */
+/** The `metro.command` argv, or a plugin's dev server, with `{port}` replaced, run from the app directory with the project's Node. */
 export function commandServerLaunch({
   root,
   port,
@@ -18,6 +18,7 @@ export function commandServerLaunch({
   writer = null,
   extraEnv = {},
   baseEnv = process.env,
+  source = 'metro.command',
 }: {
   root: string;
   port: number;
@@ -26,6 +27,8 @@ export function commandServerLaunch({
   extraEnv?: Record<string, string>;
   baseEnv?: NodeJS.ProcessEnv;
   writer?: NdjsonWriter | null;
+  /** What declared the command, as the log names it. */
+  source?: string;
 }): ServerLaunch {
   const log = writer || createNdjsonWriter(join(logsDir, 'metro.ndjson'));
   const [program, ...args] = commandArgv(command, port);
@@ -33,7 +36,7 @@ export function commandServerLaunch({
     src: 'metro',
     level: 'debug',
     event: 'cache_store_skipped',
-    msg: 'metro.command starts the dev server, so Stim does not add its shared Metro transform store',
+    msg: `${source} starts the dev server, so Stim does not add its shared Metro transform store`,
   });
   const node = withProjectNode(root, baseEnv, { top: repositoryRoot(root) ?? root });
   if (node.pinned) {

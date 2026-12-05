@@ -72,6 +72,7 @@ export {
   type ProjectPluginAndroidTarget,
   type ProjectPluginCache,
   type ProjectPluginCommand,
+  type ProjectPluginDevServer,
   type ProjectPluginFinding,
   type ProjectPluginHost,
   type ProjectPluginIos,

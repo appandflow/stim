@@ -277,6 +277,7 @@
 [project] export type ProjectPluginAndroidTarget
 [project] export type ProjectPluginCache
 [project] export type ProjectPluginCommand
+[project] export type ProjectPluginDevServer
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
 [project] export type ProjectPluginIos
@@ -320,6 +321,7 @@
 [project] interface ProjectPluginAndroid { @@2p root: string;
 [project] interface ProjectPluginAndroid { @@2p variant: string | null;
 [project] interface ProjectPluginAndroidLaunch {
+[project] interface ProjectPluginAndroidLaunch { @@1 devServerExtras?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginAndroidLaunch { @@1 extras?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginAndroidTarget {
 [project] interface ProjectPluginAndroidTarget { @@1 build?: {
@@ -331,6 +333,11 @@
 [project] interface ProjectPluginCache { @@1 inHome: readonly string[];
 [project] interface ProjectPluginCache { @@1 label: string;
 [project] interface ProjectPluginCache { @@1 note: string;
+[project] interface ProjectPluginDevServer {
+[project] interface ProjectPluginDevServer { @@1 command: ProjectPluginCommand;
+[project] interface ProjectPluginDevServer { @@1 env?: Readonly<Record<string, string>>;
+[project] interface ProjectPluginDevServer { @@1 ready: {
+[project] interface ProjectPluginDevServer { @@2 path: string;
 [project] interface ProjectPluginFinding {
 [project] interface ProjectPluginFinding { @@1 code?: string;
 [project] interface ProjectPluginFinding { @@1 detail: string;
@@ -381,6 +388,7 @@
 [project] interface ProjectPluginIos { @@3 remedy: string;
 [project] interface ProjectPluginIosLaunch {
 [project] interface ProjectPluginIosLaunch { @@1 arguments?: readonly string[];
+[project] interface ProjectPluginIosLaunch { @@1 devServerArguments?: readonly string[];
 [project] interface ProjectPluginIosOffload {
 [project] interface ProjectPluginIosOffload { @@1 check(pins: Record<string, unknown>, payload: Record<string, unknown> | null): Awaitable<string | null>;
 [project] interface ProjectPluginIosOffload { @@1 env?(input: {
@@ -417,6 +425,7 @@
 [project] interface ProjectPluginMacosTarget { @@2 release?: ProjectPluginCommand;
 [project] interface ProjectPluginManifest {
 [project] interface ProjectPluginManifest { @@1 caches?: readonly ProjectPluginCache[];
+[project] interface ProjectPluginManifest { @@1 devServer?: ProjectPluginDevServer;
 [project] interface ProjectPluginManifest { @@1 headroomGb?: {
 [project] interface ProjectPluginManifest { @@1 id: string;
 [project] interface ProjectPluginManifest { @@1 markers: readonly string[];

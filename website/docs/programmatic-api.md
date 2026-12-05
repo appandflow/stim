@@ -533,6 +533,43 @@ arguments on iOS and string extras on Android:
   no launcher activity cannot get extras, so that launch fails.
 - Either `launch` under `kinds.project` 1 or 2 rejects the manifest.
 
+#### A dev server
+
+A `kinds.project` 3 manifest can declare the dev server of its type, which
+`stim start` runs and a debug launch uses:
+
+```json
+"devServer": {
+  "command": ["my-engine", "serve", "--port", "{port}"],
+  "env": { "MY_ENGINE_URL": "{devServerUrl}" },
+  "ready": { "path": "/health" }
+},
+"targets": {
+  "ios": { "launch": { "devServerArguments": ["-MyEngineServer", "{devServerUrl}"] } },
+  "android": { "launch": { "devServerExtras": { "MyEngineServer": "{devServerUrl}" } } }
+}
+```
+
+- `command` follows the executable rules of a build command. An argument that
+  is exactly `{root}` becomes the project root, and one that is exactly
+  `{port}` becomes the workspace's dev server port. `env` holds up to 8
+  variables, whose values may contain `{port}` and `{devServerUrl}`
+  (`http://localhost:<port>`). `ready.path` is the path whose GET answers 2xx
+  once the server is ready.
+- Stim's daemon runs the server with no shell in the project root, in its own
+  process group, with output in the workspace's `metro.*` logs, and stops it by
+  signalling the group. A `metro.command` setting still wins.
+- It records the command, environment and probe when it starts the server, so
+  `stim status`, `stim stop` and a restart never read the manifest again.
+- A Debug launch on an iOS simulator and a debug launch on an Android emulator
+  start the server first, run `adb reverse` for its port on Android, and pass
+  `devServerArguments` or `devServerExtras` after the static launch data, each
+  `{devServerUrl}` replaced. A release launch passes neither.
+- The launch is verified when the app's process is alive and the server
+  answers. A hosted simulator cannot reach it, so a Debug launch refuses
+  `--remote <machine>` and `auto` runs it on this Mac. `stim reload` and
+  `stim start --reset-cache` refuse, and so does Windows.
+
 #### A doctor of its own
 
 A `kinds.project` 2 manifest may name a `module` without declaring

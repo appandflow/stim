@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from 'node:fs';
+import chalk from 'chalk';
 import { isAbsolute, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { machineCapacity, placementWord } from '@stim-cli/core/state';
@@ -9,9 +10,10 @@ import { processContext } from '../cli-operation.ts';
 import { planFlagRefusal, planPayload } from '../commands/build-plan.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { hostedIosSelectors } from '../commands/ios/remote.ts';
-import { iosProcessRuntime } from '../commands/ios/launch.ts';
+import { iosProcessRuntime, type IosRuntimePlan } from '../commands/ios/launch.ts';
 import {
   deviceModelRefusal,
+  isReleaseConfiguration,
   resolveConfiguration,
   resolveDeviceType,
   resolveRuntime,
@@ -24,12 +26,13 @@ import { statsProjectKey } from '../engine/stats.ts';
 import { COMPILATION_CACHE_UNAVAILABLE, HEARTBEAT_INTERVAL_MS, readBundleId } from '../engine/xcode.ts';
 import { iosToolchainAsync, type BuildTarget } from '../engine/toolchain.ts';
 import { planHostedDevice } from '../device-host/plan-placement.ts';
+import { LAUNCH_UNVERIFIED } from '../engine/launch-verify.ts';
 import { getExecutor } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { iosSyncPlan } from '../offload/signing-files.ts';
-import type { ProjectPluginIos, ProjectPluginIosLaunch } from '../project-plugin.ts';
+import { fillDevServerUrl, type ProjectPluginIos, type ProjectPluginIosLaunch } from '../project-plugin.ts';
 import {
   parseIosRemote,
   remoteIosSetting,
@@ -37,6 +40,8 @@ import {
   SETTING_SHAPE_REMEDY,
   settingShapeErrors,
 } from '../workspace/settings.ts';
+import { devServerAnswers } from '../ports.ts';
+import { recordedDevServerProbe } from '../stimd/metro/state.ts';
 import { readHostedNative } from '../workspace/placement-state.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
@@ -422,6 +427,7 @@ async function planPluginIos(
   root: string,
   source: IosPluginSource,
   launch: ProjectPluginIosLaunch,
+  devServer: boolean,
   options: IosCommandOptions,
   { context, settings }: ResolvedProjectSettings,
   operation: StimContext,
@@ -443,7 +449,10 @@ async function planPluginIos(
       },
     };
   const { ios } = source;
-  const hostedUnsupported = await hostedProblem(ios, root, launch);
+  const configuration = resolveConfiguration(options.configuration, settings);
+  const hostedUnsupported =
+    (await hostedProblem(ios, root, launch)) ??
+    (devServer && !isReleaseConfiguration(configuration) ? DEBUG_HOSTED_UNSUPPORTED : undefined);
   if (remote && hostedUnsupported && (remote.machine !== 'auto' || remote.placement === 'remote-only'))
     return {
       refusal: {
@@ -492,7 +501,6 @@ async function planPluginIos(
         remedy: 'Run stim stop, then stim ios to run it on this Mac.',
       },
     };
-  const configuration = resolveConfiguration(options.configuration, settings);
   const configurationProblem = await schemeProblem(ios, resolveSchemeSelection(options, settings), configuration);
   if (configurationProblem)
     return {
@@ -563,27 +571,70 @@ async function hostedProblem(
   );
 }
 
+// @ref LLP 0023#project-plugin-dev-server -- a debug launch reaches the dev server on this Mac's localhost, which a hosted simulator does not share
+const DEBUG_HOSTED_UNSUPPORTED = "a Debug build loads its JavaScript from the plugin's dev server on this Mac";
+
+// @ref LLP 0023#project-plugin-dev-server -- a debug launch ensures the dev server and passes its URL; it is verified when the process lives and the server answers
+function devServerRuntime(
+  root: string,
+  prepareMetro: IosRuntimePlan['prepare'],
+  launch: ProjectPluginIosLaunch,
+): IosRuntimePlan {
+  let port: number | null = null;
+  const base = iosProcessRuntime(
+    async () => ({ ok: true, prepared: { metroPort: null } }),
+    'process',
+    launch.arguments,
+  );
+  const plan: IosRuntimePlan = {
+    ...base,
+    prepare: async () => {
+      const prepared = await prepareMetro();
+      if (!prepared.ok) return prepared;
+      const at = prepared.prepared.metroPort;
+      port = at;
+      const url = at === null ? [] : (launch.devServerArguments ?? []).map((arg) => fillDevServerUrl(arg, at));
+      plan.launchArguments = [...(launch.arguments ?? []), ...url];
+      return { ok: true, prepared: { metroPort: null } };
+    },
+    launch: async (_prepared, { launch: run }) =>
+      run({ metroPort: null, devMenuParams: false, payloadUrl: null, launchArguments: plan.launchArguments }),
+    verify: async (prepared, context) => {
+      const readiness = await base.verify(prepared, context);
+      if (readiness.state !== true || port === null || (await devServerAnswers(port, recordedDevServerProbe(root))))
+        return readiness;
+      context.phase('verify', chalk.yellow(`UNVERIFIED: the dev server on port ${port} does not answer`));
+      return { state: LAUNCH_UNVERIFIED };
+    },
+  };
+  return plan;
+}
+
 export async function pluginIosProject(
   root: string,
   source: IosPluginSource,
   scope?: IosOperationScope,
   launch: ProjectPluginIosLaunch = {},
+  devServer = false,
 ): Promise<IosProject> {
   const { ios } = source;
   const hostedUnsupported = await hostedProblem(ios, root, launch);
   return {
     plan: (options, resolved, operation) =>
-      planPluginIos(root, source, launch, options, resolved, operation ?? processContext(root)),
+      planPluginIos(root, source, launch, devServer, options, resolved, operation ?? processContext(root)),
     isExpo: false,
     targets: hostedUnsupported ? ['simulator'] : ['simulator', 'hosted'],
     ...(hostedUnsupported ? { hostedUnsupported } : {}),
+    ...(devServer && !hostedUnsupported ? { debugHostedUnsupported: DEBUG_HOSTED_UNSUPPORTED } : {}),
     ...(source.offloads ? { offloads: true } : {}),
     eas: false,
     runtimeKind: () => 'process',
     bundleId: () => ios.bundleId(root),
     schemeProblem: (scheme, configuration) => schemeProblem(ios, scheme, configuration),
-    runtime: () =>
-      iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
+    runtime: ({ configuration, prepareMetro }) =>
+      devServer && !isReleaseConfiguration(configuration)
+        ? devServerRuntime(root, prepareMetro, launch)
+        : iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
     artifact: (context) => pluginRecipe(root, source, context, scope),
   };
 }

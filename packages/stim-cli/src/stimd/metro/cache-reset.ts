@@ -1,11 +1,11 @@
 import { getProject, clearSupervisor, withConfigLockAsync } from '../../workspace/config.ts';
 import { killMetroTreeAsync, listeningPidsAsync, processCwds, resolveProjectMetro } from '../../metro.ts';
 import { stopMetroTree } from '../../daemon/client.ts';
-import { isMetroRunning } from '../../ports.ts';
+import { devServerAnswers } from '../../ports.ts';
 import { throwIfCancelled } from '../../cancellation.ts';
 import { waitForTreeExit } from '../../process-group-exit.ts';
 import { resolveSupervisorTarget } from './ownership.ts';
-import { clearWorkspaceSupervisor } from './state.ts';
+import { clearWorkspaceSupervisor, recordedDevServerProbe } from './state.ts';
 import { readWorkspaceState, withWorkspaceStateLockAsync } from '../../workspace/workspace-state.ts';
 import { supervisorError } from './errors.ts';
 import { requestDevServerStop, withdrawDevServerStopRequest, type StopRequester } from './stop-cause.ts';
@@ -20,7 +20,7 @@ async function stopOwnedMetro(root: string, requester: StopRequester, signal?: A
     const result = await resolveProjectMetro(port, root, {
       pidsOf: (candidate) => listeningPidsAsync(candidate, process.platform, probeSignal),
       cwdOf: async (pid) => (await processCwds([pid], probeSignal)).get(pid) ?? null,
-      probe: (candidate) => isMetroRunning(candidate, probeSignal),
+      probe: (candidate) => devServerAnswers(candidate, recordedDevServerProbe(root), probeSignal),
     });
     throwIfCancelled(probeSignal, 'Metro reset');
     return result;

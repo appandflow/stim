@@ -74,7 +74,12 @@ const ios = `{
   doctor: () => [],
 }`;
 
-function fixture(source: string, targets: Record<string, unknown> = { ios: {} }, project = 2): string {
+function fixture(
+  source: string,
+  targets: Record<string, unknown> = { ios: {} },
+  project = 2,
+  extra: Record<string, unknown> = {},
+): string {
   const plugin = join(dir, 'plugin');
   mkdirSync(plugin);
   writeFileSync(
@@ -89,6 +94,7 @@ function fixture(source: string, targets: Record<string, unknown> = { ios: {} },
           markers: ['fixture.marker'],
           module: 'plugin.mjs',
           targets,
+          ...extra,
         },
       },
     }),
@@ -466,6 +472,37 @@ test('a module whose manifest declares launch arguments refuses a hosted simulat
     hosted.mockRestore();
   }
 });
+
+test.each([
+  ['Debug', true],
+  ['Release', false],
+] as const)(
+  'a module whose manifest declares a dev server, in %s, refuses a hosted simulator=%s',
+  async (configuration, refuses) => {
+    const root = fixture(
+      `export const createProjectPlugin = () => ({ ios: ${ios} });`,
+      { ios: { launch: { devServerArguments: ['-DevServerURL', '{devServerUrl}'] } } },
+      3,
+      { devServer: { command: [process.execPath, 'server.js', '{port}'], ready: { path: '/ready' } } },
+    );
+    const hosted = vi
+      .spyOn(planPlacement, 'planHostedDevice')
+      .mockResolvedValue({ kind: 'refused', code: 'STIM_HOSTING_REFUSED', message: 'no host', remedy: 'none' });
+    try {
+      const result = await readIosBuildPlan(
+        processContext(root),
+        { remote: 'mini', remoteBuild: 'local', configuration },
+        { ...DEFAULT_DEPS, hostPlatform: () => 'darwin' },
+      );
+      expect(JSON.stringify(result).includes("loads its JavaScript from the plugin's dev server on this Mac")).toBe(
+        refuses,
+      );
+      expect(hosted.mock.calls.length > 0).toBe(!refuses);
+    } finally {
+      hosted.mockRestore();
+    }
+  },
+);
 
 test('a non-Mac module plan refuses compilation even with a hosted simulator and approved builder', async () => {
   const root = fixture(`export const createProjectPlugin = () => ({ ios: ${ios} });`);

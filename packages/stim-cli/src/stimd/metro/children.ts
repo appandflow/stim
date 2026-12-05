@@ -1,7 +1,7 @@
 import { withInvocation, type Invocation } from '../forwarded.ts';
 import type { ChildProcess } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import {
   DEV_SERVER_STOP_REQUEST_KEY,
@@ -40,7 +40,9 @@ import {
   signalProcessTreeAsync,
 } from '../../metro.ts';
 import { createNdjsonWriter, type NdjsonWriter } from '../../ndjson.ts';
-import { isMetroRunning } from '../../ports.ts';
+import { devServerAnswers, devServerProbeOf, type DevServerProbe } from '../../ports.ts';
+import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
+import { fillDevServerUrl } from '../../project-plugin.ts';
 import { captureProcessToken, inspectProcessIdentity } from '../../process-identity.ts';
 import { spawnEntry } from '../../spawn-entry.ts';
 import { resolveMetroSharedCache } from '../../optimizations.ts';
@@ -52,6 +54,7 @@ import {
   metroPortSetting,
   resolveProjectSettings,
   runnableMetroCommand,
+  METRO_COMMAND_PORT,
 } from '../../workspace/settings.ts';
 import {
   clearWorkspaceStateKeys,
@@ -113,12 +116,24 @@ const HELPER_PROTOCOL = 1;
 const IDLE_POINT_MS = 2 * 60_000;
 const GROUPS = process.platform !== 'win32';
 
+/** A project plugin's dev server as Stim resolved it when it first started it: what a restart runs again. */
+interface PluginServer {
+  /** The plugin package that declares it. */
+  plugin: string;
+  /** The argv with its executable resolved and its placeholders filled. */
+  command: string[];
+  env: Record<string, string>;
+  probe: DevServerProbe;
+}
+
 /** How a workspace's Metro starts, kept in its claim so that a restart or an adopting stimd starts it the same way. */
 interface Launch {
   /** Expo's own tunnel (`expo start --tunnel`). */
   tunnel: boolean;
   /** The managed tunnel's origin, which Metro and Expo put in the URLs they serve. */
   publicOrigin: string | null;
+  /** A plugin's dev server, which runs in command mode; null for every other dev server. */
+  server?: PluginServer | null;
 }
 
 interface MetroChild {
@@ -304,6 +319,61 @@ function launchOf(details: Record<string, unknown>): Launch {
   return {
     tunnel: details.tunnel === true,
     publicOrigin: typeof details.publicOrigin === 'string' ? details.publicOrigin : null,
+    server: pluginServerOf(details.server),
+  };
+}
+
+function pluginServerOf(value: unknown): PluginServer | null {
+  if (!isJsonObject(value)) return null;
+  const { plugin, command, env } = value;
+  const probe = devServerProbeOf(value);
+  const vars: Record<string, string> = {};
+  for (const [name, entry] of isJsonObject(env) ? Object.entries(env) : [])
+    if (typeof entry === 'string') vars[name] = entry;
+  return typeof plugin === 'string' &&
+    Array.isArray(command) &&
+    command.length > 0 &&
+    command.every((arg) => typeof arg === 'string') &&
+    isJsonObject(env) &&
+    Object.keys(vars).length === Object.keys(env).length &&
+    probe
+    ? { plugin, command, env: vars, probe }
+    : null;
+}
+
+/** What shows the child's dev server answers: its plugin's probe, or Metro's `/status`. */
+function childAnswers(child: Pick<MetroChild, 'port' | 'launch'>): Promise<boolean> {
+  return devServerAnswers(child.port, child.launch.server?.probe ?? null, AbortSignal.timeout(PROBE_MS));
+}
+
+/**
+ * The plugin dev server's argv and environment for `port`, its executable found on PATH from the plugin's directory,
+ * or why it cannot start.
+ * @ref LLP 0014#use-fixed-invocations -- a bare name resolves on PATH from the plugin's directory, never from the project root
+ */
+function resolvePluginServer(
+  root: string,
+  port: number,
+  source: PluginDevServerSource,
+  env: NodeJS.ProcessEnv,
+): PluginServer | { code: string; message: string; remedy: string } {
+  const [executable, ...args] = source.devServer.command;
+  const program = getExecutor().findExecutable(executable, { cwd: source.dir, env });
+  if (!program)
+    return {
+      code: 'STIM_PLUGIN_DEV_SERVER',
+      message: `The plugin ${source.package} could not start its dev server: ${executable} is not ${isAbsolute(executable) ? 'an executable file' : 'on PATH'}.`,
+      remedy: `Install ${executable}${isAbsolute(executable) ? '' : ' and put it on PATH'}, then run this again; stim doctor checks the setup.`,
+    };
+  const fill = (value: string) => fillDevServerUrl(value.replaceAll(METRO_COMMAND_PORT, String(port)), port);
+  return {
+    plugin: source.package,
+    command: [
+      program,
+      ...args.map((arg) => (arg === '{root}' ? root : arg === METRO_COMMAND_PORT ? String(port) : arg)),
+    ],
+    env: Object.fromEntries(Object.entries(source.devServer.env ?? {}).map(([name, value]) => [name, fill(value)])),
+    probe: { path: source.devServer.ready.path },
   };
 }
 
@@ -649,6 +719,8 @@ function record(child: MetroChild, hmrUpdates: boolean): void {
     startedAt: child.startedAt,
     ...(typeof child.claim.details.engineDir === 'string' ? { engineDir: child.claim.details.engineDir } : {}),
     ...(hmrUpdates ? { hmrUpdates } : {}),
+    // @ref LLP 0023#project-plugin-dev-server -- status, stop and reload read the probe from this record, never the manifest
+    ...(child.launch.server ? { probe: child.launch.server.probe } : {}),
   };
   writeWorkspaceState(child.root, { supervisor: entry });
   clearWorkspaceStateKeys(child.root, [IDLE_STOP_KEY]);
@@ -729,8 +801,14 @@ async function start(
   const logsDir = workspaceLogsDir(root);
   mkdirSync(logsDir, { recursive: true });
   const settings = resolveProjectSettings(root).settings;
+  const baseEnv = operationEnv ?? invocations.get(root)?.forwarded.env ?? process.env;
   const command = runnableMetroCommand(settings);
-  const { mode } = detectDevServer(root, command);
+  const detected = detectDevServer(root, command);
+  const mode = launch.server ? MODE_COMMAND : detected.mode;
+  // @ref LLP 0023#project-plugin-dev-server -- a restart runs the plugin's dev server Stim recorded, never the manifest again
+  const plugin = launch.server ?? (detected.plugin ? resolvePluginServer(root, port, detected.plugin, baseEnv) : null);
+  if (plugin && !('plugin' in plugin)) return { op: 'error', ...plugin };
+  launch = { ...launch, server: plugin };
   const digest = injectedDigest();
   const details = { port, mode, digest, engineDir: ownStoreEngine()?.build ?? null, ...launch };
   let attempt: ReturnType<typeof tryAcquireClaim>;
@@ -747,7 +825,6 @@ async function start(
   rmSync(heartbeatFile(root), { force: true });
   settleUnclaimedExit(root, log);
   const writer = metroWriter(root, digest, false);
-  const baseEnv = operationEnv ?? invocations.get(root)?.forwarded.env ?? process.env;
   const env = {
     STIM_METRO_HEARTBEAT: heartbeatFile(root),
     STIM_METRO_PORT: String(port),
@@ -766,23 +843,34 @@ async function start(
   });
   let server: ServerLaunch;
   try {
-    server = command
-      ? commandServerLaunch({ root, port, logsDir, command, writer, extraEnv: env, baseEnv })
-      : mode === MODE_EXPO
-        ? await expoServerLaunch({
-            root,
-            port,
-            logsDir,
-            writer,
-            settings,
-            extraEnv: env,
-            baseEnv,
-            tunnel: launch.tunnel,
-            resetCache,
-          })
-        : mode === MODE_REPACK
-          ? repackServerLaunch({ root, port, logsDir, writer, extraEnv: env, baseEnv, resetCache })
-          : hostLaunch(root, port, env, writer, baseEnv, resetCache);
+    server = launch.server
+      ? commandServerLaunch({
+          root,
+          port,
+          logsDir,
+          command: launch.server.command,
+          writer,
+          extraEnv: { ...env, ...launch.server.env },
+          baseEnv,
+          source: `the plugin ${launch.server.plugin}`,
+        })
+      : command
+        ? commandServerLaunch({ root, port, logsDir, command, writer, extraEnv: env, baseEnv })
+        : mode === MODE_EXPO
+          ? await expoServerLaunch({
+              root,
+              port,
+              logsDir,
+              writer,
+              settings,
+              extraEnv: env,
+              baseEnv,
+              tunnel: launch.tunnel,
+              resetCache,
+            })
+          : mode === MODE_REPACK
+            ? repackServerLaunch({ root, port, logsDir, writer, extraEnv: env, baseEnv, resetCache })
+            : hostLaunch(root, port, env, writer, baseEnv, resetCache);
   } catch (error) {
     releaseClaim(claim);
     writer.close();
@@ -993,7 +1081,7 @@ async function awaitReady(child: MetroChild, stderr: string, signal: AbortSignal
           code: 'metro-exited',
           message: lastLine(stderr) || 'the dev server exited before it answered',
         };
-      if (await isMetroRunning(child.port, AbortSignal.timeout(PROBE_MS))) {
+      if (await childAnswers(child)) {
         markReady(child);
         return answer(child, 'started');
       }
@@ -1016,7 +1104,7 @@ function stopWhenOperationEnds(child: MetroChild, signal: AbortSignal): void {
   const stop = () =>
     void serialize(child.root, async () => {
       if (children.get(child.root) !== child || child.ready || !running(child)) return answer(child, 'starting');
-      if (await isMetroRunning(child.port, AbortSignal.timeout(PROBE_MS))) {
+      if (await childAnswers(child)) {
         markReady(child);
         return answer(child, 'started');
       }
@@ -1052,10 +1140,14 @@ async function ensure(
     // compat end
     // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an adopted Metro that was still starting is waited for, not restarted
     else if (!child.ready && !child.helperProcess) return awaitReady(child, outputFiles(root).stderr, signal);
-    else if (heartbeatFresh(child) || (await isMetroRunning(port, AbortSignal.timeout(PROBE_MS)))) {
+    else if (heartbeatFresh(child) || (await childAnswers(child))) {
       markReady(child);
       return answer(child);
-    } else await stopChild(child, `no heartbeat for ${HEARTBEAT_FRESH_MS / 1000} s and /status did not answer`);
+    } else
+      await stopChild(
+        child,
+        `no heartbeat for ${HEARTBEAT_FRESH_MS / 1000} s and ${child.launch.server?.probe.path ?? '/status'} did not answer`,
+      );
   } else if (child)
     await stopChild(child, child.port === port ? 'it no longer runs' : `the workspace now uses port ${port}`);
   const found = await resolveProjectMetro(port, root);

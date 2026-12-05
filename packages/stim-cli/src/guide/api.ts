@@ -445,6 +445,12 @@ Under 3, targets.ios.launch.arguments (simctl launch) and
 targets.android.launch.extras (am start --es) are up to 16 static strings;
 {name} is reserved. The launch record keeps them for revive. Arguments refuse
 a hosted simulator.
+Under 3, devServer { command, env?, ready: { path } } is the type's dev server:
+stim start and debug launches run it in stimd's command-child mode ({root} and
+{port} as whole arguments; {port} and {devServerUrl} in env values), ready
+when GET path answers 2xx. A debug launch passes launch.devServerArguments or
+devServerExtras with {devServerUrl}, after adb reverse on Android; a hosted
+simulator refuses it. stim reload and --reset-cache refuse.
 Under 3, a targets.android without build is built by the module, as iOS is:
 the factory returns { android } with build({ root, variant, release, abi,
 env }) and result({ lines, exitCode, error }) giving { apk, diagnostics };

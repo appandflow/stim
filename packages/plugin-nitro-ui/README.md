@@ -10,8 +10,10 @@ The plugin runs `nitro-ui prepare` with the first `bun` on `PATH`, then
 `xcodebuild` on the Xcode project and scheme `app.json` names (by default
 `ios/NitroUI.xcodeproj` and `NitroUI`) into `.nitro/build`, as `nitro-ui ios`
 does. `--configuration` takes `Debug`, the default, or `Release`. A Debug
-build launches without a dev server, so it shows NitroUI's server list; Stim
-does not run `nitro-ui start` yet.
+launch starts `nitro-ui start` on the workspace's dev server port, as
+`stim start` does, and passes the server's URL with `-NitroUIDevServerURL`, so
+the app loads its JavaScript from it. A Release build launches without a dev
+server.
 
 `stim android` builds the app for the workspace's own emulator and launches
 it. The plugin runs `nitro-ui prepare`, then the Gradle wrapper of the Android
@@ -19,7 +21,13 @@ project `app.json` names (by default `android/`) with the task
 `:app:record<Variant>NitroUIApk`, as `nitro-ui android` does, and installs the
 APK that `.nitro/android/apks/<variant>.json` lists. A Debug build covers the
 emulator's ABI only; `--variant release` builds every ABI NitroUI supports. A
-Debug build also launches without a dev server. Stim caches no NitroUI build.
+debug launch starts the same dev server, reverses its port with `adb reverse`
+and passes its URL in the `NitroUIDevServerURL` extra. Stim caches no NitroUI
+build.
+
+`stim start` runs `nitro-ui start` with `NITRO_DEV_SERVER_URL` set to the
+workspace's port, and `stim stop` stops it. A hosted simulator does not run a
+Debug build, because it cannot reach the dev server on this Mac.
 
 `stim doctor` reports an app whose dependencies are not installed and a `bun`
 on `PATH` too old for `nitro-ui prepare`.

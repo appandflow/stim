@@ -50,7 +50,7 @@ import {
   type killMetroTree,
   type MetroResolution,
 } from '../metro.ts';
-import { isMetroRunning } from '../ports.ts';
+import { devServerAnswers } from '../ports.ts';
 import {
   logVanishedSupervisor,
   requestDevServerStop,
@@ -65,6 +65,7 @@ import {
   readRemoteSession,
   clearWorkspaceLaunches,
   clearWorkspaceSupervisor,
+  recordedDevServerProbe,
 } from '../stimd/metro/state.ts';
 import {
   clearWorkspaceStateKeys,
@@ -563,7 +564,7 @@ async function stopWorkspace({
   waitMs = DEFAULT_WAIT_MS,
   resolveMetro = (port: number, projectRoot: string) =>
     resolveProjectMetro(port, projectRoot, {
-      probe: (candidatePort) => isMetroRunning(candidatePort, operation?.signal),
+      probe: (candidatePort) => devServerAnswers(candidatePort, recordedDevServerProbe(projectRoot), operation?.signal),
       pidsOf: listeningPidsAsync,
       cwdOf: async (pid) => (await processCwds([pid])).get(pid) ?? null,
     }),

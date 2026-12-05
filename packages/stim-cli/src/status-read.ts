@@ -16,7 +16,7 @@ import { testSlotUsage } from './engine/test-slots.ts';
 import { deviceSlotUsages, readFreshDeviceListing } from './engine/device-capacity.ts';
 import type { ProjectRecord, SupervisorRecord } from './workspace/config.ts';
 import { getExecutor } from './exec.ts';
-import { isMetroRunning } from './ports.ts';
+import { devServerAnswers, type DevServerProbe } from './ports.ts';
 import {
   listeningPids,
   listeningPidsByPort,
@@ -72,7 +72,12 @@ import { resolveSettings, workspaceHiddenSetting } from './workspace/settings.ts
 import { listLeaseFiles, parseWorkspaceLeases } from './engine/device-lease.ts';
 import { readIosDevices, type IosDeviceEntry } from './engine/ios-device.ts';
 import { readEasSessionLedger } from './engine/eas-session-ledger.ts';
-import { readMetroTunnel, readRemoteSession, readWorkspaceLaunches } from './stimd/metro/state.ts';
+import {
+  readMetroTunnel,
+  readRemoteSession,
+  readWorkspaceLaunches,
+  recordedDevServerProbe,
+} from './stimd/metro/state.ts';
 import {
   hostedIosPlacements,
   hostedAndroidRecords,
@@ -929,7 +934,9 @@ function readAndroidRuntime(resolveSerial: () => ResolvedAvdSerial): AndroidRunt
 async function readMetroFacts(
   projects: [string, ProjectRecord][],
 ): Promise<{ metro: MetroResolution | null; supervisor: SupervisorFacts | null }[]> {
-  const ports = await portLookup(projects.flatMap(([, proj]) => (proj.metroPort ? [proj.metroPort] : [])));
+  const ports = await portLookup(
+    projects.flatMap(([path, proj]) => (proj.metroPort ? [{ port: proj.metroPort, path }] : [])),
+  );
   return Promise.all(
     projects.map(async ([path, proj]) => {
       const metro = proj.metroPort ? await resolveOnPort(proj.metroPort, path, ports) : null;
@@ -939,15 +946,26 @@ async function readMetroFacts(
 }
 
 interface PortLookup {
-  answering: Map<number, boolean>;
+  answering: Map<string, boolean>;
   pidsOf: (port: number) => Promise<number[]>;
   cwdOf: (pid: number) => Promise<string | null>;
 }
 
-async function portLookup(metroPorts: number[]): Promise<PortLookup> {
-  const ports = [...new Set(metroPorts)];
-  const answering = new Map(await Promise.all(ports.map(async (port) => [port, await isMetroRunning(port)] as const)));
-  const listeners = listeningPidsByPort(ports.filter((port) => answering.get(port)));
+const answerKey = (port: number, probe: DevServerProbe | null) => `${port} ${probe?.path ?? '/status'}`;
+
+async function portLookup(metroPorts: { port: number; path: string }[]): Promise<PortLookup> {
+  const probes = new Map<string, { port: number; probe: DevServerProbe | null }>();
+  for (const { port, path } of metroPorts) {
+    const probe = recordedDevServerProbe(path);
+    probes.set(answerKey(port, probe), { port, probe });
+  }
+  const answering = new Map(
+    await Promise.all(
+      [...probes].map(async ([key, { port, probe }]) => [key, await devServerAnswers(port, probe)] as const),
+    ),
+  );
+  const ports = [...new Set([...probes].flatMap(([key, { port }]) => (answering.get(key) ? [port] : [])))];
+  const listeners = listeningPidsByPort(ports);
   const cwds = listeners.then((byPort) => processCwds([...byPort.values()].flatMap((pids) => pids.slice(0, 1))));
   return {
     answering,
@@ -960,7 +978,8 @@ async function portLookup(metroPorts: number[]): Promise<PortLookup> {
 }
 
 async function resolveOnPort(port: number, path: string, lookup: PortLookup): Promise<MetroResolution> {
-  const running = lookup.answering.get(port) ?? (await isMetroRunning(port));
+  const probe = recordedDevServerProbe(path);
+  const running = lookup.answering.get(answerKey(port, probe)) ?? (await devServerAnswers(port, probe));
   return running ? resolveProjectMetro(port, path, lookup) : { missing: true };
 }
 

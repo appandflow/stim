@@ -180,13 +180,15 @@ WHO RUNS IT
   it takes the first that applies:
 
     1. metro.command is set: command-child.
-    2. rock.config.* (mjs, js, cjs or ts) imports or requires
+    2. The project plugin serving the folder declares devServer:
+       command-child with its command.
+    3. rock.config.* (mjs, js, cjs or ts) imports or requires
        @rock-js/plugin-repack: repack-child.
-    3. Without a rock.config.*, react-native.config.js (or .cjs, .mjs)
+    4. Without a rock.config.*, react-native.config.js (or .cjs, .mjs)
        requires @callstack/repack/commands: repack-child.
-    4. expo is used (app.json expo key, an app.config naming expo, or a
+    5. expo is used (app.json expo key, an app.config naming expo, or a
        resolvable expo dependency): expo-child.
-    5. Otherwise: bare-inproc.
+    6. Otherwise: bare-inproc.
 
   Stim reads those config files as text and never runs them. Only a value or
   side-effect import, a require or a dynamic import of the package counts. A
@@ -247,7 +249,10 @@ WHO RUNS IT
                  yarn takes its Metro with it. Stim adds no reporter, warmup
                  observer or shared transform store, so ios and android
                  launches stay UNVERIFIED: read \`stim logs --source metro\`
-                 for the bundle lines.
+                 for the bundle lines. A plugin's devServer runs the same way
+                 with its env; the probe it declares replaces /status, and a
+                 launch that passes its URL is verified when the app process
+                 lives and the server answers.
 
   Every mode puts the Node the app pins (.nvmrc,
   .node-version, .tool-versions nodejs, or package.json volta.node), looking
