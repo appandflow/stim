@@ -37,6 +37,14 @@ describe('decideStopAction', () => {
     ],
     ['a build whose owner pid was reused is refused', 'default', ios(), 'different', ['default'], 'refuse'],
     [
+      'another stop is waited on',
+      undefined,
+      { command: 'stop', platform: null, slot: 'default' },
+      'same',
+      ['default'],
+      'wait',
+    ],
+    [
       'a web share start in stim-server is waited on, never interrupted',
       undefined,
       { command: 'share', platform: null, slot: 'default' },
