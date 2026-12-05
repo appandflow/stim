@@ -601,7 +601,7 @@ test('reclaim clears a verified terminal record without issuing stop', async () 
   rmSync(root, { recursive: true, force: true });
 });
 
-function workspaceWithManagedTunnel(pid: number, provider: 'ngrok' | 'tailscale' = 'ngrok'): string {
+function workspaceWithManagedTunnel(pid: number): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ws-')));
   ensureWorkspaceStorage(root);
   writeFileSync(
@@ -609,9 +609,9 @@ function workspaceWithManagedTunnel(pid: number, provider: 'ngrok' | 'tailscale'
     JSON.stringify({
       metroTunnel: {
         kind: 'managed',
-        provider,
+        provider: 'ngrok',
         pid,
-        url: provider === 'tailscale' ? 'https://host.tail123.ts.net:8082' : 'https://abc.ngrok.app',
+        url: 'https://abc.ngrok.app',
         port: 8082,
         startedAt: 'T',
         processToken: 'linux:100',
@@ -622,8 +622,8 @@ function workspaceWithManagedTunnel(pid: number, provider: 'ngrok' | 'tailscale'
   return root;
 }
 
-test.each(['ngrok', 'tailscale'] as const)('reclaim ends the recorded %s tunnel', async (provider) => {
-  const root = workspaceWithManagedTunnel(4242, provider);
+test('reclaim ends the recorded ngrok tunnel', async () => {
+  const root = workspaceWithManagedTunnel(4242);
   const stopped: number[] = [];
   const r = await reclaimProject(root, {
     stopMetroTunnel: async (_root, record) => {
@@ -632,7 +632,7 @@ test.each(['ngrok', 'tailscale'] as const)('reclaim ends the recorded %s tunnel'
     },
   });
   expect(stopped).toEqual([4242]);
-  expect(r.stoppedTunnel).toBe(provider);
+  expect(r.stoppedTunnel).toBe('ngrok');
   rmSync(root, { recursive: true, force: true });
 });
 

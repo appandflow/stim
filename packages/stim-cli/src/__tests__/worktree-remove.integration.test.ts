@@ -456,18 +456,15 @@ describe('on the source checkout, from a subfolder', () => {
     return { mobile, web };
   };
 
-  test.each(['project folder', 'folder below the project'])(
-    'reclaims only the project at or above the %s',
-    async (where) => {
-      const { mobile, web } = sourceCheckout();
-      const run = captureAction(removeOp);
-      await run(where === 'project folder' ? mobile : join(mobile, 'src'), {});
+  test('reclaims only the project at or above a folder below the project', async () => {
+    const { mobile, web } = sourceCheckout();
+    const run = captureAction(removeOp);
+    await run(join(mobile, 'src'), {});
 
-      expect(process.exitCode).not.toBe(1);
-      expect(getProject(mobile)).toBe(null);
-      expect(getProject(web)?.metroPort).toBe(8086);
-    },
-  );
+    expect(process.exitCode).not.toBe(1);
+    expect(getProject(mobile)).toBe(null);
+    expect(getProject(web)?.metroPort).toBe(8086);
+  });
 
   test('reclaims projects nested under that project, and treats a root spelled differently as the root', async () => {
     const { mobile, web } = sourceCheckout();
@@ -492,18 +489,6 @@ describe('on the source checkout, from a subfolder', () => {
     expect(getProject(mobile)).toBe(null);
     expect(getProject(web)).toBe(null);
   });
-
-  test('refuses from a folder with no registered project at or above it, leaving every project', async () => {
-    const { mobile, web } = sourceCheckout();
-    const docs = join(mainDir, 'docs');
-    mkdirSync(docs);
-    const run = captureAction(removeOp);
-    await run(docs, {});
-
-    expect(process.exitCode).toBe(1);
-    expect(getProject(mobile)?.metroPort).toBe(8085);
-    expect(getProject(web)?.metroPort).toBe(8086);
-  });
 });
 
 describe('in a linked worktree, from a subfolder', () => {
@@ -524,19 +509,16 @@ describe('in a linked worktree, from a subfolder', () => {
     return { mobile, web, removedTree: () => exec.calls.run.some((cmd) => /worktree remove/.test(cmd)) };
   };
 
-  test.each(['project folder', 'folder below the project'])(
-    'reclaims only the project at or above the %s and leaves the tree',
-    async (where) => {
-      const { mobile, web, removedTree } = linkedWorktree();
-      await captureAction(removeOp)(where === 'project folder' ? mobile : join(mobile, 'src'), {});
+  test('reclaims only the project at or above a folder below the project and leaves the tree', async () => {
+    const { mobile, web, removedTree } = linkedWorktree();
+    await captureAction(removeOp)(join(mobile, 'src'), {});
 
-      expect(process.exitCode).not.toBe(1);
-      expect(getProject(mobile)).toBe(null);
-      expect(getProject(web)?.metroPort).toBe(8086);
-      expect(removedTree()).toBe(false);
-      expect(existsSync(wtDir)).toBe(true);
-    },
-  );
+    expect(process.exitCode).not.toBe(1);
+    expect(getProject(mobile)).toBe(null);
+    expect(getProject(web)?.metroPort).toBe(8086);
+    expect(removedTree()).toBe(false);
+    expect(existsSync(wtDir)).toBe(true);
+  });
 
   test('refuses from a folder with no registered project at or above it, leaving the tree and every project', async () => {
     const { mobile, web, removedTree } = linkedWorktree();

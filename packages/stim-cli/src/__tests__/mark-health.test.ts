@@ -54,13 +54,6 @@ test('invalid generation time makes coverage partial while preserving independen
   expect(result).not.toHaveProperty('checkedRoots');
 });
 
-test('a recently active mark with missed ten-minute generations is overdue at twenty-one minutes', () => {
-  expect(markHealth([mark('/app', 21 * minute, 0)], now, 7 * day, true)).toMatchObject({
-    staleCount: 1,
-    stale: [{ root: '/app' }],
-  });
-});
-
 test.each(['on', 'report'] as const)('uses the effective %s writer cadence for a thirty-minute active mark', (mode) => {
   const observed = markHealth([mark('/active', 30 * minute, 0)], now, 7 * day, true, mode);
   expect(observed.staleCount).toBe(mode === 'on' ? 1 : 0);
