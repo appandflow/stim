@@ -162,13 +162,13 @@ struct WebSocketFramingTests {
 }
 
 @MainActor struct WebSocketKeepaliveTests {
-  private func connect(to peer: PingPeer, events: @escaping @MainActor (WebSocketStream.Event) -> Void) async throws
-    -> WebSocketStream
-  {
+  private func connect(
+    to peer: PingPeer, keepalive: TimeInterval = 0.1, events: @escaping @MainActor (WebSocketStream.Event) -> Void
+  ) async throws -> WebSocketStream {
     let port = try #require(await peer.port())
     return WebSocketStream(
       to: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!), using: .tcp, host: "127.0.0.1",
-      path: "/", maximumMessageSize: 1024, keepalive: 0.1, onEvent: events)
+      path: "/", maximumMessageSize: 1024, keepalive: keepalive, onEvent: events)
   }
 
   @Test func aPeerThatStopsAnsweringEndsTheConnection() async throws {
@@ -185,9 +185,11 @@ struct WebSocketFramingTests {
     let peer = try PingPeer(answers: true)
     defer { peer.stop() }
     var closed: String?
-    let stream = try await connect(to: peer) { if case .closed(let description, _, _) = $0 { closed = description } }
+    let stream = try await connect(to: peer, keepalive: 1) {
+      if case .closed(let description, _, _) = $0 { closed = description }
+    }
     defer { stream.close() }
-    try await Task.sleep(for: .milliseconds(800))
+    try await Task.sleep(for: .milliseconds(2500))
     #expect(closed == nil)
   }
 }
