@@ -55,13 +55,12 @@ export function recordedDevServerProbe(root: string): DevServerProbe | null {
  * dev server it would start, else null for Metro's `/status`. A server Stim did not start is probed as Stim would
  * start one.
  */
-export function devServerProbeAt(
-  root: string,
-  metroCommand: readonly string[] | null = runnableMetroCommand(resolveProjectSettings(root).settings),
-): DevServerProbe | null {
+export function devServerProbeAt(root: string, metroCommand?: readonly string[] | null): DevServerProbe | null {
   const supervisor = readWorkspaceState(root)?.supervisor;
   if (supervisor) return devServerProbeOf(supervisor);
-  const plugin = metroCommand ? null : projectRegistry.pluginDevServer(root);
+  const command =
+    metroCommand === undefined ? runnableMetroCommand(resolveProjectSettings(root).settings) : metroCommand;
+  const plugin = command ? null : projectRegistry.pluginDevServer(root);
   return plugin ? { path: plugin.devServer.ready.path } : null;
 }
 
