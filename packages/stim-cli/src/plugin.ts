@@ -71,6 +71,8 @@ export {
   type ProjectPluginAndroidLaunch,
   type ProjectPluginAndroidTarget,
   type ProjectPluginCache,
+  type ProjectPluginCacheInput,
+  type ProjectPluginCachePlan,
   type ProjectPluginCommand,
   type ProjectPluginDevServer,
   type ProjectPluginFinding,

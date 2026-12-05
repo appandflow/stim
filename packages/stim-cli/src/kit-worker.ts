@@ -21,6 +21,7 @@ const PROJECT_MEMBERS = [
   'build',
   'result',
   'doctor',
+  'cache',
 ] as const satisfies readonly (keyof ProjectPluginIos)[];
 const REQUIRED_PROJECT_MEMBERS: readonly string[] = ['build', 'result'] satisfies readonly (keyof ProjectPluginIos)[];
 const ANDROID_MEMBERS = [
@@ -28,6 +29,7 @@ const ANDROID_MEMBERS = [
   'build',
   'result',
   'doctor',
+  'cache',
 ] as const satisfies readonly (keyof ProjectPluginAndroid)[];
 const OFFLOAD_MEMBERS = [
   'plan',

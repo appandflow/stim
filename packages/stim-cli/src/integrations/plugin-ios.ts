@@ -3,8 +3,8 @@ import { isAbsolute, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { machineCapacity, placementWord } from '@stim-cli/core/state';
 import { OffloadRefusal } from '../build-placement.ts';
-import { filesystemBuildCapability } from '../cache/build-cache.ts';
-import { skippedMissReason } from '../cache/miss-reason.ts';
+import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
+import { explainBuildMiss, skippedMissReason } from '../cache/miss-reason.ts';
 import { processContext } from '../cli-operation.ts';
 import { planFlagRefusal, planPayload } from '../commands/build-plan.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
@@ -49,15 +49,21 @@ import {
   type IosProject,
 } from './ios-project.ts';
 import type { IosOperationScope } from './ios-operation-scope.ts';
+import { xcodeToolchain } from './native-xcode-ios.ts';
+import { keyAfterBuild, pluginCacheIdentity, type PluginCacheIdentity } from './plugin-cache.ts';
 import { pluginCheckoutParam } from './plugin-offload.ts';
 import type { PlanRefusal, ProjectPlanResult } from './project-plan.ts';
 
 type Awaitable<T> = T | Promise<T>;
 
+export const PLAN_SKIPS_PLUGIN_CACHE = 'a plan does not look up plugin builds in the cache; the build itself does';
+
 /** An iOS project type's own facts, as plain functions over plain data; the host builds the run, plan and doctor, and awaits each answer. */
 export interface IosPlugin {
-  /** Why the host never caches this project's builds. */
+  /** Why the host does not cache this project's builds when the module has no `cache` member. */
   cacheIneligible: string;
+  /** The module's cache plan for a build, checked only as an object; a throw is a reason to build uncached. */
+  cache?(input: Parameters<ProjectPluginIos['build']>[0]): Promise<Record<string, unknown>>;
   configurationProblem(
     scheme: string | undefined,
     configuration: string | null | undefined,
@@ -300,24 +306,71 @@ function pluginRecipe(
     if ('unsupported' in settled) throw new Error(`An ${source.name} offload has no plan: ${settled.unsupported}`);
     return settled;
   };
+  const env = context.operation?.env ?? {};
+  const signal = context.operation?.signal;
+  const arch = context.target.arch ?? context.target.keyArch ?? 'all';
+  let cached: PluginCacheIdentity | null = null;
+  let ineligible = ios.cacheIneligible;
+  const read = async (cache: NonNullable<IosPlugin['cache']>) =>
+    pluginCacheIdentity({
+      source,
+      member: 'ios.cache',
+      root,
+      build: { configuration: context.configuration, scheme: context.buildScheme ?? null, arch },
+      plan: () =>
+        cache({
+          root,
+          scheme: context.buildScheme,
+          configuration: context.configuration,
+          simulator: context.target.udid ?? null,
+          arch,
+          env,
+        }),
+      toolchain: () => xcodeToolchain(context.target.sdk, context.operation),
+      env,
+      signal,
+    });
+  const keyed = ({ snapshot }: PluginCacheIdentity) => ({
+    hash: snapshot.hash,
+    key: buildCacheKey('ios', snapshot.hash, {
+      configuration: context.configuration ?? 'Debug',
+      scheme: context.buildScheme,
+      isSimulator: true,
+      arch,
+    }),
+  });
   return {
     buildTool: source.buildTool,
+    localCacheOnly: true,
     identity: async () => {
-      const incremental = await ios.incremental(root, context.configuration, context.operation?.env ?? {});
-      return { cacheIneligible: ios.cacheIneligible, ...(incremental === undefined ? {} : { incremental }) };
+      if (ios.cache) {
+        const found = await read(ios.cache);
+        if (!('cacheIneligible' in found)) {
+          cached = found;
+          return keyed(found);
+        }
+        ineligible = found.cacheIneligible;
+      }
+      const incremental = await ios.incremental(root, context.configuration, env);
+      return { cacheIneligible: ineligible, ...(incremental === undefined ? {} : { incremental }) };
     },
     cache: () =>
       filesystemBuildCapability({
         context: context.operation,
-        sources: null,
+        sources: cached?.sources ?? null,
         readAppId: (path) => readBundleId(path),
       }),
     beforeLocalBuild: async () => {
       await boot();
     },
     prepare: async () => {},
-    reconcile: async () => ({ identity: null, rekeyedBy: [], mutationLabel: '' }),
-    validate: async () => null,
+    reconcile: async () => ({ identity: cached && keyed(cached), rekeyedBy: [], mutationLabel: '' }),
+    validate: async () => {
+      if (!cached || !ios.cache) return null;
+      return keyAfterBuild(cached, await read(ios.cache), keyed(cached), (line) =>
+        context.operation?.output('stderr', `${line}\n`),
+      );
+    },
     validateExternal() {
       throw new IosRecipeRefusal({
         code: 'STIM_BAD_ARG',
@@ -327,7 +380,16 @@ function pluginRecipe(
     },
     materialize: async (path) => path,
     compile: () => compile(root, source, context, boot(), scope),
-    explain: () => ({ reason: skippedMissReason(ios.cacheIneligible), diff: null }),
+    explain: (rekeyedBy) => {
+      if (!cached) return { reason: skippedMissReason(ineligible), diff: null };
+      const { reason } = explainBuildMiss({
+        root,
+        platform: 'ios',
+        current: { hash: cached.snapshot.hash, sources: cached.sources },
+        rekeyedBy,
+      });
+      return { reason, diff: null };
+    },
     untrackedLine: () => null,
     expoCache: null,
     offload: {
@@ -370,7 +432,6 @@ function pluginRecipe(
       },
       syncPlan: iosSyncPlan,
       unchanged: async (sourceDigest) => {
-        const signal = context.operation?.signal;
         const found = await repoRootAsync(root, { env: context.operation?.env, signal });
         if (found === null) return false;
         const repoRoot = realpathSync(found);
@@ -542,7 +603,7 @@ async function planPluginIos(
       provider: null,
       cacheSkipped: false,
       prebuild: null,
-      missReason: skippedMissReason(ios.cacheIneligible),
+      missReason: skippedMissReason(ios.cache ? PLAN_SKIPS_PLUGIN_CACHE : ios.cacheIneligible),
       refusal: placement && 'refusal' in placement ? placement.refusal : null,
     },
     await ios.incremental(root, configuration, operation.env),

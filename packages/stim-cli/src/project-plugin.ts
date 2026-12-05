@@ -257,6 +257,49 @@ export interface ProjectPluginFinding {
 
 type Awaitable<T> = T | Promise<T>;
 
+/** One input of a cached build. Stim walks and hashes it; the module only names it. */
+export interface ProjectPluginCacheInput {
+  /**
+   * The logical name the key uses, unique in the list: 1 to 16 plain segments joined by `/`, each of letters, digits
+   * and `.`, `_`, `-`, `+` or `@`, and not `.`, `..` or `@target`. Never a path on this machine. One name may not be a
+   * segment prefix of another.
+   */
+  name: string;
+  /** A file or folder: absolute, or relative to the project root. */
+  path: string;
+  /** A missing path is recorded as absent instead of ending the cache. Default false. */
+  optional?: boolean;
+  /**
+   * For a folder inside the project's git repository: hash only the files git sees, tracked or untracked and not
+   * ignored. Stim builds uncached when git lists nothing in the folder. Default false.
+   */
+  gitVisible?: boolean;
+}
+
+/**
+ * What `cache` returns: the complete inputs of the build, or why this build is not cached. Stim
+ * hashes the inputs, adds its own rows (its schema, the plugin's package, version and integrity, the project type, the
+ * Xcode or Android toolchain, and the project root's real path unless `relocatable`), and keys the app in the build
+ * cache with the configuration or variant, scheme, simulator and architecture or ABI.
+ */
+export type ProjectPluginCachePlan =
+  | {
+      /** 1 to 256 inputs. A missing input that is not optional builds uncached. */
+      inputs: readonly ProjectPluginCacheInput[];
+      /** Up to 16 files or folders the walk skips, absolute or relative to the root, such as the build's own output. */
+      excluded?: readonly string[];
+      /** Values that change the build and are not files, such as tool versions. JSON, at most 16 KB. Default none. */
+      parameters?: Record<string, unknown>;
+      /**
+       * Up to 32 names of environment variables whose values the build reads. Stim keys their values, with an
+       * absolute path under the project root rewritten relative to it. Default none.
+       */
+      environment?: readonly string[];
+      /** True when the built app is the same wherever the project folder is, so other worktrees reuse it. Default false. */
+      relocatable?: boolean;
+    }
+  | { ineligible: string };
+
 /**
  * The iOS build of a project type, as plain functions over plain data. Stim keeps the simulator, the launch, the logs
  * and the build's process: it runs the program `build` returns and reads the app `result` names.
@@ -316,6 +359,16 @@ export interface ProjectPluginIos {
    * throws, reports one finding that the plugin failed its doctor check in place of the plugin's own.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
+  /**
+   * The inputs of the build `input` describes, the object `build` receives, so Stim can key the app
+   * in its build cache; `{ ineligible }` says why this build is not cached. Stim calls it before the build and again
+   * after a build it did not find, and stores the app only when both answers hash the same. `simulator` may be null
+   * before the simulator boots, so the plan must not depend on it. The call, with every `host.exec` it awaits, has the
+   * 30-second member limit; Stim hashes the inputs after it returns, outside the limit. A call that throws, runs past
+   * the limit or returns a wrong shape builds uncached with the reason, and so does a plugin loaded from a directory.
+   * Default: no cache, with `cacheIneligible` as the reason.
+   */
+  cache?(input: Parameters<ProjectPluginIos['build']>[0]): Awaitable<ProjectPluginCachePlan>;
   /** How a build goes to a build machine; only a plugin installed with `stim plugin add` uses it. Default: every build runs here. */
   offload?: ProjectPluginIosOffload;
 }
@@ -417,6 +470,12 @@ export interface ProjectPluginAndroid {
    * no findings. A call past the limit, or one that throws, reports one finding that the plugin failed its doctor check.
    */
   doctor?(): Awaitable<ProjectPluginFinding[]>;
+  /**
+   * The inputs of the build `input` describes, the object `build` receives, under the rules of `ProjectPluginIos.cache`:
+   * called before the build and again after one Stim did not find, within the member limit, and a failure builds
+   * uncached with the reason. Default: no cache.
+   */
+  cache?(input: Parameters<ProjectPluginAndroid['build']>[0]): Awaitable<ProjectPluginCachePlan>;
 }
 
 /**

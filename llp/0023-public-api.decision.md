@@ -173,10 +173,11 @@ release like the other two.
   environment for the selected scheme, configuration, simulator and
   architecture, and the app and diagnostics read from its output. Optional
   members give the scheme and configuration check, the bundle id, simulator
-  needs, whether a build is incremental, doctor findings and the reason the
-  build is not cached; a member left out takes the default its type states:
-  every scheme and configuration accepted, no bundle id, no simulator need,
-  unknown incrementality, no findings, and a reason naming the plugin.
+  needs, whether a build is incremental, doctor findings, the reason the
+  build is not cached and a cache plan; a member left out takes the default
+  its type states: every scheme and configuration accepted, no bundle id, no
+  simulator need, unknown incrementality, no findings, a reason naming the
+  plugin and no cache.
   Stim keeps the simulator, the build's process, the launch, the cache
   decision and the logs, and runs the build through
   [LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations). A
@@ -189,7 +190,8 @@ release like the other two.
   author to `stim doctor --platform ios` in the project folder, which loads
   the module; `stim plugin test` does not import it. When a member throws or
   returns the wrong shape, the remedy names that member. A plugin's iOS
-  build is never cached.
+  build is cached only through its module's cache plan
+  ([Project plugin build cache](#project-plugin-build-cache)).
 - Under `kinds.project` 3, a `targets.android` without `build` is built by
   the module, which loads for an Android operation exactly as for an iOS one:
   the same admission, worker, limits, environment and refusals, with
@@ -205,7 +207,9 @@ release like the other two.
   exists, as the native Gradle build does, and trusts the APK only after an
   exit with code 0; then it verifies the APK and reads its package as for a
   declared build, and installs and launches it on the owned emulator. The
-  build is never cached or offloaded, and a physical or hosted device refuses,
+  build is cached only through the module's cache plan
+  ([Project plugin build cache](#project-plugin-build-cache)) and never
+  offloaded, and a physical or hosted device refuses,
   as for a declared build. A `targets.android` that declares `build` runs it
   and never loads the module for Android.
   Maintainer decision: "Accept all (Recommended)", 2026-12-04
@@ -380,8 +384,9 @@ release like the other two.
   and launches it as a native process. The executable is an absolute path or
   a bare name found on `PATH`, never a relative path, and on Windows a native
   `.exe`. `{root}` and `{output}`
-  are whole arguments and the only placeholders. The build is never cached or
-  offloaded, and a physical or hosted device refuses. Under 1 and 2 `build`
+  are whole arguments and the only placeholders. The build is not cached,
+  since only a module's cache plan keys a plugin build, and never offloaded,
+  and a physical or hosted device refuses. Under 1 and 2 `build`
   is required; under 3 a target without it is built by the module (above).
 - Under `kinds.project` 2, `targets.macos.build` declares a macOS build with
   the Android command rules and `"output": "app"`: a `debug` list and an
@@ -390,7 +395,8 @@ release like the other two.
   wrote like a Swift package's app
   ([LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations)). It
   builds no `release`, since `stim macos` has no configuration selector. The
-  build is never cached or offloaded, and a `--remote` or `macos.remote` of
+  build is not cached, since only a module's cache plan keys a plugin build,
+  and never offloaded, and a `--remote` or `macos.remote` of
   `remote-only` or a machine name refuses; `auto` and `remote` launch here,
   or refuse when `remote.devicePoolDisabled` excludes `local`, and `--remote
 local` still launches. The plugin that serves the folder builds macOS when
@@ -648,8 +654,8 @@ words:
   wider union in a type the plugin builds, which The gate counts as additive,
   so the field needs no new integer beyond 3.
 - Revive carries the launch data when it relaunches an installed app. A
-  revive that reinstalls a recorded cached build does not, which no plugin
-  build reaches while plugin builds are never cached.
+  plugin's launch record is a native-process launch, so revive relaunches the
+  app only while it is installed and never reinstalls a cached plugin build.
 
 ## Project plugin dev server
 
@@ -724,6 +730,83 @@ Choices of the pull request that added the block, not the maintainer's words:
 - Stim passes no host to the dev server. A server that listens on every
   interface, as NitroUI's does and as Metro's does by default, is reachable
   from the network the Mac is on; the plugin's command decides that.
+
+## Project plugin build cache
+
+A module's `ios` and `android` may give `cache(input)`, called with the
+object `build` receives, which returns a `ProjectPluginCachePlan`: the inputs
+of the build, each a file or folder under a logical name (`inputs`, 1 to
+256), folders the walk skips (`excluded`, up to 16), values that change the
+build and are not files (`parameters`, JSON of at most 16 KB), the names of
+environment variables the build reads (`environment`, up to 32), and whether
+the built app is the same wherever the project folder is (`relocatable`).
+`{ ineligible }` declines the cache for that build. A module with no `cache`
+member is not cached, as before. Stim walks and hashes the inputs with the
+declared-inputs walk the native Xcode and Gradle builds use, then keys the
+app with the shared `buildCacheKey` and stores it in the same local build
+cache, through the same lifecycle: lookup, build, the check after the build,
+store, and the miss explanation.
+
+- A plugin's own declared inputs are never the whole key. Stim adds a schema
+  tag for plugin keys (`stim-plugin-cache-v1`), the plugin's package, version
+  and lockfile integrity from its install record, the project type id, the
+  build's own selectors, the toolchain rows (on iOS the Xcode, SDK, Swift,
+  clang and developer folder identity of the native Xcode build; on Android
+  the JDK `release` file, the SDK package versions, the Gradle user files,
+  the debug keystores and the JVM option variables of the native Gradle
+  build), the values of the `environment` names with paths under the project
+  root rewritten relative to it, and, unless `relocatable` is true, a digest
+  of the project root's real path.
+- A `gitVisible` input hashes only the files git lists in the project's
+  repository (tracked, and untracked but not ignored), as the native Xcode
+  build hashes its repository. A git-visible input outside the repository,
+  or one in which git lists nothing, builds uncached.
+- Every fault builds uncached, and the miss line names the reason: a throw,
+  the member limit, a plan of the wrong shape, `{ ineligible }`, a missing
+  input that is not `optional`, a name that is not plain segments, two names
+  where one is a segment prefix of the other, and a walk that fails (a link
+  into an excluded folder, a cycle, a special file). The member limit ends
+  only the `cache` call and its `host.exec` children; the worker keeps
+  serving the build. Other members still refuse the operation on the same
+  faults.
+- After a build it did not find, Stim calls `cache` again and hashes again,
+  and stores the app only when both hashes are equal; otherwise a `cache`
+  line names the input that changed. The app is installed either way.
+- A plugin loaded from a directory is never cached, since it has no version
+  or integrity to key its own code by.
+- The cached app stays on this machine: no cache provider stores or serves
+  it, and a build machine's artifact cache is not asked for it. A plugin
+  build placed on a build machine is still installed with no cache store.
+- `stim ios --plan` and `stim android --plan` compute no plugin key; their
+  miss reason says that the plan does not look up plugin builds.
+
+Maintainer decision: "Accept all (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+accepting as written these recommendations of the design's
+[questions](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074):
+Q5, "Cache only for plugins installed with `stim plugin add`?" Yes. "A
+directory plugin has no version or integrity to put in the key." Q6, "When
+the `cache` member throws, times out or returns a wrong shape: build uncached
+with the reason, or refuse the operation like other members?" "Build
+uncached. A cache fault should cost time, not the run." Q8, "NitroUI release
+builds uncached in the first pass?" Yes. Q9, "May a plugin's cached app go to
+the remote cache provider and the offload artifact cache?" "Later, after
+`relocatable` has been true for NitroUI in real use." Q27, "State a limit per
+member in its type instead of one 30-second limit for all?" "Yes, starting
+with the members the NitroUI stack adds." The `cache` member's type states
+its limit.
+
+Maintainer decision: "Reuse across worktrees (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+answering Q7, "Keys scoped to the project root unless the plugin declares
+`relocatable: true`?" The same comment adds: "NitroUI declares
+`relocatable: true` from the first pass."
+
+Choices of the pull request that added the member, not the maintainer's
+words: the limits on the plan, the name rule, the Stim parameters beyond
+those the design listed (the build's selectors and, on Android, the Gradle
+user files, debug keystores and JVM option variables), the `--plan` reason,
+and building with no cache when the toolchain identity cannot be read.
 
 ## Project plugin output members
 

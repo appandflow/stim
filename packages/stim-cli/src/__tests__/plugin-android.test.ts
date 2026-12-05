@@ -20,6 +20,7 @@ import { androidBuildToolName } from '../devices/android.ts';
 import { getExecutor, resetExecutor, setExecutor, type Executor } from '../exec.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { makeExecutor, makeExitingChild } from './_factories.ts';
+import { installPlugin } from './_plugin-fixture.ts';
 
 let directory: string;
 let root: string;
@@ -276,6 +277,42 @@ export const createProjectPlugin = () => ({
       message: 'fixture-gradle exited with code 1.',
       details: { diagnostics: ['ERROR: the export preset was not found'] },
     });
+  });
+
+  test('an installed module with a cache plan stores its debug APK, and an unchanged rebuild runs no build', async () => {
+    const source = join(directory, 'stim-plugin-game');
+    const module = readFileSync(join(source, 'plugin.mjs'), 'utf8');
+    write(
+      join(source, 'plugin.mjs'),
+      module.replace(
+        'buildTool:',
+        "cache: () => ({ inputs: [{ name: 'game.project', path: 'game.project' }], relocatable: true }),\n    buildTool:",
+      ),
+    );
+    write(
+      join(directory, 'state', 'config.json'),
+      JSON.stringify({ plugins: [installPlugin(join(directory, 'state'), source)] }),
+    );
+    write(join(directory, 'jdk', 'release'), 'JAVA_VERSION="21"\n');
+    vi.stubEnv('JAVA_HOME', join(directory, 'jdk'));
+    write(join(directory, 'sdk', 'build-tools', '36.0.0', 'source.properties'), 'Pkg.Revision=36.0.0\n');
+    const fake = getExecutor();
+    resetExecutor();
+    const real = getExecutor();
+    setExecutor({
+      ...fake,
+      runFileAsync: (file, args, options) =>
+        (/apksigner|aapt2/.test(file) ? fake : real).runFileAsync(file, args, options),
+    });
+    const first = await build();
+    expect(first).toMatchObject({
+      cacheHit: false,
+      cacheSkipped: false,
+      cacheKey: expect.stringMatching(/-debug-sim-arm64-v8a$/),
+    });
+    const second = await build();
+    expect(second).toMatchObject({ cacheHit: 'local', cacheKey: first.cacheKey, androidPackage: 'dev.example.game' });
+    expect(readFileSync(join(root, 'ran'), 'utf8')).toBe(`${root} assemble\n`);
   });
 
   test('a variant the module refuses fails before anything runs', async () => {

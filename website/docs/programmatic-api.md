@@ -227,9 +227,10 @@ a native process with no Metro. `stim android --variant release` runs the
   contains a `{name}`.
 - The command writes one signed, standalone APK there. Stim reads the package
   name from the APK.
-- The build is never cached and never runs on a build machine, and a physical
-  or hosted device refuses. `stim ios` and `stim start` still refuse, and so
-  does `stim macos` without a macOS target.
+- The build is not cached, since only a module's cache plan keys a plugin
+  build, and never runs on a build machine, and a physical or hosted device
+  refuses. `stim ios` and `stim start` still refuse, and so does `stim macos`
+  without a macOS target.
 - The executable needs whatever it builds with on the machine: for
   Godot, the export templates of its version and the Android SDK path and
   keystore in its editor settings. A Godot export also writes `.import` and
@@ -276,8 +277,8 @@ entitlements and hardened runtime the export signed it with, and launches it.
 - One plugin macOS export runs at a time on a Mac, and another `stim macos`
   waits for it: Godot writes the entitlements it signs with to a fixed name in
   the user's temporary folder, which `TMPDIR` does not move.
-- The build is never cached and never runs on a build machine, and the app
-  runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
+- The build is not cached, since only a module's cache plan keys a plugin
+  build, and never runs on a build machine, and the app runs only on this Mac: `--remote` or `macos.remote` set to `auto` or
   `remote` launches it here unless `remote.devicePoolDisabled` excludes
   `local`, and `remote-only` or a machine name refuses. A folder that also holds `Package.swift` keeps its Swift package
   build.
@@ -414,12 +415,13 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   `--configuration` (default: accept both), `bundleId` gives the app's bundle
   id (default: none), `simulator` says why a build needs a simulator of its
   own (default: no such need), `incremental` (default: unknown), `doctor`
-  (default: no findings), and the string `cacheIneligible`, why the build is
-  not cached (default: a reason naming the plugin). Each function can return
-  data directly or in a Promise.
+  (default: no findings), the string `cacheIneligible`, why the build is
+  not cached (default: a reason naming the plugin), and `cache`, the build's
+  cache plan (default: no cache; see [Caching a plugin's
+  build](#caching-a-plugins-build)). Each function can return data directly or
+  in a Promise.
 - `stim ios` boots the workspace's own simulator, runs that build, installs
-  the app and launches it as a native process with no Metro. The build is
-  never cached.
+  the app and launches it as a native process with no Metro.
 - A plugin Stim installed can send its builds to a build machine with an
   optional `ios.offload` object (`ProjectPluginIosOffload`). `plan` gives the
   pins the machine checks its toolchain against, the payload the build reads
@@ -487,14 +489,15 @@ A manifest that declares `kinds.project` 3 can leave `build` out of
   the build's program (an absolute path), arguments and environment. `result`
   reads the APK, absolute or relative to the project root, and diagnostics
   from the build's output. `variantProblem` (default: every variant builds),
-  `buildTool` (default: the `module` path) and `doctor` (default: no
-  findings) are optional.
+  `buildTool` (default: the `module` path), `cache` (default: no cache; see
+  [Caching a plugin's build](#caching-a-plugins-build)) and `doctor`
+  (default: no findings) are optional.
 - `stim android` runs the build in the project root with no shell, setting
   `ANDROID_HOME` to Stim's Android SDK when neither it nor
   `ANDROID_SDK_ROOT` is set. It takes the APK only after an exit with code 0,
   verifies it, then installs and launches it on the workspace's own emulator
-  as a native process with no Metro. The build is never cached or sent to a
-  build machine, and a physical or hosted device refuses.
+  as a native process with no Metro. The build is never sent to a build
+  machine, and a physical or hosted device refuses.
 - The module loads for Android under the same rules as for iOS: never in a
   built-in project folder, in a fresh worker per operation with the same
   limits, and a failure stops the command with `STIM_NO_PROJECT` and a
@@ -503,6 +506,52 @@ A manifest that declares `kinds.project` 3 can leave `build` out of
   `android.doctor`, in one worker.
 - A `targets.android` that declares `build` runs that command and never loads
   the module for Android. Under `kinds.project` 1 and 2, `build` is required.
+
+#### Caching a plugin's build
+
+A module's `ios` and `android` may give `cache(input)`. It receives the same
+object as `build` and returns a `ProjectPluginCachePlan`, or
+`{ ineligible: "<why>" }` to build this one uncached:
+
+```js
+cache: ({ root, configuration }) =>
+  configuration === 'Release'
+    ? { ineligible: 'release builds embed the app code' }
+    : {
+        inputs: [
+          { name: 'ios', path: 'ios', gitVisible: true },
+          { name: 'package.json', path: 'package.json' },
+          { name: 'pkg/my-runtime', path: '/abs/node_modules/my-runtime' },
+        ],
+        excluded: ['ios/build'],
+        parameters: { sdk: '1.2.0' },
+        environment: ['MY_ENGINE_HOME'],
+        relocatable: true,
+      },
+```
+
+- `inputs` are 1 to 256 files or folders, each under a name of plain
+  segments joined by `/`. A path is absolute or relative to the root. A
+  missing input builds uncached unless it is `optional`. A `gitVisible`
+  input hashes only the files git lists in the project's repository.
+- `excluded` lists up to 16 folders the walk skips, `parameters` is JSON of at
+  most 16 KB that changes the build, and `environment` names up to 32
+  variables the build reads; a value under the project root is keyed relative
+  to it.
+- Stim adds the plugin's package, version and integrity, the project type, the
+  build's selectors and the toolchain (Xcode and its SDK, or the JDK, Android
+  SDK and Gradle user files) to the key. Unless `relocatable` is true, the
+  key also holds the project root, so another worktree builds again.
+- A hit installs the cached app with no `build` call. A miss names the input
+  that changed. After a miss Stim asks for the plan again and stores the app
+  only when the inputs did not change during the build; otherwise it prints
+  `not stored:` with the input that changed.
+- A throw, the 30-second limit, a plan of the wrong shape or an input Stim
+  cannot hash builds uncached and the miss line says why, and so does every
+  build of a plugin loaded from a directory, which has no version to key by.
+- The app stays in this machine's cache: no cache provider and no build
+  machine stores or serves it. `stim ios --plan` and `stim android --plan`
+  do not look up plugin builds.
 
 #### Launch arguments
 

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ProjectPluginAndroid, ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
 import type * as NitroUiPlugin from '../src/nitro-ui-plugin.ts';
 
@@ -410,5 +410,127 @@ describe.skipIf(process.platform === 'win32')('the NitroUI Android build', () =>
     ['free-release', false],
   ])('variant %s builds: %s', async (variant, builds) => {
     expect((await android().variantProblem?.(variant)) === null).toBe(builds);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
+  function pkg(name: string, manifest: Record<string, unknown> = {}, nitro?: Record<string, unknown>): string {
+    const dir = join(app, 'node_modules', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, ...manifest }));
+    if (nitro) writeFileSync(join(dir, 'nitro.json'), JSON.stringify(nitro));
+    return dir;
+  }
+
+  beforeEach(() => {
+    pkg('nitro-ui-cli', {
+      bin: { 'nitro-ui': './src/bin.js' },
+      dependencies: { 'nitro-ui-core': '0.3.0', 'nitro-hermes': '0.3.0', zod: '4.0.0' },
+    });
+    pkg('nitro-ui-core', {}, { environment: 'bare' });
+    pkg('nitro-hermes', { optionalDependencies: { 'nitro-hermes-darwin-arm64': '1', 'nitro-hermes-linux-x64': '1' } });
+    pkg('nitro-hermes-darwin-arm64');
+    pkg('zod');
+    pkg('nitro-ui-glass', {}, { environment: 'bare' });
+    mkdirSync(join(app, 'node_modules', 'nitro-ui-glass', 'node_modules'));
+    pkg('react');
+    pkg('worklets', {}, { environment: 'worklet' });
+    writeFileSync(
+      join(app, 'package.json'),
+      JSON.stringify({
+        dependencies: { 'nitro-ui-core': '0.3.0', 'nitro-ui-glass': '0.3.0', react: '19', worklets: '1' },
+      }),
+    );
+    writeFileSync(
+      join(app, 'app.json'),
+      JSON.stringify({ name: 'Shop', modules: ['Modules/*', 'Modules/Camera', 'node_modules/nitro-ui-glass'] }),
+    );
+    writeFileSync(join(app, 'ios', 'nitro-ui.json'), JSON.stringify({ version: 2, sdkVersion: '0.3.0' }));
+    for (const svg of [
+      'src/assets/logo.svg',
+      'src/My Icon.svg',
+      'ios/Launch.svg',
+      '.agents/a.svg',
+      'node_modules/zod/z.svg',
+    ]) {
+      mkdirSync(dirname(join(app, svg)), { recursive: true });
+      writeFileSync(join(app, svg), '<svg/>');
+    }
+  });
+
+  test('a Debug build keys the native project, the manifests, the app SVGs, each package the build compiles and the module folders', async () => {
+    const modules = join(app, 'node_modules');
+    expect(
+      await ios().cache?.({
+        root: app,
+        scheme: undefined,
+        configuration: null,
+        simulator: null,
+        arch: 'arm64',
+        env: env(),
+      }),
+    ).toEqual({
+      inputs: [
+        { name: 'ios', path: 'ios', gitVisible: true },
+        { name: 'app.json', path: 'app.json' },
+        { name: 'package.json', path: 'package.json' },
+        { name: 'bun.lock', path: 'bun.lock', optional: true },
+        { name: 'svg/0', path: 'src/My Icon.svg' },
+        { name: 'svg/src/assets/logo.svg', path: 'src/assets/logo.svg' },
+        { name: 'pkg/nitro-ui-cli', path: join(modules, 'nitro-ui-cli') },
+        { name: 'pkg/nitro-ui-core', path: join(modules, 'nitro-ui-core') },
+        { name: 'pkg/nitro-hermes', path: join(modules, 'nitro-hermes') },
+        { name: 'pkg/nitro-hermes-darwin-arm64', path: join(modules, 'nitro-hermes-darwin-arm64') },
+        { name: 'pkg/nitro-ui-glass', path: join(modules, 'nitro-ui-glass') },
+        { name: 'module/Modules', path: 'Modules', optional: true, gitVisible: true },
+        {
+          name: 'module/node_modules/nitro-ui-glass',
+          path: 'node_modules/nitro-ui-glass',
+          optional: true,
+          gitVisible: false,
+        },
+      ],
+      excluded: [
+        '.nitro',
+        ...['.gradle', '.kotlin', 'build'].map((dir) => join(modules, 'nitro-ui-cli', 'android', 'gradle-plugin', dir)),
+        join(modules, 'nitro-ui-glass', 'node_modules'),
+      ],
+      parameters: { bun: '1.3.13', sdkVersion: '0.3.0' },
+      relocatable: true,
+    });
+  });
+
+  test('an Android debug build keys the Android project in place of the iOS one', async () => {
+    const plan = await android().cache?.({ root: app, variant: null, release: false, abi: 'x86_64', env: env() });
+    expect(plan && 'inputs' in plan ? plan.inputs[0] : plan).toEqual({
+      name: 'android',
+      path: 'android',
+      gitVisible: true,
+    });
+  });
+
+  test.each([
+    [
+      'an iOS Release build',
+      () =>
+        ios().cache?.({
+          root: app,
+          scheme: undefined,
+          configuration: 'Release',
+          simulator: null,
+          arch: 'all',
+          env: env(),
+        }),
+    ],
+    [
+      'an Android release build',
+      () => android().cache?.({ root: app, variant: null, release: true, abi: null, env: env() }),
+    ],
+    [
+      'another Android variant',
+      () => android().cache?.({ root: app, variant: 'staging', release: false, abi: null, env: env() }),
+    ],
+  ])('%s is not cached', async (_, plan) => {
+    expect(await plan()).toEqual({ ineligible: expect.stringContaining('app JavaScript') });
   });
 });

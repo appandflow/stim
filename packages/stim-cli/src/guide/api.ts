@@ -411,9 +411,10 @@ Only build and result are required; others have neutral defaults. build
 names an absolute executable and gets scheme and arch (arm64, x86_64, all).
 host exposes root, signal and exec(file, args, { timeoutMs, env }), which runs
 in root without a shell and returns { code, stdout, stderr }. Stim owns the
-simulator, build and launch. Plugin iOS builds skip caching; ios.offload
-sends them to build machines holding an added plugin's version. An added
-plugin keeps finding codes.
+simulator, build and launch. ios.cache and android.cache return a cache plan
+(ProjectPluginCachePlan) that keys the app in this machine's cache; a fault
+builds uncached. ios.offload sends builds to build machines holding an added
+plugin's version. An added plugin keeps finding codes.
 Startup and each member have separate 30-second limits. Module failures
 report STIM_NO_PROJECT and name the plugin; stim doctor --platform ios loads
 the module. On exit Stim ends the worker
@@ -454,7 +455,7 @@ simulator refuses it. stim reload and --reset-cache refuse.
 Under 3, a targets.android without build is built by the module, as iOS is:
 the factory returns { android } with build({ root, variant, release, abi,
 env }) and result({ lines, exitCode, error }) giving { apk, diagnostics };
-variantProblem, buildTool and doctor are optional. The APK counts only after
+variantProblem, buildTool, cache and doctor are optional. The APK counts only after
 exit 0. stim doctor --platform android runs doctor() then android.doctor.
 
 The factory may also return outputUse(dir), the last use per Cargo profile

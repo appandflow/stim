@@ -202,26 +202,11 @@ export async function nativeGradleArtifactSnapshot(
   );
 }
 
-/** Revalidates private inputs; the caller must bind the receipt to a verified completed source snapshot. */
-export async function nativeGradleArtifactSnapshotFromReceipt(
-  root: string,
-  receipt: NativeGradleArtifactReceipt,
+/** The machine's JDK, Gradle user files, SDK package versions and debug keystores that a Gradle build reads, as named inputs. */
+export async function androidMachineInputs(
   env: NodeJS.ProcessEnv,
   signal?: AbortSignal,
-): Promise<{ hash: string; key: string; sdkDirectory: string; receipt: NativeGradleArtifactReceipt }> {
-  signal?.throwIfAborted();
-  const { build, abi } = receipt;
-  if (!/^[a-f0-9]{64}$/.test(receipt.source)) throw new Error('The completed Gradle source identity is invalid.');
-  const declaration = gradleArtifactInputs(receipt.declaration);
-  const localFiles = declaration.localFiles.map((file) => resolve(root, file));
-  for (const path of localFiles) {
-    const info = await stat(path).catch((error: unknown) => {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
-      throw error;
-    });
-    if (info && !info.isFile()) throw new Error('android.artifactInputs.localFiles must name exact regular files.');
-  }
-  const properties = join(root, 'local.properties');
+): Promise<{ sdkDirectory: string; inputs: { name: string; path: string; optional: boolean }[] }> {
   const sdkDirectory = await realpath(androidHome(env));
   const home = env.HOME ?? env.USERPROFILE ?? homedir();
   const gradleHome = env.GRADLE_USER_HOME ?? join(home, '.gradle');
@@ -257,6 +242,30 @@ export async function nativeGradleArtifactSnapshotFromReceipt(
   ];
   for (const [index, directory] of [...new Set(preferences)].entries())
     inputs.push({ name: `debug-keystore/${index}`, path: join(directory, 'debug.keystore'), optional: true });
+  return { sdkDirectory, inputs };
+}
+
+/** Revalidates private inputs; the caller must bind the receipt to a verified completed source snapshot. */
+export async function nativeGradleArtifactSnapshotFromReceipt(
+  root: string,
+  receipt: NativeGradleArtifactReceipt,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<{ hash: string; key: string; sdkDirectory: string; receipt: NativeGradleArtifactReceipt }> {
+  signal?.throwIfAborted();
+  const { build, abi } = receipt;
+  if (!/^[a-f0-9]{64}$/.test(receipt.source)) throw new Error('The completed Gradle source identity is invalid.');
+  const declaration = gradleArtifactInputs(receipt.declaration);
+  const localFiles = declaration.localFiles.map((file) => resolve(root, file));
+  for (const path of localFiles) {
+    const info = await stat(path).catch((error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (info && !info.isFile()) throw new Error('android.artifactInputs.localFiles must name exact regular files.');
+  }
+  const properties = join(root, 'local.properties');
+  const { sdkDirectory, inputs } = await androidMachineInputs(env, signal);
   for (const [index, path] of localFiles.entries()) inputs.push({ name: `local/${index}`, path, optional: true });
   const environment = Object.fromEntries(
     [...new Set([...declaration.environment, 'JAVA_OPTS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'GRADLE_OPTS'])]
