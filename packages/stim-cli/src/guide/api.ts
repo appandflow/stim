@@ -349,10 +349,10 @@ stim plugin add installed from npm, as <package>@<version> or by package
 name, or a plugin directory by absolute path (a leading ~ is the home
 folder). stim plugin add writes the entry. A @stim-cli/plugin-<name>
 package may also be named by <name>, its short form. @stim-cli/plugin-godot
-(godot) builds Godot projects for Android, and for macOS from 1.1.0, and
-@stim-cli/plugin-exact (exact) builds Exact apps for iOS; neither ships
-inside stim. A package or short name with no install is a rejected entry
-that names its stim plugin add command.
+(godot) builds Godot games for Android, and macOS from 1.1.0;
+@stim-cli/plugin-exact (exact) Exact apps for iOS; @stim-cli/plugin-nitro-ui
+(nitro-ui) NitroUI apps. None ships inside stim. A package or short name with
+no install is a rejected entry naming its stim plugin add command.
 
   stim plugin add @stim-cli/plugin-godot
   "stimPlugin": { "kinds": { "project": 1 },
@@ -426,7 +426,7 @@ to 8 Cargo-shaped build folders ({ dir, beside: [1 to 16 files], deletedWhole,
 notCopied, ownedEntries, keptFiles, unenteredDirs, notProfiles, useRecord }),
 caches under the home folder that the disk ladder reports ({ inHome, label,
 note }), and headroomGb ({ ios, android }). Stim reads them from each plugin
-plugins turns on, and keeps the markers and outputs of godot and exact for
+plugins turns on, and keeps the detection and outputs of its own plugins for
 when they are not installed: the Cargo cleaner keeps a declared output whole,
 warm leaves out one with notCopied, and discovery recognises their folders. A
 folder of one that is not installed refuses with its stim plugin add command.

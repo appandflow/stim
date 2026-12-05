@@ -893,7 +893,10 @@ only the Godot plugin's cleaner empties of what Godot rebuilds
 ([LLP 0005](./0005-cargo-target.decision.md#godot-projects-clean-through-the-godot-plugin)). Its `node_modules` and Pods still go through
 the dependency pass, and a finished linked worktree of it is still removed
 whole, as for any checkout. That holds for a plugin of this repository,
-installed or not, and for any other plugin `plugins` turns on. "Only" means the
+installed or not, and for any other plugin `plugins` turns on. Recognised
+means the plugin's detection matches: every marker, and, for a plugin that
+names `packageDependencies`, a `package.json` that declares one of them, so
+an `app.json` beside an unrelated `package.json` keeps the fixed outputs. "Only" means the
 folder also holds none of the files by which a built-in integration recognises
 a folder (an app `package.json`, a `Package.swift`, Gradle settings with a
 wrapper, or an Xcode container), and is not an Exact app (`exact.mjs` and
@@ -911,7 +914,9 @@ loses those edits and breaks the next Gradle export, and discovery recognises
 a Godot folder whether `godot` is turned on or not. The rule, and
 that a folder holding both a plugin's markers and an unreadable or oversized
 `package.json` counts as the plugin's only, which keeps more, were chosen by
-the coordinator and the pull request for #6739, not by the maintainer.
+the coordinator and the pull request for #6739, not by the maintainer. That holds for a
+plugin that names `packageDependencies` too, a choice of the pull request
+that published NitroUI.
 
 ## Links
 

@@ -118,12 +118,17 @@ which also validates the configuration. The first plugin tag also needs the
 repository to admit `plugin-*` tags. A maintainer does this once, in order,
 starting only when `main` carries a publishable manifest at the first version
 for each package, which this check run from an up-to-date `main` checkout
-confirms (it prints the package, or names what blocks the tag):
+confirms for the package being published (it prints the package, or names
+what blocks the tag):
 
 ```bash
-node scripts/plugin-release-prep.mjs --tag plugin-exact-v1.0.0
-node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
+node scripts/plugin-release-prep.mjs --tag plugin-<name>-v1.0.0
 ```
+
+Steps 1 to 3 set up the repository and were done for the first plugins,
+`exact` and `godot`; they cover every later `plugin-*` tag. A later plugin,
+such as `nitro-ui`, starts at step 4 with its own name in each command, or at
+step 5 when npm already has its `0.0.0` placeholder.
 
 1. Add `refs/tags/plugin-*` to the `release tags` ruleset (Settings, Rules,
    Rulesets), which restricts who can create, update and delete those tags,
@@ -150,31 +155,29 @@ node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
 
    ```bash
    npm whoami
-   for name in exact godot; do
-     mkdir -p "/tmp/plugin-$name-placeholder"
-     printf '{"name":"@stim-cli/plugin-%s","version":"0.0.0","description":"Placeholder that reserves the name; the first release is 1.0.0.","license":"MIT","repository":{"type":"git","url":"git+https://github.com/appandflow/stim.git","directory":"packages/plugin-%s"}}\n' "$name" "$name" > "/tmp/plugin-$name-placeholder/package.json"
-   done
-   (cd /tmp/plugin-exact-placeholder && npm publish --access public --otp <code>)
-   (cd /tmp/plugin-godot-placeholder && npm publish --access public --otp <another code>)
+   name=<name>
+   mkdir -p "/tmp/plugin-$name-placeholder"
+   printf '{"name":"@stim-cli/plugin-%s","version":"0.0.0","description":"Placeholder that reserves the name; the first release is 1.0.0.","license":"MIT","repository":{"type":"git","url":"git+https://github.com/appandflow/stim.git","directory":"packages/plugin-%s"}}\n' "$name" "$name" > "/tmp/plugin-$name-placeholder/package.json"
+   (cd "/tmp/plugin-$name-placeholder" && npm publish --access public --otp <code>)
    ```
 
 5. On each package's npm page (Settings, Trusted publisher), add GitHub
    Actions with organization `appandflow`, repository `stim`, workflow
    `release.yml` and environment `release`, the same as `stim`, and under
    "Allowed actions" allow `npm publish` as well as `npm stage publish`.
-6. Within 2 days, push `plugin-<name>-v1.0.0` for each package (RELEASE.md,
-   Releasing a plugin, step 3) on a commit of `main` whose manifest carries
-   `1.0.0` and that already has the `plugin-publish` job: the tag runs the
-   workflow as the tagged commit has it. Push one tag, wait for its run, then
-   push the other ([Releasing a plugin](../RELEASE.md#releasing-a-plugin)).
+6. Within 2 days, push `plugin-<name>-v1.0.0` (RELEASE.md, Releasing a
+   plugin, step 3) on a commit of `main` whose manifest carries `1.0.0` and
+   that already has the `plugin-publish` job: the tag runs the workflow as the
+   tagged commit has it. When several plugins are published together, push one
+   tag, wait for its run, then push the next
+   ([Releasing a plugin](../RELEASE.md#releasing-a-plugin)).
    The run publishes `1.0.0` to `latest` with provenance. If it fails after
    the 2 days, delete the expired trusted publisher, add it again and re-run
    the job.
 7. Deprecate each placeholder so installs never pick it:
 
    ```bash
-   npm deprecate '@stim-cli/plugin-exact@0.0.0' 'placeholder; install 1.0.0 or later' --otp <code>
-   npm deprecate '@stim-cli/plugin-godot@0.0.0' 'placeholder; install 1.0.0 or later' --otp <another code>
+   npm deprecate "@stim-cli/plugin-<name>@0.0.0" 'placeholder; install 1.0.0 or later' --otp <code>
    ```
 
 ## Provenance publish rejected (E422)

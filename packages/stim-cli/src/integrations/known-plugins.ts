@@ -56,6 +56,22 @@ export const KNOWN_PLUGINS: readonly KnownPlugin[] = [
     markers: ['project.godot'],
     keepWhole: [{ dir: '.godot', beside: ['project.godot'], deletedWhole: true }],
   },
+  {
+    package: '@stim-cli/plugin-nitro-ui',
+    name: 'nitro-ui',
+    id: 'nitro-ui',
+    title: 'NitroUI',
+    markers: ['app.json'],
+    packageDependencies: ['nitro-ui-core'],
+    keepWhole: [
+      {
+        dir: '.nitro',
+        beside: ['app.json', 'package.json'],
+        notCopied:
+          "NitroUI's .nitro holds absolute paths of the checkout that wrote it; nitro-ui prepare writes this worktree's own",
+      },
+    ],
+  },
 ];
 
 /** The package of the known plugin whose short name is `name`, or null when Stim knows none by it. */

@@ -601,7 +601,8 @@ Each project plugin in `packages/plugin-<name>` publishes as
 the other plugins. A release is one plugin at one version. Plugins have no
 `next` channel and no release candidates: every plugin publish lands on
 `latest`. A package that npm does not have yet (`npm view
-@stim-cli/plugin-<name>` prints `E404`) needs the
+@stim-cli/plugin-<name>` prints `E404`), or whose `latest` is still the
+placeholder `0.0.0`, needs the
 [first publication of a plugin](./docs/release-recovery.md#first-publication-of-a-plugin)
 before its first tag.
 

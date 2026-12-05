@@ -91,7 +91,7 @@ A plugin is a package that implements a plugin kind: `cache-provider`,
 with the `cache.provider` setting, and a machine lists project plugins in the
 `plugins` setting. Stim bundles the `local` and `tailscale` transports and the
 `agent-device` agent driver; other transports and drivers are not loaded yet.
-The `godot` and `exact` project plugins are npm packages that
+The `godot`, `exact` and `nitro-ui` project plugins are npm packages that
 `stim plugin add` installs; they do not ship inside `stim`.
 Only the `cache-provider` contract is stable in 2.x; the other kinds are
 experimental, and their contracts may change in a minor release.
@@ -689,9 +689,9 @@ write. Stim reads this data without loading the module:
   `kinds.project` 1 rejects the manifest.
 
 Stim reads this data from every plugin `plugins` turns on, installed or
-loaded from a directory. For its own plugins, `godot` and `exact`, it keeps a
-copy of their markers and outputs, used while they are not installed:
-discovery recognises a folder that holds their markers, and Stim keeps their
+loaded from a directory. For its own plugins, `godot`, `exact` and `nitro-ui`, it keeps a
+copy of their markers, package dependencies and outputs, used while they are
+not installed: discovery recognises a folder that matches them, and Stim keeps their
 declared folders whole. In such a folder Stim refuses with
 `STIM_NO_PROJECT`, and `stim doctor` reports the same, with the
 `stim plugin add` command and the plugin's full package name. No plugin code
@@ -808,6 +808,80 @@ Limits:
   without the plugin. `.godot/` is the only build output the manifest
   declares, so `android/build` stays. Removing a finished linked worktree
   still deletes the whole folder, `.godot/` included.
+
+#### The NitroUI plugin
+
+It needs a Stim release newer than 2.3.0, since `stim plugin add` and the
+plugin's `kinds.project` 3 are both newer than 2.3.0. Install it with
+`stim plugin add @stim-cli/plugin-nitro-ui` and run Stim from the app's root: the folder that holds `app.json` and a `package.json` that
+declares `nitro-ui-core`. `stim status` names it a NitroUI project, and its
+`ios/` and `android/` folders belong to it, so a command run there resolves
+to the root. Without the plugin, `stim ios`, `stim android` and `stim start`
+in that folder refuse and print the `stim plugin add` command.
+
+- `stim ios` runs `nitro-ui prepare` with the first `bun` on `PATH`, builds
+  the Xcode project and scheme `app.json` names with `xcodebuild` for the
+  workspace's simulator, and launches the app. `--configuration` takes
+  `Debug`, the default, or `Release`.
+- `stim android` runs `nitro-ui prepare`, then the Gradle wrapper of the
+  Android project `app.json` names, and installs the APK on the workspace's
+  emulator. A debug build covers the emulator's ABI only.
+- A Debug launch starts `nitro-ui start` on the workspace's dev server port
+  and passes its URL to the app, so the app loads its JavaScript from it
+  ([A dev server](#a-dev-server)). `stim start` runs the same server and
+  `stim stop` stops it. A Release build launches without one.
+- Stim caches a Debug build on iOS, and a `debug` variant or one ending in
+  `Debug` on Android, in this machine's build cache, and another worktree of
+  the app reuses it
+  ([Caching a plugin's build](#caching-a-plugins-build)). Release builds and
+  other variants are not cached, because they compile the app's JavaScript
+  into the app.
+- `stim doctor` reports an app whose dependencies are not installed, a missing
+  or too old `bun`, an Xcode older than 27, and an NDK version the app's
+  Gradle file pins that the Android SDK lacks.
+
+What the app and the machine need:
+
+- The app's dependencies installed with `bun install`, so `nitro-ui-cli` is in
+  its `node_modules`.
+- A `bun` on `PATH` that has `Bun.JSONC`, which `nitro-ui prepare` calls.
+- For iOS, Xcode 27 or later.
+- For Android, the Android SDK, the NDK version the app's Gradle file pins,
+  and macOS or Linux: Windows refuses, because NitroUI builds with
+  `gradlew.bat`.
+
+Limits:
+
+- The build cache key holds only the files git lists in `ios/` and
+  `android/`, plus `android/local.properties` and the debug keystore. A
+  gitignored file the Debug build reads, such as an `xcconfig` with secrets or
+  `google-services.json`, is not in the key, and neither is a gitignored
+  folder that `app.json` `modules` names. After changing one, build with
+  `stim ios --no-build-cache` or `stim android --no-build-cache`, which also
+  replaces the entry the other worktrees of the app read. When worktrees need
+  different values of such a file, turn the cache off in each of them with
+  `stim settings set optimizations.buildCache false --scope workspace`
+  ([#6933](https://github.com/appandflow/stim/issues/6933)).
+- A new app's first iOS build writes `Package.resolved` under
+  `ios/NitroUI.xcodeproj` and prints `not stored:`. Commit that file, or each
+  new worktree builds once more.
+- A hosted simulator does not run a Debug build, because it cannot reach the
+  dev server on this Mac. `stim reload` and `stim start --reset-cache`
+  refuse.
+- The dev server command looks for `nitro-ui-cli` only under the app's own
+  `node_modules`, so a hoisted install passes `stim doctor` but fails
+  `stim start` and Debug launches. `stim revive` after an idle stop does not
+  restart the server, and Stim does not see whether the app fetched its
+  bundle, so the launch is reported once the app runs and the server answers
+  ([#6931](https://github.com/appandflow/stim/issues/6931)).
+- On iOS, a missing `nitro-ui-cli` or `bun` refuses the build with a remedy
+  that names the plugin's `ios.build()`; `stim doctor` gives the right fix.
+  Stim can report the wrong bundle id before the build when the app takes it
+  from an `xcconfig` and another target sets one in the project
+  ([#6927](https://github.com/appandflow/stim/issues/6927)).
+- On Android, `stim doctor` does not check for CMake, and
+  `stim android --plan` on Windows says it will build where the build then
+  refuses ([#6929](https://github.com/appandflow/stim/issues/6929)).
 
 Stim rereads the list when the setting or a named `package.json` changes.
 `stim plugin list` shows each entry and why Stim rejects one,

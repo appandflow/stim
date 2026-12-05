@@ -3,10 +3,11 @@ import { claudeHooksOp } from './worktree-claude-hooks.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runProcessOperation } from '../cli-operation.ts';
 import { operationState } from '../engine/operation-state.ts';
-import { existsSync, lstatSync, realpathSync, rmSync, statSync } from 'fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync } from 'fs';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { answered } from '../workspace/bounded-read.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
+import { declaredPackagesText } from '../workspace/regenerable-dirs.ts';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import { brokenPodLinks, inspectPodsFlavor } from '../diagnostics/doctor-pods-flavor.ts';
 import { iosConfigurationSetting } from './ios/support.ts';
@@ -246,19 +247,31 @@ function checkNativeDir(
   };
 }
 
+/** Whether the `package.json` in `project` declares one of `names`, or cannot be read as one, so it may. */
+function mayDeclare(project: string, names: readonly string[]): boolean {
+  let declared: string[] | false;
+  try {
+    declared = declaredPackagesText(readFileSync(join(project, 'package.json'), 'utf8'));
+  } catch {
+    return true;
+  }
+  return declared === false || names.some((name) => declared.includes(name));
+}
+
 function declaredOutputWithheld(root: string, rel: string): string | null {
   const target = join(root, rel);
-  const notCopied = projectOutputs()
-    .flatMap(({ outputs }) => outputs)
-    .filter((output) => output.notCopied !== null);
-  for (const output of notCopied)
-    if (
-      basename(rel) === output.dir &&
-      (output.beside.every((name) => existsSync(join(root, dirname(rel), name))) ||
-        (statSync(target, { throwIfNoEntry: false })?.isDirectory() &&
-          output.ownedEntries.some((name) => lstatSync(join(target, name), { throwIfNoEntry: false }))))
-    )
-      return output.notCopied;
+  const project = join(root, dirname(rel));
+  for (const { outputs, packageDependencies } of projectOutputs())
+    for (const output of outputs)
+      if (
+        output.notCopied !== null &&
+        basename(rel) === output.dir &&
+        ((output.beside.every((name) => existsSync(join(project, name))) &&
+          (packageDependencies === undefined || mayDeclare(project, packageDependencies))) ||
+          (statSync(target, { throwIfNoEntry: false })?.isDirectory() &&
+            output.ownedEntries.some((name) => lstatSync(join(target, name), { throwIfNoEntry: false }))))
+      )
+        return output.notCopied;
   return null;
 }
 

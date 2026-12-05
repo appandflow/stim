@@ -5,7 +5,7 @@ import { canonicalPath } from '../commands/gc/paths.ts';
 import { projectOutputs } from '../integrations/project-outputs.ts';
 import { answered, Unanswered } from './bounded-read.ts';
 import { gitQuietAsync } from './git.ts';
-import { declaresAppDependency } from './project-files.ts';
+import { APP_DEPENDENCIES } from './project-files.ts';
 import { othersRunningAsync, readRunningProcessesAsync, runningFromReason } from './running-from.ts';
 
 export type ArtifactKind = 'build' | 'dependencies';
@@ -21,12 +21,17 @@ export const ARTIFACT_DIRS: Record<ArtifactKind, readonly string[]> = {
   dependencies: ['node_modules', 'ios/Pods'],
 };
 
-export type DirRead = { names: string } | { directory: string } | { signature: string } | { appManifest: string };
+export type DirRead = { names: string } | { directory: string } | { signature: string } | { manifest: string };
 export type DirReads<T> = Generator<DirRead, T, string[] | boolean>;
 
 function* namesIn(path: string): DirReads<string[]> {
   const names = yield { names: path };
   return Array.isArray(names) ? names : [];
+}
+
+function* declaredPackages(path: string): DirReads<string[] | null> {
+  const names = yield { manifest: path };
+  return Array.isArray(names) ? names : null;
 }
 
 function* realDirectory(path: string): DirReads<boolean> {
@@ -39,18 +44,26 @@ export function signatureHeads(text: string): boolean {
   return text.startsWith(CACHEDIR_SIGNATURE);
 }
 
-/** Whether `text`, a `package.json`, declares a React Native or Expo app dependency; false when it does not parse. */
-export function appManifestText(text: string): boolean {
+const MANIFEST_DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'peerDependencies'];
+
+/** The packages `text`, a `package.json`, declares in its dependencies, devDependencies or peerDependencies; false when it is not a JSON object. */
+export function declaredPackagesText(text: string): string[] | false {
+  let pkg: unknown;
   try {
-    return declaresAppDependency(JSON.parse(text));
+    pkg = JSON.parse(text);
   } catch {
     return false;
   }
+  if (!pkg || typeof pkg !== 'object') return false;
+  return MANIFEST_DEPENDENCY_FIELDS.flatMap((field) => {
+    const declared: unknown = Reflect.get(pkg, field);
+    return declared && typeof declared === 'object' ? Object.keys(declared) : [];
+  });
 }
 
 function answerSync(read: DirRead): string[] | boolean {
   try {
-    if ('appManifest' in read) return appManifestText(readFileSync(read.appManifest, 'utf8'));
+    if ('manifest' in read) return declaredPackagesText(readFileSync(read.manifest, 'utf8'));
     if ('signature' in read) return signatureHeads(readFileSync(read.signature, 'utf8').slice(0, 64));
     return 'names' in read ? readdirSync(read.names) : lstatSync(read.directory).isDirectory();
   } catch {
@@ -61,7 +74,7 @@ function answerSync(read: DirRead): string[] | boolean {
 async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[] | boolean> {
   try {
     const start = async () => {
-      if ('appManifest' in read) return appManifestText(await readFile(read.appManifest, 'utf8'));
+      if ('manifest' in read) return declaredPackagesText(await readFile(read.manifest, 'utf8'));
       if ('signature' in read) return signatureHeads((await readFile(read.signature, 'utf8')).slice(0, 64));
       return 'names' in read ? await readdir(read.names) : (await lstat(read.directory)).isDirectory();
     };
@@ -73,7 +86,7 @@ async function answerAsync(read: DirRead, signal?: AbortSignal): Promise<string[
               ? read.directory
               : 'signature' in read
                 ? read.signature
-                : read.appManifest,
+                : read.manifest,
           start,
           3_000,
           signal,
@@ -160,7 +173,8 @@ const cargoName = (name: string): boolean => name === CARGO_TARGET || wholeOutpu
 // @ref LLP 0004#plugin-folders-get-only-their-declared-build-output -- a folder only a plugin manifest recognises has only the outputs that manifest declares
 /**
  * Whether the folder `root` is recognised only through a project plugin manifest: it holds every marker of a known
- * plugin, whether it is installed or not, or of a plugin `plugins` turns on, and none of the files by
+ * plugin, whether it is installed or not, or of a plugin `plugins` turns on, its `package.json` declares one of that
+ * plugin's `packageDependencies` when it names any, and it holds none of the files by
  * which a built-in integration recognises a folder (an app `package.json`, a `Package.swift`, Gradle settings and
  * wrapper, an Xcode container) or an Exact app's `exact.mjs` and `app.json`. The fixed build-output names are another
  * framework's there: in a Godot project `android/build` is the editable Android build template.
@@ -169,13 +183,20 @@ function* pluginOnlyReads(root: string): DirReads<boolean> {
   const plugins = projectOutputs();
   if (!plugins.length) return false;
   const names = yield* namesIn(root);
-  if (!plugins.some(({ markers }) => markers.every((marker) => names.includes(marker)))) return false;
+  const matched = plugins.filter(({ markers }) => markers.every((marker) => names.includes(marker)));
+  if (!matched.length) return false;
   if (BUILT_IN_FILES.some((files) => files.every((file) => names.includes(file)))) return false;
   if (names.includes('Package.swift')) return false;
   if (names.some((name) => GRADLE_SETTINGS.includes(name)) && names.some((name) => GRADLE_WRAPPER.includes(name)))
     return false;
   for (const name of names) if (XCODE_CONTAINER.test(name) && (yield* realDirectory(join(root, name)))) return false;
-  return !(names.includes('package.json') && (yield { appManifest: join(root, 'package.json') }) === true);
+  const declared = names.includes('package.json') ? yield* declaredPackages(join(root, 'package.json')) : [];
+  if (declared === null) return true;
+  if (APP_DEPENDENCIES.some((name) => declared.includes(name))) return false;
+  return matched.some(
+    ({ packageDependencies }) =>
+      packageDependencies === undefined || packageDependencies.some((name) => declared.includes(name)),
+  );
 }
 
 const BUILT_IN_FILES = [['exact.mjs', 'app.json']];

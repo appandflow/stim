@@ -1261,7 +1261,7 @@ the checkout does unless
 maintenance.cleanAutoDiscoveredDependencies is true; its build outputs and its
 finished worktree removal do not wait for it. The setting never affects
 registered workspaces or maintenance.managedFolders checkouts. A child counts only when Stim's project detection recognises it as
-a project it handles, or it holds every marker of the godot or exact plugin
+a project it handles, or it matches the godot, exact or nitro-ui plugin
 (installed or not), itself or through a direct child of its apps, examples or
 packages folder; a folder only a plugin manifest recognises gets no build
 output except what that manifest declares, so a Godot project's android/build
