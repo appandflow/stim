@@ -608,17 +608,22 @@ test('the age sweep keeps an idle unmerged worktree unless maintenance.removeIdl
   expect(clearedKinds()).not.toContain('worktree');
 }, 60_000);
 
-test('the age sweep removes a clean pushed worktree unused for olderThanDays and keeps a recent one', async () => {
+test('the age sweep removes a clean pushed worktree unused for olderThanDays, and keeps dirty, unpushed and recent ones', async () => {
   process.env.STIM_MAINTENANCE_REMOVE_IDLE_WORKTREES = 'true';
-  const { repo, worktrees } = gitRepoWithWorktrees(['idle', 'recent']);
-  const idle = worktrees.idle ?? '';
-  const recent = worktrees.recent ?? '';
-  ageWorktrees(worktrees, { idle: 10, recent: 2 });
+  const { repo, worktrees } = gitRepoWithWorktrees(['idle', 'dirty', 'unpushed', 'recent']);
+  const at = (name: string) => worktrees[name] ?? '';
+  const [idle, dirty, unpushed, recent] = [at('idle'), at('dirty'), at('unpushed'), at('recent')] as const;
+  writeFileSync(join(dirty, 'notes.txt'), 'uncommitted');
+  writeFileSync(join(unpushed, 'local.txt'), 'local');
+  execSync('git add -A && git commit -q -m local', { cwd: unpushed, timeout: 15_000 });
+  ageWorktrees(worktrees, { idle: 10, dirty: 10, unpushed: 10, recent: 2 });
   vi.spyOn(process, 'cwd').mockReturnValue(repo);
 
   await runMaintenance('test');
 
   expect(existsSync(idle)).toBe(false);
+  expect(existsSync(dirty)).toBe(true);
+  expect(existsSync(unpushed)).toBe(true);
   expect(existsSync(recent)).toBe(true);
   expect(clearedKinds()).toEqual(['worktree']);
 }, 60_000);

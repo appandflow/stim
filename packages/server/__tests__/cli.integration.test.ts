@@ -80,6 +80,7 @@ afterEach(() => {
 test.each([
   ['3', ''],
   ['0', ''],
+  ['0', 'private-invalid-key'],
   ['0', 'x'.repeat(45)],
 ])('marked private bootstrap refuses invalid fd %s or input before serving', (fd, input) => {
   const result = spawnSync(process.execPath, [BIN, '--port', '0', '--loopback-only'], {

@@ -306,6 +306,14 @@ describe.skipIf(process.platform === 'win32')('workspace services (skipped on wi
     expect(readFileSync(marker, 'utf8')).toBe(`${serviceId(root, 'db')} ${realpathSync(homedir())}`);
   });
 
+  test('a teardown that fails while the service still runs keeps its record and names the service and command', async () => {
+    declare({ db: { ports: { pg: 'DB_PORT' }, start: run('start'), stop: run('stop'), teardown: run('fail') } });
+    const operation = ctx();
+    await startServices(root, undefined, { operation });
+    await expect(teardownServices(root, { operation })).rejects.toThrow(/db: teardown command .* exited with status 1/);
+    expect(serviceRecords(root).db).toMatchObject({ state: 'running' });
+  });
+
   test('a supervised process that exited after revive is not revived again, and its stop reaches its whole process group', async () => {
     const workerFile = join(home, 'worker.pid');
     declare({

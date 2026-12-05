@@ -166,7 +166,7 @@ test.each([
   },
 );
 
-test.each(['SWIFT_INCLUDE_PATHS', 'CC', 'ORDER_FILE'])(
+test.each(['SWIFT_INCLUDE_PATHS', 'CC', 'SWIFT_EXEC', 'ORDER_FILE'])(
   'literal xcconfig %s cannot reuse artifacts without a verified external input closure',
   async (setting) => {
     const external = join(home, 'external', setting === 'SWIFT_INCLUDE_PATHS' ? 'modules' : 'input');

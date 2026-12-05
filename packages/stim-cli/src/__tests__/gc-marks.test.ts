@@ -1570,7 +1570,7 @@ describe('gc marks written by the lane', () => {
     expect(metadata).not.toHaveBeenCalled();
   }, 20_000);
 
-  it.each(['ios/Pods'] as const)(
+  it.each(['node_modules', 'ios/Pods'] as const)(
     'reports a current direct shared %s witness without rediscovery',
     async (location) => {
       const root = checkout('shared-source', 2 * 60 * 60_000);

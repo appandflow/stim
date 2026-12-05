@@ -949,6 +949,14 @@ describe('a web share', () => {
       await vi.waitFor(() => expect(titles().at(-1)).toBe('Two \u00b7 iPhone 17 \u00b7 Stim'));
       socket.close();
     });
+
+    it('titles the page of an ended or unknown link "Share ended"', async () => {
+      const share = await started(f);
+      const url = local(share, f.hub.port ?? 0);
+      const unknown = await http(url.replace(/\/s\/[^/]+\//, '/s/' + 'x'.repeat(43) + '/'));
+      expect(unknown.status).toBe(404);
+      expect(title(unknown.body)).toBe('Share ended &middot; Stim');
+    });
   });
 
   describe('with a view password next to the control one', () => {

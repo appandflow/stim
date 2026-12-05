@@ -10731,8 +10731,10 @@ describe('strict remote machine selection', () => {
   });
 
   test.each([
+    ['plain', false],
     ['plain', true],
     ['class', false],
+    ['class', true],
   ] as const)('iOS peer preflight preserves %s cleanup refusal when cancelled=%s', async (kind, cancel) => {
     reserve();
     configureMini();

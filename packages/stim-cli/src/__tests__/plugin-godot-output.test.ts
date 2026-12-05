@@ -101,6 +101,16 @@ describe.skipIf(process.platform === 'win32')('the .godot folder of a Godot proj
       text: '[editor]\n\nimport/reimport_missing_imported_files=false\n',
     },
     {
+      case: 'a spaced form',
+      file: 'project.godot',
+      text: '[editor]\n  import/reimport_missing_imported_files = false\n',
+    },
+    {
+      case: 'a trailing comment',
+      file: 'project.godot',
+      text: '[editor]\nimport/reimport_missing_imported_files=false ; off\n',
+    },
+    {
       case: 'the key in override.cfg only',
       file: 'override.cfg',
       text: '[editor]\nimport/reimport_missing_imported_files=0\n',

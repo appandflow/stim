@@ -105,6 +105,7 @@ describe('pairing tokens', () => {
     ['a long name ending in a split emoji', `${'x'.repeat(63)}\u{1F4F1}`, 'x'.repeat(63)],
     ['nothing printable', '\u0000\u2028', 'Phone'],
     ['a lone surrogate inside', 'a\ud800b', 'ab'],
+    ['only a lone surrogate', '\udc00', 'Phone'],
   ])('pairs a client whose name has %s under a cleaned-up name', (_case, name, stored) => {
     pair(name);
     expect(readDevices().map((device) => device.name)).toEqual([stored]);

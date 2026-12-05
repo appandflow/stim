@@ -785,6 +785,12 @@ test.each([
     MODULE_REMEDY,
   ],
   [
+    'an empty ios object',
+    (at: string) => write(join(at, 'plugin.mjs'), 'export const createProjectPlugin = () => ({ ios: {} });\n'),
+    /ios has no build\(\) function/,
+    MODULE_REMEDY,
+  ],
+  [
     'an ios object without a required member',
     (at: string) =>
       write(
@@ -923,7 +929,7 @@ test.each([
   await new Promise((resolve) => setImmediate(resolve));
 });
 
-test.each(['-tools', 'fixture_tools', `fixture-${'x'.repeat(57)}`])(
+test.each(['-tools', 'fixture_tools', 'Fixture-tools', `fixture-${'x'.repeat(57)}`])(
   'a doctor finding coded %s, not a lowercase letter then up to 63 lowercase letters, digits and hyphens, reports the failed check',
   async (code) => {
     setPlugins(

@@ -230,6 +230,15 @@ test('teardownOwnedIosSim deletes an occupied sim anyway, without needing force'
   expect(exec.calls.some((c) => /simctl delete U1/.test(c))).toBeTruthy();
 });
 
+test('teardownOwnedIosSim still refuses a sim that is not Stim-owned, even when deleting', async () => {
+  const exec = iosExecutor({ sims: [{ udid: 'U1', name: 'My iPhone', state: 'Booted', isAvailable: true }] });
+  setExecutor(exec);
+  const r = await teardownOwnedIosSim('U1', { del: true });
+  expect(r.status).toBe('skipped');
+  expect(r.kind).toBe('not-owned');
+  expect(!exec.calls.some((c) => /simctl shutdown|simctl delete/.test(c))).toBeTruthy();
+});
+
 test('teardownOwnedIosSim reports a failed delete rather than torn-down', async () => {
   const exec = iosExecutor({ sims: [OWNED], throwOn: 'simctl delete' });
   setExecutor(exec);
@@ -1064,6 +1073,27 @@ test('teardownOwnedAvd does not delete an AVD when emulator shutdown times out',
   expect(r.reason).toMatch(/shutdown timed out/);
   expect(exec.calls.some((c) => /emu kill/.test(c))).toBeTruthy();
   expect(exec.calls.some((c) => /delete avd -n/.test(c))).toBeFalsy();
+});
+
+test('teardownOwnedAvd (stop, del false) reports failed instead of torn-down when adb cannot shut the emulator down', async () => {
+  const exec = androidExecutor({
+    avds: ['stim-app'],
+    adb: 'List of devices attached\nemulator-5554\tdevice\n',
+    avdName: 'stim-app',
+  });
+  setExecutor(exec);
+
+  const r = await teardownOwnedAvd('stim-app', {
+    del: false,
+    waitForShutdown: async (_avdName, shutdown) => {
+      await shutdown!(60_000);
+      throw new Error('Owned AVD stim-app did not finish shutting down within 60s.');
+    },
+  });
+
+  expect(r.status).toBe('failed');
+  expect(r.reason).toMatch(/did not finish shutting down/);
+  expect(exec.calls.some((c) => /emu kill/.test(c))).toBeTruthy();
 });
 
 test('teardownOwnedAvd stops an AVD that adb cannot resolve without a console command, and refuses when it stays', async () => {

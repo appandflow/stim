@@ -625,7 +625,7 @@ describe('offloadBuild', () => {
     },
   );
 
-  it.each(['capacity'] as const)(
+  it.each(['capacity', 'draining', 'access', 'attached'] as const)(
     'carries a %s refusal from job.start into placement and from build.start into the outcome',
     async (reason) => {
       const error = { code: 'build-busy', message: 'Worker refused the build.', reason };
@@ -898,7 +898,7 @@ describe('offloadBuild', () => {
 });
 
 describe('macOS artifact transfer', () => {
-  it.each(['valid', 'missing-plist', 'bad-digest', 'symlinked-app', 'symlinked-contents'])(
+  it.each(['valid', 'missing-plist', 'missing-executable', 'bad-digest', 'symlinked-app', 'symlinked-contents'])(
     'accepts only a complete macOS app with the verified archive digest: %s',
     async (kind) => {
       const linked = kind.startsWith('symlinked');
@@ -906,7 +906,7 @@ describe('macOS artifact transfer', () => {
       const contents = join(app, 'Contents');
       mkdirSync(join(contents, 'MacOS'), { recursive: true });
       if (kind !== 'missing-plist') writeFileSync(join(contents, 'Info.plist'), '{}');
-      writeFileSync(join(contents, 'MacOS', 'Sample'), 'binary');
+      if (kind !== 'missing-executable') writeFileSync(join(contents, 'MacOS', 'Sample'), 'binary');
       if (kind === 'symlinked-app') {
         mkdirSync(join(repo, 'archive-source'), { recursive: true });
         symlinkSync(app, join(repo, 'archive-source', 'Sample.app'));
@@ -989,7 +989,9 @@ describe('macOS artifact transfer', () => {
           ? 'sha256'
           : linked
             ? 'mini returned Sample.app as or through a symbolic link'
-            : 'Contents/Info.plist',
+            : kind === 'missing-plist'
+              ? 'Contents/Info.plist'
+              : 'Contents/MacOS/Sample',
       );
       expect(observed).toEqual(
         kind === 'valid'
@@ -1278,7 +1280,9 @@ test('an unverified fingerprint refuses offload before source transfer', async (
 });
 
 test.each([
+  ['plain', false],
   ['plain', true],
+  ['class', false],
   ['class', true],
 ] as const)('offload preserves %s cleanup refusal when cancellation=%s', async (kind, cancel) => {
   const machine = await fakeMachine('mini', offer(0.1), { result: { job: 'unused' } });
@@ -1453,9 +1457,7 @@ describe('exact peer artifacts', () => {
 
   test.each(
     (['ios', 'android'] as const).flatMap((platform) =>
-      (['hit', 'miss', 'corrupt'] as const)
-        .filter((scenario) => platform === 'ios' || scenario === 'hit')
-        .map((scenario) => ({ platform, scenario })),
+      (['hit', 'miss', 'corrupt'] as const).map((scenario) => ({ platform, scenario })),
     ),
   )('RN $platform cache-only $scenario skips upload and compiler admission', async ({ platform, scenario }) => {
     const name = platform === 'ios' ? 'Sample.app' : 'Sample.apk';
@@ -1707,7 +1709,7 @@ describe('exact peer artifacts', () => {
     },
   );
 
-  test.each(['auto', 'named'] as const)(
+  test.each(['auto', 'remote', 'named'] as const)(
     'a missed Gradle APK reapplies %s placement before compiling, so only a named machine compiles while saturated',
     async (selection) => {
       const named = selection === 'named';

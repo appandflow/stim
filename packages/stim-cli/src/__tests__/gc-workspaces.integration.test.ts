@@ -1234,7 +1234,10 @@ describe('linked worktree sweep classification', () => {
 
   test.each([
     ['dirty', linked({ porcelain: ['?? notes.txt'], merge: merged() }), 'dirty'],
+    ['in use', linked({ inUse: ['its dev server supervisor (pid 1) is running'], merge: merged() }), 'in-use'],
+    ['locked', linked({ locked: true, merge: merged() }), 'locked'],
     ['pinned', linked({ pinned: true, merge: merged() }), 'pinned'],
+    ['the source checkout', linked({ source: 'source', merge: merged() }), 'source-checkout'],
     ['with submodules', linked({ submodules: true, merge: merged(true) }), 'submodules'],
     [
       'not merged',
@@ -1319,6 +1322,8 @@ describe('linked worktree sweep classification', () => {
     ['a bare repository', linked({ bare: true }), 'bare-repository', /bare/],
     ['a locked worktree', linked({ locked: true }), 'locked', /locked/],
     ['a dirty worktree', linked({ porcelain: [' M src/App.tsx'] }), 'dirty', /dirty/],
+    ['a worktree with only untracked files', linked({ porcelain: ['?? notes.txt'] }), 'dirty', /dirty/],
+    ['pod churn beside another change', linked({ porcelain: [' M ios/Podfile.lock', '?? x'] }), 'dirty', /dirty/],
     ['an unreadable git status', linked({ porcelain: null }), 'status-unreadable', /could not be read/],
     ['unpushed commits', linked({ unpushed: ['abc1234 wip'] }), 'unpushed', /unpushed: 1 commit/],
     ['an unknown unpushed state', linked({ unpushed: null }), 'unpushed-unchecked', /could not be checked/],
@@ -1593,7 +1598,7 @@ describe('parsing a repository out of a git remote URL', () => {
     expect(parseRemoteRepo(url)).toBe(repo);
   });
 
-  test.each([['not-a-url'], ['https://github.com/onlyowner']])('rejects %s', (url) => {
+  test.each([['not-a-url'], [''], ['https://github.com/onlyowner']])('rejects %s', (url) => {
     expect(parseRemoteRepo(url)).toBe(null);
   });
 });
@@ -2723,6 +2728,18 @@ test('gc keeps a merged worktree that holds another worktree under an ignored pa
   expect(existsSync(merged)).toBe(true);
 }, 240_000);
 
+test('gc keeps merged linked worktrees where no stim command ran, and removes the one a stim command used', async () => {
+  const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
+  upsertProject(worktrees.merged ?? '', { metroPort: null });
+  recordWorkspaceUse(worktrees.merged ?? '');
+
+  await gcJson({ pressure: 'normal' });
+
+  expect(existsSync(worktrees.merged ?? '')).toBe(false);
+  for (const name of ['squashed', 'rebased']) expect(existsSync(worktrees[name] ?? name)).toBe(true);
+  expect(existsSync(join(repo, 'package.json'))).toBe(true);
+}, 240_000);
+
 test('gc lists a merged worktree in a maintenance.managedFolders folder and keeps it while it is recent, with no workspace directory', async () => {
   const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
   const config = loadConfig();
@@ -2886,6 +2903,18 @@ test('gc removes a finished registered worktree whose only ignored files are nes
 
   expect(existsSync(merged)).toBe(false);
   expect(existsSync(store)).toBe(true);
+}, 240_000);
+
+test('maintenance clears no node_modules or build output in a worktree no stim command ran in', async () => {
+  const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
+  upsertProject(worktrees.merged ?? '', { metroPort: null });
+
+  const paths = artifactWorktrees().map((w) => realpathSync.native(w.path));
+
+  expect(paths).toContain(worktrees.merged);
+  expect(paths).toContain(realpathSync.native(repo));
+  expect(paths).not.toContain(worktrees.squashed);
+  expect(paths).not.toContain(worktrees.rebased);
 }, 240_000);
 
 test('gc removes merged worktrees, squash merges included, after fetching the default branch', async () => {

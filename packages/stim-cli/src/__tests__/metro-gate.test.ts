@@ -42,8 +42,8 @@ describe('the proof is a request arriving in THIS workspace log', () => {
     expect(result.ok).toBe(true);
   });
 
-  test('a foreign server answering 200 is refused without retrying', async () => {
-    const probe = vi.fn<() => Promise<number>>(async () => 200);
+  test.each([200, 404])('a foreign server answering %s is refused without retrying', async (status) => {
+    const probe = vi.fn<() => Promise<number>>(async () => status);
     const result = await gate({ probe, isProof: () => false });
     expect(probe).toHaveBeenCalledOnce();
     expect(result.failed).toBe(true);

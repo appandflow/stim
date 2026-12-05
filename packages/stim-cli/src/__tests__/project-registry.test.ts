@@ -351,6 +351,12 @@ test.each([
   ['no marker', { ...godot, markers: [] }, { project: 1 }, /markers must be an array of 1 to 16 file names/],
   ['no project block', undefined, { project: 1 }, /stimPlugin\.project must be an object/],
   [
+    'a target other than android',
+    { ...godot, targets: { ios: { build: { debug: exportApk, output: 'apk' } } } },
+    { project: 1 },
+    /targets declares "ios"; android is the only target/,
+  ],
+  [
     'a build command with no {output}',
     androidTarget({ debug: ['godot', '--export-debug', 'Android', 'game.apk'] }),
     { project: 1 },
@@ -669,6 +675,12 @@ test.each([
     /module is "\.\.\/plugin\.mjs"; it must be a relative path inside the plugin directory/,
   ],
   [
+    'a module path that climbs out of the plugin directory',
+    { ...godot, module: '../plugin.mjs', targets: { ios: {} } },
+    { project: 2 },
+    /module is "\.\.\/plugin\.mjs"; it must be a relative path inside the plugin directory/,
+  ],
+  [
     'an absolute module path',
     { ...godot, module: '/tmp/plugin.mjs', targets: { ios: {} } },
     { project: 2 },
@@ -709,6 +721,12 @@ test.each([
     { ...godot, caches: [{ inHome: ['..', 'etc'], label: 'Godot cache', note: '' }] },
     { project: 2 },
     /caches\[0\]\.inHome must be an array of 1 to 8 file names/,
+  ],
+  [
+    'a headroom for a platform plugins do not build',
+    { ...godot, headroomGb: { macos: 3 } },
+    { project: 2 },
+    /headroomGb declares "macos"; ios and android are the platforms/,
   ],
   [
     'a headroom of no GB',

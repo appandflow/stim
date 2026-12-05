@@ -476,6 +476,8 @@ describe('pool operation recovery', () => {
 
   test.each([
     ['record', false],
+    ['record', true],
+    ['marker', false],
     ['marker', true],
   ] as const)('a replacement pool %s survives a removal callback (throws: %s)', async (change, fails) => {
     let replacement: ParkedSim | undefined;
@@ -506,26 +508,27 @@ describe('pool operation recovery', () => {
     expect(adopted?.deletionClaim).toBeUndefined();
   });
 
-  test.each([{ pid: IMPOSSIBLE_PID, token: 'legacy-gone' }, { invalid: 'legacy' }])(
-    'a legacy inline deletion claim requires field-only manual recovery: %j',
-    async (deletionClaim) => {
-      withConfigLock(() => {
-        const config = loadConfig()!;
-        config.parked = { ios: [{ ...first, deletionClaim }] };
-        saveConfig(config);
-      });
-      expect(await adoptParked(request)).toBeNull();
-      expect(selectParked(readParked('ios'), first)).toEqual([]);
-      let deleted = false;
-      await expect(
-        removeParkedAfter('ios', first.udid, () => {
-          deleted = true;
-        }),
-      ).rejects.toThrow(/remove only that record's deletionClaim field/);
-      expect(deleted).toBe(false);
-      expect(readParked('ios')).toEqual([{ ...first, deletionClaim }]);
-    },
-  );
+  test.each([
+    { pid: process.pid, token: 'legacy-live' },
+    { pid: IMPOSSIBLE_PID, token: 'legacy-gone' },
+    { invalid: 'legacy' },
+  ])('a legacy inline deletion claim requires field-only manual recovery: %j', async (deletionClaim) => {
+    withConfigLock(() => {
+      const config = loadConfig()!;
+      config.parked = { ios: [{ ...first, deletionClaim }] };
+      saveConfig(config);
+    });
+    expect(await adoptParked(request)).toBeNull();
+    expect(selectParked(readParked('ios'), first)).toEqual([]);
+    let deleted = false;
+    await expect(
+      removeParkedAfter('ios', first.udid, () => {
+        deleted = true;
+      }),
+    ).rejects.toThrow(/remove only that record's deletionClaim field/);
+    expect(deleted).toBe(false);
+    expect(readParked('ios')).toEqual([{ ...first, deletionClaim }]);
+  });
 
   test('a nonblocking refusal releases its waiting fence without touching the active holder', async () => {
     plantClaim(claimRoot(), 'shared', liveClaimOwner());

@@ -276,6 +276,17 @@ test('a live supervisor is SIGTERMed as a group and its Metro is left to it', as
   expect(calls.stateCleared).toBe(1);
 });
 
+test('an external Metro is reported in the same column and left alone', async () => {
+  const { opts } = seams({
+    project: { metroPort: 8083, platforms: {} },
+    resolveMetro: async () => makeMetroResolution.identified({ metro: { pid: 90, leader: 88, cwd: '/proj/a' } }),
+  });
+  const reported: string[] = [];
+  const r = await runStop({ ...opts, report: (line: string) => reported.push(line) });
+  expect(r.outcomes.metro.status).toBe('not-managed');
+  expect(reported.join('\n')).toMatch(/^  metro {7}leaving port 8083 alone:/m);
+});
+
 test('a supervisor that outlives the wait is reported, never SIGKILLed', async () => {
   const { calls, opts } = seams({
     state: { pid: 4242, port: 8083 },
@@ -627,6 +638,23 @@ describe('devices shut down concurrently', () => {
       code: 'STIM_CLAIM_UNAVAILABLE',
       claims: [{ label: 'android' }],
     });
+  });
+
+  test('one rejected teardown names its claim while the finished device is still reported', async () => {
+    const lines: string[] = [];
+    const { opts } = seams({
+      report: (line: string) => lines.push(line),
+      project: bothDevices,
+      teardownIos: async () => {
+        throw retained('ios', 'ios teardown unresolved.');
+      },
+      teardownAvd: async () => ({ status: 'torn-down', label: 'stim-app' }),
+    });
+    await expect(runStop(opts)).rejects.toMatchObject({
+      code: 'STIM_CLAIM_UNAVAILABLE',
+      claims: [{ label: 'ios' }],
+    });
+    expect(lines.filter((line) => line.includes('shut down stim-app'))).toHaveLength(1);
   });
 });
 
@@ -1161,6 +1189,13 @@ test('a collector pid that died before the proof is already-stopped, not a refus
   expect(r.outcomes.collectors.entries).toEqual([{ platform: 'ios', pid: 111, status: 'already-stopped' }]);
 });
 
+test('nothing recorded means no clear and no signal', async () => {
+  const { calls, opts } = seams({ collectors: {} });
+  const r = await runStop(opts);
+  expect(r.outcomes.collectors.status).toBe('none');
+  expect(calls.collectorsCleared).toBe(0);
+});
+
 test('clearCollectorState drops only the collectors key', () => {
   writeFileSync(
     workspaceStateFile(tmpRoot),
@@ -1585,6 +1620,37 @@ test('an Expo tunnel record is dropped once the port is freed, not left stale fo
   expect(existsSync(workspaceStateFile(tmpRoot))).toBe(false);
 });
 
+test('an Expo tunnel record survives while something still holds the port', async () => {
+  const { calls, opts } = seams({
+    state: { pid: 4242, port: 8083 },
+    isAlive: (pid: number) => pid === 4242,
+    waitForDeath: async () => false,
+    metroTunnel: { kind: 'expo', url: 'exp://abc123.exp.direct' },
+  });
+  const r = await runStop(opts);
+  expect(r.outcomes.port.status).toBe('kept');
+  expect(calls.stateCleared).toBe(0);
+  expect(r.outcomes.metroTunnel.status).toBe('not-managed');
+});
+
+test('an operator-supplied tunnel (metro.publicUrl) is never recorded, so `stop` never touches it', async () => {
+  saveConfig(makeConfig({ projects: { [tmpRoot]: { label: 'agent-1', metroPort: 8083, platforms: {} } } }));
+  let called = false;
+  const r = await runStop({
+    root: tmpRoot,
+    isAlive: () => false,
+    resolveMetro: async () => ({ missing: true }),
+    clearRegistration: async () => {},
+    stopMetroTunnel: async () => {
+      called = true;
+      return { status: 'stopped' };
+    },
+    report: () => {},
+  });
+  expect(called).toBe(false);
+  expect(r.outcomes.metroTunnel.status).toBe('none');
+});
+
 test('stop releases the leases this workspace holds and lists them', async () => {
   const taken = takeLease({ root: tmpRoot, platform: 'ios', id: 'UDID-1', deviceName: 'Old iPhone', kind: 'declared' });
   assert(taken.status === 'taken');
@@ -1613,6 +1679,20 @@ test('stop releases the leases this workspace holds and lists them', async () =>
 
   const payload = JSON.parse(JSON.stringify({ root: tmpRoot, ok: r.ok, ...r.outcomes }));
   expect(payload.releasedLeases).toHaveLength(1);
+});
+
+test('stop says nothing about leases when this workspace holds none', async () => {
+  const reported: string[] = [];
+  const r = await runStop({
+    root: tmpRoot,
+    project: null,
+    state: null,
+    collectors: {},
+    report: (line) => reported.push(line),
+  });
+  expect(r.outcomes.releasedLeases).toEqual([]);
+  expect(r.summary).toBe(`Stopped: nothing was running (${tmpRoot})`);
+  expect(reported.join('\n')).not.toMatch(/^  lease\s/m);
 });
 
 test('stop --json prints exactly one line of JSON on stdout', async () => {
@@ -1759,6 +1839,13 @@ test('stop --slot web closes only the owned Chrome, leaving the server, collecto
     },
   });
   expect(result.summary).toMatch(/^Stopped: web Chrome shut down, port 8083 kept/);
+});
+
+test('stop --slot web says so when no owned Chrome was running', async () => {
+  const { opts } = seams({ teardownBrowser: async () => ({ status: 'missing' as const }) });
+  const result = await runStop({ ...opts, slot: 'web' });
+  expect(result).toMatchObject({ ok: true, outcomes: { device: { web: null } } });
+  expect(result.summary).toMatch(/^Stopped: no owned Chrome was running/);
 });
 
 test('stop --slot default never ends the workspace remote session', async () => {

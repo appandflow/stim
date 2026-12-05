@@ -248,38 +248,39 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.each([{ workspaces: undefined }, { workspaces: [null, { path: 42 }, { path: '/old', lastActivity: null }] }])(
-  'startup replaces a saved snapshot with invalid workspace activity %j',
-  async ({ workspaces }) => {
-    const file = daemonSnapshotFile();
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(
-      file,
-      JSON.stringify({
-        version: 1,
-        pid: process.pid,
-        startedAt: new Date().toISOString(),
-        tickAt: '2000-01-01T00:00:00.000Z',
-        intervalMs: 60_000,
-        workspaces,
-      }),
-    );
-    expect(readDaemonSnapshot()).not.toBeNull();
-    const before = new Set(process.listeners('SIGTERM'));
-    const run = runStimd({ tickMs: 60_000, mode: 'report' });
-    try {
-      await listening();
-      await requestDaemonTick({ ...process.env, STIM_DAEMON: 'on' });
-      await vi.waitFor(() => expect(readDaemonSnapshot()?.tickAt).not.toBe('2000-01-01T00:00:00.000Z'), {
-        timeout: 10_000,
-      });
-      expect(Array.isArray(readDaemonSnapshot()?.workspaces)).toBe(true);
-    } finally {
-      process.listeners('SIGTERM').find((listener) => !before.has(listener))?.('SIGTERM');
-      await run;
-    }
-  },
-);
+test.each([
+  { workspaces: undefined },
+  { workspaces: {} },
+  { workspaces: [null, { path: 42 }, { path: '/old', lastActivity: null }] },
+])('startup replaces a saved snapshot with invalid workspace activity %j', async ({ workspaces }) => {
+  const file = daemonSnapshotFile();
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      tickAt: '2000-01-01T00:00:00.000Z',
+      intervalMs: 60_000,
+      workspaces,
+    }),
+  );
+  expect(readDaemonSnapshot()).not.toBeNull();
+  const before = new Set(process.listeners('SIGTERM'));
+  const run = runStimd({ tickMs: 60_000, mode: 'report' });
+  try {
+    await listening();
+    await requestDaemonTick({ ...process.env, STIM_DAEMON: 'on' });
+    await vi.waitFor(() => expect(readDaemonSnapshot()?.tickAt).not.toBe('2000-01-01T00:00:00.000Z'), {
+      timeout: 10_000,
+    });
+    expect(Array.isArray(readDaemonSnapshot()?.workspaces)).toBe(true);
+  } finally {
+    process.listeners('SIGTERM').find((listener) => !before.has(listener))?.('SIGTERM');
+    await run;
+  }
+});
 
 test('the claim records the report mode a leftover maintenance.mode holds stimd at', async () => {
   vi.stubEnv('STIM_DAEMON', undefined);

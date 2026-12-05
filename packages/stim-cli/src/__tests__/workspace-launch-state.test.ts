@@ -120,7 +120,7 @@ test.each([
   }
 });
 
-test.each(['ios'] as const)('clearing %s preserves the other platform and other slots', async (platform) => {
+test.each(['ios', 'android'] as const)('clearing %s preserves the other platform and other slots', async (platform) => {
   const launches = {
     ios: launch('ios', 'U1'),
     android: launch('android', 'emulator-5554'),

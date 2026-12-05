@@ -17,6 +17,7 @@ import stopOp from '../commands/stop.ts';
 import worktreeOp from '../commands/worktree.ts';
 import iosCommand from '../commands/ios.ts';
 import androidCommand from '../commands/android.ts';
+import macosCommand from '../commands/macos.ts';
 import agentDeviceCommand from '../commands/agent-device.ts';
 import pairingsCommand from '../commands/pairings.ts';
 import serveOp from '../commands/serve.ts';
@@ -37,6 +38,7 @@ const OPS = [
   worktreeOp,
   iosCommand,
   androidCommand,
+  macosCommand,
   pairingsCommand,
   serveOp,
   testOp,
@@ -134,6 +136,7 @@ test.each(
     ['remote', 'help', 'add'],
     ['remote', 'help', 'bogus'],
     ['remote', 'add', 'a', 'b'],
+    ['logs', '--bogus', '--slot', 'web'],
     ['logs', '--source', 'metro', 'client', '--json'],
     ['logs', '--source', 'metro', '--source', 'client'],
     ['logs', '--source=metro', 'client'],
@@ -144,7 +147,10 @@ test.each(
     ['doctor', '--fix', '--platform=ios'],
     ['gc', '--pressure', 'max'],
     ['gc', '--dry-run', '--pressure', 'critical', '--json'],
+    ['device', 'lock', 'ios', '--slot', 'bad/slot'],
     ['device', 'push', 'ios'],
+    ['device', 'push', 'ios', '--bogus'],
+    ['device', 'push', 'ios', 'extra'],
     ['device', 'lock', '--help'],
     ['device', '--help'],
     ['share', 'ios', '--view-password', '-'],
@@ -166,12 +172,16 @@ test.each(
     ['ios', '--no-wait=1'],
     ['ios', '--metro-check'],
     ['ios', '--slot', 'bad/slot'],
+    ['ios', '--slot', 'web'],
     ['ios', '--remote', 'bad name'],
     ['ios', '--remote-build', ''],
+    ['ios', '--remote-build', 'bad name!'],
     ['ios', '--remote', 'mini'],
     ['android', '--remote', 'bad name'],
+    ['android', '--slot', 'web'],
     ['android', '--wiat', '5'],
     ['android', '--slot', 'tablet', '--remote', 'mini'],
+    ['macos', '--remote-build', 'bad name!'],
     ['serve'],
     [
       'serve',

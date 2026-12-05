@@ -76,7 +76,7 @@ function installHost(version = pinned.version, applications = join(home, 'Applic
   return executable;
 }
 
-test.each(['install'])('%s --helper refuses on non-macOS with a Mac remedy', async (action) => {
+test.each(['install', 'uninstall'])('%s --helper refuses on non-macOS with a Mac remedy', async (action) => {
   vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
   await expect(runCli(service, [action, '--helper'], { version: '1' })).rejects.toThrow(/requires macOS.*on a Mac/);
   expect(download).not.toHaveBeenCalled();

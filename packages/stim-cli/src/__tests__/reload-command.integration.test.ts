@@ -559,6 +559,15 @@ test.each<[string, string, Partial<ReloadDeps>, string]>([
     },
     '`stim revive`',
   ],
+  [
+    'an owned emulator that is not running, from a native-process launch',
+    'android',
+    {
+      readLaunches: () => ({ android: { ...androidLaunch, runtime: 'process', metroPort: null } }),
+      resolveAndroid: async () => ({ notRunning: true }),
+    },
+    '`stim revive`',
+  ],
 ])('a recorded app on %s gets the remedy that brings it back', async (_name, platform, overrides, remedy) => {
   const result = await runReload({
     root: '/project',
@@ -813,26 +822,26 @@ test('a broadcast reload reports its wider scope in the facts and the plain outp
 
 // Metro answering nothing says nothing about the app, so the agent is sent back
 // to the dev server rather than to the device's reload controls.
-test.each([['a probe timeout', 'Metro did not answer on port 8082.']])(
-  'an unreachable Metro asks for a retry, not device automation: %s',
-  async (_label, reason) => {
-    const result = await runReload({
-      root: '/project',
-      platform: 'ios',
-      deps: reloadDeps({
-        readLaunches: () => ({ ios: iosLaunch }),
-        reloadMetro: async () => ({ failed: true, unreachable: true, reason }),
-      }),
-    });
+test.each([
+  ['a probe timeout', 'Metro did not answer on port 8082.'],
+  ['a socket error', 'Metro reload failed: connect ECONNREFUSED'],
+])('an unreachable Metro asks for a retry, not device automation: %s', async (_label, reason) => {
+  const result = await runReload({
+    root: '/project',
+    platform: 'ios',
+    deps: reloadDeps({
+      readLaunches: () => ({ ios: iosLaunch }),
+      reloadMetro: async () => ({ failed: true, unreachable: true, reason }),
+    }),
+  });
 
-    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED', message: reason } });
-    const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
-    expect(remedy).toContain('Run `stim reload ios` again.');
-    expect(remedy).toContain('stim doctor');
-    expect(remedy).not.toContain('agent-device');
-    expect(remedy).not.toContain('--relaunch');
-  },
-);
+  expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED', message: reason } });
+  const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
+  expect(remedy).toContain('Run `stim reload ios` again.');
+  expect(remedy).toContain('stim doctor');
+  expect(remedy).not.toContain('agent-device');
+  expect(remedy).not.toContain('--relaunch');
+});
 
 test('a no-peer reload prints the exact agent-device commands for the iOS target', async () => {
   const result = await runReload({
@@ -881,10 +890,7 @@ test('reload turns owned-device inspection failures into actionable errors', asy
   });
 });
 
-test.each([
-  { slot: 'default', launched: false },
-  { slot: 'tablet', launched: true },
-])(
+test.each(['default', 'tablet'].flatMap((slot) => [false, true].map((launched) => ({ slot, launched }))))(
   'reload --json reports an unreadable iOS placement in slot $slot with launch $launched',
   async ({ slot, launched }) => {
     writeWorkspaceState(
@@ -1266,6 +1272,16 @@ describe('a workspace with no launch on an owned local simulator or emulator', (
     const result = await runReload({
       root: '/project',
       platform: 'ios',
+      deps: unrecorded({
+        reloadMetro: async () => ({ failed: true, unreachable: true, reason: 'Metro did not answer on port 8082.' }),
+      }),
+    });
+    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED' } });
+  });
+
+  test('a bare reload against a Metro that does not answer reports failure, not a missing launch', async () => {
+    const result = await runReload({
+      root: '/project',
       deps: unrecorded({
         reloadMetro: async () => ({ failed: true, unreachable: true, reason: 'Metro did not answer on port 8082.' }),
       }),

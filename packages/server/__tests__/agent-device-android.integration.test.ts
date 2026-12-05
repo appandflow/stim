@@ -261,6 +261,8 @@ test('stops the daemon and only the pinned Android helpers before releasing the 
 test.each([
   { command: 'devices', positionals: [], flags: {} },
   { command: 'open', positionals: ['dev.app'], flags: { serial: SERIAL } },
+  { command: 'snapshot', positionals: [], flags: { snapshotInteractiveOnly: true } },
+  { command: 'click', positionals: ['e1'], flags: {} },
   {
     command: 'screenshot',
     positionals: [],
@@ -437,6 +439,7 @@ test.each([
     positionals: ['start', '/host/clip.mp4'],
     meta: { clientArtifactPaths: { outPath: '/c/clip' } },
   },
+  { command: 'logs' },
   { command: 'close', flags: { shutdown: true } },
   { command: 'snapshot', serial: 'emulator-5556' },
   { command: 'snapshot', flags: { serial: 'emulator-5556' } },

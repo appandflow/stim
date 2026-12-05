@@ -492,6 +492,7 @@ describe('ensureBooted: android', () => {
     ['[V] volume is 5 in range [0..15]', true, 'stim-app'],
     ["Error: unknown command 'set-volume'", true, 'stim-app'],
     ['[V] volume is 0 in range [0..15]', true, 'other-avd'],
+    ['[V] volume is 0 in range [0..15]', true, ''],
   ])(
     'boots a stopped owned AVD on a claimed console port, waits, and mutes media (%s)',
     async (readback, warns, identity) => {

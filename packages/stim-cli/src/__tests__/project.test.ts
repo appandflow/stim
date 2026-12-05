@@ -122,42 +122,45 @@ describe('detectPlatforms without running project code', () => {
     ).toEqual(['web']);
   });
 
-  test.each(['ts'])('dynamic app.config.%s reads only literal arrays and never executes', (extension) => {
-    expo();
-    file(
-      `app.config.${extension}`,
-      "throw new Error('must not execute'); export default { platforms: ['web', 'ios'] };",
-    );
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['ios', 'web']);
-    file(
-      `app.config.${extension}`,
-      "throw new Error('must not execute'); export default { platforms: choosePlatforms() };",
-    );
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['ios', 'android']);
-    file(`app.config.${extension}`, "export default { platforms: ['ios', ...otherPlatforms] };");
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['ios', 'android']);
-    file(`app.config.${extension}`, "// platforms: ['web']\nexport default { slug: 'app' };");
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['ios', 'android']);
-    expo(['android']);
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['android']);
-    file(
-      `app.config.${extension}`,
-      "export default { plugins: [['some-plugin', { platforms: ['ios'] }]], slug: 'app' };",
-    );
-    expect(
-      detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
-    ).toEqual(['android']);
-  });
+  test.each(['js', 'ts', 'cjs', 'mjs'])(
+    'dynamic app.config.%s reads only literal arrays and never executes',
+    (extension) => {
+      expo();
+      file(
+        `app.config.${extension}`,
+        "throw new Error('must not execute'); export default { platforms: ['web', 'ios'] };",
+      );
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['ios', 'web']);
+      file(
+        `app.config.${extension}`,
+        "throw new Error('must not execute'); export default { platforms: choosePlatforms() };",
+      );
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['ios', 'android']);
+      file(`app.config.${extension}`, "export default { platforms: ['ios', ...otherPlatforms] };");
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['ios', 'android']);
+      file(`app.config.${extension}`, "// platforms: ['web']\nexport default { slug: 'app' };");
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['ios', 'android']);
+      expo(['android']);
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['android']);
+      file(
+        `app.config.${extension}`,
+        "export default { plugins: [['some-plugin', { platforms: ['ios'] }]], slug: 'app' };",
+      );
+      expect(
+        detectPlatforms(root, { context: { projectPath: root, gitCommonDir: null, repoRoot: null }, settings: {} }),
+      ).toEqual(['android']);
+    },
+  );
 });
 
 test('detectBundleId reads ios.bundleIdentifier from app.json', async () => {

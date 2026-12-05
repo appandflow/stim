@@ -1478,6 +1478,12 @@ describe('upgradeFromWebPage', () => {
     ],
     ['the CLI on a local network address', 'direct', { host: '10.0.0.92:7787' }, false],
     [
+      'a phone straight to a tailnet address',
+      'direct',
+      { host: '100.64.0.1:7787', origin: 'http://100.64.0.1:7787' },
+      false,
+    ],
+    [
       'a phone on a local network address',
       'direct',
       { host: '10.0.0.92:7787', origin: 'http://10.0.0.92:7787' },
@@ -1825,7 +1831,8 @@ describe('push.register', () => {
     expect(readDevices().map((device) => device.push?.token)).toEqual([undefined, PUSH.token]);
   });
 
-  it('drops a revoked push registration', async () => {
+  it.each([false, true])('drops a revoked push registration with watch events dropped: %s', async (dropEvents) => {
+    registryWatch.dropEvents = dropEvents;
     const port = await start();
     const client = await authed(port);
     await client.request('push.register', PUSH);
@@ -3466,6 +3473,7 @@ describe('the web share listener of a server', () => {
   test.each([
     ['a server that is not the installed service', { service: service(false) }],
     ['the on-demand server of stim share', { service: service(true), shareServer: { idle: () => {} } }],
+    ['a server with no service label', {}],
   ] as const)('does not bind it for %s', async (_name, overrides) => {
     const holder = createNetServer();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

@@ -587,7 +587,7 @@ describe('capacity waits', () => {
     );
   });
 
-  test.each([0, 1.5, '2'])('invalid or zero reclaim counts are omitted: %j', (reclaimed) => {
+  test.each([0, -1, 1.5, '2', null])('invalid or zero reclaim counts are omitted: %j', (reclaimed) => {
     expect(
       decodeStats(JSON.stringify({ ...emptyStats(), capacityWaits: [{ ...event, reclaimed }] })).record?.capacityWaits,
     ).toEqual([event]);

@@ -876,7 +876,7 @@ describe.skipIf(process.platform === 'win32')(
       await daemon;
     });
 
-    function planRemoval(): void {
+    function planRemoval({ kept = false }: { kept?: boolean } = {}): void {
       mkdirSync(join(home, 'maintenance'), { recursive: true });
       writeFileSync(
         maintenanceStateFile(),
@@ -888,6 +888,7 @@ describe.skipIf(process.platform === 'win32')(
           lastPass: null,
           recent: [],
           plan: [{ kind: 'would-remove-worktree', target: '/w/merged', bytes: 0, reason: 'merged', check: 'worktree' }],
+          ...(kept ? { skipKeys: ['/w/merged'] } : {}),
         }),
       );
       expect(readMaintenanceState()?.plan).toHaveLength(1);
@@ -1058,10 +1059,15 @@ describe.skipIf(process.platform === 'win32')(
         }
       });
 
-      test('a planned removal does not', async () => {
-        vi.stubEnv('STIM_DAEMON', 'on');
-        planRemoval();
-        expect(await exitsAfterTwoQuietTicks('on')).toBe(true);
+      test.each([
+        ['in report mode', 'on', 'report', false],
+        ['with STIM_DAEMON report', 'report', 'on', false],
+        ['once its last outcome was kept', 'on', 'on', true],
+        ['whose last execution failed', 'on', 'on', false],
+      ] as const)('a planned removal %s does not', async (_, maintenance, mode, kept) => {
+        vi.stubEnv('STIM_DAEMON', maintenance);
+        planRemoval({ kept });
+        expect(await exitsAfterTwoQuietTicks(mode)).toBe(true);
       });
 
       test('a finished worktree waiting for its grace period keeps it until a maintenance pass clears the record, and the exit tick starts no pass', async () => {

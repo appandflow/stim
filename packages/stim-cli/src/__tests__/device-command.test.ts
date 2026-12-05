@@ -221,6 +221,25 @@ describe('stim device lock', () => {
     expect(listLeaseFiles()).toEqual([]);
   });
 
+  test('an unpaired phone is refused with the pairing remedy', async () => {
+    const h = harness({
+      listIosDevices: async () => [
+        {
+          udid: PHONE,
+          name: 'Old iPhone',
+          bootState: 'booted',
+          developerModeStatus: 'enabled',
+          pairingState: 'unpaired',
+          transportType: 'wired',
+        },
+      ],
+    });
+    const failure = await runLock('ios', undefined, {}, h.deps);
+    assert('code' in failure);
+    expect(failure.remedy).toMatch(/tap Trust/);
+    expect(listLeaseFiles()).toEqual([]);
+  });
+
   test('a device another workspace holds refuses under --wait 0, with the lease in the JSON', async () => {
     const h = harness();
     const lease = heldByAnother(h.io);
@@ -451,6 +470,15 @@ describe('stim device unlock', () => {
     expect(JSON.parse(h.out[0] as string)).toEqual([
       { platform: 'ios', id: PHONE, deviceName: 'Old iPhone', expiresAt: locked.expiresAt, holder: root },
     ]);
+  });
+
+  test('another workspace lease is never released', async () => {
+    const h = harness();
+    heldByAnother(h.io);
+    const released = await runUnlock(undefined, {}, h.deps);
+    assert(Array.isArray(released));
+    expect(released).toEqual([]);
+    expect(h.lease()?.holder).toBe(OTHER_ROOT);
   });
 
   test('a bad platform and no project are refused before anything is released', async () => {

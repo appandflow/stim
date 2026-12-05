@@ -8,11 +8,14 @@ import {
   addReverseMissingIssue,
   addReversePortMissingIssue,
   reversePortTargets,
+  deviceLeaseLines,
+  deviceLeaseStates,
   diskLine,
   environmentState,
   metroReverseTargets,
   remoteDeviceState,
   statusActivity,
+  type DeviceLeaseState,
   type EnvironmentState,
 } from '../status.ts';
 import type { LeaseFileEntry } from '../engine/device-lease.ts';
@@ -93,6 +96,33 @@ test('a project on another volume gets both volumes, named', () => {
       },
     ]),
   ).toBe('38 GB free on /, 1.5 TB free on /Volumes/ExternalSSD.');
+});
+
+describe('device lease state', () => {
+  const now = Date.parse('2026-09-02T12:00:00.000Z');
+  const entry = (over: Partial<LeaseFileEntry> = {}): LeaseFileEntry => ({
+    path: '/h/device-locks/ios-U.json',
+    name: 'ios-U.json',
+    platform: 'ios',
+    id: 'U',
+    lease: {
+      version: 1,
+      platform: 'ios',
+      id: 'U',
+      deviceName: 'Old iPhone',
+      holder: '/w/a',
+      token: 't',
+      grantedAt: new Date(now - 60_000).toISOString(),
+      expiresAt: new Date(now + 60_000).toISOString(),
+    },
+    ...over,
+  });
+
+  test('a file that does not parse keeps its name and claims nothing', () => {
+    const [state] = deviceLeaseStates([entry({ lease: null })], { root: '/w/a', now });
+    expect(state).toMatchObject({ platform: 'ios', id: 'U', holder: null, expiresAt: null, parsed: false });
+    expect(deviceLeaseLines([state as DeviceLeaseState], now).join('\n')).toMatch(/unreadable lease file/);
+  });
 });
 
 describe('physical device state', () => {

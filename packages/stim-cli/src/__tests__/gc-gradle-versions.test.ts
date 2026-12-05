@@ -170,6 +170,11 @@ test.each([
     'Gradle pid',
   ],
   [
+    'a Gradle process naming a quoted home with a space',
+    () => (ps = java('org.gradle.wrapper.GradleWrapperMain', `-Dgradle.user.home="${join(home, 'other')} home"`)),
+    'Gradle pid',
+  ],
+  [
     'a Gradle process naming an existing directory that is no Gradle home',
     () => {
       mkdirSync(join(home, 'plain'));

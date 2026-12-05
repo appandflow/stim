@@ -265,6 +265,12 @@
     "exitCode": 1,
     "error": "error: too many arguments for 'add'. Expected 1 argument but got 2: a, b."
   },
+  "[\"logs\",\"--bogus\",\"--slot\",\"web\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--slot <name>' argument 'web' is invalid. web names this workspace's owned Chrome (stim stop --slot web); choose another device slot name."
+  },
   "[\"logs\",\"--source\",\"metro\",\"client\",\"--json\"]": {
     "out": "",
     "err": "",
@@ -372,7 +378,25 @@
     "exitCode": 1,
     "error": "error: option '--pressure <level>' argument 'max' is invalid. must be one of normal, high, critical"
   },
+  "[\"device\",\"lock\",\"ios\",\"--slot\",\"bad/slot\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--slot <name>' argument 'bad/slot' is invalid. A device slot must be 1-64 letters, digits, underscores or hyphens, starting with a letter or digit."
+  },
   "[\"device\",\"push\",\"ios\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: required option '--payload <json>' not specified"
+  },
+  "[\"device\",\"push\",\"ios\",\"--bogus\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: required option '--payload <json>' not specified"
+  },
+  "[\"device\",\"push\",\"ios\",\"extra\"]": {
     "out": "",
     "err": "",
     "exitCode": 1,
@@ -583,6 +607,12 @@
     "exitCode": 1,
     "error": "error: option '--slot <name>' argument 'bad/slot' is invalid. A device slot must be 1-64 letters, digits, underscores or hyphens, starting with a letter or digit."
   },
+  "[\"ios\",\"--slot\",\"web\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--slot <name>' argument 'web' is invalid. web names this workspace's owned Chrome (stim stop --slot web); choose another device slot name."
+  },
   "[\"ios\",\"--remote\",\"bad name\"]": {
     "out": "",
     "err": "",
@@ -594,6 +624,12 @@
     "err": "",
     "exitCode": 1,
     "error": "error: option '--remote-build <value>' argument '' is invalid. --remote-build / remote.build must be local, auto, remote, remote-only, or a tailnet machine name."
+  },
+  "[\"ios\",\"--remote-build\",\"bad name!\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--remote-build <value>' argument 'bad name!' is invalid. --remote-build / remote.build must be local, auto, remote, remote-only, or a tailnet machine name."
   },
   "[\"android\",\"--slot\",\"tablet\",\"--remote\",\"mini\"]": {
     "out": "",
@@ -617,11 +653,23 @@
     "exitCode": 1,
     "error": "error: option '--remote <target>' argument 'bad name' is invalid. expected eas, proxy, local, auto, remote, remote-only, or a tailnet machine name"
   },
+  "[\"android\",\"--slot\",\"web\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--slot <name>' argument 'web' is invalid. web names this workspace's owned Chrome (stim stop --slot web); choose another device slot name."
+  },
   "[\"android\",\"--wiat\",\"5\"]": {
     "out": "",
     "err": "",
     "exitCode": 1,
     "error": "error: unknown option '--wiat'\n(Did you mean --wait?)"
+  },
+  "[\"macos\",\"--remote-build\",\"bad name!\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 1,
+    "error": "error: option '--remote-build <value>' argument 'bad name!' is invalid. --remote-build / remote.build must be local, auto, remote, remote-only, or a tailnet machine name."
   },
   "[\"serve\"]": {
     "out": "",

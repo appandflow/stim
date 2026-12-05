@@ -266,6 +266,7 @@ describe('the idle stage under pressure (rung 1)', () => {
   test.each([
     { at: 'critical on its volume', here: 1, other: null, outcome: 'idle', state: 'Shutdown', kept: false },
     { at: 'high on its volume', here: 30, other: null, outcome: 'active', state: 'Booted', kept: true },
+    { at: 'normal', here: 500, other: null, outcome: 'active', state: 'Booted', kept: true },
     {
       at: 'high on its volume and critical on another',
       here: 30,
@@ -309,21 +310,24 @@ describe('the idle stage under pressure (rung 1)', () => {
     },
   );
 
-  test('a forced stim gc --pressure critical stops a workspace idle 30 minutes', async () => {
+  test.each([
+    { level: 'high' as const, stopped: false },
+    { level: 'critical' as const, stopped: true },
+  ])('a forced stim gc --pressure $level stops a workspace idle 30 minutes only at critical', async (row) => {
     const { root, udid, outputs } = withOutputs('break', 30 * MINUTE_MS);
     tick('disk');
 
     const ladder = await runForcedLadder({
-      levels: ['critical'],
+      levels: [row.level],
       act: true,
-      why: 'stim gc at critical',
+      why: `stim gc at ${row.level}`,
       trigger: 'gc',
     });
 
     const idle = ladder?.levels[0]?.actions.filter((action) => action.kind === 'idle-stage') ?? [];
-    expect(idle.map((action) => [action.target, action.outcome])).toEqual([[root, 'done']]);
-    expect(sims.find((sim) => sim.udid === udid)?.state).toBe('Shutdown');
-    expect(existsSync(outputs)).toBe(false);
+    expect(idle.map((action) => [action.target, action.outcome])).toEqual(row.stopped ? [[root, 'done']] : []);
+    expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.stopped ? 'Shutdown' : 'Booted');
+    expect(existsSync(outputs)).toBe(!row.stopped);
   });
 
   test.each([
@@ -564,6 +568,26 @@ describe('the idle stage under pressure (rung 1)', () => {
         outcome: 'failed',
         detail: expect.stringContaining('simctl list timed out'),
       }),
+    ]);
+  });
+
+  test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {
+    vi.stubEnv('STIM_DAEMON', 'on');
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({
+      level: 'normal',
+      availableBytes: 8 * GIB,
+      totalBytes: 16 * GIB,
+    });
+    vi.spyOn(idlePass, 'runIdlePass').mockResolvedValue([
+      { path: '/broken', lastActivity: null, outcome: 'failed', detail: 'settings unreadable' },
+    ]);
+
+    const run = await runMaintenanceAtLevel({ act: false });
+
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
+      expect.objectContaining({ target: '/broken', outcome: 'failed', detail: 'settings unreadable' }),
     ]);
   });
 });
@@ -1664,6 +1688,28 @@ describe('the pressure ladder', () => {
       }
     },
   );
+
+  test('keeping one stopped-output candidate preserves its sibling mark', async () => {
+    const root = workspace('keep-one-output', 5 * MINUTE_MS, 'Shutdown').root;
+    const paths = ['derived-data', 'gradle-build'].map((name) => join(workspaceDir(root), name));
+    for (const path of paths) mkdirSync(path, { recursive: true });
+    await marks.markWriter(input().config)({
+      path: root,
+      at: Date.now(),
+      lastActivityAt: Date.now() - DAY_MS,
+      kept: null,
+    });
+    const before = readGcMark(root);
+    if (!before) throw new Error('missing output mark');
+    const selected = before.candidates.filter((candidate) => candidate.path === paths[1]);
+    for (const candidate of selected) marks.keepMarkCandidate(before, candidate, 'new activity');
+    expect(readGcMark(root)?.candidates.find((candidate) => candidate.path === paths[0])).toEqual(
+      before.candidates.find((candidate) => candidate.path === paths[0]),
+    );
+    expect(readGcMark(root)?.candidates.find((candidate) => candidate.path === paths[1])?.keep?.reason).toBe(
+      'new activity',
+    );
+  });
 
   test.each([
     { freeMb: 50 * 1024, deleted: true },

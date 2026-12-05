@@ -1904,6 +1904,15 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
     expect(exec.calls.spawn[0]?.args[4]).toBe(String(reserved));
     expect(result.exitCode).toBe(1);
   });
+
+  test('an invalid --wait fails before anything is spawned', async () => {
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
+    const result = await runAction({ json: true, wait: 'soon' });
+    expect(result.exitCode).toBe(1);
+    expect(exec.calls.spawn).toEqual([]);
+    expect(result.errs.join('\n')).toMatch(/Invalid --wait/);
+  });
 });
 
 describe('action: an existing supervisor that is not answering', { timeout: 30_000 }, () => {

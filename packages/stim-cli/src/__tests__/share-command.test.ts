@@ -73,7 +73,7 @@ describe('stim share', () => {
     });
   });
 
-  it.each(['ios', 'stop'])(
+  it.each(['ios', 'android', 'list', 'stop'])(
     'refuses stim share %s on Windows before it asks for or starts a stim-server',
     async (action) => {
       const deps = fake([]);

@@ -1135,6 +1135,8 @@ if (delayed) {
 
   it.each([
     { timing: 'within budget', directory: 'project root' },
+    { timing: 'past cleanup budget', directory: 'project root' },
+    { timing: 'within budget', directory: 'project subdirectory' },
     { timing: 'past cleanup budget', directory: 'project subdirectory' },
   ])('holds admission for an in-flight repair deletion ($timing, $directory)', async ({ timing, directory }) => {
     const selected = join(root, 'deletion-selected');
