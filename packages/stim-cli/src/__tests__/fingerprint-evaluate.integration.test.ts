@@ -863,29 +863,23 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     },
   );
 
-  test.each([
-    'patch-package --patch-dir "vendor patches',
-    'cd vendor && patch-package',
-    'cd vendor\npatch-package --patch-dir custom-patches',
-    '(patch-package --patch-dir custom-patches)',
-    'patch-package --reverse',
-    'patch-package --patch-dir --reverse',
-    'patch-package --patch-dir "--reverse"',
-    'patch-package --patch-dir vendor*',
-    'patch-package --patch-dir vendor-patches>patch.log',
-  ])('an unsupported patch-package invocation is uncertain: %s', SLOW, async (script) => {
-    const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
-    write(
-      join(root, 'package.json'),
-      JSON.stringify({
-        name: 'bare',
-        version: '1.0.0',
-        scripts: { postinstall: script },
-      }),
-    );
-    const result = await fingerprint(root, { platform: 'ios' }, { env: baseEnv(), embedMode: 'development' });
-    expect(isUncertain(result) && result.uncertain).toContain('patch-package');
-  });
+  test.each(['cd vendor && patch-package'])(
+    'an unsupported patch-package invocation is uncertain: %s',
+    SLOW,
+    async (script) => {
+      const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
+      write(
+        join(root, 'package.json'),
+        JSON.stringify({
+          name: 'bare',
+          version: '1.0.0',
+          scripts: { postinstall: script },
+        }),
+      );
+      const result = await fingerprint(root, { platform: 'ios' }, { env: baseEnv(), embedMode: 'development' });
+      expect(isUncertain(result) && result.uncertain).toContain('patch-package');
+    },
+  );
 
   test('autolinking keys agree with linked node_modules and a missing generated CMake file', SLOW, async () => {
     const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });

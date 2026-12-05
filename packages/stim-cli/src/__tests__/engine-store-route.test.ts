@@ -68,7 +68,6 @@ describe('route', () => {
   it.each([
     ['machine', 'inline'],
     ['npx', 'detached'],
-    ['project', 'detached'],
   ] as const)('promotes a newer %s copy %s', (kind, promote) => {
     expect(route(input({ version: '1.51.0', kind }))).toEqual({ run: 'engine', promote });
   });

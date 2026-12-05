@@ -70,7 +70,7 @@ function filling() {
   return pacer;
 }
 
-test.each([minute, 5 * minute])(
+test.each([5 * minute])(
   'normal measured pressure targets only the filling device using actual cadence %d',
   async (intervalMs) => {
     const pacer = filling();

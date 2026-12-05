@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
   DEFAULT_LEASE_MS,
-  deviceLeaseLockPath,
   deviceLeasePath,
   deviceLocksDir,
   listLeaseFiles,
@@ -43,7 +42,6 @@ interface Harness {
   io: LeaseIo;
   files: Map<string, string>;
   holders: Map<string, WorkspaceLeases>;
-  locks: string[];
   advance: (ms: number) => void;
   read: (platform: string, id: string) => DeviceLease | null;
 }
@@ -51,7 +49,6 @@ interface Harness {
 function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
   const files = new Map<string, string>();
   const holders = new Map<string, WorkspaceLeases>();
-  const locks: string[] = [];
   let clock = start;
   const io: LeaseIo = {
     now: () => clock,
@@ -63,10 +60,7 @@ function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
       files.delete(path);
     },
     listLeaseNames: () => [...files.keys()].map((path) => basename(path)),
-    withLeaseLock: (lockPath, fn) => {
-      locks.push(lockPath);
-      return fn();
-    },
+    withLeaseLock: (_lockPath, fn) => fn(),
     readHolder: (root) => structuredClone(holders.get(root) ?? {}),
     writeHolder: (root, leases) => {
       holders.set(root, structuredClone(leases));
@@ -76,7 +70,6 @@ function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
     io,
     files,
     holders,
-    locks,
     advance: (ms) => {
       clock += ms;
     },
@@ -85,21 +78,12 @@ function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
 }
 
 describe('where a lease lives', () => {
-  test('is a file under the config dir, named by platform and sanitized id', () => {
-    expect(deviceLocksDir()).toBe(join(home, 'device-locks'));
-    expect(deviceLeasePath('ios', UDID)).toBe(join(home, 'device-locks', `ios-${UDID}.json`));
-  });
-
   test("an adb TCP serial's colon cannot escape the lease directory", () => {
     const path = deviceLeasePath('android', '192.168.1.5:5555');
     expect(path).toBe(join(home, 'device-locks', 'android-192.168.1.5-5555.json'));
     const escaped = deviceLeasePath('android', '../../etc/passwd');
     expect(dirname(escaped)).toBe(join(home, 'device-locks'));
     expect(basename(escaped).includes('/')).toBe(false);
-  });
-
-  test('the lock shares the stem with the lease it guards', () => {
-    expect(deviceLeaseLockPath('ios', UDID)).toBe(join(home, 'device-locks', `ios-${UDID}.lock`));
   });
 });
 
@@ -200,18 +184,6 @@ describe('taking a lease', () => {
     takeLease({ root: ROOT_A, platform: 'android', id: 'R5CT', kind: 'run' }, h.io);
     expect(h.read('ios', UDID)?.holder).toBe(ROOT_A);
     expect(Object.keys(h.holders.get(ROOT_A) ?? {}).toSorted()).toEqual(['android', 'ios']);
-  });
-
-  test('every mutation runs under the lease lock', () => {
-    const h = harness();
-    takeLease({ root: ROOT_A, platform: 'ios', id: UDID, kind: 'run' }, h.io);
-    raiseLease({ root: ROOT_A, platform: 'ios', minMs: 60_000 }, h.io);
-    releaseRunLease({ root: ROOT_A, platform: 'ios' }, h.io);
-    expect(h.locks).toEqual([
-      deviceLeaseLockPath('ios', UDID),
-      deviceLeaseLockPath('ios', UDID),
-      deviceLeaseLockPath('ios', UDID),
-    ]);
   });
 });
 

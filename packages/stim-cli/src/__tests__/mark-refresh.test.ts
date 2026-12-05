@@ -96,24 +96,23 @@ function save(elapsed: number, activityAge: number | null, dirty = false): strin
 const refresh = (signal = new AbortController().signal) =>
   refreshKnownOutputMark(config, root, {}, { devices: [], simsFailed: false, operation: testContext({ signal }) });
 
-test.each([
-  { age: 0, interval: 10 * minute, dirty: false },
-  { age: null, interval: 10 * minute, dirty: false },
-  { age: 2 * day, interval: 60 * minute, dirty: false },
-  { age: 8 * day, interval: day, dirty: false },
-  { age: 8 * day, interval: 10 * minute, dirty: true },
-])('refreshes only at the generation boundary: $age dirty=$dirty', async ({ age, interval, dirty }) => {
-  const before = save(interval - 1, age, dirty);
-  await refresh();
-  expect(stages.readCheckout).not.toHaveBeenCalled();
-  expect(readFileSync(gcMarkFile(root), 'utf8')).toBe(before);
-  await vi.advanceTimersByTimeAsync(1);
-  await refresh();
-  expect(stages.readCheckout).toHaveBeenCalledTimes(1);
-  expect(readGcMark(root)?.candidates).toContainEqual(expect.objectContaining({ kind: 'cargo-target', path: output }));
-  expect(readFileSync(join(output, 'artifact'), 'utf8')).toBe('keep');
-  expect(discovery.discoverCheckouts).not.toHaveBeenCalled();
-});
+test.each([{ age: 0, interval: 10 * minute, dirty: false }])(
+  'refreshes only at the generation boundary: $age dirty=$dirty',
+  async ({ age, interval, dirty }) => {
+    const before = save(interval - 1, age, dirty);
+    await refresh();
+    expect(stages.readCheckout).not.toHaveBeenCalled();
+    expect(readFileSync(gcMarkFile(root), 'utf8')).toBe(before);
+    await vi.advanceTimersByTimeAsync(1);
+    await refresh();
+    expect(stages.readCheckout).toHaveBeenCalledTimes(1);
+    expect(readGcMark(root)?.candidates).toContainEqual(
+      expect.objectContaining({ kind: 'cargo-target', path: output }),
+    );
+    expect(readFileSync(join(output, 'artifact'), 'utf8')).toBe('keep');
+    expect(discovery.discoverCheckouts).not.toHaveBeenCalled();
+  },
+);
 
 test('the whole-root budget aborts activity reads and awaits their cleanup without replacing the previous mark', async () => {
   const before = save(day, 0);

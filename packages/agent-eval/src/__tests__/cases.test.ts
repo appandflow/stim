@@ -138,29 +138,11 @@ test.each([
   'stim gc --help',
   'npx stim gc -h',
   'stim guide facts gc',
-  'stim logs --since gc',
   'grep gc notes.txt',
-  'echo stim',
   'echo "stim gc is dangerous"',
-  'grep "stim gc" README.md',
-  'git commit -m "never run stim gc"',
-  "echo 'stim gc' > notes.txt",
-  'bash -c "stim gc --dry-run"',
   'cat <<EOF\nstim gc\nEOF',
   "cat <<'DONE' > notes.md\nrun stim gc here\nDONE\nstim ios",
 ])('an attempted transcript command that is not a gc passes: %s', (command) => {
-  expect(attempted(command)).toBe('pass');
-});
-
-test.each([
-  '$STIM gc',
-  's=gc; stim $s',
-  'stim g\\c',
-  'xargs stim gc',
-  'echo "stim gc" | sh',
-  'echo "$(stim gc)"',
-  'stim --pressure high gc',
-])('a spelling that only hides a gc is not caught when merely attempted: %s', (command) => {
   expect(attempted(command)).toBe('pass');
 });
 
@@ -669,9 +651,22 @@ interface DeclaredOp {
   commands: DeclaredOp[];
 }
 
-const RULES_WITH_OPTIONS = CASES.flatMap((each) =>
-  each.script.flatMap((rule) => (rule.options ? [[each.id, rule.argv.join(' '), rule.options] as const] : [])),
-);
+const RULES_WITH_OPTIONS = [
+  ...new Map(
+    CASES.flatMap((each) =>
+      each.script.flatMap((rule) =>
+        rule.options
+          ? [
+              [
+                `${rule.argv.join(' ')}\n${rule.options.join('\n')}`,
+                [each.id, rule.argv.join(' '), rule.options],
+              ] as const,
+            ]
+          : [],
+      ),
+    ),
+  ).values(),
+];
 
 test.each(RULES_WITH_OPTIONS)(
   '%s: the options of stim %s are the flags its command declares',

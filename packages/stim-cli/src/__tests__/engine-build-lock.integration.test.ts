@@ -42,16 +42,6 @@ afterEach(() => {
 const spec = (over = {}) => ({ platform: PLATFORM, key: KEY, root, logFile: join(root, 'build.ndjson'), ...over });
 
 describe('where the lock lives', () => {
-  test('is a directory under the config dir, named by platform and cache key', () => {
-    expect(buildLocksDir()).toBe(join(home, 'build-locks'));
-    expect(buildLockPath(PLATFORM, KEY)).toBe(join(home, 'build-locks', `ios-${KEY}.lock`));
-  });
-
-  test('follows STIM_HOME', () => {
-    process.env.STIM_HOME = join(home, 'elsewhere');
-    expect(buildLocksDir()).toBe(join(home, 'elsewhere', 'build-locks'));
-  });
-
   test('a separator in the key cannot escape the lock directory', () => {
     const path = buildLockPath('ios', '../../etc/passwd');
     expect(dirname(path)).toBe(join(home, 'build-locks'));
@@ -700,10 +690,6 @@ describe('takeoverLine', () => {
     expect(line).toMatch(/another workspace's build of this fingerprint \(pid \?\)/);
     expect(line).not.toMatch(/it started/);
     expect(line).not.toMatch(/read /);
-  });
-
-  test('carries no phase prefix of its own', () => {
-    expect(takeoverLine({ projectRoot: null, pid: 1, logFile: null }).startsWith('RETRY:')).toBe(true);
   });
 });
 

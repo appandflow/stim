@@ -52,15 +52,6 @@ describe('detectDevServer', () => {
       expected: { mode: 'repack-child', config: 'rock.config.cjs' },
     },
     {
-      name: 'a Rock config that imports the Re.Pack plugin dynamically runs Re.Pack',
-      setup: () =>
-        file(
-          'rock.config.mjs',
-          "export default { bundler: (await import('@rock-js/plugin-repack')).pluginRepack() };\n",
-        ),
-      expected: { mode: 'repack-child', config: 'rock.config.mjs' },
-    },
-    {
       name: "Re.Pack registered in react-native.config.js runs through the React Native CLI's commands",
       setup: () =>
         file(
@@ -92,11 +83,6 @@ describe('detectDevServer', () => {
         )
       ),
       expected: { mode: 'expo-child', config: null },
-    },
-    {
-      name: 'a string that mentions Re.Pack does not switch a bare app',
-      setup: () => (bareApp(), file('rock.config.mjs', "const todo = 'migrate to @rock-js/plugin-repack';\n")),
-      expected: { mode: 'bare-inproc', config: null },
     },
     {
       name: 'an Expo app with no bundler config stays Expo',

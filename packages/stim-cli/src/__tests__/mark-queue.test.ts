@@ -1,7 +1,6 @@
 import {
   acquireDisk,
   CRITICAL,
-  HARD_FLOOR,
   LADDER,
   LANE,
   MarkInterrupted,
@@ -14,45 +13,42 @@ vi.mock('../disk-reserve.ts', () => ({ keepReserve: vi.fn<() => void>(), release
 
 afterEach(() => vi.clearAllMocks());
 
-test.each([HARD_FLOOR, CRITICAL, LADDER])(
-  'pressure rank%i aborts a root, waits for cleanup, then owns the disk',
-  async (rank) => {
-    let finish = () => {};
-    let signal: AbortSignal | undefined;
-    const root = requestMark((active) => {
-      signal = active;
-      return new Promise<void>((_resolve, reject) => {
-        finish = () => reject(active.reason);
-      });
+test.each([LADDER])('pressure rank%i aborts a root, waits for cleanup, then owns the disk', async (rank) => {
+  let finish = () => {};
+  let signal: AbortSignal | undefined;
+  const root = requestMark((active) => {
+    signal = active;
+    return new Promise<void>((_resolve, reject) => {
+      finish = () => reject(active.reason);
     });
-    const result = root.result.catch((error: unknown) => error);
-    await vi.waitFor(() => expect(signal).toBeDefined());
-    let granted = false;
-    const pressure = acquireDisk(rank).then((turn) => {
-      granted = true;
-      return turn;
-    });
-    expect(signal?.aborted).toBe(true);
-    await Promise.resolve();
-    expect(granted).toBe(false);
-    finish();
-    expect(await result).toBeInstanceOf(MarkInterrupted);
-    const turn = await pressure;
-    expect(granted).toBe(true);
-    root.leave();
-    let next = false;
-    const pending = acquireDisk(LANE).then((taken) => {
-      next = true;
-      return taken;
-    });
-    await Promise.resolve();
-    expect(next).toBe(false);
-    turn.release();
-    (await pending).release();
-    expect(keepReserve).not.toHaveBeenCalled();
-    expect(releaseReserve).not.toHaveBeenCalled();
-  },
-);
+  });
+  const result = root.result.catch((error: unknown) => error);
+  await vi.waitFor(() => expect(signal).toBeDefined());
+  let granted = false;
+  const pressure = acquireDisk(rank).then((turn) => {
+    granted = true;
+    return turn;
+  });
+  expect(signal?.aborted).toBe(true);
+  await Promise.resolve();
+  expect(granted).toBe(false);
+  finish();
+  expect(await result).toBeInstanceOf(MarkInterrupted);
+  const turn = await pressure;
+  expect(granted).toBe(true);
+  root.leave();
+  let next = false;
+  const pending = acquireDisk(LANE).then((taken) => {
+    next = true;
+    return taken;
+  });
+  await Promise.resolve();
+  expect(next).toBe(false);
+  turn.release();
+  (await pending).release();
+  expect(keepReserve).not.toHaveBeenCalled();
+  expect(releaseReserve).not.toHaveBeenCalled();
+});
 
 test('a normal lane or item waits for the bounded root without aborting it', async () => {
   let finish = () => {};

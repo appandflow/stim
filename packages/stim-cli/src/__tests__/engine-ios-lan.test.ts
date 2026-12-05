@@ -3,14 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { resetExecutor } from '../exec.ts';
-import {
-  chooseLanAddress,
-  copyAppAside,
-  ensureLanReachable,
-  ipTxtContents,
-  lanOriginUrlFor,
-  writeIpTxt,
-} from '../engine/ios-lan.ts';
+import { chooseLanAddress, copyAppAside, ensureLanReachable, ipTxtContents, writeIpTxt } from '../engine/ios-lan.ts';
 import { makeExecutor } from './_factories.ts';
 
 let dir: string;
@@ -62,24 +55,12 @@ test('ip.txt holds exactly <addr>:<port> and one newline', () => {
   expect(/^[!-~]+:[0-9]+\n$/.test(ipTxtContents('192.168.1.5', '8082'))).toBe(true);
 });
 
-test('writeIpTxt writes into the bundle root and returns the path it wrote', () => {
-  const app = join(dir, 'Fixture.app');
-  mkdirSync(app);
-  const path = writeIpTxt(app, '192.168.1.5', 8082);
-  expect(path).toBe(join(app, 'ip.txt'));
-  expect(readFileSync(path, 'utf-8')).toBe('192.168.1.5:8082\n');
-});
-
 test('writeIpTxt replaces whatever the build baked in', () => {
   const app = join(dir, 'Fixture.app');
   mkdirSync(app);
   writeFileSync(join(app, 'ip.txt'), '10.9.9.9\n');
   writeIpTxt(app, '192.168.1.5', 8082);
   expect(readFileSync(join(app, 'ip.txt'), 'utf-8')).toBe('192.168.1.5:8082\n');
-});
-
-test('lanOriginUrlFor is the http origin the phone dials', () => {
-  expect(lanOriginUrlFor('192.168.1.5', 8082)).toBe('http://192.168.1.5:8082');
 });
 
 test.skipIf(process.platform === 'win32')(

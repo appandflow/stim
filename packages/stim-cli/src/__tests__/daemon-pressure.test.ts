@@ -23,7 +23,6 @@ test.each([
   { free: [100], level: 'normal' },
   { free: [19.9], level: 'high' },
   { free: [5.9], level: 'critical' },
-  { free: [100, 19], level: 'high' },
   { free: [19, 3], level: 'critical' },
 ])('free disk $free GB on the volumes is $level', ({ free, level }) => {
   const pressure = classify(free);

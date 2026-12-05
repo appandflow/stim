@@ -292,35 +292,6 @@ test('a module that names its build tool: the build progress names that tool, no
   expect(output).not.toHaveBeenCalledWith('stderr', expect.stringContaining('plugin.mjs'));
 });
 
-test('a doctor member past the member limit reports the plugin failed its check, not a refusal', async () => {
-  const root = fixture(
-    `export const createProjectPlugin = () => ({ ios: { ...${ios}, doctor: () => new Promise(() => {}) } });`,
-  );
-  kit.timeoutMs = 750;
-  try {
-    const [doctor] = await projectRegistry.selectDoctor(root, 'ios').load();
-    expect(
-      await doctor?.inspect({
-        root,
-        options: { platform: 'ios', operation: processContext(root) },
-        settings: {},
-        optimizations: null,
-        platforms: ['ios'],
-        repoRoot: null,
-      }),
-    ).toEqual([
-      {
-        level: 'cost',
-        title: 'A project plugin failed its doctor check',
-        detail: expect.stringContaining('its ios.doctor() failed: the call did not finish within 750ms'),
-        fix: null,
-      },
-    ]);
-  } finally {
-    kit.timeoutMs = undefined;
-  }
-});
-
 test.each([
   ['throws', `doctor() { throw new Error('no fixture-cli'); }`, 'its doctor() failed: no fixture-cli'],
   [

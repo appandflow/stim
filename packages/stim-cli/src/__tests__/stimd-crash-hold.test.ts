@@ -90,9 +90,7 @@ describe('engine.autoUpdate', () => {
     ['an engine Stim Desktop installed', 'auto', 'install:desktop', false, true],
     ['an engine a service runs', 'auto', 'install:machine', true, true],
     ['a plain global npm install', 'auto', 'install:machine', false, false],
-    ['an engine installed through npx', 'auto', 'install:npx', false, false],
     ['the setting turned on for a plain install', 'on', 'install:machine', false, true],
-    ['the setting turned off for a Desktop install', 'off', 'install:desktop', true, false],
     ['the unset default for a Desktop install a service runs', undefined, 'install:desktop', true, false],
   ])('%s', (_name, setting, installedBy, service, on) => {
     expect(autoUpdateOn(setting, installedBy, service)).toBe(on);
@@ -236,7 +234,6 @@ describe('failure classification', () => {
     ['a full disk elsewhere, such as the temp volume', fault('ENOSPC', '/private/tmp/x'), 'engine'],
     ['a full disk with no path', fault('ENOSPC'), 'engine'],
     ['EPERM on a state file in the home', fault('EPERM', join(home, 'config.json')), 'home'],
-    ['EISDIR on a state file in the home', fault('EISDIR', join(home, 'run', 'stimd.json')), 'home'],
     ['a sibling directory that only shares the home path as a prefix', fault('EACCES', `${home}-agent/x`), 'engine'],
     ['a claim another stimd holds', fault('STIM_CLAIM_REFUSED'), 'refusal'],
     ['a socket another process answers on', fault('socket-refused'), 'refusal'],

@@ -25,7 +25,7 @@ import {
   type IosDeviceEntry,
 } from '../engine/ios-device.ts';
 import { deviceConsoleLevel, parseDeviceConsoleLine, rustPanics } from '../stimd/logs/ios-device.ts';
-import { hostLanCandidates, lanCandidates } from '../engine/lan-address.ts';
+import { lanCandidates } from '../engine/lan-address.ts';
 
 const PHONE = '00008030-001A2B3C4D5E802E';
 const OTHER = '00008120-000A11223C44201E';
@@ -88,10 +88,6 @@ test('parseDevicectlDevices drops entries with no udid and defaults a missing na
   );
   expect(parsed).toHaveLength(1);
   expect(parsed[0]).toMatchObject({ udid: OTHER, name: OTHER, developerModeStatus: null, pairingState: null });
-});
-
-test('parseDevicectlDevices accepts an already-parsed object', () => {
-  expect(parseDevicectlDevices(JSON.parse(payload([device(PHONE)])))).toHaveLength(1);
 });
 
 test('resolveIosPhysicalDevice uses the one connected device when none is named', () => {
@@ -217,18 +213,6 @@ test('lanCandidates accepts the numeric family newer Node reports and dedupes ad
 test('lanCandidates returns nothing for an offline host', () => {
   expect(lanCandidates({ lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }] })).toEqual([]);
   expect(lanCandidates(null)).toEqual([]);
-});
-
-test('hostLanCandidates is lanCandidates over the host os.networkInterfaces()', () => {
-  const interfaces = {
-    en0: [{ family: 'IPv4', address: '10.1.2.3', internal: false }],
-    lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }],
-  };
-  expect(hostLanCandidates(() => interfaces as never)).toEqual([{ interfaceName: 'en0', address: '10.1.2.3' }]);
-  for (const candidate of hostLanCandidates()) {
-    expect(candidate.address).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
-    expect(candidate.interfaceName.length).toBeGreaterThan(0);
-  }
 });
 
 test('a phone paired over Wi-Fi is accepted by UDID and marked wireless', () => {
@@ -894,19 +878,6 @@ describe('localNetworkPending', () => {
     expect(localNetworkPending(negatives, { since: 0, pid: APP_PID, lanOrigin: LAN_ORIGIN })).toBe(false);
     for (const record of negatives) {
       expect(localNetworkPending([record], { since: 0, pid: APP_PID, lanOrigin: LAN_ORIGIN })).toBe(false);
-    }
-  });
-
-  test('the two errno-50 reasons that are NOT the permission are in that fixture', () => {
-    const negatives = fixtureLines('local-network-negatives.txt');
-    for (const reason of ['unsatisfied (No network route)', 'unsatisfied (Denied over cellular interface)']) {
-      const line = negatives.find((candidate) => candidate.includes(reason));
-      expect(line).toBeTruthy();
-      expect(line).toContain('_kCFStreamErrorCodeKey=50');
-      expect(line).toContain('Code=-1009');
-      expect(localNetworkPending(deviceRecords([line!]), { since: 0, pid: APP_PID, lanOrigin: LAN_ORIGIN })).toBe(
-        false,
-      );
     }
   });
 

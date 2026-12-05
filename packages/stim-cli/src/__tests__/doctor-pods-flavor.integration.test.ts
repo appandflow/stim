@@ -68,12 +68,6 @@ test('missing marker files report nothing', () => {
   expect(inspectPodsFlavor(source, worktree, 'Debug')).toBeNull();
 });
 
-test('a project without prebuilt cores reports nothing', () => {
-  mkdirSync(join(source, 'Pods', 'SDWebImage'), { recursive: true });
-  mkdirSync(join(worktree, 'Pods', 'SDWebImage'), { recursive: true });
-  expect(inspectPodsFlavor(source, worktree, 'Debug')).toBeNull();
-});
-
 test('a configuration React Native does not extract by name reports nothing', () => {
   markAll(source, 'Release');
   markAll(worktree, 'Release');

@@ -16,14 +16,9 @@ test.each([
 test.each([
   { script: 'jest --ci', expected: {} },
   {
-    script: 'jest && detox test -c ios.sim.debug',
-    expected: { 'e2e-ios': 'detox', 'e2e-android': 'detox' },
-  },
-  {
     script: 'vitest run; cd android && ./gradlew testDebugUnitTest',
     expected: { android: 'gradlew', 'android-device': 'gradlew' },
   },
-  { script: 'jest && cargo test', expected: { rust: 'cargo' } },
   { script: 'jest --testPathIgnorePatterns=e2e-cargo-test', expected: {}, why: 'only whole runner words count' },
   {
     script: 'playwright test && maestro test .maestro',

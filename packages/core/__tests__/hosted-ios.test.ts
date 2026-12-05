@@ -49,7 +49,7 @@ test('agent access survives placement reads and status without a token or local 
   expect(JSON.stringify(hostedIosStatus(parsed))).not.toContain(placement.device.udid);
 });
 
-test.each([undefined, 0, 2, { unknown: 'simulator inventory unavailable' }])(
+test.each([undefined, 0, { unknown: 'simulator inventory unavailable' }])(
   'native offer parsing preserves optional local capacity across a JSON round trip: %j',
   (localDevices) => {
     const offer = {

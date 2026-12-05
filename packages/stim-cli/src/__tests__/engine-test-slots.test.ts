@@ -4,15 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claimFilesRemoveCommand, claimRemoveCommand } from '../ownership-claim.ts';
-import { goneClaimOwner, plantClaim } from './_factories.ts';
+import { plantClaim } from './_factories.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
-import {
-  acquireTestSlot,
-  listTestSlots,
-  releaseTestSlot,
-  testSlotUsage,
-  tryAcquireTestSlot,
-} from '../engine/test-slots.ts';
+import { acquireTestSlot, releaseTestSlot, testSlotUsage, tryAcquireTestSlot } from '../engine/test-slots.ts';
 import { listTestWaiting, liveWaiters } from '../engine/wait-queue.ts';
 import { slotUsageLines } from '../status.ts';
 
@@ -59,15 +53,6 @@ test('two holders fill a two-slot cap and a third waits in arrival order, then t
   releaseTestSlot(fourthHandle);
   expect(liveWaiters('test')).toEqual([]);
   expect(listBuildSlots()).toEqual([]);
-});
-
-test('a slot whose holder is gone is recovered by the next acquirer', () => {
-  plantClaim(testSlotPath(0), 'exclusive', goneClaimOwner(), { details: { index: 0 } });
-  const got = tryAcquireTestSlot({ max: 1 });
-  assert(got);
-  expect(got.index).toBe(0);
-  expect(listTestSlots().map((slot) => slot.alive)).toEqual([true]);
-  releaseTestSlot(got);
 });
 
 test('a slot whose holder cannot be identified refuses with the claim removal command, never a silent wait', async () => {

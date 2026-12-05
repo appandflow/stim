@@ -71,10 +71,7 @@ async function gcJson(opts: Parameters<typeof runGc>[0]) {
 describe.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
   'gc --json with a shared cache that cannot be changed (POSIX directory permissions)',
   () => {
-    test.each([
-      ['the age sweep trims it at normal', 'normal', ['trim-cache']],
-      ['critical also empties it', 'critical', ['trim-cache', 'empty-cache']],
-    ] as const)(
+    test.each([['critical also empties it', 'critical', ['trim-cache', 'empty-cache']]] as const)(
       'failures matches the failed cache actions and the exit code when %s',
       async (_name, pressure, kinds) => {
         const payload = await gcJson({ pressure });

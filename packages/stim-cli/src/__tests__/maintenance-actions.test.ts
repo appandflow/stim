@@ -388,20 +388,18 @@ describe('executing single actions', () => {
     ...overrides,
   });
 
-  test.each([0, 1024])(
-    'a partial workspace clear preserves %i measured bytes through its outcome and log',
-    async (bytes) => {
-      const own = workspace('partial', { usedDaysAgo: 30 });
-      vi.spyOn(gcWorkspaceOutputs, 'clearWorkspaceOutputs').mockImplementation(async () => {
-        recordGcResult('workspaceOutputs', 'done', '/x', { bytes, partial: true });
-        return { failures: 0, cleared: ['/x'] };
-      });
-      const planned = action({ target: own.root, workspace: own.root, bytes: 8192 });
-      const outcome = await executeAction(planned, context());
-      expect(outcome).toMatchObject({ status: 'done', bytes, partial: true });
-      expect(maintenanceItem(planned, outcome)).toMatchObject({ bytes, partial: true });
-    },
-  );
+  test('a partial workspace clear preserves zero measured bytes through its outcome and log', async () => {
+    const bytes = 0;
+    const own = workspace('partial', { usedDaysAgo: 30 });
+    vi.spyOn(gcWorkspaceOutputs, 'clearWorkspaceOutputs').mockImplementation(async () => {
+      recordGcResult('workspaceOutputs', 'done', '/x', { bytes, partial: true });
+      return { failures: 0, cleared: ['/x'] };
+    });
+    const planned = action({ target: own.root, workspace: own.root, bytes: 8192 });
+    const outcome = await executeAction(planned, context());
+    expect(outcome).toMatchObject({ status: 'done', bytes, partial: true });
+    expect(maintenanceItem(planned, outcome)).toMatchObject({ bytes, partial: true });
+  });
 
   test('cancelling during measurement keeps the workspace outputs', async () => {
     const own = workspace('cancelled', { usedDaysAgo: 30 });

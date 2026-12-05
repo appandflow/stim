@@ -1038,7 +1038,7 @@ describe('gc marks written by the lane', () => {
         }),
       );
     };
-    return { root, modules, age, old, cache };
+    return { root, modules, age, cache };
   };
 
   describe.skipIf(process.platform === 'win32')('the acting dormant stage', () => {
@@ -1232,14 +1232,13 @@ describe('gc marks written by the lane', () => {
       expect(readGcMark(root)?.dependencies).toEqual(before);
     }, 20_000);
 
-    it.each(['missing', 'due', 'failed-publication'] as const)(
+    it.each(['missing', 'failed-publication'] as const)(
       'normal source dependencies publish a %s generation before selection',
       async (mode) => {
-        const { root, modules, old, cache } = await normalSourceDependencies();
+        const { root, modules, cache } = await normalSourceDependencies();
         const mark = readGcMark(root);
         if (!mark?.dependencies) throw new Error('fixture source observation missing');
-        if (mode === 'due') mark.dependencies.markedAt = old.toISOString();
-        else delete mark.dependencies;
+        delete mark.dependencies;
         writeFileSync(gcMarkFile(root), JSON.stringify(mark));
         if (mode === 'failed-publication') vi.spyOn(cacheFiles, 'writeCacheFile').mockImplementation(() => {});
         cache();

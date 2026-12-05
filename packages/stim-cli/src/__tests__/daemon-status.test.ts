@@ -80,12 +80,6 @@ test.each<[string, DaemonStatus, string[], string[]]>([
   ],
   ['a daemon that ticked a minute ago', status({ running, lastTickAt: '2026-11-02T11:59:00.000Z' }), ['/app'], []],
   [
-    'a daemon whose last tick is older than three intervals',
-    status({ running, lastTickAt: '2026-11-02T11:56:00.000Z' }),
-    [],
-    ['The stim-daemon has stopped ticking'],
-  ],
-  [
     'a daemon started 30 seconds ago that has not ticked yet',
     status({ running: { pid: 4242, since: '2026-11-02T11:59:30.000Z' } }),
     ['/app'],

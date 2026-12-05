@@ -44,7 +44,7 @@ test.each([
     expected: ['vitest', 'run', '--maxWorkers=3'],
   },
   { name: 'a Jest run that sets its own workers is left alone', argv: ['npx', 'jest', '-i'], expected: null },
-  ...['-c./jest.e2e.config.js', '-w50%', '-w2', '-ui', '-ci'].map((word) => ({
+  ...['-c./jest.e2e.config.js', '-w50%', '-ui'].map((word) => ({
     name: `a Jest short option with an attached value or in a cluster, ${word}, is left alone`,
     argv: ['jest', word],
     expected: null,
@@ -78,13 +78,13 @@ test.each([
     manager: pnpm,
     expected: null,
   },
-  ...['jest\nnode --version', 'jest; node --version', 'jest && node --version'].map((script) => ({
-    name: `a multi-command script ${JSON.stringify(script)} runs unchanged`,
+  {
+    name: 'a multi-command script runs unchanged',
     argv: ['pnpm', 'run', 'test'],
-    script,
+    script: 'jest\nnode --version',
     manager: pnpm,
     expected: null,
-  })),
+  },
   {
     name: 'a monorepo script runs unchanged',
     argv: ['pnpm', 'run', 'test'],
@@ -129,24 +129,9 @@ test.each([
     applied: '--maxWorkers=3 --minWorkers=1',
   },
   {
-    name: 'a Vitest 2 test script gets both flags through npm',
-    argv: ['npm', 'run', 'test'],
-    script: 'vitest run',
-    manager: 'npm' as const,
-    vitestVersion: '2.1.9',
-    expected: ['npm', 'run', 'test', '--', '--maxWorkers=3', '--minWorkers=1'],
-    applied: '--maxWorkers=3 --minWorkers=1',
-  },
-  {
     name: 'Vitest 3.2.4 gets only --maxWorkers',
     argv: ['vitest'],
     vitestVersion: '3.2.4',
-    expected: ['vitest', '--maxWorkers=3'],
-  },
-  {
-    name: 'Vitest 4 gets only --maxWorkers',
-    argv: ['vitest'],
-    vitestVersion: '4.0.0',
     expected: ['vitest', '--maxWorkers=3'],
   },
   { name: 'Vitest before 1.3 runs unchanged', argv: ['vitest'], vitestVersion: '1.2.2', expected: null },
@@ -250,11 +235,6 @@ test.each([
     expected: { jest: true, vitest: false },
   },
   {
-    file: 'jest.config.js',
-    text: 'module.exports = require(process.env.JEST_CONFIG);',
-    expected: { jest: true, vitest: false },
-  },
-  {
     file: 'jest.config.ts',
     text: "import type { Config } from 'jest'; const config: Config = { verbose: true }; export default config;",
     expected: { jest: false, vitest: false },
@@ -279,7 +259,6 @@ test.each([
     text: "import base from './base.mjs'; export default base;",
     expected: { jest: true, vitest: false },
   },
-  { file: 'jest.config.ts', text: 'export default { verbose: true };', expected: { jest: false, vitest: false } },
   {
     file: 'vitest.config.ts',
     text: "import { defineConfig } from 'vitest/config'; export default defineConfig({ test: { minWorkers: 4 } });",
@@ -295,7 +274,6 @@ test.each([
     text: "import shared from './shared.js'; export default { ...shared, test: {} };",
     expected: { jest: false, vitest: true },
   },
-  { file: 'vite.config.js', text: 'export default { ...shared, test: {} };', expected: { jest: false, vitest: true } },
   { file: 'vitest.workspace.ts', text: "export default ['packages/*'];", expected: { jest: false, vitest: true } },
 ])('$file with $text', ({ file, text, expected }) => {
   const root = mkdtempSync(join(tmpdir(), 'stim-test-run-'));

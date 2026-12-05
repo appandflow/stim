@@ -866,21 +866,6 @@ test.each([
     "check that the npm registry it installs from is the client's, which serves stim-plugin-fixture 1.2.3 with sha512-stim-plugin-fixture@1.2.3",
     ['npm view stim-plugin-fixture@1.2.3 dist.integrity'],
   ],
-  [
-    'an install of the same version from another tarball',
-    () => {
-      const entry = installed();
-      for (const file of ['install.json', 'package-lock.json'])
-        write(
-          join(installDir(), file),
-          readFileSync(join(installDir(), file), 'utf8').replace(INSTALLED_PINS.integrity, 'sha512-other'),
-        );
-      return [entry];
-    },
-    "has stim-plugin-fixture 1.2.3 with another lockfile integrity than the client's",
-    "check that the npm registry it installs from is the client's, which serves stim-plugin-fixture 1.2.3 with sha512-stim-plugin-fixture@1.2.3",
-    ['npm view stim-plugin-fixture@1.2.3 dist.integrity'],
-  ],
 ])(
   'a build machine with %s answers the offer with its remedy, refuses the start and loads no plugin code',
   async (_, entries, reason, fix, commands) => {

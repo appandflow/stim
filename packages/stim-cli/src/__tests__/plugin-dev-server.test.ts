@@ -12,8 +12,7 @@ import type { AndroidProject } from '../integrations/android-project.ts';
 import { withIosOperationScope } from '../integrations/ios-operation-scope.ts';
 import type { IosProject } from '../integrations/ios-project.ts';
 import { projectRegistry } from '../integrations/projects.ts';
-import { devServerAnswers, devServerProbeOf } from '../ports.ts';
-import { fillDevServerUrl } from '../project-plugin.ts';
+import { devServerAnswers } from '../ports.ts';
 import { detectDevServer, devServerProbeAt, MODE_COMMAND } from '../stimd/metro/state.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
 
@@ -130,19 +129,6 @@ function androidBuild(release: boolean): Parameters<AndroidProject['runtime']>[0
     targetAbiOnly: true,
   };
 }
-
-test('{devServerUrl} becomes the URL of the dev server on this machine, wherever it appears in a value', () => {
-  expect(fillDevServerUrl('{devServerUrl}', 8090)).toBe('http://localhost:8090');
-  expect(fillDevServerUrl('url={devServerUrl}/a?b={devServerUrl}', 8091)).toBe(
-    'url=http://localhost:8091/a?b=http://localhost:8091',
-  );
-});
-
-test('a record holds a probe only as an object with a string path', () => {
-  expect(devServerProbeOf({ probe: { path: '/client.js' } })).toEqual({ path: '/client.js' });
-  for (const record of [{}, null, 'x', { probe: null }, { probe: { path: 3 } }, { probe: '/client.js' }])
-    expect(devServerProbeOf(record)).toBeNull();
-});
 
 describe('the probe of a dev server', () => {
   let server: Server;

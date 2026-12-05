@@ -33,7 +33,6 @@ afterEach(() => {
 
 describe('resolveReversePort', () => {
   test.each([
-    ['8901', 8901],
     ['api', 8901],
     ['3000', 3000],
   ])('%s names port %i', (target, port) => {

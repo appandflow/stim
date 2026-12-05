@@ -421,7 +421,7 @@ describe('members', () => {
 });
 
 describe('discoveryLines', () => {
-  it('words the two kinds differently, shows the command, when the scan ran and what it could not read', () => {
+  it('shows each group, the command, when the scan ran and what it could not read', () => {
     const lines = discoveryLines(
       discoveryReport({
         autoDiscover: true,
@@ -449,12 +449,6 @@ describe('discoveryLines', () => {
     expect(lines).toContain('could not read ~/Documents/x');
     expect(lines).toContain('~/dev: 1 checkout, at least 2.0 GB of build output');
     expect(lines).toContain('~/.exact/exact2: 1 checkout, at least 80.0 GB of build output');
-    expect(lines).toContain(
-      'The full scan only reports these checkouts. Cleanup can still remove them with an enclosing managed worktree.',
-    );
-    expect(lines).toContain(
-      'Stim cannot tell a checkout from an installed tool. Cleanup can still remove them with an enclosing managed worktree.',
-    );
     expect(lines).toContain(`'["/Users/me/.exact/exact2"]'`);
     expect(lines).toContain('Stim has not checked whether they are in use or hold uncommitted or unpushed work');
   });

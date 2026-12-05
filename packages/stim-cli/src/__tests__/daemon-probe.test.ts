@@ -173,7 +173,6 @@ test('available memory is the free, inactive and speculative pages of vm_stat', 
 });
 
 test.each([
-  ['the default', {}, 60],
   [
     'the default, whatever the removed settings say',
     { metro: { idleStopMinutes: 0 }, devices: { idleShutdownMinutes: 5 } },

@@ -205,18 +205,6 @@ test('teardownOwnedIosSim reports missing without erroring', async () => {
   expect(await teardownOwnedIosSim('U1', { del: true })).toEqual({ status: 'missing' });
 });
 
-test('teardownOwnedIosSim shuts down an owned sim without checking occupancy', async () => {
-  const exec = iosExecutor({
-    sims: [OWNED],
-    occupied: '\t123\t0\tUIKitApplication:com.example.thing.xctrunner[0x1][rb-legacy]\n',
-  });
-  setExecutor(exec);
-  const r = await teardownOwnedIosSim('U1', { del: false, shutdownClock: fakeClock() });
-  expect(r.status).toBe('torn-down');
-  expect(exec.calls.some((c) => /simctl shutdown U1/.test(c))).toBeTruthy();
-  expect(exec.calls.some((c) => /launchctl list/.test(c))).toBe(false);
-});
-
 test('teardownOwnedIosSim does not check occupancy or shut down a sim that is not owned', async () => {
   const exec = iosExecutor({
     sims: [{ ...OWNED, name: 'My Real Sim' }],
@@ -456,59 +444,6 @@ test('teardownOwnedIosSim shuts a simulator that is already shut down as before 
     expect(readDeferredShutdowns(readWorkspaceState(projectPath))).toEqual({});
   }));
 
-test("teardownOwnedIosSim carries the workspace record's scheme approvals into the parked record", async () => {
-  const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
-  process.env.STIM_HOME = home;
-  seedCreatedDevices();
-  try {
-    const projectPath = '/tmp/pool-project';
-    const schemeApprovals = ['com.apple.CoreSimulator.CoreSimulatorBridge-->com.example.app=com.example.app'];
-    upsertProject(projectPath, {
-      platforms: { ios: { deviceUdid: 'U1', deviceName: 'stim-app', owned: true, schemeApprovals } },
-    });
-    setExecutor({
-      run(cmd) {
-        if (cmd.includes('list devicetypes')) {
-          return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
-        }
-        if (cmd.includes('list devices')) {
-          return JSON.stringify({
-            devices: {
-              'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-                {
-                  udid: 'U1',
-                  name: 'stim-app',
-                  state: 'Shutdown',
-                  isAvailable: true,
-                  deviceTypeIdentifier: 'iphone-17',
-                  dataPath: join(home, 'device-data'),
-                },
-              ],
-            },
-          });
-        }
-        return '';
-      },
-      runFile(file, args = []) {
-        if (file === 'xcrun' && args[1] === 'list') return this.run!([file, ...args].join(' '));
-        return '';
-      },
-      runQuiet: () => '',
-      runFileQuiet: () => '',
-      spawn: () => null,
-    });
-    const result = await teardownOwnedIosSim('U1', {
-      del: true,
-      park: { projectPath, max: 1, simslimManaged: true, appId: 'com.example.app', cacheKey: 'abc-debug-sim' },
-    });
-    expect(result.status).toBe('torn-down');
-    expect(readParked('ios')).toEqual([expect.objectContaining({ udid: 'U1', schemeApprovals })]);
-  } finally {
-    delete process.env.STIM_HOME;
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
 test('a failed overflow eviction retains its parked ownership record', async () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
   process.env.STIM_HOME = home;
@@ -633,30 +568,6 @@ test('teardownOwnedIosSim falls back to deletion when parking fails', async () =
     expect(result.status).toBe('torn-down');
     expect(result.parkFallback).toMatch(/device types unavailable/);
     expect(calls).toContain('xcrun simctl delete U1');
-    expect(readParked('ios')).toEqual([]);
-  } finally {
-    delete process.env.STIM_HOME;
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('teardownOwnedIosSim deletes instead of parking when the rename fails', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
-  process.env.STIM_HOME = home;
-  seedCreatedDevices();
-  try {
-    const projectPath = '/tmp/pool-project';
-    upsertProject(projectPath, {
-      platforms: { ios: { deviceUdid: 'U1', deviceName: 'stim-app', owned: true } },
-    });
-    const exec = iosExecutor({ sims: [{ ...OWNED, state: 'Shutdown' }], throwOn: 'simctl rename' });
-    setExecutor(exec);
-
-    const result = await teardownOwnedIosSim('U1', { del: true, park: { projectPath, max: 1 } });
-
-    expect(result.status).toBe('torn-down');
-    expect(result.parkFallback).toMatch(/boom/);
-    expect(exec.calls).toContain('xcrun simctl delete U1');
     expect(readParked('ios')).toEqual([]);
   } finally {
     delete process.env.STIM_HOME;

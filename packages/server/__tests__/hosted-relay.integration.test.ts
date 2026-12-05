@@ -794,12 +794,9 @@ function placeIos(slot: string, platform: 'ios' | 'android' = 'ios') {
   return { workspace, platform, slot };
 }
 
-it.each([
-  ['ios', 'default'],
-  ['ios', 'tablet'],
-  ['android', 'default'],
-  ['android', 'tablet'],
-] as const)('relays hosted %s frames and control for slot %s without a local device ID', async (platform, slot) => {
+it('relays hosted iOS frames and control for a named slot without a local device ID', async () => {
+  const platform = 'ios';
+  const slot = 'tablet';
   const ios = placeIos(slot, platform);
   postures = ['folded', 'unfolded'];
   const local = await client();

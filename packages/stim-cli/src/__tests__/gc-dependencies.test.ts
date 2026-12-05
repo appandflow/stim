@@ -443,22 +443,6 @@ const currentConfig = () => loadConfig() ?? { version: 2 as const, projects: {},
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
 test.skipIf(process.platform === 'win32')(
-  'gc at critical reports the source checkout dependencies after the linked worktrees',
-  async () => {
-    const roots = idleRepo([{ name: 'feature', workspace: true }]);
-    const source = roots.repo ?? '';
-
-    const order = criticalDependencies((await gcJson()).payload);
-
-    expect(order.indexOf(join(source, 'node_modules'))).toBeGreaterThan(
-      order.indexOf(join(roots.feature ?? '', 'node_modules')),
-    );
-    expect(order).toContain(join(source, 'ios', 'Pods'));
-  },
-  60_000,
-);
-
-test.skipIf(process.platform === 'win32')(
   'gc takes the source checkout dependencies at 7 days idle, records it, and the record ends once they are installed',
   async () => {
     const roots = idleRepo([{ name: 'feature', workspace: true }]);

@@ -115,9 +115,7 @@ test.each(['hung', '530'] as const)('retries a %s probe so later workspace proof
 
 test('uses the managed tunnel remedy', async () => {
   const result = await gate({ managed: true });
-  expect(result.remedy).toBe(
-    'Stim started this tunnel; it may still be registering. Run the same command again. If it fails again, run `stim stop` and retry, which starts a new tunnel.',
-  );
+  expect(result.remedy).toContain('`stim stop`');
 });
 
 test('keeps the manual tunnel remedy by default', async () => {

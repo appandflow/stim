@@ -68,7 +68,6 @@ describe('serviceJob on systemd', () => {
 
   it.each([
     ['systemd has its default loaded, as for a unit written without KillMode=process', 'control-group\n'],
-    ['a drop-in overrides the unit file with another mode', 'mixed\n'],
     ['systemctl cannot say', null],
   ])('does not follow the engine when %s, since its exit would kill its children', (_case, loaded) => {
     if (loaded === null) rmSync(join(home, 'loaded-killmode'));

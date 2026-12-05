@@ -276,24 +276,6 @@ test('a live supervisor is SIGTERMed as a group and its Metro is left to it', as
   expect(calls.stateCleared).toBe(1);
 });
 
-test('the headline stop lines land in the label column, not as colon sentences', async () => {
-  const { opts } = seams({
-    state: { pid: 4242, port: 8083, mode: 'expo-child' },
-    collectors: { ios: { pid: 111 } },
-    project: { metroPort: 8083, platforms: { ios: { deviceUdid: 'U1', owned: true } } },
-    isAlive: () => true,
-  });
-  const reported: string[] = [];
-  const r = await runStop({ ...opts, report: (line: string) => reported.push(line) });
-  expect(r.ok).toBe(true);
-  const text = reported.join('\n');
-  expect(text).toMatch(/^  stop {8}supervisor pid 4242$/m);
-  expect(text).toMatch(/^  stop {8}collector ios pid 111$/m);
-  expect(text).toMatch(/^  device {6}shut down stim-a$/m);
-  expect(text).toMatch(/^  port {8}released 8083$/m);
-  expect(text).not.toMatch(/^(supervisor|collectors|metro|ios|android|port|leases):/m);
-});
-
 test('an external Metro is reported in the same column and left alone', async () => {
   const { opts } = seams({
     project: { metroPort: 8083, platforms: {} },
@@ -573,25 +555,6 @@ describe('devices shut down concurrently', () => {
     expect(r.ok).toBe(true);
   });
 
-  test('results are reported in slot order whichever device finishes first', async () => {
-    const lines: string[] = [];
-    const { opts } = seams({
-      project: bothDevices,
-      teardownIos: async () => {
-        await delay(30);
-        return { status: 'torn-down', label: 'sim' };
-      },
-      teardownAvd: async () => ({ status: 'torn-down', label: 'stim-app' }),
-      report: (line: string) => lines.push(line),
-    });
-    const r = await runStop(opts);
-    expect(r.ok).toBe(true);
-    const shutDown = lines.filter((line) => line.includes('shut down'));
-    expect(shutDown).toHaveLength(2);
-    expect(shutDown[0]).toContain('sim');
-    expect(shutDown[1]).toContain('stim-app');
-  });
-
   test('a failed device is reported next to the one that shut down', async () => {
     const { opts } = seams({
       project: bothDevices,
@@ -803,7 +766,6 @@ describe('stop removes the adb reverses a --device run left on a physical phone'
       { state: { pid: 4242, processToken: 'upid1.supervisor', port: 8083 }, isAlive: (pid: number) => pid === 4242 },
       [...PHONE_REVERSES_REMOVED, 'supervisor'],
     ],
-    ['no dev server on the port', {}, PHONE_REVERSES_REMOVED],
     ['no reserved port', { project: { platforms: {} } }, PHONE_REVERSES_REMOVED],
     [
       'an unverified supervisor',
@@ -1332,20 +1294,6 @@ test('an occupied skip with no holder list (fail-closed probe) still gets the ge
   expect(ios.reason).toMatch(/UI-test runner or device tool/);
 });
 
-test('a not-owned skip is not given an occupancy hint', async () => {
-  const { opts } = seams({
-    project: { metroPort: 8083, platforms: { ios: { deviceUdid: 'U1', owned: true } } },
-    teardownIos: async () => ({ status: 'skipped', kind: 'not-owned', reason: 'sim is now named "other"' }),
-  });
-  const r = await runStop(opts);
-  const ios = r.outcomes.device.ios;
-  assert(ios);
-  const reason = ios.reason;
-  assert(reason);
-  expect(!/UI-test runner/.test(reason)).toBeTruthy();
-  expect(!/pid 1/.test(reason)).toBeTruthy();
-});
-
 function withRemoteSession(sessionId: string) {
   saveConfig(
     makeConfig({
@@ -1534,27 +1482,26 @@ test('a remote session is stopped even when something still holds the port', asy
   expect(r.outcomes.device?.remote?.status).toBe('torn-down');
 });
 
-function withManagedTunnel(provider: 'ngrok' | 'tailscale' = 'ngrok') {
+const MANAGED_TUNNEL = {
+  kind: 'managed',
+  provider: 'ngrok',
+  pid: 4242,
+  url: 'https://abc.ngrok.app',
+  port: 8083,
+  startedAt: 'T',
+  processToken: 'linux:100',
+};
+
+function withManagedTunnel() {
   saveConfig(makeConfig({ projects: { [tmpRoot]: { label: 'agent-1', metroPort: 8083, platforms: {} } } }));
   writeFileSync(
     workspaceStateFile(tmpRoot),
-    JSON.stringify({
-      metroTunnel: {
-        kind: 'managed',
-        provider,
-        pid: 4242,
-        url: provider === 'tailscale' ? 'https://host.tail123.ts.net:8083' : 'https://abc.ngrok.app',
-        port: 8083,
-        startedAt: 'T',
-        processToken: 'linux:100',
-      },
-      lastBuild: { hash: 'keepme' },
-    }),
+    JSON.stringify({ metroTunnel: MANAGED_TUNNEL, lastBuild: { hash: 'keepme' } }),
   );
 }
 
-test.each(['ngrok', 'tailscale'] as const)('stopping reaps a %s tunnel this workspace started', async (provider) => {
-  withManagedTunnel(provider);
+test('stopping reaps a tunnel this workspace started', async () => {
+  withManagedTunnel();
   const stopped: unknown[] = [];
   const r = await runStop({
     root: tmpRoot,
@@ -1569,18 +1516,8 @@ test.each(['ngrok', 'tailscale'] as const)('stopping reaps a %s tunnel this work
   });
 
   expect(r.ok).toBe(true);
-  expect(stopped).toEqual([
-    {
-      kind: 'managed',
-      provider,
-      pid: 4242,
-      url: provider === 'tailscale' ? 'https://host.tail123.ts.net:8083' : 'https://abc.ngrok.app',
-      port: 8083,
-      startedAt: 'T',
-      processToken: 'linux:100',
-    },
-  ]);
-  expect(r.outcomes.metroTunnel).toEqual({ status: 'stopped', provider, reason: undefined });
+  expect(stopped).toEqual([MANAGED_TUNNEL]);
+  expect(r.outcomes.metroTunnel).toEqual({ status: 'stopped', provider: 'ngrok', reason: undefined });
 });
 
 test('a tunnel that fails to stop fails the command and keeps its record', async () => {

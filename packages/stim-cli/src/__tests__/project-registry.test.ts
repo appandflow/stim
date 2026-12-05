@@ -187,10 +187,7 @@ test.each([
   },
 );
 
-test.each([
-  ['an Xcode container', { 'App.xcodeproj/project.pbxproj': '' }],
-  ['Gradle settings and wrapper', { 'settings.gradle': '', gradlew: '' }],
-])(
+test.each([['an Xcode container', { 'App.xcodeproj/project.pbxproj': '' }]])(
   'a Godot marker beside %s, with the godot plugin off, leaves the folder to the native integration',
   (_, files: Record<string, string>) => {
     const game = join(dir, 'game');

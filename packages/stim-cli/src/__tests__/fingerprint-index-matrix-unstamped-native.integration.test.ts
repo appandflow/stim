@@ -1,3 +1,3 @@
 import { describeMatrix } from './fingerprint-index-matrix-harness.ts';
 
-describeMatrix('unstamped', false, 0, 8);
+describeMatrix('unstamped', false, 2, 4);

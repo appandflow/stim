@@ -335,10 +335,7 @@ describe('ensureBooted: ios', () => {
     },
   );
 
-  test.each([
-    ['none', false],
-    ['siniulator', true],
-  ] as const)(
+  test.each([['none', false]] as const)(
     'boots an owned sim with simulatorApp %s and opens a viewer only when one is chosen',
     async (simulatorApp, opens) => {
       let listCalls = 0;

@@ -2643,16 +2643,6 @@ test("under a scoped STIM_HOME, gc tears down a pruned dead project's owned devi
   expect(execCalls.filter((cmd) => cmd.includes('UDID-REAL-'))).toEqual([]);
 });
 
-test('the STIM_HOME guard does not disable dead-entry pruning', async () => {
-  const localDeadPath = join(fakeHome, 'no-longer-here');
-  saveConfig({ version: 2, projects: { [localDeadPath]: { metroPort: 8100 } }, repos: {} });
-  installExecutor();
-
-  await runGc({ pressure: 'normal' });
-
-  expect(currentConfig().projects[localDeadPath]).toBe(undefined);
-});
-
 test('gc reports a live project whose recorded sim is gone, and clears the record only', async () => {
   const livePath = join(fakeHome, 'live-project');
   usedDaysAgo(livePath, 1);

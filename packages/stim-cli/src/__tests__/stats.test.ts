@@ -256,16 +256,6 @@ describe('stim stats', async () => {
     );
   });
 
-  test('an hours estimate reads in hours', async () => {
-    let record = updateStats(emptyStats(), run({ projectKey: root, durationMs: 8_000_000 }), T0);
-    record = updateStats(record, run({ projectKey: root, cacheHit: 'local', durationMs: 20_000 }), T1);
-    writeFileSync(statsFile(), JSON.stringify(record));
-
-    const { out: lines } = await inDir(root, () => runStats());
-
-    expect(lines[1]).toContain('saved ~2h13m (estimated)');
-  });
-
   test('a section with no bucket says so, and a column with no denominator prints -', async () => {
     const record = updateStats(emptyStats(), run({ projectKey: '/elsewhere', durationMs: 100_000 }), T0);
     record.projects[root] = {

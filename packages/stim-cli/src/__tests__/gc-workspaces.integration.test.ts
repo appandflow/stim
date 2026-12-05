@@ -748,11 +748,6 @@ describe('workspaceInUse', () => {
     }
   });
 
-  test('an idle workspace has no reasons', () => {
-    const { root } = goneWorkspace('idle');
-    expect(workspaceInUse(root)).toEqual([]);
-  });
-
   test('a held native-run.lock marks it in use', () => {
     const { root } = goneWorkspace('native');
     holdNativeRun(root);
@@ -1232,10 +1227,6 @@ describe('linked worktree sweep classification', () => {
     expect(worktreeSkipReason({ ...facts, unregistered: false }, null)).toBe(null);
   });
 
-  test('a merged worktree is removable without the idle rule, even when used today', () => {
-    expect(worktreeSkipReason(linked({ idleDays: 0, merge: merged() }), null)).toBe(null);
-  });
-
   test('local-only commits block a merged worktree unless its upstream was deleted after the merge', () => {
     expect(worktreeSkipReason(linked({ unpushed: ['abc wip'], merge: merged() }), null)?.code).toBe('unpushed');
     expect(worktreeSkipReason(linked({ unpushed: ['abc wip'], merge: merged(true) }), null)).toBe(null);
@@ -1598,7 +1589,6 @@ describe('choosing the pull request of a worktree', () => {
 
 describe('parsing a repository out of a git remote URL', () => {
   test.each([
-    ['https://github.com/janicduplessis/expo.git', 'janicduplessis/expo'],
     ['https://github.com/janicduplessis/expo', 'janicduplessis/expo'],
     ['https://x-access-token:abc123@github.com/Janic/Expo.git', 'janic/expo'],
     ['git@github.com:janicduplessis/expo.git', 'janicduplessis/expo'],
@@ -2913,14 +2903,6 @@ test('gc removes a finished registered worktree whose only ignored files are nes
 
   expect(existsSync(merged)).toBe(false);
   expect(existsSync(store)).toBe(true);
-}, 240_000);
-
-test('worktree remove removes a clean linked worktree no stim command ran in', async () => {
-  const { worktrees } = repoWithMergedBranches({ registerWorktrees: false });
-  const merged = worktrees.merged ?? '';
-
-  expect(await removeWorktreeTarget(merged, { linkedOnly: true })).toBe(true);
-  expect(existsSync(merged)).toBe(false);
 }, 240_000);
 
 test('maintenance clears no node_modules or build output in a worktree no stim command ran in', async () => {

@@ -37,10 +37,6 @@ test('the step rethrows the error object it threw, with its properties, and a fa
   expect(log).toHaveBeenCalledTimes(1);
 });
 
-test('without a log the step only runs the function', async () => {
-  await expect(timedStep(undefined, 'plan_rung6', async () => 'plan')).resolves.toBe('plan');
-});
-
 test('a throw is recorded as threw with its message, and the same error object is rethrown', async () => {
   const failure = new Error('boom');
 

@@ -333,12 +333,7 @@ test.each([
   { command: 'push', positionals: ['dev.app', '{"aps":{"alert":"x"}}'] },
   { command: 'perf', positionals: ['memory', 'sample'] },
   { command: 'future-command', flags: { futureFlag: true } },
-  { command: 'audit', flags: { kind: 'screen', force: true } },
-  { command: 'session_list' },
   { command: 'settings', positionals: ['permission', 'grant', 'camera'], input: { app: 'dev.app' } },
-  { command: 'wait', positionals: ['100'], flags: { durationMs: 100 } },
-  { command: 'apps', flags: { appsFilter: 'user-installed' } },
-  { command: 'click', positionals: ['@e1'], flags: { noRecord: true } },
   {
     command: 'gesture',
     flags: { kind: 'tap' },

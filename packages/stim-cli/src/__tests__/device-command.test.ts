@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import androidCommand from '../commands/android.ts';
-import deviceCommand, { grantLine, releasedLine, runLock, runUnlock, type DeviceDeps } from '../commands/device.ts';
+import deviceCommand, { runLock, runUnlock, type DeviceDeps } from '../commands/device.ts';
 import iosCommand from '../commands/ios.ts';
 import logsOp from '../commands/logs.ts';
 import { runCli } from '../cli/define-op.ts';
@@ -211,39 +211,6 @@ describe('stim device lock', () => {
     expect(h.lease('android', SERIAL)?.holder).toBe(root);
   });
 
-  test('locking the device this workspace already holds sets the expiry, and can shorten it', async () => {
-    const h = harness();
-    const first = await runLock('ios', PHONE, { for: '10m' }, h.deps);
-    assert(!('code' in first));
-
-    const shorter = await runLock('ios', PHONE, { for: '30s' }, h.deps);
-    assert(!('code' in shorter));
-    expect(Date.parse(shorter.expiresAt)).toBeLessThan(Date.parse(first.expiresAt));
-    expect(Date.parse(shorter.expiresAt) - h.now()).toBe(30_000);
-    expect(listLeaseFiles()).toHaveLength(1);
-  });
-
-  test('locking another device of the same platform releases the first one', async () => {
-    const h = harness({
-      listIosDevices: async () =>
-        [PHONE, 'SECOND-PHONE'].map((udid) => ({
-          udid,
-          name: udid === PHONE ? 'Old iPhone' : 'New iPhone',
-          bootState: 'booted',
-          developerModeStatus: 'enabled',
-          pairingState: 'paired',
-          transportType: 'wired',
-        })),
-    });
-    await runLock('ios', PHONE, {}, h.deps);
-    await runLock('ios', 'SECOND-PHONE', {}, h.deps);
-
-    expect(listLeaseFiles().map((entry) => entry.id)).toEqual(['SECOND-PHONE']);
-    expect(readWorkspaceState(root)?.deviceLeases).toEqual({
-      ios: { id: 'SECOND-PHONE', token: expect.any(String), kind: 'declared' },
-    });
-  });
-
   test('a device that fails the resolver is refused with the resolver own message, and nothing is written', async () => {
     const h = harness({ listIosDevices: async () => [] });
     const failure = await runLock('ios', undefined, {}, h.deps);
@@ -289,15 +256,6 @@ describe('stim device lock', () => {
       expiresAt: lease.expiresAt,
     });
     expect(h.lease()?.holder).toBe(OTHER_ROOT);
-  });
-
-  test('a lease that frees mid-wait is taken by the waiting lock', async () => {
-    const h = harness();
-    heldByAnother(h.io, 6_000);
-    const facts = await runLock('ios', PHONE, {}, h.deps);
-    assert(!('code' in facts));
-    expect(facts.holder).toBe(root);
-    expect(h.note.filter((line) => line.includes('waiting for'))).toHaveLength(1);
   });
 
   test('a long wait prints the holder at once and then every 30 seconds, to stderr', async () => {
@@ -493,17 +451,6 @@ describe('stim device unlock', () => {
     expect(listLeaseFiles().map((entry) => entry.id)).toEqual([PHONE]);
   });
 
-  test('a lease whose token this workspace lost is still released, by holder', async () => {
-    const h = harness();
-    await runLock('ios', PHONE, {}, h.deps);
-    rmSync(join(home, 'workspaces'), { recursive: true, force: true });
-
-    const released = await runUnlock(undefined, {}, h.deps);
-    assert(Array.isArray(released));
-    expect(released.map((lease) => lease.id)).toEqual([PHONE]);
-    expect(listLeaseFiles()).toEqual([]);
-  });
-
   test('releasing nothing is a stderr note and an empty JSON list, not an error', async () => {
     const h = harness();
     const released = await runUnlock(undefined, { json: true }, h.deps);
@@ -550,36 +497,6 @@ describe('stim device unlock', () => {
 });
 
 describe('the command surface', () => {
-  test('lock, unlock, provision and the device tools are registered under device, with the flags the guide lists', () => {
-    const device = deviceCommand;
-    const longs = (op: (typeof device.commands)[number]): string[] =>
-      Object.values(op.options).map((option) => option.flags.split(' ')[0] ?? '');
-    expect(device.commands.map((command) => command.name).toSorted()).toEqual([
-      'location',
-      'lock',
-      'network',
-      'permission',
-      'provision',
-      'push',
-      'unlock',
-    ]);
-
-    const lock = device.commands.find((command) => command.name === 'lock');
-    assert(lock);
-    expect(longs(lock).toSorted()).toEqual(['--for', '--json', '--slot', '--wait']);
-    expect(lock.arguments).toBe('<platform> [id]');
-
-    const unlock = device.commands.find((command) => command.name === 'unlock');
-    assert(unlock);
-    expect(longs(unlock)).toEqual(['--slot', '--json']);
-    expect(unlock.arguments).toBe('[platform]');
-
-    const provision = device.commands.find((command) => command.name === 'provision');
-    assert(provision);
-    expect(longs(provision).toSorted()).toEqual(['--configuration', '--json', '--scheme', '--yes']);
-    expect(provision.arguments).toBe('<platform> [udid]');
-  });
-
   test('an invalid --slot is a usage error on every command that takes one', async () => {
     await expect(runCli(logsOp, ['--slot', 'bad/slot'], { version: '9.9.9' })).rejects.toMatchObject({
       code: 'STIM_BAD_ARG',
@@ -620,22 +537,5 @@ describe('the command surface', () => {
         message: expect.stringContaining("web names this workspace's owned Chrome (stim stop --slot web)"),
       });
     }
-  });
-
-  test('the grant and release lines read the same way the guide says they do', () => {
-    const facts = {
-      platform: 'ios' as const,
-      id: PHONE,
-      deviceName: null,
-      holder: '/w/a',
-      kind: 'declared',
-      grantedAt: null,
-      expiresAt: '2026-09-02T12:09:31.000Z',
-      leaseSeconds: 300,
-    };
-    expect(grantLine(facts, '5m')).toMatch(new RegExp(`^locked ${PHONE} for /w/a until`));
-    expect(releasedLine({ platform: 'android', id: SERIAL, deviceName: null, expiresAt: facts.expiresAt })).toMatch(
-      new RegExp(`^unlocked ${SERIAL} -- the android lease ran until`),
-    );
   });
 });

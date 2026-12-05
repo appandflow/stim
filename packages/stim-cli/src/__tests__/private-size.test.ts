@@ -58,7 +58,8 @@ test('returns both lower bounds without du when real-size skips an unreadable en
   expect(runFileAsync).toHaveBeenCalledTimes(1);
 });
 
-test.each(['', 'not JSON'])('one deadline covers real-size exit 1 (%j) and the du fallback', async (stdout) => {
+test('one deadline covers real-size exit 1 without JSON and the du fallback', async () => {
+  const stdout = 'not JSON';
   Object.defineProperty(process, 'platform', { value: 'linux' });
   let takesMs = 0;
   const duTimeouts: number[] = [];

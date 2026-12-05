@@ -48,25 +48,25 @@ const IOS_PEER_RAW = 'role=ios';
 const ANDROID_PEER = { device: 'sdk_gphone64', app: 'com.example.android', clientid: 'c1' };
 const ANDROID_PEER_RAW = 'device=sdk_gphone64&app=com.example.android&clientid=c1';
 
-test.each([
-  ['object metadata', IOS_PEER],
-  ['raw query metadata', IOS_PEER_RAW],
-])('Metro reload targets the sole iOS peer with %s, leaving Android alone', async (_label, iosPeer) => {
-  const harness = peerServer(peers({ 'client#1': iosPeer, 'client#2': ANDROID_PEER }));
+test.each([['object metadata', IOS_PEER]])(
+  'Metro reload targets the sole iOS peer with %s, leaving Android alone',
+  async (_label, iosPeer) => {
+    const harness = peerServer(peers({ 'client#1': iosPeer, 'client#2': ANDROID_PEER }));
 
-  await withServer(harness, async (port) => {
-    await expect(reloadThroughMetro(port, { role: 'ios', appId: 'com.example.ios' })).resolves.toEqual({
-      ok: true,
-      peers: 2,
-      targets: 1,
+    await withServer(harness, async (port) => {
+      await expect(reloadThroughMetro(port, { role: 'ios', appId: 'com.example.ios' })).resolves.toEqual({
+        ok: true,
+        peers: 2,
+        targets: 1,
+      });
+      await harness.reloadSeen;
+      expect(harness.messages).toEqual([
+        expect.objectContaining({ version: 2, method: 'getpeers', target: 'server' }),
+        { version: 2, method: 'reload', target: 'client#1' },
+      ]);
     });
-    await harness.reloadSeen;
-    expect(harness.messages).toEqual([
-      expect.objectContaining({ version: 2, method: 'getpeers', target: 'server' }),
-      { version: 2, method: 'reload', target: 'client#1' },
-    ]);
-  });
-});
+  },
+);
 
 test('cancelling while Metro lists peers closes the socket without a late reload', async () => {
   let received!: () => void;

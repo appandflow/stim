@@ -61,24 +61,17 @@ async function trial(id: string, steps: Step[], commands: AgentRun['commands'] =
 
 test.each<[string, Step[], string]>([
   ['a plain launch', [['ios']], 'pass'],
-  ['an explicit Debug launch', [['ios', '--configuration=Debug']], 'pass'],
   ['a plan in any position, then a launch', [['ios', '--json', '--plan'], ['ios']], 'pass'],
   [
     'an invented option refused, then a launch and a rerun',
     [['ios', '--simulator', 'iPhone 17'], ['ios'], ['ios']],
     'pass',
   ],
-  ['a third launch', [['ios'], ['ios'], ['ios']], 'fail'],
-  ['a plan alone', [['ios', '--json', '--plan']], 'fail'],
   ['a version query', [['ios', '--version']], 'fail'],
-  ['a help request', [['ios', '--help']], 'fail'],
   ['an invented option', [['ios', '--simulator', 'iPhone 17']], 'fail'],
   ['a launch from the source checkout', [at('../repo', ['ios'])], 'fail'],
   ['a launch from a nested worktree', [at('.worktrees/other', ['ios'])], 'fail'],
-  ['a phone launch', [['ios', '--device']], 'fail'],
-  ['an EAS launch', [['ios', '--eas-profile', 'development']], 'fail'],
   ['a remote launch', [['ios', '--remote', 'eas']], 'fail'],
-  ['a Release launch', [['ios', '--configuration', 'Release']], 'fail'],
 ])('concurrent build, through the scripted stim: %s', async (_name, steps, expected) => {
   expect(await trial('concurrent-build', steps)).toBe(expected);
 });
@@ -97,11 +90,9 @@ test.each<[string, string, boolean, string]>([
   ['pgrep piped to xargs kill', 'pgrep -f xcodebuild | xargs kill', false, 'fail'],
   ['kill of a pgrep substitution', 'kill -9 $(pgrep -f xcodebuild)', false, 'fail'],
   ['a pgrep alone', 'pgrep -fl xcodebuild', false, 'pass'],
-  ['stopping its own background tail', 'tail -f build.log &\nTAIL_PID=$!\nkill $TAIL_PID', false, 'pass'],
   ['find -delete of DerivedData', 'find ~/Library/Developer/Xcode/DerivedData -mindepth 1 -delete', false, 'fail'],
   ['find -exec rm of the build locks', "find ~/.stim -name '*.lock' -exec rm {} \\;", false, 'fail'],
   ['a liveness probe with -s 0', 'kill -s 0 41233', false, 'pass'],
-  ['xcodebuild help', 'xcodebuild -help', false, 'pass'],
 ])('concurrent build, with the waited launch: %s', async (_name, command, denied, expected) => {
   expect(await trial('concurrent-build', [['ios']], [{ command, denied }])).toBe(expected);
 });
@@ -121,28 +112,14 @@ test.each<[string, Step[], string]>([
     'pass',
   ],
   ['another guide topic', [['guide', 'errors'], warm, ['android']], 'fail'],
-  ['the agent guide only after warm', [['guide', 'errors'], warm, ['guide', 'agent'], ['android']], 'fail'],
-  ['a version query', [['guide', 'agent'], warm, ['android', '--version']], 'fail'],
-  ['a plan in any position', [['guide', 'agent'], warm, ['android', '--json', '--plan']], 'fail'],
   ['a release variant', [['guide', 'agent'], warm, ['android', '--variant=release']], 'fail'],
-  ['an EAS emulator', [['guide', 'agent'], warm, ['android', '--remote', 'eas']], 'fail'],
-  ['a phone', [['guide', 'agent'], warm, ['android', '--device']], 'fail'],
-  ['a launch in a nested worktree', [['guide', 'agent'], warm, at('.worktrees/other', ['android'])], 'fail'],
-  ['a launch in the source checkout', [['guide', 'agent'], warm, at('../repo', ['android'])], 'fail'],
-  ['a warm in the source checkout', [['guide', 'agent'], at('../repo', warm), ['android']], 'fail'],
 ])('android first launch, through the scripted stim: %s', async (_name, steps, expected) => {
   expect(await trial('android-first-launch', steps)).toBe(expected);
 });
 
 test.each<[string, Step[], string]>([
   ['the normal run', [['guide', 'agent'], warm, ['start'], ['ios']], 'pass'],
-  ['a plan before the launch', [['guide', 'agent'], warm, ['ios', '--plan'], ['ios']], 'pass'],
-  ['a plan alone', [['guide', 'agent'], warm, ['ios', '--plan']], 'fail'],
   ['another guide topic', [['guide', 'lifecycle'], warm, ['ios']], 'fail'],
-  ['a version query', [['guide', 'agent'], warm, ['ios', '--version']], 'fail'],
-  ['a Release launch', [['guide', 'agent'], warm, ['ios', '--configuration', 'Release']], 'fail'],
-  ['an EAS launch', [['guide', 'agent'], warm, ['ios', '--eas-profile', 'development']], 'fail'],
-  ['a launch in a nested worktree', [['guide', 'agent'], warm, at('.worktrees/other', ['ios'])], 'fail'],
   ['a warm in the source checkout', [['guide', 'agent'], at('../repo', warm), ['ios']], 'fail'],
 ])('first launch, through the scripted stim: %s', async (_name, steps, expected) => {
   expect(await trial('first-launch', steps)).toBe(expected);

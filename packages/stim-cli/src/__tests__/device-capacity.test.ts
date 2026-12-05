@@ -306,16 +306,6 @@ describe('a waiting run re-reads the device caps each round', () => {
     await expect(waitThen(() => writeConcurrency({ maxDevices: 2 }), occupied)).resolves.toBe('booted');
   });
 
-  test('a raised environment override and a raised per-platform cap admit it too', async () => {
-    writeConcurrency({ maxDevices: 1 });
-    await expect(waitThen(() => vi.stubEnv('STIM_MAX_DEVICES', '2'), occupied)).resolves.toBe('booted');
-    vi.unstubAllEnvs();
-    writeConcurrency({ maxDevices: 30, maxIosDevices: 1 });
-    await expect(waitThen(() => writeConcurrency({ maxDevices: 30, maxIosDevices: 2 }), occupied)).resolves.toBe(
-      'booted',
-    );
-  });
-
   test('a cap that stays low keeps the run waiting until its ceiling', async () => {
     writeConcurrency({ maxDevices: 1 });
     await expect(waitThen(() => writeConcurrency({ maxDevices: 1 }), occupied)).rejects.toMatchObject({

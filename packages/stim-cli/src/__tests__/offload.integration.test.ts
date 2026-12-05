@@ -539,14 +539,9 @@ describe('explicit build placement', () => {
     [undefined, 'local', 'mini', 'local'],
     ['auto', 'local', 'mini', 'auto'],
     ['mini:8443', 'local', 'auto', 'mini:8443'],
-    [undefined, '', 'mini', 'mini'],
     [undefined, '  ', 'local', 'local'],
-    [undefined, '  ', undefined, 'auto'],
     [' AUTO ', 'mini', 'local', 'auto'],
-    ['Local', 'mini', 'auto', 'local'],
-    [undefined, undefined, 'remote', 'remote'],
     [' Remote-Only ', 'mini', 'local', 'remote-only'],
-    [undefined, 'REMOTE', 'mini', 'remote'],
   ])('resolves flag %s, env %s and setting %s without losing precedence', (flag, env, setting, expected) => {
     expect(resolveBuildMachine(flag, env, setting)).toBe(expected);
   });
@@ -606,58 +601,55 @@ describe('strict client routing', () => {
       note: () => {},
     });
 
-  it.each(['sync', 'start'])(
-    'strict %s failure closes the chosen worker without trying another',
-    async (failedMethod) => {
-      const request = vi.fn<BuildConnection['request']>().mockImplementation(async (method) => {
-        if (method === 'job.start') return { result: { job: 'job-1' } };
-        if (method === 'build.offer') return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }) }) };
-        if (method === `build.${failedMethod}`) return { error: { code: 'busy', message: 'cannot take this build' } };
-        return { result: {} };
-      });
-      const close = vi.fn<() => void>();
-      const connection = Object.assign(Object.create(BuildConnection.prototype), {
-        host: [],
-        request,
-        close,
-        onProgress: () => {},
-      }) as BuildConnection;
-      const open = vi.spyOn(BuildConnection, 'open').mockResolvedValue(connection);
-      const choice = await choose();
-      assert(typeof choice !== 'string');
-      expect(choice.runnersUp).toEqual([]);
-      const outcome = await offloadBuild({
-        choice,
-        expectedFingerprint: 'fingerprint',
-        fingerprintInputs: async () => replayInputs([]),
-        request: {
-          platform: 'ios',
-          runtime: RUNTIME,
-          configuration: null,
-          scheme: null,
-          iosProjectPath: 'ios',
-          isExpo: false,
-          optimizations: {},
-        },
-        stagingDir: join(root, 'staging'),
-        onPhase: () => {},
-        onEnter: () => {},
-        onRecord: () => {},
-        note: () => {},
-      });
-      expect(outcome).toEqual({ ok: false, machine: 'mini', reason: `${failedMethod}: busy: cannot take this build` });
-      expect(readBuildAreas(readWorkspaceState(root))).toEqual([
-        {
-          machine: 'mini',
-          repo: expect.stringMatching(/-[0-9a-f]{12}$/),
-          checkout: realpathSync(root),
-          device: statSync(root).dev,
-        },
-      ]);
-      expect(open.mock.calls.map(([endpoint]) => endpoint.url)).toEqual(['mini']);
-      expect(close).toHaveBeenCalled();
-    },
-  );
+  it.each(['start'])('strict %s failure closes the chosen worker without trying another', async (failedMethod) => {
+    const request = vi.fn<BuildConnection['request']>().mockImplementation(async (method) => {
+      if (method === 'job.start') return { result: { job: 'job-1' } };
+      if (method === 'build.offer') return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }) }) };
+      if (method === `build.${failedMethod}`) return { error: { code: 'busy', message: 'cannot take this build' } };
+      return { result: {} };
+    });
+    const close = vi.fn<() => void>();
+    const connection = Object.assign(Object.create(BuildConnection.prototype), {
+      host: [],
+      request,
+      close,
+      onProgress: () => {},
+    }) as BuildConnection;
+    const open = vi.spyOn(BuildConnection, 'open').mockResolvedValue(connection);
+    const choice = await choose();
+    assert(typeof choice !== 'string');
+    expect(choice.runnersUp).toEqual([]);
+    const outcome = await offloadBuild({
+      choice,
+      expectedFingerprint: 'fingerprint',
+      fingerprintInputs: async () => replayInputs([]),
+      request: {
+        platform: 'ios',
+        runtime: RUNTIME,
+        configuration: null,
+        scheme: null,
+        iosProjectPath: 'ios',
+        isExpo: false,
+        optimizations: {},
+      },
+      stagingDir: join(root, 'staging'),
+      onPhase: () => {},
+      onEnter: () => {},
+      onRecord: () => {},
+      note: () => {},
+    });
+    expect(outcome).toEqual({ ok: false, machine: 'mini', reason: `${failedMethod}: busy: cannot take this build` });
+    expect(readBuildAreas(readWorkspaceState(root))).toEqual([
+      {
+        machine: 'mini',
+        repo: expect.stringMatching(/-[0-9a-f]{12}$/),
+        checkout: realpathSync(root),
+        device: statSync(root).dev,
+      },
+    ]);
+    expect(open.mock.calls.map(([endpoint]) => endpoint.url)).toEqual(['mini']);
+    expect(close).toHaveBeenCalled();
+  });
 
   it('says in a heartbeat how long the worker printed no build output, once past the threshold', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });

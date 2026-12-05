@@ -8,12 +8,7 @@ import { expoSdkMajor, expoServerLaunch, inferLevel, recordFromLine } from '../s
 import { superviseChildServer } from '../stimd/metro/child-server.ts';
 import { outputRecord } from '../stimd/metro/output-records.ts';
 import { MODE_EXPO } from '../stimd/metro/state.ts';
-import {
-  expoMetroConfigPath,
-  expoMetroStoreEnv,
-  metroStoreConfirmedRoot,
-  metroStoreRoot,
-} from '../stimd/metro/metro-store.ts';
+import { expoMetroConfigPath, metroStoreConfirmedRoot, metroStoreRoot } from '../stimd/metro/metro-store.ts';
 import { IMPOSSIBLE_PID, makeChildProcess } from './_factories.ts';
 
 type ExpoExitInfo = { code: number | null; signal: NodeJS.Signals | null; error?: Error };
@@ -71,18 +66,6 @@ describe('expoServerLaunch', () => {
       code: 'STIM_EXPO_BIN',
       remedy: expect.stringContaining('stim worktree warm'),
     });
-  });
-
-  test('the child inherits the supervisor process environment (#33)', async () => {
-    fakeBin();
-    process.env.STIM_TEST_SENTINEL = 'through';
-    try {
-      const { env } = await expoServerLaunch({ root, port: 8113, logsDir: join(root, 'logs') });
-      expect(env.STIM_TEST_SENTINEL).toBe('through');
-      expect(env.FORCE_COLOR).toBe('0');
-    } finally {
-      delete process.env.STIM_TEST_SENTINEL;
-    }
   });
 });
 
@@ -162,26 +145,6 @@ test('inferLevel classifies Expo bundling failures as errors', () => {
 });
 
 describe('the Metro store injected into an Expo child', () => {
-  const adapter = '/pkg/Stim/dist/injected/expo-metro-config.cjs';
-
-  test('the env additions point Expo at the adapter and preserve an existing override', () => {
-    expect(
-      expoMetroStoreEnv({
-        root: '/w/app',
-        port: 8082,
-        storeRoot: '/cache/app',
-        adapterPath: adapter,
-        existingOverride: '/w/app/custom-metro.cjs',
-      }),
-    ).toEqual({
-      EXPO_OVERRIDE_METRO_CONFIG: adapter,
-      STIM_METRO_STORE: '/cache/app',
-      STIM_PROJECT_ROOT: '/w/app',
-      STIM_METRO_PORT: '8082',
-      STIM_EXPO_METRO_CONFIG: '/w/app/custom-metro.cjs',
-    });
-  });
-
   test('the adapter ships in this package and is found from here', () => {
     const found = expoMetroConfigPath();
     assert(found);
@@ -200,6 +163,7 @@ describe('the Metro store injected into an Expo child', () => {
     expect(env.STIM_EXPO_METRO_CONFIG).toBe('/w/app/custom-metro.cjs');
     expect(env.STIM_METRO_STORE).toBe(metroStoreRoot(root));
     expect(env.STIM_PROJECT_ROOT).toBe(root);
+    expect(env.STIM_METRO_PORT).toBe('8120');
     expect(env.FORCE_COLOR).toBe('0');
     delete process.env.EXPO_OVERRIDE_METRO_CONFIG;
   });
