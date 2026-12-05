@@ -5317,6 +5317,24 @@ describe('reviving the installed Android app', () => {
     expect(readLastBuilds(readWorkspaceState(root)).android).toBeUndefined();
   });
 
+  test('relaunches an installed process app with the extras the launch record held, and records them again', async () => {
+    const launchExtras = { DevServerURL: 'http://localhost:8081' };
+    const packageProbe = vi.spyOn(installedArtifact, 'androidPackageInstalled').mockResolvedValue(true);
+    try {
+      const h = harness({
+        installedApp: { appId: 'dev.installed', kind: 'process', launchExtras },
+        expectedDevice: 'stim-app-412',
+        build: never('a build'),
+        install: never('an install'),
+      });
+      expect(await h.run()).toMatchObject({ ok: true });
+      expect(h.calls.launchRelease).toEqual([expect.objectContaining({ packageName: 'dev.installed', launchExtras })]);
+      expect(readWorkspaceLaunches(root).android).toMatchObject({ runtime: 'process', launchExtras });
+    } finally {
+      packageProbe.mockRestore();
+    }
+  });
+
   test('uses the recorded non-foldable emulator after the workspace sets a foldable profile', async () => {
     const avdName = 'stim-app-412';
     const previousImage = `system-images;android-34;google_apis;${hostSystemImageArch()}`;
@@ -9687,7 +9705,9 @@ describe('registered Android project recipes', () => {
         packageName: 'org.example.native',
         allowUninstall: variant === 'release',
       });
-      expect(h.calls.launchRelease).toEqual([{ serial: 'emulator-5584', packageName: 'org.example.native' }]);
+      expect(h.calls.launchRelease).toEqual([
+        { serial: 'emulator-5584', packageName: 'org.example.native', launchExtras: {} },
+      ]);
       expect(h.calls.verifyRelease).toEqual([{ serial: 'emulator-5584', packageName: 'org.example.native' }]);
       for (const calls of [
         h.calls.metro,

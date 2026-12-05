@@ -1240,7 +1240,11 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     return (
       options.runtimePlan ??
       (installedApp
-        ? androidProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), installedApp.kind)
+        ? androidProcessRuntime(
+            async () => ({ ok: true, prepared: { metroPort: null } }),
+            installedApp.kind,
+            installedApp.launchExtras,
+          )
         : integration.runtime({ build: buildPlan, prepareMetro, phase }))
     );
   }

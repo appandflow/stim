@@ -324,6 +324,36 @@ describe('ios', () => {
     expect(exec.calls.filter((call) => call.includes('launchctl'))).toHaveLength(1);
   });
 
+  test('launch arguments follow the bundle id, each as one argument of simctl launch', async () => {
+    const exec = recordingExec({
+      outputs: {
+        'launchctl list': '4242\t0\tUIKitApplication:com.example.app[abcd][rb-legacy]\n',
+        'simctl launch': 'com.example.app: 5151',
+      },
+    });
+    const result = await launchIosApp(
+      {
+        udid: 'U1',
+        bundleId: 'com.example.app',
+        metroPort: null,
+        launchArguments: ['-DevServerURL', 'http://localhost:8081/a b', ''],
+      },
+      { exec },
+    );
+    expect(result).toMatchObject({ ok: true, mode: 'launch', pid: 5151, restartedPid: 4242 });
+    expect(exec.calls.at(-1)).toEqual([
+      'xcrun',
+      'simctl',
+      'launch',
+      '--terminate-running-process',
+      'U1',
+      'com.example.app',
+      '-DevServerURL',
+      'http://localhost:8081/a b',
+      '',
+    ]);
+  });
+
   test('parseLaunchedPid reads `<bundleId>: <pid>` and nothing else', async () => {
     expect(parseLaunchedPid('com.example.app: 4242')).toBe(4242);
     expect(parseLaunchedPid('com.example.app: 4242\n')).toBe(4242);
@@ -373,6 +403,54 @@ describe('android: install and launch', () => {
       expect(options?.timeoutMs).toBeGreaterThan(0);
       expect(options?.killSignal).toBe('SIGKILL');
     }
+  });
+
+  test('launch extras ride am start as --es pairs, each value quoted for the device shell adb joins them into', async () => {
+    const exec = recordingExec({ outputs: { 'resolve-activity': 'com.example.app/.MainActivity\n' } });
+    const result: LaunchResult = await launchAndroidReleaseApp(
+      {
+        serial: 'emulator-5554',
+        packageName: 'com.example.app',
+        launchExtras: { 'app.devServerUrl': "it's http://localhost:8081; rm -rf /", Empty: '' },
+      },
+      { exec },
+    );
+    expect(result).toMatchObject({ ok: true, mode: 'am-start' });
+    expect(exec.calls.at(-1)).toEqual([
+      'adb',
+      '-s',
+      'emulator-5554',
+      'shell',
+      'am',
+      'start',
+      '-n',
+      'com.example.app/.MainActivity',
+      '--es',
+      'app.devServerUrl',
+      deviceShellArg("it's http://localhost:8081; rm -rf /"),
+      '--es',
+      'Empty',
+      "''",
+    ]);
+  });
+
+  test.each([
+    [
+      'the app has no launcher activity',
+      { outputs: { 'resolve-activity': 'No activity found\n' } },
+      /targets.android.launch.extras/,
+    ],
+    ['the launcher lookup fails', { fail: 'resolve-activity' }, /adb -s emulator-5554 shell true/],
+  ])('launch extras refuse the launch when %s, since monkey cannot pass them', async (_case, execOptions, remedy) => {
+    const exec = recordingExec(execOptions);
+    const result: LaunchResult = await launchAndroidReleaseApp(
+      { serial: 'emulator-5554', packageName: 'com.example.app', launchExtras: { K: 'v' } },
+      { exec },
+    );
+    expect(result).toMatchObject({ failed: true, code: LAUNCH_ERROR });
+    expect(result.reason).toMatch(/monkey cannot pass the launch extras K/);
+    expect(result.remedy).toMatch(remedy);
+    expect(exec.calls.some((call) => call.includes('monkey'))).toBe(false);
   });
 
   test('ensureMetroReverse leaves a present reverse alone and re-applies a missing one', async () => {

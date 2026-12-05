@@ -1072,7 +1072,11 @@ async function runIos(
       return (
         d.runtimePlan ??
         (opts.installedApp
-          ? iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), opts.installedApp.kind)
+          ? iosProcessRuntime(
+              async () => ({ ok: true, prepared: { metroPort: null } }),
+              opts.installedApp.kind,
+              opts.installedApp.launchArguments,
+            )
           : integration.runtime({
               configuration,
               prepareMetro,

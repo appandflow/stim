@@ -140,7 +140,9 @@ release like the other two.
   `stim engine update`. A 1 manifest reads as it always did: `android` is its
   only target, and a `module` it names is ignored. A 2 manifest may name
   `module`, a relative path of plain segments, and may also declare
-  `targets.ios`, an empty object, which requires `module`. The manifest
+  `targets.ios`, an empty object, which requires `module`. Under 3,
+  `targets.ios` may hold `launch` and `targets.android` may hold `launch`
+  (Project plugin launch data). The manifest
   cannot say which members the module gives, so each load site requires the
   member it calls: `ios` for an iOS operation, the output members for a
   cleanup pass, and `doctor` for the top-level doctor, whose absence means no
@@ -148,7 +150,7 @@ release like the other two.
   detection fields of Project plugin detection; a 1 or 2 manifest that
   declares those is rejected. Under 3 the `stimPlugin.project` block is
   strict: a key Stim does not know in the block, in a target, in
-  `targets.ios`, or in an `outputs`, `caches` or `headroomGb` entry rejects
+  `targets.ios`, in a `launch` block, or in an `outputs`, `caches` or `headroomGb` entry rejects
   the manifest, and every such rejection ends with the `stim engine update`
   remedy, so `stim plugin update` keeps the installed version. A 1 or 2
   manifest reads exactly as before: an unknown key in the block is ignored,
@@ -554,6 +556,64 @@ its build path before Exact moves.
   entries already set because `stim settings set` replaces the list; and
   leaving a folder of a shipped plugin that is off an unknown folder for
   every other command.
+
+## Project plugin launch data
+
+Under `kinds.project` 3, `targets.ios.launch.arguments` lists the arguments
+`simctl launch` passes after the bundle id, and `targets.android.launch.extras`
+maps names to values that `am start` passes as string extras (`--es`). A 1 or
+2 manifest that declares either `launch` is rejected. The values are static:
+at most 16 of each, every value a string of at most 256 characters with no
+control character, and every extra name matching `[A-Za-z_][A-Za-z0-9_.]*`.
+A value holding `{name}` is rejected with the `stim engine update` remedy:
+placeholders are reserved for values Stim computes, starting with
+`{devServerUrl}` for the dev server launch data of the
+[design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074)
+(section 5.1), which adds `devServerArguments` and `devServerExtras` beside
+these fields. Until then those two keys are unknown keys, rejected the same
+way.
+
+Stim reads the launch data from the manifest only when it plans a launch, and
+writes the values it passed into the workspace's launch record
+(`launchArguments`, `launchExtras`). `stim revive` and every relaunch from the
+record pass what the record holds, never the manifest of the moment, following
+the LLP 0027 rule
+[Stim runs only what it recorded](./0027-workspace-services.decision.md#stim-runs-only-what-it-recorded),
+so the launch data needs no plugin code. An iOS revive still loads the
+plugin's module to describe the project before it relaunches
+([#6923](https://github.com/appandflow/stim/issues/6923)).
+A record with a malformed `launchArguments` or `launchExtras`, an extra name
+included, is dropped like any other malformed record.
+
+Maintainer decision: "Accept all (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+answering, among the questions of the design on #6912, "Launch arguments as
+manifest data with a Stim-computed `{devServerUrl}`?", whose recommendation
+was "Yes, so relaunch needs no plugin code and a physical iPhone can get the
+LAN URL later."
+
+Choices of the pull request that added the fields, not the maintainer's
+words:
+
+- An empty string is a valid value, and `launch: {}` is a valid block.
+- A hosted simulator launches through stim-server, which passes no
+  arguments, so an iOS plugin that declares `arguments` refuses a hosted
+  device the way a module whose `simulator` member reports a reason does: a
+  named machine or `remote-only` refuses, and `auto` runs it on this Mac. A physical iPhone and
+  the remote backend already refuse every plugin iOS run. An Android plugin
+  target already runs only on the owned emulator, so nothing else needs a
+  refusal there.
+- `adb shell` joins its arguments into one command line for the device's
+  `sh`, so each extra value is quoted for that shell.
+- When no launcher activity resolves, the monkey fallback cannot pass
+  extras, so a launch that declares extras fails with the names it could not
+  pass instead of starting the app without them.
+- `ProjectPluginIosTarget` is `Record<string, never> | { launch?: ... }`, a
+  wider union in a type the plugin builds, which The gate counts as additive,
+  so the field needs no new integer beyond 3.
+- Revive carries the launch data when it relaunches an installed app. A
+  revive that reinstalls a recorded cached build does not, which no plugin
+  build reaches while plugin builds are never cached.
 
 ## Project plugin output members
 

@@ -39,6 +39,8 @@ test('invalid launch entries are ignored instead of becoming reload targets', ()
       ios: { appId: 'com.example.ios' },
       'android:invalid-runtime': { ...launch('native', 'emulator-5556'), metroPort: null, runtime: 'unknown' },
       'android:contradictory-runtime': { ...launch('native', 'emulator-5558'), runtime: 'process' },
+      'android:shell-name-extra': { ...launch('native', 'emulator-5560'), launchExtras: { 'a;reboot': 'x' } },
+      'ios:non-string-argument': { ...launch('native', 'U1'), launchArguments: ['-Flag', 1] },
       android: launch('com.example.android', 'emulator-5554'),
     },
   });

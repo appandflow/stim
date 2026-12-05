@@ -440,6 +440,10 @@ root's package.json declares) and ownedDirs (up to 4 root folders, such as ios
 and android, that resolve to the project root). Under 3 an unknown key in the
 project block rejects the manifest with stim engine update. The first plugin
 whose detection matches a folder serves every platform there; a later one never.
+Under 3, targets.ios.launch.arguments (simctl launch) and
+targets.android.launch.extras (am start --es) are up to 16 static strings;
+{name} is reserved. The launch record keeps them for revive. Arguments refuse
+a hosted simulator.
 
 The factory may also return outputUse(dir), the last use per Cargo profile
 from the project's records ({ lastUse: { debug: ms }, recent }), and

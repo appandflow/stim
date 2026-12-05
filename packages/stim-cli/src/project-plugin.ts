@@ -21,6 +21,8 @@ export type ProjectPluginCommand = readonly [executable: string, ...args: string
 
 /** The Android build of a project plugin: `stim android` runs it, then installs and launches the APK it wrote. */
 export interface ProjectPluginAndroidTarget {
+  /** `kinds.project` 3 only: what Stim passes to every launch of the app. Default: nothing. */
+  launch?: ProjectPluginAndroidLaunch;
   build: {
     /** The command for the default build and for `--variant debug`. */
     debug: ProjectPluginCommand;
@@ -55,8 +57,36 @@ export interface ProjectPluginMacosTarget {
   resources?: Readonly<Record<string, string>>;
 }
 
-/** The iOS target of a project plugin, `kinds.project` 2 or later: an empty object. The plugin's `module` builds it. */
-export type ProjectPluginIosTarget = Record<string, never>;
+/**
+ * The iOS target of a project plugin, `kinds.project` 2 or later: the plugin's `module` builds it. Under 2 it is an
+ * empty object; under 3 it may hold `launch`, what Stim passes to every launch of the app (default: nothing).
+ */
+export type ProjectPluginIosTarget = Record<string, never> | { launch?: ProjectPluginIosLaunch };
+
+/**
+ * What Stim passes to every `simctl launch` of a plugin's iOS app, on this Mac's simulators. Stim records the resolved
+ * list with the launch, and `stim revive` relaunches from that record without reading the manifest.
+ */
+export interface ProjectPluginIosLaunch {
+  /**
+   * Up to 16 arguments Stim passes after the bundle id, in order. Each is a string of at most 256 characters with no
+   * control character and no `{name}` placeholder. Default: none.
+   */
+  arguments?: readonly string[];
+}
+
+/**
+ * What Stim passes to every `am start` of a plugin's Android app, on an emulator. Stim records the resolved extras
+ * with the launch, and `stim revive` relaunches from that record without reading the manifest.
+ */
+export interface ProjectPluginAndroidLaunch {
+  /**
+   * Up to 16 string extras of the launch intent (`am start --es <name> <value>`). Each name matches
+   * `[A-Za-z_][A-Za-z0-9_.]*` and is at most 256 characters; each value is a string of at most 256 characters with no
+   * control character and no `{name}` placeholder. Default: none.
+   */
+  extras?: Readonly<Record<string, string>>;
+}
 
 /**
  * The `stimPlugin.project` block of a project plugin's package.json. Stim reads it from disk to detect a project, list
@@ -491,24 +521,37 @@ function readTargets(
       error: `${at} declares ${JSON.stringify(target)}; ${withIos ? `android, ios and macos are the targets this stim builds${NEWER_STIM}` : 'android is the only target this stim builds'}`,
     };
   const { android, ios } = targets;
-  const iosField = speaks(version, 3) && isJsonObject(ios) ? Object.keys(ios)[0] : undefined;
+  const needs3 = (field: string) => `${at}.${field} needs "stimPlugin": { "kinds": { "project": 3 } }`;
+  const iosField = speaks(version, 3) && isJsonObject(ios) ? unknownKey(ios, ['launch']) : undefined;
   if (iosField !== undefined) return { error: `${at}.ios holds ${JSON.stringify(iosField)}${unknownField}` };
-  if (ios !== undefined && (!isJsonObject(ios) || Object.keys(ios).length > 0))
+  if (!speaks(version, 3) && isJsonObject(ios) && ios.launch !== undefined) return { error: needs3('ios.launch') };
+  if (ios !== undefined && (!isJsonObject(ios) || (!speaks(version, 3) && Object.keys(ios).length > 0)))
     return {
-      error: `${at}.ios must be an empty object: the plugin's module builds it`,
+      error: `${at}.ios must be an ${speaks(version, 3) ? 'object' : "empty object: the plugin's module builds it"}`,
     };
+  const iosLaunch =
+    isJsonObject(ios) && ios.launch !== undefined ? readIosLaunch(ios.launch, `${at}.ios.launch`) : null;
+  if (iosLaunch && 'error' in iosLaunch) return iosLaunch;
   const macos = targets.macos === undefined ? null : readMacosTarget(targets.macos, `${at}.macos`);
   if (macos && 'error' in macos) return macos;
-  const others = { ...(ios === undefined ? {} : { ios: {} }), ...(macos ? { macos: macos.target } : {}) };
+  const others = {
+    ...(ios === undefined ? {} : { ios: iosLaunch ? { launch: iosLaunch.launch } : {} }),
+    ...(macos ? { macos: macos.target } : {}),
+  };
   if (android === undefined) return { targets: others };
   if (!isJsonObject(android) || !isJsonObject(android.build))
     return { error: `${at}.android must be an object with a build object` };
   const { build } = android;
-  const unknown = unknownKey(android, ['build']) ?? unknownKey(build, ['debug', 'release', 'output']);
+  if (!speaks(version, 3) && android.launch !== undefined) return { error: needs3('android.launch') };
+  const unknown =
+    unknownKey(android, speaks(version, 3) ? ['build', 'launch'] : ['build']) ??
+    unknownKey(build, ['debug', 'release', 'output']);
   if (unknown !== undefined)
     return {
       error: `${at}.android holds ${JSON.stringify(unknown)}${unknownField}`,
     };
+  const androidLaunch = android.launch === undefined ? null : readAndroidLaunch(android.launch, `${at}.android.launch`);
+  if (androidLaunch && 'error' in androidLaunch) return androidLaunch;
   if (build.output !== 'apk')
     return {
       error: `${at}.android.build.output is ${JSON.stringify(build.output)}; it must be "apk"`,
@@ -520,6 +563,7 @@ function readTargets(
   return {
     targets: {
       android: {
+        ...(androidLaunch ? { launch: androidLaunch.launch } : {}),
         build: {
           debug: debug.command,
           ...(release ? { release: release.command } : {}),
@@ -529,6 +573,71 @@ function readTargets(
       ...others,
     },
   };
+}
+
+const MAX_LAUNCH_VALUES = 16;
+const MAX_LAUNCH_VALUE = 256;
+const EXTRA_NAME = /^[A-Za-z_][A-Za-z0-9_.]*$/;
+
+export function isLaunchExtraName(name: string): boolean {
+  return EXTRA_NAME.test(name) && name.length <= MAX_LAUNCH_VALUE;
+}
+
+// @ref LLP 0023#project-plugin-launch-data -- a launch value is passed as written; {name} stays reserved for values Stim computes
+function readLaunchValue(value: unknown, at: string): { value: string } | { error: string } {
+  if (typeof value !== 'string' || value.length > MAX_LAUNCH_VALUE || /\p{Cc}/u.test(value))
+    return { error: `${at} must be a string of at most ${MAX_LAUNCH_VALUE} characters with no control character` };
+  const placeholder = PLACEHOLDER.exec(value)?.[0];
+  return placeholder === undefined
+    ? { value }
+    : { error: `${at} holds ${placeholder}, a placeholder this stim does not fill there${NEWER_STIM}` };
+}
+
+function launchKeyError(launch: Record<string, unknown>, at: string, known: string): string | null {
+  const unknown = unknownKey(launch, [known]);
+  return unknown === undefined
+    ? null
+    : `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}`;
+}
+
+function readIosLaunch(launch: unknown, at: string): { launch: ProjectPluginIosLaunch } | { error: string } {
+  if (!isJsonObject(launch)) return { error: `${at} must be an object` };
+  const unknown = launchKeyError(launch, at, 'arguments');
+  if (unknown) return { error: unknown };
+  const args = launch.arguments;
+  if (args === undefined) return { launch: {} };
+  if (!Array.isArray(args) || args.length > MAX_LAUNCH_VALUES)
+    return { error: `${at}.arguments must be an array of at most ${MAX_LAUNCH_VALUES} strings` };
+  const values: string[] = [];
+  for (const [index, arg] of args.entries()) {
+    const read = readLaunchValue(arg, `${at}.arguments[${index}]`);
+    if ('error' in read) return read;
+    values.push(read.value);
+  }
+  return { launch: { arguments: values } };
+}
+
+function readAndroidLaunch(launch: unknown, at: string): { launch: ProjectPluginAndroidLaunch } | { error: string } {
+  if (!isJsonObject(launch)) return { error: `${at} must be an object` };
+  const unknown = launchKeyError(launch, at, 'extras');
+  if (unknown) return { error: unknown };
+  const { extras } = launch;
+  if (extras === undefined) return { launch: {} };
+  const entries = isJsonObject(extras) ? Object.entries(extras) : null;
+  if (!entries || entries.length > MAX_LAUNCH_VALUES)
+    return { error: `${at}.extras must be an object of at most ${MAX_LAUNCH_VALUES} extras` };
+  const badName = entries.find(([name]) => !isLaunchExtraName(name))?.[0];
+  if (badName !== undefined)
+    return {
+      error: `${at}.extras holds ${JSON.stringify(badName)}; an extra's name matches [A-Za-z_][A-Za-z0-9_.]* and is at most ${MAX_LAUNCH_VALUE} characters`,
+    };
+  const values: [string, string][] = [];
+  for (const [name, value] of entries) {
+    const read = readLaunchValue(value, `${at}.extras.${name}`);
+    if ('error' in read) return read;
+    values.push([name, read.value]);
+  }
+  return { launch: { extras: Object.fromEntries(values) } };
 }
 
 // @ref LLP 0014#use-fixed-invocations -- a macOS target is a declared command under the Android rules, writing one .app

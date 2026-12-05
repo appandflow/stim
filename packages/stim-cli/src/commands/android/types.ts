@@ -22,6 +22,7 @@ export interface LaunchResultLike {
   failed?: boolean;
   code?: string;
   reason?: string;
+  remedy?: string;
   mode?: string;
   component?: string;
   devClientNote?: string | null;

@@ -386,7 +386,13 @@ export async function runRevive({
       recordedBuild: target.build,
       installedApp: target.build
         ? null
-        : { appId: target.record.appId, kind: target.record.runtime === 'process' ? 'process' : 'embedded-js' },
+        : {
+            appId: target.record.appId,
+            kind: target.record.runtime === 'process' ? 'process' : 'embedded-js',
+            // @ref LLP 0023#project-plugin-launch-data -- revive relaunches with the launch data the record holds
+            ...(target.record.launchArguments ? { launchArguments: target.record.launchArguments } : {}),
+            ...(target.record.launchExtras ? { launchExtras: target.record.launchExtras } : {}),
+          },
       expectedDevice: target.expectedDevice,
     });
     if (!outcome.ok) {

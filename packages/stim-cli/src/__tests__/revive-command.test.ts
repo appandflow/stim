@@ -430,6 +430,31 @@ test.each([
   },
 );
 
+test.each([
+  ['ios', { launchArguments: ['-DevServerURL', 'http://localhost:8081'] }, 'U1'],
+  ['android', { launchExtras: { DevServerURL: 'http://localhost:8081' } }, 'stim-avd'],
+] satisfies ['ios' | 'android', { launchArguments?: string[]; launchExtras?: Record<string, string> }, string][])(
+  '%s revive relaunches a process launch with the launch data its record holds',
+  async (platform, launch, device) => {
+    const { deps, runs } = harness({
+      getProject: () => ({
+        ...project,
+        platforms: { ...project.platforms, android: { avdName: 'stim-avd', owned: true } },
+      }),
+      readLaunches: () => ({
+        [platform]: {
+          ...exactLaunch,
+          ...(platform === 'android' ? { avdName: device, deviceId: 'emulator-5554' } : {}),
+          ...launch,
+        },
+      }),
+    });
+    const result = await runRevive({ root: '/project', note: () => {}, requestedDevice: device, deps });
+    assert(result.ok);
+    expect(runs).toMatchObject([{ installedApp: { appId: exactLaunch.appId, kind: 'process', ...launch } }]);
+  },
+);
+
 test('a native-process app still running on its booted simulator is left as is', async () => {
   const { deps, calls } = harness({ ...exactDeps, resolveIos: async () => sim('Booted') });
   const result = await runRevive({ root: '/project', note: () => {}, deps });

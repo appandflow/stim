@@ -13,6 +13,10 @@ import { LAUNCH_BUNDLING, LAUNCH_UNVERIFIED } from '../engine/launch-verify.ts';
 export interface InstalledLaunch {
   appId: string;
   kind: 'embedded-js' | 'process';
+  /** The iOS launch arguments the launch record holds. */
+  launchArguments?: readonly string[];
+  /** The Android string extras the launch record holds. */
+  launchExtras?: Readonly<Record<string, string>>;
 }
 
 export interface MobileRuntimePreparation {

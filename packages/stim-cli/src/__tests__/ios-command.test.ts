@@ -5383,6 +5383,20 @@ describe('a recorded build', () => {
     },
   );
 
+  test('an installed process app relaunches with the launch arguments the record held', async () => {
+    reserve();
+    const container = join(root, 'device', 'Fixture.app');
+    mkdirSync(container, { recursive: true });
+    const launchArguments = ['-DevServerURL', 'http://localhost:8081'];
+    const { exitCode, calls } = await run(
+      { json: true, installedApp: { appId: 'dev.fixture.app', kind: 'process', launchArguments } },
+      { installedIosApp: async (_udid, bundleId) => (bundleId === 'dev.fixture.app' ? container : null) },
+    );
+    expect(exitCode).toBe(null);
+    expect(calls.args.launchIosApp).toMatchObject({ bundleId: 'dev.fixture.app', launchArguments });
+    expect(readWorkspaceLaunches(root).ios).toMatchObject({ runtime: 'process', launchArguments });
+  });
+
   test.each([true, false])(
     'installed-only revival preserves the last build and ledger, launch succeeds=%s',
     async (launches) => {
@@ -11717,6 +11731,64 @@ describe('registered iOS project recipes', () => {
         expect(delivery).toEqual({ mode: 'process', release: configuration !== 'Debug', devClientScheme: undefined });
     },
   );
+
+  function processRuntimeRegistry(launchArguments: string[]) {
+    return createProjectRegistry([
+      ...projectIntegrations.filter((provider) => provider.id !== 'native-xcode'),
+      {
+        ...nativeIosFixture,
+        inspect(path) {
+          const match = nativeIosFixture.inspect(path);
+          const ios = match?.ios;
+          return match && ios
+            ? {
+                ...match,
+                ios: async (settings) => ({
+                  ...(await ios(settings)),
+                  runtime: () =>
+                    iosProcessRuntime(
+                      async () => ({ ok: true, prepared: { metroPort: null } }),
+                      'process',
+                      launchArguments,
+                    ),
+                }),
+              }
+            : null;
+        },
+      },
+    ]);
+  }
+
+  test('a process runtime passes its launch arguments to simctl launch and the launch record keeps them', async () => {
+    nativeProject();
+    compiler();
+    const launchArguments = ['-DevServerURL', 'http://localhost:8081'];
+    const result = await run(
+      { configuration: 'Debug', json: true },
+      { projectRegistry: processRuntimeRegistry(launchArguments), readBundleId, readBundleExecutable },
+    );
+    expect(result.exitCode).toBe(null);
+    expect(result.calls.args.launchIosApp).toMatchObject({ bundleId: 'org.example.native', launchArguments });
+    expect(readWorkspaceLaunches(root).ios).toMatchObject({ runtime: 'process', launchArguments });
+  });
+
+  test('a failed launch with launch arguments prints a console retry that passes them', async () => {
+    nativeProject();
+    compiler();
+    const result = await run(
+      { configuration: 'Debug', json: true },
+      {
+        projectRegistry: processRuntimeRegistry(['-DevServerURL', "it's here"]),
+        readBundleId,
+        readBundleExecutable,
+        launchIosApp: () => ({ failed: true, reason: 'simctl launch failed' }),
+      },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(parseFirst(result.logs).remedy).toContain(
+      `--console ${UDID} org.example.native -DevServerURL 'it'\\''s here'\``,
+    );
+  });
 
   test('a recipe refusing fresh materialization cleans its owned copy and never installs', async () => {
     nativeProject();
