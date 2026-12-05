@@ -441,6 +441,7 @@ test.each([
   { command: 'snapshot', input: { serial: 'emulator-5556' } },
   { command: 'snapshot', flags: { serial: null } },
   { command: 'batch', flags: { batchSteps: [{ command: 'snapshot', serial: 'emulator-5556' }] } },
+  { command: 'batch', flags: { batchSteps: [{ command: 'snapshot', input: { serial: 'emulator-5556' } }] } },
   { command: 'batch', input: { batchSteps: [{ command: 'batch', flags: { batchSteps: [{ command: 'install' }] } }] } },
   { command: 'open', positionals: ['/host/App.apk'] },
   { command: 'screenshot', flags: { out: '/host/shot.png' } },

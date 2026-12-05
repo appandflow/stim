@@ -1569,6 +1569,22 @@ test('an Expo-hosted tunnel has no process of its own -- stopMetroTunnel is neve
   expect(r.outcomes.metroTunnel.status).toBe('not-managed');
 });
 
+test('an Expo tunnel record is dropped once the port is freed, not left stale for the next run', async () => {
+  saveConfig(makeConfig({ projects: { [tmpRoot]: { label: 'agent-1', metroPort: 8083, platforms: {} } } }));
+  writeFileSync(
+    workspaceStateFile(tmpRoot),
+    JSON.stringify({ metroTunnel: { kind: 'expo', url: 'exp://abc123.exp.direct' } }),
+  );
+  await runStop({
+    root: tmpRoot,
+    isAlive: () => false,
+    resolveMetro: async () => ({ missing: true }),
+    clearRegistration: async () => {},
+    report: () => {},
+  });
+  expect(existsSync(workspaceStateFile(tmpRoot))).toBe(false);
+});
+
 test('stop releases the leases this workspace holds and lists them', async () => {
   const taken = takeLease({ root: tmpRoot, platform: 'ios', id: 'UDID-1', deviceName: 'Old iPhone', kind: 'declared' });
   assert(taken.status === 'taken');
