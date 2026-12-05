@@ -116,8 +116,6 @@ export async function startKitWorker({
     root: string;
     signal?: AbortSignal;
     memberTimeoutMs?: number | (() => number);
-    /** Members whose limit rejects only that call and leaves the worker running. */
-    softMembers?: readonly string[];
     topLevel?: true;
     /** The target whose members the factory's object gives; default `ios`. */
     target?: 'ios' | 'android';
@@ -226,13 +224,7 @@ export async function startKitWorker({
       if (project && message.type === 'call') {
         const limit = project.memberTimeoutMs ?? PROJECT_TIMEOUT_MS;
         const ms = typeof limit === 'function' ? limit() : limit;
-        const { member } = message;
-        timer = setTimeout(() => {
-          const late = new Error(`the call did not finish within ${ms}ms`);
-          if (!project.softMembers?.includes(member)) return void stop(late);
-          pending.delete(next);
-          reject(late);
-        }, ms);
+        timer = setTimeout(() => void stop(new Error(`the call did not finish within ${ms}ms`)), ms);
       }
       try {
         worker.postMessage(message);

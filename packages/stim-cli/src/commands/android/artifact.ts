@@ -210,7 +210,8 @@ export async function acquireAndroidArtifact(
     record.offloadFallback = reason;
     phase('build', `${line} -> building here`);
   };
-  const { variant, cache: cachePolicy } = buildPlan;
+  const { variant } = buildPlan;
+  const cachePolicy = recipe.localCacheOnly ? { ...buildPlan.cache, remote: false } : buildPlan.cache;
   const embedsJs = recipe.embedsJs === true;
   const signal = runCancellationSignal(context) ?? context.signal;
   const cacheTarget = (key: string) => ({ projectRoot: root, platform: 'android' as const, key, signal });

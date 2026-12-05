@@ -534,10 +534,12 @@ cache: ({ root, configuration }) =>
   segments joined by `/`. A path is absolute or relative to the root. A
   missing input builds uncached unless it is `optional`. A `gitVisible`
   input hashes only the files git lists in the project's repository.
-- `excluded` lists up to 16 folders the walk skips, `parameters` is JSON of at
-  most 16 KB that changes the build, and `environment` names up to 32
-  variables the build reads; a value under the project root is keyed relative
-  to it.
+- `excluded` lists up to 16 folders the walk skips, `parameters` holds plain
+  JSON values, at most 16 KB, that change the build, and `environment` names
+  up to 32 variables the build reads; a path of the project root in a value is
+  keyed apart from the root, so it matches in every worktree.
+- Stim calls `cache` in a worker of its own, which loads the module and runs
+  `createProjectPlugin` again; `cache` shares no state with `build`.
 - Stim adds the plugin's package, version and integrity, the project type, the
   build's selectors and the toolchain (Xcode and its SDK, or the JDK, Android
   SDK and Gradle user files) to the key. Unless `relocatable` is true, the
@@ -546,11 +548,12 @@ cache: ({ root, configuration }) =>
   that changed. After a miss Stim asks for the plan again and stores the app
   only when the inputs did not change during the build; otherwise it prints
   `not stored:` with the input that changed.
-- A throw, the 30-second limit, a plan of the wrong shape or an input Stim
-  cannot hash builds uncached and the miss line says why, and so does every
+- A throw, the 30-second limit (which ends the `cache` worker), a plan of the
+  wrong shape or an input Stim cannot hash builds uncached and the miss line
+  says why, and so does every
   build of a plugin loaded from a directory, which has no version to key by.
-- The app stays in this machine's cache: no cache provider and no build
-  machine stores or serves it. `stim ios --plan` and `stim android --plan`
+- The app stays in this machine's cache: no cache provider, build machine or
+  peer stores or serves it. `stim ios --plan` and `stim android --plan`
   do not look up plugin builds.
 
 #### Launch arguments

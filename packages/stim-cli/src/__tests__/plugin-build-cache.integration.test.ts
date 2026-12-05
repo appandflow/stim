@@ -1,5 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -138,10 +147,15 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32').each([
   ['throws', `() => { throw new Error('no plan today'); }`, 'no plan today'],
-  ['never answers', `() => new Promise(() => {})`, 'did not finish within 750ms'],
+  ['blocks its worker', `() => { for (;;); }`, 'did not finish within 750ms'],
   ['returns another shape', `() => ({ inputs: [] })`, 'inputs is not a list of 1 to 256 inputs'],
   ['declines', `() => ({ ineligible: 'release builds embed code' })`, 'release builds embed code'],
   ['names a path as an input', `() => ({ inputs: [{ name: '/abs', path: 'native' }] })`, 'not plain segments'],
+  [
+    'gives a parameter JSON would change',
+    `() => ({ inputs: [{ name: 'native', path: 'native' }], parameters: { abis: new Map([['arm64', 1]]) } })`,
+    'parameters holds a value JSON does not keep',
+  ],
   ['names a missing input', `() => ({ inputs: [{ name: 'gone', path: 'gone' }] })`, 'gone, which is missing'],
 ])('a cache member that %s builds uncached and the miss line says why', async (_, cache, reason) => {
   plugin(cache);
@@ -185,6 +199,23 @@ test.skipIf(process.platform === 'win32').each([
 });
 
 test.skipIf(process.platform === 'win32')(
+  'an environment value under the root keys the same in every checkout, and apart from the same text as a relative path',
+  async () => {
+    plugin(`() => ({ inputs: [{ name: 'native', path: 'native' }], environment: ['FIXTURE_DIR'], relocatable: true })`);
+    for (const [name, value] of [
+      ['one', (root: string) => join(root, 'native')],
+      ['two', (root: string) => join(root, 'native')],
+      ['three', () => 'native'],
+    ] as const) {
+      const root = project(name);
+      vi.stubEnv('FIXTURE_DIR', value(root));
+      await build(root);
+    }
+    expect(builds()).toBe(2);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
   'a git-visible input ignores the files git ignores, and git listing nothing there builds uncached',
   async () => {
     plugin(`() => ({ inputs: [{ name: 'native', path: 'native', gitVisible: true }], relocatable: true })`);
@@ -199,5 +230,9 @@ test.skipIf(process.platform === 'win32')(
     writeFileSync(join(root, '.gitignore'), 'native/\nout/\n');
     expect(await build(root)).toContain('git lists none');
     expect(builds()).toBe(2);
+    plugin(`() => ({ inputs: [{ name: 'link', path: 'link', gitVisible: true }], relocatable: true })`);
+    symlinkSync('missing', join(root, 'link'));
+    expect(await build(root)).toContain('link, which Stim cannot resolve');
+    expect(builds()).toBe(3);
   },
 );

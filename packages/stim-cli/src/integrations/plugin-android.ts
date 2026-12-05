@@ -414,7 +414,7 @@ export function pluginAndroidModuleProject(
         (await inspectApk(path, sdk, target.abi, operation, signal)).androidPackage;
       return {
         compiler: source.buildTool,
-        providerCache: () => undefined,
+        localCacheOnly: true,
         identity: async () => {
           if (!android.cache) return { cacheIneligible: uncached };
           const found = await read(android.cache);

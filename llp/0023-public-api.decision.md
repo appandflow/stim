@@ -737,7 +737,8 @@ A module's `ios` and `android` may give `cache(input)`, called with the
 object `build` receives, which returns a `ProjectPluginCachePlan`: the inputs
 of the build, each a file or folder under a logical name (`inputs`, 1 to
 256), folders the walk skips (`excluded`, up to 16), values that change the
-build and are not files (`parameters`, JSON of at most 16 KB), the names of
+build and are not files (`parameters`, plain JSON values of at most 16 KB;
+a value JSON would change, such as a Map or a Date, builds uncached), the names of
 environment variables the build reads (`environment`, up to 32), and whether
 the built app is the same wherever the project folder is (`relocatable`).
 `{ ineligible }` declines the cache for that build. A module with no `cache`
@@ -754,9 +755,9 @@ store, and the miss explanation.
   clang and developer folder identity of the native Xcode build; on Android
   the JDK `release` file, the SDK package versions, the Gradle user files,
   the debug keystores and the JVM option variables of the native Gradle
-  build), the values of the `environment` names with paths under the project
-  root rewritten relative to it, and, unless `relocatable` is true, a digest
-  of the project root's real path.
+  build), the values of the `environment` names with each whole path of the
+  project root replaced by a marker no value holds, and, unless
+  `relocatable` is true, a digest of the project root's real path.
 - A `gitVisible` input hashes only the files git lists in the project's
   repository (tracked, and untracked but not ignored), as the native Xcode
   build hashes its repository. A git-visible input outside the repository,
@@ -765,17 +766,20 @@ store, and the miss explanation.
   the member limit, a plan of the wrong shape, `{ ineligible }`, a missing
   input that is not `optional`, a name that is not plain segments, two names
   where one is a segment prefix of the other, and a walk that fails (a link
-  into an excluded folder, a cycle, a special file). The member limit ends
-  only the `cache` call and its `host.exec` children; the worker keeps
-  serving the build. Other members still refuse the operation on the same
-  faults.
+  into an excluded folder, a cycle, a special file, a git-visible input
+  Stim cannot resolve). Each `cache` call runs in a worker of its own: Stim
+  loads the module and runs `createProjectPlugin` again for it, the call
+  shares no state with `build`, and its limit ends that worker and its
+  `host.exec` children, so even a call that never yields leaves the build
+  running. Other members still refuse the operation on the same faults.
 - After a build it did not find, Stim calls `cache` again and hashes again,
   and stores the app only when both hashes are equal; otherwise a `cache`
   line names the input that changed. The app is installed either way.
 - A plugin loaded from a directory is never cached, since it has no version
   or integrity to key its own code by.
-- The cached app stays on this machine: no cache provider stores or serves
-  it, and a build machine's artifact cache is not asked for it. A plugin
+- The cached app stays on this machine: no cache provider is loaded, stores
+  or serves it, and neither a build machine's artifact cache nor a peer is
+  asked for it. A plugin
   build placed on a build machine is still installed with no cache store.
 - `stim ios --plan` and `stim android --plan` compute no plugin key; their
   miss reason says that the plan does not look up plugin builds.
@@ -803,7 +807,8 @@ answering Q7, "Keys scoped to the project root unless the plugin declares
 `relocatable: true` from the first pass."
 
 Choices of the pull request that added the member, not the maintainer's
-words: the limits on the plan, the name rule, the Stim parameters beyond
+words: the limits on the plan, the name rule, the worker of its own for each
+`cache` call, the Stim parameters beyond
 those the design listed (the build's selectors and, on Android, the Gradle
 user files, debug keystores and JVM option variables), the `--plan` reason,
 and building with no cache when the toolchain identity cannot be read.

@@ -37,6 +37,8 @@ export interface AndroidArtifactRecipe {
   /** What compiles the APK, as the build phase names it. Gradle when absent. */
   compiler?: string;
   providerCache?(provider: CacheProvider): BuildCacheCapability | undefined;
+  /** The APK is cached only in this machine's store: no cache provider and no peer's artifact. */
+  localCacheOnly?: true;
   identity(): Promise<AndroidArtifactIdentity | { cacheIneligible: string }>;
   /** The background check of a memoized fingerprint that identity() used, if any. */
   fingerprintCheck?(): FingerprintCheck | null;

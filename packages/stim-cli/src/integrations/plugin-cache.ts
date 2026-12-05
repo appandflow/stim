@@ -31,6 +31,15 @@ const isString = (value: unknown): value is string => typeof value === 'string';
 const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** Whether JSON text carries all of `value`: a worker's reply can hold a Map or a Date, which JSON reduces to less. */
+function isJson(value: unknown): boolean {
+  if (value === null || isString(value) || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJson);
+  if (!isJsonObject(value) || ![Object.prototype, null].includes(Object.getPrototypeOf(value))) return false;
+  return Object.values(value).every((each) => each === undefined || isJson(each));
+}
+
 interface CheckedPlan {
   inputs: { name: string; path: string; optional: boolean; gitVisible: boolean }[];
   excluded: string[];
@@ -81,6 +90,7 @@ function checkedPlan(value: Record<string, unknown>): CheckedPlan | string {
     } catch {
       return 'parameters is not JSON';
     }
+    if (!isJson(parameters)) return 'parameters holds a value JSON does not keep';
     if (Buffer.byteLength(text) > MAX_PARAMETER_BYTES) return 'parameters is larger than 16 KB';
   }
   if (
@@ -99,8 +109,13 @@ function checkedPlan(value: Record<string, unknown>): CheckedPlan | string {
   };
 }
 
+/** `value` with each whole path of the root, where a separator or the end follows it, as a marker no value holds. */
 function rootRelative(value: string, roots: readonly string[]): string {
-  return roots.reduce((out, root) => out.split(`${root}${sep}`).join('').split(root).join('.'), value);
+  return roots.reduce(
+    (out, root) =>
+      out.replace(new RegExp(`${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\\\/:;,\\s"'=])`, 'g'), '\0root'),
+    value,
+  );
 }
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -207,7 +222,15 @@ export async function pluginCacheIdentity({
       return ineligible(
         `the plugin ${source.package} asks for the git-visible files of ${input.name}, and the project is not in a git repository`,
       );
-    const inside = relative(repo.top, await realpath(path));
+    let real: string;
+    try {
+      real = await realpath(path);
+    } catch (error) {
+      return ineligible(
+        `the plugin ${source.package} names the input ${input.name}, which Stim cannot resolve: ${message(error)}`,
+      );
+    }
+    const inside = relative(repo.top, real);
     if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
       return ineligible(`the plugin ${source.package} asks for the git-visible files of ${input.name}, outside git`);
     const prefix = inside.split(sep).join('/');

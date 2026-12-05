@@ -1,6 +1,16 @@
-import { accessSync, constants, type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   ProjectPluginAndroid,
@@ -27,8 +37,8 @@ const NITRO_ABIS = ['arm64-v8a', 'x86_64'];
 const VARIANT = /^[A-Za-z][A-Za-z0-9]*$/;
 /** nitro-ui-cli 0.3.0's Gradle plugin, an included build that Gradle builds in place, writing beside its sources. */
 const GRADLE_PLUGIN = join('android', 'gradle-plugin');
-const MAX_SVGS = 192;
-const SVG_NAME = /^[A-Za-z0-9._+@-]+(\/[A-Za-z0-9._+@-]+)*$/;
+const BUNDLE_TIMEOUT_MS = 20_000;
+const DEBUG_VARIANT = /^(debug|[A-Za-z0-9]+Debug)$/;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -114,14 +124,44 @@ function nitroCli(root: string): string | null {
   return dir !== null && typeof bin === 'string' ? join(dir, bin) : null;
 }
 
+/**
+ * The folder of the app dependency `name` as nitro-ui-cli 0.3.0 finds it (nativeModules.ts): the first
+ * `<path>/<name>/package.json` on Node's search paths from the app, whatever the package's `exports` allow.
+ */
+function dependencyDir(name: string, root: string): string | null {
+  for (const path of createRequire(join(root, 'package.json')).resolve.paths(`${name}/package.json`) ?? [])
+    if (existsSync(join(path, name, 'package.json'))) return join(path, name);
+  return null;
+}
+
+/** The `sdk.dir` of a Gradle `local.properties`, which Gradle prefers to `ANDROID_HOME`, or null. */
+function localSdk(path: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return null;
+  }
+  const value = /^[ \t\f]*sdk\.dir[ \t\f]*[=:][ \t\f]*(.*?)[ \t\f\r]*$/m.exec(text)?.[1];
+  return value ? value.replace(/\\(.)/g, '$1') : null;
+}
+
+function realOrSame(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 const dependencyNames = (manifest: unknown, field: string): string[] =>
   isObject(manifest) && isObject(manifest[field]) ? Object.keys(manifest[field]) : [];
 
 /**
  * The cache plan of a Debug build, after nitro-ui-cli 0.3.0's `prepare` (prepare.ts, nativeModules.ts): the native
- * project, the app manifests and lockfile, the app's SVG files, every package the build compiles or runs by content,
- * and the folders of `app.json` `modules`. App JavaScript stays out: a Debug app loads it from the dev server and never
- * runs the bundle it embeds.
+ * project, the app manifests and lockfile, every package the build compiles or runs by content, the folders of
+ * `app.json` `modules`, and the SVGs the build packages. App JavaScript stays out: a Debug app loads it from the dev
+ * server and never runs the bundle it embeds.
  */
 async function cachePlan(
   host: ProjectPluginHost,
@@ -129,6 +169,7 @@ async function cachePlan(
   platform: 'ios' | 'android',
   native: string,
   env: NodeJS.ProcessEnv,
+  extra: ProjectPluginCacheInput[] = [],
 ): Promise<ProjectPluginCachePlan> {
   const cli = packageDir('nitro-ui-cli', root);
   if (cli === null) return { ineligible: 'nitro-ui-cli is not installed; run bun install' };
@@ -157,7 +198,7 @@ async function cachePlan(
     ...dependencyNames(manifest, 'optionalDependencies'),
   ]) {
     if (packages.has(name)) continue;
-    const dir = packageDir(name, root);
+    const dir = dependencyDir(name, root);
     const nitro = dir === null ? undefined : readJson(join(dir, 'nitro.json'));
     if (dir !== null && isObject(nitro) && nitro.environment === 'bare') packages.set(name, dir);
   }
@@ -180,16 +221,18 @@ async function cachePlan(
   );
   const bun = onPath('bun', env);
   const found = bun ? await bunVersion(host, bun) : null;
-  if (!found) return { ineligible: 'no Bun on PATH runs, so the build cannot be keyed by its version' };
-  const svgs = svgFiles(root, [dirname(iosConfig(root).project), androidConfig(root).project]);
-  if (svgs.length > MAX_SVGS) return { ineligible: `the app has more than ${MAX_SVGS} SVG files outside node_modules` };
+  if (!bun || !found) return { ineligible: 'no Bun on PATH runs, so the build cannot be keyed by its version' };
+  const bin = nitroCli(root);
+  if (bin === null) return { ineligible: 'nitro-ui-cli has no nitro-ui bin; run bun install' };
+  const svgs = await packagedSvgs(host, bun, bin, root, platform);
+  if (!Array.isArray(svgs)) return svgs;
   const sdk = readJson(join(root, native, 'nitro-ui.json'));
   const inputs: ProjectPluginCacheInput[] = [
     { name: platform, path: native, gitVisible: true },
     { name: 'app.json', path: 'app.json' },
     { name: 'package.json', path: 'package.json' },
     { name: 'bun.lock', path: 'bun.lock', optional: true },
-    ...svgs.map((path, index) => ({ name: `svg/${SVG_NAME.test(path) ? path : index}`, path })),
+    ...extra,
     ...[...packages].map(([name, path]) => ({ name: `pkg/${name}`, path })),
     ...modules.map((folder) => ({
       name: `module/${folder}`,
@@ -211,37 +254,41 @@ async function cachePlan(
       ...['.gradle', '.kotlin', 'build'].map((dir) => join(cli, GRADLE_PLUGIN, dir)),
       ...nested,
     ].slice(0, 16),
-    parameters: { bun: found.version, sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null },
+    parameters: { bun: found.version, sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null, svgs },
     relocatable: true,
   };
 }
 
 /**
- * The SVG files of the app outside `node_modules`, dot folders and the native projects, relative to `root`. A Debug
- * build of nitro-ui-bundler 0.3.0 packages the SVGs the bundle imports into the app, and the app loads them only
- * from there (nativeAssets.ts), so an SVG change needs a new build; bitmaps and fonts come from the dev server.
+ * The SVGs a Debug build of the app packages, by name. nitro-ui-bundler 0.3.0 packages only the SVGs the bundle renders,
+ * named by their contents, and a Debug app loads them only from there (nativeAssets.ts), so the plan bundles the app
+ * the way the build does and keys the names. Bitmaps and fonts come from the dev server.
  */
-function svgFiles(root: string, skipped: readonly string[]): string[] {
-  const found: string[] = [];
-  const walk = (dir: string) => {
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && !entry.name.startsWith('.') && !skipped.includes(path)) walk(path);
-      } else if (entry.name.toLowerCase().endsWith('.svg')) {
-        found.push(relative(root, path).split(sep).join('/'));
-      }
-      if (found.length > MAX_SVGS) return;
-    }
-  };
-  walk(root);
-  return found.toSorted();
+async function packagedSvgs(
+  host: ProjectPluginHost,
+  bun: string,
+  cli: string,
+  root: string,
+  platform: 'ios' | 'android',
+): Promise<string[] | { ineligible: string }> {
+  const out = mkdtempSync(join(tmpdir(), 'nitro-ui-svgs-'));
+  try {
+    const assets = join(out, 'assets');
+    const args = ['bundle', '--root', root, '--output', join(out, 'main.js'), '--platform', platform];
+    const ran = await host.exec(bun, [cli, ...args, '--android-assets-dir', assets], {
+      timeoutMs: BUNDLE_TIMEOUT_MS,
+    });
+    if (ran.code !== 0)
+      return {
+        ineligible: `bundling the app to find its SVGs failed: ${(ran.stderr.trim() || ran.stdout.trim()).replace(/\s+/g, ' ').slice(0, REASON_LENGTH)}`,
+      };
+    return existsSync(join(assets, 'svg')) ? readdirSync(join(assets, 'svg')).toSorted() : [];
+  } catch (error) {
+    host.signal.throwIfAborted();
+    return { ineligible: `bundling the app to find its SVGs failed: ${firstLine(error)}` };
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 }
 
 /** The native project folder of a NitroUI app, relative to its root. */
@@ -485,11 +532,22 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
     cache({ root, variant, release, env }) {
       const config = androidConfig(root);
       const selected = variant ?? (release ? config.releaseVariant : config.debugVariant);
-      if (release || selected !== config.debugVariant)
+      // nitro-ui-cli 0.3.0's Gradle plugin compiles the JavaScript into any variant that is not debuggable, and a
+      // debug build type is the one variant Android makes debuggable by default.
+      if (release || selected !== config.debugVariant || !DEBUG_VARIANT.test(selected))
         return {
-          ineligible: `only the ${config.debugVariant} variant is cached: a ${selected} build can compile the app JavaScript into the APK, which the plan leaves out`,
+          ineligible: `only a debug variant, debug or one ending in Debug, is cached: a ${selected} build can compile the app JavaScript into the APK, which the plan leaves out`,
         };
-      return cachePlan(host, root, 'android', nativeFolder(root, config.project), env);
+      const properties = join(config.project, 'local.properties');
+      const sdkDir = localSdk(properties);
+      const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
+      if (sdkDir !== null && (!sdk || realOrSame(resolve(config.project, sdkDir)) !== realOrSame(sdk)))
+        return {
+          ineligible: `${nativeFolder(root, properties)} names the Android SDK ${sdkDir}, and the build is keyed by ${sdk ?? 'no SDK'}`,
+        };
+      return cachePlan(host, root, 'android', nativeFolder(root, config.project), env, [
+        { name: 'local.properties', path: nativeFolder(root, properties), optional: true },
+      ]);
     },
     async build({ root, variant, release, abi, env }) {
       if (process.platform === 'win32')

@@ -288,11 +288,14 @@ export type ProjectPluginCachePlan =
       inputs: readonly ProjectPluginCacheInput[];
       /** Up to 16 files or folders the walk skips, absolute or relative to the root, such as the build's own output. */
       excluded?: readonly string[];
-      /** Values that change the build and are not files, such as tool versions. JSON, at most 16 KB. Default none. */
+      /**
+       * Values that change the build and are not files, such as tool versions: plain JSON values, at most 16 KB. A
+       * value JSON would change, such as a Map or a Date, builds uncached. Default none.
+       */
       parameters?: Record<string, unknown>;
       /**
-       * Up to 32 names of environment variables whose values the build reads. Stim keys their values, with an
-       * absolute path under the project root rewritten relative to it. Default none.
+       * Up to 32 names of environment variables whose values the build reads. Stim keys their values, with each
+       * whole path of the project root replaced by a marker, so the value matches in every worktree. Default none.
        */
       environment?: readonly string[];
       /** True when the built app is the same wherever the project folder is, so other worktrees reuse it. Default false. */
@@ -364,8 +367,10 @@ export interface ProjectPluginIos {
    * in its build cache; `{ ineligible }` says why this build is not cached. Stim calls it before the build and again
    * after a build it did not find, and stores the app only when both answers hash the same. `simulator` may be null
    * before the simulator boots, so the plan must not depend on it. The call, with every `host.exec` it awaits, has the
-   * 30-second member limit; Stim hashes the inputs after it returns, outside the limit. A call that throws, runs past
-   * the limit or returns a wrong shape builds uncached with the reason, and so does a plugin loaded from a directory.
+   * 30-second member limit; Stim hashes the inputs after it returns, outside the limit. Each call runs in a worker of
+   * its own, which runs `createProjectPlugin` again and shares no state with `build`; the limit ends that worker. A call
+   * that throws, runs past the limit or returns a wrong shape builds uncached with the reason, and so does a plugin
+   * loaded from a directory.
    * Default: no cache, with `cacheIneligible` as the reason.
    */
   cache?(input: Parameters<ProjectPluginIos['build']>[0]): Awaitable<ProjectPluginCachePlan>;

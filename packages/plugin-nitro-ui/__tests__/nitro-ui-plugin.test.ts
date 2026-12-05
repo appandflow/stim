@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { ProjectPluginAndroid, ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
 import type * as NitroUiPlugin from '../src/nitro-ui-plugin.ts';
 
@@ -53,11 +53,21 @@ const android = (): ProjectPluginAndroid => {
   return plugin;
 };
 
-/** A fake Bun that, like Bun, runs the bunfig.toml preload of its working folder on anything but `--version`. */
+/**
+ * A fake Bun that, like Bun, runs the bunfig.toml preload of its working folder on anything but `--version`. Its
+ * `bundle` writes `<assets>/svg/<name>` for each name in the file `svgs-<platform>`, or fails when there is none.
+ */
 function bun(version: string, prepare = 'exit 0'): void {
+  const bundle = [
+    'if [ "$2" = bundle ]; then',
+    '  for a; do [ "$p" = --android-assets-dir ] && d=$a; [ "$p" = --platform ] && f=$a; p=$a; done',
+    `  [ -f "${root}/svgs-$f" ] || { echo "Could not resolve ./App" >&2; exit 1; }`,
+    `  mkdir -p "$d/svg" && while read -r n; do : > "$d/svg/$n"; done < "${root}/svgs-$f"; exit 0`,
+    'fi',
+  ].join('\n');
   writeFileSync(
     join(bin, 'bun'),
-    `#!/bin/sh\n[ "$1" = --version ] && echo "${version}" && exit 0\n[ -f bunfig.toml ] && echo "$@" >> "${join(root, 'preloaded')}"\necho "$@" > "${join(root, 'prepared')}"\n${prepare}\n`,
+    `#!/bin/sh\n[ "$1" = --version ] && echo "${version}" && exit 0\n[ -f bunfig.toml ] && echo "$@" >> "${join(root, 'preloaded')}"\n${bundle}\necho "$@" > "${join(root, 'prepared')}"\n${prepare}\n`,
   );
   chmodSync(join(bin, 'bun'), 0o755);
 }
@@ -431,7 +441,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     pkg('nitro-hermes', { optionalDependencies: { 'nitro-hermes-darwin-arm64': '1', 'nitro-hermes-linux-x64': '1' } });
     pkg('nitro-hermes-darwin-arm64');
     pkg('zod');
-    pkg('nitro-ui-glass', {}, { environment: 'bare' });
+    pkg('nitro-ui-glass', { exports: { '.': './index.js' } }, { environment: 'bare' });
     mkdirSync(join(app, 'node_modules', 'nitro-ui-glass', 'node_modules'));
     pkg('react');
     pkg('worklets', {}, { environment: 'worklet' });
@@ -446,19 +456,11 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       JSON.stringify({ name: 'Shop', modules: ['Modules/*', 'Modules/Camera', 'node_modules/nitro-ui-glass'] }),
     );
     writeFileSync(join(app, 'ios', 'nitro-ui.json'), JSON.stringify({ version: 2, sdkVersion: '0.3.0' }));
-    for (const svg of [
-      'src/assets/logo.svg',
-      'src/My Icon.svg',
-      'ios/Launch.svg',
-      '.agents/a.svg',
-      'node_modules/zod/z.svg',
-    ]) {
-      mkdirSync(dirname(join(app, svg)), { recursive: true });
-      writeFileSync(join(app, svg), '<svg/>');
-    }
+    writeFileSync(join(root, 'svgs-ios'), 'nitro_image_b.svg\nnitro_image_a.svg\n');
+    writeFileSync(join(root, 'svgs-android'), 'nitro_image_c.svg\n');
   });
 
-  test('a Debug build keys the native project, the manifests, the app SVGs, each package the build compiles and the module folders', async () => {
+  test('a Debug build keys the native project, the manifests, each package the build compiles, the module folders and the SVGs its bundle packages', async () => {
     const modules = join(app, 'node_modules');
     expect(
       await ios().cache?.({
@@ -475,8 +477,6 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
         { name: 'app.json', path: 'app.json' },
         { name: 'package.json', path: 'package.json' },
         { name: 'bun.lock', path: 'bun.lock', optional: true },
-        { name: 'svg/0', path: 'src/My Icon.svg' },
-        { name: 'svg/src/assets/logo.svg', path: 'src/assets/logo.svg' },
         { name: 'pkg/nitro-ui-cli', path: join(modules, 'nitro-ui-cli') },
         { name: 'pkg/nitro-ui-core', path: join(modules, 'nitro-ui-core') },
         { name: 'pkg/nitro-hermes', path: join(modules, 'nitro-hermes') },
@@ -495,18 +495,42 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
         ...['.gradle', '.kotlin', 'build'].map((dir) => join(modules, 'nitro-ui-cli', 'android', 'gradle-plugin', dir)),
         join(modules, 'nitro-ui-glass', 'node_modules'),
       ],
-      parameters: { bun: '1.3.13', sdkVersion: '0.3.0' },
+      parameters: { bun: '1.3.13', sdkVersion: '0.3.0', svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] },
       relocatable: true,
     });
   });
 
-  test('an Android debug build keys the Android project in place of the iOS one', async () => {
-    const plan = await android().cache?.({ root: app, variant: null, release: false, abi: 'x86_64', env: env() });
-    expect(plan && 'inputs' in plan ? plan.inputs[0] : plan).toEqual({
-      name: 'android',
-      path: 'android',
-      gitVisible: true,
+  test('an Android debug build keys the Android project and its local.properties, and the SVGs of an Android bundle', async () => {
+    mkdirSync(join(app, 'android'));
+    writeFileSync(join(app, 'android', 'local.properties'), 'sdk.dir=/sdk\\:here\n');
+    const plan = await android().cache?.({
+      root: app,
+      variant: null,
+      release: false,
+      abi: 'x86_64',
+      env: { ...env(), ANDROID_HOME: '/sdk:here' },
     });
+    expect(plan).toMatchObject({
+      inputs: expect.arrayContaining([
+        { name: 'android', path: 'android', gitVisible: true },
+        { name: 'local.properties', path: 'android/local.properties', optional: true },
+      ]),
+      parameters: { svgs: ['nitro_image_c.svg'] },
+    });
+  });
+
+  test('an app whose bundle fails is not cached, with the bundler line', async () => {
+    rmSync(join(root, 'svgs-ios'));
+    expect(
+      await ios().cache?.({
+        root: app,
+        scheme: undefined,
+        configuration: null,
+        simulator: null,
+        arch: 'arm64',
+        env: env(),
+      }),
+    ).toEqual({ ineligible: 'bundling the app to find its SVGs failed: Could not resolve ./App' });
   });
 
   test.each([
@@ -530,7 +554,30 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       'another Android variant',
       () => android().cache?.({ root: app, variant: 'staging', release: false, abi: null, env: env() }),
     ],
+    [
+      'a debug variant from app.json that is not a debug build type',
+      () => {
+        writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', android: { debugVariant: 'staging' } }));
+        return android().cache?.({ root: app, variant: null, release: false, abi: null, env: env() });
+      },
+    ],
   ])('%s is not cached', async (_, plan) => {
     expect(await plan()).toEqual({ ineligible: expect.stringContaining('app JavaScript') });
+  });
+
+  test('an Android build whose local.properties names another SDK than the keyed one is not cached', async () => {
+    mkdirSync(join(app, 'android'));
+    writeFileSync(join(app, 'android', 'local.properties'), 'sdk.dir=/other/sdk\n');
+    expect(
+      await android().cache?.({
+        root: app,
+        variant: null,
+        release: false,
+        abi: null,
+        env: { ...env(), ANDROID_HOME: '/sdk' },
+      }),
+    ).toEqual({
+      ineligible: 'android/local.properties names the Android SDK /other/sdk, and the build is keyed by /sdk',
+    });
   });
 });
