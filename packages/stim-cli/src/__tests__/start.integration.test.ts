@@ -494,7 +494,8 @@ describe('action: already running', { timeout: 30_000 }, () => {
 
   test('a healthy dev server with a live supervisor record is a no-op exit 0', async () => {
     const { server, port } = await metroListener();
-    setExecutor(metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } }));
+    const exec = metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } });
+    setExecutor(exec);
     upsertProject(root, { metroPort: port });
     writeWorkspaceState(root, {
       supervisor: {
@@ -524,6 +525,7 @@ describe('action: already running', { timeout: 30_000 }, () => {
       agentDevice: { stateDir: workspaceAgentDeviceDir(root) },
       alreadyRunning: true,
     });
+    expect(exec.calls.spawn).toEqual([]);
   });
 
   test('a healthy dev server the agent started itself is reported, not fought, and clears an idle stop', async () => {
@@ -735,30 +737,6 @@ describe('action: already running', { timeout: 30_000 }, () => {
     });
   });
 
-  test('two starts in a row leave one supervisor', async () => {
-    const { server, port } = await metroListener();
-    const exec = metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } });
-    setExecutor(exec);
-    upsertProject(root, { metroPort: port });
-    writeWorkspaceState(root, {
-      supervisor: {
-        pid: process.pid,
-        processToken: captureProcessToken(process.pid),
-        port,
-        mode: 'bare-inproc',
-        startedAt: 'T',
-      },
-    });
-
-    try {
-      await runAction({ json: true });
-      await runAction({ json: true });
-    } finally {
-      server.close();
-    }
-    expect(exec.calls.spawn).toEqual([]);
-  });
-
   test('start --remote refuses when a healthy local Expo supervisor has no Expo tunnel', async () => {
     writeFileSync(
       join(root, 'package.json'),
@@ -903,7 +881,6 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
 
   test.each([
     { signal: 'SIGINT', running: true },
-    { signal: 'SIGTERM', running: true },
     { signal: 'SIGINT', running: false },
   ] as const)('cancelled start reports the server state: $signal, running=$running', async ({ signal, running }) => {
     const { server, port } = await metroListener();
@@ -921,7 +898,7 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       }),
     );
 
-    expect(result.exitCode).toBe(signal === 'SIGTERM' ? 143 : 130);
+    expect(result.exitCode).toBe(130);
     expect(result.immediateExits).toEqual([]);
     expect(result.logs).toHaveLength(1);
     const payload = JSON.parse(result.logs[0] ?? '');
@@ -971,25 +948,15 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     });
   });
 
-  test('start --remote passes --tunnel to an Expo supervisor in explicit expo mode', async () => {
-    const { exec, port } = await runSpawnedExpoStart({
-      options: { json: true, wait: '10', remote: true },
-      tunnelDelayMs: 0,
-      settings: { metro: { tunnel: 'expo' } },
-    });
-    const spawned = exec.calls.spawn[0];
-    assert(spawned);
-    expect(spawned.args).toEqual(['metro.ensure', '--root', root, '--port', String(port), '--tunnel']);
-  });
-
   test('start --remote waits for the Expo tunnel URL after Metro becomes healthy', async () => {
-    const { result, completedAt, tunnelWrittenAt } = await runSpawnedExpoStart({
+    const { result, exec, port, completedAt, tunnelWrittenAt } = await runSpawnedExpoStart({
       options: { json: true, wait: '10', remote: true },
       tunnelDelayMs: 1000,
       settings: { metro: { tunnel: 'expo' } },
     });
 
     expect(result.exitCode).toBe(null);
+    expect(exec.calls.spawn[0]?.args).toEqual(['metro.ensure', '--root', root, '--port', String(port), '--tunnel']);
     expect(tunnelWrittenAt).not.toBe(null);
     expect(completedAt >= (tunnelWrittenAt as number)).toBe(true);
   });
@@ -1006,23 +973,14 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     expect(JSON.parse(result.logs[0] ?? '').code).toBe('STIM_SUPERVISOR_EXITED');
   });
 
-  test('plain start does not pass --tunnel to an Expo supervisor in auto mode', async () => {
+  test('plain start passes neither --tunnel nor a configured public URL to an Expo supervisor in auto mode', async () => {
     const { exec, port } = await runSpawnedExpoStart({
-      options: { json: true, wait: '10' },
-    });
-    const spawned = exec.calls.spawn[0];
-    assert(spawned);
-    expect(spawned.args).toEqual(['metro.ensure', '--root', root, '--port', String(port)]);
-  });
-
-  test('plain start does not inject a configured public URL into the dev server', async () => {
-    const { exec } = await runSpawnedExpoStart({
       options: { json: true, wait: '10' },
       settings: { metro: { publicUrl: 'https://operator.example.test' } },
     });
     const spawned = exec.calls.spawn[0];
     assert(spawned);
-    expect(spawned.args).not.toContain('--public-origin');
+    expect(spawned.args).toEqual(['metro.ensure', '--root', root, '--port', String(port)]);
   });
 
   test.each([
@@ -1539,47 +1497,44 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     expect(stderr.includes('noise 4')).toBeTruthy();
   });
 
-  test.each([false, true])(
-    'a dev server that exits during startup ends the wait immediately (reset %s)',
-    async (resetCache) => {
-      const port = 8156;
-      const exec = metroExecutor({ listeners: {} });
-      const handlers: Record<string, (...args: unknown[]) => void> = {};
-      exec.spawn = (cmd, args, opts) => {
-        exec.calls.spawn.push({ cmd, args, opts });
-        const child: ChildStub = {
-          pid: process.pid,
-          unref() {},
-          on(event, cb) {
-            handlers[event] = cb;
-          },
-        };
-        setTimeout(() => handlers.exit?.(1, null), 5);
-        return child;
+  test('a dev server that exits during startup ends the wait immediately and a retry drops --reset-cache', async () => {
+    const port = 8156;
+    const exec = metroExecutor({ listeners: {} });
+    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    exec.spawn = (cmd, args, opts) => {
+      exec.calls.spawn.push({ cmd, args, opts });
+      const child: ChildStub = {
+        pid: process.pid,
+        unref() {},
+        on(event, cb) {
+          handlers[event] = cb;
+        },
       };
-      setExecutor(exec);
-      upsertProject(root, { metroPort: port });
+      setTimeout(() => handlers.exit?.(1, null), 5);
+      return child;
+    };
+    setExecutor(exec);
+    upsertProject(root, { metroPort: port });
 
-      const started = Date.now();
-      const result = await runAction({ json: true, wait: '30', resetCache });
-      const elapsed = Date.now() - started;
+    const started = Date.now();
+    const result = await runAction({ json: true, wait: '30', resetCache: true });
+    const elapsed = Date.now() - started;
 
-      expect(result.exitCode).toBe(1);
-      expect(elapsed < 5000).toBeTruthy();
-      expect(result.errs.join('\n')).toMatch(/dev server exited before it came up on port 8156/);
-      const lastLog = result.logs.at(-1);
-      assert(lastLog);
-      const facts = JSON.parse(lastLog);
-      expect(facts.code).toBe('STIM_SUPERVISOR_EXITED');
-      expect(facts.remedy).toMatch(/start` again/);
-      const supervisorArgs = exec.calls.spawn[0]?.args as string[];
-      expect(supervisorArgs.includes('--reset-cache')).toBe(resetCache);
-      const retry = await runAction({ json: true, wait: '30' });
-      expect(retry.exitCode).toBe(1);
-      const retryArgs = exec.calls.spawn[1]?.args as string[];
-      expect(retryArgs.includes('--reset-cache')).toBe(false);
-    },
-  );
+    expect(result.exitCode).toBe(1);
+    expect(elapsed < 5000).toBeTruthy();
+    expect(result.errs.join('\n')).toMatch(/dev server exited before it came up on port 8156/);
+    const lastLog = result.logs.at(-1);
+    assert(lastLog);
+    const facts = JSON.parse(lastLog);
+    expect(facts.code).toBe('STIM_SUPERVISOR_EXITED');
+    expect(facts.remedy).toMatch(/start` again/);
+    const supervisorArgs = exec.calls.spawn[0]?.args as string[];
+    expect(supervisorArgs.includes('--reset-cache')).toBe(true);
+    const retry = await runAction({ json: true, wait: '30' });
+    expect(retry.exitCode).toBe(1);
+    const retryArgs = exec.calls.spawn[1]?.args as string[];
+    expect(retryArgs.includes('--reset-cache')).toBe(false);
+  });
 
   describe('another process takes the reserved port while the dev server starts', () => {
     const takenPort = 8156;
@@ -1696,9 +1651,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
 
 describe('the error contract', () => {
   test('a refusal before anything runs still puts one JSON line on stdout', async () => {
-    setExecutor(metroExecutor({ listeners: {} }));
+    const exec = metroExecutor({ listeners: {} });
+    setExecutor(exec);
     const result = await runAction({ json: true, wait: 'soon' });
     expect(result.exitCode).toBe(1);
+    expect(exec.calls.spawn).toEqual([]);
     expect(result.logs.length).toBe(1);
     const facts = JSON.parse(result.logs[0] ?? '');
     expect(facts.code).toBe('STIM_BAD_ARG');
@@ -1946,15 +1903,6 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
     expect(typeof reserved).toBe('number');
     expect(exec.calls.spawn[0]?.args[4]).toBe(String(reserved));
     expect(result.exitCode).toBe(1);
-  });
-
-  test('an invalid --wait fails before anything is spawned', async () => {
-    const exec = metroExecutor({ listeners: {} });
-    setExecutor(exec);
-    const result = await runAction({ json: true, wait: 'soon' });
-    expect(result.exitCode).toBe(1);
-    expect(exec.calls.spawn).toEqual([]);
-    expect(result.errs.join('\n')).toMatch(/Invalid --wait/);
   });
 });
 

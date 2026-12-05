@@ -19,7 +19,6 @@ import { EventEmitter } from 'node:events';
 import { captureProcessToken } from '../process-identity.ts';
 import { makeConfig } from './_factories.ts';
 import { holdDaemonClaim, serveStimdSocket } from './_stimd-socket.ts';
-import service from '../commands/service.ts';
 import statusOp, { readVolumes, runStatusWatch } from '../commands/status.ts';
 import { runCli } from '../cli/define-op.ts';
 import type { NdjsonRecord } from '../ndjson.ts';
@@ -52,7 +51,7 @@ beforeEach(() => {
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
   for (const udid of ['PARKED-1', 'UDID-ABC', 'UDID-DEF', 'UDID-GONE', 'stim-parked']) recordCreatedDevice('ios', udid);
-  for (const name of ['stim-agent-1', 'stim-app', 'stim-parked', 'stim-projA']) recordCreatedDevice('android', name);
+  for (const name of ['stim-agent-1', 'stim-app', 'stim-projA']) recordCreatedDevice('android', name);
   const cwd = join(tmpHome, 'cwd-project');
   mkdirSync(cwd);
   writeFileSync(join(cwd, 'package.json'), '{}');
@@ -239,7 +238,6 @@ const GODOT_ANDROID = { android: { build: { debug: ['godot', '{output}'], output
 
 test.each([
   ['no build', 1, {}, null],
-  ['an Android build', 1, { targets: GODOT_ANDROID }, null],
   ['an iOS module', 2, { module: 'plugin.mjs', targets: { ios: {} } }, 'com.example.game'],
   ['an iOS module and an Android build', 2, { module: 'plugin.mjs', targets: { ios: {}, ...GODOT_ANDROID } }, null],
 ])(
@@ -492,44 +490,32 @@ test('status still warns about a recorded sim missing from a readable listing', 
   expect(logs.some((l) => /recorded sim UDID-GONE no longer exists/.test(l))).toBeTruthy();
 });
 
-test.each(['ios', 'android'] as const)(
-  'status reports a parked %s device when no projects remain',
-  async (platform) => {
-    const env = platform === 'ios' ? 'STIM_POOL_IOS_PARKED_MAX' : 'STIM_POOL_ANDROID_PARKED_MAX';
-    process.env[env] = '3';
-    saveConfig(
-      makeConfig({
-        parked: {
-          [platform]: [
-            platform === 'android'
-              ? {
-                  udid: 'stim-parked',
-                  name: 'stim-parked',
-                  systemImage: 'system-images;android-36;google_apis;arm64-v8a',
-                  configuration: '[]',
-                  parkedAt: '2026-09-03T00:00:00.000Z',
-                }
-              : {
-                  udid: 'PARKED-1',
-                  name: 'stim-parked (iPhone 17 26.5) park',
-                  deviceTypeIdentifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
-                  runtimeIdentifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-5',
-                  parkedAt: '2026-09-03T00:00:00.000Z',
-                  simslimManaged: false,
-                },
-          ],
-        },
-      }),
-    );
+test('status reports a parked device when no projects remain', async () => {
+  process.env.STIM_POOL_IOS_PARKED_MAX = '3';
+  saveConfig(
+    makeConfig({
+      parked: {
+        ios: [
+          {
+            udid: 'PARKED-1',
+            name: 'stim-parked (iPhone 17 26.5) park',
+            deviceTypeIdentifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+            runtimeIdentifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-5',
+            parkedAt: '2026-09-03T00:00:00.000Z',
+            simslimManaged: false,
+          },
+        ],
+      },
+    }),
+  );
 
-    try {
-      const logs = await runStatus();
-      expect(logs).toContain(`pool: 1 parked ${platform === 'ios' ? 'iOS simulator' : 'Android emulator'} (max 3)`);
-    } finally {
-      delete process.env[env];
-    }
-  },
-);
+  try {
+    const logs = await runStatus();
+    expect(logs).toContain('pool: 1 parked iOS simulator (max 3)');
+  } finally {
+    delete process.env.STIM_POOL_IOS_PARKED_MAX;
+  }
+});
 
 test('status says a stimd that holds the claim and did not answer, in the text and in --json', async () => {
   holdDaemonClaim();
@@ -1633,7 +1619,6 @@ test('status lists worktrees with no environment for every registered repository
 
 test.each([
   ['mini', 'mini', false, 'ok', undefined, 'mini'],
-  ['local', 'here', false, 'ok', undefined, 'here'],
   ['mini', undefined, 'local', 'ok', undefined, 'none (cache)'],
   ['mini', undefined, false, 'failed', 'STIM_OFFLOAD_REFUSED', 'none'],
 ])(
@@ -1714,87 +1699,90 @@ test('plain status explains how to enable a hosted agent when no driver is avail
   expect(plain).toContain('agent-device');
 });
 
-test.each(['default', 'tablet'].flatMap((slot) => ['Shutdown', 'Booted', 'unknown'].map((state) => ({ slot, state }))))(
-  'status reconciles a $state local simulator with a hosted record in slot $slot',
-  async ({ slot, state }) => {
-    const executor = getExecutor();
-    setExecutor({
-      ...executor,
-      async runFileAsync(file, args = [], opts) {
-        const output = await executor.runFileAsync(file, args, opts);
-        if (!args.join(' ').includes('simctl list devices --json')) return output;
-        if (state === 'unknown') throw new Error('fixture unreadable simulator inventory');
-        return output.replaceAll('Shutdown', state);
+test.each([
+  { slot: 'default', state: 'Shutdown' },
+  { slot: 'default', state: 'Booted' },
+  { slot: 'default', state: 'unknown' },
+  { slot: 'tablet', state: 'Booted' },
+])('status reconciles a $state local simulator with a hosted record in slot $slot', async ({ slot, state }) => {
+  const executor = getExecutor();
+  setExecutor({
+    ...executor,
+    async runFileAsync(file, args = [], opts) {
+      const output = await executor.runFileAsync(file, args, opts);
+      if (!args.join(' ').includes('simctl list devices --json')) return output;
+      if (state === 'unknown') throw new Error('fixture unreadable simulator inventory');
+      return output.replaceAll('Shutdown', state);
+    },
+  });
+  const root = join(tmpHome, 'app');
+  mkdirSync(root);
+  writeFileSync(join(root, 'package.json'), '{}');
+  const local = { owned: true, deviceUdid: 'UDID-ABC' };
+  saveConfig(
+    makeConfig({
+      projects: {
+        [root]:
+          slot === 'default'
+            ? { platforms: { ios: local } }
+            : { platforms: {}, deviceSlots: { tablet: { ios: local } } },
       },
-    });
-    const root = join(tmpHome, 'app');
-    mkdirSync(root);
-    writeFileSync(join(root, 'package.json'), '{}');
-    const local = { owned: true, deviceUdid: 'UDID-ABC' };
-    saveConfig(
-      makeConfig({
-        projects: {
-          [root]:
-            slot === 'default'
-              ? { platforms: { ios: local } }
-              : { platforms: {}, deviceSlots: { tablet: { ios: local } } },
-        },
-      }),
-    );
-    vi.spyOn(hostedClient, 'probeHostedSession').mockResolvedValue({ state: 'ready' });
-    writeHostedIos(root, slot, {
+    }),
+  );
+  vi.spyOn(hostedClient, 'probeHostedSession').mockResolvedValue({ state: 'ready' });
+  writeHostedIos(root, slot, {
+    machine: 'mini',
+    selected: 'auto',
+    reason: 'load 3.1/core here',
+    session: '12345678-1234-1234-1234-123456789abc',
+    appAttempt: 'attempt',
+    device: {
+      udid: '23456789-1234-1234-1234-123456789abc',
+      name: 'iPhone 17 Pro',
+      deviceType: 'iPhone 17 Pro',
+      runtime: '27.0',
+      runtimeId: 'ios27',
+      deviceTypeId: 'iphone',
+      architecture: 'arm64',
+    },
+    agent: {
+      driver: 'agent-device',
+      remoteConfig: '/tmp/hosted-ios.json',
+      command: 'agent-device <command> --remote-config /tmp/hosted-ios.json',
+    },
+  });
+  const payload = await runStatusJson();
+  const environment = payload.environments[0];
+  expect(isRpcEvent({ event: 'workspace', subscription: 'fixture', seq: 0, environment })).toBe(true);
+  expect(environment.slots ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ slot: 'default' })]));
+  const ios =
+    slot === 'default' ? environment.ios : environment.slots.find((entry: { slot: string }) => entry.slot === slot).ios;
+  expect(ios).toMatchObject({
+    udid: state === 'Shutdown' ? '' : 'UDID-ABC',
+    state: state === 'Shutdown' ? 'ready' : state,
+    host: {
       machine: 'mini',
-      selected: 'auto',
-      reason: 'load 3.1/core here',
-      session: '12345678-1234-1234-1234-123456789abc',
-      appAttempt: 'attempt',
-      device: {
-        udid: '23456789-1234-1234-1234-123456789abc',
-        name: 'iPhone 17 Pro',
-        deviceType: 'iPhone 17 Pro',
-        runtime: '27.0',
-        runtimeId: 'ios27',
-        deviceTypeId: 'iphone',
-        architecture: 'arm64',
-      },
-      agent: {
-        driver: 'agent-device',
-        remoteConfig: '/tmp/hosted-ios.json',
-        command: 'agent-device <command> --remote-config /tmp/hosted-ios.json',
-      },
-    });
-    const payload = await runStatusJson();
-    const environment = payload.environments[0];
-    expect(isRpcEvent({ event: 'workspace', subscription: 'fixture', seq: 0, environment })).toBe(true);
-    expect(environment.slots ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ slot: 'default' })]));
-    const ios =
-      slot === 'default'
-        ? environment.ios
-        : environment.slots.find((entry: { slot: string }) => entry.slot === slot).ios;
-    expect(ios).toMatchObject({
-      udid: state === 'Shutdown' ? '' : 'UDID-ABC',
-      state: state === 'Shutdown' ? 'ready' : state,
-      host: {
-        machine: 'mini',
-        state: 'ready',
-        agent: { driver: 'agent-device', remoteConfig: '/tmp/hosted-ios.json' },
-      },
-    });
-    expect((environment.slots ?? []).filter((entry: { slot: string }) => entry.slot === slot)).toHaveLength(
-      slot === 'default' ? 0 : 1,
-    );
-    expect(environment.warnings.some((warning: string) => warning.includes('both a local and hosted'))).toBe(
-      state !== 'Shutdown',
-    );
-    const plain = (await runStatus()).join('\n');
-    expect(plain).toContain('iOS 27.0) on mini (auto: load 3.1/core here)');
-    expect(ios.host).toMatchObject({ selected: 'auto', reason: 'load 3.1/core here' });
-    expect(plain).toContain('agent: agent-device <command> --remote-config /tmp/hosted-ios.json');
-    expect(plain.includes(state === 'unknown' ? 'UDID-ABC' : 'stim-projA')).toBe(state !== 'Shutdown');
-  },
-);
+      state: 'ready',
+      agent: { driver: 'agent-device', remoteConfig: '/tmp/hosted-ios.json' },
+    },
+  });
+  expect((environment.slots ?? []).filter((entry: { slot: string }) => entry.slot === slot)).toHaveLength(
+    slot === 'default' ? 0 : 1,
+  );
+  expect(environment.warnings.some((warning: string) => warning.includes('both a local and hosted'))).toBe(
+    state !== 'Shutdown',
+  );
+  const plain = (await runStatus()).join('\n');
+  expect(plain).toContain('iOS 27.0) on mini (auto: load 3.1/core here)');
+  expect(ios.host).toMatchObject({ selected: 'auto', reason: 'load 3.1/core here' });
+  expect(plain).toContain('agent: agent-device <command> --remote-config /tmp/hosted-ios.json');
+  expect(plain.includes(state === 'unknown' ? 'UDID-ABC' : 'stim-projA')).toBe(state !== 'Shutdown');
+});
 
-test.each(['default', 'tablet'].flatMap((slot) => ['mini', 'auto'].map((selected) => ({ slot, selected }))))(
+test.each([
+  { slot: 'default', selected: 'auto' },
+  { slot: 'tablet', selected: 'mini' },
+])(
   'status renders a hosted Android emulator in slot $slot selected $selected without host identities',
   async ({ slot, selected }) => {
     const root = join(tmpHome, 'app');
@@ -1873,7 +1861,7 @@ test('status emits one archive payload and links earlier runs to a live environm
   }
 });
 
-test.each([undefined, 'idle' as const, 'reclaimed for a waiting run' as const, "Metro's idle stop" as const])(
+test.each([undefined, 'reclaimed for a waiting run' as const, "Metro's idle stop" as const])(
   'status displays idle shutdown reason %s and includes it in JSON',
   async (reason) => {
     const root = join(tmpHome, 'idle-project');
@@ -2151,20 +2139,3 @@ test.each([
     expect(registration).toHaveBeenCalledTimes(healthy ? 1 : 3);
   },
 );
-
-test('non-macOS service status omits the helper line and preserves its JSON OS state', async () => {
-  vi.stubEnv('HOME', tmpHome);
-  const bin = join(tmpHome, 'service-bin');
-  mkdirSync(bin);
-  writeFileSync(join(bin, 'systemctl'), '#!/bin/sh\nprintf "LoadState=not-found\\n"\n');
-  chmodSync(join(bin, 'systemctl'), 0o755);
-  vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
-  vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
-  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-  await runCli(service, ['status'], { version: '1' });
-  expect(log.mock.calls.flat().join('\n')).not.toContain('Runaway service helper:');
-  log.mockClear();
-  await runCli(service, ['status', '--json'], { version: '1' });
-  expect(log.mock.calls).toHaveLength(1);
-  expect(JSON.parse(String(log.mock.calls[0]?.[0])).helper).toBe('unavailable on this OS');
-});

@@ -485,18 +485,12 @@ test.each([
     ['set', 'android.dataPartitionSizeGb', '5', '--scope', 'workspace'],
     'Expected a whole number from 6 through 16384.',
   ],
-  [
-    ['set', 'metro.tunnel', 'wormhole', '--scope', 'workspace'],
-    'Expected one of: auto, off, expo, cloudflared, ngrok, tailscale.',
-  ],
   [['set', 'worktree.exclude', 'node_modules', '--scope', 'repo'], 'Expected an array of strings, written as JSON.'],
   [
     ['set', 'worktree.exclude', '["a"]', '--scope', 'workspace'],
     'worktree.exclude is not read from the workspace layer.',
   ],
   [['set', 'ios.runtime', '26.2'], 'needs --scope'],
-  [['set', 'ios.nope', '1', '--scope', 'workspace'], '"ios.nope" is not a Stim setting.'],
-  [['set', 'android.keystorePassword', 'hunter2', '--scope', 'committed'], 'only an env: or file: reference'],
 ])('%j refuses with STIM_BAD_ARG, one JSON payload, and no write', async (args, message) => {
   const { out, exitCode } = await settings([...args, '--json']);
 

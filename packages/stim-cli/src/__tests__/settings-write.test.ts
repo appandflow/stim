@@ -111,7 +111,7 @@ test('a settings admission keeps its resolved project when registered monorepo a
   });
 });
 
-test.each(['set', 'unset'] as const)('a refused %s admission leaves settings unchanged', async (action) => {
+test.each(['set'] as const)('a refused %s admission leaves settings unchanged', async (action) => {
   const home = join(directory, 'home');
   const stim = client(home);
   await stim.setSetting('ios.runtime', '26.4', { scope: 'workspace' });

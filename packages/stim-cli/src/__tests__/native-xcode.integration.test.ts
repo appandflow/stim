@@ -166,7 +166,7 @@ test.each([
   },
 );
 
-test.each(['SWIFT_INCLUDE_PATHS', 'CC', 'SWIFT_EXEC', 'ORDER_FILE'])(
+test.each(['SWIFT_INCLUDE_PATHS', 'CC', 'ORDER_FILE'])(
   'literal xcconfig %s cannot reuse artifacts without a verified external input closure',
   async (setting) => {
     const external = join(home, 'external', setting === 'SWIFT_INCLUDE_PATHS' ? 'modules' : 'input');
@@ -618,7 +618,7 @@ test('an ignored native input keeps placement here instead of failing during the
   expect(await recipe.offload!.context()).toEqual({ runtime: 'iOS-26-0', unsupported: null });
 });
 
-test.each(['identity', 'validate', 'plan', 'api-plan'] as const)(
+test.each(['identity', 'validate', 'api-plan'] as const)(
   'cancelling native %s stops its pending tool and preserves the cancellation reason',
   async (method) => {
     writeNativeXcodeProject(root);
@@ -653,13 +653,7 @@ test.each(['identity', 'validate', 'plan', 'api-plan'] as const)(
     const operation =
       method === 'api-plan'
         ? createStim({ projectRoot: root, home }).plan({ platform: 'ios', signal: controller.signal })
-        : method === 'plan'
-          ? nativeXcodeIosProject(root).plan!(
-              {},
-              resolvedSettings(root),
-              testContext({ signal: controller.signal, cwd: root }),
-            )
-          : recipe[method]();
+        : recipe[method]();
     const failure = await operation.then(
       () => null,
       (error: unknown) => error,

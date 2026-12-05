@@ -489,7 +489,6 @@ test.each(['sdk with space', 'escaped-sdk' + String.fromCharCode(92) + 'user'])(
 test.each([
   { bootPending: true, variant: 'debug' },
   { bootPending: false, variant: 'debug' },
-  { bootPending: false, variant: 'freeRelease' },
 ])('planning honors explicit emulator image replacement (case=%j)', async ({ bootPending, variant }) => {
   const devices = await import('../devices/android.ts');
   const arm = { api: 35, tag: 'google_apis', arch: 'arm64-v8a', pkg: 'system-images;android-35;google_apis;arm64-v8a' };

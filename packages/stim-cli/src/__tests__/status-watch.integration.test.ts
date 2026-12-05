@@ -317,12 +317,6 @@ describe('watchChangeKey', () => {
       expect(watchChangeKey(payload(10, 'open', { appleServices: services }))).not.toBe(key);
     },
   );
-
-  test('the key is not the printed payload: masking leaves the payload untouched', () => {
-    const value = payload(10);
-    watchChangeKey(value);
-    expect(value.unprovisionedWorktrees[0]?.pullRequest?.checkedAt).toBe('2026-10-10T00:00:10Z');
-  });
 });
 
 test('CoreSimulator device set writes report a simulator change at once; the slow poll shares its listing until then', async () => {

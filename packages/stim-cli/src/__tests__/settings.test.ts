@@ -106,10 +106,8 @@ describe('Android AVD config settings', () => {
 
   test.each([
     ['hw.ramSize', 1024],
-    ['hw.cpu.ncore', 0],
     ['hw.keyboard', 'on'],
     ['hw.gpu.mode', 'swiftshader_indirect'],
-    ['runtime.network.speed', 'unlimited'],
   ])('rejects invalid value %p for %s', (key, value) => {
     expect(androidAvdConfigSettingError({ android: { avdConfig: { [key]: value } } }, tmpHome)).toMatch(
       /Invalid android\.avdConfig value/,

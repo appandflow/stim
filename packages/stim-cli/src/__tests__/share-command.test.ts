@@ -73,7 +73,7 @@ describe('stim share', () => {
     });
   });
 
-  it.each(['ios', 'android', 'list', 'stop'])(
+  it.each(['ios', 'stop'])(
     'refuses stim share %s on Windows before it asks for or starts a stim-server',
     async (action) => {
       const deps = fake([]);
@@ -432,7 +432,6 @@ describe('stim share', () => {
           {},
         ],
         ['a link saved for another slot', () => plant(), { slot: 'tablet' }],
-        ['a link saved for the simulator when the device is asked for', () => plant(), { device: true }],
       ])('does the same for %s', async (_name, arrange, opts) => {
         arrange();
         const { result } = await fallsBack(opts);

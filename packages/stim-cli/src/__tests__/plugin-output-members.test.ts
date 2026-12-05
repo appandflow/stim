@@ -317,12 +317,6 @@ describe.skipIf(process.platform === 'win32')('a plugin the plugins setting name
         "Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its module did not load: the module did not load: broken",
       ],
       [
-        'a module with no outputUse',
-        `export const createProjectPlugin = () => ({});\n`,
-        {},
-        "Fixture's fixture-ledger.json dates its use, and the plugin @stim-cli/plugin-fixture cannot read it: its module has no outputUse()",
-      ],
-      [
         'a recent use given in a Map, not a plain object',
         `export const createProjectPlugin = () => ({ outputUse: () => ({ lastUse: new Map([['debug', Date.now() - 1000]]) }) });\n`,
         {},

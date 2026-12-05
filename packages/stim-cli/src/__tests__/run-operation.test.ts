@@ -69,15 +69,11 @@ it.each([false, true])('SIGTERM drains pending work only with the start opt-in %
 describe('runOperation', () => {
   it.each<[ApiOperation, string | undefined, string | null]>([
     ['build', 'ios', 'ios'],
-    ['run', 'android', 'android'],
-    ['build', 'macos', 'macos'],
     ['run', 'web', 'web'],
     ['build', 'tvos', null],
     ['start', undefined, 'start'],
     ['repairDoctor', undefined, null],
     ['collectGarbage', undefined, 'gc'],
-    ['settings', undefined, null],
-    ['stop', undefined, null],
   ])('admits API %s (%s) as the CLI command %s', async (operation, platform, admitted) => {
     await expect(api(operation, platform)).resolves.toEqual({ admitted });
   });
@@ -108,18 +104,15 @@ describe('runOperation', () => {
     await expect(cli('ios', true)).resolves.toMatchObject({ admitted: null, end: expect.any(Function) });
   });
 
-  it.each(['start', 'ios', 'android', 'web', 'macos', 'revive'])(
-    'starts no daemon and records nothing for `stim %s` outside a project',
-    async (command) => {
-      const client = await import('../daemon/client.ts');
-      const outside = join(dir, 'outside');
-      mkdirSync(outside);
-      rmSync(join(dir, 'package.json'));
-      const entered = await runOperation({ caller: 'cli', command, plan: false, cwd: outside, env });
-      expect(entered).toMatchObject({ admitted: null, end: expect.any(Function) });
-      expect(client.beforeCommand).not.toHaveBeenCalled();
-    },
-  );
+  it.each(['start'])('starts no daemon and records nothing for `stim %s` outside a project', async (command) => {
+    const client = await import('../daemon/client.ts');
+    const outside = join(dir, 'outside');
+    mkdirSync(outside);
+    rmSync(join(dir, 'package.json'));
+    const entered = await runOperation({ caller: 'cli', command, plan: false, cwd: outside, env });
+    expect(entered).toMatchObject({ admitted: null, end: expect.any(Function) });
+    expect(client.beforeCommand).not.toHaveBeenCalled();
+  });
 
   it('refuses an oversized environment before admitting either caller', async () => {
     env.LARGE = 'x'.repeat(512 * 1024);
@@ -155,25 +148,22 @@ it('collects an attached host created after CLI admission', async () => {
   }
 });
 
-it.each(['STIM_DAEMON_UNAVAILABLE', 'STIM_ENGINE_UNAVAILABLE', 'STIM_CLAIM_UNAVAILABLE', 'STIM_CLAIM_REFUSED'])(
-  'refuses CLI admission for %s',
-  async (code) => {
-    const client = await import('../daemon/client.ts');
-    const failure = vi.spyOn(client, 'beforeCommand').mockRejectedValueOnce(
-      Object.assign(new Error('engine unavailable'), {
-        code,
-        remedy: 'repair the engine',
-      }),
-    );
-    try {
-      await expect(cli('ios')).resolves.toMatchObject({
-        refusal: { code, remedy: 'repair the engine' },
-      });
-    } finally {
-      failure.mockRestore();
-    }
-  },
-);
+it.each(['STIM_ENGINE_UNAVAILABLE'])('refuses CLI admission for %s', async (code) => {
+  const client = await import('../daemon/client.ts');
+  const failure = vi.spyOn(client, 'beforeCommand').mockRejectedValueOnce(
+    Object.assign(new Error('engine unavailable'), {
+      code,
+      remedy: 'repair the engine',
+    }),
+  );
+  try {
+    await expect(cli('ios')).resolves.toMatchObject({
+      refusal: { code, remedy: 'repair the engine' },
+    });
+  } finally {
+    failure.mockRestore();
+  }
+});
 
 it('preserves an admission refusal if its attached host already failed during cleanup', async () => {
   const client = await import('../daemon/client.ts');

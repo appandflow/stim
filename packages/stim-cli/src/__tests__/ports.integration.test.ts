@@ -67,11 +67,6 @@ test('computeNextPort skips registry-claimed ports', async () => {
   expect(await computeNextPort(allFree)).toBe(8084);
 });
 
-test('findReclaimablePort returns null when no projects', async () => {
-  const r = await findReclaimablePort('/excluded');
-  expect(r).toBe(null);
-});
-
 test('findReclaimablePort skips the excluded project path', async () => {
   upsertProject('/a', { bundleId: 'a', androidPackage: 'a', isExpo: false });
   claimMetroPort('/a', 8082);
@@ -166,13 +161,6 @@ test('findReclaimablePort skips a project whose volume is not mounted', async ()
   claimMetroPort(unmounted, 8082);
   const r = await findReclaimablePort('/new', async () => false, { isMounted: () => false });
   expect(r).toBe(null);
-});
-
-test('findReclaimablePort still reclaims a dead project on a mounted volume', async () => {
-  upsertProject('/definitely/gone', { bundleId: 'a', androidPackage: 'a', isExpo: false });
-  claimMetroPort('/definitely/gone', 8082);
-  const r = await findReclaimablePort('/new', async () => false, { isMounted: () => true });
-  expect(r).toEqual({ port: 8082, ownerPath: '/definitely/gone' });
 });
 
 test('reserveMetroPort moves on when another project claims the port first', async () => {

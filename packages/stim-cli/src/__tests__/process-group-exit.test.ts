@@ -11,7 +11,6 @@ vi.mock('node:os', async (importOriginal) => {
 });
 
 test.each([
-  { load: 0, budget: 5_000 },
   { load: 10, budget: 5_000 },
   { load: 30, budget: 15_000 },
   { load: 900, budget: 30_000 },

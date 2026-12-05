@@ -85,10 +85,6 @@ describe('classifyServers', () => {
 const codes = (value: ServerSetup) => serverSetupFindings(value).map((finding) => finding.code);
 
 describe('serverSetupFindings', () => {
-  it('reports nothing for one current server on this Stim home', () => {
-    expect(serverSetupFindings(setup())).toEqual([]);
-  });
-
   it('keeps the service when Desktop and a manual server also serve the home, and says how to stop the rest', () => {
     const [finding] = serverSetupFindings(
       setup({

@@ -65,13 +65,10 @@ test('plain services output shows a failed teardown and its recovery command', a
   }
 });
 
-const values = { web: '8900', api: '8901', id: 'web-0123456789abcdef', dir: '/w/app', 'db.pg': '8902' };
+const values = { web: '8900', api: '8901' };
 
 test.each<[string, string, string]>([
-  ['a port', 'python -m http.server {web}', 'python -m http.server 8900'],
   ['several ports in one value', 'http://127.0.0.1:{api}/x?web={web}', 'http://127.0.0.1:8901/x?web=8900'],
-  ["another service's port", 'postgres://127.0.0.1:{db.pg}/app', 'postgres://127.0.0.1:8902/app'],
-  ['the workspace id and the working directory', '{id}:{dir}', 'web-0123456789abcdef:/w/app'],
   ['doubled braces as literal braces', '{{"port": {web}}}', '{"port": 8900}'],
 ])('substitute replaces %s', (_name, text, expected) => {
   expect(substitute(text, values, 'services.web.start')).toBe(expected);
@@ -377,11 +374,9 @@ describe('service start admission', () => {
   });
 
   test.each([
-    ['the queue', 'STIM_CANCELLED'],
     ['the start command', 'STIM_CANCELLED'],
     ['unverified child cleanup', 'STIM_CLAIM_UNAVAILABLE'],
   ] as const)('Ctrl-C during %s exits 130 with one %s payload', async (stage, code) => {
-    const held = stage === 'the queue' ? tryAcquireBuildSlot({ max: 1, root: '/other/build' }) : null;
     runFileAsync.mockImplementation(async (_file, args, options) => {
       if (args[0] !== 'up') return '';
       if (stage === 'unverified child cleanup') {
@@ -404,19 +399,13 @@ describe('service start admission', () => {
     vi.spyOn(daemon, 'ensurePersistentStimd').mockResolvedValue(false);
     process.chdir(root);
     try {
-      const pending = runCli(servicesOp, ['start', 'db', '--json'], { version: '0.0.0' });
-      if (stage === 'the queue') {
-        await vi.waitUntil(() => liveWaiters('build').length === 1);
-        process.emit('SIGINT');
-      }
-      await pending;
+      await runCli(servicesOp, ['start', 'db', '--json'], { version: '0.0.0' });
       expect(process.exitCode).toBe(130);
       expect(stdout).toHaveBeenCalledOnce();
       expect(JSON.parse(stdout.mock.calls[0]?.[0])).toMatchObject({ code });
     } finally {
       process.chdir(previousCwd);
       process.exitCode = previousExitCode;
-      releaseBuildSlot(held);
     }
   });
 

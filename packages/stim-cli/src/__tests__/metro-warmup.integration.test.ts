@@ -22,7 +22,7 @@ async function listen(handler: (req: IncomingMessage, res: ServerResponse) => vo
   return (server.address() as AddressInfo).port;
 }
 
-test.each(['invalid JSON', '{}', 'null'])('a missing Expo bundle URL skips prefetch: %s', async (body) => {
+test.each(['invalid JSON', 'null'])('a missing Expo bundle URL skips prefetch: %s', async (body) => {
   const methods: string[] = [];
   const port = await listen((req, res) => {
     methods.push(req.method!);

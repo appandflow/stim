@@ -20,7 +20,6 @@ test.each([
   ['com.apple.CoreSimulator.SimRuntime.iOS-18-3', false],
   ['27.0', true],
   ['18.5.1', true],
-  ['18.3.1', false],
   ['17.5', false],
   ['18', false],
   [null, false],

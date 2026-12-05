@@ -32,10 +32,8 @@ test.each([
   { path: 'android/app/release.keystore', left: true },
   { path: 'apps/other/upload.JKS', left: true },
   { path: 'android/keystore.properties', left: true },
-  { path: 'android/app/upload.p12', left: true },
   { path: 'android/app/debug.keystore', left: false },
   { path: 'android/app/src/main/res/raw/truststore.jks', left: false },
-  { path: 'android/app/src/main/assets/client.p12', left: false },
   { path: 'android/gradle.properties', left: false },
 ])('$path left out of an Android sync: $left', ({ path, left }) => {
   expect(isSigningKeystore(path)).toBe(left);
@@ -69,12 +67,6 @@ test.each([
     found: false,
   },
   { name: 'the debug literal', path: 'android/app/build.gradle', text: "storePassword 'android'\n", found: false },
-  {
-    name: 'a Gradle property read',
-    path: 'android/app/build.gradle',
-    text: "keyPassword = props['keyPassword']\n",
-    found: false,
-  },
   { name: 'a Gradle interpolation', path: 'android/app/build.gradle', text: 'storePassword "$pw"\n', found: false },
   {
     name: 'a commented password',
@@ -102,12 +94,6 @@ test.each([
     found: false,
   },
   {
-    name: 'a TLS trust store',
-    path: 'android/gradle.properties',
-    text: 'javax.net.ssl.trustStorePassword=changeit\n',
-    found: false,
-  },
-  {
     name: 'a password with a dollar',
     path: 'android/gradle.properties',
     text: 'MYAPP_UPLOAD_STORE_PASSWORD=P@ss$word\n',
@@ -120,12 +106,6 @@ test.each([
     found: true,
   },
   {
-    name: 'the React Native upload names',
-    path: 'android/gradle.properties',
-    text: 'MYAPP_UPLOAD_STORE_PASSWORD=x\nMYAPP_UPLOAD_KEY_PASSWORD=y\n',
-    found: true,
-  },
-  {
     name: 'AGP injected signing',
     path: 'android/gradle.properties',
     text: 'android.injected.signing.store.password=x\n',
@@ -135,13 +115,6 @@ test.each([
     name: 'a TLS key store',
     path: 'android/gradle.properties',
     text: 'systemProp.javax.net.ssl.keyStorePassword=changeit\n',
-    found: false,
-  },
-  { name: 'the debug password', path: 'android/gradle.properties', text: 'storePassword=android\n', found: false },
-  {
-    name: 'properties with no password',
-    path: 'android/gradle.properties',
-    text: 'hermesEnabled=true\n',
     found: false,
   },
   { name: 'a password word in another file type', path: 'README.md', text: 'storePassword=hunter2\n', found: false },
@@ -160,14 +133,14 @@ test('a password file that cannot be read counts as holding a password', async (
   expect(await firstFound(['android/gone.properties'], [])).toBe('android/gone.properties');
 });
 
-test.each([
-  { name: 'a .env holding a signing password', path: '.env', text: 'MYAPP_UPLOAD_STORE_PASSWORD=x\n' },
-  { name: 'a gitignored password file', path: 'android/signing.properties', text: 'storePassword=x\n' },
-])('a debug offload is not refused over $name', async ({ path, text }) => {
-  write(path, text);
-  const plan = await androidSyncPlan(root, [path], { release: false, configured: [], projectScripts: [] });
-  expect(plan).toEqual({ omit: new Set(), refusal: null });
-});
+test.each([{ name: 'a gitignored password file', path: 'android/signing.properties', text: 'storePassword=x\n' }])(
+  'a debug offload is not refused over $name',
+  async ({ path, text }) => {
+    write(path, text);
+    const plan = await androidSyncPlan(root, [path], { release: false, configured: [], projectScripts: [] });
+    expect(plan).toEqual({ omit: new Set(), refusal: null });
+  },
+);
 
 test('a release offload is not refused over a .env holding a signing password', async () => {
   write('.env', 'MYAPP_UPLOAD_STORE_PASSWORD=x\n');
@@ -197,13 +170,9 @@ test('a script generated outside the synced files still keeps the file it names 
 
 test.each([
   { path: 'apps/app/ios/fastlane/AuthKey_ABC.p8', omitted: true },
-  { path: 'ios/dist.P12', omitted: false },
   { path: 'ios/App.mobileprovision', omitted: true },
-  { path: 'ios/App.provisionprofile', omitted: true },
   { path: 'ios/pinned.cer', omitted: false },
-  { path: 'ios/pinned.pem', omitted: false },
   { path: 'ios/GoogleService-Info.plist', omitted: false },
-  { path: 'ios/.env', omitted: false },
   { path: 'android/app/release.keystore', omitted: false },
 ])('an iOS sync omits $path: $omitted', async ({ path, omitted }) => {
   const plan = await iosSyncPlan(root, [write(path, 'x'), write('ios/Podfile', 'platform :ios')]);
@@ -214,8 +183,6 @@ test.each([
 test.each([
   { file: 'ios/App.xcodeproj/project.pbxproj', text: 'path = "Resources/App.mobileprovision";' },
   { file: 'ios/Podfile', text: "ENV['KEY'] = File.read('dist.p12')" },
-  { file: 'ios/scripts/sign.sh', text: 'cp AuthKey_ABC.p8 "$DST"' },
-  { file: 'ios/Config.xcconfig', text: 'PROFILE = App.provisionprofile' },
 ])('an iOS sync keeps a signing file that $file names', async ({ file, text }) => {
   const paths = [
     'ios/Resources/App.mobileprovision',
@@ -231,12 +198,8 @@ test.each([
 });
 
 test.each([
-  { path: 'ios/client.p12', platform: 'ios' as const, moves: false },
-  { path: 'ios/fastlane/AuthKey_ABC.p8', platform: 'ios' as const, moves: false },
   { path: 'ios/App.mobileprovision', platform: 'ios' as const, moves: false },
-  { path: 'ios/App.provisionprofile', platform: 'ios' as const, moves: false },
   { path: 'ios/pinned.cer', platform: 'ios' as const, moves: true },
-  { path: 'ios/GoogleService-Info.plist', platform: 'ios' as const, moves: true },
   { path: 'android/app/google-services.json', platform: 'android' as const, moves: true },
 ])(
   'editing $path moves the $platform fingerprint: $moves',

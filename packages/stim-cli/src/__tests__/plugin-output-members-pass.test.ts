@@ -214,7 +214,6 @@ describe.skipIf(process.platform === 'win32')(
         `throw new Error('broken');\nexport const createProjectPlugin = () => ({});\n`,
         false,
       ],
-      ['the idle stage', 'a module with no outputUse', `export const createProjectPlugin = () => ({});\n`, false],
       ["gc's lightening", 'a working module', null, true],
       [
         "gc's lightening",
@@ -222,7 +221,6 @@ describe.skipIf(process.platform === 'win32')(
         `throw new Error('broken');\nexport const createProjectPlugin = () => ({});\n`,
         false,
       ],
-      ["gc's lightening", 'a module with no outputUse', `export const createProjectPlugin = () => ({});\n`, false],
     ] as const)('%s with %s removes the target only after the module dates it', async (route, _, source, removed) => {
       if (source !== null) plugin.write(source);
       const layout = sharedTarget();

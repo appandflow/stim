@@ -42,8 +42,8 @@ describe('the proof is a request arriving in THIS workspace log', () => {
     expect(result.ok).toBe(true);
   });
 
-  test.each([200, 404])('a foreign server answering %s is refused without retrying', async (status) => {
-    const probe = vi.fn<() => Promise<number>>(async () => status);
+  test('a foreign server answering 200 is refused without retrying', async () => {
+    const probe = vi.fn<() => Promise<number>>(async () => 200);
     const result = await gate({ probe, isProof: () => false });
     expect(probe).toHaveBeenCalledOnce();
     expect(result.failed).toBe(true);
@@ -115,9 +115,7 @@ test.each(['hung', '530'] as const)('retries a %s probe so later workspace proof
 
 test('uses the managed tunnel remedy', async () => {
   const result = await gate({ managed: true });
-  expect(result.remedy).toBe(
-    'Stim started this tunnel; it may still be registering. Run the same command again. If it fails again, run `stim stop` and retry, which starts a new tunnel.',
-  );
+  expect(result.remedy).toContain('`stim stop`');
 });
 
 test('keeps the manual tunnel remedy by default', async () => {

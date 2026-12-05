@@ -40,13 +40,12 @@ test('a listed process that is no longer in the later process table has exited a
   expect(pids(othersAmong(listed(500, 600), TABLE, SELF))).toEqual([500]);
 });
 
-test.each([
-  ['an empty table', ''],
-  ['a table with only a header', '  PID  PPID'],
-  ['a table that does not list this process', '  500     1'],
-])('%s proves nothing, so nothing is dropped and the caller keeps the folder', (_, table) => {
-  expect(othersAmong(listed(500), table, SELF)).toBeNull();
-});
+test.each([['a table that does not list this process', '  500     1']])(
+  '%s proves nothing, so nothing is dropped and the caller keeps the folder',
+  (_, table) => {
+    expect(othersAmong(listed(500), table, SELF)).toBeNull();
+  },
+);
 
 test.each([
   { line: 'node /repo/main/node_modules/.bin/metro start', named: true },

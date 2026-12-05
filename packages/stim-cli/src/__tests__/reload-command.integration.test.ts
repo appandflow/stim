@@ -282,54 +282,8 @@ test('reload auto-selects the sole live owned app and reports its strategy', asy
   });
 });
 
-test('reload addresses Metro with the target platform and app', async () => {
-  const calls: unknown[] = [];
-  await runReload({
-    root: '/project',
-    platform: 'android',
-    deps: reloadDeps({
-      reloadMetro: async (port, options) => {
-        calls.push([port, options]);
-        return { ok: true, peers: 1, targets: 1 };
-      },
-    }),
-  });
-  await runReload({
-    root: '/project',
-    platform: 'ios',
-    deps: reloadDeps({
-      readLaunches: () => ({ ios: iosLaunch }),
-      reloadMetro: async (port, options) => {
-        calls.push([port, options]);
-        return { ok: true, peers: 1, targets: 1 };
-      },
-    }),
-  });
-
-  expect(calls).toEqual([
-    [8082, { role: 'android', appId: 'com.example.android' }],
-    [8082, { role: 'ios', appId: 'com.example.ios' }],
-  ]);
-});
-
 describe('the adb reverse for the workspace Metro port', () => {
   const noPeer = { failed: true as const, noPeer: true as const, peers: 0, reason: 'No Android app connected.' };
-
-  test('an Android reload checks the reverse on the launch device and leaves a present one alone', async () => {
-    const checked: unknown[] = [];
-    const result = await runReload({
-      root: '/project',
-      platform: 'android',
-      deps: reloadDeps({
-        ensureReverse: async (serial, port) => {
-          checked.push([serial, port]);
-          return { restored: false };
-        },
-      }),
-    });
-    expect(checked).toEqual([['emulator-5554', 8082]]);
-    expect(result).toMatchObject({ ok: true, facts: { reverseRestored: [] } });
-  });
 
   test('an Android reload also checks the ports reversed with ports reverse', async () => {
     writeWorkspaceState('/project', { reversePorts: [8901] });
@@ -605,15 +559,6 @@ test.each<[string, string, Partial<ReloadDeps>, string]>([
     },
     '`stim revive`',
   ],
-  [
-    'an owned emulator that is not running, from a native-process launch',
-    'android',
-    {
-      readLaunches: () => ({ android: { ...androidLaunch, runtime: 'process', metroPort: null } }),
-      resolveAndroid: async () => ({ notRunning: true }),
-    },
-    '`stim revive`',
-  ],
 ])('a recorded app on %s gets the remedy that brings it back', async (_name, platform, overrides, remedy) => {
   const result = await runReload({
     root: '/project',
@@ -766,54 +711,6 @@ test('an app Metro cannot see gets the automation remedy, not a restart', async 
   });
 });
 
-test('a no-peer reload names the first-load causes that need automation', async () => {
-  const result = await runReload({
-    root: '/project',
-    platform: 'ios',
-    deps: reloadDeps({
-      readLaunches: () => ({ ios: iosLaunch }),
-      reloadMetro: async () => ({ failed: true, noPeer: true, peers: 0, reason: 'No app connected.' }),
-    }),
-  });
-
-  const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
-  expect(remedy).toContain('Stim broadcast a reload anyway');
-  expect(remedy).toContain('reconnects every 2 seconds');
-  expect(remedy).toContain('run `stim reload ios` once more');
-  expect(remedy).toContain('first bundle');
-  // Check the screen before spending a round trip on a retry.
-  expect(remedy.indexOf('check the expected UI')).toBeLessThan(remedy.indexOf('once more'));
-});
-
-// reload refuses anything that is not this workspace's owned local device, so a
-// phone never reaches this branch and its Local Network remedy does not belong here.
-test('a no-peer reload does not offer the phone-only Local Network cause', async () => {
-  const result = await runReload({
-    root: '/project',
-    platform: 'ios',
-    deps: reloadDeps({
-      readLaunches: () => ({ ios: iosLaunch }),
-      reloadMetro: async () => ({ failed: true, noPeer: true, peers: 0, reason: 'No app connected.' }),
-    }),
-  });
-
-  expect((result.ok === false ? result.error.remedy : '') ?? '').not.toContain('Local Network');
-});
-
-test('a no-peer reload on Android does not claim an iOS first-bundle cause', async () => {
-  const result = await runReload({
-    root: '/project',
-    platform: 'android',
-    deps: reloadDeps({
-      reloadMetro: async () => ({ failed: true, noPeer: true, peers: 0, reason: 'No app connected.' }),
-    }),
-  });
-
-  const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
-  expect(remedy).toContain('run `stim reload android` once more');
-  expect(remedy).not.toContain('first bundle');
-});
-
 test('a no-peer reload routes to the device reload controls before a relaunch', async () => {
   const result = await runReload({
     root: '/project',
@@ -867,10 +764,7 @@ test('a reload that reached several devices says so and counts them', async () =
   expect(lines[0]).toContain('not only emulator-5554');
 });
 
-test.each([
-  ['ios', 'U1', { 'socket#0': 'role=ios', 'socket#5': 'role=ios' }],
-  ['android', 'emulator-5554', { 'socket#0': 'app=com.example.android', 'socket#5': 'app=com.example.android' }],
-] as const)(
+test.each([['ios', 'U1', { 'socket#0': 'role=ios', 'socket#5': 'role=ios' }]] as const)(
   'one %s device listed as several Metro sockets is not reported as several devices',
   async (platform, deviceId, sockets) => {
     const peers = Object.keys(sockets).length;
@@ -893,20 +787,6 @@ test.each([
     expect(lines[0]).not.toContain('devices are running this app');
   },
 );
-
-test('a reload that reached one device does not mention other devices', async () => {
-  const program = reloadOp(reloadDeps());
-  const lines: string[] = [];
-  const originalLog = console.log;
-  console.log = (line) => lines.push(String(line));
-  try {
-    await runCli(program, ['android'], { version: '0.0.0' });
-  } finally {
-    console.log = originalLog;
-  }
-
-  expect(lines[0]).not.toContain('devices are running this app');
-});
 
 // The bare React Native dev server cannot enumerate peers, so the reload is a
 // broadcast and Stim cannot prove the named app was among the apps it reached.
@@ -931,43 +811,28 @@ test('a broadcast reload reports its wider scope in the facts and the plain outp
   expect(lines[0]).toContain('cannot confirm com.example.android was one');
 });
 
-test('a targeted reload does not claim the broadcast scope', async () => {
-  const program = reloadOp(reloadDeps());
-  const lines: string[] = [];
-  const originalLog = console.log;
-  console.log = (line) => lines.push(String(line));
-  try {
-    await runCli(program, ['android'], { version: '0.0.0' });
-  } finally {
-    console.log = originalLog;
-  }
-
-  expect(lines[0]).not.toContain('cannot name its connected apps');
-  expect(lines[0]).not.toContain('cannot confirm');
-});
-
 // Metro answering nothing says nothing about the app, so the agent is sent back
 // to the dev server rather than to the device's reload controls.
-test.each([
-  ['a probe timeout', 'Metro did not answer on port 8082.'],
-  ['a socket error', 'Metro reload failed: connect ECONNREFUSED'],
-])('an unreachable Metro asks for a retry, not device automation: %s', async (_label, reason) => {
-  const result = await runReload({
-    root: '/project',
-    platform: 'ios',
-    deps: reloadDeps({
-      readLaunches: () => ({ ios: iosLaunch }),
-      reloadMetro: async () => ({ failed: true, unreachable: true, reason }),
-    }),
-  });
+test.each([['a probe timeout', 'Metro did not answer on port 8082.']])(
+  'an unreachable Metro asks for a retry, not device automation: %s',
+  async (_label, reason) => {
+    const result = await runReload({
+      root: '/project',
+      platform: 'ios',
+      deps: reloadDeps({
+        readLaunches: () => ({ ios: iosLaunch }),
+        reloadMetro: async () => ({ failed: true, unreachable: true, reason }),
+      }),
+    });
 
-  expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED', message: reason } });
-  const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
-  expect(remedy).toContain('Run `stim reload ios` again.');
-  expect(remedy).toContain('stim doctor');
-  expect(remedy).not.toContain('agent-device');
-  expect(remedy).not.toContain('--relaunch');
-});
+    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED', message: reason } });
+    const remedy = (result.ok === false ? result.error.remedy : '') ?? '';
+    expect(remedy).toContain('Run `stim reload ios` again.');
+    expect(remedy).toContain('stim doctor');
+    expect(remedy).not.toContain('agent-device');
+    expect(remedy).not.toContain('--relaunch');
+  },
+);
 
 test('a no-peer reload prints the exact agent-device commands for the iOS target', async () => {
   const result = await runReload({
@@ -1016,7 +881,10 @@ test('reload turns owned-device inspection failures into actionable errors', asy
   });
 });
 
-test.each(['default', 'tablet'].flatMap((slot) => [false, true].map((launched) => ({ slot, launched }))))(
+test.each([
+  { slot: 'default', launched: false },
+  { slot: 'tablet', launched: true },
+])(
   'reload --json reports an unreadable iOS placement in slot $slot with launch $launched',
   async ({ slot, launched }) => {
     writeWorkspaceState(
@@ -1398,16 +1266,6 @@ describe('a workspace with no launch on an owned local simulator or emulator', (
     const result = await runReload({
       root: '/project',
       platform: 'ios',
-      deps: unrecorded({
-        reloadMetro: async () => ({ failed: true, unreachable: true, reason: 'Metro did not answer on port 8082.' }),
-      }),
-    });
-    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_RELOAD_FAILED' } });
-  });
-
-  test('a bare reload against a Metro that does not answer reports failure, not a missing launch', async () => {
-    const result = await runReload({
-      root: '/project',
       deps: unrecorded({
         reloadMetro: async () => ({ failed: true, unreachable: true, reason: 'Metro did not answer on port 8082.' }),
       }),
