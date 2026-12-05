@@ -766,6 +766,7 @@ describe('stop removes the adb reverses a --device run left on a physical phone'
       { state: { pid: 4242, processToken: 'upid1.supervisor', port: 8083 }, isAlive: (pid: number) => pid === 4242 },
       [...PHONE_REVERSES_REMOVED, 'supervisor'],
     ],
+    ['no dev server on the port', {}, PHONE_REVERSES_REMOVED],
     ['no reserved port', { project: { platforms: {} } }, PHONE_REVERSES_REMOVED],
     [
       'an unverified supervisor',

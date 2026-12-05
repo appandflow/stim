@@ -205,6 +205,18 @@ test('teardownOwnedIosSim reports missing without erroring', async () => {
   expect(await teardownOwnedIosSim('U1', { del: true })).toEqual({ status: 'missing' });
 });
 
+test('teardownOwnedIosSim shuts down an owned sim without checking occupancy', async () => {
+  const exec = iosExecutor({
+    sims: [OWNED],
+    occupied: '\t123\t0\tUIKitApplication:com.example.thing.xctrunner[0x1][rb-legacy]\n',
+  });
+  setExecutor(exec);
+  const r = await teardownOwnedIosSim('U1', { del: false, shutdownClock: fakeClock() });
+  expect(r.status).toBe('torn-down');
+  expect(exec.calls.some((c) => /simctl shutdown U1/.test(c))).toBeTruthy();
+  expect(exec.calls.some((c) => /launchctl list/.test(c))).toBe(false);
+});
+
 test('teardownOwnedIosSim does not check occupancy or shut down a sim that is not owned', async () => {
   const exec = iosExecutor({
     sims: [{ ...OWNED, name: 'My Real Sim' }],
