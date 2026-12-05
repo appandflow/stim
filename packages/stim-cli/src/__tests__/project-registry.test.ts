@@ -811,7 +811,7 @@ test.each([
   expect(projectRegistry.pluginDevServer(app)?.devServer ?? null).toEqual(
     owns
       ? {
-          command: ['bun', 'run', 'nitro-ui', 'start'],
+          command: ['bun', 'node_modules/nitro-ui-cli/src/bin.js', 'start'],
           env: { NITRO_DEV_SERVER_URL: 'http://localhost:{port}' },
           ready: { path: '/client.js' },
         }
