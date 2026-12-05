@@ -165,11 +165,12 @@ step 5 when npm already has its `0.0.0` placeholder.
    Actions with organization `appandflow`, repository `stim`, workflow
    `release.yml` and environment `release`, the same as `stim`, and under
    "Allowed actions" allow `npm publish` as well as `npm stage publish`.
-6. Within 2 days, push `plugin-<name>-v1.0.0` for each package (RELEASE.md,
-   Releasing a plugin, step 3) on a commit of `main` whose manifest carries
-   `1.0.0` and that already has the `plugin-publish` job: the tag runs the
-   workflow as the tagged commit has it. Push one tag, wait for its run, then
-   push the other ([Releasing a plugin](../RELEASE.md#releasing-a-plugin)).
+6. Within 2 days, push `plugin-<name>-v1.0.0` (RELEASE.md, Releasing a
+   plugin, step 3) on a commit of `main` whose manifest carries `1.0.0` and
+   that already has the `plugin-publish` job: the tag runs the workflow as the
+   tagged commit has it. When several plugins are published together, push one
+   tag, wait for its run, then push the next
+   ([Releasing a plugin](../RELEASE.md#releasing-a-plugin)).
    The run publishes `1.0.0` to `latest` with provenance. If it fails after
    the 2 days, delete the expired trusted publisher, add it again and re-run
    the job.
