@@ -123,7 +123,12 @@ confirms (it prints the package, or names what blocks the tag):
 ```bash
 node scripts/plugin-release-prep.mjs --tag plugin-exact-v1.0.0
 node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
+node scripts/plugin-release-prep.mjs --tag plugin-nitro-ui-v1.0.0
 ```
+
+Steps 1 to 3 set up the repository and were done for the first plugins,
+`exact` and `godot`; they cover every later `plugin-*` tag. A later plugin,
+such as `nitro-ui`, starts at step 4, with its own name in each command.
 
 1. Add `refs/tags/plugin-*` to the `release tags` ruleset (Settings, Rules,
    Rulesets), which restricts who can create, update and delete those tags,

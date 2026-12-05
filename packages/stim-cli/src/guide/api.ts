@@ -426,8 +426,8 @@ to 8 Cargo-shaped build folders ({ dir, beside: [1 to 16 files], deletedWhole,
 notCopied, ownedEntries, keptFiles, unenteredDirs, notProfiles, useRecord }),
 caches under the home folder that the disk ladder reports ({ inHome, label,
 note }), and headroomGb ({ ios, android }). Stim reads them from each plugin
-plugins turns on, and keeps the markers and outputs of godot and exact for
-when they are not installed: the Cargo cleaner keeps a declared output whole,
+plugins turns on, and keeps the detection and outputs of godot, exact and
+nitro-ui for when they are not installed: the Cargo cleaner keeps a declared output whole,
 warm leaves out one with notCopied, and discovery recognises their folders. A
 folder of one that is not installed refuses with its stim plugin add command.
 

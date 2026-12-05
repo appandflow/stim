@@ -1,7 +1,7 @@
 # @stim-cli/plugin-nitro-ui
 
 A [Stim](https://github.com/appandflow/stim) project plugin for NitroUI apps.
-It is not published yet. Stim recognizes a folder that holds `app.json` and
+Stim recognizes a folder that holds `app.json` and
 whose `package.json` declares `nitro-ui-core`, and treats its `ios/` and
 `android/` folders as part of that one project.
 
@@ -55,13 +55,25 @@ the `.nitro` folder as a build output that Stim keeps whole and that
 `stim worktree add` leaves out of a new worktree, because `nitro-ui prepare`
 writes it with absolute paths of the checkout that ran it.
 
-Until it is published, turn it on by adding this folder to the machine setting
-`plugins` as a directory entry. If Stim is not installed globally, replace
-`stim` with `npx stim`.
+Install it once on each machine that runs NitroUI apps, including CI hosts.
+`stim plugin add` installs the package into a folder Stim owns and adds it to
+the machine setting `plugins`, keeping the entries already there. If Stim is
+not installed globally, replace `stim` with `npx stim`.
 
 ```bash
-stim settings set plugins '["/path/to/stim/packages/plugin-nitro-ui"]'
+stim plugin add @stim-cli/plugin-nitro-ui
 ```
+
+The build cache key holds only the files git lists under `ios/` and
+`android/`, plus `local.properties` and the debug keystore. After changing a
+gitignored file the Debug build reads, such as a secrets `xcconfig` or
+`google-services.json`, build with `--no-build-cache`
+([#6933](https://github.com/appandflow/stim/issues/6933)). What the app and
+the machine need, and the other known limits
+([#6927](https://github.com/appandflow/stim/issues/6927),
+[#6929](https://github.com/appandflow/stim/issues/6929),
+[#6931](https://github.com/appandflow/stim/issues/6931)), are in
+[The NitroUI plugin](https://stim.appandflow.com/docs/programmatic-api#the-nitroui-plugin).
 
 ## Development
 

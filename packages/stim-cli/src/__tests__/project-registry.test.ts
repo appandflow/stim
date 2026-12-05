@@ -794,6 +794,22 @@ test('packageDependencies makes a folder a project only when its package.json de
   }
 });
 
+test('a NitroUI app whose plugin is not installed refuses with its stim plugin add command, and an app.json alone does not', () => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  const off = {
+    kind: 'not-an-app',
+    message: `${app} is a NitroUI project, which the plugin @stim-cli/plugin-nitro-ui serves, and that plugin is not installed.`,
+    remedy: 'Install it with stim plugin add @stim-cli/plugin-nitro-ui, then run this again.',
+  };
+  for (const operation of ['ios', 'android', 'dev-server'] as const)
+    expect(projectRegistry.projectProblem(app, operation)).toEqual(off);
+
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
+  expect(projectRegistry.projectProblem(app, 'ios')?.message).not.toContain('NitroUI');
+});
+
 test.each([
   ['packages/plugin-nitro-ui, which owns', true],
   ['a plugin that does not own', false],

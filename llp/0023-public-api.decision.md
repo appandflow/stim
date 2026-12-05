@@ -373,6 +373,14 @@ release like the other two.
   `@stim-cli/plugin-*` with their own versions.
   Maintainer decision: "Both 1.0.0", 2026-12-01
   ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7322769394)).
+  NitroUI stayed private at 0.x while its stack was built, and publishes at
+  1.0.0 with its row in `known-plugins.ts`.
+  Maintainer decision: "Accept all (Recommended)", 2026-12-04
+  ([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+  answering, among other questions of the [design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074),
+  "Version line for `@stim-cli/plugin-nitro-ui`: 0.x in the repo until a
+  real run, then 1.0.0?", whose recommendation was "Yes, matching "Both
+  1.0.0" for plugins that had shown parity."
 - A match with no `targets` has no platform and answers every operation with
   a problem. A plugin cannot declare a bundled integration's id or one an
   earlier entry holds.
