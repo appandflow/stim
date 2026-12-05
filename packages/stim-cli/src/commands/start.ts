@@ -23,14 +23,14 @@ import {
   workspaceLogsDir,
   workspaceAgentDeviceDir,
 } from '../workspace/paths.ts';
-import { createPortProbe, isMetroRunning, reserveMetroPort } from '../ports.ts';
+import { createPortProbe, devServerAnswers, reserveMetroPort, type DevServerProbe } from '../ports.ts';
 import { PORT_INSPECTION_REMEDY, PortInspectionError } from '../listening-ports.ts';
 import { projectProblem, detectIsExpo, findProjectRoot, noProjectRefusal } from '../workspace/project.ts';
 import { detectAppIds } from '../workspace/app-id.ts';
 import { remoteCliInvocation } from '../engine/node-cli.ts';
 import { writeAgentDeviceBootHook } from '../engine/agent-device.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
-import { MODE_EXPO, detectDevServer, readMetroTunnel } from '../stimd/metro/state.ts';
+import { MODE_EXPO, detectDevServer, devServerProbeAt, readMetroTunnel } from '../stimd/metro/state.ts';
 import { repackReachRefusal } from '../stimd/metro/server-repack.ts';
 import {
   clearWorkspaceStateKeys,
@@ -91,13 +91,42 @@ const POLL_MS = 500;
 const LOG_TAIL_LINES = 5;
 const ERROR_EVIDENCE_RECORDS = 8;
 
-async function resolveStartupMetro(port: number, root: string): Promise<MetroResolution> {
+/** Why `stim start` cannot run a plugin's dev server as asked, or null when it can. */
+function pluginServerRefusal(
+  plugin: string,
+  platform: NodeJS.Platform,
+  resetCache: boolean,
+  remote: boolean,
+): StartRefusalArgs | null {
+  if (platform === 'win32')
+    return {
+      code: 'STIM_BAD_ARG',
+      message: `The dev server of the plugin ${plugin} does not run on Windows: Stim cannot read a process working directory there, so it cannot prove the server it starts belongs to this app.`,
+      remedy: 'Run this app from macOS or Linux.',
+    };
+  if (resetCache)
+    return {
+      code: 'STIM_BAD_ARG',
+      message: `--reset-cache cannot reach the dev server of the plugin ${plugin}; Stim does not know its cache.`,
+      remedy: 'Run stim start without --reset-cache.',
+    };
+  if (remote)
+    return {
+      code: 'STIM_BAD_ARG',
+      message: `The dev server of the plugin ${plugin} serves this machine's simulators and emulators only; Stim opens no tunnel to it.`,
+      remedy:
+        'Run stim start without --remote, and unset ios.remote and android.remote when they name a remote backend.',
+    };
+  return null;
+}
+
+async function resolveStartupMetro(port: number, root: string, probe: DevServerProbe | null): Promise<MetroResolution> {
   const signal = ambientContext()?.signal;
   throwIfCancelled(signal, 'Metro startup');
   const result = await resolveProjectMetro(port, root, {
     pidsOf: (candidate) => listeningPidsAsync(candidate, process.platform, signal),
     cwdOf: async (pid) => (await processCwds([pid], signal)).get(pid) ?? null,
-    probe: (candidate) => isMetroRunning(candidate, signal),
+    probe: (candidate) => devServerAnswers(candidate, probe, signal),
   });
   throwIfCancelled(signal, 'Metro startup');
   return result;
@@ -532,8 +561,9 @@ export async function startDevServer(
   };
   const isExpo = detectIsExpo(root);
   const metroCommand = metroCommandSetting(settings);
-  const { mode: serverMode, config: serverConfig } = detectDevServer(root, metroCommand);
+  const { mode: serverMode, config: serverConfig, plugin: pluginServer } = detectDevServer(root, metroCommand);
   const expoServer = serverMode === MODE_EXPO;
+  const probeAt = (candidate: number) => resolveStartupMetro(candidate, root, devServerProbeAt(root, metroCommand));
   const worktreeRoot = settingsContext.repoRoot ?? root;
   const run = async (): Promise<StartFacts> => {
     const settingError = metroTunnelSettingError(settings);
@@ -573,6 +603,9 @@ export async function startDevServer(
       remoteFlag ||
       remoteIosSetting(settings)?.kind === 'backend' ||
       remoteAndroidSetting(settings)?.kind === 'backend';
+    // @ref LLP 0023#project-plugin-dev-server -- a plugin's dev server runs on this machine's simulators and emulators only
+    const pluginRefusal = pluginServer && pluginServerRefusal(pluginServer.package, d.platform, resetCache, remote);
+    if (pluginRefusal) return fail(pluginRefusal);
     const repackRefusal = remote ? repackReachRefusal(root, metroCommand, 'remote') : null;
     if (repackRefusal) return fail(repackRefusal);
     const tunnelMode = tunnelModeSetting(settings) ?? 'auto';
@@ -682,7 +715,7 @@ export async function startDevServer(
       const metroOutput = join(logsDir, 'metro.stderr.log');
       const port = await resolvePort(root, settings, note, fail, hostedPorts);
       let publicOrigin = remote ? publicUrl : null;
-      let resolution = await resolveStartupMetro(port, root);
+      let resolution = await probeAt(port);
       let supervisor = liveSupervisor({
         state: readWorkspaceState(root),
         project: getProject(root),
@@ -753,7 +786,7 @@ export async function startDevServer(
         if (remote && !tunnel && !publicUrl && tunnelMode !== 'off') {
           const recorded = readMetroTunnel(root);
           if (!(recorded?.kind === 'managed' && d.isTunnelAlive(recorded.pid))) {
-            const currentResolution = await resolveStartupMetro(port, root);
+            const currentResolution = await probeAt(port);
             const currentSupervisor = liveSupervisor({
               state: readWorkspaceState(root),
               project: getProject(root),
@@ -796,7 +829,7 @@ export async function startDevServer(
             tracking.startedHere ? d.stopTunnel(root, record, operationSignal) : { status: 'missing' };
           const metroNowRuns = async (): Promise<boolean> =>
             Boolean(
-              (await resolveStartupMetro(port, root)).metro ||
+              (await probeAt(port)).metro ||
               liveSupervisor({ state: readWorkspaceState(root), project: getProject(root), port }),
             );
           if (await metroNowRuns()) {
@@ -834,7 +867,7 @@ export async function startDevServer(
           if (record.provider === 'tailscale') {
             note(phaseLine('lan', `tailnet-only Metro: ${publicOrigin}`));
           }
-          resolution = await resolveStartupMetro(port, root);
+          resolution = await probeAt(port);
           supervisor = liveSupervisor({
             state: readWorkspaceState(root),
             project: getProject(root),
@@ -948,8 +981,8 @@ export async function startDevServer(
             ),
           );
           const found = await waitForMetro({
-            root,
             port,
+            probe: probeAt,
             seconds: waitSeconds,
             aborted: managedTunnel ? managedTunnelExited : undefined,
           });
@@ -1011,8 +1044,8 @@ export async function startDevServer(
         const refused = () => request.answer === null || request.answer?.op === 'error';
 
         const found = await waitForMetro({
-          root,
           port,
+          probe: probeAt,
           seconds: waitSeconds,
           aborted: () => {
             request.announce(false);
@@ -1133,7 +1166,7 @@ export async function startDevServer(
           outcome.error instanceof Error &&
           'code' in outcome.error &&
           outcome.error.code === 'STIM_CANCELLED' &&
-          (await isMetroRunning(port, AbortSignal.timeout(500)))
+          (await devServerAnswers(port, devServerProbeAt(root, metroCommand), AbortSignal.timeout(500)))
         )
           return fail({
             code: 'STIM_CANCELLED',
@@ -1307,7 +1340,7 @@ export async function resolveWorkspaceMetroPort(
     }
   }
   if (pinned !== null) {
-    const held = await resolveStartupMetro(pinned, root);
+    const held = await resolveStartupMetro(pinned, root, devServerProbeAt(root, metroCommandSetting(settings)));
     if (held.notOurs) {
       return {
         code: 'STIM_BAD_ARG',
@@ -1318,7 +1351,7 @@ export async function resolveWorkspaceMetroPort(
     if (hostedPorts && !held.metro && !(await hostedPorts.free(pinned))) return hostedPorts.busy(pinned);
     if (recorded === pinned) return recorded;
   } else if (recorded) {
-    const held = await resolveStartupMetro(recorded, root);
+    const held = await resolveStartupMetro(recorded, root, devServerProbeAt(root, metroCommandSetting(settings)));
     const hostBusy =
       !held.notOurs && hostedPorts && !held.metro && !(await hostedPorts.free(recorded)) ? hostedPorts.machine : null;
     if (!held.notOurs && !hostBusy) return recorded;
@@ -1366,28 +1399,26 @@ async function reservePort(
 }
 
 async function waitForMetro({
-  root,
   port,
   seconds,
   aborted = () => false,
-  probe = resolveStartupMetro,
+  probe,
 }: {
-  root: string;
   port: number;
   seconds: number;
   aborted?: () => boolean;
-  probe?: (port: number, root: string) => Promise<MetroResolution>;
+  probe: (port: number) => Promise<MetroResolution>;
 }): Promise<MetroResolution> {
   return trace.spanAsync(
     'wait for metro',
     async () => {
       const deadline = Date.now() + seconds * 1000;
       while (Date.now() < deadline) {
-        const resolution = await probe(port, root);
+        const resolution = await probe(port);
         if (resolution.metro || aborted()) return resolution;
         await waitForStartup(POLL_MS);
       }
-      return probe(port, root);
+      return probe(port);
     },
     { port },
   );

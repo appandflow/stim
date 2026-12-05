@@ -39,6 +39,7 @@ import {
   installAndroidApp,
   launchAndroidApp,
   launchAndroidReleaseApp,
+  reverseMetroPorts,
   ADB_INSTALL_TIMEOUT_MS,
   installConflictKind,
   restartedAppNote,
@@ -49,6 +50,7 @@ import {
   workspaceDevServerMode,
   clearWorkspaceLaunchAsync,
   writeWorkspaceLaunchAsync,
+  type LaunchDevServer,
   type LaunchedArtifact,
 } from '../../stimd/metro/state.ts';
 import { recordPhoneReverse } from '../../devices/phone-reverses.ts';
@@ -86,6 +88,7 @@ import { loadConfig, saveConfig, setDevice, withConfigLockAsync, upsertProject }
 import { providerUploadOutcome } from '../../cache/build-cache.ts';
 import { settleFingerprintCheck, type FingerprintCheck } from '../../fingerprint/operation.ts';
 import {
+  devServerReadiness,
   launchOutcomeRecord,
   type InstalledLaunch,
   type MobileRuntimePreparation,
@@ -158,6 +161,8 @@ export interface AndroidRuntimePlan extends RuntimePlan<
   kind: AndroidRuntimeKind;
   /** The string extras every launch passes; the launch record holds them for a relaunch. */
   launchExtras: Readonly<Record<string, string>>;
+  /** The plugin dev server the app loads its JavaScript from, once prepared; the launch record holds it. */
+  devServer?: LaunchDevServer | null;
   scheme(
     root: string,
     apkPath: string | null,
@@ -170,20 +175,30 @@ export function androidProcessRuntime(
   prepare: AndroidRuntimePlan['prepare'],
   kind: 'embedded-js' | 'process' = 'process',
   launchExtras: Readonly<Record<string, string>> = {},
+  devServer: LaunchDevServer | null = null,
 ): AndroidRuntimePlan {
-  return {
+  const plan: AndroidRuntimePlan = {
     kind,
     prepare,
     launchExtras,
+    devServer,
     scheme: () => undefined,
     verificationWaitMs: RELEASE_VERIFY_WAIT_MS,
-    launch: async (_prepared, { serial, androidPackage, remoteDevice, launchRelease }) =>
-      remoteDevice
-        ? remoteDevice.launch({ serial, packageName: androidPackage, metroPort: null })
-        : launchRelease({ serial, packageName: androidPackage, launchExtras }),
+    launch: async (_prepared, { serial, androidPackage, remoteDevice, launchRelease }) => {
+      if (remoteDevice) return remoteDevice.launch({ serial, packageName: androidPackage, metroPort: null });
+      // @ref LLP 0023#project-plugin-dev-server -- the emulator reaches the plugin's dev server through a reverse of its port
+      const reversed = plan.devServer ? await reverseMetroPorts({ serial, metroPort: plan.devServer.port }) : null;
+      if (reversed?.failed) return reversed;
+      return launchRelease({ serial, packageName: androidPackage, launchExtras: plan.launchExtras });
+    },
     verify: async (_prepared, context) =>
-      verifyAndroidProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
+      devServerReadiness(
+        await verifyAndroidProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
+        plan.devServer ?? null,
+        context.phase,
+      ),
   };
+  return plan;
 }
 
 export function androidMetroRuntime(prepare: AndroidRuntimePlan['prepare']): AndroidRuntimePlan {
@@ -1211,6 +1226,7 @@ export async function finishAndroidRun({
         ...launchedIdentity(device, apkPath, variant, record, Boolean(installedApp)),
         // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded extras, never the manifest's
         ...(Object.keys(runtime.launchExtras).length ? { launchExtras: { ...runtime.launchExtras } } : {}),
+        ...(runtime.devServer ? { devServer: runtime.devServer } : {}),
       });
     } catch (error) {
       out(phaseLine('state', chalk.yellow(`could not record Android launch: ${(error as Error)?.message || error}`)));

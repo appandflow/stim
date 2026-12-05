@@ -605,9 +605,8 @@ A value holding `{name}` is rejected with the `stim engine update` remedy:
 placeholders are reserved for values Stim computes, starting with
 `{devServerUrl}` for the dev server launch data of the
 [design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074)
-(section 5.1), which adds `devServerArguments` and `devServerExtras` beside
-these fields. Until then those two keys are unknown keys, rejected the same
-way.
+(section 5.1). `devServerArguments` and `devServerExtras`, beside these
+fields, take `{devServerUrl}` (Project plugin dev server, below).
 
 Stim reads the launch data from the manifest only when it plans a launch, and
 writes the values it passed into the workspace's launch record
@@ -651,6 +650,80 @@ words:
 - Revive carries the launch data when it relaunches an installed app. A
   revive that reinstalls a recorded cached build does not, which no plugin
   build reaches while plugin builds are never cached.
+
+## Project plugin dev server
+
+Under `kinds.project` 3, `stimPlugin.project.devServer` declares the dev
+server of a project type as manifest data: `command`, an argv under the
+executable rules of a declared build command in which an argument that is
+exactly `{root}` or `{port}` becomes the project root or the port; `env`, at
+most 8 variables whose values may hold `{port}` and `{devServerUrl}`; and
+`ready.path`, the path whose GET on `http://localhost:<port>` answers 2xx when
+the server is ready. A 1 or 2 manifest that declares it is rejected, and so is
+an unknown key inside it, with the `stim engine update` remedy. It is data and
+not a module member because stimd starts and adopts dev servers, and
+`stim status` and `stim stop` describe them, with no plugin code loaded.
+
+- The selected plugin with `devServer` serves the `dev-server` operation, so
+  `stim start` runs it. A user's `metro.command` setting still wins.
+- stimd runs it as it runs `metro.command`, in the `command-child` mode: with
+  no shell, in the project root, detached in its own process group, on the
+  workspace's dev server port, stopped by signalling that group. The
+  dev server's claim keeps the resolved argv, the environment variables and
+  the probe, and the supervisor record keeps the probe (`probe: { path }`),
+  so a restart, an adoption, `stim status` and `stim stop` read what Stim
+  recorded, never the manifest of the moment. A restart on the same port
+  after a failed health check runs the recorded command too. A supervisor
+  record with no `probe` is a Metro record, probed with `/status`. A server
+  on the port that Stim did not start is probed as Stim would start one: by
+  `stim start`, `stim status` and a launch alike.
+- `stim reload` and `--reset-cache` are Metro features and refuse for a
+  plugin dev server, as does Windows, where `metro.command` refuses too. A
+  bare `stim reload` still reloads the owned Chrome page when one runs.
+- `targets.ios.launch.devServerArguments` (at most 16) and
+  `targets.android.launch.devServerExtras` (at most 16, none also named in
+  `extras`) follow the rules of `arguments` and `extras`, except that each
+  `{devServerUrl}` becomes `http://localhost:<port>`. Either needs
+  `devServer`. A Debug launch on an iOS simulator of this Mac, and a debug
+  launch on an Android emulator, of a plugin with `devServer` ensures the dev
+  server first, reverses its port with `adb reverse` on Android, and passes
+  these after the static launch data. The launch record holds the resolved
+  values and the dev server's port and probe (`devServer: { port, path }`,
+  with no `path` when `metro.command` runs a Metro in the plugin's place),
+  so a relaunch passes the URL it was given. A Release launch is the
+  process launch it was.
+- The launch is `true` when the app's process is alive and the dev server
+  answers its probe, and `'unverified'` otherwise. Stim does not observe the
+  app's request for its JavaScript.
+- A hosted simulator cannot reach the dev server on this Mac, so a Debug
+  launch of such a plugin refuses a hosted device, naming the dev server: a
+  named machine or `remote-only` refuses, and `auto` runs it on this Mac. A
+  Release launch on a hosted simulator keeps working.
+
+Maintainer decision: "Accept all (Recommended)", 2026-12-04
+([comment](https://github.com/appandflow/stim/issues/6912#issuecomment-7423107837)),
+answering the questions of the
+[design on #6912](https://github.com/appandflow/stim/issues/6912#issuecomment-7423038074)
+(section 5.3), among them "Hosted simulators for a debug NitroUI build: refuse
+in the first pass?", whose recommendation was "Yes, with a reason naming the
+dev server. Release builds on hosted simulators keep working."
+
+Choices of the pull request that added the block, not the maintainer's words:
+
+- The `ready.path` limits: it starts with `/` and is at most 256 printable
+  characters with no space.
+- Port reclaim still probes a port with Metro's `/status`; a free-port check
+  guards it, so a plugin dev server is never reclaimed by mistake.
+- `stim revive` relaunches a plugin's debug launch from the record, as an
+  installed native-process app, with the URL the record holds. On Android it
+  applies `adb reverse` for the recorded port again, and on both platforms
+  the relaunch is `true` only when the recorded dev server answers. It does
+  not start the dev server again, so after an idle stop the relaunch is
+  `'unverified'` and the app shows its own error until the next `stim ios`,
+  `stim android` or `stim start`.
+- Stim passes no host to the dev server. A server that listens on every
+  interface, as NitroUI's does and as Metro's does by default, is reachable
+  from the network the Mac is on; the plugin's command decides that.
 
 ## Project plugin output members
 

@@ -327,4 +327,75 @@ process.on('SIGTERM', () => process.exit(0));`,
     ]);
     await closeMetroChildren();
   }, 30_000);
+
+  test('a plugin dev server runs with its env, answers its own probe, survives a second ensure and an adoption, restarts as recorded, and stops', async () => {
+    const plugin = join(home, 'plugin');
+    mkdirSync(plugin);
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'fixture-dev-server',
+        stimPlugin: {
+          kinds: { project: 3 },
+          project: {
+            id: 'fixture',
+            name: 'Fixture',
+            markers: ['fixture.marker'],
+            devServer: {
+              command: [process.execPath, 'plugin-server.cjs', '{port}'],
+              env: { FIXTURE_URL: '{devServerUrl}' },
+              ready: { path: '/ready' },
+            },
+          },
+        },
+      }),
+    );
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ plugins: [plugin] }));
+    writeFileSync(join(root, 'fixture.marker'), '');
+    rmSync(join(root, '.stim.json'));
+    writeFileSync(
+      join(root, 'plugin-server.cjs'),
+      `const http = require('node:http');
+const server = http.createServer((req, res) => {
+  if (req.url === '/quit') {
+    res.end('bye');
+    server.close();
+    server.closeAllConnections();
+    setInterval(() => {}, 1000);
+    return;
+  }
+  res.statusCode = req.url === '/ready' ? 200 : 404;
+  res.end(req.url === '/ready' ? process.env.FIXTURE_URL : 'not found');
+}).listen(Number(process.argv[2]), '127.0.0.1');`,
+    );
+    await startThenCrashStimd(8302);
+    expect(readWorkspaceState(root)?.supervisor).toMatchObject({ mode: 'command-child', probe: { path: '/ready' } });
+    expect(claims().live[0]?.details).toMatchObject({
+      server: {
+        plugin: 'fixture-dev-server',
+        command: [process.execPath, 'plugin-server.cjs', '8302'],
+        env: { FIXTURE_URL: 'http://localhost:8302' },
+        probe: { path: '/ready' },
+      },
+    });
+    expect(await (await fetch('http://127.0.0.1:8302/ready')).text()).toBe('http://localhost:8302');
+    openMetroChildren();
+    try {
+      adoptMetroChildren(() => {});
+      const supervisor = identityOf(readWorkspaceState(root)?.supervisor);
+      expect(await ensureMetro({ root, port: 8302 }, () => {})).toMatchObject({ op: 'metro', pid: supervisor.pid });
+      expect(identityOf(readWorkspaceState(root)?.supervisor)).toEqual(supervisor);
+      const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'));
+      manifest.stimPlugin.project.devServer.ready.path = '/changed';
+      writeFileSync(join(plugin, 'package.json'), JSON.stringify(manifest));
+      await fetch('http://127.0.0.1:8302/quit');
+      expect(await ensureMetro({ root, port: 8302 }, () => {})).toMatchObject({ op: 'metro', state: 'started' });
+      expect(identityOf(readWorkspaceState(root)?.supervisor).pid).not.toBe(supervisor.pid);
+      expect(readWorkspaceState(root)?.supervisor).toMatchObject({ probe: { path: '/ready' } });
+      expect(await (await fetch('http://127.0.0.1:8302/ready')).text()).toBe('http://localhost:8302');
+      await stopLikeStimStop();
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
 });

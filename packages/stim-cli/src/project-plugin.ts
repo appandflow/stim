@@ -80,6 +80,12 @@ export interface ProjectPluginIosLaunch {
    * control character and no `{name}` placeholder. Default: none.
    */
   arguments?: readonly string[];
+  /**
+   * Up to 16 arguments Stim passes after `arguments` when the launch uses the plugin's `devServer`: a Debug launch on a
+   * simulator of this Mac. Each follows the rules of `arguments`, except that every `{devServerUrl}` becomes the URL the
+   * app reaches the dev server at, such as `http://localhost:8082`. Needs `devServer`. Default: none.
+   */
+  devServerArguments?: readonly string[];
 }
 
 /**
@@ -93,6 +99,38 @@ export interface ProjectPluginAndroidLaunch {
    * control character and no `{name}` placeholder. Default: none.
    */
   extras?: Readonly<Record<string, string>>;
+  /**
+   * Up to 16 string extras Stim adds to `extras` when the launch uses the plugin's `devServer`: a debug build on an
+   * emulator, after Stim reverses the dev server's port with `adb reverse`. Each follows the rules of `extras`, except
+   * that every `{devServerUrl}` in a value becomes the URL the app reaches the dev server at, such as
+   * `http://localhost:8082`. A name may not also be in `extras`. Needs `devServer`. Default: none.
+   */
+  devServerExtras?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The dev server of a project plugin's type, `kinds.project` 3: `stim start` runs it, and so does a debug launch of an
+ * app of the type. Stim's daemon runs it in the project root with no shell, in its own process group, on the
+ * workspace's dev-server port, and stops it by signalling that group. Stim reads it from the manifest only to start the
+ * server; status, stop and a restart read what Stim recorded when it started it.
+ */
+export interface ProjectPluginDevServer {
+  /**
+   * The command, under the executable rules of `ProjectPluginCommand`. An argument that is exactly `{root}` becomes the
+   * project root and one that is exactly `{port}` becomes the port; no other argument contains a `{name}`.
+   */
+  command: ProjectPluginCommand;
+  /**
+   * Up to 8 environment variables Stim adds, each name matching `[A-Za-z_][A-Za-z0-9_]*` and each value a string of at
+   * most 256 characters with no control character. In a value, every `{port}` becomes the port and every
+   * `{devServerUrl}` becomes `http://localhost:<port>`. Default: none.
+   */
+  env?: Readonly<Record<string, string>>;
+  /**
+   * How Stim tells that the server answers: a GET of `http://localhost:<port><path>` that returns a 2xx status. `path`
+   * starts with `/` and is at most 256 printable characters with no space.
+   */
+  ready: { path: string };
 }
 
 /**
@@ -142,6 +180,8 @@ export interface ProjectPluginManifest {
   caches?: readonly ProjectPluginCache[];
   /** `kinds.project` 2 or later: the GB a cold build of the type writes per platform, until the project has recorded builds. */
   headroomGb?: { ios?: number; android?: number };
+  /** `kinds.project` 3 only: the type's dev server. Default: none, so `stim start` refuses and launches pass no dev server. */
+  devServer?: ProjectPluginDevServer;
 }
 
 /**
@@ -525,7 +565,7 @@ function unknownKey(value: Record<string, unknown>, known: readonly string[]): s
 function readCommand(
   command: unknown,
   at: string,
-  artifact: string,
+  artifact: string | null,
 ): { command: ProjectPluginCommand } | { error: string } {
   const [executable, ...args] = isStrings(command) ? command : [];
   if (!isStrings(command) || executable === undefined || command.includes(''))
@@ -540,11 +580,13 @@ function readCommand(
     return {
       error: `${at} starts with ${JSON.stringify(executable)}; the executable is an absolute path or a bare command name found on PATH`,
     };
-  const reserved = args.find((arg) => PLACEHOLDER.test(arg) && arg !== '{root}' && arg !== '{output}');
+  const last = artifact === null ? '{port}' : '{output}';
+  const reserved = args.find((arg) => PLACEHOLDER.test(arg) && arg !== '{root}' && arg !== last);
   if (reserved !== undefined)
     return {
-      error: `${at} holds ${JSON.stringify(reserved)}; {root} and {output} are the only placeholders, each as a whole argument`,
+      error: `${at} holds ${JSON.stringify(reserved)}; {root} and ${last} are the only placeholders, each as a whole argument`,
     };
+  if (artifact === null) return { command: [executable, ...args] };
   const outputs = args.filter((arg) => arg === '{output}').length;
   return outputs === 1
     ? { command: [executable, ...args] }
@@ -565,6 +607,7 @@ export function needsNewerStim(problem: string): boolean {
 function readTargets(
   targets: unknown,
   version: unknown,
+  devServer: boolean,
 ): { targets?: ProjectPluginManifest['targets'] } | { error: string } {
   const at = 'stimPlugin.project.targets';
   if (targets === undefined) return {};
@@ -588,7 +631,7 @@ function readTargets(
       error: `${at}.ios must be an ${speaks(version, 3) ? 'object' : "empty object: the plugin's module builds it"}`,
     };
   const iosLaunch =
-    isJsonObject(ios) && ios.launch !== undefined ? readIosLaunch(ios.launch, `${at}.ios.launch`) : null;
+    isJsonObject(ios) && ios.launch !== undefined ? readIosLaunch(ios.launch, `${at}.ios.launch`, devServer) : null;
   if (iosLaunch && 'error' in iosLaunch) return iosLaunch;
   const macos = targets.macos === undefined ? null : readMacosTarget(targets.macos, `${at}.macos`);
   if (macos && 'error' in macos) return macos;
@@ -611,7 +654,8 @@ function readTargets(
     return {
       error: `${at}.android holds ${JSON.stringify(unknown)}${unknownField}`,
     };
-  const androidLaunch = android.launch === undefined ? null : readAndroidLaunch(android.launch, `${at}.android.launch`);
+  const androidLaunch =
+    android.launch === undefined ? null : readAndroidLaunch(android.launch, `${at}.android.launch`, devServer);
   if (androidLaunch && 'error' in androidLaunch) return androidLaunch;
   if (!isJsonObject(build))
     return { targets: { android: androidLaunch ? { launch: androidLaunch.launch } : {}, ...others } };
@@ -647,60 +691,155 @@ export function isLaunchExtraName(name: string): boolean {
 }
 
 // @ref LLP 0023#project-plugin-launch-data -- a launch value is passed as written; {name} stays reserved for values Stim computes
-function readLaunchValue(value: unknown, at: string): { value: string } | { error: string } {
+function readLaunchValue(
+  value: unknown,
+  at: string,
+  filled: readonly string[] = [],
+): { value: string } | { error: string } {
   if (typeof value !== 'string' || value.length > MAX_LAUNCH_VALUE || /\p{Cc}/u.test(value))
     return { error: `${at} must be a string of at most ${MAX_LAUNCH_VALUE} characters with no control character` };
-  const placeholder = PLACEHOLDER.exec(value)?.[0];
+  const placeholder = value.match(/\{\w+\}/g)?.find((found) => !filled.includes(found));
   return placeholder === undefined
     ? { value }
     : { error: `${at} holds ${placeholder}, a placeholder this stim does not fill there${NEWER_STIM}` };
 }
 
-function launchKeyError(launch: Record<string, unknown>, at: string, known: string): string | null {
-  const unknown = unknownKey(launch, [known]);
+function launchKeyError(launch: Record<string, unknown>, at: string, known: readonly string[]): string | null {
+  const unknown = unknownKey(launch, known);
   return unknown === undefined
     ? null
     : `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}`;
 }
 
-function readIosLaunch(launch: unknown, at: string): { launch: ProjectPluginIosLaunch } | { error: string } {
-  if (!isJsonObject(launch)) return { error: `${at} must be an object` };
-  const unknown = launchKeyError(launch, at, 'arguments');
-  if (unknown) return { error: unknown };
-  const args = launch.arguments;
-  if (args === undefined) return { launch: {} };
+const DEV_SERVER_URL = '{devServerUrl}';
+
+/** `value` with every `{devServerUrl}` replaced by the URL of the dev server on `port` of this machine. */
+export function fillDevServerUrl(value: string, port: number): string {
+  return value.replaceAll(DEV_SERVER_URL, `http://localhost:${port}`);
+}
+
+function devServerFieldError(launch: Record<string, unknown>, field: string, at: string, devServer: boolean) {
+  return launch[field] !== undefined && !devServer
+    ? `${at}.${field} needs stimPlugin.project.devServer, the dev server whose URL it passes`
+    : null;
+}
+
+function readArguments(args: unknown, at: string, filled: readonly string[]): { values: string[] } | { error: string } {
   if (!Array.isArray(args) || args.length > MAX_LAUNCH_VALUES)
-    return { error: `${at}.arguments must be an array of at most ${MAX_LAUNCH_VALUES} strings` };
+    return { error: `${at} must be an array of at most ${MAX_LAUNCH_VALUES} strings` };
   const values: string[] = [];
   for (const [index, arg] of args.entries()) {
-    const read = readLaunchValue(arg, `${at}.arguments[${index}]`);
+    const read = readLaunchValue(arg, `${at}[${index}]`, filled);
     if ('error' in read) return read;
     values.push(read.value);
   }
-  return { launch: { arguments: values } };
+  return { values };
 }
 
-function readAndroidLaunch(launch: unknown, at: string): { launch: ProjectPluginAndroidLaunch } | { error: string } {
+function readIosLaunch(
+  launch: unknown,
+  at: string,
+  devServer: boolean,
+): { launch: ProjectPluginIosLaunch } | { error: string } {
   if (!isJsonObject(launch)) return { error: `${at} must be an object` };
-  const unknown = launchKeyError(launch, at, 'extras');
-  if (unknown) return { error: unknown };
-  const { extras } = launch;
-  if (extras === undefined) return { launch: {} };
+  const problem =
+    launchKeyError(launch, at, ['arguments', 'devServerArguments']) ??
+    devServerFieldError(launch, 'devServerArguments', at, devServer);
+  if (problem) return { error: problem };
+  const read: ProjectPluginIosLaunch = {};
+  for (const field of ['arguments', 'devServerArguments'] as const) {
+    if (launch[field] === undefined) continue;
+    const args = readArguments(launch[field], `${at}.${field}`, field === 'arguments' ? [] : [DEV_SERVER_URL]);
+    if ('error' in args) return args;
+    read[field] = args.values;
+  }
+  return { launch: read };
+}
+
+function readExtras(
+  extras: unknown,
+  at: string,
+  filled: readonly string[],
+): { extras: Record<string, string> } | { error: string } {
   const entries = isJsonObject(extras) ? Object.entries(extras) : null;
   if (!entries || entries.length > MAX_LAUNCH_VALUES)
-    return { error: `${at}.extras must be an object of at most ${MAX_LAUNCH_VALUES} extras` };
+    return { error: `${at} must be an object of at most ${MAX_LAUNCH_VALUES} extras` };
   const badName = entries.find(([name]) => !isLaunchExtraName(name))?.[0];
   if (badName !== undefined)
     return {
-      error: `${at}.extras holds ${JSON.stringify(badName)}; an extra's name matches [A-Za-z_][A-Za-z0-9_.]* and is at most ${MAX_LAUNCH_VALUE} characters`,
+      error: `${at} holds ${JSON.stringify(badName)}; an extra's name matches [A-Za-z_][A-Za-z0-9_.]* and is at most ${MAX_LAUNCH_VALUE} characters`,
     };
   const values: [string, string][] = [];
   for (const [name, value] of entries) {
-    const read = readLaunchValue(value, `${at}.extras.${name}`);
+    const read = readLaunchValue(value, `${at}.${name}`, filled);
     if ('error' in read) return read;
     values.push([name, read.value]);
   }
-  return { launch: { extras: Object.fromEntries(values) } };
+  return { extras: Object.fromEntries(values) };
+}
+
+function readAndroidLaunch(
+  launch: unknown,
+  at: string,
+  devServer: boolean,
+): { launch: ProjectPluginAndroidLaunch } | { error: string } {
+  if (!isJsonObject(launch)) return { error: `${at} must be an object` };
+  const problem =
+    launchKeyError(launch, at, ['extras', 'devServerExtras']) ??
+    devServerFieldError(launch, 'devServerExtras', at, devServer);
+  if (problem) return { error: problem };
+  const read: ProjectPluginAndroidLaunch = {};
+  for (const field of ['extras', 'devServerExtras'] as const) {
+    if (launch[field] === undefined) continue;
+    const extras = readExtras(launch[field], `${at}.${field}`, field === 'extras' ? [] : [DEV_SERVER_URL]);
+    if ('error' in extras) return extras;
+    read[field] = extras.extras;
+  }
+  const both = Object.keys(read.devServerExtras ?? {}).find((name) => Object.hasOwn(read.extras ?? {}, name));
+  return both === undefined
+    ? { launch: read }
+    : { error: `${at} names the extra ${JSON.stringify(both)} in both extras and devServerExtras` };
+}
+
+const MAX_DEV_SERVER_ENV = 8;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const READY_PATH = /^\/[\x21-\x7e]{0,255}$/;
+
+// @ref LLP 0023#project-plugin-dev-server -- the dev server is manifest data, so status, stop and the daemon need no plugin code
+function readDevServer(
+  devServer: unknown,
+  version: unknown,
+): { devServer: ProjectPluginDevServer } | { error: string } {
+  const at = 'stimPlugin.project.devServer';
+  if (!speaks(version, 3)) return { error: `${at} needs "stimPlugin": { "kinds": { "project": 3 } }` };
+  if (!isJsonObject(devServer)) return { error: `${at} must be an object with command and ready` };
+  const unknown = unknownKey(devServer, ['command', 'env', 'ready']);
+  if (unknown !== undefined)
+    return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}` };
+  const command = readCommand(devServer.command, `${at}.command`, null);
+  if ('error' in command) return command;
+  const { ready, env } = devServer;
+  if (!isJsonObject(ready)) return { error: `${at}.ready must be an object with path` };
+  const readyField = unknownKey(ready, ['path']);
+  if (readyField !== undefined)
+    return { error: `${at}.ready holds ${JSON.stringify(readyField)}, which this stim does not know${NEWER_STIM}` };
+  if (typeof ready.path !== 'string' || !READY_PATH.test(ready.path))
+    return {
+      error: `${at}.ready.path is ${JSON.stringify(ready.path)}; it starts with / and is at most 256 printable characters with no space`,
+    };
+  if (env === undefined) return { devServer: { command: command.command, ready: { path: ready.path } } };
+  const entries = isJsonObject(env) ? Object.entries(env) : null;
+  if (!entries || entries.length > MAX_DEV_SERVER_ENV)
+    return { error: `${at}.env must be an object of at most ${MAX_DEV_SERVER_ENV} variables` };
+  const values: [string, string][] = [];
+  for (const [name, value] of entries) {
+    if (!ENV_NAME.test(name))
+      return { error: `${at}.env holds ${JSON.stringify(name)}; a variable name matches [A-Za-z_][A-Za-z0-9_]*` };
+    const read = readLaunchValue(value, `${at}.env.${name}`, ['{port}', DEV_SERVER_URL]);
+    if ('error' in read) return read;
+    values.push([name, read.value]);
+  }
+  return { devServer: { command: command.command, env: Object.fromEntries(values), ready: { path: ready.path } } };
 }
 
 // @ref LLP 0014#use-fixed-invocations -- a macOS target is a declared command under the Android rules, writing one .app
@@ -867,6 +1006,7 @@ const BLOCK_KEYS = [
   'headroomGb',
   'packageDependencies',
   'ownedDirs',
+  'devServer',
 ];
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- under kinds.project 3 a key of the block this Stim does not know rejects the manifest
@@ -959,7 +1099,8 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   const plugin = isJsonObject(manifest.stimPlugin) ? manifest.stimPlugin : {};
   const block = isJsonObject(plugin.project) ? plugin.project : null;
   const version = isJsonObject(plugin.kinds) ? plugin.kinds.project : undefined;
-  const declared = readTargets(block?.targets, version);
+  const declared = readTargets(block?.targets, version, block?.devServer !== undefined);
+  const devServer = block?.devServer === undefined ? null : readDevServer(block.devServer, version);
   const ios = 'targets' in declared && declared.targets?.ios !== undefined;
   const androidModule =
     'targets' in declared && declared.targets?.android !== undefined && declared.targets.android.build === undefined;
@@ -1019,6 +1160,14 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                 },
               ]
             : []),
+          ...(devServer
+            ? [
+                {
+                  name: 'stimPlugin.project.devServer is a dev server Stim can run',
+                  error: 'error' in devServer ? devServer.error : null,
+                },
+              ]
+            : []),
           ...(speaks(version, 2) && (ios || androidModule || block.module !== undefined)
             ? [
                 {
@@ -1053,6 +1202,7 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           ...(isOutputs(outputs) ? { outputs } : {}),
           ...(isCaches(caches) ? { caches } : {}),
           ...(isHeadroom(headroomGb) ? { headroomGb } : {}),
+          ...(devServer && 'devServer' in devServer ? { devServer: devServer.devServer } : {}),
         }
       : null,
   };

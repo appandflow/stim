@@ -261,7 +261,7 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
         level: 'note',
         title: 'NitroUI application',
         detail:
-          'stim ios runs nitro-ui prepare with the first bun on PATH, then xcodebuild on the workspace simulator into .nitro/build, as nitro-ui ios does, and launches the app without a dev server.',
+          'stim ios runs nitro-ui prepare with the first bun on PATH, then xcodebuild on the workspace simulator into .nitro/build, as nitro-ui ios does. A Debug launch starts nitro-ui start on the workspace port and passes its URL with -NitroUIDevServerURL; a Release launch runs without a dev server.',
         fix: null,
       },
     ],
@@ -355,7 +355,7 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
         level: 'note',
         title: 'NitroUI application',
         detail:
-          'stim android runs nitro-ui prepare with the first bun on PATH, then the Gradle wrapper task record<Variant>NitroUIApk for the emulator ABI, as nitro-ui android does, and launches the app without a dev server.',
+          'stim android runs nitro-ui prepare with the first bun on PATH, then the Gradle wrapper task record<Variant>NitroUIApk for the emulator ABI, as nitro-ui android does. A debug launch starts nitro-ui start on the workspace port, reverses that port with adb reverse and passes its URL in the NitroUIDevServerURL extra; a release launch runs without a dev server.',
         fix: null,
       },
     ],

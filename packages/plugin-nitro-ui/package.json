@@ -37,8 +37,34 @@
       ],
       "module": "dist/nitro-ui-plugin.mjs",
       "targets": {
-        "ios": {},
-        "android": {}
+        "ios": {
+          "launch": {
+            "devServerArguments": [
+              "-NitroUIDevServerURL",
+              "{devServerUrl}"
+            ]
+          }
+        },
+        "android": {
+          "launch": {
+            "devServerExtras": {
+              "NitroUIDevServerURL": "{devServerUrl}"
+            }
+          }
+        }
+      },
+      "devServer": {
+        "command": [
+          "bun",
+          "node_modules/nitro-ui-cli/src/bin.js",
+          "start"
+        ],
+        "env": {
+          "NITRO_DEV_SERVER_URL": "http://localhost:{port}"
+        },
+        "ready": {
+          "path": "/client.js"
+        }
       },
       "outputs": [
         {

@@ -378,6 +378,13 @@ function iosProjectTargetRefusal(
   return null;
 }
 
+function configuredIosProject(project: IosProject, release: boolean): IosProject {
+  const reason = project.debugHostedUnsupported;
+  return release || reason === undefined
+    ? project
+    : { ...project, targets: project.targets.filter((target) => target !== 'hosted'), hostedUnsupported: reason };
+}
+
 function iosHostedRefusal(project: IosProject): string | null {
   if (project.targets.includes('hosted')) return null;
   return project.hostedUnsupported ?? 'this project integration does not run on a hosted simulator';
@@ -734,9 +741,10 @@ async function runIos(
       });
     }
   }
-  const integration = await selectedProject.load(settings, scope);
+  const loaded = await selectedProject.load(settings, scope);
 
-  const { configuration, release, appMode } = iosRunMode(opts, settings, integration);
+  const { configuration, release, appMode } = iosRunMode(opts, settings, loaded);
+  const integration = configuredIosProject(loaded, release);
   builtConfiguration = configuration ?? 'Debug';
   const buildScheme = resolveSchemeSelection(opts, settings);
   builtScheme = buildScheme;
@@ -1076,6 +1084,7 @@ async function runIos(
               async () => ({ ok: true, prepared: { metroPort: null } }),
               opts.installedApp.kind,
               opts.installedApp.launchArguments,
+              opts.installedApp.devServer ?? null,
             )
           : integration.runtime({
               configuration,

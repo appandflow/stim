@@ -58,6 +58,7 @@ vi.mock('../metro.ts', async (importOriginal) => ({
 vi.mock('../ports.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../ports.ts')>()),
   isMetroRunning: async () => fixtures.answers,
+  devServerAnswers: async () => fixtures.answers,
 }));
 vi.mock('../stimd/metro/server-command.ts', () => ({
   commandServerLaunch: ({ extraEnv }: { extraEnv: Record<string, string> }) => {

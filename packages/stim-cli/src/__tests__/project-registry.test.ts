@@ -541,9 +541,84 @@ test.each([
   ],
   [
     'an iOS launch field this Stim does not know under kinds.project 3',
+    { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { devServerFlags: ['{devServerUrl}'] } } } },
+    { project: 3 },
+    /targets\.ios\.launch holds "devServerFlags", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'devServerArguments without a devServer',
     { ...godot, module: 'plugin.mjs', targets: { ios: { launch: { devServerArguments: ['{devServerUrl}'] } } } },
     { project: 3 },
-    /targets\.ios\.launch holds "devServerArguments", which this stim does not know; stim engine update moves to a newer stim/,
+    /targets\.ios\.launch\.devServerArguments needs stimPlugin\.project\.devServer/,
+  ],
+  [
+    'devServerExtras without a devServer',
+    {
+      ...godot,
+      module: 'plugin.mjs',
+      targets: { android: { launch: { devServerExtras: { Url: '{devServerUrl}' } } } },
+    },
+    { project: 3 },
+    /targets\.android\.launch\.devServerExtras needs stimPlugin\.project\.devServer/,
+  ],
+  [
+    'a devServer under kinds.project 2',
+    { ...godot, devServer: { command: ['srv'], ready: { path: '/' } } },
+    { project: 2 },
+    /stimPlugin\.project\.devServer needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'a devServer key this Stim does not know',
+    { ...godot, devServer: { command: ['srv'], ready: { path: '/' }, stop: 'SIGINT' } },
+    { project: 3 },
+    /devServer holds "stop", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a devServer without ready',
+    { ...godot, devServer: { command: ['srv'] } },
+    { project: 3 },
+    /devServer\.ready must be an object with path/,
+  ],
+  [
+    'a devServer ready key this Stim does not know',
+    { ...godot, devServer: { command: ['srv'], ready: { path: '/', timeoutMs: 1000 } } },
+    { project: 3 },
+    /devServer\.ready holds "timeoutMs", which this stim does not know; stim engine update moves to a newer stim/,
+  ],
+  [
+    'a devServer ready path that does not start with a slash',
+    { ...godot, devServer: { command: ['srv'], ready: { path: 'client.js' } } },
+    { project: 3 },
+    /devServer\.ready\.path is "client\.js"; it starts with \//,
+  ],
+  [
+    'a devServer command argument holding {output}',
+    { ...godot, devServer: { command: ['srv', '{output}'], ready: { path: '/' } } },
+    { project: 3 },
+    /devServer\.command holds "\{output\}"; \{root\} and \{port\} are the only placeholders/,
+  ],
+  [
+    'a devServer env value holding a placeholder Stim does not fill',
+    { ...godot, devServer: { command: ['srv'], env: { URL: '{host}' }, ready: { path: '/' } } },
+    { project: 3 },
+    /devServer\.env\.URL holds \{host\}, a placeholder this stim does not fill there/,
+  ],
+  [
+    'a devServer env name that is not a variable name',
+    { ...godot, devServer: { command: ['srv'], env: { 'A-B': 'x' }, ready: { path: '/' } } },
+    { project: 3 },
+    /devServer\.env holds "A-B"; a variable name matches/,
+  ],
+  [
+    'an extra in both extras and devServerExtras',
+    {
+      ...godot,
+      module: 'plugin.mjs',
+      devServer: { command: ['srv'], ready: { path: '/' } },
+      targets: { android: { launch: { extras: { Url: 'x' }, devServerExtras: { Url: '{devServerUrl}' } } } },
+    },
+    { project: 3 },
+    /names the extra "Url" in both extras and devServerExtras/,
   ],
   [
     'a placeholder in an iOS launch argument',
@@ -733,6 +808,15 @@ test.each([
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(owns ? NITRO_UI_DIR : projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
   expect(configuredProjectPlugins()).toEqual([expect.objectContaining({ problem: null })]);
+  expect(projectRegistry.pluginDevServer(app)?.devServer ?? null).toEqual(
+    owns
+      ? {
+          command: ['bun', 'node_modules/nitro-ui-cli/src/bin.js', 'start'],
+          env: { NITRO_DEV_SERVER_URL: 'http://localhost:{port}' },
+          ready: { path: '/client.js' },
+        }
+      : null,
+  );
   for (const [folder, operation] of [
     ['ios', 'ios'],
     ['android', 'android'],

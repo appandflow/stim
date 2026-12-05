@@ -9,6 +9,15 @@ import type { MacosProject } from './macos-project.ts';
 import type { WebProject } from './web-project.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 import type { ResolvedProjectSettings, SettingsObject } from '../workspace/settings.ts';
+import type { ProjectPluginDevServer } from '../project-plugin.ts';
+
+/** The dev server a project plugin's manifest declares, with the plugin that declares it. */
+export interface PluginDevServerSource {
+  package: string;
+  /** The plugin directory, where a bare executable name is looked up on PATH from. */
+  dir: string;
+  devServer: ProjectPluginDevServer;
+}
 
 export type ProjectPlatform = 'ios' | 'android' | 'macos' | 'web';
 type ProjectOperation = 'ios' | 'android' | 'macos' | 'dev-server' | 'web';
@@ -46,6 +55,8 @@ interface ProjectMatch {
   /** `operations` are the operations this match was selected for at the root. */
   doctor?(operations?: readonly ProjectOperation[]): Promise<ProjectDoctor>;
   validate?(operation: ProjectOperation): ProjectProblem | null | undefined;
+  /** The plugin dev server that serves `dev-server`, when this match serves it with one. */
+  devServer?: PluginDevServerSource;
 }
 
 export interface ProjectIntegration {
@@ -95,6 +106,8 @@ export interface ProjectRegistry {
   ownerOf(root: string): string | null;
   /** The detected platforms, and whether an integration of the app serves `dev-server` (Metro), from one inspection. */
   detectProject(root: string, resolved: ResolvedProjectSettings): { platforms: ProjectPlatform[]; devServer: boolean };
+  /** The plugin dev server of the integration selected for `dev-server` at `root`, or null for none or a built-in. */
+  pluginDevServer(root: string): PluginDevServerSource | null;
 }
 
 function canonicalPath(path: string): string {
@@ -435,6 +448,13 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     };
   }
 
+  function pluginDevServer(from: string): PluginDevServerSource | null {
+    const { root, matches } = inspectRoot(from);
+    if (ownedRootProblem(root, matches)) return null;
+    const selected = operationSelection(root, matches, 'dev-server');
+    return 'match' in selected ? (selected.match.devServer ?? null) : null;
+  }
+
   function selectWeb(from: string): ReturnType<ProjectRegistry['selectWeb']> {
     const { root, matches } = inspectRoot(from);
     const problem = ownedRootProblem(root, matches);
@@ -534,5 +554,6 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     keepsWorkspace,
     ownerOf: holdingAncestor,
     detectProject,
+    pluginDevServer,
   };
 }

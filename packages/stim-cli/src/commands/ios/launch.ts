@@ -34,7 +34,7 @@ import {
 } from '../../command-output.ts';
 import { localNetworkPending, iosDeviceBounds, isWirelessIosDevice } from '../../engine/ios-device.ts';
 import { launchErrorPreview } from '../../diagnostics/launch-error-preview.ts';
-import { workspaceDevServerMode, type LaunchedArtifact } from '../../stimd/metro/state.ts';
+import { workspaceDevServerMode, type LaunchDevServer, type LaunchedArtifact } from '../../stimd/metro/state.ts';
 import type { VerifyLaunchResultLike, DeviceLike, IosBootLike, FailArgs } from './types.ts';
 import { PLATFORM, deviceLabel, deviceShortName, appNameFromPath } from './support.ts';
 import { type RunLease, DEBUG_VERIFY_STEP_MS, lostLine, lostRefusal } from '../../engine/device-lease-run.ts';
@@ -42,7 +42,12 @@ import type { CacheHitLevel, IosFacts } from '../../engine/build-facts.ts';
 import type { NdjsonWriter } from '../../ndjson.ts';
 import { type ReportIosResultArgs, reportIosResult } from './result.ts';
 import { workspaceLinks } from '../../devices/stim-desktop.ts';
-import { launchOutcomeRecord, type MobileRuntimePreparation, type RuntimeReadiness } from '../native-runtime.ts';
+import {
+  devServerReadiness,
+  launchOutcomeRecord,
+  type MobileRuntimePreparation,
+  type RuntimeReadiness,
+} from '../native-runtime.ts';
 import type { RuntimePlan } from '../../engine/runtime-plan.ts';
 import { COLLECTOR_EXIT_WAIT_MS } from './collector.ts';
 import {
@@ -114,6 +119,8 @@ export interface IosRuntimePlan extends RuntimePlan<
   kind: IosRuntimeKind;
   /** The arguments every launch passes after the bundle id; the launch record holds them for a relaunch. */
   launchArguments: readonly string[];
+  /** The plugin dev server the app loads its JavaScript from, once prepared; the launch record holds it. */
+  devServer?: LaunchDevServer | null;
   devMenuParams(root: string, d: IosDeps): boolean;
   scheme(root: string, appPath: string | null, d: IosDeps): string | undefined;
   verificationWaitMs: number;
@@ -123,19 +130,26 @@ export function iosProcessRuntime(
   prepare: IosRuntimePlan['prepare'],
   kind: 'embedded-js' | 'process' = 'process',
   launchArguments: readonly string[] = [],
+  devServer: LaunchDevServer | null = null,
 ): IosRuntimePlan {
-  return {
+  const plan: IosRuntimePlan = {
     kind,
     prepare,
     launchArguments,
+    devServer,
     devMenuParams: () => false,
     scheme: () => undefined,
     verificationWaitMs: RELEASE_VERIFY_WAIT_MS,
     launch: async (_prepared, { launch }) =>
-      launch({ metroPort: null, devMenuParams: false, payloadUrl: null, launchArguments }),
+      launch({ metroPort: null, devMenuParams: false, payloadUrl: null, launchArguments: plan.launchArguments }),
     verify: async (_prepared, context) =>
-      verifyIosProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
+      devServerReadiness(
+        await verifyIosProcessRun({ ...context, embeddedJavaScript: kind === 'embedded-js' }),
+        plan.devServer ?? null,
+        context.phase,
+      ),
   };
+  return plan;
 }
 
 export function iosMetroRuntime(prepare: IosRuntimePlan['prepare']): IosRuntimePlan {
@@ -831,6 +845,7 @@ async function recordIosReloadTarget({
   release,
   runtimeKind,
   launchArguments,
+  devServer = null,
   launchedAt,
   artifact,
   note,
@@ -846,6 +861,7 @@ async function recordIosReloadTarget({
   release: boolean;
   runtimeKind: IosRuntimeKind;
   launchArguments: readonly string[];
+  devServer?: LaunchDevServer | null;
   launchedAt: number;
   artifact: LaunchedArtifact | null;
   note: (line: string) => void;
@@ -874,6 +890,7 @@ async function recordIosReloadTarget({
       ...(artifact ? { artifact } : {}),
       // @ref LLP 0023#project-plugin-launch-data -- a relaunch passes the recorded arguments, never the manifest's
       ...(launchArguments.length ? { launchArguments: [...launchArguments] } : {}),
+      ...(devServer ? { devServer } : {}),
     });
   } catch (error) {
     note(chalk.yellow(phaseLine('state', `could not record iOS launch: ${(error as Error)?.message || error}`)));
@@ -1311,6 +1328,7 @@ export async function finishIosRun({
     release,
     runtimeKind: runtime.kind,
     launchArguments: runtime.launchArguments,
+    devServer: runtime.devServer,
     launchedAt,
     artifact: appPath
       ? {

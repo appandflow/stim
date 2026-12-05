@@ -1802,7 +1802,7 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
 
   test('a first-use pin held by a foreign listener refuses before reserving or spawning', async () => {
     const port = 25063;
-    vi.spyOn(portProbes, 'isMetroRunning').mockResolvedValue(true);
+    vi.spyOn(portProbes, 'devServerAnswers').mockResolvedValue(true);
     vi.stubEnv('STIM_METRO_PORT', String(port));
     const exec = metroExecutor({
       listeners: { [port]: DEAD_LISTENER_PID },
@@ -1841,7 +1841,7 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
 
   test('a Metro started outside Stim on the old port does not block moving the pin', async () => {
     const port = 25063;
-    vi.spyOn(portProbes, 'isMetroRunning').mockResolvedValue(true);
+    vi.spyOn(portProbes, 'devServerAnswers').mockResolvedValue(true);
     vi.stubEnv('STIM_METRO_PORT', '25062');
     const exec = metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } });
     setExecutor(exec);
@@ -1855,7 +1855,7 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
 
   test('--reset-cache with a pin held by a foreign listener refuses before stopping anything', async () => {
     const port = 25063;
-    vi.spyOn(portProbes, 'isMetroRunning').mockResolvedValue(true);
+    vi.spyOn(portProbes, 'devServerAnswers').mockResolvedValue(true);
     vi.stubEnv('STIM_METRO_PORT', String(port));
     const exec = metroExecutor({
       listeners: { [port]: DEAD_LISTENER_PID },
@@ -1885,7 +1885,7 @@ describe('action: the reserved port', { timeout: 30_000 }, () => {
 
   test("a first-use pin held by this project's Metro is reserved and attached to", async () => {
     const port = 25063;
-    vi.spyOn(portProbes, 'isMetroRunning').mockResolvedValue(true);
+    vi.spyOn(portProbes, 'devServerAnswers').mockResolvedValue(true);
     vi.stubEnv('STIM_METRO_PORT', String(port));
     const exec = metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } });
     setExecutor(exec);

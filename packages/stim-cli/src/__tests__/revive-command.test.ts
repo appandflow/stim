@@ -433,7 +433,21 @@ test.each([
 test.each([
   ['ios', { launchArguments: ['-DevServerURL', 'http://localhost:8081'] }, 'U1'],
   ['android', { launchExtras: { DevServerURL: 'http://localhost:8081' } }, 'stim-avd'],
-] satisfies ['ios' | 'android', { launchArguments?: string[]; launchExtras?: Record<string, string> }, string][])(
+  [
+    'ios',
+    { launchArguments: ['-DevServerURL', 'http://localhost:8082'], devServer: { port: 8082, path: '/client.js' } },
+    'U1',
+  ],
+  [
+    'android',
+    { launchExtras: { DevServerURL: 'http://localhost:8082' }, devServer: { port: 8082, path: '/client.js' } },
+    'stim-avd',
+  ],
+] satisfies [
+  'ios' | 'android',
+  { launchArguments?: string[]; launchExtras?: Record<string, string>; devServer?: { port: number; path: string } },
+  string,
+][])(
   '%s revive relaunches a process launch with the launch data its record holds',
   async (platform, launch, device) => {
     const { deps, runs } = harness({

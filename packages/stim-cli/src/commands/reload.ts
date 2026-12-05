@@ -18,7 +18,7 @@ import { androidAppProcess, ensureMetroReverse, iosAppProcess, type AppProcessPr
 import { loadScaledBudgetMs } from '../process-group-exit.ts';
 import { reloadThroughMetro } from '../engine/reload.ts';
 import { listeningPidsAsync, processCwds, resolveProjectMetro, type MetroResolution } from '../metro.ts';
-import { isMetroRunning } from '../ports.ts';
+import { devServerAnswers } from '../ports.ts';
 import { findCommandWorkspaceAsync } from '../workspace/project.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import { liveWebRecord, sendToOwnedPage } from '../web/page.ts';
@@ -34,6 +34,7 @@ import {
   type RemoteSessionRecord,
   type WorkspaceLaunchPlatform,
   type WorkspaceLaunchRecord,
+  recordedDevServerProbe,
 } from '../stimd/metro/state.ts';
 
 export type ReloadPlatform = WorkspaceLaunchPlatform | 'web';
@@ -108,7 +109,7 @@ const DEFAULT_DEPS: ReloadDeps = {
   androidProcess: androidAppProcess,
   resolveMetro: (port, root, signal) =>
     resolveProjectMetro(port, root, {
-      probe: (candidate) => isMetroRunning(candidate, signal),
+      probe: (candidate) => devServerAnswers(candidate, recordedDevServerProbe(root), signal),
       pidsOf: listeningPidsAsync,
       cwdOf: async (pid) => (await processCwds([pid])).get(pid) ?? null,
     }),
@@ -426,6 +427,24 @@ function isTargetFailure(value: LiveTarget | TargetFailure): value is TargetFail
   return 'error' in value;
 }
 
+const PLUGIN_SERVER_RELOAD: ReloadResult = {
+  ok: false,
+  error: failure(
+    'STIM_NO_METRO',
+    "This workspace's dev server is a project plugin's, which Stim cannot ask to reload the app.",
+    'Save a source file for the dev server to update the app, or run `stim ios` or `stim android` again to relaunch it.',
+  ),
+};
+
+function pluginServerReload(
+  browser: (WebRecord & { targetId: string }) | null,
+  project: ProjectRecord,
+  d: ReloadDeps,
+  signal?: AbortSignal,
+): Promise<ReloadResult> | ReloadResult {
+  return browser ? reloadBrowser(browser, project.metroPort ?? null, d, signal) : PLUGIN_SERVER_RELOAD;
+}
+
 export async function runReload({
   root,
   platform = null,
@@ -457,6 +476,9 @@ export async function runReload({
       error: failure('STIM_NO_PROJECT', `No Stim environment is registered for ${root}.`, 'Run `stim start` first.'),
     };
   }
+  // @ref LLP 0023#project-plugin-dev-server -- Stim knows no reload endpoint of a plugin's dev server; the owned Chrome still reloads
+  const pluginServer = platform !== 'web' && recordedDevServerProbe(root) !== null;
+  if (pluginServer && platform !== null) return PLUGIN_SERVER_RELOAD;
   const read = platform === null || platform === 'web' ? await d.readBrowser(root) : null;
   throwIfCancelled(signal, 'reload');
   if (platform === 'web' && read === 'unverified') {
@@ -482,6 +504,7 @@ export async function runReload({
           ),
         };
   }
+  if (pluginServer) return pluginServerReload(browser, project, d, signal);
   const hosted = {
     ios: platform === 'android' ? {} : readHostedNative(root, 'ios'),
     android: platform === 'ios' ? {} : readHostedNative(root, 'android'),

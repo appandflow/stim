@@ -342,7 +342,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             }
           : null;
       }
-      const { targets, module, ownedDirs = [] } = plugin.project;
+      const { targets, module, ownedDirs = [], devServer } = plugin.project;
       const ios = targets?.ios ? plugin : undefined;
       const android = targets?.android;
       const macos = targets?.macos;
@@ -379,10 +379,13 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
         // @ref LLP 0023#project-plugin-detection -- ownedDirs are the project's, so a command run in one acts on the root
         ...(ownedDirs.length ? { ownedRoots: ownedDirs.map((dir) => join(root, dir)), holdsOwnedRoots: true } : {}),
         platforms: () => [...served],
+        // @ref LLP 0023#project-plugin-dev-server -- a plugin that declares devServer serves stim start
         validate: (operation) =>
-          (operation === 'ios' || operation === 'android' || operation === 'macos') && served.includes(operation)
+          ((operation === 'ios' || operation === 'android' || operation === 'macos') && served.includes(operation)) ||
+          (operation === 'dev-server' && devServer)
             ? null
             : problem,
+        ...(devServer ? { devServer: { package: plugin.package, dir: plugin.dir, devServer } } : {}),
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
         ...(ios || androidBuiltByModule
           ? { recognizesWithoutIos: androidBuild !== undefined || macos !== undefined }
@@ -401,6 +404,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                   await loadPluginIos(ios, root, scope, lexicalStart),
                   scope,
                   targets?.ios?.launch,
+                  devServer !== undefined,
                 );
               },
             }
@@ -448,12 +452,14 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                     root,
                     { name: plugin.project.name, package: plugin.package, dir: plugin.dir },
                     { ...android, build: androidBuild },
+                    devServer !== undefined,
                   );
                 const { loadPluginAndroid } = await import('./plugin-module.ts');
                 return pluginAndroidModuleProject(
                   root,
                   await loadPluginAndroid(plugin, root, scope, lexicalStart),
                   android.launch,
+                  devServer !== undefined,
                 );
               },
             }

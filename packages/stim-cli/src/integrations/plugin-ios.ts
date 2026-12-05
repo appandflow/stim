@@ -9,9 +9,10 @@ import { processContext } from '../cli-operation.ts';
 import { planFlagRefusal, planPayload } from '../commands/build-plan.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { hostedIosSelectors } from '../commands/ios/remote.ts';
-import { iosProcessRuntime } from '../commands/ios/launch.ts';
+import { iosProcessRuntime, type IosRuntimePlan } from '../commands/ios/launch.ts';
 import {
   deviceModelRefusal,
+  isReleaseConfiguration,
   resolveConfiguration,
   resolveDeviceType,
   resolveRuntime,
@@ -29,7 +30,7 @@ import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { iosSyncPlan } from '../offload/signing-files.ts';
-import type { ProjectPluginIos, ProjectPluginIosLaunch } from '../project-plugin.ts';
+import { fillDevServerUrl, type ProjectPluginIos, type ProjectPluginIosLaunch } from '../project-plugin.ts';
 import {
   parseIosRemote,
   remoteIosSetting,
@@ -37,6 +38,7 @@ import {
   SETTING_SHAPE_REMEDY,
   settingShapeErrors,
 } from '../workspace/settings.ts';
+import { devServerProbeAt } from '../stimd/metro/state.ts';
 import { readHostedNative } from '../workspace/placement-state.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
@@ -422,6 +424,7 @@ async function planPluginIos(
   root: string,
   source: IosPluginSource,
   launch: ProjectPluginIosLaunch,
+  devServer: boolean,
   options: IosCommandOptions,
   { context, settings }: ResolvedProjectSettings,
   operation: StimContext,
@@ -443,7 +446,10 @@ async function planPluginIos(
       },
     };
   const { ios } = source;
-  const hostedUnsupported = await hostedProblem(ios, root, launch);
+  const configuration = resolveConfiguration(options.configuration, settings);
+  const hostedUnsupported =
+    (await hostedProblem(ios, root, launch)) ??
+    (devServer && !isReleaseConfiguration(configuration) ? DEBUG_HOSTED_UNSUPPORTED : undefined);
   if (remote && hostedUnsupported && (remote.machine !== 'auto' || remote.placement === 'remote-only'))
     return {
       refusal: {
@@ -492,7 +498,6 @@ async function planPluginIos(
         remedy: 'Run stim stop, then stim ios to run it on this Mac.',
       },
     };
-  const configuration = resolveConfiguration(options.configuration, settings);
   const configurationProblem = await schemeProblem(ios, resolveSchemeSelection(options, settings), configuration);
   if (configurationProblem)
     return {
@@ -563,27 +568,59 @@ async function hostedProblem(
   );
 }
 
+// @ref LLP 0023#project-plugin-dev-server -- a debug launch reaches the dev server on this Mac's localhost, which a hosted simulator does not share
+const DEBUG_HOSTED_UNSUPPORTED = "a Debug build loads its JavaScript from the plugin's dev server on this Mac";
+
+// @ref LLP 0023#project-plugin-dev-server -- a debug launch ensures the dev server and passes its URL; it is verified when the process lives and the server answers
+function devServerRuntime(
+  root: string,
+  prepareMetro: IosRuntimePlan['prepare'],
+  launch: ProjectPluginIosLaunch,
+): IosRuntimePlan {
+  const plan = iosProcessRuntime(
+    async () => {
+      const prepared = await prepareMetro();
+      if (!prepared.ok) return prepared;
+      const at = prepared.prepared.metroPort;
+      if (at !== null) {
+        const url = (launch.devServerArguments ?? []).map((arg) => fillDevServerUrl(arg, at));
+        plan.launchArguments = [...(launch.arguments ?? []), ...url];
+        const probe = devServerProbeAt(root);
+        plan.devServer = probe ? { port: at, path: probe.path } : { port: at };
+      }
+      return { ok: true, prepared: { metroPort: null } };
+    },
+    'process',
+    launch.arguments,
+  );
+  return plan;
+}
+
 export async function pluginIosProject(
   root: string,
   source: IosPluginSource,
   scope?: IosOperationScope,
   launch: ProjectPluginIosLaunch = {},
+  devServer = false,
 ): Promise<IosProject> {
   const { ios } = source;
   const hostedUnsupported = await hostedProblem(ios, root, launch);
   return {
     plan: (options, resolved, operation) =>
-      planPluginIos(root, source, launch, options, resolved, operation ?? processContext(root)),
+      planPluginIos(root, source, launch, devServer, options, resolved, operation ?? processContext(root)),
     isExpo: false,
     targets: hostedUnsupported ? ['simulator'] : ['simulator', 'hosted'],
     ...(hostedUnsupported ? { hostedUnsupported } : {}),
+    ...(devServer && !hostedUnsupported ? { debugHostedUnsupported: DEBUG_HOSTED_UNSUPPORTED } : {}),
     ...(source.offloads ? { offloads: true } : {}),
     eas: false,
     runtimeKind: () => 'process',
     bundleId: () => ios.bundleId(root),
     schemeProblem: (scheme, configuration) => schemeProblem(ios, scheme, configuration),
-    runtime: () =>
-      iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
+    runtime: ({ configuration, prepareMetro }) =>
+      devServer && !isReleaseConfiguration(configuration)
+        ? devServerRuntime(root, prepareMetro, launch)
+        : iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } }), 'process', launch.arguments),
     artifact: (context) => pluginRecipe(root, source, context, scope),
   };
 }

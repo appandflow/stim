@@ -14,6 +14,10 @@ import { supervisorPidFile, workspaceStateFile } from '../../workspace/paths.ts'
 import type { ManagedProvider } from '../../engine/metro-reach.ts';
 import { sameProcessRecord } from '../../process-identity.ts';
 import type { ProcessRecord } from '@stim-cli/core/process-identity';
+import { devServerProbeOf, type DevServerProbe } from '../../ports.ts';
+import { projectRegistry } from '../../integrations/projects.ts';
+import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
+import { resolveProjectSettings, runnableMetroCommand } from '../../workspace/settings.ts';
 
 const MODE_BARE = 'bare-inproc';
 export const MODE_EXPO = 'expo-child';
@@ -21,17 +25,43 @@ export const MODE_COMMAND = 'command-child';
 export const MODE_REPACK = 'repack-child';
 
 /**
- * The dev server Stim runs for `root`, with the config file that decided it: metro.command, then a Rock or React
- * Native CLI config that imports Re.Pack, then Expo, then Stim's in-process Metro.
+ * The dev server Stim runs for `root`, with the config file that decided it: metro.command, then the dev server of the
+ * project plugin selected for `stim start`, then a Rock or React Native CLI config that imports Re.Pack, then Expo,
+ * then Stim's in-process Metro. A plugin's dev server runs in command mode and names the plugin as its `config`.
  */
 export function detectDevServer(
   root: string,
   command: readonly string[] | null = null,
-): { mode: string; config: string | null } {
+): { mode: string; config: string | null; plugin?: PluginDevServerSource } {
   if (command) return { mode: MODE_COMMAND, config: null };
+  // @ref LLP 0023#project-plugin-dev-server -- the user's metro.command wins over the plugin's dev server
+  const plugin = projectRegistry.pluginDevServer(root);
+  if (plugin) return { mode: MODE_COMMAND, config: plugin.package, plugin };
   const repack = detectRepackConfig(root);
   if (repack) return { mode: MODE_REPACK, config: repack.config };
   return { mode: detectIsExpo(root) ? MODE_EXPO : MODE_BARE, config: null };
+}
+
+/**
+ * The probe of the dev server Stim recorded for `root`, or null for a Metro, which answers `/status`. Status, stop and
+ * reload read it from the record and never from the plugin's manifest.
+ */
+export function recordedDevServerProbe(root: string): DevServerProbe | null {
+  return devServerProbeOf(readWorkspaceState(root)?.supervisor);
+}
+
+/**
+ * What shows `root`'s dev server answers: the probe Stim recorded when it started one, else the probe of the plugin
+ * dev server it would start, else null for Metro's `/status`. A server Stim did not start is probed as Stim would
+ * start one.
+ */
+export function devServerProbeAt(root: string, metroCommand?: readonly string[] | null): DevServerProbe | null {
+  const supervisor = readWorkspaceState(root)?.supervisor;
+  if (supervisor) return devServerProbeOf(supervisor);
+  const command =
+    metroCommand === undefined ? runnableMetroCommand(resolveProjectSettings(root).settings) : metroCommand;
+  const plugin = command ? null : projectRegistry.pluginDevServer(root);
+  return plugin ? { path: plugin.devServer.ready.path } : null;
 }
 
 export function workspaceDevServerMode(root: string): string {
@@ -61,6 +91,17 @@ export interface WorkspaceLaunchRecord {
   launchArguments?: string[];
   /** The Android string extras the app was launched with, resolved; a relaunch passes them again. */
   launchExtras?: Record<string, string>;
+  /** The plugin dev server the app loads its JavaScript from: a relaunch checks it answers and reverses its port. */
+  devServer?: LaunchDevServer;
+}
+
+/**
+ * The port of the dev server a plugin's launch passed to the app, and the path whose 2xx shows it is ready; with no
+ * path, a Metro that `metro.command` runs in the plugin's place, probed with `/status`.
+ */
+export interface LaunchDevServer {
+  port: number;
+  path?: string;
 }
 
 interface ExpoTunnelRecord {
@@ -139,7 +180,16 @@ function parseWorkspaceLaunchRecord(value: unknown): WorkspaceLaunchRecord | nul
   if (typeof record.release !== 'boolean') return null;
   if (record.runtime !== undefined && (record.runtime !== 'process' || record.metroPort !== null)) return null;
   if (typeof record.launchedAt !== 'string') return null;
-  const { launchArguments, launchExtras } = record;
+  const { launchArguments, launchExtras, devServer } = record;
+  if (
+    devServer !== undefined &&
+    !(
+      isJsonObject(devServer) &&
+      Number.isInteger(devServer.port) &&
+      (devServer.path === undefined || (typeof devServer.path === 'string' && devServer.path.startsWith('/')))
+    )
+  )
+    return null;
   if (
     launchArguments !== undefined &&
     !(Array.isArray(launchArguments) && launchArguments.every((arg) => typeof arg === 'string'))

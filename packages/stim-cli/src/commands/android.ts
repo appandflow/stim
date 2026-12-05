@@ -1293,6 +1293,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
             async () => ({ ok: true, prepared: { metroPort: null } }),
             installedApp.kind,
             installedApp.launchExtras,
+            installedApp.devServer ?? null,
           )
         : integration.runtime({ build: buildPlan, prepareMetro, phase }))
     );

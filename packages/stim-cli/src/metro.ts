@@ -2,7 +2,7 @@ import type { StimContext } from '@stim-cli/core';
 import { runOperationFile } from './engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
 import { getExecutor, windowsSystemExecutable } from './exec.ts';
-import { isMetroRunning } from './ports.ts';
+import { devServerAnswers, devServerProbeOf } from './ports.ts';
 import { addressPort, parseLsofListeners } from './listening-ports.ts';
 import { readlinkSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { join, sep } from 'path';
@@ -201,7 +201,8 @@ export async function resolveProjectMetro(
   port: number,
   projectPath: string,
   {
-    probe = isMetroRunning,
+    probe = (candidate) =>
+      devServerAnswers(candidate, devServerProbeOf(readWorkspaceState(canonicalPath(projectPath))?.supervisor)),
     pidsOf = listeningPids,
     cwdOf = processCwd,
   }: {
