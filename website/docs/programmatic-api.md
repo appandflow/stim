@@ -379,7 +379,8 @@ the plugin's own module:
   Stim's repository do (`dist/exact-plugin.mjs`, built from
   `src/exact-plugin.ts` and typed against `stim/plugin`).
 - Stim loads the module only for selected iOS runs, plans, builds and doctor
-  checks, for the top-level `doctor` below, on a build machine for an
+  checks, for the same Android ones when the module builds Android (below),
+  for the top-level `doctor` below, on a build machine for an
   added plugin's offloaded build, and for the cleanup members below. Plain `stim
 doctor` can include iOS checks. Discovery and unrelated commands leave the
   module unloaded.
@@ -459,6 +460,49 @@ doctor` can include iOS checks. Discovery and unrelated commands leave the
   or cancellation. A new operation reads updated plugin code.
 - The worker isolates the module's lifetime and shares Stim's OS permissions.
   Children spawned directly by the module fall outside the host's exec drain.
+
+#### An Android build by the module
+
+A manifest that declares `kinds.project` 3 can leave `build` out of
+`targets.android`, and the module builds Android the way it builds iOS:
+
+```json
+"stimPlugin": {
+  "kinds": { "project": 3 },
+  "project": {
+    "id": "my-engine",
+    "name": "My Engine",
+    "markers": ["engine.cfg"],
+    "module": "plugin.mjs",
+    "targets": { "ios": {}, "android": {} }
+  }
+}
+```
+
+- The object `createProjectPlugin(host)` returns gives `android`
+  (`ProjectPluginAndroid`). `build` receives the project root, the selected
+  variant (`--variant` or the `android.variant` setting, null for the default
+  debug build), whether Stim launches a release build, the emulator ABI the
+  build needs to cover (null for every ABI) and the environment, and returns
+  the build's program (an absolute path), arguments and environment. `result`
+  reads the APK, absolute or relative to the project root, and diagnostics
+  from the build's output. `variantProblem` (default: every variant builds),
+  `buildTool` (default: the `module` path) and `doctor` (default: no
+  findings) are optional.
+- `stim android` runs the build in the project root with no shell, setting
+  `ANDROID_HOME` to Stim's Android SDK when neither it nor
+  `ANDROID_SDK_ROOT` is set. It takes the APK only after an exit with code 0,
+  verifies it, then installs and launches it on the workspace's own emulator
+  as a native process with no Metro. The build is never cached or sent to a
+  build machine, and a physical or hosted device refuses.
+- The module loads for Android under the same rules as for iOS: never in a
+  built-in project folder, in a fresh worker per operation with the same
+  limits, and a failure stops the command with `STIM_NO_PROJECT` and a
+  remedy that points to `stim doctor --platform android`.
+- `stim doctor --platform android` runs the top-level `doctor`, then
+  `android.doctor`, in one worker.
+- A `targets.android` that declares `build` runs that command and never loads
+  the module for Android. Under `kinds.project` 1 and 2, `build` is required.
 
 #### Launch arguments
 
