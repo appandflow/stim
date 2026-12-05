@@ -326,13 +326,14 @@ suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run fails, opens 
   version, a green `Full suite` run with the native E2E.
 
 - **`published-plugins.yml`** -- "Published plugins": builds Stim from the
-  checkout on `ubuntu-latest`, installs `@stim-cli/plugin-exact` and
-  `@stim-cli/plugin-godot` from npm `latest` with `stim plugin add` into a
-  scratch `STIM_HOME`, and checks them without a native toolchain:
-  `stim plugin list --json` shows each as a loadable npm install of the latest version,
-  `stim plugin test` passes on each, `stim doctor` in an Exact fixture returns
-  the published module's note, and `stim status` names a Godot and an Exact
-  fixture by their plugin. Repository tests install the plugins from
+  checkout on `ubuntu-latest`, installs `@stim-cli/plugin-exact`,
+  `@stim-cli/plugin-godot` and `@stim-cli/plugin-nitro-ui` from npm `latest`
+  with `stim plugin add` into a scratch `STIM_HOME`, and checks them without a
+  native toolchain: `stim plugin list --json` shows each as a loadable npm
+  install of the latest version, `stim plugin test` passes on each,
+  `stim doctor` in an Exact fixture returns the published module's note and in
+  a NitroUI fixture its `nitro-ui-install` finding, and `stim status` names
+  a Godot, an Exact and a NitroUI fixture by their plugin. Repository tests install the plugins from
   `packages/plugin-*`, so this is the only job that catches a `main` that breaks
   the published versions.
   It runs daily at 06:10 UTC, on dispatch, and on a pull request that changes
