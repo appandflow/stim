@@ -1,4 +1,5 @@
 import { withAmbientContext } from '@stim-cli/core';
+import { workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import {
   chmodSync,
@@ -229,11 +230,14 @@ describe.skipIf(process.platform === 'win32')('a kinds.project 3 module that bui
     );
     write(
       join(dir, 'plugin.mjs'),
-      `import { writeFileSync } from 'node:fs';
+      `import { existsSync, writeFileSync } from 'node:fs';
 export const createProjectPlugin = () => ({
   android: {
     buildTool: 'fixture-gradle',
-    variantProblem: (variant) => (variant === 'staging' ? { message: 'No staging.', remedy: 'Use debug.' } : null),
+    variantProblem: (variant) => {
+      writeFileSync(${JSON.stringify(join(directory, 'variant-claimed'))}, String(existsSync(${JSON.stringify(workspaceNativeRunClaim(root))})));
+      return variant === 'staging' ? { message: 'No staging.', remedy: 'Use debug.' } : null;
+    },
     build: ({ root, variant, release, abi, env }) => {
       writeFileSync(${JSON.stringify(log())}, JSON.stringify({ variant, release, abi, ticket: env.STIM_ACCESS_TICKET ?? null }));
       return { argv: [root + '/gradlew', 'assemble'], env };
@@ -260,6 +264,7 @@ export const createProjectPlugin = () => ({
       abi: 'arm64-v8a',
       ticket: null,
     });
+    expect(readFileSync(join(directory, 'variant-claimed'), 'utf8')).toBe('true');
     expect(debug).toMatchObject({ androidPackage: 'dev.example.game', cacheSkipped: true, cacheKey: null });
     expect(readFileSync(debug.apkPath, 'utf8')).toBe('apk\n');
   });

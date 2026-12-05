@@ -371,6 +371,18 @@ function androidSdk(env: NodeJS.ProcessEnv): string {
   return join(homedir(), 'Android', 'Sdk');
 }
 
+// The Android Gradle plugin takes sdk.dir from local.properties before ANDROID_HOME.
+function localSdkDir(project: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(join(project, 'local.properties'), 'utf8');
+  } catch {
+    return null;
+  }
+  const value = /^[ \t]*sdk\.dir[ \t]*[=:][ \t]*(.*?)[ \t]*$/m.exec(text)?.[1];
+  return value ? value.replace(/\\(.)/g, '$1') : null;
+}
+
 /** A finding when the SDK lacks the NDK the app module's Gradle file pins with `ndkVersion`. */
 function ndkProblem(root: string): ProjectPluginFinding[] {
   const { project, module } = androidConfig(root);
@@ -383,7 +395,7 @@ function ndkProblem(root: string): ProjectPluginFinding[] {
     } catch {}
   }
   if (!version) return [];
-  const sdk = androidSdk(process.env);
+  const sdk = localSdkDir(project) ?? androidSdk(process.env);
   if (existsSync(join(sdk, 'ndk', version))) return [];
   return [
     {
@@ -391,7 +403,7 @@ function ndkProblem(root: string): ProjectPluginFinding[] {
       level: 'cost',
       title: `NitroUI's Android build needs NDK ${version}`,
       detail: `The app's Gradle file sets ndkVersion ${version}, and the Android SDK at ${sdk} does not have it.`,
-      fix: `sdkmanager --install "ndk;${version}"`,
+      fix: `sdkmanager --sdk_root="${sdk}" --install "ndk;${version}"`,
     },
   ];
 }

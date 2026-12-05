@@ -392,6 +392,16 @@ describe.skipIf(process.platform === 'win32')('the NitroUI Android build', () =>
     expect(await codes()).toEqual(['nitro-ui-ndk']);
     mkdirSync(join(sdk, 'ndk', '29.0.14206865'), { recursive: true });
     expect(await codes()).toEqual([]);
+    const local = join(root, 'local sdk');
+    writeFileSync(join(app, 'android', 'local.properties'), `sdk.dir=${local.replaceAll(':', '\\:')}\n`);
+    expect(await android().doctor?.()).toContainEqual(
+      expect.objectContaining({
+        code: 'nitro-ui-ndk',
+        fix: `sdkmanager --sdk_root="${local}" --install "ndk;29.0.14206865"`,
+      }),
+    );
+    mkdirSync(join(local, 'ndk', '29.0.14206865'), { recursive: true });
+    expect(await codes()).toEqual([]);
   });
 
   test.each([

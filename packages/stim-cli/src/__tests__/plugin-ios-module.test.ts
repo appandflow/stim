@@ -596,6 +596,33 @@ export const createProjectPlugin = () => ({
   expect(readFileSync(log, 'utf8')).toBe('imported\n'.repeat(4));
 });
 
+test('an unscoped doctor runs the top-level doctor in the Android worker when the iOS worker fails to load', async () => {
+  setPlugins(
+    plugin(
+      'fixture',
+      `const finding = (title) => [{ level: 'note', title, detail: 'checked', fix: null }];
+export const createProjectPlugin = () => ({
+  doctor: () => finding('Fixture tools'),
+  ios: {},
+  android: { build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ apk: null, diagnostics: [] }), doctor: () => finding('Fixture Android') },
+});
+`,
+      { targets: { ios: {}, android: {} } },
+      3,
+    ),
+  );
+  const own = root('fixture', { [MARKER]: '' });
+  const found = [];
+  for (const doctor of await projectRegistry.selectDoctor(own).load())
+    found.push(...(await doctor.inspect(doctorContext(own))));
+
+  expect(found.map((finding) => finding.title)).toEqual([
+    'The plugin fixture cannot load',
+    'Fixture tools',
+    'Fixture Android',
+  ]);
+});
+
 test('a module with a top-level doctor: an Android doctor runs only it, and an iOS doctor runs it and ios.doctor in one worker', async () => {
   const log = join(home, 'log');
   const exportApk = ['godot', '--path', '{root}', '--export-debug', 'Android', '{output}'];

@@ -8,7 +8,7 @@ import {
   type PlatformRecords,
   type WorkspaceState,
 } from '@stim-cli/core/state';
-import { runProcessOperation } from '../cli-operation.ts';
+import { runProcessOperation, verifiedProjectPwd } from '../cli-operation.ts';
 import { claimFailure } from '../ownership-claim.ts';
 import { formatLongDuration, phaseLine, refuseNoProject } from '../command-output.ts';
 import { deviceSlotPlatforms, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
@@ -465,7 +465,7 @@ function findWorkspace(cwd: string): Promise<string | null> {
   return findCommandWorkspaceAsync(cwd, repoRootAsync, writeNote);
 }
 
-export function reviveDeps(context: StimContext): ReviveDeps {
+export function reviveDeps(context: StimContext, lexicalStart?: string): ReviveDeps {
   return {
     findWorkspace,
     getProject,
@@ -512,6 +512,7 @@ export function reviveDeps(context: StimContext): ReviveDeps {
           (failed) => {
             error = failed;
           },
+          lexicalStart,
         );
         return result
           ? {
@@ -522,14 +523,19 @@ export function reviveDeps(context: StimContext): ReviveDeps {
             }
           : { ok: false, error };
       }
-      const result = await runAndroidOperation(context, root, {
-        slot,
-        ...(recordedBuild ? { recordedBuild } : {}),
-        ...(installedApp ? { installedApp } : {}),
-        expectedDevice,
-        remote: 'local',
-        ...(configuration ? { variant: configuration } : {}),
-      });
+      const result = await runAndroidOperation(
+        context,
+        root,
+        {
+          slot,
+          ...(recordedBuild ? { recordedBuild } : {}),
+          ...(installedApp ? { installedApp } : {}),
+          expectedDevice,
+          remote: 'local',
+          ...(configuration ? { variant: configuration } : {}),
+        },
+        lexicalStart,
+      );
       return result.ok && result.facts
         ? {
             ok: true,
@@ -548,10 +554,12 @@ export async function reviveInProcess(
     note,
     requestedDevice,
     overrides = {},
+    lexicalStart,
   }: {
     note: (line: string) => void;
     requestedDevice: string | null;
     overrides?: Partial<ReviveDeps>;
+    lexicalStart?: string;
   },
 ): Promise<{ result: ReviveResult; interrupted: number | null }> {
   const { value: result, interrupted } = await runProcessOperation(
@@ -561,7 +569,7 @@ export async function reviveInProcess(
         root,
         note,
         requestedDevice,
-        deps: { ...reviveDeps(context), ...overrides },
+        deps: { ...reviveDeps(context, lexicalStart), ...overrides },
       }).catch((error: unknown) => {
         if (!context.signal.aborted) throw error;
         const claim = claimFailure(error, 'stim revive');
@@ -587,7 +595,8 @@ export function reviveOp(overrides: Partial<ReviveDeps> = {}): Op {
     },
     run: async ({ options: opts }) => {
       const json = Boolean(opts.json);
-      const root = await (overrides.findWorkspace ?? findWorkspace)(process.cwd());
+      const cwd = process.cwd();
+      const root = await (overrides.findWorkspace ?? findWorkspace)(cwd);
       if (!root) {
         refuseNoProject({ json });
         return;
@@ -597,6 +606,7 @@ export function reviveOp(overrides: Partial<ReviveDeps> = {}): Op {
         note: writeNote,
         requestedDevice: process.env.AGENT_DEVICE_BOOT_HOOK_DEVICE_ID || null,
         overrides,
+        lexicalStart: verifiedProjectPwd(cwd),
       });
       if (!result.ok) {
         if (json) console.log(JSON.stringify(result.error));

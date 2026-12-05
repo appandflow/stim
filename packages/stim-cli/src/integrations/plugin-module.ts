@@ -913,10 +913,14 @@ function pluginIosDoctorFor(
   lexicalStart: string,
 ): Pick<ProjectDoctor, 'offloadTargets'> & {
   inspect(context: Parameters<ProjectDoctor['inspect']>[0], deadline: number): Promise<Finding[]>;
+  ranTopLevel(): boolean;
 } {
   let planned: { source: IosPluginSource; plan: Parameters<typeof pluginOffloadTarget>[2] } | null = null;
+  let topLevelRan = false;
   return {
+    ranTopLevel: () => topLevelRan,
     async inspect(context, deadline) {
+      topLevelRan = false;
       if (context.options.platform === 'android') return [];
       return withIosOperationScope(context.options.operation ?? processContext(root), async (scope) => {
         const findings: Finding[] = [];
@@ -924,6 +928,7 @@ function pluginIosDoctorFor(
         try {
           if (late()) return findings;
           let source = await loadPluginIos(plugin, root, scope, lexicalStart, deadline);
+          topLevelRan = true;
           findings.push(...(await source.topLevelDoctor()));
           if (late()) return findings;
           // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- a top-level doctor that ends the worker leaves the iOS checks to a new one
@@ -1029,7 +1034,8 @@ async function topLevelFindings(
 /**
  * The doctor of a plugin project at `root`: `ios`, the plugin serving iOS when the doctor checks iOS, runs its top-level
  * `doctor` and `ios.doctor` in its iOS worker; `android`, the plugin whose module builds Android when the doctor checks
- * Android, runs `android.doctor` in its Android worker, after the top-level `doctor` when no iOS worker ran it;
+ * Android, runs `android.doctor` in its Android worker, after the top-level `doctor` when the iOS worker did not load
+ * and run it;
  * `topLevel`, another plugin selected for the doctor's Android or macOS `operations`, runs its top-level `doctor` in a
  * worker of its own.
  */
@@ -1053,14 +1059,7 @@ export function pluginDoctorFor(
           : []),
         ...(iosDoctor ? await iosDoctor.inspect(context, deadline) : []),
         ...(android && context.options.platform !== 'ios'
-          ? await pluginAndroidDoctor(
-              android,
-              root,
-              lexicalStart,
-              context,
-              deadline,
-              !iosDoctor || context.options.platform === 'android',
-            )
+          ? await pluginAndroidDoctor(android, root, lexicalStart, context, deadline, !iosDoctor?.ranTopLevel())
           : []),
       ];
     },

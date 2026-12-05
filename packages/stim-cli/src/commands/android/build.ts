@@ -102,35 +102,35 @@ async function buildAndroidInScope(
     env: context.env,
     signal: runCancellationSignal(context) ?? context.signal,
   });
-  const integration = await selected.load({ context: settingsContext, settings }, scope);
   const phase = (label: unknown, line: string) => note(phaseLine(label, line));
-  const plan = await resolveAndroidBuildPlan(
-    {
-      settings,
-      settingsContext,
-      env: context.env,
-      easProfile: options.easProfile,
-      variant: options.variant ?? null,
-      buildCache: options.buildCache !== false,
-    },
-    {
-      warn: phase,
-      runtimeKind: integration.runtimeKind,
-      variantProblem: integration.variantProblem,
-      detectExpo: () => integration.isExpo,
-    },
-  );
-  if (!plan.ok) throw Object.assign(new Error(plan.message), plan, { details: { lines: plan.lines } });
+  const loadAndPlan = async () => {
+    const integration = await selected.load({ context: settingsContext, settings }, scope);
+    const plan = await resolveAndroidBuildPlan(
+      {
+        settings,
+        settingsContext,
+        env: context.env,
+        easProfile: options.easProfile,
+        variant: options.variant ?? null,
+        buildCache: options.buildCache !== false,
+      },
+      {
+        warn: phase,
+        runtimeKind: integration.runtimeKind,
+        variantProblem: integration.variantProblem,
+        detectExpo: () => integration.isExpo,
+      },
+    );
+    if (!plan.ok) throw Object.assign(new Error(plan.message), plan, { details: { lines: plan.lines } });
+    return { integration, plan };
+  };
+  const builtIn = selected.androidModulePackage ? null : await loadAndPlan();
   const placement = resolveBuildPlacement(options.remoteBuild);
   if (placement.failure) throw Object.assign(new Error(placement.failure.message), placement.failure);
   if (options.abi !== undefined && !['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64', 'all'].includes(options.abi))
     throw Object.assign(new Error('Android build abi must be arm64-v8a, armeabi-v7a, x86, x86_64 or all.'), {
       code: 'STIM_BAD_ARG',
     });
-  const abi =
-    options.abi === 'all'
-      ? null
-      : (options.abi ?? (plan.plan.build.targetAbiOnly && !plan.plan.build.release ? hostSystemImageArch() : null));
   await ensureWorkspaceStorageSafely(root, { note });
   return withDrainingCancellation(context, context.signal, () =>
     withNativeBuildRun(
@@ -138,6 +138,12 @@ async function buildAndroidInScope(
       root,
       { command: 'build', platform: 'android' },
       async (claim) => {
+        const { integration, plan } = builtIn ?? (await loadAndPlan());
+        const abi =
+          options.abi === 'all'
+            ? null
+            : (options.abi ??
+              (plan.plan.build.targetAbiOnly && !plan.plan.build.release ? hostSystemImageArch() : null));
         await withConfigLockAsync(() => {
           if (!getProject(root)) upsertProject(root, {});
         });

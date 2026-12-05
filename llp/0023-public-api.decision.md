@@ -262,7 +262,8 @@ release like the other two.
   call. For a target the module builds, `stim doctor --platform android`
   runs it, then `android.doctor`, in one Android worker, and a doctor that
   also checks iOS runs it in the iOS worker and only `android.doctor` in the
-  Android worker, so it reports once. Startup and the call have the 30-second limits, and a call that
+  Android worker, so it reports once; when the iOS worker does not load, the
+  Android worker runs it. Startup and the call have the 30-second limits, and a call that
   fails, runs past its limit or returns the wrong shape reports the finding
   `ios.doctor` reports; a module that does not load reports that the plugin
   cannot load. Stim never loads it in a built-in project folder, for a
