@@ -791,7 +791,7 @@ describe('gc marks written by the lane', () => {
       20_000,
     );
 
-    it.each(['due', 'device', 'scope', 'setting', 'keys'] as const)(
+    it.each(['due', 'dirty', 'device', 'scope', 'setting', 'keys'] as const)(
       'normal linked dependencies keep a selected tree when current %s proof changes before execution',
       async (change) => {
         const { root, modules, cache } = await normalLinkedDependencies();
@@ -812,7 +812,10 @@ describe('gc marks written by the lane', () => {
             const mark = readGcMark(root);
             if (!mark?.dependencies) throw new Error('fixture dependency mark missing');
             if (change === 'due') vi.setSystemTime(Date.now() + 2 * day);
-            else if (change === 'keys') mark.dependencies.keys = [];
+            else if (change === 'dirty') {
+              vi.setSystemTime(Date.now() + 20 * 60_000);
+              mark.dirtyAt = new Date().toISOString();
+            } else if (change === 'keys') mark.dependencies.keys = [];
             else {
               const candidate = mark.dependencies.candidates.find(({ path }) => path === modules);
               if (!candidate) throw new Error('fixture dependency candidate missing');

@@ -1,4 +1,5 @@
 import {
+  registryWatch,
   fakeTailscale,
   root,
   calls,
@@ -478,51 +479,56 @@ describe('frames.subscribe', () => {
     expect(await touch('up')).toMatchObject({ result: {} });
   });
 
-  test('ends a control session when its control access is taken away', { skip: !fakeTailscale }, async () => {
-    const lease = controlLease(workspace, 'SIM-1');
-    const port = await startControl();
-    const { id, keyPair } = await pair(port, undefined, true);
-    const client = await returning(port, keyPair);
-    const reader = await authed(port);
-    const begun = await client.request('control.begin', { workspace, platform: 'ios' });
-    const { session } = (begun as { result: { session: string } }).result;
-    let entered = () => {};
-    const locked = new Promise<void>((resolve) => (entered = resolve));
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const barrier = withDirLockTransaction(lease.lock, () => {
-      entered();
-      return held;
-    });
-    let closing: Promise<void> | undefined;
-    try {
-      await locked;
-      await until(() => existsSync(`${toolCalls}.started`));
-      grantDevice(id, capabilitiesFor(false));
-      expect(await client.next()).toMatchObject({ event: 'control-ended', session, reason: 'forbidden' });
-      expect(await reader.request('machine.get')).toMatchObject({ result: expect.any(Object) });
-      expect(existsSync(lease.path)).toBe(true);
-      let closed = false;
-      closing = server!.close().then(() => {
-        closed = true;
-        return undefined;
+  test.each([false, true])(
+    'ends a control session with watch events dropped: %s',
+    { skip: !fakeTailscale },
+    async (dropEvents) => {
+      const lease = controlLease(workspace, 'SIM-1');
+      registryWatch.dropEvents = dropEvents;
+      const port = await startControl();
+      const { id, keyPair } = await pair(port, undefined, true);
+      const client = await returning(port, keyPair);
+      const reader = await authed(port);
+      const begun = await client.request('control.begin', { workspace, platform: 'ios' });
+      const { session } = (begun as { result: { session: string } }).result;
+      let entered = () => {};
+      const locked = new Promise<void>((resolve) => (entered = resolve));
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const barrier = withDirLockTransaction(lease.lock, () => {
+        entered();
+        return held;
       });
-      await Promise.all([client.closed, reader.closed]);
-      await until(() => helperRuns().length === 1);
-      expect(closed).toBe(false);
-      release();
-      await barrier;
-      await closing;
-      forgetServer();
-      expect(existsSync(lease.path)).toBe(false);
-      expect(readClaimSet(`${lease.lock}.claims`)).toMatchObject({ live: [], unresolved: [], orphans: [] });
-      expect(lockCalls().every((args) => args.startsWith('device lock'))).toBe(true);
-    } finally {
-      release();
-      await barrier;
-      await closing;
-    }
-  });
+      let closing: Promise<void> | undefined;
+      try {
+        await locked;
+        await until(() => existsSync(`${toolCalls}.started`));
+        grantDevice(id, capabilitiesFor(false));
+        expect(await client.next()).toMatchObject({ event: 'control-ended', session, reason: 'forbidden' });
+        expect(await reader.request('machine.get')).toMatchObject({ result: expect.any(Object) });
+        expect(existsSync(lease.path)).toBe(true);
+        let closed = false;
+        closing = server!.close().then(() => {
+          closed = true;
+          return undefined;
+        });
+        await Promise.all([client.closed, reader.closed]);
+        await until(() => helperRuns().length === 1);
+        expect(closed).toBe(false);
+        release();
+        await barrier;
+        await closing;
+        forgetServer();
+        expect(existsSync(lease.path)).toBe(false);
+        expect(readClaimSet(`${lease.lock}.claims`)).toMatchObject({ live: [], unresolved: [], orphans: [] });
+        expect(lockCalls().every((args) => args.startsWith('device lock'))).toBe(true);
+      } finally {
+        release();
+        await barrier;
+        await closing;
+      }
+    },
+  );
 
   test.skipIf(!fakeTailscale)(
     'streams the phone its workspace leases through the adb helper, and never another workspace or an emulator',

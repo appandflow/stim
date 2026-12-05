@@ -287,6 +287,14 @@ test('a worktree from the Claude Code hook is left with ExitWorktree remove; oth
   }
 });
 
+test('the rendered worktree guides carry the warm safety instructions', () => {
+  for (const guide of [renderTopic('agent'), renderSection('lifecycle', 'worktrees')]) {
+    expect(guide).toContain('Wait for warm to exit successfully (exit code 0)');
+    expect(guide).toMatch(/Concurrent\s+writes to the destination are unsafe/);
+  }
+  expect(renderSection('lifecycle', 'worktrees')).toMatch(/--refresh.*WRITES TO THE SOURCE CHECKOUT/s);
+});
+
 test('AVD claim recovery requires checking native processes and keeping incomplete ownership', () => {
   const body = renderSection('errors', 'STIM_CLAIM_REFUSED');
   expect(body).toContain('~/.stim/avd-locks');
