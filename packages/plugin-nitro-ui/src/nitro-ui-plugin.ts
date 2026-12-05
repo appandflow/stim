@@ -11,6 +11,7 @@ const PREPARE_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 25_000;
 const REASON_LENGTH = 300;
+const MIN_XCODE = 27;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -99,7 +100,13 @@ async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv): Promise
     (ran.stderr.trim() || ran.stdout.trim()).replace(/\s+/g, ' ').slice(0, REASON_LENGTH) ||
     `it exited with ${ran.code ?? 'a signal'}`;
   const found = await bunVersion(host, bun);
-  throw new Error(`nitro-ui prepare with Bun ${found?.version ?? '(version unknown)'} at ${bun} failed: ${said}`);
+  const fix =
+    found && !found.jsonc
+      ? `this Bun has no Bun.JSONC; install a newer one with ${BUN_INSTALL} and put it first on PATH`
+      : 'stim doctor --platform ios checks the setup';
+  throw new Error(
+    `nitro-ui prepare with Bun ${found?.version ?? '(version unknown)'} at ${bun} failed: ${said}; ${fix}`,
+  );
 }
 
 function bundleId(project: string): string | null {
@@ -172,7 +179,8 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
         return null;
       return {
         message: `A NitroUI app builds the scheme app.json names (${own}) in the Debug or Release configuration.`,
-        remedy: 'Drop --scheme, and pass --configuration Debug or Release.',
+        remedy:
+          'Drop --scheme and --configuration, or pass Debug or Release; unset the ios.scheme and ios.configuration settings with stim settings unset when they hold other values.',
       };
     },
     bundleId: (root) => bundleId(iosConfig(root).project),
@@ -212,7 +220,8 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
         return { app: null, diagnostics: [firstLine(problem)] };
       }
     },
-    doctor: () => [
+    doctor: async () => [
+      ...(await xcodeProblem(host)),
       {
         level: 'note',
         title: 'NitroUI application',
@@ -222,6 +231,30 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
       },
     ],
   };
+}
+
+/** A finding when the selected Xcode is older than 27, which NitroUI 0.3.0 needs for its Swift tools 6.4 packages. */
+async function xcodeProblem(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {
+  const xcodebuild = onPath('xcodebuild', process.env);
+  let version: string | undefined;
+  try {
+    const ran = xcodebuild ? await host.exec(xcodebuild, ['-version'], { timeoutMs: PROBE_TIMEOUT_MS }) : null;
+    version = ran?.code === 0 ? /^Xcode (\d+(?:\.\d+)*)/m.exec(ran.stdout)?.[1] : undefined;
+  } catch {
+    host.signal.throwIfAborted();
+  }
+  if (version && Number(version.split('.')[0]) >= MIN_XCODE) return [];
+  return [
+    {
+      code: 'nitro-ui-xcode',
+      level: 'cost',
+      title: `NitroUI needs Xcode ${MIN_XCODE} or newer`,
+      detail: version
+        ? `The selected Xcode is ${version}; NitroUI's Swift packages declare Swift tools 6.4.`
+        : 'xcodebuild -version did not report an Xcode version.',
+      fix: `Install Xcode ${MIN_XCODE} and select it with sudo xcode-select -s /Applications/Xcode.app`,
+    },
+  ];
 }
 
 async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {

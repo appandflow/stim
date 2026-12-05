@@ -85,9 +85,10 @@ beforeEach(() => {
   bun('1.3.13', true);
   writeFileSync(
     join(bin, 'xcodebuild'),
-    `#!/bin/sh\nfor arg; do [ "$arg" = -showBuildSettings ] && exec cat "${join(root, 'settings.json')}"; done\nexit 1\n`,
+    `#!/bin/sh\n[ "$1" = -version ] && exec cat "${join(root, 'xcode-version')}"\nfor arg; do [ "$arg" = -showBuildSettings ] && exec cat "${join(root, 'settings.json')}"; done\nexit 1\n`,
   );
   chmodSync(join(bin, 'xcodebuild'), 0o755);
+  writeFileSync(join(root, 'xcode-version'), 'Xcode 27.1\nBuild version 27A9275\n');
   process.env.PATH = `relative-bin:${bin}:/usr/bin:/bin`;
   mkdirSync(join(app, 'relative-bin'));
   writeFileSync(join(app, 'relative-bin', 'bun'), '#!/bin/sh\nexit 3\n');
@@ -152,7 +153,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     [
       'a Bun too old for prepare',
       () => bun('1.3.3', false, `echo "undefined is not an object (evaluating 'Bun.JSONC.parse')" >&2; exit 1`),
-      "nitro-ui prepare with Bun 1.3.3 at <bin>/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse')",
+      "nitro-ui prepare with Bun 1.3.3 at <bin>/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse'); this Bun has no Bun.JSONC; install a newer one",
     ],
     [
       'no nitro-ui-cli installed',
@@ -241,6 +242,13 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     expect(await ios().bundleId?.(app)).toBe('com.example.shop');
     pbxproj('com.example.shop', 'com.example.shop.tests');
     expect(await ios().bundleId?.(app)).toBeNull();
+  });
+
+  test('the iOS doctor names an Xcode older than the one NitroUI needs', async () => {
+    const codes = async () => ((await ios().doctor?.()) ?? []).flatMap((finding) => finding.code ?? []);
+    expect(await codes()).toEqual([]);
+    writeFileSync(join(root, 'xcode-version'), 'Xcode 26.4\nBuild version 17E192\n');
+    expect(await codes()).toEqual(['nitro-ui-xcode']);
   });
 
   const doctor = async () => (await createProjectPlugin(host()).doctor?.()) ?? [];
