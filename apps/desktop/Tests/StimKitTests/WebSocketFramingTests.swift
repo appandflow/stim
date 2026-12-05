@@ -109,6 +109,7 @@ struct WebSocketFramingTests {
   private let listener: NWListener
   private var connections: [NWConnection] = []
   private let answers: Bool
+  private(set) var framesAfterUpgrade = 0
 
   init(answers: Bool) throws {
     self.answers = answers
@@ -142,6 +143,7 @@ struct WebSocketFramingTests {
       MainActor.assumeIsolated {
         guard let self, let data, error == nil, !done else { return }
         guard var head else {
+          self.framesAfterUpgrade += 1
           if self.answers { connection.send(content: Data([0x8A, 0x00]), completion: .idempotent) }
           return self.read(connection, head: nil)
         }
@@ -189,7 +191,8 @@ struct WebSocketFramingTests {
       if case .closed(let description, _, _) = $0 { closed = description }
     }
     defer { stream.close() }
-    try await Task.sleep(for: .milliseconds(3500))
+    for _ in 0..<200 where closed == nil && peer.framesAfterUpgrade < 3 { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(peer.framesAfterUpgrade >= 3)
     #expect(closed == nil)
   }
 }
