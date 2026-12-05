@@ -101,8 +101,9 @@ carried ones is removed.
 
 The `target/` rule is data: an output a project type declares with a
 `notCopied` reason is left out beside its `beside` files, when the project
-there declares one of the type's `packageDependencies` if it names any, or
-when it holds one of its `ownedEntries`. A project plugin's manifest declares it (LLP 0023,
+there declares one of the type's `packageDependencies` if it names any (a
+`package.json` that cannot be read counts as declaring one), or when it holds
+one of its `ownedEntries`. A project plugin's manifest declares it (LLP 0023,
 Project plugin manifest data), as the `exact` plugin's does for an
 Exact app's `target/`, read from each plugin `plugins` turns on and, for
 every plugin of this repository, installed or not, from Stim's copy in

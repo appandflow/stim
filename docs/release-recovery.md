@@ -155,12 +155,10 @@ step 5 when npm already has its `0.0.0` placeholder.
 
    ```bash
    npm whoami
-   for name in exact godot; do
-     mkdir -p "/tmp/plugin-$name-placeholder"
-     printf '{"name":"@stim-cli/plugin-%s","version":"0.0.0","description":"Placeholder that reserves the name; the first release is 1.0.0.","license":"MIT","repository":{"type":"git","url":"git+https://github.com/appandflow/stim.git","directory":"packages/plugin-%s"}}\n' "$name" "$name" > "/tmp/plugin-$name-placeholder/package.json"
-   done
-   (cd /tmp/plugin-exact-placeholder && npm publish --access public --otp <code>)
-   (cd /tmp/plugin-godot-placeholder && npm publish --access public --otp <another code>)
+   name=<name>
+   mkdir -p "/tmp/plugin-$name-placeholder"
+   printf '{"name":"@stim-cli/plugin-%s","version":"0.0.0","description":"Placeholder that reserves the name; the first release is 1.0.0.","license":"MIT","repository":{"type":"git","url":"git+https://github.com/appandflow/stim.git","directory":"packages/plugin-%s"}}\n' "$name" "$name" > "/tmp/plugin-$name-placeholder/package.json"
+   (cd "/tmp/plugin-$name-placeholder" && npm publish --access public --otp <code>)
    ```
 
 5. On each package's npm page (Settings, Trusted publisher), add GitHub
@@ -178,8 +176,7 @@ step 5 when npm already has its `0.0.0` placeholder.
 7. Deprecate each placeholder so installs never pick it:
 
    ```bash
-   npm deprecate '@stim-cli/plugin-exact@0.0.0' 'placeholder; install 1.0.0 or later' --otp <code>
-   npm deprecate '@stim-cli/plugin-godot@0.0.0' 'placeholder; install 1.0.0 or later' --otp <another code>
+   npm deprecate "@stim-cli/plugin-<name>@0.0.0" 'placeholder; install 1.0.0 or later' --otp <code>
    ```
 
 ## Provenance publish rejected (E422)
