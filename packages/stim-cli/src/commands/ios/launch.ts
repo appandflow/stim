@@ -55,6 +55,7 @@ import {
 import { errorDiagnostics } from '../../diagnostics/error-diagnostics.ts';
 import type { HostedLaunchLogs } from '../../device-host/hosted-logs-sync.ts';
 import { deviceLogReadinessWait } from '../../daemon/client.ts';
+import { shellQuoted } from '../../workspace/git.ts';
 
 interface VerifyIosRunArgs {
   operation?: StimContext;
@@ -898,12 +899,13 @@ function launchFailureRemedy(
   bundleId: string,
   logFile: string,
   reason: string | undefined,
+  launchArguments: readonly string[],
 ): string {
   if (remoteDevice) return remoteDevice.failureRemedy();
   if (reason && /system shell .*probably crashed/.test(reason)) {
     return `SpringBoard, the simulator's system shell, is not running, and only a reboot brings it back. Run \`stim stop\`, then \`stim ios\` again. Repeated crashes leave SpringBoard reports in ~/Library/Logs/DiagnosticReports.`;
   }
-  return `If the simulator timed out, run \`stim doctor --platform ios\` and resolve any reported host memory pressure before retrying. Otherwise run \`xcrun simctl launch --terminate-running-process --console ${udid} ${bundleId}\` to see what the app reports, and check ${logFile}.`;
+  return `If the simulator timed out, run \`stim doctor --platform ios\` and resolve any reported host memory pressure before retrying. Otherwise run \`${['xcrun simctl launch --terminate-running-process --console', udid, bundleId, ...launchArguments.map(shellQuoted)].join(' ')}\` to see what the app reports, and check ${logFile}.`;
 }
 
 export async function finishIosRun({
@@ -1290,7 +1292,7 @@ export async function finishIosRun({
       return fail({
         code: launched.code || 'STIM_LAUNCH_FAILED',
         message: launched.reason,
-        remedy: launchFailureRemedy(remoteDevice, udid, bundleId!, logFile, launched.reason),
+        remedy: launchFailureRemedy(remoteDevice, udid, bundleId!, logFile, launched.reason, runtime.launchArguments),
         build: { ...buildFailure, appPath, bundleId },
       });
     }

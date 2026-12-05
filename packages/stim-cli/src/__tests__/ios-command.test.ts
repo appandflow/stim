@@ -11732,11 +11732,8 @@ describe('registered iOS project recipes', () => {
     },
   );
 
-  test('a process runtime passes its launch arguments to simctl launch and the launch record keeps them', async () => {
-    nativeProject();
-    compiler();
-    const launchArguments = ['-DevServerURL', 'http://localhost:8081'];
-    const projectRegistry = createProjectRegistry([
+  function processRuntimeRegistry(launchArguments: string[]) {
+    return createProjectRegistry([
       ...projectIntegrations.filter((provider) => provider.id !== 'native-xcode'),
       {
         ...nativeIosFixture,
@@ -11760,13 +11757,37 @@ describe('registered iOS project recipes', () => {
         },
       },
     ]);
+  }
+
+  test('a process runtime passes its launch arguments to simctl launch and the launch record keeps them', async () => {
+    nativeProject();
+    compiler();
+    const launchArguments = ['-DevServerURL', 'http://localhost:8081'];
     const result = await run(
       { configuration: 'Debug', json: true },
-      { projectRegistry, readBundleId, readBundleExecutable },
+      { projectRegistry: processRuntimeRegistry(launchArguments), readBundleId, readBundleExecutable },
     );
     expect(result.exitCode).toBe(null);
     expect(result.calls.args.launchIosApp).toMatchObject({ bundleId: 'org.example.native', launchArguments });
     expect(readWorkspaceLaunches(root).ios).toMatchObject({ runtime: 'process', launchArguments });
+  });
+
+  test('a failed launch with launch arguments prints a console retry that passes them', async () => {
+    nativeProject();
+    compiler();
+    const result = await run(
+      { configuration: 'Debug', json: true },
+      {
+        projectRegistry: processRuntimeRegistry(['-DevServerURL', "it's here"]),
+        readBundleId,
+        readBundleExecutable,
+        launchIosApp: () => ({ failed: true, reason: 'simctl launch failed' }),
+      },
+    );
+    expect(result.exitCode).toBe(1);
+    expect(parseFirst(result.logs).remedy).toContain(
+      `--console ${UDID} org.example.native -DevServerURL 'it'\\''s here'\``,
+    );
   });
 
   test('a recipe refusing fresh materialization cleans its owned copy and never installs', async () => {

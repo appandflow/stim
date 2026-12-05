@@ -434,15 +434,22 @@ describe('android: install and launch', () => {
     ]);
   });
 
-  test('launch extras refuse the launch when only monkey, which cannot pass them, could start the app', async () => {
-    const exec = recordingExec({ outputs: { 'resolve-activity': 'No activity found\n' } });
+  test.each([
+    [
+      'the app has no launcher activity',
+      { outputs: { 'resolve-activity': 'No activity found\n' } },
+      /targets.android.launch.extras/,
+    ],
+    ['the launcher lookup fails', { fail: 'resolve-activity' }, /adb -s emulator-5554 shell true/],
+  ])('launch extras refuse the launch when %s, since monkey cannot pass them', async (_case, execOptions, remedy) => {
+    const exec = recordingExec(execOptions);
     const result: LaunchResult = await launchAndroidReleaseApp(
       { serial: 'emulator-5554', packageName: 'com.example.app', launchExtras: { K: 'v' } },
       { exec },
     );
     expect(result).toMatchObject({ failed: true, code: LAUNCH_ERROR });
     expect(result.reason).toMatch(/monkey cannot pass the launch extras K/);
-    expect(result.remedy).toMatch(/targets.android.launch.extras/);
+    expect(result.remedy).toMatch(remedy);
     expect(exec.calls.some((call) => call.includes('monkey'))).toBe(false);
   });
 

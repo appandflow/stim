@@ -599,7 +599,11 @@ function parseResolvedActivity(text: unknown): string | null {
   return null;
 }
 
-async function resolveLaunchActivity(serial: string, packageName: string, { exec = null }: ExecOpt = {}) {
+async function resolveLaunchActivity(
+  serial: string,
+  packageName: string,
+  { exec = null }: ExecOpt = {},
+): Promise<{ component: string | null; error?: string }> {
   const e = exec || getExecutor();
   try {
     const out = await e.runFileAsync(
@@ -618,9 +622,9 @@ async function resolveLaunchActivity(serial: string, packageName: string, { exec
       ],
       ADB_SHELL_OPTIONS,
     );
-    return parseResolvedActivity(out);
-  } catch {
-    return null;
+    return { component: parseResolvedActivity(out) };
+  } catch (err) {
+    return { component: null, error: describe(err) };
   }
 }
 
@@ -867,7 +871,7 @@ export async function launchAndroidApp(
     devClientNote = `${opened.reason}; fell back to the launcher activity`;
   }
 
-  const component = await resolveLaunchActivity(serial, packageName, { exec: e });
+  const { component } = await resolveLaunchActivity(serial, packageName, { exec: e });
   if (component) {
     try {
       await e.runFileAsync(
@@ -913,7 +917,7 @@ export async function launchAndroidReleaseApp(
   const e = exec || getExecutor();
   const { stopOnStart = false, ...restart } = await stopRunningAndroidApp(serial, packageName, e);
   if (restart.failed) return restart;
-  const component = await resolveLaunchActivity(serial, packageName, { exec: e });
+  const { component, error: lookupError } = await resolveLaunchActivity(serial, packageName, { exec: e });
   const extras = Object.entries(launchExtras);
   if (component) {
     try {
@@ -942,14 +946,23 @@ export async function launchAndroidReleaseApp(
       };
     }
   }
-  if (extras.length)
-    return {
-      failed: true,
-      code: LAUNCH_ERROR,
-      reason: `Could not launch ${packageName} on ${serial}: no launcher activity resolved, and monkey cannot pass the launch extras ${extras.map(([name]) => name).join(', ')}`,
-      remedy:
-        'Give the app an activity with the MAIN action and the LAUNCHER category, or remove targets.android.launch.extras from the plugin manifest, then run `stim android` again.',
-    };
+  if (extras.length) {
+    const names = extras.map(([name]) => name).join(', ');
+    return lookupError
+      ? {
+          failed: true,
+          code: LAUNCH_ERROR,
+          reason: `Could not launch ${packageName} on ${serial}: the launcher activity lookup failed (${lookupError}), and monkey cannot pass the launch extras ${names}`,
+          remedy: `Check that the emulator answers (\`adb -s ${serial} shell true\`), then run \`stim android\` again.`,
+        }
+      : {
+          failed: true,
+          code: LAUNCH_ERROR,
+          reason: `Could not launch ${packageName} on ${serial}: no launcher activity resolved, and monkey cannot pass the launch extras ${names}`,
+          remedy:
+            'Give the app an activity with the MAIN action and the LAUNCHER category, or remove targets.android.launch.extras from the plugin manifest, then run `stim android` again.',
+        };
+  }
   try {
     await launchAndroidWithMonkey(serial, packageName, stopOnStart, e);
     return { ok: true, mode: 'monkey', ...restart };
