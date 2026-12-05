@@ -1235,6 +1235,7 @@ describe('linked worktree sweep classification', () => {
   test.each([
     ['dirty', linked({ porcelain: ['?? notes.txt'], merge: merged() }), 'dirty'],
     ['pinned', linked({ pinned: true, merge: merged() }), 'pinned'],
+    ['with submodules', linked({ submodules: true, merge: merged(true) }), 'submodules'],
     [
       'not merged',
       linked({ merge: { merged: false, unknown: false, detail: 'not merged into origin/main' } }),

@@ -466,6 +466,8 @@ test('the agent guide routes each situation to a topic or section that renders',
   expect(agent).toContain('stim guide agent react-native');
   expect(agent).toContain('stim guide lifecycle exact-ios');
   expect(agent).toContain('stim guide macos');
+  expect(agent).toContain('stim guide lifecycle hosted-ios');
+  expect(agent).toContain('stim guide lifecycle hosted-android');
   expect(agent).not.toContain('stim start');
   expect(renderSection('agent', 'react-native')).toContain('stim start');
 });
