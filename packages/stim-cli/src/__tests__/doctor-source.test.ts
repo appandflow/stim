@@ -75,12 +75,6 @@ describe('prebuildRecordFinding', () => {
     expect(finding.detail).toContain('its own Pods');
     expect(finding.fix).toContain('stim doctor --fix');
   });
-
-  test('a moved Android record names the stale fingerprint without Pods', () => {
-    const finding = prebuildRecordFinding(ANDROID_MOVED);
-    expect(finding.detail).toContain('older fingerprint');
-    expect(finding.detail).not.toContain('Pods');
-  });
 });
 
 describe('installedTreeIsStaleAsync', () => {

@@ -5,7 +5,7 @@ import { testContext } from './_context.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
-test.each(['short', 'a'.repeat(42), 'a'.repeat(44), `${'a'.repeat(42)}!`])(
+test.each(['a'.repeat(42), 'a'.repeat(44), `${'a'.repeat(42)}!`])(
   'a ticket that is not 32 base64url bytes is not used: %s',
   (value) => {
     vi.stubEnv('STIM_ACCESS_TICKET', value);

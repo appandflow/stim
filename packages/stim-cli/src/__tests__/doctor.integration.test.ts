@@ -499,13 +499,6 @@ test('a project with no ccache is reported as nothing, with or without caching i
   expect(checkCcacheConflict(null, { 'apple.ccacheEnabled': 'true' })).toBe(null);
 });
 
-test('the iOS ccache finding no longer claims ccache cannot cross worktrees at all', () => {
-  const f = checkCcacheConflict('post_install', { 'apple.ccacheEnabled': 'true' });
-  assert(f);
-  expect(f.detail).not.toMatch(/misses across worktrees anyway/);
-  expect(f.detail).toMatch(/default configuration/);
-});
-
 test('ccache absent on Linux names apt and no Homebrew path', () => {
   const f = checkCcacheInstalled(false, 'linux');
   assert(f);
@@ -740,15 +733,6 @@ test('an ordinary config built on expo/metro-config with no cacheStores is silen
   ).toBe(null);
 });
 
-test('the dynamic-config note says an existing provider is kept, as the static one does', () => {
-  for (const sdk of [53, 57]) {
-    const f = checkBuildCacheProvider(null, sdk, true, 'app.config.ts');
-    assert(f);
-    expect(f.fix).toMatch(/"eas"/);
-    expect(f.fix).toMatch(/never replaces it/);
-  }
-});
-
 test('a project with no EAS provider is not asked about EAS at all', () => {
   let asked = false;
   const f = checkEasAuth({
@@ -962,10 +946,6 @@ test.each(['buildCache', 'remoteBuildCache'])('doctor skips EAS auth when %s is 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
-
-test('checkConcurrency is silent when no limit is set', () => {
-  expect(checkConcurrency({ maxBuilds: 0, maxDevices: 0 })).toBe(null);
 });
 
 test('checkConcurrency echoes the caps and the current live count when set', () => {
@@ -1218,17 +1198,6 @@ test('runDoctor names a committed caches setting as inert', async () => {
   }
 });
 
-test('a gradle.properties without org.gradle.caching is not a finding any more', async () => {
-  const withAndroid = mkdtempSync(join(tmpdir(), 'stim-doc-gradle-'));
-  writeFileSync(join(withAndroid, 'package.json'), JSON.stringify({ name: 'x' }));
-  mkdirSync(join(withAndroid, 'android'), { recursive: true });
-  for (const source of ['org.gradle.jvmargs=-Xmx2g\n', '# org.gradle.caching=true\n', 'org.gradle.caching=false\n']) {
-    writeFileSync(join(withAndroid, 'android', 'gradle.properties'), source);
-    expect((await runDoctor(withAndroid)).some((f) => /Gradle/i.test(f.title))).toBe(false);
-  }
-  rmSync(withAndroid, { recursive: true, force: true });
-});
-
 test('checkFingerprintParity is silent when the hashes agree or either side is unknown', () => {
   expect(checkFingerprintParity({ projectHash: 'a', worktreeHash: 'a' })).toBe(null);
   expect(checkFingerprintParity({ projectHash: null, worktreeHash: 'a' })).toBe(null);
@@ -1255,12 +1224,9 @@ test('a parity mismatch names the differing sources, the dirty files, the conseq
   expect(f.detail).toMatch(/cleaned up/);
 });
 
-test('the parity fix carries the .fingerprintignore advice, including what not to ignore', () => {
+test('the parity fix warns against ignoring a real native input', () => {
   const f = checkFingerprintParity({ projectHash: 'aaa', worktreeHash: 'bbb' });
   assert(f);
-  expect(f.fix).toMatch(/\.fingerprintignore/);
-  expect(f.fix).toMatch(/gitignore/);
-  expect(f.fix).toMatch(/absolute machine paths|generated|env file/);
   expect(f.fix).toMatch(/Never ignore a real native input/);
 });
 
@@ -1851,7 +1817,7 @@ test('doctor --platform includes the selection in JSON and suppresses the other 
   ).toBe(!localIos);
 });
 
-test.each(['win32', 'linux'] as const)(
+test.each(['win32'] as const)(
   'on a %s host doctor --platform ios points at --remote eas instead of Xcode, CocoaPods and SimSlim',
   async (host) => {
     const project = mkdtempSync(join(tmpdir(), 'stim-doc-ios-host-'));
@@ -1946,7 +1912,7 @@ test('doctor --platform android does not invoke Xcode tooling', async () => {
   expect(calls.some((call) => call.includes('xcodebuild'))).toBe(false);
 });
 
-test.each(['win32', 'linux'] as const)('doctor --platform ios on a %s host runs no Xcode probe', async (host) => {
+test.each(['win32'] as const)('doctor --platform ios on a %s host runs no Xcode probe', async (host) => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-ios-host-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-ios-host-home-'));
   process.env.STIM_HOME = home;

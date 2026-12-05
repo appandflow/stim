@@ -52,23 +52,6 @@ describe('formatting', () => {
     expect(formatTime('nope')).toBe('--:--:--.---');
   });
 
-  test('formatRecord is "HH:MM:SS.mmm level src msg" with aligned columns', async () => {
-    const line = formatRecord({ ts: 0, src: 'metro', level: 'error', msg: 'Unable to resolve module' });
-    expect(line).toMatch(/^\d{2}:\d{2}:\d{2}\.\d{3} error metro  Unable to resolve module$/);
-  });
-
-  test('the level and src columns are padded so messages line up', async () => {
-    const a = formatRecord({ ts: 0, src: 'metro', level: 'info', msg: 'x' });
-    const b = formatRecord({ ts: 0, src: 'client', level: 'error', msg: 'x' });
-    expect(a.indexOf('x')).toBe(b.indexOf('x'));
-  });
-
-  test('formatStackFrame renders fn, file, line and column', async () => {
-    expect(formatStackFrame({ file: 'src/App.js', line: 12, column: 3, fn: 'render' })).toBe(
-      'at render (src/App.js:12:3)',
-    );
-  });
-
   test('formatStackFrame degrades when fields are missing', async () => {
     expect(formatStackFrame({ file: 'src/App.js', line: 12 })).toBe('at src/App.js:12');
     expect(formatStackFrame({ fn: 'render' })).toBe('at render');

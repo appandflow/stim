@@ -91,6 +91,22 @@ test.each([
   });
 });
 
+test.each([
+  'patch-package --patch-dir "vendor patches',
+  'cd vendor\npatch-package --patch-dir custom-patches',
+  '(patch-package --patch-dir custom-patches)',
+  'patch-package --reverse',
+  'patch-package --patch-dir --reverse',
+  'patch-package --patch-dir "--reverse"',
+  'patch-package --patch-dir vendor*',
+  'patch-package --patch-dir vendor-patches>patch.log',
+])('an unsupported patch-package invocation is uncertain: %s', (postinstall) => {
+  const root = project({ 'package.json': JSON.stringify({ scripts: { postinstall } }) });
+  expect(patches({ project: root, install: root })).toMatchObject({
+    uncertain: expect.stringContaining('patch-package'),
+  });
+});
+
 test('Windows does not treat ; as a command separator around patch-package', () => {
   const root = project({
     'package.json': JSON.stringify({ scripts: { postinstall: 'patch-package; npm run setup' } }),
