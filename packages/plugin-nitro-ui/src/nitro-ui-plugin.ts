@@ -12,6 +12,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 const SETTINGS_TIMEOUT_MS = 25_000;
 const REASON_LENGTH = 300;
 const MIN_XCODE = 27;
+const JSONC_BUN = [1, 3, 6];
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -63,16 +64,18 @@ function nitroCli(root: string): string | null {
 }
 
 /**
- * The Bun version at `bun`, and whether it has `Bun.JSONC`, which nitro-ui-cli 0.3.0's `prepare` calls and older Bun
- * releases lack ("undefined is not an object (evaluating 'Bun.JSONC.parse')"). Null when it does not run.
+ * The Bun version at `bun`, and whether it has `Bun.JSONC`, which nitro-ui-cli 0.3.0's `prepare` calls and Bun releases
+ * before 1.3.6 lack ("undefined is not an object (evaluating 'Bun.JSONC.parse')"). Null when it does not run. Only
+ * `--version` runs: any other Bun invocation reads the project's bunfig.toml and runs its `preload` scripts.
  */
 async function bunVersion(host: ProjectPluginHost, bun: string): Promise<{ version: string; jsonc: boolean } | null> {
   try {
-    const ran = await host.exec(bun, ['-e', 'console.log(Bun.version, typeof Bun.JSONC?.parse)'], {
-      timeoutMs: PROBE_TIMEOUT_MS,
-    });
-    const [version, jsonc] = ran.stdout.trim().split(' ');
-    return ran.code === 0 && version ? { version, jsonc: jsonc === 'function' } : null;
+    const ran = await host.exec(bun, ['--version'], { timeoutMs: PROBE_TIMEOUT_MS });
+    const version = ran.code === 0 ? ran.stdout.trim() : '';
+    const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(version)?.slice(1).map(Number);
+    if (!parts) return null;
+    const differs = parts.findIndex((part, index) => part !== JSONC_BUN[index]);
+    return { version, jsonc: differs === -1 || (parts[differs] ?? 0) > (JSONC_BUN[differs] ?? 0) };
   } catch {
     host.signal.throwIfAborted();
     return null;

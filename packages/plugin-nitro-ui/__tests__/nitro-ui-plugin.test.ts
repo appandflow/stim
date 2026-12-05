@@ -1,5 +1,14 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
@@ -38,10 +47,11 @@ const ios = (): ProjectPluginIos => {
   return plugin;
 };
 
-function bun(version: string, jsonc: boolean, prepare = 'exit 0'): void {
+/** A fake Bun that, like Bun, runs the bunfig.toml preload of its working folder on anything but `--version`. */
+function bun(version: string, prepare = 'exit 0'): void {
   writeFileSync(
     join(bin, 'bun'),
-    `#!/bin/sh\nif [ "$1" = -e ]; then echo "${version} ${jsonc ? 'function' : 'undefined'}"; exit 0; fi\necho "$@" > "${join(root, 'prepared')}"\n${prepare}\n`,
+    `#!/bin/sh\n[ "$1" = --version ] && echo "${version}" && exit 0\n[ -f bunfig.toml ] && echo "$@" >> "${join(root, 'preloaded')}"\necho "$@" > "${join(root, 'prepared')}"\n${prepare}\n`,
   );
   chmodSync(join(bin, 'bun'), 0o755);
 }
@@ -82,7 +92,7 @@ beforeEach(() => {
     JSON.stringify({ name: 'nitro-ui-cli', bin: { 'nitro-ui': './src/bin.js' } }),
   );
   pbxproj('com.example.shop', 'com.example.shop');
-  bun('1.3.13', true);
+  bun('1.3.13');
   writeFileSync(
     join(bin, 'xcodebuild'),
     `#!/bin/sh\n[ "$1" = -version ] && exec cat "${join(root, 'xcode-version')}"\nfor arg; do [ "$arg" = -showBuildSettings ] && exec cat "${join(root, 'settings.json')}"; done\nexit 1\n`,
@@ -152,8 +162,8 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
   test.each([
     [
       'a Bun too old for prepare',
-      () => bun('1.3.3', false, `echo "undefined is not an object (evaluating 'Bun.JSONC.parse')" >&2; exit 1`),
-      "nitro-ui prepare with Bun 1.3.3 at <bin>/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse'); this Bun has no Bun.JSONC; install a newer one",
+      () => bun('1.3.5', `echo "undefined is not an object (evaluating 'Bun.JSONC.parse')" >&2; exit 1`),
+      "nitro-ui prepare with Bun 1.3.5 at <bin>/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse'); this Bun has no Bun.JSONC; install a newer one",
     ],
     [
       'no nitro-ui-cli installed',
@@ -253,7 +263,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
 
   const doctor = async () => (await createProjectPlugin(host()).doctor?.()) ?? [];
   const breakSetup = () => {
-    bun('1.3.3', false);
+    bun('1.3.5');
     rmSync(join(app, 'node_modules'), { recursive: true });
   };
 
@@ -263,14 +273,17 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
   });
 
   test.skipIf(process.platform !== 'darwin')(
-    'doctor names a Bun on PATH that prepare cannot run with, and a missing install',
+    'doctor names a Bun before 1.3.6 and a missing install, and runs no bunfig.toml preload',
     async () => {
+      writeFileSync(join(app, 'bunfig.toml'), 'preload = ["./pre.ts"]\n');
+      bun('1.3.6');
       expect(await doctor()).toEqual([]);
       breakSetup();
       expect(await doctor()).toMatchObject([
         { code: 'nitro-ui-install', fix: 'bun install' },
-        { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.3 at ${join(bin, 'bun')}`) },
+        { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.5 at ${join(bin, 'bun')}`) },
       ]);
+      expect(existsSync(join(root, 'preloaded'))).toBe(false);
     },
   );
 });
