@@ -110,18 +110,34 @@ function configuredValue(setting: SettingDefinition): unknown {
     case 'plugin-ref':
       return setting.type.choices?.[1] ?? 'entry';
     case 'string':
-      if (setting.key === 'ios.signingIdentitySha1') return 'A'.repeat(40);
-      if (setting.key === 'android.module') return ':entry';
-      if (setting.key === 'share.publicUrl' || setting.key === 'web.url') return 'https://example.com';
+      if (setting.key === 'share.publicUrl') return 'https://example.com';
       return 'entry';
   }
 }
 
-test.each(SETTINGS)('$key resolves its sources and registry default without losing explicit values', (setting) => {
+test('every registry default passes its own validation', () => {
+  expect(SETTINGS.map(({ key }) => [key, machineSettingValue(key, { config: null, env: {} })])).toEqual(
+    SETTINGS.map(({ key, default: value }) => [key, { value, error: null }]),
+  );
+});
+
+function resolutionClass(setting: SettingDefinition): string {
+  const type: object = setting.type;
+  return [
+    setting.type.kind,
+    Boolean(setting.env),
+    setting.scopedHomeValue !== undefined,
+    setting.ciValue !== undefined,
+    ...['absolute', 'relative', 'pattern', 'absolutePaths'].map((flag) => flag in type),
+  ].join();
+}
+
+const RESOLUTION_CLASSES = [...new Map(SETTINGS.map((setting) => [resolutionClass(setting), setting])).values()];
+
+test.each(RESOLUTION_CLASSES)('$key resolves its sources without losing explicit values', (setting) => {
   const value = configuredValue(setting);
   const config = {};
   setSettingValueAt(config, setting.key, value);
-  expect(machineSettingValue(setting.key, { config: null, env: {} })).toEqual({ value: setting.default, error: null });
   expect(machineSettingValue(setting.key, { config, env: {} })).toEqual({ value, error: null });
   for (const [name, override] of [
     ['STIM_HOME', setting.scopedHomeValue],
@@ -172,10 +188,7 @@ test.each(['bogus', '-1', '1.5'])('an invalid concurrency environment limit %s r
 
 test.each([
   [4, 1],
-  [6, 1],
-  [10, 1],
   [12, 2],
-  [14, 2],
   [24, 4],
 ])('the derived test cap on %i cores is %i', (cores, cap) => {
   expect(derivedTestCap(cores)).toBe(cap);

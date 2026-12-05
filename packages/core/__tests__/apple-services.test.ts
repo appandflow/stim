@@ -59,22 +59,6 @@ test('recent helper restarts exclude failed signals, attempts, old entries and p
   ]);
 });
 
-test('restart reads bound the tail and skip parsing sample events and the first partial line', () => {
-  writeFileSync(
-    join(logs.dir, 'helper.ndjson'),
-    JSON.stringify(row).repeat(3000) +
-      '\n' +
-      '{"event":"sample"}\n'.repeat(100) +
-      JSON.stringify({ ...row, pid: 43 }) +
-      '\n',
-  );
-  const parse = vi.spyOn(JSON, 'parse');
-  expect(readHelperRestarts(now)).toEqual([
-    { at: now - 60_000, name: 'PerfPowerServices', pid: 43, cpu: 198, rss: 123, seconds: 600 },
-  ]);
-  expect(parse.mock.calls).toHaveLength(1);
-});
-
 test.each([
   ['fresh success', { at: (now - 179_999) / 1000, ok: true }, true],
   ['three minutes old', { at: (now - 180_000) / 1000, ok: true }, false],

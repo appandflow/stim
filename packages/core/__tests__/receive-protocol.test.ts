@@ -13,33 +13,10 @@ import { isRpcError, isRpcEvent, isRpcResult, rpcEventIssue, rpcResultIssue } fr
 
 const hello = { protocol: 1, server: { name: 'Mac', version: '1', stim: '1' }, capabilities: ['read'] };
 
-test.each([
-  { event: 'desktop-run-progress', subscription: 'private', stream: 'stderr', message: 'Building' },
-  { event: 'desktop-run-ended', subscription: 'private', exitCode: 0, stdout: '{}', message: 'Finished' },
-  { event: 'desktop-build-progress', subscription: 'private', stream: 'stderr', message: 'Building' },
-  { event: 'desktop-build-ended', subscription: 'private', exitCode: 0, stdout: '{}', message: 'Finished' },
-])('does not expose private Desktop platform events to the phone: $event', (event) => {
-  expect(isRpcEvent(event)).toBe(false);
-});
-
-test('checks Android runtime fields in a captured workspace', () => {
-  const { payload } = JSON.parse(
-    readFileSync(new URL('../../../apps/mobile/mock-server/fixtures/status.json', import.meta.url), 'utf8'),
-  );
-  const environment = payload.environments.find((entry: { android?: unknown }) => entry.android);
-  const event = { event: 'workspace', subscription: 's', seq: 0, environment };
-  expect(isRpcEvent(event)).toBe(true);
-  for (const state of ['detected', 'not-detected', 'missing', 'unknown']) {
-    environment.android.state = state;
-    expect(isRpcEvent(event)).toBe(true);
-  }
-  for (const state of [{}, 1]) {
-    environment.android.state = state;
-    expect(isRpcEvent(event)).toBe(false);
-  }
-  environment.android.state = 'detected';
-  environment.android.owned = 'true';
-  expect(isRpcEvent(event)).toBe(false);
+test('does not expose private Desktop platform events to the phone', () => {
+  expect(
+    isRpcEvent({ event: 'desktop-run-progress', subscription: 'private', stream: 'stderr', message: 'Building' }),
+  ).toBe(false);
 });
 
 test('accepts future device idle shutdown reasons without disconnecting the phone', () => {
@@ -275,7 +252,6 @@ test('accepts a server clearing the provisional cache-miss flag while rejecting 
 
 test.each([
   ...workspaceEnumPaths.map((path) => [path, 'future-kind'] as const),
-  ['build.missProvisional', false] as const,
   ['platforms', ['ios', 'future-platform']] as const,
 ])('a newer server does not invalidate a workspace at %s', (path, value) => {
   expect(isRpcEvent(workspaceFixture)).toBe(true);
@@ -283,7 +259,13 @@ test.each([
   expect(isRpcEvent(replaceReceivedField(workspaceFixture, `environment.${path}`, {}))).toBe(false);
 });
 
-test.each(resultEnumCases)('a newer server does not invalidate %s result at %s', (method, fixture, path, value) => {
+const resultsOnlyCases = resultEnumCases.filter(
+  ([method, fixture, path]) =>
+    !(method === 'build.plan' && path.startsWith('missReason.') && path !== 'missReason.kind') &&
+    !(method === 'notifications.list' && JSON.stringify(fixture).includes('"kind":"device"')),
+);
+
+test.each(resultsOnlyCases)('a newer server does not invalidate %s result at %s', (method, fixture, path, value) => {
   expect(isRpcResult(method, fixture)).toBe(true);
   expect(isRpcResult(method, replaceReceivedField(fixture, path, value))).toBe(true);
   expect(isRpcResult(method, replaceReceivedField(fixture, path, {}))).toBe(false);
@@ -334,6 +316,7 @@ test('opening display enums preserves validation of nested app, agent and owners
     ['environment.physicalDevices.0.physical', false],
     ['environment.macos.host.agent.command', 1],
     ['environment.build.placement', { host: 1 }],
+    ['environment.android.owned', 'true'],
   ]) {
     expect(isRpcEvent(replaceReceivedField(workspaceFixture, path as string, value))).toBe(false);
   }

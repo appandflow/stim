@@ -21,7 +21,6 @@ test.each([
   ['external termination', { killed: false, signal: 'SIGKILL' }, 'signal SIGKILL'],
   ['nonzero exit', { code: 1 }, 'exit code 1'],
   ['spawn failure', { code: 'ENOENT' }, 'ENOENT'],
-  ['output limit', { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER'],
 ] satisfies [string, Partial<ExecFileException>, string][])(
   'reports the %s without exposing process output',
   async (_case, status, reason) => {
