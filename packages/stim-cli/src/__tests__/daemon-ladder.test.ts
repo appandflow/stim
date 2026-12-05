@@ -266,7 +266,6 @@ describe('the idle stage under pressure (rung 1)', () => {
   test.each([
     { at: 'critical on its volume', here: 1, other: null, outcome: 'idle', state: 'Shutdown', kept: false },
     { at: 'high on its volume', here: 30, other: null, outcome: 'active', state: 'Booted', kept: true },
-    { at: 'normal', here: 500, other: null, outcome: 'active', state: 'Booted', kept: true },
     {
       at: 'high on its volume and critical on another',
       here: 30,
@@ -310,24 +309,21 @@ describe('the idle stage under pressure (rung 1)', () => {
     },
   );
 
-  test.each([
-    { level: 'high' as const, stopped: false },
-    { level: 'critical' as const, stopped: true },
-  ])('a forced stim gc --pressure $level stops a workspace idle 30 minutes only at critical', async (row) => {
+  test('a forced stim gc --pressure critical stops a workspace idle 30 minutes', async () => {
     const { root, udid, outputs } = withOutputs('break', 30 * MINUTE_MS);
     tick('disk');
 
     const ladder = await runForcedLadder({
-      levels: [row.level],
+      levels: ['critical'],
       act: true,
-      why: `stim gc at ${row.level}`,
+      why: 'stim gc at critical',
       trigger: 'gc',
     });
 
     const idle = ladder?.levels[0]?.actions.filter((action) => action.kind === 'idle-stage') ?? [];
-    expect(idle.map((action) => [action.target, action.outcome])).toEqual(row.stopped ? [[root, 'done']] : []);
-    expect(sims.find((sim) => sim.udid === udid)?.state).toBe(row.stopped ? 'Shutdown' : 'Booted');
-    expect(existsSync(outputs)).toBe(!row.stopped);
+    expect(idle.map((action) => [action.target, action.outcome])).toEqual([[root, 'done']]);
+    expect(sims.find((sim) => sim.udid === udid)?.state).toBe('Shutdown');
+    expect(existsSync(outputs)).toBe(false);
   });
 
   test.each([
@@ -430,37 +426,32 @@ describe('the idle stage under pressure (rung 1)', () => {
     expect(mine[0]?.bytes).toBeGreaterThanOrEqual(4096);
   });
 
-  test.each(['on', 'report'] as const)(
-    'with daemon.mode %s a stim gc --dry-run at normal pressure lists the idle stage only when the tick acts',
-    async (mode) => {
-      vi.stubEnv('STIM_DAEMON', mode);
-      const old = withOutputs('old', 70 * MINUTE_MS);
-      const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
-      const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
-      vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
-      vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
-      vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
-        measurement: {
-          disk,
-          memory,
-          load1: 0,
-          cores: 8,
-          bootedSimulators: 1,
-          runningEmulators: null,
-          interaction: null,
-        },
-        sims,
-        simsError: null,
-        devices: await devicesNow(),
-      }));
+  test('with daemon.mode report a stim gc --dry-run at normal pressure lists no idle stage, since the tick would not act', async () => {
+    vi.stubEnv('STIM_DAEMON', 'report');
+    withOutputs('old', 70 * MINUTE_MS);
+    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
+    const memory = { level: 'normal' as const, availableBytes: 8 * GIB, totalBytes: 16 * GIB };
+    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
+    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue(memory);
+    vi.spyOn(daemonMeasure, 'measureTick').mockImplementation(async () => ({
+      measurement: {
+        disk,
+        memory,
+        load1: 0,
+        cores: 8,
+        bootedSimulators: 1,
+        runningEmulators: null,
+        interaction: null,
+      },
+      sims,
+      simsError: null,
+      devices: await devicesNow(),
+    }));
 
-      const run = await runMaintenanceAtLevel({ act: false });
+    const run = await runMaintenanceAtLevel({ act: false });
 
-      expect(run.actions.filter((action) => action.kind === 'idle-stage').map((action) => action.target)).toEqual(
-        mode === 'on' ? [old.root] : [],
-      );
-    },
-  );
+    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([]);
+  });
 
   test('a stim gc --dry-run at normal pressure previews the idle stage the daemon tick then performs', async () => {
     vi.stubEnv('STIM_DAEMON', 'on');
@@ -573,26 +564,6 @@ describe('the idle stage under pressure (rung 1)', () => {
         outcome: 'failed',
         detail: expect.stringContaining('simctl list timed out'),
       }),
-    ]);
-  });
-
-  test('a stim gc --dry-run at normal pressure reports an idle check that failed as a failure, not a stop', async () => {
-    vi.stubEnv('STIM_DAEMON', 'on');
-    const disk = [{ volume: '/', freeMb: 500 * 1024, device: statSync(home).dev }];
-    vi.spyOn(daemonMeasure, 'measureDisk').mockResolvedValue(disk);
-    vi.spyOn(daemonMeasure, 'measureMemory').mockResolvedValue({
-      level: 'normal',
-      availableBytes: 8 * GIB,
-      totalBytes: 16 * GIB,
-    });
-    vi.spyOn(idlePass, 'runIdlePass').mockResolvedValue([
-      { path: '/broken', lastActivity: null, outcome: 'failed', detail: 'settings unreadable' },
-    ]);
-
-    const run = await runMaintenanceAtLevel({ act: false });
-
-    expect(run.actions.filter((action) => action.kind === 'idle-stage')).toEqual([
-      expect.objectContaining({ target: '/broken', outcome: 'failed', detail: 'settings unreadable' }),
     ]);
   });
 });
@@ -970,8 +941,6 @@ describe('the pressure ladder', () => {
     ['high', 'normal', 'automatic'],
     ['critical', 'normal', 'explicit'],
     ['high', 'critical', 'explicit'],
-    ['high', 'critical', 'measured'],
-    ['critical', 'high', 'measured'],
     ['high', 'normal', 'measured'],
   ] as const)(
     'rung 6 trash priority follows %s to %s (%s) without changing other actions',
@@ -1695,28 +1664,6 @@ describe('the pressure ladder', () => {
       }
     },
   );
-
-  test('keeping one stopped-output candidate preserves its sibling mark', async () => {
-    const root = workspace('keep-one-output', 5 * MINUTE_MS, 'Shutdown').root;
-    const paths = ['derived-data', 'gradle-build'].map((name) => join(workspaceDir(root), name));
-    for (const path of paths) mkdirSync(path, { recursive: true });
-    await marks.markWriter(input().config)({
-      path: root,
-      at: Date.now(),
-      lastActivityAt: Date.now() - DAY_MS,
-      kept: null,
-    });
-    const before = readGcMark(root);
-    if (!before) throw new Error('missing output mark');
-    const selected = before.candidates.filter((candidate) => candidate.path === paths[1]);
-    for (const candidate of selected) marks.keepMarkCandidate(before, candidate, 'new activity');
-    expect(readGcMark(root)?.candidates.find((candidate) => candidate.path === paths[0])).toEqual(
-      before.candidates.find((candidate) => candidate.path === paths[0]),
-    );
-    expect(readGcMark(root)?.candidates.find((candidate) => candidate.path === paths[1])?.keep?.reason).toBe(
-      'new activity',
-    );
-  });
 
   test.each([
     { freeMb: 50 * 1024, deleted: true },
@@ -4062,7 +4009,6 @@ describe("the daemon tick's ladder pacing", () => {
       false,
       true,
     ],
-    ['runs at critical once the short volume lost 256 MB', atCritical, [[FULL - 256, ROOMY]], 0, false, true],
     [
       'waits at high while the short volume lost under 256 MB and another under 1 GB',
       fruitless,

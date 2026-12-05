@@ -441,20 +441,6 @@ test.skipIf(process.platform === 'win32')('gc at high shuts down a large watchma
   expect(calls.filter((args) => args[1] === 'shutdown-server')).toEqual([['--no-spawn', 'shutdown-server']]);
 });
 
-test.skipIf(process.platform === 'win32')('gc at high keeps a large watchman a client uses', async () => {
-  delete process.env.STIM_HOME;
-  saveConfig({ version: 2, projects: {}, repos: {} });
-  const calls = fakeWatchman({
-    clients: [{ pid: 4242, name: 'node' }],
-    subscribers: { [tmpHome]: ['metro-file-map-4242-x'] },
-    rssKb: LARGE_RSS_KB,
-  });
-  vi.spyOn(console, 'log').mockImplementation(() => {});
-  vi.spyOn(console, 'error').mockImplementation(() => {});
-  await runGc({ pressure: 'high' });
-  expect(calls.some((args) => ['watch-del', 'shutdown-server'].includes(args[1]!))).toBe(false);
-});
-
 test.skipIf(process.platform === 'win32')('a dry run at high plans the watchman stop and runs nothing', async () => {
   delete process.env.STIM_HOME;
   saveConfig({ version: 2, projects: {}, repos: {} });

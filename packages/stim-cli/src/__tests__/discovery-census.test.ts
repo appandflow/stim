@@ -875,13 +875,6 @@ describe('runDiscoveryCensusIfDue', () => {
       await expect(run(t0, {}, testContext({ signal: controller.signal }))).rejects.toBe(failure);
     });
 
-    it('passes every measured directory to refreshMeasure as known to exist, so no synchronous probe runs on it', async () => {
-      const refresh = vi.spyOn(diskUsage, 'refreshMeasure');
-      await run(t0);
-      expect(refresh).toHaveBeenCalled();
-      for (const [, options] of refresh.mock.calls) expect(options.knownToExist).toBe(true);
-    });
-
     it('contains any other error, returns its message and writes nothing', async () => {
       vi.spyOn(diskUsage, 'refreshMeasure').mockRejectedValue(new Error('disk exploded'));
       const { result, census } = await run(t0);

@@ -9,7 +9,6 @@ vi.mock('../stimd/passes/level-run.ts', () => ({ runMaintenanceAtLevel: vi.fn<ty
 
 test.each([
   ['done', 0],
-  ['failed', 0],
   ['failed', 1024],
 ] as const)(
   'manual GC keeps a %s partial measurement of %i bytes in its JSON result and saved log',

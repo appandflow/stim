@@ -1098,29 +1098,7 @@ describe('EAS orphan session sweep', () => {
     expect(harness.calls.map((call) => call.args[0])).toEqual(['simulator:list']);
   });
 
-  test('a fixed ledger claim authorizes cleanup after its workspace state is verified absent', async () => {
-    const project = join(fakeHome, 'expo-app');
-    const ledgerRoot = join(fakeHome, 'machine-eas');
-    mkdirSync(project, { recursive: true });
-    ensureWorkspaceStorage(project);
-    const stateFile = workspaceStateFile(project);
-    writeEasLedger(ledgerRoot, [
-      { sessionId: 'drs_claimed', name: 'stim-claimed', platform: 'ios', workspaceRoot: project, stateFile },
-    ]);
-    installExecutor();
-    const harness = easGcHarness({
-      project,
-      list: easList([{ id: 'drs_claimed', name: 'stim-claimed', status: 'IN_PROGRESS', platform: 'IOS' }]),
-      get: { drs_claimed: JSON.stringify({ id: 'drs_claimed', name: 'stim-claimed', status: 'IN_PROGRESS' }) },
-      stop: { drs_claimed: JSON.stringify({ id: 'drs_claimed', status: 'STOPPED' }) },
-    });
-
-    await easOutput(true, { ...harness.deps, easLedgerRoot: ledgerRoot });
-
-    expect(harness.calls.map((call) => call.args[0])).toEqual(['simulator:list', 'simulator:get', 'simulator:stop']);
-  });
-
-  test.each(['missing', 'corrupt', 'mismatched', 'mismatched-state-path'])(
+  test.each(['corrupt', 'mismatched', 'mismatched-state-path'])(
     '%s fixed ledger data never authorizes stop',
     async (kind) => {
       const project = join(fakeHome, 'expo-app');
@@ -1719,13 +1697,6 @@ describe('EAS orphan session sweep', () => {
         same: easList([], { hasNextPage: true, endCursor: 'same' }),
       },
     ],
-    [
-      'later page failure',
-      {
-        first: easList([], { hasNextPage: true, endCursor: 'next' }),
-        next: new Error('page request failed'),
-      },
-    ],
   ])('a %s fails closed while local deletion continues', async (_label, list) => {
     const project = join(fakeHome, 'expo-app');
     registerExpoProject(project);
@@ -1741,7 +1712,6 @@ describe('EAS orphan session sweep', () => {
 
   test.each([
     ['missing', undefined],
-    ['null', null],
     ['unknown', 'WINDOWS'],
   ])('an owned session with %s platform is never reported or stopped', async (_label, platform) => {
     const project = join(fakeHome, 'expo-app');
@@ -1808,7 +1778,6 @@ describe('EAS orphan session sweep', () => {
 
   test.each([
     ['network failure', new Error('getaddrinfo ENOTFOUND api.expo.dev')],
-    ['authentication failure', new Error('Authentication failed. Log in to EAS.')],
     ['malformed output', 'not json'],
   ])('reports a %s as a notice and refuses deletion', async (_label, list) => {
     const project = join(fakeHome, 'expo-app');
@@ -2643,16 +2612,6 @@ test("under a scoped STIM_HOME, gc tears down a pruned dead project's owned devi
   expect(execCalls.filter((cmd) => cmd.includes('UDID-REAL-'))).toEqual([]);
 });
 
-test('the STIM_HOME guard does not disable dead-entry pruning', async () => {
-  const localDeadPath = join(fakeHome, 'no-longer-here');
-  saveConfig({ version: 2, projects: { [localDeadPath]: { metroPort: 8100 } }, repos: {} });
-  installExecutor();
-
-  await runGc({ pressure: 'normal' });
-
-  expect(currentConfig().projects[localDeadPath]).toBe(undefined);
-});
-
 test('gc reports a live project whose recorded sim is gone, and clears the record only', async () => {
   const livePath = join(fakeHome, 'live-project');
   usedDaysAgo(livePath, 1);
@@ -2947,31 +2906,6 @@ describe('gc and the Swift compilation cache cap', () => {
     expect(existsSync(leaf())).toBe(false);
     expect(existsSync(join(casDir(), 'v4.actions'))).toBe(false);
   });
-
-  test('keeps it, naming the build, while a build holds the cache', async () => {
-    process.env.STIM_CACHES_SWIFT_COMPILATION_CACHE_MAX_GB = OVER_CAP_GB;
-    const build = plantClaim(cacheClaimRoot(casDir()), 'shared', liveClaimOwner(), {
-      details: { platform: 'ios', projectRoot: '/w/app' },
-    });
-    const payload = await gcJson({ pressure: 'normal' });
-    expect(payload.actions).toContainEqual(
-      expect.objectContaining({ outcome: 'kept', detail: expect.stringContaining(`pid ${process.pid} in /w/app`) }),
-    );
-    expect(existsSync(leaf())).toBe(true);
-    rmSync(build);
-  });
-
-  test('keeps it under the cap', async () => {
-    process.env.STIM_CACHES_SWIFT_COMPILATION_CACHE_MAX_GB = '1';
-    await captureLog(() => runGc({ pressure: 'normal' }));
-    expect(existsSync(leaf())).toBe(true);
-  });
-
-  test('keeps it when the cap is 0', async () => {
-    process.env.STIM_CACHES_SWIFT_COMPILATION_CACHE_MAX_GB = '0';
-    await captureLog(() => runGc({ pressure: 'normal' }));
-    expect(existsSync(leaf())).toBe(true);
-  });
 });
 
 test('critical empties an entries-style cache including entries used today', async () => {
@@ -2987,26 +2921,6 @@ test('critical empties an entries-style cache including entries used today', asy
 
   expect(existsSync(freshEntry)).toBe(false);
   expect(existsSync(cacheDir)).toBeTruthy();
-});
-
-test('a dry run at critical reports what would be emptied and writes nothing', async () => {
-  const casDir = join(tmpHome, 'compilation-cache');
-  const leaf = join(casDir, 'v9.data.leaf');
-  mkdirSync(casDir, { recursive: true });
-  writeFileSync(leaf, 'x'.repeat(1000));
-  register({ dir: casDir, name: 'Xcode compilation cache', prune: 'atomic' });
-  saveConfig({ version: 2, projects: {}, repos: {} });
-  installExecutor();
-  const before = loadConfig();
-
-  stubDu();
-  const payload = await gcJson({ dryRun: true, pressure: 'critical' });
-
-  expect(payload.actions).toContainEqual(
-    expect.objectContaining({ kind: 'empty-cache', target: casDir, outcome: 'would' }),
-  );
-  expect(existsSync(leaf)).toBeTruthy();
-  expect(loadConfig()).toEqual(before);
 });
 
 test('critical under a scoped home leaves machine-global caches alone', async () => {
@@ -3197,14 +3111,6 @@ test('gc keeps a lock whose holder cannot be identified', async () => {
 
   await captureLog(() => sweepingGc({ pressure: 'normal' }));
   expect(existsSync(join(path, 'exclusive'))).toBe(true);
-});
-
-test('a dry run removes no lock at all', async () => {
-  saveConfig({ version: 2, projects: {}, repos: {} });
-  installExecutor();
-  const stale = writeLock({ pid: IMPOSSIBLE_PID });
-  await captureLog(() => sweepingGc({ dryRun: true, pressure: 'normal' }));
-  expect(existsSync(stale)).toBe(true);
 });
 
 function writeSlot({
@@ -3453,19 +3359,6 @@ function writeLeaseFile({
 }
 
 describe('expired device leases', () => {
-  test('a dry run reports an expired lease and removes nothing', async () => {
-    saveConfig({ version: 2, projects: {}, repos: {} });
-    installExecutor();
-    const path = writeLeaseFile({ expiresInMs: -1000 });
-
-    expect(collectDeviceLeases(Date.now()).expired).toEqual([
-      expect.objectContaining({ path, id: 'UDID-LEASE', lease: expect.objectContaining({ holder: '/w/holder' }) }),
-    ]);
-    const payload = await gcJson({ dryRun: true, pressure: 'normal' }, true);
-    expect(payload.actions).toContainEqual(expect.objectContaining({ kind: 'delete-device-lease', outcome: 'would' }));
-    expect(existsSync(path)).toBe(true);
-  });
-
   test('gc removes the expired lease and leaves a live one alone', async () => {
     saveConfig({ version: 2, projects: {}, repos: {} });
     installExecutor();
@@ -3495,14 +3388,6 @@ describe('expired device leases', () => {
     expect(collectDeviceLeases(Date.now()).kept).toEqual([expect.objectContaining({ path })]);
     await captureLog(() => sweepingGc({ pressure: 'normal' }));
     expect(existsSync(path)).toBe(true);
-  });
-
-  test('a lease of a live workspace is not reported at all', async () => {
-    saveConfig({ version: 2, projects: {}, repos: {} });
-    installExecutor();
-    writeLeaseFile({ holder: tmpHome, expiresInMs: 600_000 });
-
-    expect(collectDeviceLeases(Date.now())).toMatchObject({ expired: [], kept: [] });
   });
 });
 

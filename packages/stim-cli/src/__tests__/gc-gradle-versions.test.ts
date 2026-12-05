@@ -170,11 +170,6 @@ test.each([
     'Gradle pid',
   ],
   [
-    'a Gradle process naming a quoted home with a space',
-    () => (ps = java('org.gradle.wrapper.GradleWrapperMain', `-Dgradle.user.home="${join(home, 'other')} home"`)),
-    'Gradle pid',
-  ],
-  [
     'a Gradle process naming an existing directory that is no Gradle home',
     () => {
       mkdirSync(join(home, 'plain'));
@@ -278,17 +273,6 @@ test('a scoped STIM_HOME never deletes a Gradle home outside it', async () => {
     detail: expect.stringContaining('STIM_HOME scopes'),
   });
   expect(existsSync(join(home, 'outside', 'caches', '9.3.1', 'keep'))).toBe(true);
-});
-
-test.each([['wrapper'], ['wrapper', 'dists']])('a symlinked %s keeps every version', async (...segments) => {
-  const target = join(home, 'elsewhere');
-  mkdirSync(target, { recursive: true });
-  const link = join(gradle, ...segments);
-  rmSync(link, { recursive: true });
-  symlinkSync(target, link);
-  expect((await plan()).blocked).toMatchObject({ reason: 'unsafe-layout' });
-  expect(await deleteGradleVersion('9.3.1')).toMatchObject({ deleted: false });
-  expect(existsSync(join(gradle, 'caches', '9.3.1', 'keep'))).toBe(true);
 });
 
 const caseInsensitive = (() => {

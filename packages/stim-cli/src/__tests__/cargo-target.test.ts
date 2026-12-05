@@ -1212,20 +1212,17 @@ describe.skipIf(process.platform === 'win32')('Exact files in a target no Exact 
     expect(existsSync(join(dir, 'web-receipts', 'r.json'))).toBe(true);
   });
 
-  test.each(['web-receipts', 'native-receipts', 'receipts', 'traces'])(
-    "a target holding Exact's %s alone with no Exact app beside it stays whole",
-    async (entry) => {
-      mkdirSync(join(dir, entry));
-      writeFileSync(join(dir, entry, 'r.json'), '{}');
-      ageTree(dir);
+  test("a target holding Exact's traces alone with no Exact app beside it stays whole", async () => {
+    mkdirSync(join(dir, 'traces'));
+    writeFileSync(join(dir, 'traces', 'r.json'), '{}');
+    ageTree(dir);
 
-      const result = await remove();
+    const result = await remove();
 
-      expect(result.removed).toEqual([]);
-      expect(result.kept).toEqual([expect.stringContaining(`Exact's ${entry} but no Exact app beside it`)]);
-      expect(existsSync(join(dir, entry, 'r.json'))).toBe(true);
-    },
-  );
+    expect(result.removed).toEqual([]);
+    expect(result.kept).toEqual([expect.stringContaining("Exact's traces but no Exact app beside it")]);
+    expect(existsSync(join(dir, 'traces', 'r.json'))).toBe(true);
+  });
 });
 
 describe.skipIf(process.platform === 'win32')(

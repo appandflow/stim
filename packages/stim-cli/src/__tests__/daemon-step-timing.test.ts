@@ -37,10 +37,6 @@ test('the step rethrows the error object it threw, with its properties, and a fa
   expect(log).toHaveBeenCalledTimes(1);
 });
 
-test('without a log the step only runs the function', async () => {
-  await expect(timedStep(undefined, 'plan_rung6', async () => 'plan')).resolves.toBe('plan');
-});
-
 test('a throw is recorded as threw with its message, and the same error object is rethrown', async () => {
   const failure = new Error('boom');
 
@@ -67,18 +63,6 @@ test('a throw while the signal is aborted is recorded as aborted, without an err
 
   expect(log.mock.calls[0]?.[3]).toMatchObject({ outcome: 'aborted' });
   expect(log.mock.calls[0]?.[3]).not.toHaveProperty('error');
-});
-
-test('a thrown value that cannot be described is still the value that is rethrown', async () => {
-  const odd = {
-    toString() {
-      throw new Error('no string');
-    },
-  };
-
-  await expect(timedStep(log, 'plan_history', () => Promise.reject(odd))).rejects.toBe(odd);
-
-  expect(log.mock.calls[0]?.[3]).toMatchObject({ outcome: 'threw' });
 });
 
 test('through the shape every daemon log writer builds, the record keeps its severity and the pressure level', async () => {

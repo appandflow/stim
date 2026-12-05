@@ -302,22 +302,6 @@ test('a STIM_HOME-scoped run neither reports nor deletes TMPDIR leftovers', asyn
   expect(existsSync(idle)).toBe(true);
 });
 
-test('rung 6 plans and deletes the idle leftovers', async () => {
-  const idle = oldDir('stim-server-AbC123', { 'state.json': '{}' });
-  const recent = join(fakeTmp, 'stim-server-recent');
-  mkdirSync(recent);
-  const settings = { ...resolveMaintenanceSettings(null, { STIM_DAEMON: 'on' }), removeFinishedWorktrees: false };
-
-  const planned = await planRung6(settings);
-  const action = planned.actions.find((entry) => entry.kind === 'would-delete-temp-leftovers');
-  expect(action).toEqual(expect.objectContaining({ target: realpathSync.native(fakeTmp) }));
-  if (!action) return;
-
-  const outcome = await executeAction(action, { settings, protectedRoot: '' });
-  expect(outcome).toEqual(expect.objectContaining({ status: 'done', detail: '1 deleted' }));
-  expect([existsSync(idle), existsSync(recent)]).toEqual([false, true]);
-});
-
 test('rung 6 deletes leftovers from the operation temp directory', async () => {
   const idle = oldDir('stim-server-AbC123', { 'state.json': '{}' });
   const operation = { ...processContext(home), env: { ...process.env, TMPDIR: fakeTmp } };

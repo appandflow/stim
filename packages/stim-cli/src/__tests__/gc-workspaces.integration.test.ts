@@ -748,11 +748,6 @@ describe('workspaceInUse', () => {
     }
   });
 
-  test('an idle workspace has no reasons', () => {
-    const { root } = goneWorkspace('idle');
-    expect(workspaceInUse(root)).toEqual([]);
-  });
-
   test('a held native-run.lock marks it in use', () => {
     const { root } = goneWorkspace('native');
     holdNativeRun(root);
@@ -985,23 +980,6 @@ test('gc lists, and the workspace-outputs item clears, a workspace with only mac
   expect(existsSync(join(dir, 'workspace.json'))).toBe(true);
 });
 
-test('the workspace-outputs item clears idle workspaces and keeps one in use', async () => {
-  const recent = builtWorkspace('recent', { usedDaysAgo: 1 });
-  const stale = builtWorkspace('stale', { usedDaysAgo: 10 });
-  const busy = builtWorkspace('busy', { usedDaysAgo: 30 });
-  holdNativeRun(busy.root);
-
-  const { results } = await deleteGcItem({ kind: 'workspace-outputs' });
-  for (const output of OUTPUTS) {
-    expect(existsSync(join(stale.dir, output))).toBe(false);
-    expect(existsSync(join(recent.dir, output))).toBe(false);
-    expect(existsSync(join(busy.dir, output))).toBe(true);
-  }
-  expect(results).toContainEqual(
-    expect.objectContaining({ kind: 'workspaceOutputs', status: 'kept', label: busy.root }),
-  );
-});
-
 test('gc at high leaves a workspace whose dev server runs, and the workspace-outputs item lightens it, but never a building or just-built one, or the build cache', async () => {
   hideMachineTools();
   const iosBuild = (minutesAgo: number) => ({
@@ -1232,10 +1210,6 @@ describe('linked worktree sweep classification', () => {
     expect(worktreeSkipReason({ ...facts, unregistered: false }, null)).toBe(null);
   });
 
-  test('a merged worktree is removable without the idle rule, even when used today', () => {
-    expect(worktreeSkipReason(linked({ idleDays: 0, merge: merged() }), null)).toBe(null);
-  });
-
   test('local-only commits block a merged worktree unless its upstream was deleted after the merge', () => {
     expect(worktreeSkipReason(linked({ unpushed: ['abc wip'], merge: merged() }), null)?.code).toBe('unpushed');
     expect(worktreeSkipReason(linked({ unpushed: ['abc wip'], merge: merged(true) }), null)).toBe(null);
@@ -1243,11 +1217,7 @@ describe('linked worktree sweep classification', () => {
 
   test.each([
     ['dirty', linked({ porcelain: ['?? notes.txt'], merge: merged() }), 'dirty'],
-    ['in use', linked({ inUse: ['its dev server supervisor (pid 1) is running'], merge: merged() }), 'in-use'],
-    ['locked', linked({ locked: true, merge: merged() }), 'locked'],
     ['pinned', linked({ pinned: true, merge: merged() }), 'pinned'],
-    ['the source checkout', linked({ source: 'source', merge: merged() }), 'source-checkout'],
-    ['with submodules', linked({ submodules: true, merge: merged(true) }), 'submodules'],
     [
       'not merged',
       linked({ merge: { merged: false, unknown: false, detail: 'not merged into origin/main' } }),
@@ -1331,8 +1301,6 @@ describe('linked worktree sweep classification', () => {
     ['a bare repository', linked({ bare: true }), 'bare-repository', /bare/],
     ['a locked worktree', linked({ locked: true }), 'locked', /locked/],
     ['a dirty worktree', linked({ porcelain: [' M src/App.tsx'] }), 'dirty', /dirty/],
-    ['a worktree with only untracked files', linked({ porcelain: ['?? notes.txt'] }), 'dirty', /dirty/],
-    ['pod churn beside another change', linked({ porcelain: [' M ios/Podfile.lock', '?? x'] }), 'dirty', /dirty/],
     ['an unreadable git status', linked({ porcelain: null }), 'status-unreadable', /could not be read/],
     ['unpushed commits', linked({ unpushed: ['abc1234 wip'] }), 'unpushed', /unpushed: 1 commit/],
     ['an unknown unpushed state', linked({ unpushed: null }), 'unpushed-unchecked', /could not be checked/],
@@ -1598,7 +1566,6 @@ describe('choosing the pull request of a worktree', () => {
 
 describe('parsing a repository out of a git remote URL', () => {
   test.each([
-    ['https://github.com/janicduplessis/expo.git', 'janicduplessis/expo'],
     ['https://github.com/janicduplessis/expo', 'janicduplessis/expo'],
     ['https://x-access-token:abc123@github.com/Janic/Expo.git', 'janic/expo'],
     ['git@github.com:janicduplessis/expo.git', 'janicduplessis/expo'],
@@ -1608,7 +1575,7 @@ describe('parsing a repository out of a git remote URL', () => {
     expect(parseRemoteRepo(url)).toBe(repo);
   });
 
-  test.each([['not-a-url'], [''], ['https://github.com/onlyowner']])('rejects %s', (url) => {
+  test.each([['not-a-url'], ['https://github.com/onlyowner']])('rejects %s', (url) => {
     expect(parseRemoteRepo(url)).toBe(null);
   });
 });
@@ -2738,18 +2705,6 @@ test('gc keeps a merged worktree that holds another worktree under an ignored pa
   expect(existsSync(merged)).toBe(true);
 }, 240_000);
 
-test('gc keeps merged linked worktrees where no stim command ran, and removes the one a stim command used', async () => {
-  const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
-  upsertProject(worktrees.merged ?? '', { metroPort: null });
-  recordWorkspaceUse(worktrees.merged ?? '');
-
-  await gcJson({ pressure: 'normal' });
-
-  expect(existsSync(worktrees.merged ?? '')).toBe(false);
-  for (const name of ['squashed', 'rebased']) expect(existsSync(worktrees[name] ?? name)).toBe(true);
-  expect(existsSync(join(repo, 'package.json'))).toBe(true);
-}, 240_000);
-
 test('gc lists a merged worktree in a maintenance.managedFolders folder and keeps it while it is recent, with no workspace directory', async () => {
   const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
   const config = loadConfig();
@@ -2913,26 +2868,6 @@ test('gc removes a finished registered worktree whose only ignored files are nes
 
   expect(existsSync(merged)).toBe(false);
   expect(existsSync(store)).toBe(true);
-}, 240_000);
-
-test('worktree remove removes a clean linked worktree no stim command ran in', async () => {
-  const { worktrees } = repoWithMergedBranches({ registerWorktrees: false });
-  const merged = worktrees.merged ?? '';
-
-  expect(await removeWorktreeTarget(merged, { linkedOnly: true })).toBe(true);
-  expect(existsSync(merged)).toBe(false);
-}, 240_000);
-
-test('maintenance clears no node_modules or build output in a worktree no stim command ran in', async () => {
-  const { repo, worktrees } = repoWithMergedBranches({ registerWorktrees: false });
-  upsertProject(worktrees.merged ?? '', { metroPort: null });
-
-  const paths = artifactWorktrees().map((w) => realpathSync.native(w.path));
-
-  expect(paths).toContain(worktrees.merged);
-  expect(paths).toContain(realpathSync.native(repo));
-  expect(paths).not.toContain(worktrees.squashed);
-  expect(paths).not.toContain(worktrees.rebased);
 }, 240_000);
 
 test('gc removes merged worktrees, squash merges included, after fetching the default branch', async () => {

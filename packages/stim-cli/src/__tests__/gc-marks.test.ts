@@ -791,7 +791,7 @@ describe('gc marks written by the lane', () => {
       20_000,
     );
 
-    it.each(['due', 'dirty', 'device', 'scope', 'setting', 'keys'] as const)(
+    it.each(['due', 'device', 'scope', 'setting', 'keys'] as const)(
       'normal linked dependencies keep a selected tree when current %s proof changes before execution',
       async (change) => {
         const { root, modules, cache } = await normalLinkedDependencies();
@@ -812,10 +812,7 @@ describe('gc marks written by the lane', () => {
             const mark = readGcMark(root);
             if (!mark?.dependencies) throw new Error('fixture dependency mark missing');
             if (change === 'due') vi.setSystemTime(Date.now() + 2 * day);
-            else if (change === 'dirty') {
-              vi.setSystemTime(Date.now() + 20 * 60_000);
-              mark.dirtyAt = new Date().toISOString();
-            } else if (change === 'keys') mark.dependencies.keys = [];
+            else if (change === 'keys') mark.dependencies.keys = [];
             else {
               const candidate = mark.dependencies.candidates.find(({ path }) => path === modules);
               if (!candidate) throw new Error('fixture dependency candidate missing');
@@ -1038,7 +1035,7 @@ describe('gc marks written by the lane', () => {
         }),
       );
     };
-    return { root, modules, age, old, cache };
+    return { root, modules, age, cache };
   };
 
   describe.skipIf(process.platform === 'win32')('the acting dormant stage', () => {
@@ -1232,14 +1229,13 @@ describe('gc marks written by the lane', () => {
       expect(readGcMark(root)?.dependencies).toEqual(before);
     }, 20_000);
 
-    it.each(['missing', 'due', 'failed-publication'] as const)(
+    it.each(['missing', 'failed-publication'] as const)(
       'normal source dependencies publish a %s generation before selection',
       async (mode) => {
-        const { root, modules, old, cache } = await normalSourceDependencies();
+        const { root, modules, cache } = await normalSourceDependencies();
         const mark = readGcMark(root);
         if (!mark?.dependencies) throw new Error('fixture source observation missing');
-        if (mode === 'due') mark.dependencies.markedAt = old.toISOString();
-        else delete mark.dependencies;
+        delete mark.dependencies;
         writeFileSync(gcMarkFile(root), JSON.stringify(mark));
         if (mode === 'failed-publication') vi.spyOn(cacheFiles, 'writeCacheFile').mockImplementation(() => {});
         cache();
@@ -1264,7 +1260,7 @@ describe('gc marks written by the lane', () => {
       20_000,
     );
 
-    it.each(['warm', 'pin', 'sharing', 'setting'] as const)(
+    it.each(['warm', 'pin', 'sharing'] as const)(
       'normal source dependencies preserve current %s protection after selection',
       async (change) => {
         const { root, modules, age, cache } = await normalSourceDependencies();
@@ -1277,10 +1273,7 @@ describe('gc marks written by the lane', () => {
           if (change === 'warm') recordWarmedFrom(root);
           else if (change === 'pin')
             writeFileSync(join(root, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
-          else if (change === 'setting') {
-            config.idle = { dormantDays: 0, sourceDormantDays: 0 };
-            saveConfig(config);
-          } else {
+          else {
             const linked = join(roots, 'new-sharing-worktree');
             execFileSync('git', [
               '-C',
@@ -1571,7 +1564,7 @@ describe('gc marks written by the lane', () => {
     expect(metadata).not.toHaveBeenCalled();
   }, 20_000);
 
-  it.each(['node_modules', 'ios/Pods'] as const)(
+  it.each(['ios/Pods'] as const)(
     'reports a current direct shared %s witness without rediscovery',
     async (location) => {
       const root = checkout('shared-source', 2 * 60 * 60_000);

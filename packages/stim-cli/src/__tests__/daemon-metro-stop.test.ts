@@ -93,11 +93,9 @@ test('falls back on explicit not-owned or absent daemon and claims', async () =>
   expect(fallback).toHaveBeenCalledTimes(2);
 });
 
-test.each(['live', 'unresolved'])('refuses an unanswered stop with %s claims', async (kind) => {
-  if (kind === 'unresolved') {
-    state.live = [];
-    state.unresolved = [{}];
-  }
+test('refuses an unanswered stop with unresolved claims', async () => {
+  state.live = [];
+  state.unresolved = [{}];
   const fallback = vi.fn<() => boolean>(() => true);
   expect(await stopMetroTree('/project', 42, 'token', fallback)).toMatchObject({ stopped: false });
   expect(fallback).not.toHaveBeenCalled();

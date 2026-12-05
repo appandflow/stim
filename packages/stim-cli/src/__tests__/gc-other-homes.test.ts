@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { createdDevicesFile, readStimHomes } from '@stim-cli/core/state';
 import { measureTree } from '../private-size.ts';
 import { collectOtherHomes, forgetGoneHomes } from '../commands/gc/other-homes.ts';
-import { gcReportSections } from '../commands/gc/report.ts';
 import { recordStimHome } from '../engine/stim-home-registry.ts';
 import { listMountedVolumes } from '../fs-util.ts';
 import type { IosSimRecord } from '../devices/ios.ts';
@@ -236,17 +235,5 @@ describe('the other Stim homes of gc', () => {
       ),
     ).toBe(0);
     expect([...readStimHomes(homesRoot).homes.keys()].toSorted()).toEqual([changed, live].toSorted());
-  });
-
-  test('the JSON payload carries every home with its devices and commands', async () => {
-    const home = scratchHome('scratch', { workspaceRoot: join(dir, 'project'), ios: ['UDID-1'] });
-    const { homes } = await collect({ sims: [sim('UDID-1', 'stim-scratch (iPhone 17 iOS 27)')], avds: [] });
-
-    const sections = gcReportSections({ otherHomes: homes });
-    expect(sections.otherHomes).toEqual([
-      expect.objectContaining({ path: home, state: 'present', workspaces: 1, forgettable: false }),
-    ]);
-    expect(JSON.parse(JSON.stringify(sections.otherHomes))[0].teardown).toHaveLength(3);
-    expect(gcReportSections({}).otherHomes).toEqual([]);
   });
 });

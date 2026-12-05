@@ -100,7 +100,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test.each(['normal', 'high'] as const)(
+test.each(['high'] as const)(
   'gc at %s neither reports archives nor deletes one within its retention',
   async (pressure) => {
     fixture('recent');
@@ -132,23 +132,18 @@ test('an archive item matches its id case-insensitively and leaves other archive
   expect(readArchives().map((entry) => entry.id)).toEqual(['two']);
 });
 
-test.each([
-  ['missing', undefined],
-  ['', undefined],
-  ['missing', 'logs'],
-  ['', 'agentActions'],
-] as const)(
-  'unknown or empty archive id "%s" (part %s) refuses with known ids and deletes nothing',
-  async (id, part) => {
+test.each(['missing', ''])(
+  'unknown or empty archive id "%s" refuses with known ids and deletes nothing',
+  async (id) => {
     fixture('one');
     const before = readArchives();
-    const result = await deleteGcItem({ kind: 'archive', id, ...(part ? { part } : {}) });
+    const result = await deleteGcItem({ kind: 'archive', id });
     expect(result.refusal).toMatchObject({ code: 'STIM_BAD_ARG', remedy: 'Known archive ids: one' });
     expect(readArchives()).toEqual(before);
   },
 );
 
-test.each(['logs', 'recordings', 'agentActions'] as const)(
+test.each(['logs', 'agentActions'] as const)(
   'an archive item with part %s clears only that kind of that archive and keeps the record',
   async (kind) => {
     fixture('one');

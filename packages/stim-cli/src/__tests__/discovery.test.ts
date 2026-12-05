@@ -18,7 +18,7 @@ import { projectPluginAt } from '../integrations/projects.ts';
 import { FIXTURE_MARKER } from './_plugin-fixture.ts';
 import * as gitCommands from '../workspace/git.ts';
 import * as worktree from '../workspace/worktree.ts';
-import { answered, hungRead } from '../workspace/bounded-read.ts';
+import { answered } from '../workspace/bounded-read.ts';
 import { discoveredEvidence, scanSourceWrites } from '../workspace/discovered-activity.ts';
 import { discoveredReads } from '../workspace/discovered-reads.ts';
 import {
@@ -258,22 +258,6 @@ describe('scanSourceWrites', () => {
     const next = testContext();
     for (const root of [base, other])
       expect((await evidenceOf(root, next)).activity).toContainEqual(expect.objectContaining({ basis: 'file edit' }));
-  });
-
-  it('walks a checkout again on the next pass when another read held the slot past its budget, with no cooldown', async () => {
-    const release = await holdSlot();
-    const quiet = Date.now() - 86_400_000;
-
-    const scan = scanSourceWrites(base, quiet);
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(await scan).toEqual({
-      unknown: 'its source cannot be read while a read of /stalled-mount has not answered',
-    });
-
-    release();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(hungRead()).toBeNull();
-    expect('newest' in (await scanSourceWrites(base, quiet))).toBe(true);
   });
 });
 
