@@ -11,7 +11,8 @@ const jobs = vi.hoisted<(() => void)[]>(() => []);
 
 vi.mock('node:crypto', async (original) => ({
   ...(await original<typeof import('node:crypto')>()),
-  pbkdf2: (...args: unknown[]) => jobs.push(args.at(-1) as () => void),
+  pbkdf2: (_password: string, _salt: string, _iterations: number, _length: number, _digest: string, done: () => void) =>
+    jobs.push(done),
 }));
 
 let uptime: () => number;
@@ -59,21 +60,20 @@ test('a burst none of whose jobs ended in ten checks is reported once and calls 
   stop();
 });
 
-test('a burst that ended some jobs is only slow: it is reported but not called wedged', async () => {
+test('a job that ends starts the ten checks again', async () => {
   const log = vi.fn<DaemonLog>();
   const wedged = vi.fn<(stuck: PoolStuck) => void>();
   const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
 
   await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
   jobs[0]?.();
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
-  expect(log).toHaveBeenCalledWith(
-    'warn',
-    'daemon_pool_stuck',
-    expect.any(String),
-    expect.objectContaining({ completed: 1 }),
-  );
-  expect(wedged).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(log).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(60_000);
+  const evidence = { threads: 16, checks: 10, completed: 1, pending: expect.any(Object) };
+  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
+  expect(wedged).toHaveBeenCalledWith(evidence);
   stop();
 });
 

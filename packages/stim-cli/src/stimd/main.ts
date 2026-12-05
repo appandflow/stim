@@ -2447,7 +2447,7 @@ async function runStimdInner(
     },
   });
   const stopStallWatch = watchStalls(log);
-  // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- only sync calls and a spawn, then SIGKILL, so no step waits on the pool
+  // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- records its exit before the successor starts, only sync calls and a spawn, then SIGKILL, so no step waits on the pool
   let poolHoldLogged = false;
   const restartForWedgedPool = () => {
     if (closing || ending || switchedTo || follower?.selecting()) return;
@@ -2473,8 +2473,9 @@ async function runStimdInner(
       `restarting: ${byJob ? `the ${byJob} job starts the next stimd` : 'a new stimd starts first'}; Metro and tunnel children keep running for it to adopt, and work of the net thread ends`,
       { job: byJob, devServers: metroRootsEndingWithStimd(), net: Boolean(running) },
     );
-    if (!byJob) {
-      try {
+    try {
+      markAbnormal?.(POOL_RESTART_REASON, undefined, 'unknown');
+      if (!byJob)
         launchStimd(
           process.env,
           startMode,
@@ -2482,11 +2483,11 @@ async function runStimdInner(
           spawnEntry('cli'),
           serveArgs(carried, service || serviceNet, unit),
         );
-      } catch (error) {
-        successorMissing({ build, version: identity.version }, `the launch failed: ${errorText(error)}`);
-      }
+    } catch (error) {
+      successorMissing({ build, version: identity.version }, `the launch failed: ${errorText(error)}`);
+    } finally {
+      process.kill(process.pid, 'SIGKILL');
     }
-    forceExit(POOL_RESTART_REASON, 'unknown');
   };
   // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
   const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });

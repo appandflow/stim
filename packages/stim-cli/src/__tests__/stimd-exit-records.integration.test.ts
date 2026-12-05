@@ -317,6 +317,9 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
       await bound(third);
       writeFileSync(trigger, '');
       await vi.waitFor(() => expect(eventsOf(third.pid)).toContain('daemon_pool_restart_held'), { timeout: 20_000 });
+      expect(logged().find((entry) => entry.event === 'daemon_pool_restart_held')).toMatchObject({
+        previous: first.pid,
+      });
       expect(third.exitCode).toBeNull();
       expect(third.signalCode).toBeNull();
       expect(recordPid()).toBe(third.pid);

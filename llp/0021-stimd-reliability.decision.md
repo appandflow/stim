@@ -160,8 +160,8 @@ On macOS, once a minute, stimd posts one short `crypto.pbkdf2` job per libuv
 pool worker in one synchronous turn. Each job runs far longer than the posting
 loop, so every worker, including one that has stayed parked, takes one job and
 parks again at the current generation. A burst that has not ended skips the
-next ones; one still open after 10 checks logs `daemon_pool_stuck` once with
-the evidence (`completed`, the jobs of the burst that ended, and `pending`, the
+next ones; when 10 checks pass with no job of it ending, it logs
+`daemon_pool_stuck` once with the evidence (`completed`, the jobs of the burst that ended, and `pending`, the
 main thread's queued request types). Checks are counted rather than timed, so a
 sleep does not read as a stuck pool. Reason: the best-supported cause of a stimd
 that showed every filesystem and DNS request waiting for 20 hours while its
@@ -181,20 +181,21 @@ kernel, and the burst stays queued with the rest of the pool's work.
 
 ## A wedged thread pool restarts stimd
 
-When a burst none of whose jobs ended stays open for 10 checks (10 awake
-minutes, and at least 9 minutes of process uptime, so checks that fire back to
-back do not add up), a detached stimd restarts itself. The pool is shared by every thread
-of the process and a queued job goes to the first worker that frees, so no
-completion in that time means no worker took any work. A pool that is only
-busy ends some jobs and is logged, not restarted. Every worker blocked in a
+When 10 checks pass with no job of an open burst ending (10 awake minutes,
+and at least 9 minutes of process uptime since the burst was posted or a job of
+it ended, so checks that fire back to back do not add up), a detached stimd
+restarts itself. The pool is shared by every thread of the process and a queued
+job goes to the first worker that frees, so no job ending in that time means no
+worker took any work. A pool that is only busy keeps ending jobs, and each end
+starts the count again. Every worker blocked in a
 system call that never returns (#5909) cannot be told apart from a wedge and is
 restarted the same way. After `daemon_pool_stuck` it logs `daemon_pool_restart`
 (who starts the next stimd, the Metro roots that end with it, whether the net
-thread ran), starts a stimd with the arguments a handover passes, records the
-boot as abnormal with cause `unknown` and the reason `restarted for a wedged
-libuv thread pool`, and ends with SIGKILL, as a forced exit does: every step is
+thread ran), records the boot as abnormal with cause `unknown` and the reason
+`restarted for a wedged libuv thread pool`, starts a stimd with the arguments a
+handover passes, and ends with SIGKILL, as a forced exit does: every step is
 a synchronous call or a spawn, because `process.exit` would wait to join the
-pool threads. Under a service unit it only exits, and the unit restarts it. The
+pool threads. Under a service unit it does not start one and the unit restarts it. The
 new stimd takes the claims as after any killed stimd. Metro and tunnel
 children run in their own process groups and are adopted by the new stimd;
 work of the net thread (served builds, shares, hosted devices) ends, and its
@@ -203,12 +204,14 @@ most once an hour across this home: when the boots record such a restart in the
 last hour it logs `daemon_pool_restart_held` once, stays up, and restarts at the
 first check after that hour if no job has ended by then. It waits while the
 engine selector runs, because the selector's store locks belong to this
-process, and does nothing once a shutdown or handover has begun. Only a stimd
+process, and does nothing, without a log, once a shutdown or handover has begun. Only a stimd
 that is its process's whole job restarts itself: an attached stimd ends with
 its client, and one inside a foreground `stim serve` ends with that command, so
 both log `daemon_pool_restart_held` instead. As an `unknown` exit, a restart never blames
-the build and counts toward the five unknown deaths in 10 minutes that hold
-stimd; one an hour cannot reach that alone. This is a narrow exception to "A
+the build. The crash hold counts only boots that started in the last 10
+minutes, and a stimd is up longer than that before it can find a wedge, so a
+pool restart never counts toward the five unknown deaths that hold stimd; the
+hour between restarts is what limits them. This is a narrow exception to "A
 watchdog or replacement stays undecided" and to #5774 leaving the end of a
 stuck stimd to the maintainer: it applies only to a pool detected as wedged.
 

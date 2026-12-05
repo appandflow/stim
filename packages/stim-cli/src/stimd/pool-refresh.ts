@@ -31,7 +31,7 @@ export function recentPoolRestart(boots: readonly Boot[], now: number): Boot | u
   );
 }
 
-/** What the checks saw when a burst stayed open for `checks` of them. */
+/** What the checks saw when no job of a burst ended in `checks` of them. */
 export interface PoolStuck {
   threads: number;
   checks: number;
@@ -58,12 +58,13 @@ const pendingRequests = (): Record<string, number> => {
  * On macOS, wakes every libuv pool worker once a minute. The best-supported cause of #6913 is a Darwin psynch
  * condition-variable defect: a worker that stayed parked while the others went through 2^23 waits can no longer be
  * woken, every later signal returns without a syscall, and filesystem and DNS work queue forever while timers and
- * sockets still run (https://github.com/libuv/libuv/issues/5280). A burst that has not ended skips the next ones. One
- * still open after 10 checks writes `daemon_pool_stuck` once; counting checks rather than time keeps a sleep from
- * reading as a stuck pool. A queued job goes to the first worker that frees, so a burst none of whose jobs ended in
+ * sockets still run (https://github.com/libuv/libuv/issues/5280). A burst that has not ended skips the next ones. When
+ * 10 checks pass with no job of the burst ending, it writes `daemon_pool_stuck` once; counting checks rather than time
+ * keeps a sleep from reading as a stuck pool. A queued job goes to the first worker that frees, so no job ending in
  * those checks means no worker took any work in that time, and `wedged` is called at that check and every later one
- * until a job ends, so a caller that declines can act later; one that ended some jobs is only slow. The checks count only once that much process uptime has passed, so checks run back to back cannot add up to
- * it. Returns the function that stops it.
+ * until a job ends, so a caller that declines can act later. The checks count only once that much process uptime has
+ * passed since the burst was posted or a job of it ended, so checks run back to back cannot add up to it. Returns the
+ * function that stops it.
  */
 export function refreshPoolWaiters(
   log: DaemonLog,
@@ -83,31 +84,34 @@ export function refreshPoolWaiters(
   let left = 0;
   let checks = 0;
   let reported = false;
-  let postedAt = 0;
+  let since = 0;
   const timer = setInterval(() => {
     if (left > 0) {
       checks++;
-      if (checks < STUCK_CHECKS || (process.uptime() - postedAt) * 1000 < (STUCK_CHECKS - 1) * intervalMs) return;
+      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < (STUCK_CHECKS - 1) * intervalMs) return;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
       if (!reported)
         log(
           'warn',
           'daemon_pool_stuck',
-          stuck.completed === 0
-            ? `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`
-            : `a libuv threadpool wake burst has not ended after ${STUCK_CHECKS} checks; filesystem and DNS work may not finish`,
-          { ...stuck },
+          `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`,
+          {
+            ...stuck,
+          },
         );
       reported = true;
-      if (stuck.completed === 0) wedged(stuck);
+      wedged(stuck);
       return;
     }
     left = threads;
     checks = 0;
     reported = false;
-    postedAt = process.uptime();
+    since = process.uptime();
     postPoolBurst(threads, () => {
       left--;
+      checks = 0;
+      reported = false;
+      since = process.uptime();
     });
   }, intervalMs);
   timer.unref();
