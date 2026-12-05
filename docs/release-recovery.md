@@ -118,12 +118,11 @@ which also validates the configuration. The first plugin tag also needs the
 repository to admit `plugin-*` tags. A maintainer does this once, in order,
 starting only when `main` carries a publishable manifest at the first version
 for each package, which this check run from an up-to-date `main` checkout
-confirms (it prints the package, or names what blocks the tag):
+confirms for the package being published (it prints the package, or names
+what blocks the tag):
 
 ```bash
-node scripts/plugin-release-prep.mjs --tag plugin-exact-v1.0.0
-node scripts/plugin-release-prep.mjs --tag plugin-godot-v1.0.0
-node scripts/plugin-release-prep.mjs --tag plugin-nitro-ui-v1.0.0
+node scripts/plugin-release-prep.mjs --tag plugin-<name>-v1.0.0
 ```
 
 Steps 1 to 3 set up the repository and were done for the first plugins,

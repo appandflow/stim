@@ -811,8 +811,9 @@ Limits:
 
 #### The NitroUI plugin
 
-Install it with `stim plugin add @stim-cli/plugin-nitro-ui` and run Stim from
-the app's root: the folder that holds `app.json` and a `package.json` that
+It needs a Stim release newer than 2.3.0, since `stim plugin add` and the
+plugin's `kinds.project` 3 are both newer than 2.3.0. Install it with
+`stim plugin add @stim-cli/plugin-nitro-ui` and run Stim from the app's root: the folder that holds `app.json` and a `package.json` that
 declares `nitro-ui-core`. `stim status` names it a NitroUI project, and its
 `ios/` and `android/` folders belong to it, so a command run there resolves
 to the root. Without the plugin, `stim ios`, `stim android` and `stim start`

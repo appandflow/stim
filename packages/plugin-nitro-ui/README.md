@@ -56,7 +56,9 @@ the `.nitro` folder as a build output that Stim keeps whole and that
 `stim worktree add` leaves out of a new worktree, because `nitro-ui prepare`
 writes it with absolute paths of the checkout that ran it.
 
-Install it once on each machine that runs NitroUI apps, including CI hosts.
+It needs a Stim release newer than 2.3.0, which has `stim plugin add` and
+reads the plugin's `kinds.project` 3. Install it once on each machine that
+runs NitroUI apps, including CI hosts.
 `stim plugin add` installs the package into a folder Stim owns and adds it to
 the machine setting `plugins`, keeping the entries already there. If Stim is
 not installed globally, replace `stim` with `npx stim`.
