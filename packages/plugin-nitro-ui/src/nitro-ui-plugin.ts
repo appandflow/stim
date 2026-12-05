@@ -37,6 +37,15 @@ const NITRO_ABIS = ['arm64-v8a', 'x86_64'];
 const VARIANT = /^[A-Za-z][A-Za-z0-9]*$/;
 /** nitro-ui-cli 0.3.0's Gradle plugin, an included build that Gradle builds in place, writing beside its sources. */
 const GRADLE_PLUGIN = join('android', 'gradle-plugin');
+/**
+ * Mbed TLS, which nitro-networking 0.3.0 vendors, runs scripts/config.py from its CMake configure when Python is on
+ * PATH, and the modules that script imports leave their bytecode in these folders, beside their sources.
+ */
+const MBEDTLS = join('third-party', 'mbedtls');
+const MBEDTLS_BYTECODE = [
+  join('scripts', '__pycache__'),
+  join('framework', 'scripts', 'mbedtls_framework', '__pycache__'),
+];
 const BUNDLE_TIMEOUT_MS = 20_000;
 const DEBUG_VARIANT = /^(debug|[A-Za-z0-9]+Debug)$/;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
@@ -248,12 +257,16 @@ async function cachePlan(
       [...packages.values(), ...modules.map((folder) => join(root, folder))].map((dir) => join(dir, 'node_modules')),
     ),
   ].filter((dir) => existsSync(dir));
+  const bytecode = [...packages.values()]
+    .filter((dir) => existsSync(join(dir, MBEDTLS, 'scripts', 'config.py')))
+    .flatMap((dir) => MBEDTLS_BYTECODE.map((each) => join(dir, MBEDTLS, each)));
   return {
     inputs,
     // Stim takes at most 16 excluded folders; a nested node_modules past that is hashed with its package.
     excluded: [
       '.nitro',
       ...['.gradle', '.kotlin', 'build'].map((dir) => join(cli, GRADLE_PLUGIN, dir)),
+      ...bytecode,
       ...nested,
     ].slice(0, 16),
     parameters: { bun: found.version, sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null, svgs },
