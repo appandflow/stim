@@ -189,7 +189,7 @@ struct WebSocketFramingTests {
       if case .closed(let description, _, _) = $0 { closed = description }
     }
     defer { stream.close() }
-    try await Task.sleep(for: .milliseconds(2500))
+    try await Task.sleep(for: .milliseconds(3500))
     #expect(closed == nil)
   }
 }
