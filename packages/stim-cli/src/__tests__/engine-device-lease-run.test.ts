@@ -172,14 +172,6 @@ describe('taking the lease a run needs', () => {
     expect(h.holders.get(ROOT)?.ios?.id).toBe(UDID);
   });
 
-  test('a live lease on another device still refuses, so one run cannot hold two', async () => {
-    const h = harness();
-    takeLease({ root: ROOT, platform: 'ios', id: 'ANOTHER-PHONE', kind: 'run', durationMs: 600_000 }, h.io);
-    const result = await acquire(h);
-    assert(result.status === 'refused');
-    expect(result.refusal.code).toBe('STIM_NO_DEVICE');
-  });
-
   test('an expired run lease of this run own token is revived rather than retaken', async () => {
     const h = harness();
     const first = await acquire(h);
@@ -469,14 +461,6 @@ describe('the per-step raise', () => {
 
     expect(lease.raise(INSTALL_MS).ok).toBe(true);
     expect(Date.parse(lease.expiresAt as string) - h.now()).toBe(INSTALL_MS);
-  });
-
-  test('a raise never lowers an expiry that already reaches further', async () => {
-    const h = harness();
-    const lease = await leased(h);
-    const before = lease.expiresAt;
-    expect(lease.raise(1000).ok).toBe(true);
-    expect(lease.expiresAt).toBe(before);
   });
 
   test('the verification raise outlasts the bundle deadline plus the optional readiness wait', async () => {

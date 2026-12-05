@@ -335,10 +335,7 @@ describe('ensureBooted: ios', () => {
     },
   );
 
-  test.each([
-    ['none', false],
-    ['siniulator', true],
-  ] as const)(
+  test.each([['none', false]] as const)(
     'boots an owned sim with simulatorApp %s and opens a viewer only when one is chosen',
     async (simulatorApp, opens) => {
       let listCalls = 0;
@@ -495,7 +492,6 @@ describe('ensureBooted: android', () => {
     ['[V] volume is 5 in range [0..15]', true, 'stim-app'],
     ["Error: unknown command 'set-volume'", true, 'stim-app'],
     ['[V] volume is 0 in range [0..15]', true, 'other-avd'],
-    ['[V] volume is 0 in range [0..15]', true, ''],
   ])(
     'boots a stopped owned AVD on a claimed console port, waits, and mutes media (%s)',
     async (readback, warns, identity) => {

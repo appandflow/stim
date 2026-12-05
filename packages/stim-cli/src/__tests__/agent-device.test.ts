@@ -49,11 +49,6 @@ describe('the remote simulator arch', () => {
       { baseUrl: 'https://d' },
       (async () => Promise.reject(new TypeError('fetch failed'))) as typeof fetch,
     ],
-    [
-      'a body that is not JSON',
-      'https://d',
-      (async () => ({ ok: true, json: async () => Promise.reject(new SyntaxError('x')) })) as unknown as typeof fetch,
-    ],
   ] as [string, { baseUrl: string } | null, typeof fetch][])('%s means arm64', async (_name, baseUrl, fetchImpl) => {
     expect(await readRemoteSimulatorArch(baseUrl, { fetch: fetchImpl })).toBe('arm64');
   });

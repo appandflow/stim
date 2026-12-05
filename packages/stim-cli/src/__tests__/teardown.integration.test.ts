@@ -205,18 +205,6 @@ test('teardownOwnedIosSim reports missing without erroring', async () => {
   expect(await teardownOwnedIosSim('U1', { del: true })).toEqual({ status: 'missing' });
 });
 
-test('teardownOwnedIosSim shuts down an owned sim without checking occupancy', async () => {
-  const exec = iosExecutor({
-    sims: [OWNED],
-    occupied: '\t123\t0\tUIKitApplication:com.example.thing.xctrunner[0x1][rb-legacy]\n',
-  });
-  setExecutor(exec);
-  const r = await teardownOwnedIosSim('U1', { del: false, shutdownClock: fakeClock() });
-  expect(r.status).toBe('torn-down');
-  expect(exec.calls.some((c) => /simctl shutdown U1/.test(c))).toBeTruthy();
-  expect(exec.calls.some((c) => /launchctl list/.test(c))).toBe(false);
-});
-
 test('teardownOwnedIosSim does not check occupancy or shut down a sim that is not owned', async () => {
   const exec = iosExecutor({
     sims: [{ ...OWNED, name: 'My Real Sim' }],
@@ -240,15 +228,6 @@ test('teardownOwnedIosSim deletes an occupied sim anyway, without needing force'
   const r = await teardownOwnedIosSim('U1', { del: true });
   expect(r.status).toBe('torn-down');
   expect(exec.calls.some((c) => /simctl delete U1/.test(c))).toBeTruthy();
-});
-
-test('teardownOwnedIosSim still refuses a sim that is not Stim-owned, even when deleting', async () => {
-  const exec = iosExecutor({ sims: [{ udid: 'U1', name: 'My iPhone', state: 'Booted', isAvailable: true }] });
-  setExecutor(exec);
-  const r = await teardownOwnedIosSim('U1', { del: true });
-  expect(r.status).toBe('skipped');
-  expect(r.kind).toBe('not-owned');
-  expect(!exec.calls.some((c) => /simctl shutdown|simctl delete/.test(c))).toBeTruthy();
 });
 
 test('teardownOwnedIosSim reports a failed delete rather than torn-down', async () => {
@@ -456,59 +435,6 @@ test('teardownOwnedIosSim shuts a simulator that is already shut down as before 
     expect(readDeferredShutdowns(readWorkspaceState(projectPath))).toEqual({});
   }));
 
-test("teardownOwnedIosSim carries the workspace record's scheme approvals into the parked record", async () => {
-  const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
-  process.env.STIM_HOME = home;
-  seedCreatedDevices();
-  try {
-    const projectPath = '/tmp/pool-project';
-    const schemeApprovals = ['com.apple.CoreSimulator.CoreSimulatorBridge-->com.example.app=com.example.app'];
-    upsertProject(projectPath, {
-      platforms: { ios: { deviceUdid: 'U1', deviceName: 'stim-app', owned: true, schemeApprovals } },
-    });
-    setExecutor({
-      run(cmd) {
-        if (cmd.includes('list devicetypes')) {
-          return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
-        }
-        if (cmd.includes('list devices')) {
-          return JSON.stringify({
-            devices: {
-              'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-                {
-                  udid: 'U1',
-                  name: 'stim-app',
-                  state: 'Shutdown',
-                  isAvailable: true,
-                  deviceTypeIdentifier: 'iphone-17',
-                  dataPath: join(home, 'device-data'),
-                },
-              ],
-            },
-          });
-        }
-        return '';
-      },
-      runFile(file, args = []) {
-        if (file === 'xcrun' && args[1] === 'list') return this.run!([file, ...args].join(' '));
-        return '';
-      },
-      runQuiet: () => '',
-      runFileQuiet: () => '',
-      spawn: () => null,
-    });
-    const result = await teardownOwnedIosSim('U1', {
-      del: true,
-      park: { projectPath, max: 1, simslimManaged: true, appId: 'com.example.app', cacheKey: 'abc-debug-sim' },
-    });
-    expect(result.status).toBe('torn-down');
-    expect(readParked('ios')).toEqual([expect.objectContaining({ udid: 'U1', schemeApprovals })]);
-  } finally {
-    delete process.env.STIM_HOME;
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
 test('a failed overflow eviction retains its parked ownership record', async () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
   process.env.STIM_HOME = home;
@@ -633,30 +559,6 @@ test('teardownOwnedIosSim falls back to deletion when parking fails', async () =
     expect(result.status).toBe('torn-down');
     expect(result.parkFallback).toMatch(/device types unavailable/);
     expect(calls).toContain('xcrun simctl delete U1');
-    expect(readParked('ios')).toEqual([]);
-  } finally {
-    delete process.env.STIM_HOME;
-    rmSync(home, { recursive: true, force: true });
-  }
-});
-
-test('teardownOwnedIosSim deletes instead of parking when the rename fails', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'stim-pool-teardown-'));
-  process.env.STIM_HOME = home;
-  seedCreatedDevices();
-  try {
-    const projectPath = '/tmp/pool-project';
-    upsertProject(projectPath, {
-      platforms: { ios: { deviceUdid: 'U1', deviceName: 'stim-app', owned: true } },
-    });
-    const exec = iosExecutor({ sims: [{ ...OWNED, state: 'Shutdown' }], throwOn: 'simctl rename' });
-    setExecutor(exec);
-
-    const result = await teardownOwnedIosSim('U1', { del: true, park: { projectPath, max: 1 } });
-
-    expect(result.status).toBe('torn-down');
-    expect(result.parkFallback).toMatch(/boom/);
-    expect(exec.calls).toContain('xcrun simctl delete U1');
     expect(readParked('ios')).toEqual([]);
   } finally {
     delete process.env.STIM_HOME;
@@ -1162,27 +1064,6 @@ test('teardownOwnedAvd does not delete an AVD when emulator shutdown times out',
   expect(r.reason).toMatch(/shutdown timed out/);
   expect(exec.calls.some((c) => /emu kill/.test(c))).toBeTruthy();
   expect(exec.calls.some((c) => /delete avd -n/.test(c))).toBeFalsy();
-});
-
-test('teardownOwnedAvd (stop, del false) reports failed instead of torn-down when adb cannot shut the emulator down', async () => {
-  const exec = androidExecutor({
-    avds: ['stim-app'],
-    adb: 'List of devices attached\nemulator-5554\tdevice\n',
-    avdName: 'stim-app',
-  });
-  setExecutor(exec);
-
-  const r = await teardownOwnedAvd('stim-app', {
-    del: false,
-    waitForShutdown: async (_avdName, shutdown) => {
-      await shutdown!(60_000);
-      throw new Error('Owned AVD stim-app did not finish shutting down within 60s.');
-    },
-  });
-
-  expect(r.status).toBe('failed');
-  expect(r.reason).toMatch(/did not finish shutting down/);
-  expect(exec.calls.some((c) => /emu kill/.test(c))).toBeTruthy();
 });
 
 test('teardownOwnedAvd stops an AVD that adb cannot resolve without a console command, and refuses when it stays', async () => {

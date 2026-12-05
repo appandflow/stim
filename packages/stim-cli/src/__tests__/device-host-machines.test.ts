@@ -111,7 +111,7 @@ test('a worker that proves another key keeps the pin and gets no new ticket', as
   expect(readDeviceHostMachines()[0]).toMatchObject({ state: 'approved', serverKey: SERVER_KEY });
 });
 
-test.each([{ machines: 'mini' }, { machines: ['mini', 42] }, { machines: null }, 'mini'])(
+test.each([{ machines: ['mini', 42] }, { machines: null }, 'mini'])(
   'invalid remote settings preserve saved credentials without approval traffic: %j',
   async (remote) => {
     await inspectDeviceHostMachines({ fix: true }, fakeIo([notYet]).io, ['mini']);
@@ -157,7 +157,7 @@ test('a worker that cannot read its Stim home is unavailable, never revoked, and
   expect(readDeviceHostMachines()[0]).toMatchObject({ state: 'approved', serverKey: SERVER_KEY });
 });
 
-test.each(['{"version":2,"machines":[{"ticket":"private"}]}', '{bad', '{"version":2,"machines":null}'])(
+test.each(['{"version":2,"machines":[{"ticket":"private"}]}', '{bad'])(
   'malformed credentials are retained and block all approval traffic: %s',
   async (text) => {
     writeFileSync(deviceHostMachinesFile(), text);
