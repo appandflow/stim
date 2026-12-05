@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fingerprintNativeInputs } from '../integrations/native-inputs.ts';
@@ -62,7 +71,7 @@ test('cancelling a streamed fingerprint rejects without a partial identity and l
   }
 });
 
-test('a memo hit gives the walk without a memo, and new contents under a restored size and mtime are read again', async () => {
+test('a memo hit skips reading the file, and new contents under a restored size and mtime are read again', async () => {
   const root = join(directory, 'project');
   const file = join(root, 'App.swift');
   const mtime = 1_700_000_000;
@@ -71,17 +80,36 @@ test('a memo hit gives the walk without a memo, and new contents under a restore
   const memo = join(directory, 'memo.json');
   const walk = (withMemo: boolean) =>
     fingerprintNativeInputs([{ name: 'project', path: root }], { parameters: null, ...(withMemo ? { memo } : {}) });
+  const digest = async () => (await walk(true)).entries.find((entry) => entry.path === 'project/App.swift')?.sha256;
   // A file whose change time is within 50 ms of a walk's start is never memoized, so each walk starts a minute later.
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
-  await walk(true);
-  vi.setSystemTime(Date.now() + 60_000);
   expect((await walk(true)).hash).toBe((await walk(false)).hash);
-  writeFileSync(file, 'two');
-  utimesSync(file, mtime, mtime);
+  const stored = JSON.parse(readFileSync(memo, 'utf8'));
+  for (const entry of Object.values<[string, string]>(stored.files)) entry[1] = '0'.repeat(64);
+  writeFileSync(memo, JSON.stringify(stored));
   vi.setSystemTime(Date.now() + 60_000);
-  const changed = await walk(true);
-  expect(changed.hash).toBe((await walk(false)).hash);
-  expect(changed.entries.find((entry) => entry.path === 'project/App.swift')?.sha256).toBe(
-    '3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3',
-  );
+  expect(await digest()).toBe('0'.repeat(64));
+  const changed = lstatSync(file, { bigint: true }).ctimeNs;
+  do {
+    writeFileSync(file, 'two');
+    utimesSync(file, mtime, mtime);
+  } while (lstatSync(file, { bigint: true }).ctimeNs === changed);
+  vi.setSystemTime(Date.now() + 60_000);
+  expect(await digest()).toBe('3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3');
+});
+
+test('a memo that cannot be written leaves the walk intact', async () => {
+  const root = join(directory, 'project');
+  write(join(root, 'App.swift'), 'one');
+  write(join(directory, 'blocked'), '');
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+  const options = { parameters: null };
+  expect(
+    (
+      await fingerprintNativeInputs([{ name: 'project', path: root }], {
+        ...options,
+        memo: join(directory, 'blocked', 'memo.json'),
+      })
+    ).hash,
+  ).toBe((await fingerprintNativeInputs([{ name: 'project', path: root }], options)).hash);
 });

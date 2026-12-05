@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, readdir, readFile, readlink, realpath } from 'node:fs/promises';
+import { createReadStream, type BigIntStats } from 'node:fs';
+import { lstat, open, readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
 import { writeCacheFile } from '../cache-file.ts';
 import { racy, startedAt } from '../fingerprint/index-store.ts';
@@ -32,11 +32,21 @@ const MEMO_FORMAT = 1;
 /** File digests by absolute path, each valid while the file's `size:mtimeNs:ctimeNs:ino` stays the same. */
 type Memo = Record<string, [stat: string, sha256: string]>;
 
+function statKey(stat: BigIntStats): string {
+  return `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}`;
+}
+
 async function readMemo(file: string | undefined): Promise<Memo> {
   if (!file) return {};
   try {
     const value = JSON.parse(await readFile(file, 'utf8'));
-    return value?.format === MEMO_FORMAT && value.files && typeof value.files === 'object' ? value.files : {};
+    if (value?.format !== MEMO_FORMAT || !value.files || typeof value.files !== 'object') return {};
+    return Object.fromEntries(
+      Object.entries(value.files).filter(
+        (entry): entry is [string, [string, string]] =>
+          Array.isArray(entry[1]) && typeof entry[1][0] === 'string' && typeof entry[1][1] === 'string',
+      ),
+    );
   } catch {
     return {};
   }
@@ -62,6 +72,7 @@ export async function fingerprintNativeInputs(
   const started = startedAt();
   const memo = await readMemo(memoFile);
   const memoNext: Memo = {};
+  let memoChanged = false;
   const exclusions = excluded.map((path) => resolve(path));
   const directoryMarkers = new Set(ignoredDirectoryMarkers.map((path) => resolve(path)));
   const entries: NativeInputEntry[] = [];
@@ -109,16 +120,26 @@ export async function fingerprintNativeInputs(
         await walk(child, `${logical}/${name}`, next, false, childRelative);
       }
     } else if (stat.isFile()) {
-      const key = `${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.ino}`;
+      const key = statKey(stat);
       const known = memo[absolute];
-      let sha256: string;
-      if (known?.[0] === key) sha256 = known[1];
-      else {
-        const digest = createHash('sha256');
-        for await (const chunk of createReadStream(absolute, { signal })) digest.update(chunk);
-        sha256 = digest.digest('hex');
+      let sha256 = known?.[0] === key ? known[1] : undefined;
+      let memoizable = sha256 !== undefined;
+      if (sha256 === undefined) {
+        const file = await open(absolute);
+        try {
+          memoizable = memoFile !== undefined && statKey(await file.stat({ bigint: true })) === key;
+          const digest = createHash('sha256');
+          for await (const chunk of createReadStream(absolute, { fd: file, autoClose: false, signal }))
+            digest.update(chunk);
+          sha256 = digest.digest('hex');
+        } finally {
+          await file.close();
+        }
       }
-      if (!racy(stat.mtimeNs, started) && !racy(stat.ctimeNs, started)) memoNext[absolute] = [key, sha256];
+      if (memoizable && !racy(stat.mtimeNs, started) && !racy(stat.ctimeNs, started)) {
+        memoNext[absolute] = [key, sha256];
+        if (known?.[0] !== key) memoChanged = true;
+      }
       entries.push({ path: logical, kind: `file:${Number(stat.mode) & 0o111}`, sha256 });
     } else {
       throw new NativeInputError(`Native input ${logical} is not a file, directory or symbolic link.`);
@@ -139,7 +160,11 @@ export async function fingerprintNativeInputs(
     throw new NativeInputError(`Could not read native build inputs: ${(error as Error).message}`, { cause: error });
   }
   signal?.throwIfAborted();
-  if (memoFile) writeCacheFile(memoFile, { format: MEMO_FORMAT, files: memoNext });
+  if (memoFile && (memoChanged || Object.keys(memoNext).length !== Object.keys(memo).length)) {
+    try {
+      writeCacheFile(memoFile, { format: MEMO_FORMAT, files: memoNext });
+    } catch {}
+  }
   const sorted = entries.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const hash = createHash('sha256')
     .update('stim-native-inputs-v1\0')

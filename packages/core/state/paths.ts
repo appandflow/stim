@@ -53,7 +53,7 @@ export function workspaceDerivedData(projectRoot: string): string {
 
 /** The file digests a build key's input walk keeps for its next walk in the workspace, one file per kind of key. */
 export function workspaceInputMemoFile(projectRoot: string, name: string): string {
-  return join(workspaceDir(projectRoot), 'input-memos', `${name}.json`);
+  return join(workspaceDir(projectRoot), `input-memos${NOINDEX_SUFFIX}`, `${name}.json`);
 }
 
 export function workspaceGradleBuild(projectRoot: string): string {
