@@ -246,6 +246,14 @@ test.each<[string, Partial<ReviveDeps>, string | null]>([
   expect(calls).toEqual([]);
 });
 
+test('an unrecorded requested device names the phone run commands for that device', async () => {
+  const { deps } = harness();
+  const result = await runRevive({ root: '/project', note: () => {}, requestedDevice: 'OTHER-SIM', deps });
+  assert(!result.ok);
+  expect(result.error.remedy).toContain("stim ios --device 'OTHER-SIM'");
+  expect(result.error.remedy).toContain("stim android --device 'OTHER-SIM'");
+});
+
 test.each<[string, string, Partial<ReviveDeps>, string]>([
   [
     'an emulator launch an older Stim recorded without its AVD name',
