@@ -20,7 +20,9 @@ platform, so there is one layout:
 - `$STIM_HOME/compilation-cache.noindex`, the shared Xcode compilation cache;
 - `$STIM_HOME/ccache.noindex`, the shared Android ccache;
 - `$STIM_HOME/workspaces/<id>/agent-device.noindex`, each workspace's
-  agent-device state directory.
+  agent-device state directory;
+- `$STIM_HOME/workspaces/<id>/input-memos.noindex`, the file digests a
+  plugin build key keeps between runs.
 
 Config, state, ledgers and logs keep plain names and stay searchable.
 

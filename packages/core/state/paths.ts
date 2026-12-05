@@ -51,6 +51,11 @@ export function workspaceDerivedData(projectRoot: string): string {
   return join(workspaceDir(projectRoot), 'derived-data');
 }
 
+/** The file digests a build key's input walk keeps for its next walk in the workspace, one file per kind of key. */
+export function workspaceInputMemoFile(projectRoot: string, name: string): string {
+  return join(workspaceDir(projectRoot), `input-memos${NOINDEX_SUFFIX}`, `${name}.json`);
+}
+
 export function workspaceGradleBuild(projectRoot: string): string {
   return join(workspaceDir(projectRoot), 'gradle-build');
 }

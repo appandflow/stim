@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { isJsonObject } from '@stim-cli/core/state';
+import { isJsonObject, workspaceInputMemoFile, workspaceMetadataFile } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
 import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
@@ -269,6 +270,7 @@ export async function pluginCacheIdentity({
       excluded: checked.excluded.map((path) => resolve(root, path)),
       parameters: stim,
       signal,
+      ...(existsSync(workspaceMetadataFile(root)) ? { memo: workspaceInputMemoFile(root, `plugin-${member}`) } : {}),
     });
     const listed = (name: string) =>
       snapshot.entries.some(
