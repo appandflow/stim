@@ -272,6 +272,7 @@
 [project] export runProjectContract
 [project] export type ProjectContractOptions
 [project] export type ProjectContractResult
+[project] export type ProjectPluginAndroid
 [project] export type ProjectPluginAndroidLaunch
 [project] export type ProjectPluginAndroidTarget
 [project] export type ProjectPluginCache
@@ -296,10 +297,32 @@
 [project] interface ProjectContractResult { @@1 error?: string;
 [project] interface ProjectContractResult { @@1 name: string;
 [project] interface ProjectContractResult { @@1 passed: boolean;
+[project] interface ProjectPluginAndroid {
+[project] interface ProjectPluginAndroid { @@1 build(input: {
+[project] interface ProjectPluginAndroid { @@1 buildTool?: string;
+[project] interface ProjectPluginAndroid { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
+[project] interface ProjectPluginAndroid { @@1 result(run: {
+[project] interface ProjectPluginAndroid { @@1 variantProblem?(variant: string | null): Awaitable<{
+[project] interface ProjectPluginAndroid { @@1 } | null>;
+[project] interface ProjectPluginAndroid { @@1p }): Awaitable<{
+[project] interface ProjectPluginAndroid { @@2 apk: string | null;
+[project] interface ProjectPluginAndroid { @@2 argv: [string, ...string[]];
+[project] interface ProjectPluginAndroid { @@2 diagnostics: string[];
+[project] interface ProjectPluginAndroid { @@2 env: NodeJS.ProcessEnv;
+[project] interface ProjectPluginAndroid { @@2 message: string;
+[project] interface ProjectPluginAndroid { @@2 remedy: string;
+[project] interface ProjectPluginAndroid { @@2p abi: string | null;
+[project] interface ProjectPluginAndroid { @@2p env: NodeJS.ProcessEnv;
+[project] interface ProjectPluginAndroid { @@2p error: string | null;
+[project] interface ProjectPluginAndroid { @@2p exitCode: number | null;
+[project] interface ProjectPluginAndroid { @@2p lines: readonly string[];
+[project] interface ProjectPluginAndroid { @@2p release: boolean;
+[project] interface ProjectPluginAndroid { @@2p root: string;
+[project] interface ProjectPluginAndroid { @@2p variant: string | null;
 [project] interface ProjectPluginAndroidLaunch {
 [project] interface ProjectPluginAndroidLaunch { @@1 extras?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginAndroidTarget {
-[project] interface ProjectPluginAndroidTarget { @@1 build: {
+[project] interface ProjectPluginAndroidTarget { @@1 build?: {
 [project] interface ProjectPluginAndroidTarget { @@1 launch?: ProjectPluginAndroidLaunch;
 [project] interface ProjectPluginAndroidTarget { @@2 debug: ProjectPluginCommand;
 [project] interface ProjectPluginAndroidTarget { @@2 output: "apk";
@@ -421,6 +444,7 @@
 [project] interface ProjectPluginOutput { @@1 unenteredDirs?: readonly string[];
 [project] interface ProjectPluginOutput { @@1 useRecord?: string;
 [project] interface ProjectPluginTargets {
+[project] interface ProjectPluginTargets { @@1 android?: ProjectPluginAndroid;
 [project] interface ProjectPluginTargets { @@1 cleanOutput?(dir: string, options: {
 [project] interface ProjectPluginTargets { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginTargets { @@1 ios?: ProjectPluginIos;

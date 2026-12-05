@@ -1,6 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
 import type { ProjectPlanResult } from '../../integrations/project-plan.ts';
 import { runProcessOperation } from '../../cli-operation.ts';
+import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { findProjectRoot, noProjectRefusal } from '../../workspace/project.ts';
 import { resolveProjectSettingsAsync, type ResolvedProjectSettings } from '../../workspace/settings.ts';
 import { projectRegistry } from '../../integrations/projects.ts';
@@ -79,13 +80,19 @@ export function readAndroidBuildPlan(
   operation: StimContext,
   opts: AndroidPlanOptions,
   overrides: Partial<AndroidPlanDeps> = {},
+  lexicalStart?: string | null,
 ): Promise<ProjectPlanResult> {
   const deps = { findRoot: findProjectRoot, projectRegistry, ...overrides };
-  return readBuildPlan('android', operation, opts, runOnlyFlag(opts), {
-    findRoot: deps.findRoot,
-    select: (root) => deps.projectRegistry.selectAndroid(root),
-    resolve: (root, context) => resolveProjectSettingsAsync(root, { env: context.env, signal: context.signal }),
-  });
+  return withIosOperationScope(operation, (scope) =>
+    readBuildPlan('android', operation, opts, runOnlyFlag(opts), {
+      findRoot: deps.findRoot,
+      select: (root) => {
+        const selected = deps.projectRegistry.selectAndroid(root, lexicalStart);
+        return 'problem' in selected ? selected : { load: (resolved) => selected.load(resolved, scope) };
+      },
+      resolve: (root, context) => resolveProjectSettingsAsync(root, { env: context.env, signal: context.signal }),
+    }),
+  );
 }
 
 export async function planBuild<Options extends { json?: boolean }>(

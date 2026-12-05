@@ -19,11 +19,18 @@ const speaks = (version: unknown, at: number): boolean => typeof version === 'nu
  */
 export type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
 
-/** The Android build of a project plugin: `stim android` runs it, then installs and launches the APK it wrote. */
+/**
+ * The Android build of a project plugin: `stim android` runs it, then installs and launches the APK it wrote. Under
+ * `kinds.project` 3 a target without `build` is built by the plugin's `module` (`ProjectPluginAndroid`).
+ */
 export interface ProjectPluginAndroidTarget {
   /** `kinds.project` 3 only: what Stim passes to every launch of the app. Default: nothing. */
   launch?: ProjectPluginAndroidLaunch;
-  build: {
+  /**
+   * The declared build command. Required under `kinds.project` 1 and 2; under 3, without it the plugin's `module`
+   * builds the target, and with it the module's `android` is never loaded.
+   */
+  build?: {
     /** The command for the default build and for `--variant debug`. */
     debug: ProjectPluginCommand;
     /** The command for `--variant release`. Without it a release build refuses. */
@@ -115,12 +122,15 @@ export interface ProjectPluginManifest {
    */
   ownedDirs?: readonly string[];
   /**
-   * `kinds.project` 2 or later, and required by `targets.ios`: the plugin's ES module, a relative path of plain segments
-   * that resolves, symbolic links followed, to a file inside the plugin directory. A plugin without `targets.ios` may
-   * name one for the top-level `doctor` and the output members.
+   * `kinds.project` 2 or later, and required by `targets.ios` and by a `targets.android` without `build`: the plugin's
+   * ES module, a relative path of plain segments that resolves, symbolic links followed, to a file inside the plugin
+   * directory. A plugin without either may name one for the top-level `doctor` and the output members.
    */
   module?: string;
-  /** The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios` and `macos`. */
+  /**
+   * The builds the plugin declares. `kinds.project` 1 declares only `android`; 2 adds `ios` and `macos`; 3 lets the
+   * module build `android`.
+   */
   targets?: {
     android?: ProjectPluginAndroidTarget;
     ios?: ProjectPluginIosTarget;
@@ -324,11 +334,59 @@ export interface ProjectPluginIosOffload {
 }
 
 /**
- * What a project plugin's module serves: `ios` when the manifest declares `targets.ios`, the optional top-level
- * `doctor`, and the optional output members for the folders the manifest's `outputs` declare.
+ * The Android build of a project type, `kinds.project` 3, as plain functions over plain data: the mirror of
+ * `ProjectPluginIos`. Stim keeps the emulator, the install, the launch, the logs and the build's process: it runs the
+ * program `build` returns and installs the APK `result` names. `build` and `result` are required; Stim uses the stated
+ * default for any other member the object leaves out. Each call, with every `host.exec` it awaits, has a 30-second
+ * limit.
+ */
+export interface ProjectPluginAndroid {
+  /**
+   * The tool Stim names as running the build, in its progress line and a failed build's report: one line of 1 to 40
+   * characters with no surrounding space, such as `gradle`. Default: the manifest's `module` path.
+   */
+  buildTool?: string;
+  /**
+   * Why the `--variant` given, or the `android.variant` setting, cannot build this project; null when it can. `variant`
+   * is null for the default debug build. Default: null, so every variant reaches `build`.
+   */
+  variantProblem?(variant: string | null): Awaitable<{ message: string; remedy: string } | null>;
+  /**
+   * The build to run in `root` with no shell: `argv[0]` is an absolute path, which may be inside the project.
+   * `variant` is the selected variant, or null for the default debug build; `release` is whether Stim launches it as a
+   * release build. `abi` is the emulator's ABI the build only needs to cover, or null for every ABI.
+   */
+  build(input: {
+    root: string;
+    variant: string | null;
+    release: boolean;
+    abi: string | null;
+    env: NodeJS.ProcessEnv;
+  }): Awaitable<{ argv: [string, ...string[]]; env: NodeJS.ProcessEnv }>;
+  /**
+   * The built APK, absolute or relative to `root`, and the failure diagnostics, read from the build's output lines and
+   * exit; `error` is a spawn failure. Stim installs the APK only after a build that exited with code 0.
+   */
+  result(run: {
+    lines: readonly string[];
+    exitCode: number | null;
+    error: string | null;
+  }): Awaitable<{ apk: string | null; diagnostics: string[] }>;
+  /**
+   * What `stim doctor` reports for a project of this type when it checks Android, after the top-level `doctor`. Default:
+   * no findings. A call past the limit, or one that throws, reports one finding that the plugin failed its doctor check.
+   */
+  doctor?(): Awaitable<ProjectPluginFinding[]>;
+}
+
+/**
+ * What a project plugin's module serves: `ios` when the manifest declares `targets.ios`, `android` when it declares a
+ * `targets.android` without `build`, the optional top-level `doctor`, and the optional output members for the folders
+ * the manifest's `outputs` declare.
  */
 export interface ProjectPluginTargets {
   ios?: ProjectPluginIos;
+  android?: ProjectPluginAndroid;
   /**
    * What every `stim doctor` that checks a platform this plugin serves in the project reports, before `ios.doctor`.
    * Default: no findings. Stim never calls it in a built-in project folder or for a machine-access request. It has the
@@ -539,19 +597,24 @@ function readTargets(
     ...(macos ? { macos: macos.target } : {}),
   };
   if (android === undefined) return { targets: others };
-  if (!isJsonObject(android) || !isJsonObject(android.build))
-    return { error: `${at}.android must be an object with a build object` };
+  const moduleBuilt = speaks(version, 3) && isJsonObject(android) && android.build === undefined;
+  if (!isJsonObject(android) || (!moduleBuilt && !isJsonObject(android.build)))
+    return {
+      error: `${at}.android must be an object with a build object${speaks(version, 3) ? ", or without build for the plugin's module" : ''}`,
+    };
   const { build } = android;
   if (!speaks(version, 3) && android.launch !== undefined) return { error: needs3('android.launch') };
   const unknown =
     unknownKey(android, speaks(version, 3) ? ['build', 'launch'] : ['build']) ??
-    unknownKey(build, ['debug', 'release', 'output']);
+    (isJsonObject(build) ? unknownKey(build, ['debug', 'release', 'output']) : undefined);
   if (unknown !== undefined)
     return {
       error: `${at}.android holds ${JSON.stringify(unknown)}${unknownField}`,
     };
   const androidLaunch = android.launch === undefined ? null : readAndroidLaunch(android.launch, `${at}.android.launch`);
   if (androidLaunch && 'error' in androidLaunch) return androidLaunch;
+  if (!isJsonObject(build))
+    return { targets: { android: androidLaunch ? { launch: androidLaunch.launch } : {}, ...others } };
   if (build.output !== 'apk')
     return {
       error: `${at}.android.build.output is ${JSON.stringify(build.output)}; it must be "apk"`,
@@ -685,11 +748,15 @@ function readMacosTarget(macos: unknown, at: string): { target: ProjectPluginMac
 
 const MODULE_SEGMENT = /^(?!\.\.?$)[^\\/:*?"<>|\p{C}]+$/u;
 
-// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module is a relative path of plain segments, which targets.ios needs
-function moduleError(module: unknown, ios: boolean): string | null {
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- module is a relative path of plain segments, which targets.ios and a module-built targets.android need
+function moduleError(module: unknown, builtBy: 'ios' | 'android' | null): string | null {
   const at = 'stimPlugin.project.module';
   if (module === undefined)
-    return ios ? `${at} is missing; stimPlugin.project.targets.ios is built by the module it names` : null;
+    return builtBy === 'ios'
+      ? `${at} is missing; stimPlugin.project.targets.ios is built by the module it names`
+      : builtBy === 'android'
+        ? `${at} is missing; stimPlugin.project.targets.android without build is built by the module it names`
+        : null;
   return typeof module === 'string' && module.split('/').every((segment) => MODULE_SEGMENT.test(segment))
     ? null
     : `${at} is ${JSON.stringify(module)}; it must be a relative path inside the plugin directory, with plain names separated by /`;
@@ -894,6 +961,8 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   const version = isJsonObject(plugin.kinds) ? plugin.kinds.project : undefined;
   const declared = readTargets(block?.targets, version);
   const ios = 'targets' in declared && declared.targets?.ios !== undefined;
+  const androidModule =
+    'targets' in declared && declared.targets?.android !== undefined && declared.targets.android.build === undefined;
   const holder = block && typeof block.id === 'string' ? reserved.get(block.id) : undefined;
   const checks: ManifestCheck[] = [
     { name: 'package.json is a JSON object', error: null },
@@ -950,11 +1019,11 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                 },
               ]
             : []),
-          ...(speaks(version, 2) && (ios || block.module !== undefined)
+          ...(speaks(version, 2) && (ios || androidModule || block.module !== undefined)
             ? [
                 {
                   name: 'stimPlugin.project.module names a module in the plugin directory',
-                  error: moduleError(block.module, ios),
+                  error: moduleError(block.module, ios ? 'ios' : androidModule ? 'android' : null),
                 },
               ]
             : []),

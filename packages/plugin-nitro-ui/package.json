@@ -2,7 +2,7 @@
   "name": "@stim-cli/plugin-nitro-ui",
   "version": "0.1.0",
   "private": true,
-  "description": "Stim project plugin that recognizes NitroUI apps and builds and runs them on iOS simulators",
+  "description": "Stim project plugin that recognizes NitroUI apps and builds and runs them on iOS simulators and Android emulators",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -37,7 +37,8 @@
       ],
       "module": "dist/nitro-ui-plugin.mjs",
       "targets": {
-        "ios": {}
+        "ios": {},
+        "android": {}
       },
       "outputs": [
         {

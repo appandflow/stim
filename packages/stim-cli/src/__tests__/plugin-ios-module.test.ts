@@ -39,7 +39,7 @@ function write(path: string, text = '') {
   writeFileSync(path, text);
 }
 
-function plugin(name: string, source: string, project: Record<string, unknown> = {}): string {
+function plugin(name: string, source: string, project: Record<string, unknown> = {}, kinds = 2): string {
   const at = join(home, name);
   write(
     join(at, 'package.json'),
@@ -47,7 +47,7 @@ function plugin(name: string, source: string, project: Record<string, unknown> =
       name,
       version: '1.2.3',
       stimPlugin: {
-        kinds: { project: 2 },
+        kinds: { project: kinds },
         project: {
           id: name,
           name: 'Fixture',
@@ -123,7 +123,9 @@ async function touchEverything(at: string): Promise<void> {
   const web = projectRegistry.selectWeb(at);
   const loads = [
     'load' in ios ? () => withIosOperationScope(processContext(at), (scope) => ios.load({}, scope)) : null,
-    'load' in android ? () => android.load(resolved(at)) : null,
+    'load' in android
+      ? () => withIosOperationScope(processContext(at), (scope) => android.load(resolved(at), scope))
+      : null,
     'load' in macos ? () => macos.load() : null,
     'load' in web ? () => web.load() : null,
   ];
@@ -508,6 +510,90 @@ test('a plugin with an Android and an iOS target imports its module for no Andro
     }),
   ]);
   expect(existsSync(sentinel)).toBe(true);
+});
+
+test('a module-built Android target imports its module in no root of another project type, and a retained loader refuses after the target gains a build', async () => {
+  const sentinel = join(home, 'imported');
+  const source = sentinelSource(sentinel);
+  setPlugins(plugin('sentinel', source, { targets: { android: {} } }, 3));
+  const rn = JSON.stringify({ dependencies: { 'react-native': '0.81.0' } });
+  for (const at of [
+    root('native-android-with-marker', { 'settings.gradle.kts': '', gradlew: '', [MARKER]: '' }),
+    root('react-native-with-marker', { 'package.json': rn, [MARKER]: '' }),
+    root('react-native-with-marker/android', { [MARKER]: '' }),
+  ]) {
+    await touchEverything(at);
+    expect(existsSync(sentinel) ? at : null).toBeNull();
+  }
+
+  const swift = root('swift-with-marker', { 'Package.swift': '', [MARKER]: '' });
+  expect(projectRegistry.selectAndroid(swift)).toMatchObject({
+    problem: { kind: 'not-an-app', message: expect.stringContaining('Swift package') },
+  });
+  expect(projectRegistry.selectDoctor(swift).platforms).not.toContain('android');
+
+  const own = root('fixture', { [MARKER]: '' });
+  expect(projectRegistry.selectAndroid(own, null)).toMatchObject({
+    problem: { message: expect.stringContaining('cannot verify the supplied project path') },
+  });
+  const selected = projectRegistry.selectAndroid(own);
+  if (!('load' in selected)) throw new Error(selected.problem.message);
+  write(join(own, 'Package.swift'));
+  expect(
+    await refusal(withIosOperationScope(processContext(own), (scope) => selected.load(resolved(own), scope))),
+  ).toMatchObject({ code: 'STIM_NO_PROJECT', message: expect.stringContaining('Swift package') });
+  rmSync(join(own, 'Package.swift'));
+  plugin('sentinel', source, { targets: { android: { build: { debug: ['tool', '{output}'], output: 'apk' } } } }, 3);
+  expect(
+    await refusal(withIosOperationScope(processContext(own), (scope) => selected.load(resolved(own), scope))),
+  ).toMatchObject({
+    code: 'STIM_NO_PROJECT',
+    message: expect.stringContaining('the Android project selection changed'),
+  });
+  expect(existsSync(sentinel)).toBe(false);
+
+  plugin('sentinel', source, { targets: { android: {} } }, 3);
+  expect(
+    await refusal(withIosOperationScope(processContext(own), (scope) => selected.load(resolved(own), scope))),
+  ).toMatchObject({
+    code: 'STIM_NO_PROJECT',
+    remedy: `Fix plugin.mjs in the plugin at ${join(home, 'sentinel')}, then run stim doctor --platform android in ${own} to check that it loads.`,
+  });
+  expect(existsSync(sentinel)).toBe(true);
+});
+
+test('a module that builds iOS and Android runs its top-level doctor once per worker, before each target doctor', async () => {
+  const log = join(home, 'log');
+  const target = (name: string) =>
+    `{ build: () => ({ argv: ['/bin/true'], env: {} }), result: () => ({ app: null, apk: null, diagnostics: [] }), doctor: () => finding('Fixture ${name}') }`;
+  setPlugins(
+    plugin(
+      'fixture',
+      `import { appendFileSync } from 'node:fs';
+appendFileSync(${JSON.stringify(log)}, 'imported\\n');
+const finding = (title) => [{ level: 'note', title, detail: 'checked', fix: null }];
+export const createProjectPlugin = () => ({
+  doctor: () => finding('Fixture tools'),
+  ios: ${target('iOS')},
+  android: ${target('Android')},
+});
+`,
+      { targets: { ios: {}, android: {} } },
+      3,
+    ),
+  );
+  const own = root('fixture', { [MARKER]: '' });
+  const titles = async (platform?: 'ios' | 'android') => {
+    const found = [];
+    for (const doctor of await projectRegistry.selectDoctor(own, platform).load())
+      found.push(...(await doctor.inspect(doctorContext(own, platform))));
+    return found.map((finding) => finding.title);
+  };
+
+  expect(await titles('android')).toEqual(['Fixture tools', 'Fixture Android']);
+  expect(await titles('ios')).toEqual(['Fixture tools', 'Fixture iOS']);
+  expect(await titles()).toEqual(['Fixture tools', 'Fixture iOS', 'Fixture Android']);
+  expect(readFileSync(log, 'utf8')).toBe('imported\n'.repeat(4));
 });
 
 test('a module with a top-level doctor: an Android doctor runs only it, and an iOS doctor runs it and ios.doctor in one worker', async () => {

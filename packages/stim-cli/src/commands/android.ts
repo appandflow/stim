@@ -11,7 +11,13 @@ import {
 import { finishHostedAndroidRun } from './android/hosted.ts';
 import type { followHostedLaunchLogs } from '../device-host/hosted-logs-sync.ts';
 import { type StimContext, workspaceId } from '@stim-cli/core';
-import { exitCli, runProcessOperation } from '../cli-operation.ts';
+import { exitCli, runProcessOperation, verifiedProjectPwd } from '../cli-operation.ts';
+import type { AndroidProject } from '../integrations/android-project.ts';
+import {
+  isProjectPluginFailure,
+  withIosOperationScope,
+  type IosOperationScope,
+} from '../integrations/ios-operation-scope.ts';
 import { parseMachine } from '@stim-cli/core/state';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
@@ -303,15 +309,27 @@ export function androidOp(): Op {
     },
     run: async ({ options: opts }) => {
       if (opts.plan) return planAndroid(opts);
-      const root = findProjectRoot(process.cwd());
+      const cwd = process.cwd();
+      const lexicalStart = verifiedProjectPwd(cwd);
+      const root = findProjectRoot(cwd, lexicalStart);
       if (!root) {
         refuseNoProject({ json: Boolean(opts.json) });
         return;
       }
-      const { value: result, interrupted } = await runProcessOperation(root, (context) =>
-        runAndroidOperation(context, root, { ...opts, waitConflict: waitFlagConflict(process.argv) }),
-      );
-      if (!result.ok) exitCli(interrupted ?? 1);
+      const { value: result, interrupted } = await runProcessOperation(root, async (context) => {
+        try {
+          return await runAndroidOperation(
+            context,
+            root,
+            { ...opts, waitConflict: waitFlagConflict(process.argv) },
+            lexicalStart,
+          );
+        } catch (error) {
+          if (!context.signal.aborted || !isProjectPluginFailure(error)) throw error;
+          return null;
+        }
+      });
+      if (!result?.ok) exitCli(interrupted ?? 1);
       else if (result.uploadsAbandoned) exitCli(0);
     },
   });
@@ -325,6 +343,7 @@ export function runAndroidOperation(
   context: StimContext,
   root: string,
   opts: AndroidCommandOptions & { waitConflict?: boolean } = {},
+  lexicalStart?: string | null,
 ): Promise<RunAndroidResult> {
   return withNativeBuildRun(
     context,
@@ -345,28 +364,32 @@ export function runAndroidOperation(
         note: (line) => context.output('stderr', `${chalk.dim(line)}\n`),
       });
       try {
-        return await runAndroid({
-          context,
-          root,
-          buildMachine: opts.remoteBuild,
-          slot: opts.slot,
-          easProfile: opts.easProfile,
-          recordedBuild: opts.recordedBuild,
-          installedApp: opts.installedApp,
-          expectedDevice: opts.expectedDevice,
-          cleanAppState: opts.cleanAppState,
-          json: Boolean(opts.json),
-          metroCheck: opts.metroCheck !== false,
-          useBuildCache: opts.buildCache !== false,
-          variant: opts.variant ?? null,
-          systemImage: opts.systemImage ?? null,
-          deviceProfile: opts.deviceProfile ?? null,
-          remoteDevice: opts.remote ?? null,
-          device: opts.device ?? null,
-          wait: opts.wait,
-          waitConflict: opts.waitConflict,
-          progress,
-        });
+        return await withIosOperationScope(context, (scope) =>
+          runAndroid({
+            context,
+            scope,
+            lexicalStart,
+            root,
+            buildMachine: opts.remoteBuild,
+            slot: opts.slot,
+            easProfile: opts.easProfile,
+            recordedBuild: opts.recordedBuild,
+            installedApp: opts.installedApp,
+            expectedDevice: opts.expectedDevice,
+            cleanAppState: opts.cleanAppState,
+            json: Boolean(opts.json),
+            metroCheck: opts.metroCheck !== false,
+            useBuildCache: opts.buildCache !== false,
+            variant: opts.variant ?? null,
+            systemImage: opts.systemImage ?? null,
+            deviceProfile: opts.deviceProfile ?? null,
+            remoteDevice: opts.remote ?? null,
+            device: opts.device ?? null,
+            wait: opts.wait,
+            waitConflict: opts.waitConflict,
+            progress,
+          }),
+        );
       } finally {
         progress.clear();
       }
@@ -375,8 +398,26 @@ export function runAndroidOperation(
   );
 }
 
+/** The project a selection loads, or the refusal of a plugin module that failed, which the run reports as its result. */
+async function loadedProject(
+  load: () => Promise<AndroidProject>,
+  signal: AbortSignal,
+): Promise<AndroidProject | { refusal: [string | undefined, string, string | undefined] }> {
+  try {
+    return await load();
+  } catch (error) {
+    if (!isProjectPluginFailure(error) || signal.aborted) throw error;
+    const { code, message, remedy } = error as Error & { code?: string; remedy?: string };
+    return { refusal: [code, message, remedy] };
+  }
+}
+
 interface RunAndroidOptions {
   context: StimContext;
+  /** Ends the plugin module worker an Android plugin build starts when the operation ends. */
+  scope?: IosOperationScope;
+  /** The project path as supplied, which a plugin module's admission judges; null when it cannot be verified. */
+  lexicalStart?: string | null;
   projectRegistry?: Pick<ProjectRegistry, 'selectAndroid'>;
   runtimePlan?: AndroidRuntimePlan;
   automaticDevicePlacement?: typeof automaticDevicePlacement;
@@ -832,7 +873,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   const slot = validateDeviceSlot(options.slot);
   const started = now();
   const startedAt = new Date(started).toISOString();
-  const selectedProject = (options.projectRegistry ?? projectRegistry).selectAndroid(root);
+  const selectedProject = (options.projectRegistry ?? projectRegistry).selectAndroid(root, options.lexicalStart);
   if ('problem' in selectedProject) {
     const { message, remedy } = selectedProject.problem;
     out(phaseLine('error', chalk.red(`STIM_NO_PROJECT: ${message}`)));
@@ -966,7 +1007,12 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   let estimatesRead: RunEstimates | null = null;
   const estimates = (): RunEstimates => (estimatesRead ??= readEstimates({ projectKey, platform: PLATFORM }));
   const settings = resolveSettingsFor(settingsContext);
-  const integration = await selectedProject.load({ context: settingsContext, settings });
+  const loaded = await loadedProject(
+    () => selectedProject.load({ context: settingsContext, settings }, options.scope),
+    context.signal,
+  );
+  if ('refusal' in loaded) return fail(...loaded.refusal, { setup: true });
+  const integration = loaded;
   const placement = resolveBuildPlacement(options.buildMachine);
   record.buildMachine = placement.selected;
   if (placement.failure) {

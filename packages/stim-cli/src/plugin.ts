@@ -67,6 +67,7 @@ export {
   runProjectContract,
   type ProjectContractOptions,
   type ProjectContractResult,
+  type ProjectPluginAndroid,
   type ProjectPluginAndroidLaunch,
   type ProjectPluginAndroidTarget,
   type ProjectPluginCache,

@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
-import { dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { skippedMissReason } from '../cache/miss-reason.ts';
 import { androidProcessRuntime } from '../commands/android/launch.ts';
 import { resolveVariant } from '../commands/android/support.ts';
@@ -12,12 +13,67 @@ import { runCancellationSignal } from '../engine/native-run.ts';
 import { statsProjectKey } from '../engine/stats.ts';
 import { HEARTBEAT_INTERVAL_MS } from '../engine/xcode.ts';
 import { getExecutor } from '../exec.ts';
-import type { ProjectPluginAndroidTarget } from '../project-plugin.ts';
+import type { Finding } from '../diagnostics/doctor.ts';
+import type {
+  ProjectPluginAndroid,
+  ProjectPluginAndroidLaunch,
+  ProjectPluginAndroidTarget,
+} from '../project-plugin.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import type { AndroidProject } from './android-project.ts';
 import { inspectApk } from './native-android-cache.ts';
 
 const TAIL_LINES = 20;
+
+type Awaitable<T> = T | Promise<T>;
+
+/** An Android project type's own facts, as plain functions over plain data; the host builds the run and plan. */
+export interface AndroidPlugin {
+  variantProblem(variant: string | null): Awaitable<{ message: string; remedy: string } | null>;
+  build: ProjectPluginAndroid['build'];
+  /** The built APK and the failure diagnostics, read from the build's output and exit; `error` is a spawn failure. */
+  result(run: {
+    lines: readonly string[];
+    exitCode: number | null;
+    error: string | null;
+  }): Awaitable<{ apk: string | null; diagnostics: string[] }>;
+  doctor(): Awaitable<Finding[]>;
+}
+
+export interface AndroidPluginSource {
+  id: string;
+  name: string;
+  package: string;
+  buildTool: string;
+  android: AndroidPlugin;
+}
+
+type Failed = (
+  reason: string,
+  remedy: string,
+  run?: { transcript: string[]; durationMs: number },
+) => BuildAndroidResult;
+
+const failedBuild: Failed = (reason, remedy, run) => ({
+  ok: false,
+  code: 'STIM_BUILD_FAILED',
+  reason,
+  remedy,
+  diagnostics: [],
+  truncated: 0,
+  lastLines: run?.transcript.slice(-TAIL_LINES) ?? [],
+  durationMs: run?.durationMs ?? 0,
+});
+
+/** Why the SDK at `sdk` cannot verify a plugin's APK, or null when it has apksigner and aapt2. */
+function verifierProblem(sdk: string): BuildAndroidResult | null {
+  return findBuildTool(['apksigner'], { home: sdk }) && findBuildTool(['aapt2'], { home: sdk })
+    ? null
+    : failedBuild(
+        `Stim verifies the APK that a plugin builds with apksigner and aapt2, and the Android SDK at ${sdk} does not have both.`,
+        'Install the Android SDK build-tools, or set ANDROID_HOME to an SDK that has them, then retry.',
+      );
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -32,10 +88,10 @@ export function startsWithoutLookup(program: string, platform: NodeJS.Platform =
 export function pluginAndroidProject(
   root: string,
   plugin: { name: string; package: string; dir: string },
-  { build, launch }: ProjectPluginAndroidTarget,
+  { build, launch }: ProjectPluginAndroidTarget & { build: NonNullable<ProjectPluginAndroidTarget['build']> },
 ): AndroidProject {
   const uncached = `the plugin ${plugin.package} builds this ${plugin.name} project with its own command, on this machine and with no cache`;
-  const variantProblem: AndroidProject['variantProblem'] = (variant) =>
+  const variantProblem = (variant: string | null) =>
     variant === null || variant === 'debug' || (variant === 'release' && build.release)
       ? null
       : {
@@ -108,28 +164,12 @@ export function pluginAndroidProject(
       compile: async (): Promise<BuildAndroidResult> => {
         if (!operation) throw new Error('A plugin Android build requires an operation context.');
         const signal = runCancellationSignal(operation) ?? operation.signal;
-        const failed = (
-          reason: string,
-          remedy: string,
-          run?: { transcript: string[]; durationMs: number },
-        ): BuildAndroidResult => ({
-          ok: false,
-          code: 'STIM_BUILD_FAILED',
-          reason,
-          remedy,
-          diagnostics: [],
-          truncated: 0,
-          lastLines: run?.transcript.slice(-TAIL_LINES) ?? [],
-          durationMs: run?.durationMs ?? 0,
-        });
+        const failed = failedBuild;
         const [executable, ...declared] = (buildPlan.release && build.release) || build.debug;
         const manifest = `the Android build command in the package.json of the plugin ${plugin.package}`;
         const sdk = androidHome(operation.env);
-        if (!findBuildTool(['apksigner'], { home: sdk }) || !findBuildTool(['aapt2'], { home: sdk }))
-          return failed(
-            `Stim verifies the APK that a plugin builds with apksigner and aapt2, and the Android SDK at ${sdk} does not have both.`,
-            'Install the Android SDK build-tools, or set ANDROID_HOME to an SDK that has them, then retry.',
-          );
+        const unverifiable = verifierProblem(sdk);
+        if (unverifiable) return unverifiable;
         // @ref LLP 0014#use-fixed-invocations -- a bare name resolves on PATH from the plugin's directory, never from the project root
         const program = getExecutor().findExecutable(executable, { cwd: plugin.dir, env: operation.env });
         const install = `Install ${executable}${isAbsolute(executable) ? '' : ' and put it on PATH'}, or correct ${manifest}.`;
@@ -199,6 +239,161 @@ export function pluginAndroidProject(
             `Make ${manifest} write one signed, standalone APK for the emulator's ABI.`,
             run,
           );
+        }
+      },
+    }),
+  };
+}
+
+// @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module returns the build argv and names the APK; Stim runs, verifies and installs it
+export function pluginAndroidModuleProject(
+  root: string,
+  source: AndroidPluginSource,
+  launch: ProjectPluginAndroidLaunch = {},
+): AndroidProject {
+  const { android } = source;
+  const uncached = `the plugin ${source.package} builds this ${source.name} project with its own module, on this machine and with no cache`;
+  const variantProblem: AndroidProject['variantProblem'] = async (variant) => {
+    const problem = await android.variantProblem(variant);
+    return problem && { code: 'STIM_BAD_ARG', reason: problem.message, remedy: problem.remedy };
+  };
+  return {
+    isExpo: false,
+    packageRemedy: `Check the package name of the APK that the plugin ${source.package} builds.`,
+    appIds: () => ({ bundleId: null, androidPackage: null }),
+    variantProblem,
+    targets: ['emulator'],
+    eas: false,
+    runtimeKind: () => 'process',
+    plan: async (options, { context, settings }) => {
+      if (options.easProfile !== undefined) return { refusal: planFlagRefusal('--eas-profile') };
+      if (options.remote !== undefined) return { refusal: planFlagRefusal('--remote') };
+      const refused = await variantProblem(resolveVariant(options.variant, settings));
+      if (refused) return { refusal: { code: refused.code, message: refused.reason, remedy: refused.remedy } };
+      const planned = planPayload(
+        {
+          root,
+          platform: 'android',
+          slot: validateDeviceSlot(options.slot),
+          projectKey: statsProjectKey({ root, commonDir: context.gitCommonDir, repoRoot: context.repoRoot }),
+        },
+        {
+          fingerprint: null,
+          cacheKey: null,
+          cacheHit: false,
+          cacheSkipped: false,
+          provider: null,
+          prebuild: null,
+          missReason: skippedMissReason(uncached),
+          refusal: null,
+        },
+      );
+      return {
+        ...planned,
+        buildPlacement: {
+          preference: options.remoteBuild ?? 'auto',
+          reason: 'builds on this machine: a plugin build does not run on a build machine',
+        },
+      };
+    },
+    runtime: ({ phase }) =>
+      androidProcessRuntime(
+        async () => {
+          phase('metro', 'skipped (native process)');
+          return { ok: true, prepared: { metroPort: null } };
+        },
+        'process',
+        launch.extras,
+      ),
+    artifact: ({ operation, writer, buildPlan, target, out, estimates }) => ({
+      compiler: source.buildTool,
+      identity: async () => ({ cacheIneligible: uncached }),
+      cache: () => {
+        throw new Error(uncached);
+      },
+      prepare: async () => {},
+      reconcile: async () => ({ identity: null, rekeyedBy: [], cacheRefusal: null }),
+      validate: async () => null,
+      materialize: async () => null,
+      explain: () => ({ reason: skippedMissReason(uncached), diff: null }),
+      untrackedLine: () => null,
+      expoCache: null,
+      offload: null,
+      compile: async (): Promise<BuildAndroidResult> => {
+        if (!operation) throw new Error('A plugin Android build requires an operation context.');
+        const signal = runCancellationSignal(operation) ?? operation.signal;
+        const sdk = androidHome(operation.env);
+        const unverifiable = verifierProblem(sdk);
+        if (unverifiable) return unverifiable;
+        const fix = `Read the build log, fix the ${source.name} project or the plugin ${source.package}, then retry.`;
+        const { argv, env } = await android.build({
+          root,
+          variant: buildPlan.variant,
+          release: buildPlan.release,
+          abi: target.abi,
+          // @ref LLP 0014#use-fixed-invocations -- Gradle finds the SDK Stim uses, as the native Gradle build passes it
+          env: {
+            ...operation.env,
+            ...(!operation.env.ANDROID_HOME && !operation.env.ANDROID_SDK_ROOT && existsSync(sdk)
+              ? { ANDROID_HOME: sdk }
+              : {}),
+          },
+        });
+        const [program, ...args] = argv;
+        if (!startsWithoutLookup(program))
+          return failedBuild(
+            `On Windows a plugin build runs only a native .exe, and android.build() of the plugin ${source.package} returned ${program}.`,
+            'Build this project on macOS or Linux.',
+          );
+        const run = await runCaptured({
+          cmd: program,
+          args,
+          cwd: root,
+          env,
+          spawn: (file, spawnArgs, options) => getExecutor().spawn(file, spawnArgs, options),
+          now: Date.now,
+          heartbeatMs: HEARTBEAT_INTERVAL_MS,
+          onHeartbeat: out,
+          logWriter: writer,
+          event: `${source.id}_build`,
+          label: 'build',
+          estimateMs: estimates().coldBuildMs,
+        });
+        const { apk, diagnostics } = await android.result({
+          lines: run.transcript,
+          exitCode: run.code,
+          error: run.error ? String(run.error) : null,
+        });
+        const failure = (reason: string) => ({
+          ...failedBuild(reason, fix, run),
+          diagnostics: diagnostics.slice(0, 10).map((text) => ({ message: text })),
+          truncated: Math.max(0, diagnostics.length - 10),
+        });
+        if (run.error) return failure(`${source.buildTool} could not start: ${message(run.error)}`);
+        if (run.code !== 0)
+          return failure(
+            `${source.buildTool} ${run.code === null ? `was stopped by ${run.signal ?? 'a signal'}` : `exited with code ${run.code}`}.`,
+          );
+        const apkPath = apk === null ? null : isAbsolute(apk) ? apk : resolve(root, apk);
+        if (!apkPath || !(await stat(apkPath).catch(() => null))?.isFile())
+          return failure(
+            apkPath
+              ? `${source.buildTool} exited with code 0 and the plugin ${source.package} named ${apkPath}, which is not a file.`
+              : `${source.buildTool} exited with code 0 and the plugin ${source.package} named no APK.`,
+          );
+        try {
+          const { androidPackage } = await inspectApk(apkPath, sdk, target.abi, operation, signal);
+          return {
+            ok: true,
+            apkPath,
+            apkNote: null,
+            androidPackage,
+            lastLines: run.transcript.slice(-TAIL_LINES),
+            durationMs: run.durationMs,
+          };
+        } catch (error) {
+          signal.throwIfAborted();
+          return failure(`The APK that the plugin ${source.package} built could not be verified: ${message(error)}`);
         }
       },
     }),

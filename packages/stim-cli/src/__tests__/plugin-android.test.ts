@@ -186,3 +186,82 @@ test.each([
 ] as const)('on %s a plugin build may start %s: %s', (platform, program, allowed) => {
   expect(startsWithoutLookup(program, platform)).toBe(allowed);
 });
+
+describe('a kinds.project 3 module that builds Android', () => {
+  const log = () => join(directory, 'module-input.json');
+
+  beforeEach(() => {
+    const dir = join(directory, 'stim-plugin-game');
+    write(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'stim-plugin-game',
+        stimPlugin: {
+          kinds: { project: 3 },
+          project: {
+            id: 'game',
+            name: 'Game',
+            markers: ['game.project'],
+            module: 'plugin.mjs',
+            targets: { android: {} },
+          },
+        },
+      }),
+    );
+    write(
+      join(dir, 'plugin.mjs'),
+      `import { writeFileSync } from 'node:fs';
+export const createProjectPlugin = () => ({
+  android: {
+    buildTool: 'fixture-gradle',
+    variantProblem: (variant) => (variant === 'staging' ? { message: 'No staging.', remedy: 'Use debug.' } : null),
+    build: ({ root, variant, release, abi, env }) => {
+      writeFileSync(${JSON.stringify(log())}, JSON.stringify({ variant, release, abi, ticket: env.STIM_ACCESS_TICKET ?? null }));
+      return { argv: [root + '/gradlew', 'assemble'], env };
+    },
+    result: ({ lines }) => ({ apk: 'out/app.apk', diagnostics: lines.filter((line) => line.startsWith('ERROR')) }),
+  },
+});
+`,
+    );
+    exportApk = () => {
+      write(join(root, 'out', 'app.apk'), `apk ${runs.length}`);
+      return 0;
+    };
+    vi.stubEnv('STIM_ACCESS_TICKET', 'secret');
+  });
+
+  test('runs the argv build returns in the root and installs the APK result names, relative to the root', async () => {
+    const debug = await build();
+    expect(runs).toEqual([{ file: join(root, 'gradlew'), args: ['assemble'], cwd: root }]);
+    expect(JSON.parse(readFileSync(log(), 'utf8'))).toEqual({
+      variant: null,
+      release: false,
+      abi: 'arm64-v8a',
+      ticket: null,
+    });
+    expect(debug).toMatchObject({ androidPackage: 'dev.example.game', cacheSkipped: true, cacheKey: null });
+    expect(readFileSync(debug.apkPath, 'utf8')).toBe('apk 1');
+  });
+
+  test('a build that exits non-zero fails with the diagnostics result returns, even when it names an APK', async () => {
+    exportApk = (output) => {
+      write(join(root, 'out', 'app.apk'), output);
+      return 1;
+    };
+    await expect(build()).rejects.toMatchObject({
+      code: 'STIM_BUILD_FAILED',
+      message: 'fixture-gradle exited with code 1.',
+      details: { diagnostics: ['ERROR: the export preset was not found'] },
+    });
+  });
+
+  test('a variant the module refuses fails before anything runs', async () => {
+    await expect(build('staging')).rejects.toMatchObject({
+      code: 'STIM_BAD_ARG',
+      message: 'No staging.',
+      remedy: 'Use debug.',
+    });
+    expect(runs).toEqual([]);
+  });
+});

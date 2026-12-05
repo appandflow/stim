@@ -398,7 +398,8 @@ kinds.project 2 adds an iOS target built by the plugin's module:
     "targets": { "ios": {} } }
 
 module must resolve inside the plugin directory. Stim starts a fresh worker
-only for selected iOS runs, plans, builds, doctor checks, offloaded builds
+only for selected iOS (or module-built Android) runs, plans, builds, doctor
+checks, offloaded builds
 and the doctor and output members below. Discovery and
 unrelated commands load no module. A built-in project
 excludes the whole folder, including Android-only projects and macOS Xcode
@@ -444,6 +445,11 @@ Under 3, targets.ios.launch.arguments (simctl launch) and
 targets.android.launch.extras (am start --es) are up to 16 static strings;
 {name} is reserved. The launch record keeps them for revive. Arguments refuse
 a hosted simulator.
+Under 3, a targets.android without build is built by the module, as iOS is:
+the factory returns { android } with build({ root, variant, release, abi,
+env }) and result({ lines, exitCode, error }) giving { apk, diagnostics };
+variantProblem, buildTool and doctor are optional. The APK counts only after
+exit 0. stim doctor --platform android runs doctor() then android.doctor.
 
 The factory may also return outputUse(dir), the last use per Cargo profile
 from the project's records ({ lastUse: { debug: ms }, recent }), and

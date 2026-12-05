@@ -101,7 +101,12 @@ export interface AndroidProject {
   appIds():
     | { bundleId: string | null; androidPackage: string | null; androidPackageProblem?: string | null }
     | Promise<{ bundleId: string | null; androidPackage: string | null; androidPackageProblem?: string | null }>;
-  variantProblem(variant: string | null): { code: string; reason: string; remedy: string } | null;
+  variantProblem(
+    variant: string | null,
+  ):
+    | { code: string; reason: string; remedy: string }
+    | null
+    | Promise<{ code: string; reason: string; remedy: string } | null>;
   targets: readonly AndroidRunPlan['target']['kind'][];
   /** Refuses a run that a local build would fail before it prepares a device. */
   preflight?(target: {

@@ -351,7 +351,7 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
           const result =
             request.platform === 'ios'
               ? await readIosBuildPlan(context, selectors, undefined, lexicalStart)
-              : await readAndroidBuildPlan(context, selectors);
+              : await readAndroidBuildPlan(context, selectors, {}, lexicalStart);
           context.signal.throwIfAborted();
           if ('platform' in result) return result;
           throw new StimError({ ...result.refusal, details: { lines: result.lines } });
@@ -960,7 +960,7 @@ async function build(
     case 'ios':
       return { platform: 'ios', facts: await buildIosOperation(context, root, options, lexicalStart) };
     case 'android':
-      return { platform: 'android', facts: await buildAndroidOperation(context, root, options) };
+      return { platform: 'android', facts: await buildAndroidOperation(context, root, options, {}, lexicalStart) };
     case 'macos':
       return { platform: 'macos', facts: await buildMacosOperation(context, root, options) };
     default:
@@ -1012,7 +1012,7 @@ async function run(
       return { platform: 'ios', facts: result.facts };
     }
     case 'android': {
-      const result = await runAndroidOperation(context, root, options);
+      const result = await runAndroidOperation(context, root, options, lexicalStart);
       if (!result.ok || !result.facts)
         throw new StimError({
           code: result.error?.code ?? 'STIM_RUN_FAILED',

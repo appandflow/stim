@@ -585,6 +585,18 @@ test.each([
     /module is missing; stimPlugin\.project\.targets\.ios is built by the module it names/,
   ],
   [
+    'an Android target with no build under kinds.project 2',
+    { ...godot, module: 'plugin.mjs', targets: { android: {} } },
+    { project: 2 },
+    /targets\.android must be an object with a build object$/,
+  ],
+  [
+    'an Android target the module builds, with no module',
+    { ...godot, targets: { android: {} } },
+    { project: 3 },
+    /module is missing; stimPlugin\.project\.targets\.android without build is built by the module it names/,
+  ],
+  [
     'a module with no iOS target whose path climbs out of the plugin directory',
     { ...godot, module: '../plugin.mjs' },
     { project: 2 },
@@ -737,9 +749,9 @@ test.each([
       ? null
       : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
   );
-  expect(projectRegistry.projectProblem(app, 'android')?.message).toBe(
+  expect(projectRegistry.projectProblem(app, 'android')?.message ?? null).toBe(
     owns
-      ? `The plugin @stim-cli/plugin-nitro-ui builds the NitroUI project at ${app} for iOS only.`
+      ? null
       : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
   );
 });

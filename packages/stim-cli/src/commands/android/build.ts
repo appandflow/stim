@@ -35,6 +35,7 @@ import { resolveAndroidBuildPlan } from './plan.ts';
 import { finishAndroidUpload, persistLastBuild } from './result.ts';
 import type { AndroidRecord } from './types.ts';
 import type { AndroidArtifactContext } from '../../integrations/android-project.ts';
+import { withIosOperationScope, type IosOperationScope } from '../../integrations/ios-operation-scope.ts';
 
 export type AndroidBuildOptions = Omit<Extract<PlatformBuildOptions, { platform: 'android' }>, 'platform'> & {
   /** Downloads this EAS profile's completed development build instead of compiling; not part of the Desktop transport. */
@@ -69,9 +70,29 @@ export async function buildAndroidOperation(
     artifactScope?: AndroidArtifactContext['artifactScope'];
     cachePolicy?: { read: boolean; write: boolean; remote: boolean };
   } = {},
+  lexicalStart?: string | null,
+): Promise<AndroidBuildFacts> {
+  return withIosOperationScope(context, (scope) =>
+    buildAndroidInScope(context, root, options, { artifactScope, cachePolicy }, lexicalStart, scope),
+  );
+}
+
+async function buildAndroidInScope(
+  context: StimContext,
+  root: string,
+  options: AndroidBuildOptions,
+  {
+    artifactScope,
+    cachePolicy,
+  }: {
+    artifactScope?: AndroidArtifactContext['artifactScope'];
+    cachePolicy?: { read: boolean; write: boolean; remote: boolean };
+  },
+  lexicalStart: string | null | undefined,
+  scope: IosOperationScope,
 ): Promise<AndroidBuildFacts> {
   const note = (line: string) => context.output('stderr', `${line}\n`);
-  const selected = projectRegistry.selectAndroid(root);
+  const selected = projectRegistry.selectAndroid(root, lexicalStart);
   if ('problem' in selected)
     throw Object.assign(new Error(selected.problem.message), {
       code: 'STIM_NO_PROJECT',
@@ -81,9 +102,9 @@ export async function buildAndroidOperation(
     env: context.env,
     signal: runCancellationSignal(context) ?? context.signal,
   });
-  const integration = await selected.load({ context: settingsContext, settings });
+  const integration = await selected.load({ context: settingsContext, settings }, scope);
   const phase = (label: unknown, line: string) => note(phaseLine(label, line));
-  const plan = resolveAndroidBuildPlan(
+  const plan = await resolveAndroidBuildPlan(
     {
       settings,
       settingsContext,

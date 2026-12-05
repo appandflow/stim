@@ -347,6 +347,8 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
       const android = targets?.android;
       const macos = targets?.macos;
       const androidModule = android && module !== undefined ? plugin : undefined;
+      const androidBuild = android?.build;
+      const androidBuiltByModule = android && !androidBuild ? plugin : undefined;
       const macosModule = macos && module !== undefined ? plugin : undefined;
       const served = [
         ...(ios ? (['ios'] as const) : []),
@@ -382,10 +384,13 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             ? null
             : problem,
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
+        ...(ios || androidBuiltByModule
+          ? { recognizesWithoutIos: androidBuild !== undefined || macos !== undefined }
+          : {}),
+        ...(androidBuiltByModule ? { androidModulePackage: androidBuiltByModule.package } : {}),
         ...(ios
           ? {
               iosModulePackage: ios.package,
-              recognizesWithoutIos: android !== undefined || macos !== undefined,
               ios: async (_settings, scope) => {
                 const [{ loadPluginIos }, { pluginIosProject }] = await Promise.all([
                   import('./plugin-module.ts'),
@@ -406,12 +411,15 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
               doctorLoadsModule: true,
               doctor: async (operations) => {
                 const iosServed = ios && operations?.includes('ios') ? ios : null;
+                const androidServed =
+                  androidBuiltByModule && operations?.includes('android') ? androidBuiltByModule : null;
                 const providers = { android: androidModule, macos: macosModule };
                 const selected = (['android', 'macos'] as const).filter(
                   (operation) =>
                     operations?.includes(operation) &&
                     providers[operation] !== undefined &&
-                    providers[operation].dir !== iosServed?.dir,
+                    providers[operation].dir !== iosServed?.dir &&
+                    providers[operation].dir !== androidServed?.dir,
                 );
                 const provider = selected[0] && providers[selected[0]];
                 const topLevel = provider
@@ -420,19 +428,34 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
                       operations: selected.filter((operation) => providers[operation]?.dir === provider.dir),
                     }
                   : null;
-                if (!iosServed && !topLevel) return { inspect: () => [] };
-                return (await import('./plugin-module.ts')).pluginDoctorFor(iosServed, topLevel, root, lexicalStart);
+                if (!iosServed && !androidServed && !topLevel) return { inspect: () => [] };
+                return (await import('./plugin-module.ts')).pluginDoctorFor(
+                  iosServed,
+                  topLevel,
+                  root,
+                  lexicalStart,
+                  androidServed,
+                );
               },
             }
           : {}),
         ...(android
           ? {
-              android: async () =>
-                (await import('./plugin-android.ts')).pluginAndroidProject(
+              android: async (_resolved, scope) => {
+                const { pluginAndroidModuleProject, pluginAndroidProject } = await import('./plugin-android.ts');
+                if (androidBuild)
+                  return pluginAndroidProject(
+                    root,
+                    { name: plugin.project.name, package: plugin.package, dir: plugin.dir },
+                    { ...android, build: androidBuild },
+                  );
+                const { loadPluginAndroid } = await import('./plugin-module.ts');
+                return pluginAndroidModuleProject(
                   root,
-                  { name: plugin.project.name, package: plugin.package, dir: plugin.dir },
-                  android,
-                ),
+                  await loadPluginAndroid(plugin, root, scope, lexicalStart),
+                  android.launch,
+                );
+              },
             }
           : {}),
         ...(macos
