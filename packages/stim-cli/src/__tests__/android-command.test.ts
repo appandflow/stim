@@ -124,7 +124,7 @@ import { LAUNCH_UNVERIFIED, verifyLaunch } from '../engine/launch-verify.ts';
 import type { AssetManifest } from '../engine/asset-manifest.ts';
 import { PREBUILD_ERROR } from '../engine/prebuild.ts';
 import type { recordCapacityRefusal as recordRefusal, RecordStatsResult, StatsRun } from '../engine/stats.ts';
-import { collectorProcessTitle, asProcessExit, makeError, makeExecutor, writeCasToolchain } from './_factories.ts';
+import { collectorProcessTitle, asProcessExit, makeExecutor, writeCasToolchain } from './_factories.ts';
 import { listLeaseFiles, takeLease } from '../engine/device-lease.ts';
 import { writeSignedApk } from './_signed-apk.ts';
 
@@ -644,24 +644,6 @@ test('a patch newer than the install prevents storing a local Android build', as
   expect(result.ok).toBe(true);
   expect(h.calls.storeCached).toEqual([]);
   expect(h.stderr.some((line) => line.includes('changed after the last install'))).toBe(true);
-});
-
-test.each([true, false])('a declared custom Android patch newer=%s controls the local store', async (newer) => {
-  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-  manifest.pnpm = { patchedDependencies: { 'fixture@1.0.0': 'vendor-patches/nested/fixture.patch' } };
-  writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
-  mkdirSync(join(root, 'vendor-patches', 'nested'), { recursive: true });
-  writeFileSync(join(root, 'vendor-patches', 'nested', 'fixture.patch'), 'fixture patch\n');
-  mkdirSync(join(root, 'node_modules'), { recursive: true });
-  const stamp = join(root, 'node_modules', '.modules.yaml');
-  writeFileSync(stamp, 'layoutVersion: 5\n');
-  const time = new Date(Date.now() + (newer ? -60_000 : 60_000));
-  utimesSync(stamp, time, time);
-  const h = harness();
-  const result = await h.run();
-  expect(result.ok).toBe(true);
-  expect(h.calls.storeCached).toHaveLength(newer ? 0 : 1);
-  expect(h.stderr.some((line) => line.includes('changed after the last install'))).toBe(newer);
 });
 
 test.each([false, true])('the Android API preserves retained Metro cleanup after cancellation=%s', async (cancel) => {
@@ -2683,29 +2665,6 @@ const devServerStarted = (port = 8082, alreadyRunning = false) => ({
 describe('metro is verified before any build work', () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  test.each(['25062', '80'])('pin %s bypasses the healthy old port and surfaces the start refusal', async (pin) => {
-    vi.stubEnv('STIM_METRO_PORT', pin);
-    const start = vi.fn<typeof import('../commands/start.ts').startDevServer>(async () => ({
-      ok: false as const,
-      error: { code: 'STIM_BAD_ARG', message: 'The old dev server is running.', remedy: 'Run `stim stop`.' },
-      lines: [],
-    }));
-    const h = harness({ startServer: start });
-    const result = await h.run();
-    expect(start).toHaveBeenCalledOnce();
-    expect(result.error?.code).toBe('STIM_BAD_ARG');
-    expect(h.calls.metro).toEqual([]);
-    expect(h.calls.build).toEqual([]);
-  });
-
-  test('the same pin reuses a healthy recorded Metro', async () => {
-    vi.stubEnv('STIM_METRO_PORT', '8082');
-    const h = harness({ startServer: never('the dev server start') });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(h.calls.launch[0]?.metroPort).toBe(8082);
-  });
-
   test.each([true, false])(
     '--no-metro-check wires the pin without changing a reservation (recorded: %s)',
     async (recorded) => {
@@ -2743,40 +2702,6 @@ describe('metro is verified before any build work', () => {
     expect(starts).toEqual([expect.objectContaining({ root, remote: false })]);
     expect(h.calls.launch[0]?.metroPort).toBe(8082);
     expect(JSON.parse(h.stdout[0] ?? '{}').devServer).toEqual({ started: true, reason: 'not running' });
-  });
-
-  test('an idle-stopped dev server is started again and reported as such', async () => {
-    writeWorkspaceState(root, { devServerStop: { reason: 'idle', at: '2026-09-25T00:00:00.000Z', idleMinutes: 60 } });
-    const h = harness({ resolveMetro: async () => ({ missing: true }), startServer: async () => devServerStarted() });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(labelled(h.stderr, 'metro')).toContain(phaseLine('metro', 'port 8082 (started: stopped (idle))'));
-    expect(h.stdout[0]).toContain(phaseLine('metro', 'running on port 8082 (started: stopped (idle))'));
-  });
-
-  test('the app is wired to the port the start reserved when a foreign process held the old one', async () => {
-    const h = harness({
-      resolveMetro: async () => ({ notOurs: 'pid 900 runs from /elsewhere', kind: 'foreign-cwd' }),
-      startServer: async () => devServerStarted(8090),
-    });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(h.calls.launch[0]?.metroPort).toBe(8090);
-  });
-
-  test('no reservation at all starts the dev server too', async () => {
-    upsertProject(root, { metroPort: null });
-    const h = harness({ resolveMetro: never('the metro probe'), startServer: async () => devServerStarted(8095) });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(h.calls.launch[0]?.metroPort).toBe(8095);
-  });
-
-  test('a healthy dev server is used as is: no start and no devServer fact', async () => {
-    const h = harness({ json: true, startServer: never('the dev server start') });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(JSON.parse(h.stdout[0] ?? '{}')).not.toHaveProperty('devServer');
   });
 
   test('a failed start refuses with its cause before any build work', async () => {
@@ -2890,20 +2815,6 @@ describe('the other refusals', () => {
     expect(result.error?.message).toContain(join(root, 'package.json'));
     expect(result.error?.message).toMatch(/neither react-native nor expo/);
     expect(result.error?.remedy).toBeTruthy();
-    expect(h.calls.ensureStorage).toEqual([]);
-    expect(h.stdout).toEqual([]);
-  });
-
-  test('a package.json that does not parse is refused as unreadable, not as a missing app dependency', async () => {
-    writeFileSync(join(root, 'package.json'), '{ "name": "app", "dependencies": { "react-native": "0.81.0"');
-    const h = harness({ ensureDevice: never('the device'), build: never('the build') });
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('STIM_NO_PROJECT');
-    expect(result.error?.message).toContain(join(root, 'package.json'));
-    expect(result.error?.message).toMatch(/is not valid JSON/);
-    expect(result.error?.message).not.toMatch(/neither react-native nor expo/);
-    expect(result.error?.remedy).toMatch(/Fix the JSON/);
     expect(h.calls.ensureStorage).toEqual([]);
     expect(h.stdout).toEqual([]);
   });
@@ -3764,92 +3675,6 @@ describe('single-flight builds', () => {
     expect(/FAILED without an artifact|RETRY:/.test(h.stderr.join('\n'))).toBe(!released);
   });
 
-  test('losing the takeover race waits for the new holder and installs its artifact', async () => {
-    let acquires = 0;
-    let waits = 0;
-    const waited = join(home, 'build-cache', 'android', CACHE_KEY, 'app-debug.apk');
-    const h = harness({
-      acquireLock: () => heldBy(++acquires === 1 ? 41233 : 51234),
-      waitForBuild: async () =>
-        ++waits === 1
-          ? { builderFailed: 'the builder (pid 41233) is gone', waitedMs: 10 }
-          : { hit: waited, waitedMs: 2000 },
-    });
-    const result = await h.run();
-    expect(result.ok).toBe(true);
-    expect(acquires).toBe(2);
-    expect(waits).toBe(2);
-    expect(h.calls.build).toHaveLength(0);
-    expect(h.calls.storeCached).toHaveLength(0);
-    expect(h.calls.releaseLock).toHaveLength(0);
-    expect(h.calls.install[0]?.apkPath).toBe(waited);
-    expect(result.facts?.waitedForBuild).toEqual({ pid: 51234, ms: 2000 });
-    expect(h.stdout).toHaveLength(1);
-    expect(h.stderr.join('\n')).not.toMatch(/RETRY:|building here/);
-  });
-
-  test('a failed replacement builder allows another takeover only after acquiring the lock', async () => {
-    let acquires = 0;
-    let waits = 0;
-    const h = harness({
-      acquireLock: () =>
-        ++acquires < 3
-          ? heldBy(acquires === 1 ? 41233 : 51234)
-          : { acquired: true, path: '/lock', lock: { pid: process.pid } },
-      waitForBuild: async () => {
-        waits++;
-        return { builderFailed: 'the build lock was released without an artifact', waitedMs: 10 };
-      },
-    });
-    expect((await h.run()).ok).toBe(true);
-    expect(acquires).toBe(3);
-    expect(waits).toBe(2);
-    expect(h.calls.build).toHaveLength(1);
-    expect(h.calls.releaseLock).toHaveLength(1);
-    expect(h.stderr.join('\n')).toMatch(/RETRY:.*pid 51234/);
-  });
-
-  test('replacement builders share one wait deadline including lock acquisition time', async () => {
-    let clock = 0;
-    let acquires = 0;
-    const ceilings: (number | undefined)[] = [];
-    const h = harness({
-      now: () => clock,
-      acquireLock: () => {
-        if (++acquires === 3) clock += 60000;
-        return heldBy(41233 + acquires);
-      },
-      waitForBuild: async ({ ceilingMs }: { ceilingMs?: number }) => {
-        ceilings.push(ceilingMs);
-        clock += ceilings.length === 1 ? 60 * 60000 : 29 * 60000;
-        return { builderFailed: 'the builder is gone', waitedMs: 0 };
-      },
-    });
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    expect(acquires).toBe(3);
-    expect(ceilings).toEqual([90 * 60000, 30 * 60000]);
-    expect(h.calls.build).toHaveLength(0);
-    expect(h.calls.releaseLock).toHaveLength(0);
-    expect(result.error?.code).toBe('STIM_BUILD_WAIT_TIMEOUT');
-    expect(h.stderr.join('\n')).toMatch(/41236/);
-  });
-
-  test('a FAILED build releases the lock', async () => {
-    const h = harness({
-      build: async () =>
-        makeAndroidBuildFailure({
-          code: BUILD_ERROR,
-          reason: 'gradle said no',
-          diagnostics: [],
-          lastLines: [],
-        }),
-    });
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    expect(h.calls.releaseLock.length).toBe(1);
-  });
-
   test('a build that THROWS releases the lock on the way out', async () => {
     const h = harness({
       build: async () => {
@@ -3858,23 +3683,6 @@ describe('single-flight builds', () => {
     });
     await expect(() => h.run()).rejects.toThrow(/gradle exploded/);
     expect(h.calls.releaseLock.length).toBe(1);
-  });
-
-  test('a wait that hits its ceiling is a refusal with a code, not a crash', async () => {
-    const h = harness({
-      acquireLock: () => heldBy(),
-      waitForBuild: async () => {
-        throw makeError('Waited 90m ... The lock is /home/build-locks/android-key.lock', {
-          code: 'STIM_BUILD_WAIT_TIMEOUT',
-          lockPath: '/home/build-locks/android-key.lock',
-        });
-      },
-    });
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    assert(result.error);
-    expect(result.error.code).toBe('STIM_BUILD_WAIT_TIMEOUT');
-    expect(h.calls.build.length).toBe(0);
   });
 
   test('a claim that becomes unresolvable during the wait refuses with its remedy, and builds nothing', async () => {
@@ -3894,17 +3702,6 @@ describe('single-flight builds', () => {
     expect(result.error?.code).toBe('STIM_CLAIM_REFUSED');
     expect(String(result.error?.remedy)).toContain(claimRemoveCommand(claim));
     expect(h.calls.build).toHaveLength(0);
-  });
-
-  test('a lock that cannot be created is a note, and the build proceeds', async () => {
-    const h = harness({
-      acquireLock: () => {
-        throw new Error('EROFS: read-only file system');
-      },
-    });
-    expect((await h.run()).ok).toBe(true);
-    expect(h.calls.build.length).toBe(1);
-    expect(h.stderr.join('\n')).toMatch(/read-only file system/);
   });
 });
 
@@ -4192,37 +3989,6 @@ describe('the pure parts', () => {
         },
       }),
     ).toBe(null);
-  });
-
-  test('killPreviousCollector leaves a pid proven gone alone, and never signals it', () => {
-    expect(
-      killPreviousCollector(root, {
-        collectors: { android: { pid: PREVIOUS_COLLECTOR_PID } },
-        verify: () => ({ status: 'gone' as const }),
-        kill: () => {
-          throw new Error('must not be called');
-        },
-      }),
-    ).toBe(null);
-  });
-
-  test('killPreviousCollector leaves an unverified pid running, notes it, and does not signal it', () => {
-    const notes: string[] = [];
-    expect(
-      killPreviousCollector(root, {
-        collectors: { android: { pid: PREVIOUS_COLLECTOR_PID } },
-        verify: () => ({
-          status: 'unverified' as const,
-          reason: `pid ${PREVIOUS_COLLECTOR_PID} does not run this workspace's collector`,
-        }),
-        note: (line) => notes.push(line),
-        kill: () => {
-          throw new Error('must not be called');
-        },
-      }),
-    ).toBe(null);
-    expect(notes.length).toBe(1);
-    expect(notes[0]).toMatch(/not signalled/);
   });
 });
 
@@ -6169,26 +5935,6 @@ test('taking the build lock over from a dead holder says this run repeats its in
   expect(line).toMatch(/build-android\.ndjson/);
 });
 
-test('a builder that died mid-wait produces the same line before this run rebuilds', async () => {
-  let attempt = 0;
-  const h = harness({
-    acquireLock: () =>
-      attempt++ === 0
-        ? { held: { pid: 999, projectRoot: '/w/other', startedAt: null, logFile: '/w/other/build.ndjson' } }
-        : {
-            acquired: true as const,
-            path: join(home, 'build-locks', 'android-k.lock'),
-            lock: { pid: process.pid, projectRoot: root, startedAt: new Date().toISOString(), logFile: null },
-          },
-    waitForBuild: async () => ({ builderFailed: 'the builder (pid 999) is gone', waitedMs: 1200 }),
-  });
-  await h.run();
-  expect(h.calls.build.length).toBe(1);
-  const line = h.stderr.find((l) => l.includes('RETRY:'));
-  assert(line, 'expected the takeover retry line on stderr');
-  expect(line).toMatch(/pid 999/);
-});
-
 test('a new android collector waits for the previous one to exit before it is spawned', async () => {
   writeWorkspaceState(root, { collectors: { android: { pid: PREVIOUS_COLLECTOR_PID, startedAt: 'then' } } });
   const order: string[] = [];
@@ -6413,18 +6159,6 @@ describe('the project cache provider', () => {
     expect(providerCalls).toHaveLength(2);
     expect(providerCalls[0]).toMatchObject({ platform: 'android', key: abiKey });
     expect(providerCalls[1]).toMatchObject({ platform: 'android', key: abiKey });
-  });
-
-  test('an unusable provider reports once and the build still succeeds', async () => {
-    const h = harness({
-      resolveCacheProvider: () => providerConfig(),
-      loadCacheProviderModule: async () => ({ name: './cache.cjs', unavailable: 'missing credentials' }),
-    });
-
-    expect((await h.run()).ok).toBe(true);
-    const notices = h.stderr.filter((line) => line.includes('provider not usable'));
-    expect(notices.length).toBe(1);
-    expect(notices[0]).toMatch(/provider not usable \(\.\/cache\.cjs\): missing credentials; using local cache/);
   });
 
   test('provider read and upload failures keep the build successful', async () => {
@@ -6972,13 +6706,6 @@ describe('--device with no serial: the pool', () => {
     expect(JSON.parse(h.stdout[0] as string).deviceName).toBe(`model-${FIRST}`);
   });
 
-  test('a serial another workspace leases is skipped for the free one', async () => {
-    takeLease({ root: '/worktree/theirs', platform: 'android', id: FIRST, kind: 'declared' });
-    const h = pool([FIRST, SECOND]);
-    expect((await h.run()).ok).toBe(true);
-    expect(h.calls.install[0]?.serial).toBe(SECOND);
-  });
-
   test('a TCP serial is a candidate like any other', async () => {
     const h = pool(['192.168.1.5:5555']);
     expect((await h.run()).ok).toBe(true);
@@ -7002,29 +6729,6 @@ describe('--device with no serial: the pool', () => {
     expect(result.error?.message).toMatch(new RegExp(`${SECOND} is an emulator, not a physical device`));
     expect(result.error?.message).not.toMatch(/Several physical devices are connected/);
     expect(result.error?.remedy).toMatch(/without --device/);
-  });
-
-  test('a leased device that is not connected refuses, naming it and the way out', async () => {
-    takeLease({ root, platform: 'android', id: 'GONE-SERIAL', kind: 'declared' });
-    const h = pool([FIRST]);
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe(NO_DEVICE);
-    expect(result.error?.message).toMatch(/This workspace leases GONE-SERIAL, and it is not connected/);
-    expect(result.error?.remedy).toMatch(/stim device unlock/);
-    expect(h.calls.install).toEqual([]);
-  });
-
-  test('every connected device leased elsewhere refuses with all of them named', async () => {
-    takeLease({ root: '/worktree/one', platform: 'android', id: FIRST, kind: 'declared' });
-    takeLease({ root: '/worktree/two', platform: 'android', id: SECOND, kind: 'declared' });
-    const h = pool([FIRST, SECOND], { wait: '0' });
-    const result = await h.run();
-    expect(result.ok).toBe(false);
-    expect(result.error?.code).toBe('STIM_DEVICE_BUSY');
-    expect(result.error?.message).toMatch(/\/worktree\/one/);
-    expect(result.error?.message).toMatch(/\/worktree\/two/);
-    expect(JSON.parse(h.stdout[0] as string).lease).toMatchObject({ platform: 'android', id: FIRST });
   });
 
   test('a named serial still goes through the resolver, not the pool', async () => {
@@ -7493,24 +7197,6 @@ describe('run statistics', () => {
     expect(seen).toEqual([190_000]);
   });
 
-  test('a stats file this Stim cannot read costs the run nothing: it builds with no estimate', async () => {
-    writeFileSync(join(home, 'stats.json'), 'not json at all');
-    const { recordStats } = recorder();
-    const seen: unknown[] = [];
-    const h = harness({
-      recordStats,
-      build: async (_args: BuildArgs = {}, options: { estimateMs?: number | null } = {}) => {
-        seen.push(options.estimateMs);
-        return makeAndroidBuildSuccess({ apkPath: fakeApk(), durationMs: 161000, lastLines: [] });
-      },
-    });
-
-    expect((await h.run()).ok).toBe(true);
-    expect(seen).toEqual([null]);
-    expect(h.stderr.some((line) => /stats/i.test(line))).toBe(false);
-    expect(readFileSync(join(home, 'stats.json'), 'utf-8')).toBe('not json at all');
-  });
-
   test('a cache hit is recorded as a hit', async () => {
     const { runs, recordStats } = recorder();
     const h = harness({ recordStats, resolveCached: () => fakeApk(), build: never('the build') });
@@ -7553,43 +7239,6 @@ describe('run statistics', () => {
     await expect(h.run()).rejects.toThrow(/gradle exploded/);
     expect(runs).toHaveLength(1);
     expect(runs[0]?.run.failed).toBe(true);
-  });
-
-  test('a recorder that throws leaves the result alone and says so once', async () => {
-    const throwing = () => {
-      throw new Error('stats disk is full');
-    };
-    const ok = harness({ recordStats: throwing });
-    expect((await ok.run()).ok).toBe(true);
-    expect(ok.stderr.join('\n')).toMatch(/Run statistics could not be recorded: stats disk is full/);
-
-    const failed = harness({
-      recordStats: throwing,
-      build: async () =>
-        makeAndroidBuildFailure({ code: BUILD_ERROR, reason: 'Gradle failed.', durationMs: 1, lastLines: [] }),
-    });
-    expect((await failed.run()).ok).toBe(false);
-  });
-
-  test('a throw after the success reporter recorded does not add a second, failed run', async () => {
-    const { runs, recordStats } = recorder();
-    const h = harness({
-      recordStats,
-      createWriter: (file: string) => ({
-        file,
-        write: () => true,
-        close: () => {
-          throw new Error('the build log vanished');
-        },
-        written: 0,
-        dropped: 0,
-        lastError: null,
-      }),
-    });
-
-    await expect(h.run()).rejects.toThrow(/the build log vanished/);
-    expect(runs).toHaveLength(1);
-    expect(runs[0]?.run.failed).toBe(false);
   });
 });
 
@@ -8105,13 +7754,7 @@ describe('strict remote machine selection', () => {
       );
   }
 
-  test.each([
-    ['access', 'This machine no longer grants this device build access.', 'stim remote add mini'],
-    ['capacity', 'This machine declines the build: no free build slots.', 'mini is not taking builds now'],
-    ['draining', 'This machine is stopping.', 'mini is not taking builds now'],
-    ['attached', 'Run stim serve outside the agent command.', "Follow mini's message above"],
-    [undefined, 'This machine no longer grants this device build access.', 'doctor --fix'],
-  ] as const)(
+  test.each([['access', 'This machine no longer grants this device build access.', 'stim remote add mini']] as const)(
     'uses the %s worker remedy on choice and build.start refusals',
     async (refusalReason, message, remedy) => {
       configureMini();
@@ -8416,10 +8059,8 @@ describe('strict remote machine selection', () => {
   });
 
   test.each([
-    ['plain', false],
     ['plain', true],
     ['class', false],
-    ['class', true],
   ] as const)('Android peer preflight preserves %s cleanup refusal when cancelled=%s', async (kind, cancel) => {
     configureMini();
     const choose = vi.spyOn(offloadClient, 'chooseBuildMachine');

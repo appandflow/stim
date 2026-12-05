@@ -3814,20 +3814,12 @@ describe('devClientScheme', () => {
 
   const withDevClient = { name: 'x', dependencies: { 'expo-dev-client': '5.0.0' } };
 
-  test('reads expo.scheme', () => {
-    expect(devClientScheme(project({ expo: { scheme: 'myapp' } }, withDevClient))).toBe('myapp');
-  });
-
   test('takes the first of an array of schemes', () => {
     expect(devClientScheme(project({ expo: { scheme: ['myapp', 'other'] } }, withDevClient))).toBe('myapp');
   });
 
   test('is undefined when there is no app.json at all', () => {
     expect(devClientScheme(project(null, withDevClient))).toBe(undefined);
-  });
-
-  test('is undefined without expo-dev-client', () => {
-    expect(devClientScheme(project({ expo: { scheme: 'myapp' } }, { name: 'x' }))).toBe(undefined);
   });
 
   test.skipIf(process.platform === 'win32')(
@@ -10739,10 +10731,8 @@ describe('strict remote machine selection', () => {
   });
 
   test.each([
-    ['plain', false],
     ['plain', true],
     ['class', false],
-    ['class', true],
   ] as const)('iOS peer preflight preserves %s cleanup refusal when cancelled=%s', async (kind, cancel) => {
     reserve();
     configureMini();

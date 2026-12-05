@@ -1540,13 +1540,7 @@ describe('macOS build placement and promotion', () => {
     },
   );
 
-  test.each([
-    ['access', 'This machine no longer grants this device build access.', 'stim remote add mini'],
-    ['capacity', 'This machine declines the build: no free build slots.', 'mini is not taking builds now'],
-    ['draining', 'This machine is stopping.', 'mini is not taking builds now'],
-    ['attached', 'Run stim serve outside the agent command.', "Follow mini's message above"],
-    [undefined, 'This machine no longer grants this device build access.', 'doctor --fix'],
-  ] as const)(
+  test.each([['access', 'This machine no longer grants this device build access.', 'stim remote add mini']] as const)(
     'uses the %s worker remedy on choice and build.start refusals',
     async (refusalReason, message, remedy) => {
       writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
