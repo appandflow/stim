@@ -601,8 +601,11 @@ function devServerRuntime(
       run({ metroPort: null, devMenuParams: false, payloadUrl: null, launchArguments: plan.launchArguments }),
     verify: async (prepared, context) => {
       const readiness = await base.verify(prepared, context);
-      if (readiness.state !== true || port === null || (await devServerAnswers(port, recordedDevServerProbe(root))))
+      if (readiness.state !== true || port === null) return readiness;
+      if (await devServerAnswers(port, recordedDevServerProbe(root))) {
+        context.phase('verify', `dev server answers on port ${port}`);
         return readiness;
+      }
       context.phase('verify', chalk.yellow(`UNVERIFIED: the dev server on port ${port} does not answer`));
       return { state: LAUNCH_UNVERIFIED };
     },
