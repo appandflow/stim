@@ -270,6 +270,7 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
         NODE_OPTIONS: `--import=${join(dir, 'wedge.mjs')}`,
         STIM_TEST_WEDGE: trigger,
         STIM_POOL_CHECK_MS: '100',
+        UV_THREADPOOL_SIZE: '4',
       };
       const eventsOf = (pid: number | undefined) => {
         const run = logged().find((entry) => entry.event === 'daemon_started' && entry.pid === pid)?.runId;

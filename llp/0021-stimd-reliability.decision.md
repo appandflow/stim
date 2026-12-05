@@ -195,7 +195,10 @@ thread ran), records the boot as abnormal with cause `unknown` and the reason
 `restarted for a wedged libuv thread pool`, starts a stimd with the arguments a
 handover passes, and ends with SIGKILL, as a forced exit does: every step is
 a synchronous call or a spawn, because `process.exit` would wait to join the
-pool threads. Under a service unit it does not start one and the unit restarts it. The
+pool threads. Under a service unit, or when a service job waits on it, it does
+not start one and the unit restarts it. The old stimd holds the claim until it
+dies, so it cannot wait for the new one to bind: a new stimd that exits before
+binding leaves no `successor_missing` record, and the next command starts one. The
 new stimd takes the claims as after any killed stimd. Metro and tunnel
 children run in their own process groups and are adopted by the new stimd;
 work of the net thread (served builds, shares, hosted devices) ends, and its

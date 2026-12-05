@@ -2464,7 +2464,8 @@ async function runStimdInner(
       poolHoldLogged = true;
       return;
     }
-    const byJob = inJob && unit ? unit : null;
+    const waiter = [...jobWaiters].find(([socket]) => !socket.destroyed)?.[1];
+    const byJob = (inJob ? unit : undefined) ?? waiter ?? null;
     const running = net.running();
     const carried = running && netServes ? { ...netServes, shareOnly: running.shareOnly } : null;
     log(
