@@ -1,0 +1,113 @@
+import type { DaemonLog } from '../daemon/step-timing.ts';
+import {
+  POOL_RESTART_REASON,
+  recentPoolRestart,
+  refreshPoolWaiters,
+  threadpoolSize,
+  type PoolStuck,
+} from '../stimd/pool-refresh.ts';
+
+const jobs = vi.hoisted<(() => void)[]>(() => []);
+
+vi.mock('node:crypto', async (original) => ({
+  ...(await original<typeof import('node:crypto')>()),
+  pbkdf2: (_password: string, _salt: string, _iterations: number, _length: number, _digest: string, done: () => void) =>
+    jobs.push(done),
+}));
+
+let uptime: () => number;
+
+beforeEach(() => {
+  jobs.length = 0;
+  uptime = () => Date.now() / 1000;
+  vi.spyOn(process, 'uptime').mockImplementation(() => uptime());
+});
+
+test('each round posts one pool job per worker in one turn, and the next waits until they all end', async () => {
+  const log = vi.fn<DaemonLog>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16 });
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(jobs).toHaveLength(16);
+  jobs.slice(0, 15).forEach((done) => done());
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(jobs).toHaveLength(16);
+  jobs[15]?.();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(jobs).toHaveLength(32);
+  expect(log).not.toHaveBeenCalled();
+  stop();
+});
+
+test('a burst none of whose jobs ended in ten checks is reported once and calls wedged at every later check', async () => {
+  const log = vi.fn<DaemonLog>();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(log).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(60_000);
+  const evidence = { threads: 16, checks: 10, completed: 0, pending: expect.any(Object) };
+  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
+  expect(wedged).toHaveBeenCalledWith(evidence);
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(wedged).toHaveBeenCalledTimes(31);
+  expect(jobs).toHaveLength(16);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(wedged).toHaveBeenCalledTimes(31);
+  stop();
+});
+
+test('a job that ends starts the ten checks again', async () => {
+  const log = vi.fn<DaemonLog>();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  expect(log).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(60_000);
+  const evidence = { threads: 16, checks: 10, completed: 1, pending: expect.any(Object) };
+  expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
+  expect(wedged).toHaveBeenCalledWith(evidence);
+  stop();
+});
+
+test('checks that fire back to back with no process time passing never call the pool wedged', async () => {
+  const start = Date.now() / 1000;
+  uptime = () => start;
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(vi.fn<DaemonLog>(), { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(wedged).not.toHaveBeenCalled();
+  stop();
+});
+
+test('a pool restart holds the next one for an hour', () => {
+  const now = 10 * 3_600_000;
+  const boot = (exitedAt: number, reason = POOL_RESTART_REASON) => ({
+    at: exitedAt - 1,
+    build: 'b',
+    pid: 7,
+    abnormal: true as const,
+    reason,
+    exitedAt,
+  });
+  expect(recentPoolRestart([boot(now - 59 * 60_000)], now)).toMatchObject({ pid: 7 });
+  expect(recentPoolRestart([boot(now - 61 * 60_000)], now)).toBeUndefined();
+  expect(recentPoolRestart([boot(now - 60_000, 'exit code 1')], now)).toBeUndefined();
+});
+
+test('the pool size is read the way libuv reads UV_THREADPOOL_SIZE', () => {
+  expect(threadpoolSize({})).toBe(4);
+  expect(threadpoolSize({ UV_THREADPOOL_SIZE: '16' })).toBe(16);
+  expect(threadpoolSize({ UV_THREADPOOL_SIZE: '0' })).toBe(1);
+  expect(threadpoolSize({ UV_THREADPOOL_SIZE: 'many' })).toBe(1);
+  expect(threadpoolSize({ UV_THREADPOOL_SIZE: '-1' })).toBe(1024);
+  expect(threadpoolSize({ UV_THREADPOOL_SIZE: '5000' })).toBe(1024);
+});

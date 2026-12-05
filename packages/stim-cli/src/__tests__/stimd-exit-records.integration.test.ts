@@ -37,7 +37,7 @@ const recordPid = (): number | null => {
     return null;
   }
 };
-const logged = (): { event: string; msg: string; pid?: number; level: string }[] => {
+const logged = (): { event: string; msg: string; pid?: number; level: string; runId?: string }[] => {
   const file = join(home, 'daemon', 'daemon.ndjson');
   return existsSync(file)
     ? readFileSync(file, 'utf8')
@@ -82,6 +82,27 @@ beforeEach(() => {
     throw Object.assign(new Error('refused for the test'), { code: 'socket-refused', remedy: 'none' });
   else throw new Error('thrown for the test');
 }, 1500);\n`,
+  );
+  writeFileSync(
+    join(dir, 'wedge.mjs'),
+    `import { constants, existsSync, openSync, read, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { isMainThread } from 'node:worker_threads';
+const trigger = process.env.STIM_TEST_WEDGE;
+const watch = isMainThread && setInterval(() => {
+  let pid = 0;
+  try {
+    pid = JSON.parse(readFileSync(join(process.env.STIM_HOME, 'run', 'stimd.json'), 'utf8')).pid;
+  } catch {}
+  if (pid !== process.pid || !existsSync(trigger)) return;
+  clearInterval(watch);
+  const fifo = trigger + '.' + process.pid;
+  execFileSync('/usr/bin/mkfifo', [fifo]);
+  const fd = openSync(fifo, constants.O_RDWR);
+  for (let i = 0; i < Number(process.env.UV_THREADPOOL_SIZE || 4); i++) read(fd, Buffer.alloc(1), 0, 1, null, () => {});
+}, 100);
+if (watch) watch.unref();\n`,
   );
   env = {
     ...process.env,
@@ -235,6 +256,77 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
       reason: expect.stringContaining('did not bind'),
     });
   }, 90_000);
+
+  test.skipIf(process.platform !== 'darwin')(
+    'a stimd whose thread pool takes no work starts a successor and SIGKILLs itself, and the next wedge within the hour only logs',
+    async () => {
+      const bin = join(dir, 'bin');
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'launchctl'), '#!/bin/sh\nexit 1\n');
+      chmodSync(join(bin, 'launchctl'), 0o755);
+      const trigger = join(dir, 'wedge');
+      const wedging = {
+        PATH: `${bin}:${process.env.PATH}`,
+        NODE_OPTIONS: `--import=${join(dir, 'wedge.mjs')}`,
+        STIM_TEST_WEDGE: trigger,
+        STIM_POOL_CHECK_MS: '100',
+        UV_THREADPOOL_SIZE: '4',
+      };
+      const eventsOf = (pid: number | undefined) => {
+        const run = logged().find((entry) => entry.event === 'daemon_started' && entry.pid === pid)?.runId;
+        return logged()
+          .filter((entry) => run && entry.runId === run)
+          .map((entry) => entry.event);
+      };
+      const alive = (pid: number) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const first = start(wedging);
+      await bound(first);
+      writeFileSync(trigger, '');
+      await exited(first);
+      expect(first.signalCode).toBe('SIGKILL');
+      rmSync(trigger);
+      expect(eventsOf(first.pid)).toEqual(expect.arrayContaining(['daemon_pool_stuck', 'daemon_pool_restart']));
+      expect(logged().find((entry) => entry.event === 'daemon_pool_stuck')).toMatchObject({ completed: 0 });
+      expect(boots().find((boot) => boot.pid === first.pid)).toMatchObject({
+        abnormal: true,
+        cause: 'unknown',
+        reason: expect.stringContaining('wedged libuv thread pool'),
+      });
+      let successor = 0;
+      try {
+        await vi.waitFor(
+          () => {
+            successor = recordPid() ?? 0;
+            expect(successor).not.toBe(first.pid);
+            expect(successor).toBeGreaterThan(0);
+          },
+          { timeout: 20_000 },
+        );
+        expect(alive(first.pid ?? 0)).toBe(false);
+      } finally {
+        if (successor > 0 && alive(successor)) process.kill(successor, 'SIGKILL');
+      }
+      await vi.waitFor(() => expect(alive(successor)).toBe(false));
+      const third = start(wedging);
+      await bound(third);
+      writeFileSync(trigger, '');
+      await vi.waitFor(() => expect(eventsOf(third.pid)).toContain('daemon_pool_restart_held'), { timeout: 20_000 });
+      expect(logged().find((entry) => entry.event === 'daemon_pool_restart_held')).toMatchObject({
+        previous: first.pid,
+      });
+      expect(third.exitCode).toBeNull();
+      expect(third.signalCode).toBeNull();
+      expect(recordPid()).toBe(third.pid);
+    },
+    90_000,
+  );
 
   test('a stimd killed with no record counts only as an unknown cause: three kills hold nothing, five hold with a remedy that blames no build, and an attached stimd is never refused', async () => {
     const kill = async () => {

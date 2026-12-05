@@ -146,6 +146,7 @@ import {
 import { invocation, traceInvocation, withInvocation, type Invocation } from './forwarded.ts';
 import { createPassesLane, createThreadTable } from './threads.ts';
 import { markSegment, watchStalls } from './stall-watch.ts';
+import { POOL_RESTART_REASON, recentPoolRestart, refreshPoolWaiters } from './pool-refresh.ts';
 import { awakeTimeout } from './awake-timer.ts';
 import { endWorkers } from './workers.ts';
 import { createCleanupWatch, isUnverifiedCleanup } from './cleanup-watch.ts';
@@ -735,6 +736,8 @@ interface RunStimdOptions {
    * `daemon.mode` off, and ends when its stdin closes or on a signal, through `endAttached`.
    */
   attached?: { handover: boolean };
+  /** Whether this stimd is its process's whole job (the `__stimd` entry), so it may end the process to restart. */
+  ownsProcess?: boolean;
 }
 
 /** Whether the engine's `bin/stimd` shim, which a service job runs, already starts `build`. */
@@ -871,6 +874,7 @@ async function runStimdInner(
     unit,
     inJob = false,
     attached,
+    ownsProcess,
   }: RunStimdOptions,
   startup: StimdStartup,
   netEnv: NodeJS.ProcessEnv,
@@ -2443,6 +2447,51 @@ async function runStimdInner(
     },
   });
   const stopStallWatch = watchStalls(log);
+  // @ref LLP 0021#a-wedged-thread-pool-restarts-stimd -- records its exit before the successor starts, only sync calls and a spawn, then SIGKILL, so no step waits on the pool
+  let poolHoldLogged = false;
+  const restartForWedgedPool = () => {
+    if (closing || ending || switchedTo || follower?.selecting()) return;
+    const restarted = recentPoolRestart(readStimdBoots(), Date.now());
+    const held = attached
+      ? 'an attached stimd ends with its client, so it does not restart itself'
+      : !ownsProcess
+        ? 'a stimd inside `stim serve` ends with that command, so it does not restart itself'
+        : restarted
+          ? `the stimd of pid ${restarted.pid} restarted for a wedged pool within the hour; this one restarts once that hour has passed`
+          : null;
+    if (held) {
+      if (!poolHoldLogged) log('error', 'daemon_pool_restart_held', held, restarted ? { previous: restarted.pid } : {});
+      poolHoldLogged = true;
+      return;
+    }
+    const waiter = [...jobWaiters].find(([socket]) => !socket.destroyed)?.[1];
+    const byJob = (inJob ? unit : undefined) ?? waiter ?? null;
+    const running = net.running();
+    const carried = running && netServes ? { ...netServes, shareOnly: running.shareOnly } : null;
+    log(
+      'error',
+      'daemon_pool_restart',
+      `restarting: ${byJob ? `the ${byJob} job starts the next stimd` : 'a new stimd starts first'}; Metro and tunnel children keep running for it to adopt, and work of the net thread ends`,
+      { job: byJob, devServers: metroRootsEndingWithStimd(), net: Boolean(running) },
+    );
+    try {
+      markAbnormal?.(POOL_RESTART_REASON, undefined, 'unknown');
+      if (!byJob)
+        launchStimd(
+          process.env,
+          startMode,
+          process.platform,
+          spawnEntry('cli'),
+          serveArgs(carried, service || serviceNet, unit),
+        );
+    } catch (error) {
+      successorMissing({ build, version: identity.version }, `the launch failed: ${errorText(error)}`);
+    } finally {
+      process.kill(process.pid, 'SIGKILL');
+    }
+  };
+  // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
+  const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
   for (;;) {
     if (!tickRequested && !closing) {
       await new Promise<void>((done) => {
@@ -2710,6 +2759,7 @@ async function runStimdInner(
     stopBuildEndTimer();
     clearTimeout(attachedWatchdog);
     stopStallWatch();
+    stopPoolRefresh();
   }
   return true;
 }
@@ -2868,6 +2918,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
       service,
       unit: successor ?? job?.label,
       inJob: job?.followsEngine === true,
+      ownsProcess: true,
       ...(argv.includes(ATTACHED_ARG) ? { attached: { handover: !argv.includes(NO_HANDOVER_ARG) } } : {}),
     };
     const served = await runStimd(options);
