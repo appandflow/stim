@@ -132,6 +132,7 @@ describe.skipIf(!fakeTailscale)('Desktop route setup', () => {
     ['invalid JSON', '{', 'not JSON'],
     ['unrecognized config', { Error: 'service unavailable' }, 'unrecognized'],
     ['malformed config', { TCP: [] }, 'malformed'],
+    ['malformed foreground', { Foreground: { session: null } }, 'malformed'],
   ])('refuses %s before changing any route', async (_name, config, reason) => {
     const fixture = await routeServer(config);
     const client = await desktop();

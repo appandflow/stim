@@ -42,7 +42,6 @@ interface Harness {
   io: LeaseIo;
   files: Map<string, string>;
   holders: Map<string, WorkspaceLeases>;
-  locks: string[];
   advance: (ms: number) => void;
   read: (platform: string, id: string) => DeviceLease | null;
 }
@@ -50,7 +49,6 @@ interface Harness {
 function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
   const files = new Map<string, string>();
   const holders = new Map<string, WorkspaceLeases>();
-  const locks: string[] = [];
   let clock = start;
   const io: LeaseIo = {
     now: () => clock,
@@ -62,10 +60,7 @@ function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
       files.delete(path);
     },
     listLeaseNames: () => [...files.keys()].map((path) => basename(path)),
-    withLeaseLock: (lockPath, fn) => {
-      locks.push(lockPath);
-      return fn();
-    },
+    withLeaseLock: (_lockPath, fn) => fn(),
     readHolder: (root) => structuredClone(holders.get(root) ?? {}),
     writeHolder: (root, leases) => {
       holders.set(root, structuredClone(leases));
@@ -75,7 +70,6 @@ function harness(start = Date.parse('2026-09-02T12:00:00.000Z')): Harness {
     io,
     files,
     holders,
-    locks,
     advance: (ms) => {
       clock += ms;
     },
