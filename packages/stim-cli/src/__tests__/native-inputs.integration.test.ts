@@ -78,6 +78,7 @@ test('cancelling at any point of a file read rejects without an unhandled stream
     const controller = new AbortController();
     const walk = fingerprintNativeInputs([{ name: 'project', path: root }], {
       parameters: null,
+      memo: join(directory, 'memo.json'),
       signal: controller.signal,
     });
     setTimeout(() => controller.abort(new Error('stop hashing')), attempt % 4);
