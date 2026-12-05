@@ -10,8 +10,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve as resolvePath } from 'node:path';
 import type { ProjectPluginAndroid, ProjectPluginHost, ProjectPluginIos } from 'stim/plugin';
+import { fingerprintNativeInputs } from '../../stim-cli/src/integrations/native-inputs.ts';
 import type * as NitroUiPlugin from '../src/nitro-ui-plugin.ts';
 
 const built = (file: string) => import(new URL(`../dist/${file}`, import.meta.url).href);
@@ -520,6 +521,43 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       parameters: { svgs: ['nitro_image_c.svg'] },
       environment: ['ORG_GRADLE_PROJECT_nitroUIAbis'],
     });
+  });
+
+  test('the bytecode Python writes beside the Mbed TLS scripts of a keyed package does not change the key', async () => {
+    pkg('nitro-ui-cli', {
+      bin: { 'nitro-ui': './src/bin.js' },
+      dependencies: { 'nitro-ui-core': '0.3.0', 'nitro-networking': '0.3.0' },
+    });
+    const mbedtls = join(pkg('nitro-networking'), 'third-party', 'mbedtls');
+    const framework = join(mbedtls, 'framework', 'scripts', 'mbedtls_framework');
+    mkdirSync(join(mbedtls, 'scripts'), { recursive: true });
+    mkdirSync(framework, { recursive: true });
+    writeFileSync(join(mbedtls, 'scripts', 'config.py'), 'import framework_scripts_path\n');
+    writeFileSync(join(framework, 'config_common.py'), 'MAX = 1\n');
+    mkdirSync(join(app, 'android'));
+    const plan = await android().cache?.({ root: app, variant: null, release: false, abi: null, env: env() });
+    if (!plan || 'ineligible' in plan) throw new Error(`no cache plan: ${JSON.stringify(plan)}`);
+    const key = async () =>
+      (
+        await fingerprintNativeInputs(
+          plan.inputs.map((input) => ({
+            name: input.name,
+            path: resolvePath(app, input.path),
+            optional: input.optional,
+          })),
+          { excluded: (plan.excluded ?? []).map((path) => resolvePath(app, path)), parameters: plan.parameters },
+        )
+      ).hash;
+    const before = await key();
+
+    for (const dir of [join(mbedtls, 'scripts', '__pycache__'), join(framework, '__pycache__')]) {
+      mkdirSync(dir);
+      writeFileSync(join(dir, 'module.cpython-314.pyc'), 'bytecode');
+    }
+    expect(await key()).toBe(before);
+
+    writeFileSync(join(framework, 'config_common.py'), 'MAX = 2\n');
+    expect(await key()).not.toBe(before);
   });
 
   test('an app whose bundle fails is not cached, with the bundler line', async () => {
