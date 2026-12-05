@@ -88,7 +88,7 @@ jobs:
         run: |
           node "$STIM_BIN" doctor --json > "$RUNNER_TEMP/nitro-ui-doctor.json"
           jq '.findings' "$RUNNER_TEMP/nitro-ui-doctor.json"
-          jq -e '.findings | any(.title == "This NitroUI app has no installed nitro-ui-cli")' "$RUNNER_TEMP/nitro-ui-doctor.json"
+          jq -e '.findings | any(.code == "nitro-ui-install")' "$RUNNER_TEMP/nitro-ui-doctor.json"
 
       - name: Detect each fixture by plugin in stim status
         working-directory: ${{ runner.temp }}

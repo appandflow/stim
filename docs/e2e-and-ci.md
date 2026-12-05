@@ -332,7 +332,7 @@ suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run fails, opens 
   native toolchain: `stim plugin list --json` shows each as a loadable npm
   install of the latest version, `stim plugin test` passes on each,
   `stim doctor` in an Exact fixture returns the published module's note and in
-  a NitroUI fixture its missing `nitro-ui-cli` finding, and `stim status` names
+  a NitroUI fixture its `nitro-ui-install` finding, and `stim status` names
   a Godot, an Exact and a NitroUI fixture by their plugin. Repository tests install the plugins from
   `packages/plugin-*`, so this is the only job that catches a `main` that breaks
   the published versions.
