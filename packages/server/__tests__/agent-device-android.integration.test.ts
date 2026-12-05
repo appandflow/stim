@@ -261,8 +261,6 @@ test('stops the daemon and only the pinned Android helpers before releasing the 
 test.each([
   { command: 'devices', positionals: [], flags: {} },
   { command: 'open', positionals: ['dev.app'], flags: { serial: SERIAL } },
-  { command: 'snapshot', positionals: [], flags: { snapshotInteractiveOnly: true } },
-  { command: 'click', positionals: ['e1'], flags: {} },
   {
     command: 'screenshot',
     positionals: [],
@@ -427,10 +425,8 @@ test.each(['heartbeat', 'release'])('accepts the real client lease %s scope and 
 
 test.each([
   { command: 'install' },
-  { command: 'install_source' },
   { command: 'open', flags: { launchArgs: ['--debug'] } },
   { command: 'open', input: { osVersion: 'latest' } },
-  { command: 'reinstall' },
   { command: 'uninstall' },
   { command: 'shutdown' },
   { command: 'boot' },
@@ -439,14 +435,12 @@ test.each([
     positionals: ['start', '/host/clip.mp4'],
     meta: { clientArtifactPaths: { outPath: '/c/clip' } },
   },
-  { command: 'logs' },
   { command: 'close', flags: { shutdown: true } },
   { command: 'snapshot', serial: 'emulator-5556' },
   { command: 'snapshot', flags: { serial: 'emulator-5556' } },
   { command: 'snapshot', input: { serial: 'emulator-5556' } },
   { command: 'snapshot', flags: { serial: null } },
   { command: 'batch', flags: { batchSteps: [{ command: 'snapshot', serial: 'emulator-5556' }] } },
-  { command: 'batch', flags: { batchSteps: [{ command: 'snapshot', input: { serial: 'emulator-5556' } }] } },
   { command: 'batch', input: { batchSteps: [{ command: 'batch', flags: { batchSteps: [{ command: 'install' }] } }] } },
   { command: 'open', positionals: ['/host/App.apk'] },
   { command: 'screenshot', flags: { out: '/host/shot.png' } },

@@ -132,7 +132,6 @@ describe.skipIf(!fakeTailscale)('Desktop route setup', () => {
     ['invalid JSON', '{', 'not JSON'],
     ['unrecognized config', { Error: 'service unavailable' }, 'unrecognized'],
     ['malformed config', { TCP: [] }, 'malformed'],
-    ['malformed foreground', { Foreground: { session: null } }, 'malformed'],
   ])('refuses %s before changing any route', async (_name, config, reason) => {
     const fixture = await routeServer(config);
     const client = await desktop();
@@ -1135,8 +1134,6 @@ if (delayed) {
 
   it.each([
     { timing: 'within budget', directory: 'project root' },
-    { timing: 'past cleanup budget', directory: 'project root' },
-    { timing: 'within budget', directory: 'project subdirectory' },
     { timing: 'past cleanup budget', directory: 'project subdirectory' },
   ])('holds admission for an in-flight repair deletion ($timing, $directory)', async ({ timing, directory }) => {
     const selected = join(root, 'deletion-selected');

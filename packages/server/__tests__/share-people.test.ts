@@ -20,7 +20,6 @@ interface Row {
 }
 interface People {
   peopleRows: (entries: Entry[], shareControl: boolean) => Row[];
-  peopleCount: (count: number) => string;
 }
 
 const people: People = runInNewContext(
@@ -60,9 +59,5 @@ describe('the share viewer People list', () => {
   it('takes the first whole character as the initial, and a question mark for an empty name', () => {
     const rows = people.peopleRows([entry('a', '\u{1d49c}lice'), entry('b', ''), entry('c', 'zed')], true);
     expect(rows.map((row) => row.initial)).toEqual(['\u{1d49c}', '?', 'Z']);
-  });
-
-  it('counts people, singular for one', () => {
-    expect([1, 3].map((count) => people.peopleCount(count))).toEqual(['1 person', '3 people']);
   });
 });

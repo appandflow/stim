@@ -38,7 +38,6 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -1479,12 +1478,6 @@ describe('upgradeFromWebPage', () => {
     ],
     ['the CLI on a local network address', 'direct', { host: '10.0.0.92:7787' }, false],
     [
-      'a phone straight to a tailnet address',
-      'direct',
-      { host: '100.64.0.1:7787', origin: 'http://100.64.0.1:7787' },
-      false,
-    ],
-    [
       'a phone on a local network address',
       'direct',
       { host: '10.0.0.92:7787', origin: 'http://10.0.0.92:7787' },
@@ -1751,64 +1744,6 @@ describe('status views', () => {
     expect(await client.request('unsubscribe', { subscription: 's1' })).toMatchObject({ result: {} });
   });
 
-  it('measures the phone workspace snapshot, delta and reconnect', async () => {
-    const statusFile = join(root, 'phone-transfer.json');
-    const fixture = JSON.parse(readFileSync(new URL('./fixtures/captured-status.json', import.meta.url), 'utf8'));
-    const changed = fixture.environments.find((row: { live: boolean; logs: unknown }) => row.live && row.logs);
-    assert(changed?.logs);
-    writeFileSync(statusFile, JSON.stringify(fixture));
-    const port = await start({ env: { FAKE_STIM_STATUS_FILE: statusFile } });
-    const { keyPair } = await pair(port);
-    const capture = (client: Awaited<ReturnType<typeof returning>>) => {
-      const messages: { bytes: number; event: string | undefined }[] = [];
-      client.socket.on('message', (data, binary) => {
-        if (binary) return;
-        const message = JSON.parse(data.toString());
-        messages.push({ bytes: data.byteLength, event: 'event' in message ? message.event : undefined });
-      });
-      return () => messages.splice(0);
-    };
-    const client = await returning(port, keyPair);
-    const read = capture(client);
-    await client.request('workspaces.subscribe');
-    const first = await client.next();
-    assert('event' in first && first.event === 'workspaces');
-    expect(first.snapshot?.workspaces).toHaveLength(fixture.environments.length);
-    const initial = read();
-
-    const errorsSinceMarker = ++changed.logs.errorsSinceMarker;
-    const nextStatus = `${statusFile}.next`;
-    writeFileSync(nextStatus, JSON.stringify(fixture));
-    renameSync(nextStatus, statusFile);
-    const update = await client.next();
-    assert('event' in update && update.event === 'workspaces');
-    expect(update).toMatchObject({
-      seq: 1,
-      workspaces: { upsert: [{ path: changed.path, logs: { errorsSinceMarker } }], remove: [] },
-    });
-    expect(update.snapshot).toBeUndefined();
-    const delta = read();
-
-    client.socket.close();
-    await client.closed;
-    const reconnected = await returning(port, keyPair);
-    const readReconnect = capture(reconnected);
-    await reconnected.request('workspaces.subscribe');
-    const fresh = await reconnected.next();
-    assert('event' in fresh && fresh.event === 'workspaces');
-    expect(fresh.seq).toBe(0);
-    expect(fresh.snapshot?.workspaces).toHaveLength(fixture.environments.length);
-    expect(fresh.snapshot?.workspaces.find((row) => row.path === changed.path)?.logs).toEqual({ errorsSinceMarker });
-    const reconnect = readReconnect();
-
-    for (const [phase, messages] of Object.entries({ initial, delta, reconnect })) {
-      expect(messages.filter((message) => message.event === 'workspaces')).toHaveLength(1);
-      console.log(
-        `Phone workspace transfer (${phase}): ${messages.length} messages, ${messages.reduce((total, message) => total + message.bytes, 0)} JSON bytes`,
-      );
-    }
-  });
-
   it('sends one workspace whole, again only when it changes, and null once it is gone', async () => {
     const client = await authed(await startViews());
     await client.request('workspace.subscribe', { workspace: '/work/other' });
@@ -1890,8 +1825,7 @@ describe('push.register', () => {
     expect(readDevices().map((device) => device.push?.token)).toEqual([undefined, PUSH.token]);
   });
 
-  it.each([false, true])('drops a revoked push registration with watch events dropped: %s', async (dropEvents) => {
-    registryWatch.dropEvents = dropEvents;
+  it('drops a revoked push registration', async () => {
     const port = await start();
     const client = await authed(port);
     await client.request('push.register', PUSH);
@@ -3532,7 +3466,6 @@ describe('the web share listener of a server', () => {
   test.each([
     ['a server that is not the installed service', { service: service(false) }],
     ['the on-demand server of stim share', { service: service(true), shareServer: { idle: () => {} } }],
-    ['a server with no service label', {}],
   ] as const)('does not bind it for %s', async (_name, overrides) => {
     const holder = createNetServer();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});

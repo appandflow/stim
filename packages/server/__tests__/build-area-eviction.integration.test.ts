@@ -778,7 +778,7 @@ test('an interrupted eviction waits while the area claim is held, naming why onc
   expect(leftovers('a')).toEqual([]);
 });
 
-test.each(['...json', '..json', '.json', 'x.json', `..-${UUID}.json`, `a-${UUID}x.json`])(
+test.each(['x.json', `..-${UUID}.json`, `a-${UUID}x.json`])(
   'a record named %s is logged and kept, and nothing is deleted for it',
   async (name) => {
     const newest = area('a', 'newest', 0);

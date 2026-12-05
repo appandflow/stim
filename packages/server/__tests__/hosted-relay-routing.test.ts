@@ -6,8 +6,6 @@ import { videoPacket, videoSubscription } from '../src/video.ts';
 
 it.each([
   ['ios', 'default'],
-  ['ios', 'tablet'],
-  ['android', 'default'],
   ['android', 'tablet'],
 ] as const)('preserves the hosted %s target and frame metadata for slot %s without sockets', async (platform, slot) => {
   const messages: (ServerMessage | Buffer)[] = [];

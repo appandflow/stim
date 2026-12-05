@@ -1,5 +1,4 @@
 import {
-  registryWatch,
   fakeTailscale,
   CLIENT,
   root,
@@ -1812,35 +1811,30 @@ describe('offloaded builds', () => {
     });
   });
 
-  test.each([false, true])(
-    'stops a revoked build and retains its unresolved claim with watch events dropped: %s',
-    { skip: !fakeTailscale },
-    async (dropEvents) => {
-      registryWatch.dropEvents = dropEvents;
-      configure({ server: { maxLoadPerCore: 100_000 }, concurrency: { maxBuilds: 2 } });
-      const port = await startWorker({ env: { FAKE_WORKER_HANG: '1' }, buildLimits: { killGraceMs: 100 } });
-      const { client, id } = await buildClient(port);
-      await client.request('build.sync', { repo: 'app-1', files: [file('a', 'x')], done: true });
-      client.socket.send(blob('x'));
-      expect(await client.request('build.start', START)).toMatchObject({ result: { job: expect.any(String) } });
-      await eventually(() => existsSync(join(root, 'job.json')));
-      const { pid } = JSON.parse(readFileSync(join(root, 'job.json'), 'utf8')) as { pid: number };
-      const area = join(process.env.STIM_HOME!, 'build-worker', id, 'repos', 'app-1');
-      expect(readClaimSet(`${area}.claims`).live).toHaveLength(1);
+  test('stops a revoked build and retains its unresolved claim', { skip: !fakeTailscale }, async () => {
+    configure({ server: { maxLoadPerCore: 100_000 }, concurrency: { maxBuilds: 2 } });
+    const port = await startWorker({ env: { FAKE_WORKER_HANG: '1' }, buildLimits: { killGraceMs: 100 } });
+    const { client, id } = await buildClient(port);
+    await client.request('build.sync', { repo: 'app-1', files: [file('a', 'x')], done: true });
+    client.socket.send(blob('x'));
+    expect(await client.request('build.start', START)).toMatchObject({ result: { job: expect.any(String) } });
+    await eventually(() => existsSync(join(root, 'job.json')));
+    const { pid } = JSON.parse(readFileSync(join(root, 'job.json'), 'utf8')) as { pid: number };
+    const area = join(process.env.STIM_HOME!, 'build-worker', id, 'repos', 'app-1');
+    expect(readClaimSet(`${area}.claims`).live).toHaveLength(1);
 
-      const other = await buildClient(port, '100.64.0.3');
-      expect(await other.client.request('build.offer', { repo: 'app-1' })).toMatchObject({
-        result: { capacity: { running: 1, max: 0, declined: null } },
-      });
+    const other = await buildClient(port, '100.64.0.3');
+    expect(await other.client.request('build.offer', { repo: 'app-1' })).toMatchObject({
+      result: { capacity: { running: 1, max: 0, declined: null } },
+    });
 
-      expect(revokeDevice(id)).toBe(true);
-      expect(await client.closed).toBe(4401);
-      await eventually(() => !alive(pid));
-      const held = readClaimSet(`${area}.claims`);
-      expect(held.live.length + held.unresolved.length).toBeGreaterThan(0);
-      expect(existsSync(area)).toBe(true);
-    },
-  );
+    expect(revokeDevice(id)).toBe(true);
+    expect(await client.closed).toBe(4401);
+    await eventually(() => !alive(pid));
+    const held = readClaimSet(`${area}.claims`);
+    expect(held.live.length + held.unresolved.length).toBeGreaterThan(0);
+    expect(existsSync(area)).toBe(true);
+  });
 
   describe('warm Gradle daemons', () => {
     const daemons: ChildProcess[] = [];

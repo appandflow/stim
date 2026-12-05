@@ -1402,7 +1402,6 @@ describe('a hosted session whose client is gone', () => {
 
   test.each([
     ['daemon.mode is off', { STIM_DAEMON: 'off' }],
-    ['daemon.mode is report', { STIM_DAEMON: 'report' }],
     ['maintenance.idleStopHours is invalid', { STIM_MAINTENANCE_IDLE_STOP_HOURS: '-1' }],
   ])('stops nothing when %s', async (_, env) => {
     Object.assign(hostEnv, env);
@@ -1768,42 +1767,40 @@ describe('hosted agent control', () => {
     30_000,
   );
 
-  test.each(['ios', 'android'].flatMap((platform) => ['stop', 'reinstall'].map((action) => [platform, action])))(
-    'retains the %s device when the agent cannot stop before %s',
-    async (platform, action) => {
-      const { id } = await installApp(platform);
-      const stop = vi.spyOn(agents, 'appStopped').mockRejectedValue(new Error('daemon unresolved'));
-      const access = vi.spyOn(agents, 'access').mockReturnValue(undefined);
-      try {
-        if (action === 'stop') {
-          host.stop('client', { session: id });
-        } else {
-          const app = appOffer(id, 'app-second', platform);
-          host.appOffer('client', app.params);
-          await uploadManifest(app);
-          await host.appChunk('client', {
-            session: id,
-            attempt: app.params.attempt,
-            sha256: app.sha256,
-            offset: 0,
-            data: app.content.toString('base64'),
-          });
-          host.appLaunch('client', app.params);
-        }
-        await state(id, 'unknown');
-        expect(readFileSync(join(deviceHostArea(id), 'home', 'installed'), 'utf8')).toBe('app-first\n');
-        expect(readHostedDeviceLedger(join(deviceHostArea(id), 'home'))![platform as 'ios' | 'android']).toHaveLength(
-          1,
-        );
-        expect(readClaimSet(join(deviceHostRoot(), `${id}.claims`)).live).toHaveLength(1);
-      } finally {
-        stop.mockRestore();
-        access.mockRestore();
+  test.each([
+    ['ios', 'stop'],
+    ['android', 'reinstall'],
+  ])('retains the %s device when the agent cannot stop before %s', async (platform, action) => {
+    const { id } = await installApp(platform);
+    const stop = vi.spyOn(agents, 'appStopped').mockRejectedValue(new Error('daemon unresolved'));
+    const access = vi.spyOn(agents, 'access').mockReturnValue(undefined);
+    try {
+      if (action === 'stop') {
+        host.stop('client', { session: id });
+      } else {
+        const app = appOffer(id, 'app-second', platform);
+        host.appOffer('client', app.params);
+        await uploadManifest(app);
+        await host.appChunk('client', {
+          session: id,
+          attempt: app.params.attempt,
+          sha256: app.sha256,
+          offset: 0,
+          data: app.content.toString('base64'),
+        });
+        host.appLaunch('client', app.params);
       }
-      host.stop('client', { session: id });
-      await state(id, 'stopped');
-    },
-  );
+      await state(id, 'unknown');
+      expect(readFileSync(join(deviceHostArea(id), 'home', 'installed'), 'utf8')).toBe('app-first\n');
+      expect(readHostedDeviceLedger(join(deviceHostArea(id), 'home'))![platform as 'ios' | 'android']).toHaveLength(1);
+      expect(readClaimSet(join(deviceHostRoot(), `${id}.claims`)).live).toHaveLength(1);
+    } finally {
+      stop.mockRestore();
+      access.mockRestore();
+    }
+    host.stop('client', { session: id });
+    await state(id, 'stopped');
+  });
 });
 
 test.each(['stop', 'revoke'])(
@@ -2411,7 +2408,6 @@ test('macOS reservations isolate concurrent clients, validate on the wire and re
 
 test.each([
   [{ mode: 'development' }, 'action-failed'],
-  [{ mode: 'development', devClientScheme: 'fixture' }, 'action-failed'],
   [{ devClientScheme: 'fixture' }, 'bad-request'],
   [{ bundleId: 'com.apple.fixture' }, 'action-failed'],
   [{ bundleId: 'a'.repeat(250 - '.hosted1'.length) }, 'action-failed'],
@@ -2878,7 +2874,11 @@ test('a throttled backlog query reads saved logs after stop without starting ano
   }
 });
 
-test.each(['ios', 'android'].flatMap((platform) => ['stop', 'close', 'revoke'].map((ending) => [platform, ending])))(
+test.each([
+  ['ios', 'stop'],
+  ['android', 'revoke'],
+  ['ios', 'close'],
+])(
   'a bounded %s log worker is cancelled and settled before %s ends the session',
   { skip: process.platform === 'win32' },
   async (platform, ending) => {

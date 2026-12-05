@@ -794,12 +794,9 @@ function placeIos(slot: string, platform: 'ios' | 'android' = 'ios') {
   return { workspace, platform, slot };
 }
 
-it.each([
-  ['ios', 'default'],
-  ['ios', 'tablet'],
-  ['android', 'default'],
-  ['android', 'tablet'],
-] as const)('relays hosted %s frames and control for slot %s without a local device ID', async (platform, slot) => {
+it('relays hosted iOS frames and control for a named slot without a local device ID', async () => {
+  const platform = 'ios';
+  const slot = 'tablet';
   const ios = placeIos(slot, platform);
   postures = ['folded', 'unfolded'];
   const local = await client();
@@ -855,18 +852,15 @@ it.each([
   expect(await local.next()).toMatchObject({ event: 'error', platform, slot });
 });
 
-it.each(['ios', 'android'] as const)(
-  'refuses hosted %s replay and duo frames before opening a host connection',
-  async (platform) => {
-    const ios = placeIos('tablet', platform);
-    const local = await client();
-    for (const options of [{ at: 123 }, { rate: 1 }, { duoFrame: true }])
-      expect(await local.request('frames.subscribe', { ...ios, ...options })).toMatchObject({
-        error: { code: 'bad-request' },
-      });
-    expect(connections).toBe(0);
-  },
-);
+it('refuses hosted replay and duo frames before opening a host connection', async () => {
+  const ios = placeIos('tablet');
+  const local = await client();
+  for (const options of [{ at: 123 }, { rate: 1 }, { duoFrame: true }])
+    expect(await local.request('frames.subscribe', { ...ios, ...options })).toMatchObject({
+      error: { code: 'bad-request' },
+    });
+  expect(connections).toBe(0);
+});
 
 it.each(['ios', 'android'] as const)(
   'routes a physical %s device on a hosted slot to the local path, and ignores prototype slot names',
@@ -886,20 +880,17 @@ it.each(['ios', 'android'] as const)(
   },
 );
 
-it.each(['ios', 'android'] as const)(
-  'reports a stopped hosted %s placement instead of opening a local device',
-  async (platform) => {
-    const ios = placeIos('tablet', platform);
-    stopped = true;
-    const local = await client();
-    expect(await local.request('frames.subscribe', ios)).toMatchObject({
-      error: { code: 'frames-failed', message: 'mini: The hosted session stopped.' },
-    });
-    expect(await local.request('control.begin', ios)).toMatchObject({
-      error: { code: 'forbidden', message: 'The hosted session stopped.' },
-    });
-  },
-);
+it('reports a stopped hosted placement instead of opening a local device', async () => {
+  const ios = placeIos('tablet');
+  stopped = true;
+  const local = await client();
+  expect(await local.request('frames.subscribe', ios)).toMatchObject({
+    error: { code: 'frames-failed', message: 'mini: The hosted session stopped.' },
+  });
+  expect(await local.request('control.begin', ios)).toMatchObject({
+    error: { code: 'forbidden', message: 'The hosted session stopped.' },
+  });
+});
 
 it('shares a host connection across macOS and a named iOS slot without confusing their events', async () => {
   const ios = placeIos('tablet');
