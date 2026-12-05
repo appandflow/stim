@@ -2704,6 +2704,16 @@ describe('metro is verified before any build work', () => {
     expect(JSON.parse(h.stdout[0] ?? '{}').devServer).toEqual({ started: true, reason: 'not running' });
   });
 
+  test('the app is wired to the port the start reserved when a foreign process held the old one', async () => {
+    const h = harness({
+      resolveMetro: async () => ({ notOurs: 'pid 900 runs from /elsewhere', kind: 'foreign-cwd' }),
+      startServer: async () => devServerStarted(8090),
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(h.calls.launch[0]?.metroPort).toBe(8090);
+  });
+
   test('a failed start refuses with its cause before any build work', async () => {
     const h = harness({
       resolveMetro: async () => ({ missing: true }),

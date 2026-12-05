@@ -32,6 +32,7 @@ test.each([
   { path: 'android/app/release.keystore', left: true },
   { path: 'apps/other/upload.JKS', left: true },
   { path: 'android/keystore.properties', left: true },
+  { path: 'android/app/upload.p12', left: true },
   { path: 'android/app/debug.keystore', left: false },
   { path: 'android/app/src/main/res/raw/truststore.jks', left: false },
   { path: 'android/gradle.properties', left: false },
