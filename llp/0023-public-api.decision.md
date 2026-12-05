@@ -761,7 +761,8 @@ store, and the miss explanation.
 - A `gitVisible` input hashes only the files git lists in the project's
   repository (tracked, and untracked but not ignored), as the native Xcode
   build hashes its repository. A git-visible input outside the repository,
-  or one in which git lists nothing, builds uncached.
+  or one in which git lists no file, the repository root included, builds
+  uncached.
 - Every fault builds uncached, and the miss line names the reason: a throw,
   the member limit, a plan of the wrong shape, `{ ineligible }`, a missing
   input that is not `optional`, a name that is not plain segments, two names
@@ -771,10 +772,12 @@ store, and the miss explanation.
   loads the module and runs `createProjectPlugin` again for it, the call
   shares no state with `build`, and its limit ends that worker and its
   `host.exec` children, so even a call that never yields leaves the build
-  running. Other members still refuse the operation on the same faults.
+  running. A `cache` that is not a function is a fault of that call, not of
+  the module. A child Stim cannot prove stopped still fails the operation.
+  Other members still refuse the operation on the same faults.
 - After a build it did not find, Stim calls `cache` again and hashes again,
   and stores the app only when both hashes are equal; otherwise a `cache`
-  line names the input that changed. The app is installed either way.
+  line names the input, parameter or Stim row that changed. The app is installed either way.
 - A plugin loaded from a directory is never cached, since it has no version
   or integrity to key its own code by.
 - The cached app stays on this machine: no cache provider is loaded, stores

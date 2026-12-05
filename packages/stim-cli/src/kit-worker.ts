@@ -244,6 +244,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         const method = android[name];
         if (isMember(method)) projectMethods.set(name, method);
         else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`android has no ${name}() function`);
+        else if (method !== undefined && name === 'cache') projectMethods.set(name, notAFunction(`android.cache`));
         else if (method !== undefined) throw new Error(`android.${name} is not a function`);
       }
       const doctor = isRecord(made) ? made.doctor : undefined;
@@ -258,6 +259,7 @@ async function run(port: NonNullable<typeof parentPort>): Promise<void> {
         const method = ios[name];
         if (isMember(method)) projectMethods.set(name, method);
         else if (REQUIRED_PROJECT_MEMBERS.includes(name)) throw new Error(`ios has no ${name}() function`);
+        else if (method !== undefined && name === 'cache') projectMethods.set(name, notAFunction(`ios.cache`));
         else if (method !== undefined) throw new Error(`ios.${name} is not a function`);
       }
       const doctor = isRecord(made) ? made.doctor : undefined;

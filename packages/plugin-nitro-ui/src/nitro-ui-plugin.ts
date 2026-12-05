@@ -134,7 +134,7 @@ function dependencyDir(name: string, root: string): string | null {
   return null;
 }
 
-/** The `sdk.dir` of a Gradle `local.properties`, which Gradle prefers to `ANDROID_HOME`, or null. */
+/** The last `sdk.dir` of a Gradle `local.properties`, which Gradle prefers to `ANDROID_HOME`, or null. */
 function localSdk(path: string): string | null {
   let text: string;
   try {
@@ -142,7 +142,8 @@ function localSdk(path: string): string | null {
   } catch {
     return null;
   }
-  const value = /^[ \t\f]*sdk\.dir[ \t\f]*[=:][ \t\f]*(.*?)[ \t\f\r]*$/m.exec(text)?.[1];
+  const values = [...text.matchAll(/^[ \t\f]*sdk\.dir(?:[ \t\f]*[=:][ \t\f]*|[ \t\f]+)(.*?)[ \t\f\r]*$/gm)];
+  const value = values.at(-1)?.[1];
   return value ? value.replace(/\\(.)/g, '$1') : null;
 }
 
@@ -170,6 +171,7 @@ async function cachePlan(
   native: string,
   env: NodeJS.ProcessEnv,
   extra: ProjectPluginCacheInput[] = [],
+  environment: string[] = [],
 ): Promise<ProjectPluginCachePlan> {
   const cli = packageDir('nitro-ui-cli', root);
   if (cli === null) return { ineligible: 'nitro-ui-cli is not installed; run bun install' };
@@ -255,6 +257,7 @@ async function cachePlan(
       ...nested,
     ].slice(0, 16),
     parameters: { bun: found.version, sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null, svgs },
+    environment,
     relocatable: true,
   };
 }
@@ -545,9 +548,24 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
         return {
           ineligible: `${nativeFolder(root, properties)} names the Android SDK ${sdkDir}, and the build is keyed by ${sdk ?? 'no SDK'}`,
         };
-      return cachePlan(host, root, 'android', nativeFolder(root, config.project), env, [
-        { name: 'local.properties', path: nativeFolder(root, properties), optional: true },
-      ]);
+      // The app template signs debug builds with <module>/debug.keystore, and nitro-ui-cli 0.3.0's Gradle plugin
+      // reads the ABI list from the nitroUIAbis Gradle property, which the environment can set.
+      return cachePlan(
+        host,
+        root,
+        'android',
+        nativeFolder(root, config.project),
+        env,
+        [
+          { name: 'local.properties', path: nativeFolder(root, properties), optional: true },
+          {
+            name: 'debug.keystore',
+            path: nativeFolder(root, join(config.project, config.module, 'debug.keystore')),
+            optional: true,
+          },
+        ],
+        ['ORG_GRADLE_PROJECT_nitroUIAbis'],
+      );
     },
     async build({ root, variant, release, abi, env }) {
       if (process.platform === 'win32')

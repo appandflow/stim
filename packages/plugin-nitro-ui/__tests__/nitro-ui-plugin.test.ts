@@ -496,6 +496,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
         join(modules, 'nitro-ui-glass', 'node_modules'),
       ],
       parameters: { bun: '1.3.13', sdkVersion: '0.3.0', svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] },
+      environment: [],
       relocatable: true,
     });
   });
@@ -514,8 +515,10 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       inputs: expect.arrayContaining([
         { name: 'android', path: 'android', gitVisible: true },
         { name: 'local.properties', path: 'android/local.properties', optional: true },
+        { name: 'debug.keystore', path: 'android/app/debug.keystore', optional: true },
       ]),
       parameters: { svgs: ['nitro_image_c.svg'] },
+      environment: ['ORG_GRADLE_PROJECT_nitroUIAbis'],
     });
   });
 
@@ -565,9 +568,9 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     expect(await plan()).toEqual({ ineligible: expect.stringContaining('app JavaScript') });
   });
 
-  test('an Android build whose local.properties names another SDK than the keyed one is not cached', async () => {
+  test('an Android build whose last local.properties sdk.dir names another SDK than the keyed one is not cached', async () => {
     mkdirSync(join(app, 'android'));
-    writeFileSync(join(app, 'android', 'local.properties'), 'sdk.dir=/other/sdk\n');
+    writeFileSync(join(app, 'android', 'local.properties'), 'sdk.dir=/sdk\nsdk.dir /other/sdk\n');
     expect(
       await android().cache?.({
         root: app,

@@ -27,9 +27,10 @@ and passes its URL in the `NitroUIDevServerURL` extra.
 Stim caches a Debug build on iOS and a debug variant (`debug` or one ending
 in `Debug`) on Android in this machine's build cache, and another worktree of
 the app reuses it. The key holds the native project's files that git lists,
-`app.json`, `package.json`, `bun.lock`, the Android `local.properties`, each
-NitroUI package the build compiles, the folders of `app.json` `modules`, the
-Bun version, the SDK version, and the SVGs the build packages. A Debug app
+`app.json`, `package.json`, `bun.lock`, the Android `local.properties` and
+`app/debug.keystore`, each NitroUI package the build compiles, the folders of
+`app.json` `modules`, the Bun version, the SDK version,
+`ORG_GRADLE_PROJECT_nitroUIAbis`, and the SVGs the build packages. A Debug app
 reads SVGs only from its own resources, and the bundler packages only the
 ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
 into a temporary folder to find them. A JavaScript change that renders no new

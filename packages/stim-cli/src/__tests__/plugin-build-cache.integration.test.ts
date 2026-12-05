@@ -156,6 +156,7 @@ test.skipIf(process.platform === 'win32').each([
     `() => ({ inputs: [{ name: 'native', path: 'native' }], parameters: { abis: new Map([['arm64', 1]]) } })`,
     'parameters holds a value JSON does not keep',
   ],
+  ['is not a function', 'null', 'ios.cache is not a function'],
   ['names a missing input', `() => ({ inputs: [{ name: 'gone', path: 'gone' }] })`, 'gone, which is missing'],
 ])('a cache member that %s builds uncached and the miss line says why', async (_, cache, reason) => {
   plugin(cache);
@@ -199,19 +200,21 @@ test.skipIf(process.platform === 'win32').each([
 });
 
 test.skipIf(process.platform === 'win32')(
-  'an environment value under the root keys the same in every checkout, and apart from the same text as a relative path',
+  'an environment value under the root keys the same in every checkout, and apart from relative or longer paths',
   async () => {
     plugin(`() => ({ inputs: [{ name: 'native', path: 'native' }], environment: ['FIXTURE_DIR'], relocatable: true })`);
     for (const [name, value] of [
       ['one', (root: string) => join(root, 'native')],
       ['two', (root: string) => join(root, 'native')],
       ['three', () => 'native'],
+      ['four', (root: string) => `/scratch${root}/native`],
+      ['five', (root: string) => `/scratch${root}/native`],
     ] as const) {
       const root = project(name);
       vi.stubEnv('FIXTURE_DIR', value(root));
       await build(root);
     }
-    expect(builds()).toBe(2);
+    expect(builds()).toBe(4);
   },
 );
 
@@ -234,5 +237,9 @@ test.skipIf(process.platform === 'win32')(
     symlinkSync('missing', join(root, 'link'));
     expect(await build(root)).toContain('link, which Stim cannot resolve');
     expect(builds()).toBe(3);
+    plugin(`() => ({ inputs: [{ name: 'all', path: '.', gitVisible: true }], relocatable: true })`);
+    writeFileSync(join(root, '.gitignore'), '*\n');
+    expect(await build(root)).toContain('all, and git lists none');
+    expect(builds()).toBe(4);
   },
 );

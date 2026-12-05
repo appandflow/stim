@@ -3,6 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { isJsonObject } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
+import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import { fingerprintNativeInputs, NativeInputError, type NativeInputSnapshot } from './native-inputs.ts';
 import { gitVisibility } from './native-xcode-inputs.ts';
@@ -109,11 +110,14 @@ function checkedPlan(value: Record<string, unknown>): CheckedPlan | string {
   };
 }
 
-/** `value` with each whole path of the root, where a separator or the end follows it, as a marker no value holds. */
+/** `value` with each whole path of the root, set off by a list separator or the ends, as a marker no value holds. */
 function rootRelative(value: string, roots: readonly string[]): string {
   return roots.reduce(
     (out, root) =>
-      out.replace(new RegExp(`${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\\\/:;,\\s"'=])`, 'g'), '\0root'),
+      out.replace(
+        new RegExp(`(?<=^|[:;,\\s"'=])${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[\\\\/:;,\\s"'=])`, 'g'),
+        '\0root',
+      ),
     value,
   );
 }
@@ -175,6 +179,7 @@ export async function pluginCacheIdentity({
     answer = await plan();
   } catch (error) {
     signal?.throwIfAborted();
+    if (unresolvedCleanup(error)) throw error;
     return ineligible(`the plugin ${source.package} gave no cache plan: ${message(error)}`);
   }
   if (!isJsonObject(answer))
@@ -265,6 +270,16 @@ export async function pluginCacheIdentity({
       parameters: stim,
       signal,
     });
+    const listed = (name: string) =>
+      snapshot.entries.some(
+        (entry) =>
+          !['directory', 'absent'].includes(entry.kind) && (entry.path === name || entry.path.startsWith(`${name}/`)),
+      );
+    const unlisted = inputs.find((input) => input.admit && !listed(input.name));
+    if (unlisted)
+      return ineligible(
+        `the plugin ${source.package} asks for the git-visible files of ${unlisted.name}, and git lists none`,
+      );
     return { snapshot, sources: sourceRows(snapshot, stim) };
   } catch (error) {
     signal?.throwIfAborted();
@@ -288,10 +303,10 @@ export function keyAfterBuild<Key>(
     return null;
   }
   if (after.snapshot.hash === before.snapshot.hash) return key;
-  const earlier = new Map(before.snapshot.entries.map((entry) => [entry.path, entry.sha256]));
+  const earlier = new Map(before.sources.map((each) => [each.id, each.hash]));
   const changed =
-    after.snapshot.entries.find((entry) => earlier.get(entry.path) !== entry.sha256)?.path ??
-    before.snapshot.entries.find((entry) => !after.snapshot.entries.some((each) => each.path === entry.path))?.path;
+    after.sources.find((each) => earlier.get(each.id) !== each.hash)?.id ??
+    before.sources.find((each) => !after.sources.some((other) => other.id === each.id))?.id;
   note(phaseLine('cache', `not stored: ${changed ?? 'an input'} changed during the build`));
   return null;
 }
