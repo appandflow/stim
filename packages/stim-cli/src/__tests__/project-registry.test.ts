@@ -737,10 +737,11 @@ test.each([
       ? null
       : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
   );
-  if (owns)
-    expect(projectRegistry.projectProblem(app, 'android')?.message).toBe(
-      `The plugin @stim-cli/plugin-nitro-ui builds the NitroUI project at ${app} for iOS only.`,
-    );
+  expect(projectRegistry.projectProblem(app, 'android')?.message).toBe(
+    owns
+      ? `The plugin @stim-cli/plugin-nitro-ui builds the NitroUI project at ${app} for iOS only.`
+      : `The plugin stim-plugin-nitro-ui recognises ${app} as a NitroUI project and adds no build or run for it.`,
+  );
 });
 
 test('a package.json edit is read without a settings change, and a second plugin cannot take an accepted id', () => {

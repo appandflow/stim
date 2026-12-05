@@ -38,13 +38,25 @@ const ios = (): ProjectPluginIos => {
   return plugin;
 };
 
-/** A `bun` that prints `version` and whether it has Bun.JSONC for `-e`, and otherwise runs `prepare` as `script`. */
 function bun(version: string, jsonc: boolean, prepare = 'exit 0'): void {
   writeFileSync(
     join(bin, 'bun'),
     `#!/bin/sh\nif [ "$1" = -e ]; then echo "${version} ${jsonc ? 'function' : 'undefined'}"; exit 0; fi\necho "$@" > "${join(root, 'prepared')}"\n${prepare}\n`,
   );
   chmodSync(join(bin, 'bun'), 0o755);
+}
+
+/** Build settings `xcodebuild -showBuildSettings -json` prints, one row per target. */
+function settings(...targets: { target: string; type?: string; product: string }[]): void {
+  writeFileSync(
+    join(root, 'settings.json'),
+    JSON.stringify(
+      targets.map(({ target, type = 'com.apple.product-type.application', product }) => ({
+        target,
+        buildSettings: { PRODUCT_TYPE: type, TARGET_BUILD_DIR: join(root, 'products'), FULL_PRODUCT_NAME: product },
+      })),
+    ),
+  );
 }
 
 function pbxproj(...ids: string[]): void {
@@ -71,6 +83,11 @@ beforeEach(() => {
   );
   pbxproj('com.example.shop', 'com.example.shop');
   bun('1.3.13', true);
+  writeFileSync(
+    join(bin, 'xcodebuild'),
+    `#!/bin/sh\nfor arg; do [ "$arg" = -showBuildSettings ] && exec cat "${join(root, 'settings.json')}"; done\nexit 1\n`,
+  );
+  chmodSync(join(bin, 'xcodebuild'), 0o755);
   process.env.PATH = `relative-bin:${bin}:/usr/bin:/bin`;
   mkdirSync(join(app, 'relative-bin'));
   writeFileSync(join(app, 'relative-bin', 'bun'), '#!/bin/sh\nexit 3\n');
@@ -100,7 +117,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
       `${join(app, 'node_modules', 'nitro-ui-cli', 'src', 'bin.js')} prepare`,
     );
     expect(argv).toEqual([
-      '/usr/bin/xcodebuild',
+      join(bin, 'xcodebuild'),
       '-project',
       join(app, 'native', 'Shop.xcodeproj'),
       '-scheme',
@@ -135,7 +152,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     [
       'a Bun too old for prepare',
       () => bun('1.3.3', false, `echo "undefined is not an object (evaluating 'Bun.JSONC.parse')" >&2; exit 1`),
-      `nitro-ui prepare with Bun 1.3.3 at ${'<bin>'}/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse')`,
+      "nitro-ui prepare with Bun 1.3.3 at <bin>/bun failed: undefined is not an object (evaluating 'Bun.JSONC.parse')",
     ],
     [
       'no nitro-ui-cli installed',
@@ -149,7 +166,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     ).rejects.toThrow(message.replace('<bin>', bin).replace('<app>', app));
   });
 
-  test('only a build that exited 0 names the app it built; a failed one reports the compiler errors', async () => {
+  test('a failed build names no app and reports the compiler errors', async () => {
     const plugin = ios();
     await plugin.build({
       root: app,
@@ -159,17 +176,56 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
       arch: 'arm64',
       env: env(),
     });
-    const products = join(app, '.nitro', 'build', 'Build', 'Products', 'Debug-iphonesimulator');
-    mkdirSync(join(products, 'NitroUI.app'), { recursive: true });
+    settings({ target: 'NitroUI', product: 'NitroUI.app' });
+    mkdirSync(join(root, 'products', 'NitroUI.app'), { recursive: true });
     const failure = '/app/ios/NitroUI/AppDelegate.swift:3:1: error: cannot find type';
     expect(await plugin.result({ lines: ['CompileSwift', failure], exitCode: 65, error: null })).toEqual({
       app: null,
       diagnostics: [failure],
     });
-    expect(await plugin.result({ lines: ['** BUILD SUCCEEDED **'], exitCode: 0, error: null })).toEqual({
-      app: join(products, 'NitroUI.app'),
-      diagnostics: [],
+  });
+
+  test.each([
+    ['the one app target, whatever its product name', null, [['NitroUI', 'Shop.app']], 'Shop.app'],
+    [
+      'the ios.target app among several',
+      'Widgets',
+      [
+        ['NitroUI', 'NitroUI.app'],
+        ['Widgets', 'Gadgets.app'],
+      ],
+      'Gadgets.app',
+    ],
+    [
+      'no app when the scheme builds two and app.json names none',
+      null,
+      [
+        ['NitroUI', 'NitroUI.app'],
+        ['Widgets', 'Gadgets.app'],
+      ],
+      null,
+    ],
+    ['no app when the reported one is missing', null, [['NitroUI', 'Gone.app']], null],
+  ] as const)('a successful build names %s, from Xcode build settings', async (_name, target, targets, product) => {
+    if (target) writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', ios: { target } }));
+    const plugin = ios();
+    await plugin.build({
+      root: app,
+      scheme: undefined,
+      configuration: null,
+      simulator: 'S',
+      arch: 'arm64',
+      env: env(),
     });
+    settings(
+      { target: 'NitroUITests', type: 'com.apple.product-type.bundle.unit-test', product: 'NitroUITests.xctest' },
+      ...targets.map(([name, bundle]) => ({ target: name, product: bundle })),
+    );
+    for (const [, bundle] of targets)
+      if (bundle !== 'Gone.app') mkdirSync(join(root, 'products', bundle), { recursive: true });
+    const result = await plugin.result({ lines: ['** BUILD SUCCEEDED **'], exitCode: 0, error: null });
+    expect(result.app).toBe(product && join(root, 'products', product));
+    expect(result.diagnostics).toHaveLength(product ? 0 : 1);
   });
 
   test.each([
@@ -187,14 +243,26 @@ describe.skipIf(process.platform === 'win32')('the NitroUI iOS build', () => {
     expect(await ios().bundleId?.(app)).toBeNull();
   });
 
-  test('doctor names a Bun on PATH that prepare cannot run with, and a missing install', async () => {
-    const doctor = async () => (await createProjectPlugin(host()).doctor?.()) ?? [];
-    expect(await doctor()).toEqual([]);
+  const doctor = async () => (await createProjectPlugin(host()).doctor?.()) ?? [];
+  const breakSetup = () => {
     bun('1.3.3', false);
     rmSync(join(app, 'node_modules'), { recursive: true });
-    expect(await doctor()).toMatchObject([
-      { code: 'nitro-ui-install', fix: 'bun install' },
-      { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.3 at ${join(bin, 'bun')}`) },
-    ]);
+  };
+
+  test.skipIf(process.platform === 'darwin')('doctor checks nothing where the plugin builds nothing', async () => {
+    breakSetup();
+    expect(await doctor()).toEqual([]);
   });
+
+  test.skipIf(process.platform !== 'darwin')(
+    'doctor names a Bun on PATH that prepare cannot run with, and a missing install',
+    async () => {
+      expect(await doctor()).toEqual([]);
+      breakSetup();
+      expect(await doctor()).toMatchObject([
+        { code: 'nitro-ui-install', fix: 'bun install' },
+        { code: 'nitro-ui-bun', detail: expect.stringContaining(`Bun 1.3.3 at ${join(bin, 'bun')}`) },
+      ]);
+    },
+  );
 });

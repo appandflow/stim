@@ -1,4 +1,4 @@
-import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ProjectPluginFinding, ProjectPluginHost, ProjectPluginIos, ProjectPluginTargets } from 'stim/plugin';
@@ -6,9 +6,11 @@ import type { ProjectPluginFinding, ProjectPluginHost, ProjectPluginIos, Project
 // nitro-ui-cli 0.3.0 builds into this DerivedData folder (buildIOS.ts), so a build here reuses the CLI's own.
 const DERIVED_DATA = join('.nitro', 'build');
 const CONFIGURATIONS = ['Debug', 'Release'];
-// The build and doctor calls, with every host.exec they await, share Stim's 30-second member limit.
-const PREPARE_TIMEOUT_MS = 25_000;
-const PROBE_TIMEOUT_MS = 10_000;
+// Each member call, with every host.exec it awaits, has Stim's 30-second member limit.
+const PREPARE_TIMEOUT_MS = 20_000;
+const PROBE_TIMEOUT_MS = 5_000;
+const SETTINGS_TIMEOUT_MS = 25_000;
+const REASON_LENGTH = 300;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -32,13 +34,13 @@ function iosConfig(root: string): { project: string; scheme: string; target: str
 }
 
 /**
- * The first `bun` in an absolute folder of `PATH`, which `bun run ios` would run, or null. A relative entry is skipped,
- * so a `bun` in the project, the working folder of `host.exec`, never runs.
+ * The first `name` in an absolute folder of `PATH`, or null. A relative entry is skipped, so a program in the project,
+ * the working folder of `host.exec`, never runs.
  */
-function bunOnPath(env: NodeJS.ProcessEnv): string | null {
+function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
   for (const dir of (env.PATH ?? '').split(delimiter)) {
     if (!isAbsolute(dir)) continue;
-    const candidate = join(dir, 'bun');
+    const candidate = join(dir, name);
     try {
       if (!statSync(candidate).isFile()) continue;
       accessSync(candidate, constants.X_OK);
@@ -48,7 +50,6 @@ function bunOnPath(env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
-/** The `nitro-ui` program of the app's installed nitro-ui-cli, or null before an install. */
 function nitroCli(root: string): string | null {
   try {
     const manifest = createRequire(join(root, 'package.json')).resolve('nitro-ui-cli/package.json');
@@ -84,7 +85,7 @@ async function bunVersion(host: ProjectPluginHost, bun: string): Promise<{ versi
 async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv): Promise<void> {
   const cli = nitroCli(host.root);
   if (!cli) throw new Error(`nitro-ui-cli is not installed in ${host.root}; run bun install there`);
-  const bun = bunOnPath(env);
+  const bun = onPath('bun', env);
   if (!bun) throw new Error(`nitro-ui prepare needs Bun, and no bun is on PATH; install it with ${BUN_INSTALL}`);
   let ran;
   try {
@@ -94,12 +95,13 @@ async function prepare(host: ProjectPluginHost, env: NodeJS.ProcessEnv): Promise
     throw new Error(`nitro-ui prepare with ${bun} failed: ${firstLine(error)}`, { cause: error });
   }
   if (ran.code === 0) return;
-  const said = `${ran.stderr}\n${ran.stdout}`.trim().split('\n').at(0) || `it exited with ${ran.code ?? 'a signal'}`;
+  const said =
+    (ran.stderr.trim() || ran.stdout.trim()).replace(/\s+/g, ' ').slice(0, REASON_LENGTH) ||
+    `it exited with ${ran.code ?? 'a signal'}`;
   const found = await bunVersion(host, bun);
   throw new Error(`nitro-ui prepare with Bun ${found?.version ?? '(version unknown)'} at ${bun} failed: ${said}`);
 }
 
-/** The one bundle id the Xcode project sets, or null when it sets none, several, or one built from a variable. */
 function bundleId(project: string): string | null {
   let pbxproj;
   try {
@@ -115,21 +117,53 @@ function bundleId(project: string): string | null {
 }
 
 /**
- * The app the scheme built in `products`: the `ios.target` app when `app.json` names one, else the only app there.
+ * The app the build made, read from Xcode's build settings for the build's own arguments as nitro-ui-cli 0.3.0 does
+ * (buildIOS.ts): the scheme's one application target, or the `ios.target` app.json names.
  */
-function builtApp(products: string, target: string | null): string | null {
-  if (target) return join(products, `${target}.app`);
-  let apps;
+async function builtApp(
+  host: ProjectPluginHost,
+  xcodebuild: string,
+  args: readonly string[],
+  target: string | null,
+): Promise<string> {
+  let ran;
   try {
-    apps = readdirSync(products).filter((name) => name.endsWith('.app'));
-  } catch {
-    return null;
+    ran = await host.exec(xcodebuild, [...args, '-showBuildSettings', '-json', '-quiet'], {
+      timeoutMs: SETTINGS_TIMEOUT_MS,
+    });
+  } catch (error) {
+    host.signal.throwIfAborted();
+    throw new Error(`xcodebuild -showBuildSettings failed: ${firstLine(error)}`, { cause: error });
   }
-  return apps.length === 1 && apps[0] ? join(products, apps[0]) : null;
+  if (ran.code !== 0) throw new Error(`xcodebuild -showBuildSettings exited with ${ran.code ?? 'a signal'}`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(ran.stdout);
+  } catch {
+    throw new Error('xcodebuild -showBuildSettings printed no JSON');
+  }
+  const apps = (Array.isArray(parsed) ? parsed : []).flatMap((entry: unknown) => {
+    const settings = isObject(entry) && isObject(entry.buildSettings) ? entry.buildSettings : null;
+    const dir = settings?.TARGET_BUILD_DIR;
+    const name = settings?.FULL_PRODUCT_NAME;
+    return settings?.PRODUCT_TYPE === 'com.apple.product-type.application' &&
+      (target === null || (isObject(entry) && entry.target === target)) &&
+      typeof dir === 'string' &&
+      typeof name === 'string'
+      ? [join(dir, name)]
+      : [];
+  });
+  const [app] = apps;
+  if (apps.length !== 1 || !app)
+    throw new Error(
+      `the scheme builds ${apps.length} application targets${target ? ` named ${target}` : ''}; set ios.target in app.json to the one to launch`,
+    );
+  if (!existsSync(app)) throw new Error(`xcodebuild reported ${app}, which does not exist`);
+  return app;
 }
 
 function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
-  let built: { products: string; target: string | null } | null = null;
+  let built: { xcodebuild: string; args: string[]; target: string | null } | null = null;
   return {
     buildTool: 'xcodebuild',
     configurationProblem(scheme, configuration) {
@@ -143,48 +177,40 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
     },
     bundleId: (root) => bundleId(iosConfig(root).project),
     async build({ root, configuration, simulator, arch, env }) {
+      const xcodebuild = onPath('xcodebuild', env);
+      if (!xcodebuild) throw new Error('no xcodebuild is on PATH; install Xcode');
       await prepare(host, env);
       const { project, scheme, target } = iosConfig(root);
-      const chosen = configuration ?? 'Debug';
-      const derivedData = join(root, DERIVED_DATA);
-      built = { products: join(derivedData, 'Build', 'Products', `${chosen}-iphonesimulator`), target };
-      return {
-        argv: [
-          '/usr/bin/xcodebuild',
-          '-project',
-          project,
-          '-scheme',
-          scheme,
-          '-configuration',
-          chosen,
-          '-destination',
-          simulator ? `platform=iOS Simulator,id=${simulator}` : 'generic/platform=iOS Simulator',
-          '-derivedDataPath',
-          derivedData,
-          'CODE_SIGNING_ALLOWED=NO',
-          // Xcode builds every architecture for a generic destination and, without ONLY_ACTIVE_ARCH, in Release.
-          ...(arch === 'all' ? [] : [`ARCHS=${arch}`, 'ONLY_ACTIVE_ARCH=YES']),
-          'build',
-        ],
-        env,
-      };
+      const args = [
+        '-project',
+        project,
+        '-scheme',
+        scheme,
+        '-configuration',
+        configuration ?? 'Debug',
+        '-destination',
+        simulator ? `platform=iOS Simulator,id=${simulator}` : 'generic/platform=iOS Simulator',
+        '-derivedDataPath',
+        join(root, DERIVED_DATA),
+        'CODE_SIGNING_ALLOWED=NO',
+        // Xcode builds every architecture for a generic destination and, without ONLY_ACTIVE_ARCH, in Release.
+        ...(arch === 'all' ? [] : [`ARCHS=${arch}`, 'ONLY_ACTIVE_ARCH=YES']),
+      ];
+      built = { xcodebuild, args, target };
+      return { argv: [xcodebuild, ...args, 'build'], env };
     },
-    result({ lines, exitCode, error }) {
-      const ok = !error && exitCode === 0;
-      const app = ok && built ? builtApp(built.products, built.target) : null;
-      const errors = lines.filter((line) => /^\S.*: error: |^error: /.test(line)).map((line) => line.trim());
-      return {
-        app,
-        diagnostics: [
-          ...(error ? [`could not run xcodebuild: ${error}`] : []),
-          ...(ok && !app
-            ? [
-                `xcodebuild built no single app in ${built?.products ?? DERIVED_DATA}; set ios.target in app.json to the app target`,
-              ]
-            : []),
-          ...(errors.length === 0 && !ok && lines.at(-1) ? [lines.at(-1) ?? ''] : errors),
-        ],
-      };
+    async result({ lines, exitCode, error }) {
+      if (error) return { app: null, diagnostics: [`could not run xcodebuild: ${error}`] };
+      if (exitCode !== 0) {
+        const errors = lines.filter((line) => /^\S.*: error: |^error: /.test(line)).map((line) => line.trim());
+        return { app: null, diagnostics: errors.length ? errors : lines.slice(-1) };
+      }
+      if (!built) return { app: null, diagnostics: [] };
+      try {
+        return { app: await builtApp(host, built.xcodebuild, built.args, built.target), diagnostics: [] };
+      } catch (problem) {
+        return { app: null, diagnostics: [firstLine(problem)] };
+      }
     },
     doctor: () => [
       {
@@ -198,8 +224,8 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
   };
 }
 
-/** What every NitroUI build needs from this machine and checkout: an installed nitro-ui-cli and a Bun that runs it. */
 async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFinding[]> {
+  if (process.platform !== 'darwin') return [];
   const findings: ProjectPluginFinding[] = [];
   if (!nitroCli(host.root))
     findings.push({
@@ -209,7 +235,7 @@ async function nitroDoctor(host: ProjectPluginHost): Promise<ProjectPluginFindin
       detail: 'Stim builds it with nitro-ui prepare from the app dependencies, which are not installed.',
       fix: 'bun install',
     });
-  const bun = bunOnPath(process.env);
+  const bun = onPath('bun', process.env);
   const found = bun ? await bunVersion(host, bun) : null;
   if (!bun || !found)
     findings.push({
