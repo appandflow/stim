@@ -3075,7 +3075,7 @@ describe('the cache entry a run installs', () => {
         },
       },
     );
-    const recorded = (readWorkspaceState(root)?.lastBuild as { cacheKey?: string } | undefined)?.cacheKey;
+    const recorded = readWorkspaceState(root)?.lastBuild?.cacheKey;
     expect(recorded).toEqual(expect.any(String));
     expect(installing).toBe(recorded);
   });
