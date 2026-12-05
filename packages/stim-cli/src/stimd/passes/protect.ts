@@ -1,7 +1,7 @@
 import { basename, sep } from 'node:path';
 import { LAST_BUILD_KEYS, readBuildHistory } from '@stim-cli/core/state';
 import { listBuildLocks } from '../../engine/build-lock.ts';
-import { ACTIVE_BUILD_KEY, parseActiveBuild } from '../../engine/build-progress.ts';
+import { ACTIVE_BUILD_KEY, activeBuildState, parseActiveBuild } from '../../engine/build-progress.ts';
 import { readParked } from '../../devices/sim-pool.ts';
 import { metroStoreRoot } from '../../stimd/metro/metro-store.ts';
 import { readWorkspaceLaunches } from '../../stimd/metro/state.ts';
@@ -35,8 +35,8 @@ function protectedCacheKeys(config: Config | null = loadConfig()): Set<string> {
       const key = entries.find((entry) => entry.result === 'succeeded')?.cacheKey;
       if (key) keys.add(key);
     }
-    const running = parseActiveBuild(state?.[ACTIVE_BUILD_KEY])?.cacheKey;
-    if (running) keys.add(running);
+    const active = parseActiveBuild(state?.[ACTIVE_BUILD_KEY]);
+    if (active?.cacheKey && activeBuildState(active.claim) !== 'stale') keys.add(active.cacheKey);
     for (const launch of Object.values(readWorkspaceLaunches(root)))
       if (launch.artifact?.cacheKey) keys.add(launch.artifact.cacheKey);
   }

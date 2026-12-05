@@ -1039,7 +1039,10 @@ describe('the pressure ladder', () => {
     expect(deleted).toEqual([]);
   });
 
-  test('at critical it keeps the build cache entry of a run that has not recorded its build yet', async () => {
+  test.each([
+    ['keeps', true],
+    ['deletes', false],
+  ])('at critical it %s the cache entry an unrecorded run names while its claim is live: %s', async (_, live) => {
     const { root } = workspace('running', 0, 'Booted');
     const attempt = tryAcquireClaim({
       root: join(home, 'native-run.lock'),
@@ -1048,18 +1051,22 @@ describe('the pressure ladder', () => {
     });
     if (!attempt.acquired) throw new Error('claim not acquired');
     const progress = startBuildProgress({ root, platform: 'ios', slot: 'default', claim: attempt.acquired });
-    progress.cacheEntry('running-key');
-    caches('running-key');
+    try {
+      progress.cacheEntry('running-key');
+      if (!live) releaseClaim(attempt.acquired);
+      caches('running-key');
 
-    await runLadder(
-      input(true, async () => pressure('critical')),
-      pressure('critical'),
-    );
+      await runLadder(
+        input(true, async () => pressure('critical')),
+        pressure('critical'),
+      );
 
-    expect(existsSync(join(buildCache(), 'ios', 'running-key'))).toBe(true);
-    expect(existsSync(join(buildCache(), 'ios', 'unused'))).toBe(false);
-    progress.clear();
-    releaseClaim(attempt.acquired);
+      expect(existsSync(join(buildCache(), 'ios', 'running-key'))).toBe(live);
+      expect(existsSync(join(buildCache(), 'ios', 'unused'))).toBe(false);
+    } finally {
+      progress.clear();
+      if (live) releaseClaim(attempt.acquired);
+    }
   });
 
   async function cargoApp(name = 'rust-app') {
