@@ -71,6 +71,26 @@ test('cancelling a streamed fingerprint rejects without a partial identity and l
   }
 });
 
+test('cancelling at any point of a file read rejects without an unhandled stream error', async () => {
+  const root = join(directory, 'project');
+  for (let index = 0; index < 50; index++) write(join(root, `file-${index}`), 'contents');
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const controller = new AbortController();
+    const walk = fingerprintNativeInputs([{ name: 'project', path: root }], {
+      parameters: null,
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(new Error('stop hashing')), attempt % 4);
+    await expect(
+      walk.then(
+        () => 'done',
+        (error: Error) => error.message,
+      ),
+    ).resolves.toMatch(/^(done|stop hashing)$/);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+});
+
 test('a memo hit skips reading the file, and new contents under a restored size and mtime are read again', async () => {
   const root = join(directory, 'project');
   const file = join(root, 'App.swift');

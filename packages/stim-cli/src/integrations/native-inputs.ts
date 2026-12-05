@@ -121,13 +121,15 @@ export async function fingerprintNativeInputs(
       }
     } else if (stat.isFile()) {
       const key = statKey(stat);
-      const known = memo[absolute];
+      const tracksChange = stat.ctimeNs > 0n;
+      const known = tracksChange ? memo[absolute] : undefined;
       let sha256 = known?.[0] === key ? known[1] : undefined;
       let memoizable = sha256 !== undefined;
       if (sha256 === undefined) {
         const file = await open(absolute);
         try {
-          memoizable = memoFile !== undefined && statKey(await file.stat({ bigint: true })) === key;
+          memoizable = memoFile !== undefined && tracksChange && statKey(await file.stat({ bigint: true })) === key;
+          signal?.throwIfAborted();
           const digest = createHash('sha256');
           for await (const chunk of createReadStream(absolute, { fd: file, autoClose: false, signal }))
             digest.update(chunk);
