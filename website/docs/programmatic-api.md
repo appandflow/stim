@@ -857,8 +857,10 @@ Limits:
   gitignored file the Debug build reads, such as an `xcconfig` with secrets or
   `google-services.json`, is not in the key, and neither is a gitignored
   folder that `app.json` `modules` names. After changing one, build with
-  `stim ios --no-build-cache` or `stim android --no-build-cache`. Other
-  worktrees of the app get the old build until one of them builds fresh
+  `stim ios --no-build-cache` or `stim android --no-build-cache`, which also
+  replaces the entry the other worktrees of the app read. When worktrees need
+  different values of such a file, turn the cache off in each of them with
+  `stim settings set optimizations.buildCache false --scope workspace`
   ([#6933](https://github.com/appandflow/stim/issues/6933)).
 - A new app's first iOS build writes `Package.resolved` under
   `ios/NitroUI.xcodeproj` and prints `not stored:`. Commit that file, or each

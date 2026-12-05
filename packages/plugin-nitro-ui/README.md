@@ -70,8 +70,9 @@ stim plugin add @stim-cli/plugin-nitro-ui
 The build cache key holds only the files git lists under `ios/` and
 `android/`, plus `local.properties` and the debug keystore. After changing a
 gitignored file the Debug build reads, such as a secrets `xcconfig` or
-`google-services.json`, build with `--no-build-cache`
-([#6933](https://github.com/appandflow/stim/issues/6933)). What the app and
+`google-services.json`, build with `--no-build-cache`; when worktrees need
+different values of such a file, set `optimizations.buildCache` to `false` in
+each workspace ([#6933](https://github.com/appandflow/stim/issues/6933)). What the app and
 the machine need, and the other known limits
 ([#6927](https://github.com/appandflow/stim/issues/6927),
 [#6929](https://github.com/appandflow/stim/issues/6929),
