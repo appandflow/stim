@@ -35,6 +35,8 @@ export type IosCompileResult = Pick<BuildIosResult, 'durationMs' | 'transcriptLi
 export interface IosArtifactRecipe {
   /** The tool named in local build progress and failures; xcodebuild when absent. */
   buildTool?: string;
+  /** The app is cached only in this machine's store: no cache provider and no build machine's artifact cache. */
+  localCacheOnly?: true;
   /** `incremental` says whether an uncached build compiles on output an earlier build left. */
   identity(): Promise<IosArtifactIdentity | { cacheIneligible: string; incremental?: boolean }>;
   /** The background check of a memoized fingerprint that identity() used, if any. */

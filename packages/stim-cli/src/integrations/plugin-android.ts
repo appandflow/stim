@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { skippedMissReason } from '../cache/miss-reason.ts';
+import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
+import { explainBuildMiss, skippedMissReason } from '../cache/miss-reason.ts';
 import { androidProcessRuntime, type AndroidRuntimePlan } from '../commands/android/launch.ts';
 import { resolveVariant } from '../commands/android/support.ts';
 import { planFlagRefusal, planPayload } from '../commands/build-plan.ts';
@@ -25,6 +26,10 @@ import { workspaceDir } from '../workspace/paths.ts';
 import { namedBuildMachine, OffloadRefusal, requireLocalBuild } from '../build-placement.ts';
 import type { AndroidProject } from './android-project.ts';
 import { inspectApk } from './native-android-cache.ts';
+import { PLAN_SKIPS_PLUGIN_CACHE } from './plugin-ios.ts';
+import { androidMachineInputs } from './native-gradle-artifact-inputs.ts';
+import { fingerprintNativeInputs } from './native-inputs.ts';
+import { keyAfterBuild, pluginCacheIdentity, type PluginCacheIdentity } from './plugin-cache.ts';
 
 const TAIL_LINES = 20;
 
@@ -32,6 +37,8 @@ type Awaitable<T> = T | Promise<T>;
 
 /** An Android project type's own facts, as plain functions over plain data; the host builds the run and plan. */
 export interface AndroidPlugin {
+  /** The module's cache plan for a build, checked only as an object; a throw is a reason to build uncached. */
+  cache?(input: Parameters<ProjectPluginAndroid['build']>[0]): Promise<Record<string, unknown>>;
   variantProblem(variant: string | null): Awaitable<{ message: string; remedy: string } | null>;
   build: ProjectPluginAndroid['build'];
   /** The built APK and the failure diagnostics, read from the build's output and exit; `error` is a spawn failure. */
@@ -47,6 +54,9 @@ export interface AndroidPluginSource {
   id: string;
   name: string;
   package: string;
+  version: string;
+  /** The lockfile integrity of a plugin installed with `stim plugin add`; absent for one loaded from a directory. */
+  integrity?: string;
   buildTool: string;
   android: AndroidPlugin;
 }
@@ -312,7 +322,8 @@ export function pluginAndroidModuleProject(
   devServer = false,
 ): AndroidProject {
   const { android } = source;
-  const uncached = `the plugin ${source.package} builds this ${source.name} project with its own module, on this machine and with no cache`;
+  const local = `the plugin ${source.package} builds this ${source.name} project with its own module, on this machine`;
+  const uncached = `${local} and with no cache`;
   const variantProblem: AndroidProject['variantProblem'] = async (variant) => {
     const problem = await android.variantProblem(variant);
     return problem && { code: 'STIM_BAD_ARG', reason: problem.message, remedy: problem.remedy };
@@ -328,7 +339,7 @@ export function pluginAndroidModuleProject(
     plan: async (options, { context, settings }) => {
       if (options.easProfile !== undefined) return { refusal: planFlagRefusal('--eas-profile') };
       if (options.remote !== undefined) return { refusal: planFlagRefusal('--remote') };
-      const placed = placementRefusal(options.remoteBuild, uncached);
+      const placed = placementRefusal(options.remoteBuild, android.cache ? local : uncached);
       if (placed) return { refusal: placed };
       const refused = await variantProblem(resolveVariant(options.variant, settings));
       if (refused) return { refusal: { code: refused.code, message: refused.reason, remedy: refused.remedy } };
@@ -346,7 +357,7 @@ export function pluginAndroidModuleProject(
           cacheSkipped: false,
           provider: null,
           prebuild: null,
-          missReason: skippedMissReason(uncached),
+          missReason: skippedMissReason(android.cache ? PLAN_SKIPS_PLUGIN_CACHE : uncached),
           refusal: null,
         },
       );
@@ -359,98 +370,166 @@ export function pluginAndroidModuleProject(
       };
     },
     runtime: (args) => pluginAndroidRuntime(root, launch, devServer, args),
-    artifact: ({ operation, writer, buildPlan, target, out, estimates }) => ({
-      compiler: source.buildTool,
-      identity: async () => ({ cacheIneligible: uncached }),
-      cache: () => {
-        throw new Error(uncached);
-      },
-      prepare: async () => {},
-      reconcile: async () => ({ identity: null, rekeyedBy: [], cacheRefusal: null }),
-      validate: async () => null,
-      materialize: async () => null,
-      explain: () => ({ reason: skippedMissReason(uncached), diff: null }),
-      untrackedLine: () => null,
-      expoCache: null,
-      offload: null,
-      compile: async (): Promise<BuildAndroidResult> => {
-        if (!operation) throw new Error('A plugin Android build requires an operation context.');
-        const signal = runCancellationSignal(operation) ?? operation.signal;
-        const sdk = androidHome(operation.env);
-        const unverifiable = verifierProblem(sdk);
-        if (unverifiable) return unverifiable;
-        const fix = `Read the build log, fix the ${source.name} project or the plugin ${source.package}, then retry.`;
-        const { argv, env } = await android.build({
+    artifact: ({ operation, writer, buildPlan, target, out, estimates }) => {
+      const env = operation?.env ?? {};
+      const signal = operation ? (runCancellationSignal(operation) ?? operation.signal) : undefined;
+      const sdk = androidHome(env);
+      // @ref LLP 0014#use-fixed-invocations -- Gradle finds the SDK Stim uses, as the native Gradle build passes it
+      const buildEnv = {
+        ...env,
+        ...(!env.ANDROID_HOME && !env.ANDROID_SDK_ROOT && existsSync(sdk) ? { ANDROID_HOME: sdk } : {}),
+      };
+      const input = { root, variant: buildPlan.variant, release: buildPlan.release, abi: target.abi, env: buildEnv };
+      let cached: PluginCacheIdentity | null = null;
+      let ineligible = uncached;
+      let compiledPackage: string | null = null;
+      const read = (cache: NonNullable<AndroidPlugin['cache']>) =>
+        pluginCacheIdentity({
+          source,
+          member: 'android.cache',
           root,
-          variant: buildPlan.variant,
-          release: buildPlan.release,
-          abi: target.abi,
-          // @ref LLP 0014#use-fixed-invocations -- Gradle finds the SDK Stim uses, as the native Gradle build passes it
-          env: {
-            ...operation.env,
-            ...(!operation.env.ANDROID_HOME && !operation.env.ANDROID_SDK_ROOT && existsSync(sdk)
-              ? { ANDROID_HOME: sdk }
-              : {}),
+          build: { variant: buildPlan.variant, release: buildPlan.release, abi: target.abi },
+          plan: () => cache(input),
+          toolchain: async () => {
+            const machine = await androidMachineInputs(env, signal);
+            const java = Object.fromEntries(
+              ['JAVA_OPTS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'GRADLE_OPTS'].map((name) => [
+                name,
+                env[name] ?? null,
+              ]),
+            );
+            return { machine: (await fingerprintNativeInputs(machine.inputs, { parameters: java, signal })).hash };
           },
-        });
-        const [program, ...args] = argv;
-        if (!startsWithoutLookup(program))
-          return failedBuild(
-            `On Windows a plugin build runs only a native .exe, and android.build() of the plugin ${source.package} returned ${program}.`,
-            'Build this project on macOS or Linux.',
-          );
-        const run = await runCaptured({
-          cmd: program,
-          args,
-          cwd: root,
           env,
-          spawn: (file, spawnArgs, options) => getExecutor().spawn(file, spawnArgs, options),
-          managedContext: operation,
-          now: Date.now,
-          heartbeatMs: HEARTBEAT_INTERVAL_MS,
-          onHeartbeat: out,
-          logWriter: writer,
-          event: `${source.id}_build`,
-          label: 'build',
-          estimateMs: estimates().coldBuildMs,
+          signal,
         });
-        const { apk, diagnostics } = await android.result({
-          lines: run.transcript,
-          exitCode: run.code,
-          error: run.error ? String(run.error) : null,
-        });
-        const failure = (reason: string) => ({
-          ...failedBuild(reason, fix, run),
-          diagnostics: diagnostics.slice(0, 10).map((text) => ({ message: text })),
-          truncated: Math.max(0, diagnostics.length - 10),
-        });
-        if (run.error) return failure(`${source.buildTool} could not start: ${message(run.error)}`);
-        if (run.code !== 0)
-          return failure(
-            `${source.buildTool} ${run.code === null ? `was stopped by ${run.signal ?? 'a signal'}` : `exited with code ${run.code}`}.`,
+      const keyed = ({ snapshot }: PluginCacheIdentity) => ({
+        hash: snapshot.hash,
+        key: buildCacheKey('android', snapshot.hash, {
+          variant: buildPlan.variant ?? (buildPlan.release ? 'release' : 'debug'),
+          abi: target.abi,
+        }),
+      });
+      const verified = async (path: string) =>
+        (await inspectApk(path, sdk, target.abi, operation, signal)).androidPackage;
+      return {
+        compiler: source.buildTool,
+        localCacheOnly: true,
+        identity: async () => {
+          if (!android.cache) return { cacheIneligible: uncached };
+          const found = await read(android.cache);
+          if ('cacheIneligible' in found) {
+            ineligible = found.cacheIneligible;
+            return found;
+          }
+          cached = found;
+          return keyed(found);
+        },
+        cache: () =>
+          filesystemBuildCapability({
+            context: operation,
+            sources: cached?.sources ?? null,
+            readAppId: async (path) => {
+              const androidPackage = await verified(path);
+              if (compiledPackage !== null && androidPackage !== compiledPackage)
+                throw new Error('The APK package does not match the build.');
+              return androidPackage;
+            },
+          }),
+        prepare: async () => {},
+        reconcile: async () => ({ identity: cached && keyed(cached), rekeyedBy: [], cacheRefusal: null }),
+        validate: async () => {
+          if (!cached || !android.cache) return null;
+          return keyAfterBuild(cached, await read(android.cache), keyed(cached), (line) =>
+            operation?.output('stderr', `${line}\n`),
           );
-        const apkPath = apk === null ? null : isAbsolute(apk) ? apk : resolve(root, apk);
-        if (!apkPath || !(await stat(apkPath).catch(() => null))?.isFile())
-          return failure(
-            apkPath
-              ? `${source.buildTool} exited with code 0 and the plugin ${source.package} named ${apkPath}, which is not a file.`
-              : `${source.buildTool} exited with code 0 and the plugin ${source.package} named no APK.`,
-          );
-        try {
-          const { androidPackage } = await inspectApk(apkPath, sdk, target.abi, operation, signal);
-          return {
-            ok: true,
-            apkPath,
-            apkNote: null,
-            androidPackage,
-            lastLines: run.transcript.slice(-TAIL_LINES),
-            durationMs: run.durationMs,
-          };
-        } catch (error) {
-          signal.throwIfAborted();
-          return failure(`The APK that the plugin ${source.package} built could not be verified: ${message(error)}`);
-        }
-      },
-    }),
+        },
+        materialize: async (_key, path) => {
+          try {
+            return { apkPath: path, directory: null, androidPackage: await verified(path) };
+          } catch {
+            signal?.throwIfAborted();
+            return null;
+          }
+        },
+        explain: (rekeyedBy) => {
+          if (!cached) return { reason: skippedMissReason(ineligible), diff: null };
+          const { reason } = explainBuildMiss({
+            root,
+            platform: 'android',
+            current: { hash: cached.snapshot.hash, sources: cached.sources },
+            rekeyedBy,
+          });
+          return { reason, diff: null };
+        },
+        untrackedLine: () => null,
+        expoCache: null,
+        offload: null,
+        compile: async (): Promise<BuildAndroidResult> => {
+          if (!operation || !signal) throw new Error('A plugin Android build requires an operation context.');
+          const unverifiable = verifierProblem(sdk);
+          if (unverifiable) return unverifiable;
+          const fix = `Read the build log, fix the ${source.name} project or the plugin ${source.package}, then retry.`;
+          const { argv, env: runEnv } = await android.build(input);
+          const [program, ...args] = argv;
+          if (!startsWithoutLookup(program))
+            return failedBuild(
+              `On Windows a plugin build runs only a native .exe, and android.build() of the plugin ${source.package} returned ${program}.`,
+              'Build this project on macOS or Linux.',
+            );
+          const run = await runCaptured({
+            cmd: program,
+            args,
+            cwd: root,
+            env: runEnv,
+            spawn: (file, spawnArgs, options) => getExecutor().spawn(file, spawnArgs, options),
+            managedContext: operation,
+            now: Date.now,
+            heartbeatMs: HEARTBEAT_INTERVAL_MS,
+            onHeartbeat: out,
+            logWriter: writer,
+            event: `${source.id}_build`,
+            label: 'build',
+            estimateMs: estimates().coldBuildMs,
+          });
+          const { apk, diagnostics } = await android.result({
+            lines: run.transcript,
+            exitCode: run.code,
+            error: run.error ? String(run.error) : null,
+          });
+          const failure = (reason: string) => ({
+            ...failedBuild(reason, fix, run),
+            diagnostics: diagnostics.slice(0, 10).map((text) => ({ message: text })),
+            truncated: Math.max(0, diagnostics.length - 10),
+          });
+          if (run.error) return failure(`${source.buildTool} could not start: ${message(run.error)}`);
+          if (run.code !== 0)
+            return failure(
+              `${source.buildTool} ${run.code === null ? `was stopped by ${run.signal ?? 'a signal'}` : `exited with code ${run.code}`}.`,
+            );
+          const apkPath = apk === null ? null : isAbsolute(apk) ? apk : resolve(root, apk);
+          if (!apkPath || !(await stat(apkPath).catch(() => null))?.isFile())
+            return failure(
+              apkPath
+                ? `${source.buildTool} exited with code 0 and the plugin ${source.package} named ${apkPath}, which is not a file.`
+                : `${source.buildTool} exited with code 0 and the plugin ${source.package} named no APK.`,
+            );
+          try {
+            compiledPackage = await verified(apkPath);
+            return {
+              ok: true,
+              apkPath,
+              apkNote: null,
+              androidPackage: compiledPackage,
+              lastLines: run.transcript.slice(-TAIL_LINES),
+              durationMs: run.durationMs,
+            };
+          } catch (error) {
+            signal.throwIfAborted();
+            return failure(`The APK that the plugin ${source.package} built could not be verified: ${message(error)}`);
+          }
+        },
+      };
+    },
   };
 }

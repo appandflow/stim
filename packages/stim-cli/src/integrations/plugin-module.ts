@@ -254,6 +254,9 @@ type MemberCall = <T>(
   fallback?: () => T,
 ) => Promise<T>;
 
+/** A member whose failure costs only its answer: it runs in a worker of its own, which its limit ends. */
+const SOFT_MEMBERS = new Set(['cache']);
+
 function memberCall(
   worker: KitWorker,
   fail: (why: string, kind: FailureKind) => Error,
@@ -263,15 +266,16 @@ function memberCall(
   return async (member, args, valid, fallback) => {
     if (fallback && !worker.members.includes(member)) return fallback();
     const name = memberName(member, target);
+    const failed = (why: string) =>
+      SOFT_MEMBERS.has(member) ? new Error(`its ${name}() ${why}`) : fail(`its ${name}() ${why}`, { member });
     const value = await invoke(async () => {
       try {
         return await worker.call(member, ...args);
       } catch (error) {
-        throw fail(`its ${name}() failed: ${reason(error)}`, { member });
+        throw failed(`failed: ${reason(error)}`);
       }
     });
-    if (!valid(value))
-      throw fail(`its ${name}() returned ${describe(value)}, which is not what it declares`, { member });
+    if (!valid(value)) throw failed(`returned ${describe(value)}, which is not what it declares`);
     return value;
   };
 }
@@ -323,11 +327,15 @@ async function doctorFindings(call: MemberCall, member: string, keepsCodes: bool
 function checkedIos(
   keepsCodes: boolean,
   cacheIneligible: string,
+  isolated: MemberCall | null,
   call: MemberCall,
   fail: (why: string, kind: FailureKind) => Error,
 ): IosPlugin {
   return {
     cacheIneligible,
+    ...(isolated
+      ? { cache: (input) => isolated('cache', [{ ...input, env: moduleEnv(input.env) }], isJsonObject) }
+      : {}),
     configurationProblem: (scheme, configuration) =>
       call(
         'configurationProblem',
@@ -390,10 +398,14 @@ function checkedIos(
 
 function checkedAndroid(
   keepsCodes: boolean,
+  isolated: MemberCall | null,
   call: MemberCall,
   fail: (why: string, kind: FailureKind) => Error,
 ): AndroidPlugin {
   return {
+    ...(isolated
+      ? { cache: (input) => isolated('cache', [{ ...input, env: moduleEnv(input.env) }], isJsonObject) }
+      : {}),
     variantProblem: (variant) =>
       call(
         'variantProblem',
@@ -567,6 +579,18 @@ async function openProjectWorker(
   return { ...opened, worker, call: memberCall(worker, fail, invoke, target) };
 }
 
+/** `call` for a soft member, in a new worker that ends with the call, so a call that never returns holds no other. */
+function isolatedCall(open: () => ReturnType<typeof openProjectWorker>): MemberCall {
+  return async (member, args, valid) => {
+    const { worker, call } = await open();
+    try {
+      return await call(member, args, valid);
+    } finally {
+      await worker.terminate();
+    }
+  };
+}
+
 async function openPluginIos(
   plugin: PluginMatch,
   root: string,
@@ -575,15 +599,8 @@ async function openPluginIos(
   select: () => Opened,
   deadline = Infinity,
 ): Promise<ModuleIosSource> {
-  const { worker, call, module, version, name, integrity } = await openProjectWorker(
-    plugin,
-    root,
-    scope,
-    fail,
-    select,
-    deadline,
-    'ios',
-  );
+  const open = () => openProjectWorker(plugin, root, scope, fail, select, deadline, 'ios');
+  const { worker, call, module, version, name, integrity } = await open();
   const keepsCodes = isStimInstalled(plugin);
   return {
     id: plugin.project.id,
@@ -596,6 +613,7 @@ async function openPluginIos(
       keepsCodes,
       worker.project?.cacheIneligible ??
         `the plugin ${plugin.package} builds this ${name} project with its own module, on this machine and with no cache`,
+      worker.members.includes('cache') ? isolatedCall(open) : null,
       call,
       fail,
     ),
@@ -685,41 +703,37 @@ export async function loadPluginAndroid(
 ): Promise<ModuleAndroidSource> {
   const fail = (why: string, kind?: FailureKind) => failure(plugin, root, why, kind, 'android');
   if (!scope) throw fail('an Android operation is required to run its module');
-  const { worker, call, module, name } = await openProjectWorker(
-    plugin,
-    root,
-    scope,
-    fail,
-    () => {
-      const problem = moduleIosProblem(root, plugin.package, lexicalStart, 'Android');
-      if (problem)
-        throw Object.assign(new Error(problem.message), {
-          code: 'STIM_NO_PROJECT',
-          projectPluginFailure: true,
-          remedy: problem.remedy,
-        });
-      const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true, target: 'android' });
-      const path = current?.project.module;
-      if (!current || path === undefined || current.project.targets?.android?.build || !samePlugin(current, plugin))
-        throw fail('the Android project selection changed; select the project again');
-      return {
-        dir: current.dir,
-        module: path,
-        version: current.version,
-        name: current.project.name,
-        integrity: current.install?.record.integrity ?? null,
-      };
-    },
-    deadline,
-    'android',
-  );
+  const select = () => {
+    const problem = moduleIosProblem(root, plugin.package, lexicalStart, 'Android');
+    if (problem)
+      throw Object.assign(new Error(problem.message), {
+        code: 'STIM_NO_PROJECT',
+        projectPluginFailure: true,
+        remedy: problem.remedy,
+      });
+    const current = pluginProjectAt(root, bundledProjectIds(), { fresh: true, target: 'android' });
+    const path = current?.project.module;
+    if (!current || path === undefined || current.project.targets?.android?.build || !samePlugin(current, plugin))
+      throw fail('the Android project selection changed; select the project again');
+    return {
+      dir: current.dir,
+      module: path,
+      version: current.version,
+      name: current.project.name,
+      integrity: current.install?.record.integrity ?? null,
+    };
+  };
+  const open = () => openProjectWorker(plugin, root, scope, fail, select, deadline, 'android');
+  const { worker, call, module, version, name, integrity } = await open();
   const keepsCodes = isStimInstalled(plugin);
   return {
     id: plugin.project.id,
     name,
     package: plugin.package,
+    version,
+    ...(integrity === null ? {} : { integrity }),
     buildTool: worker.project?.buildTool ?? module,
-    android: checkedAndroid(keepsCodes, call, fail),
+    android: checkedAndroid(keepsCodes, worker.members.includes('cache') ? isolatedCall(open) : null, call, fail),
     topLevelDoctor: () => doctorFindings(call, TOP_LEVEL_DOCTOR, keepsCodes),
     ended: () => worker.ended,
   };

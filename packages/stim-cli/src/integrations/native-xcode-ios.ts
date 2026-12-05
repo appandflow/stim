@@ -53,7 +53,7 @@ import type { ProjectDoctor } from './project-doctor.ts';
 import type { NativeInputSnapshot } from './native-inputs.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
 
-async function toolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
+export async function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
   const executor = getExecutor();
   const env = context?.env ?? process.env;
   const signal = context?.signal;
@@ -158,7 +158,7 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
   return {
     async identity() {
       try {
-        tools = await toolchain(context.target.sdk, context.operation);
+        tools = await xcodeToolchain(context.target.sdk, context.operation);
       } catch (error) {
         context.operation?.signal.throwIfAborted();
         ineligible = `Xcode toolchain identity is unavailable: ${(error as Error).message}`;
@@ -252,7 +252,7 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
     async validate() {
       if (!snapshot) return null;
       try {
-        tools = await toolchain(context.target.sdk, context.operation);
+        tools = await xcodeToolchain(context.target.sdk, context.operation);
         const after = await read();
         return !('cacheIneligible' in after) && after.hash === snapshot.hash ? identity(snapshot) : null;
       } catch {
@@ -444,7 +444,7 @@ async function planNativeXcode(
       {
         sdk: 'iphonesimulator',
         architecture,
-        toolchain: await toolchain('iphonesimulator', operation),
+        toolchain: await xcodeToolchain('iphonesimulator', operation),
         optimizations: optimizations.ios,
       },
       operation?.env ?? process.env,

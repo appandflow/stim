@@ -197,7 +197,7 @@ export async function acquireIosArtifact(
     waitingFor,
     incremental,
   } = progress;
-  const cachePolicy = cache.policy;
+  const cachePolicy = recipe.localCacheOnly ? { ...cache.policy, remote: false } : cache.policy;
   const release = isReleaseConfiguration(configuration);
   const embedsJs = (runtime: string) => release && !recipe.offload?.request(runtime).native;
   const signal = runCancellationSignal(context) ?? context.signal;

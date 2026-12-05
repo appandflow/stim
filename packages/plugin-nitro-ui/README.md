@@ -22,8 +22,26 @@ project `app.json` names (by default `android/`) with the task
 APK that `.nitro/android/apks/<variant>.json` lists. A Debug build covers the
 emulator's ABI only; `--variant release` builds every ABI NitroUI supports. A
 debug launch starts the same dev server, reverses its port with `adb reverse`
-and passes its URL in the `NitroUIDevServerURL` extra. Stim caches no NitroUI
-build.
+and passes its URL in the `NitroUIDevServerURL` extra.
+
+Stim caches a Debug build on iOS and a debug variant (`debug` or one ending
+in `Debug`) on Android in this machine's build cache, and another worktree of
+the app reuses it. The key holds the native project's files that git lists,
+`app.json`, `package.json`, `bun.lock`, the Android `local.properties` and
+`app/debug.keystore`, each NitroUI package the build compiles, the folders of
+`app.json` `modules`, the Bun version, the SDK version,
+`ORG_GRADLE_PROJECT_nitroUIAbis`, and the SVGs the build packages. A Debug app
+reads SVGs only from its own resources, and the bundler packages only the
+ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
+into a temporary folder to find them. A JavaScript change that renders no new
+SVG keeps the cached app, since the app loads its JavaScript, bitmaps and
+fonts from the dev server. Release builds and other Android variants are not
+cached, because they compile the app's JavaScript into the app, and neither
+is an Android build whose `local.properties` names another SDK than
+`ANDROID_HOME`. Xcode writes
+`ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
+on the first build of a new app, so that build prints `not stored:` with
+that file. Commit it, or each new worktree builds once more.
 
 `stim start` runs `nitro-ui start` with `NITRO_DEV_SERVER_URL` set to the
 workspace's port, and `stim stop` stops it. A hosted simulator does not run a

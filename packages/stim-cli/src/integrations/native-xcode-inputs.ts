@@ -81,7 +81,11 @@ function fold(path: string): string {
   return path.normalize('NFC').toLowerCase();
 }
 
-async function gitVisibility(sourceRoot: string, env: NodeJS.ProcessEnv, signal?: AbortSignal) {
+export async function gitVisibility(
+  sourceRoot: string,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<{ admit(path: string): boolean; include(path: string): void } | null> {
   signal?.throwIfAborted();
   if (!existsSync(join(sourceRoot, '.git'))) return null;
   const childEnv = childEnvironment(env);

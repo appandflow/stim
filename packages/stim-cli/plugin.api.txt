@@ -276,6 +276,8 @@
 [project] export type ProjectPluginAndroidLaunch
 [project] export type ProjectPluginAndroidTarget
 [project] export type ProjectPluginCache
+[project] export type ProjectPluginCacheInput
+[project] export type ProjectPluginCachePlan
 [project] export type ProjectPluginCommand
 [project] export type ProjectPluginDevServer
 [project] export type ProjectPluginFinding
@@ -301,6 +303,7 @@
 [project] interface ProjectPluginAndroid {
 [project] interface ProjectPluginAndroid { @@1 build(input: {
 [project] interface ProjectPluginAndroid { @@1 buildTool?: string;
+[project] interface ProjectPluginAndroid { @@1 cache?(input: Parameters<ProjectPluginAndroid["build"]>[0]): Awaitable<ProjectPluginCachePlan>;
 [project] interface ProjectPluginAndroid { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
 [project] interface ProjectPluginAndroid { @@1 result(run: {
 [project] interface ProjectPluginAndroid { @@1 variantProblem?(variant: string | null): Awaitable<{
@@ -333,6 +336,11 @@
 [project] interface ProjectPluginCache { @@1 inHome: readonly string[];
 [project] interface ProjectPluginCache { @@1 label: string;
 [project] interface ProjectPluginCache { @@1 note: string;
+[project] interface ProjectPluginCacheInput {
+[project] interface ProjectPluginCacheInput { @@1 gitVisible?: boolean;
+[project] interface ProjectPluginCacheInput { @@1 name: string;
+[project] interface ProjectPluginCacheInput { @@1 optional?: boolean;
+[project] interface ProjectPluginCacheInput { @@1 path: string;
 [project] interface ProjectPluginDevServer {
 [project] interface ProjectPluginDevServer { @@1 command: ProjectPluginCommand;
 [project] interface ProjectPluginDevServer { @@1 env?: Readonly<Record<string, string>>;
@@ -358,6 +366,7 @@
 [project] interface ProjectPluginIos { @@1 build(input: {
 [project] interface ProjectPluginIos { @@1 buildTool?: string;
 [project] interface ProjectPluginIos { @@1 bundleId?(root: string): Awaitable<string | null>;
+[project] interface ProjectPluginIos { @@1 cache?(input: Parameters<ProjectPluginIos["build"]>[0]): Awaitable<ProjectPluginCachePlan>;
 [project] interface ProjectPluginIos { @@1 cacheIneligible?: string;
 [project] interface ProjectPluginIos { @@1 configurationProblem?(scheme: string | undefined, configuration: string | null | undefined): Awaitable<{
 [project] interface ProjectPluginIos { @@1 doctor?(): Awaitable<ProjectPluginFinding[]>;
@@ -461,6 +470,14 @@
 [project] interface ProjectPluginTargets { @@1p }): Awaitable<ProjectPluginOutputClean>;
 [project] interface ProjectPluginTargets { @@2p dryRun: boolean;
 [project] type Awaitable<T> = T | Promise<T>;
+[project] type ProjectPluginCachePlan = {
+[project] type ProjectPluginCachePlan = { @@1 environment?: readonly string[];
+[project] type ProjectPluginCachePlan = { @@1 excluded?: readonly string[];
+[project] type ProjectPluginCachePlan = { @@1 inputs: readonly ProjectPluginCacheInput[];
+[project] type ProjectPluginCachePlan = { @@1 parameters?: Record<string, unknown>;
+[project] type ProjectPluginCachePlan = { @@1 relocatable?: boolean;
+[project] type ProjectPluginCachePlan = { @branch1 @@0 } | {
+[project] type ProjectPluginCachePlan = { @branch1 @@1 ineligible: string;
 [project] type ProjectPluginCommand = readonly [executable: string, ...args: string[]];
 [project] type ProjectPluginIosTarget = Record<string, never> | {
 [project] type ProjectPluginIosTarget = Record<string, never> | { @@1 launch?: ProjectPluginIosLaunch;
