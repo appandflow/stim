@@ -1383,15 +1383,15 @@ include no read, control or build capability.
 
 TEST ACCESS
 \`stim setup --test\` records a separate test approval for the machine holding
-the ticket. Its Y/n question describes the authority meant for worker test
-runs, which stim test lacks. The record lives in test-clients.json and never
+the ticket. Its Y/n question describes the authority of worker test runs,
+which stim test --remote-test uses. The record lives in test-clients.json and never
 comes with read, control, build or device-host, and \`stim pairings grant\`
 never grants it. Approval is terminal-only: Stim Desktop's in-app approval
 refuses --test. A Linux worker may approve it; a Windows worker refuses it.
 Setup refuses --test against a running server whose /health has no
 busy.tests, which predates it, and names the update. Agents never run
 \`stim setup\` or approve requests. Test clients can request managed worker
-engine updates.
+engine updates and run stim test there (stim guide lifecycle).
 On a remote Mac that hosts, Stim Desktop > Settings > Connections > Using this
 machine > Running here lists the simulators, emulators and apps approved machines
 run there, below the machines using it. Stop asks for confirmation, ends the session and deletes
