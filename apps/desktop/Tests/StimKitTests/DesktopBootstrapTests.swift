@@ -718,6 +718,47 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
     #expect(refusal.code == "STIM_NO_PROJECT" && refusal.message == "No app" && refusal.remedy == "Choose an app")
   }
 
+  @Test func pairedSettingsWriteTheMachineLayerAndAskAnOlderMachineToUpdate() async throws {
+    let (client, socket) = try await client(key: nil)
+    defer { client.stop() }
+    socket.answer("hello", hello())
+    await settle()
+    let write = Task { try await writePairedSetting(client, machine: "mini", key: "concurrency.maxBuilds", value: "3") }
+    await settle()
+    #expect(
+      socket.sent.last?["params"]
+        == .object(["key": .string("concurrency.maxBuilds"), "action": .string("set"), "value": .string("3")]))
+    socket.answer(
+      "settings.write",
+      .object([
+        "key": .string("concurrency.maxBuilds"), "scope": .string("machine"),
+        "setting": .object([
+          "key": .string("concurrency.maxBuilds"), "value": .number(3), "origin": .string("machine"),
+          "layers": .object(["machine": .number(3)]),
+        ]),
+      ]))
+    guard case .written(let entry) = try await write.value else {
+      Issue.record("A successful paired settings write must return the setting")
+      return
+    }
+    #expect(entry.layer(.machine) == .number(3))
+
+    let unset = Task { try await writePairedSetting(client, machine: "mini", key: "concurrency.maxBuilds", value: nil) }
+    await settle()
+    #expect(socket.sent.last?["params"] == .object(["key": .string("concurrency.maxBuilds"), "action": .string("unset")]))
+    socket.refuse("settings.write", code: "unknown-method")
+    await #expect(throws: ServerError(code: "outdated", message: pairedSettingsOutdated("mini").message)) {
+      try await unset.value
+    }
+
+    let read = Task { try await readPairedSettings(client, machine: "mini") }
+    await settle()
+    socket.refuse("settings.schema", code: "unknown-method")
+    await #expect(throws: ServerError(code: "outdated", message: pairedSettingsOutdated("mini").message)) {
+      try await read.value
+    }
+  }
+
   @Test(arguments: ["home", "authority"])
   func settingsRefuseWrongHomeServersWithoutAuthorityAndOldServers(reason: String) async throws {
     let key = reason == "authority" ? nil : DesktopBootstrapKey.random()

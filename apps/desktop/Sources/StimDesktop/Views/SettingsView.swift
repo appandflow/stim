@@ -294,10 +294,12 @@ private struct SettingRow: View {
   }
 }
 
-private struct SettingEditor: View {
+struct SettingEditor: View {
   var field: SettingField
   var value: JSONValue?
   var effective: JSONValue?
+  /// Whether a path field offers this Mac's open panel; a paired machine's paths are typed instead.
+  var choosesLocalPaths = true
   var commit: (JSONValue) -> Void
   @State private var draft = ""
 
@@ -340,7 +342,7 @@ private struct SettingEditor: View {
     case .filePicker:
       HStack {
         TextField(placeholder, text: $draft).onSubmit { commitText() }
-        Button("Choose\u{2026}", action: choosePath).buttonStyle(.stim())
+        if choosesLocalPaths { Button("Choose\u{2026}", action: choosePath).buttonStyle(.stim()) }
       }
     case .tokens:
       TokenField(tokens: value?.strings ?? []) { commit(.array($0.map(JSONValue.string))) }

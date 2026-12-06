@@ -39,6 +39,7 @@ struct PairedMachineSection: View {
       }
       list("\(name)'s hosted devices", items: work.filter { $0.kind.isHostedDevice }, empty: "No hosted devices")
       list("\(name)'s offloaded builds", items: work.filter { !$0.kind.isHostedDevice }, empty: "No offloaded builds")
+      if let session { PairedSettingsSection(session: session, name: name).id(entry.id) }
     }
   }
 

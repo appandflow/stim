@@ -66,6 +66,10 @@ private let schema = Data(
           "tempDir": {
             "description": "Temporary copies", "type": "string",
             "x-stim": { "key": "tempDir", "kind": "path", "scopes": ["machine"], "absolute": true, "env": "STIM_TMPDIR" }
+          },
+          "plugins": {
+            "description": "Plugins", "type": "array", "items": { "type": "string" },
+            "x-stim": { "key": "plugins", "kind": "strings", "scopes": ["machine"], "gate": true }
           }
         }
       }
@@ -79,7 +83,7 @@ private let schema = Data(
     #expect(
       fields.map(\.key) == [
         "android.dataPartitionSizeGb", "android.keystorePassword", "ios.remote", "optimizations.buildCache",
-        "worktree.exclude", "tempDir",
+        "worktree.exclude", "plugins", "tempDir",
       ])
     let byKey = Dictionary(uniqueKeysWithValues: fields.map { ($0.key, $0) })
     #expect(byKey["ios.remote"]?.control == .picker(["proxy", "eas"]))
@@ -92,6 +96,12 @@ private let schema = Data(
     #expect(byKey["worktree.exclude"]?.committedAtRepository == true)
     #expect(byKey["tempDir"]?.control == .filePicker)
     #expect(byKey["tempDir"]?.env == "STIM_TMPDIR")
+  }
+
+  @Test func offersAnotherMachineOnlyMachineSettingsThatAreNeitherGatesNorSensitive() throws {
+    let fields = try SettingsSchema.fields(from: schema)
+    #expect(fields.filter(\.remotelyWritable).map(\.key) == ["optimizations.buildCache", "tempDir"])
+    #expect(fields.first { $0.key == "plugins" }?.gate == true)
   }
 
   @Test func refusesAFileThatDescribesNoSetting() {
