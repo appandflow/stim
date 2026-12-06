@@ -60,7 +60,7 @@ async function write(target: Endpoint, serverKey: string, params: SettingsWriteP
   }
 }
 
-const remoteSettingsIo: RemoteSettingsIo = { ...realIo, write };
+export const remoteSettingsIo: RemoteSettingsIo = { ...realIo, write };
 
 function refuse(message: string, remedy: string | null): SettingsRefusal {
   return new SettingsRefusal('STIM_SETTINGS_REFUSED', message, remedy);

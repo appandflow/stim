@@ -7,6 +7,7 @@ struct PairedSettingsSection: View {
   @ObservedObject var session: ServerSession
   var name: String
   @StateObject private var model = PairedSettingsModel()
+  @State private var confirmingOff: (field: SettingField, value: JSONValue?)?
 
   private var access: PairedAccess? { session.pairedAccess }
 
@@ -38,6 +39,15 @@ struct PairedSettingsSection: View {
     .task(id: session.isOpen) {
       guard let client = session.client, session.isOpen else { return }
       await model.load(client, machine: name)
+    }
+    .confirmationDialog(
+      "Stop Recording Device Screens on \(name)?",
+      isPresented: Binding(get: { confirmingOff != nil }, set: { if !$0 { confirmingOff = nil } }),
+      titleVisibility: .visible, presenting: confirmingOff
+    ) { pending in
+      Button("Turn Off and Delete Recordings", role: .destructive) { send(pending.field, pending.value) }
+    } message: { _ in
+      Text("Turning recording.enabled off on \(name) deletes the recordings of every workspace it turns off there.")
     }
   }
 
@@ -73,6 +83,14 @@ struct PairedSettingsSection: View {
   }
 
   private func write(_ field: SettingField, _ value: JSONValue?) {
+    if field.key == "recording.enabled", value != .bool(true) {
+      confirmingOff = (field, value)
+      return
+    }
+    send(field, value)
+  }
+
+  private func send(_ field: SettingField, _ value: JSONValue?) {
     guard let client = session.client else { return }
     model.write(field, value: value, client: client, machine: name)
   }
