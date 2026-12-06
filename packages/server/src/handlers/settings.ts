@@ -23,7 +23,7 @@ function remoteRefusal(setting: SettingDefinition | null): Methods['settings.wri
     remedy: `A person on that machine changes it there with \`stim settings set ${setting.key} <value>\`.`,
   });
   if (!setting.scopes.includes('machine')) return refuse('is not a machine setting');
-  if (setting.gate) return refuse('controls what other machines may do on this machine');
+  if (setting.gate) return refuse('is a gate setting');
   if (setting.sensitive) return refuse('is sensitive');
   return null;
 }
@@ -110,7 +110,10 @@ export function writeSetting(ctx: ConnectionContext, id: RequestId, params: unkn
         value !== undefined ? await client.setSetting(key, value, options) : await client.unsetSetting(key, options);
       if (Buffer.byteLength(JSON.stringify(result)) > ctx.actionLimits.maxOutputBytes)
         return finish({ error: { code: 'action-failed', message: 'Settings write exceeded its output limit.' } });
-      finish({ result });
+      if (session.capabilities.includes('read')) return finish({ result });
+      const { recordingsDeleted: _deleted, ...written } = result;
+      const { env: _env, ...entry } = result.setting;
+      finish({ result: { ...written, setting: entry } });
       return undefined;
     })
     .catch((cause: unknown) => {

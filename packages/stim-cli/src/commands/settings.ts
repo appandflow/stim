@@ -111,7 +111,13 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
                 { action: 'set', key, value: raw, scope: opts.scope },
                 { cwd: process.cwd(), env, note: io.note },
               )
-            : await remoteWrite(opts.remote, opts.scope, { action: 'set', key, value: raw }, version);
+            : await remoteWrite(
+                opts.remote,
+                opts.scope,
+                { action: 'set', key, value: raw },
+                version,
+                wantsJson(opts.json, parent),
+              );
         report(io, wantsJson(opts.json, parent), result, 'set');
       }),
   });
@@ -131,7 +137,7 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
           report(
             io,
             wantsJson(opts.json, parent),
-            await remoteWrite(opts.remote, opts.scope, { action: 'unset', key }, version),
+            await remoteWrite(opts.remote, opts.scope, { action: 'unset', key }, version, wantsJson(opts.json, parent)),
             'unset',
           );
           return;
@@ -183,6 +189,7 @@ async function remoteWrite(
   scope: string | undefined,
   params: SettingsWriteParams,
   version: string,
+  json: boolean,
 ): Promise<SettingWriteResult> {
   if (scope !== undefined && scope !== 'machine')
     throw new SettingsRefusal(
@@ -190,8 +197,19 @@ async function remoteWrite(
       `--remote writes only the machine layer, not ${JSON.stringify(scope)}.`,
       'Drop --scope, or pass --scope machine.',
     );
-  const { writeRemoteSetting } = await import('../workspace/remote-settings.ts');
-  return writeRemoteSetting(machine, params, version);
+  const [{ writeRemoteSetting, remoteSettingsIo }, { keyConfirmer }, { confirmInTerminal }] = await Promise.all([
+    import('../workspace/remote-settings.ts'),
+    import('../offload/tailnet.ts'),
+    import('./device-provision.ts'),
+  ]);
+  const interactive = !json && process.stdin.isTTY === true && process.stderr.isTTY === true;
+  return writeRemoteSetting(
+    machine,
+    params,
+    version,
+    remoteSettingsIo,
+    keyConfirmer(interactive ? confirmInTerminal : null),
+  );
 }
 
 function reportRemoval(io: Output, json: boolean, removal: ReplacedSettingRemoval, scope?: string): void {

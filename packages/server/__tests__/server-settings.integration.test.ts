@@ -68,8 +68,20 @@ describe('settings.write', () => {
     expect(loadConfig()).toMatchObject({ concurrency: { maxBuilds: 3 } });
   });
 
+  test('tells a settings approval only what its write changed, and a control pairing what it deleted', async () => {
+    const port = await start();
+    const approval = await returning(port, setupClient(['settings']).keyPair, PEER, 'settings');
+    const off = { action: 'set', key: 'recording.enabled', value: 'false' };
+    const written = await approval.request('settings.write', off);
+    expect(written).toMatchObject({ result: { key: 'recording.enabled', setting: { value: false } } });
+    expect(written).not.toHaveProperty('result.recordingsDeleted');
+    const controller = await returning(port, (await pair(port, PEER, true)).keyPair, PEER);
+    expect(await controller.request('settings.write', off)).toMatchObject({ result: { recordingsDeleted: [] } });
+  });
+
   test.each([
-    ['a gate setting', 'server.acceptClientBuilds', 'true', 'controls what other machines may do on this machine'],
+    ['a gate setting', 'server.acceptClientBuilds', 'true', 'is a gate setting'],
+    ['a folder Stim cleans', 'maintenance.managedFolders', '["/Users"]', 'is a gate setting'],
     ['a sensitive setting', 'ios.appStoreConnectKeyPath', '/tmp/key.p8', 'is sensitive'],
     ['a setting that is not machine scope', 'ios.scheme', 'App', 'is not a machine setting'],
   ])('refuses %s', async (_, key, value, why) => {

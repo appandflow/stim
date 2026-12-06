@@ -1157,10 +1157,13 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
       try {
         deps.storeSecret(opts.ticket, approved, opts.expiresAt, deps.now());
         secretStored = true;
+        const reconnect = approved.includes('settings')
+          ? 'the same `stim settings set --remote` or `unset --remote` command again'
+          : '`stim remote list`';
         const waiting = preflight.lan
-          ? `Waiting for the requesting machine to reconnect. Run \`stim remote list\` in a terminal on that machine: when it names this one by its local network address, it shows this machine's server key fingerprint, ${output.fingerprint}, and pins the key only after you confirm it matches.`
+          ? `Waiting for the requesting machine to reconnect. Run ${reconnect} in a terminal on that machine: when it names this one by its local network address, it shows this machine's server key fingerprint, ${output.fingerprint}, and pins the key only after you confirm it matches.`
           : deps.fromDoctor
-            ? 'Waiting for the requesting machine to reconnect. Run `stim remote list` on that machine to finish.'
+            ? `Waiting for the requesting machine to reconnect. Run ${reconnect} on that machine to finish.`
             : 'Waiting for the requesting machine to connect. Stim Desktop sends this automatically.';
         step('approve', 'running', 'Access approval', waiting, undefined, { running: waiting });
         while (deps.now() < Date.parse(opts.expiresAt)) {

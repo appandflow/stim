@@ -91,8 +91,9 @@ export function shownSettingType(type: SettingType): Exclude<SettingType, Plugin
  * `desktopDefault` replaces `default` on macOS while Stim Desktop is installed.
  * `formerly` is the key an earlier Stim read: a config value under it counts while
  * `key` is unset in that layer, and `stim settings` takes it as `key`. A `gate`
- * setting controls what other machines may do here or makes Stim run code it
- * names, so another machine's `settings.write` never changes it.
+ * setting controls what other machines may do here, or names code Stim runs or
+ * folders it writes and cleans, so another machine's `settings.write` never
+ * changes it.
  */
 export interface SettingDefinition {
   key: string;
@@ -264,6 +265,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
   {
     ...optimization('android.casToolchain', 'Absolute path to the Android CAS toolchain manifest', ABSOLUTE_PATH),
     env: 'STIM_ANDROID_CAS_TOOLCHAIN',
+    gate: true,
   },
   {
     ...optimization('android.pch', 'Android precompiled headers', { kind: 'choice', choices: ANDROID_PCH_CHOICES }),
@@ -952,6 +954,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: { kind: 'strings', absolutePaths: true },
     scopes: MACHINE,
     default: [],
+    gate: true,
     // compat C35 permanent
     formerly: 'maintenance.discoverRoots',
     // compat end
@@ -1260,6 +1263,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_BUILD_CACHE',
+    gate: true,
     description: 'Absolute path of the shared build cache',
   },
   {
@@ -1267,6 +1271,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_METRO_CACHE',
+    gate: true,
     description: 'Absolute parent path of the Metro transform caches',
   },
   {
@@ -1274,6 +1279,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_TMPDIR',
+    gate: true,
     description: 'Absolute directory for large temporary copies',
   },
 ];
