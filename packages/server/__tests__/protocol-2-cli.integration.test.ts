@@ -132,8 +132,9 @@ test('stim settings set --remote asks for settings approval, then writes and uns
   await expect(writeRemoteSetting(machine, set, '1.2.3', remoteSettingsIo)).rejects.toMatchObject({
     message: `${machine} has not approved this machine for settings yet.`,
   });
-  const [pending] = readSettingsMachines();
-  storeSetupSecret(decodeSecret(pending!.ticket!)!, ['settings'], new Date(Date.now() + 60_000).toISOString());
+  const ticket = decodeSecret(readSettingsMachines()[0]?.ticket ?? '');
+  if (!ticket) throw new Error('no settings ticket was saved');
+  storeSetupSecret(ticket, ['settings'], new Date(Date.now() + 60_000).toISOString());
   const trust = () => Promise.resolve(true);
   expect(await writeRemoteSetting(machine, set, '1.2.3', remoteSettingsIo, trust)).toMatchObject({
     key: 'concurrency.maxBuilds',
