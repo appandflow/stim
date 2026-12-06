@@ -11,7 +11,7 @@ const OTHER_STORE_NAME = /trust|javax|(?<![a-z0-9])app[._-]store/i;
 const GRADLE_SCRIPT = /\.gradle(?:\.kts)?$/i;
 const GRADLE_COMMENT = /\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
 const COMMENT_LINE = /^[ \t]*[#!].*$/gm;
-const APPLE_SIGNING_FILE = /\.(?:p8|p12|mobileprovision|provisionprofile)$/;
+const APPLE_SIGNING_FILE = /\.(?:p8|p12|mobileprovision|provisionprofile)$/i;
 const XCODE_BUILD_FILE = /(?:\.(?:pbxproj|xcconfig|podspec|sh)|(?:^|\/)Podfile)$/;
 const APK_CONTENT = /(?:^|\/)src\/[^/]+\/(?:assets|res)\//;
 const GRADLE_PASSWORD = /(?<!['"[])(?:store|key)Password\s*[=(]?\s*["']([^"'\n]+)["']/gi;
@@ -120,7 +120,8 @@ export async function androidSyncPlan(
 /**
  * What an iOS offload of `paths`, relative to `repoRoot`, leaves out: an App Store Connect key, certificate or
  * provisioning profile that no Xcode project, xcconfig, Podfile, podspec or shell script names. A simulator build
- * signs ad hoc and reads none of them; a file one of those names stays, so the build finds it.
+ * signs ad hoc and reads none of them; a file one of those names, in the same letter case, stays, so the build finds
+ * it. A name in another case does not keep the file.
  */
 // @ref LLP 0009#signing-stays-with-the-client -- ignored fingerprint inputs can contain signing secrets
 export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {

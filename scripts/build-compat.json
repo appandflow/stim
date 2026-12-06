@@ -1,5 +1,5 @@
 {
-  "compat": 7,
+  "compat": 8,
   "files": [
     "packages/core/dependency-install.ts",
     "packages/core/react-native-artifact.ts",
@@ -42,5 +42,5 @@
     "packages/stim-cli/src/optimizations.ts",
     "packages/stim-cli/src/stimd/metro/project-node.ts"
   ],
-  "digest": "07612abe542de1713d3d8f0d2ff3820d043a682199023d09e6edb9f43c88476a"
+  "digest": "dc770bcc3891397173559dafa91266351d2404d73f7ebcd7260ac79d2a1398d2"
 }

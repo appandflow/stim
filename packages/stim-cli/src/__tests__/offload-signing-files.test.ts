@@ -197,7 +197,7 @@ test('a script generated outside the synced files still keeps the file it names 
 
 test.each([
   { path: 'apps/app/ios/fastlane/AuthKey_ABC.p8', omitted: true },
-  { path: 'ios/dist.P12', omitted: false },
+  { path: 'ios/dist.P12', omitted: true },
   { path: 'ios/App.mobileprovision', omitted: true },
   { path: 'ios/App.provisionprofile', omitted: true },
   { path: 'ios/pinned.cer', omitted: false },
@@ -230,11 +230,20 @@ test.each([
   expect(paths.filter((path) => !plan.omit.has(path))).toHaveLength(1);
 });
 
+test('an iOS sync keeps a named signing file only when the name matches its letter case', async () => {
+  const paths = [write('ios/identity.P12', 'x'), write('ios/Named.P12', 'x')];
+  const project = write('ios/App.xcodeproj/project.pbxproj', 'path = "identity.p12"; path = "Named.P12";');
+  const plan = await iosSyncPlan(root, [...paths, project]);
+  expect([...plan.omit]).toEqual(['ios/identity.P12']);
+});
+
 test.each([
   { path: 'ios/client.p12', platform: 'ios' as const, moves: false },
   { path: 'ios/fastlane/AuthKey_ABC.p8', platform: 'ios' as const, moves: false },
   { path: 'ios/App.mobileprovision', platform: 'ios' as const, moves: false },
   { path: 'ios/App.provisionprofile', platform: 'ios' as const, moves: false },
+  { path: 'ios/Dist.P12', platform: 'ios' as const, moves: false },
+  { path: 'android/app/upload.JKS', platform: 'android' as const, moves: false },
   { path: 'ios/pinned.cer', platform: 'ios' as const, moves: true },
   { path: 'ios/GoogleService-Info.plist', platform: 'ios' as const, moves: true },
   { path: 'android/app/google-services.json', platform: 'android' as const, moves: true },
