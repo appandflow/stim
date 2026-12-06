@@ -45,6 +45,7 @@ import { assembleTaskFor } from '../../engine/gradle.ts';
 
 import { getExecutor, observeDetachedChildren, windowsSystemExecutable } from '../../exec.ts';
 import { processGroupAlive } from '../../ownership-claim.ts';
+import { groupExitBudgetMs } from '../../process-group-exit.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../../process-identity.ts';
 import {
   fingerprint as computeFingerprint,
@@ -818,8 +819,6 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src:
 
 /** The labels of the simulators offloaded builds create and delete, which another build must not borrow. */
 const JOB_SIMULATOR = /^stim-(?:build|exact)-/;
-
-const OUTPUT_DRAIN_MS = 1000;
 
 /**
  * Names the simulator `xcodebuild` builds for on `runtime`. The generic simulator destination compiles arm64 and
@@ -2116,7 +2115,7 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
     child.once('exit', (code, signal) => resolve({ code, signal }));
   });
   if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
-  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, OUTPUT_DRAIN_MS).unref())]);
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, groupExitBudgetMs()).unref())]);
   return { ok: true, ...exit };
 }
 

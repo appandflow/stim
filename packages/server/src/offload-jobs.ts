@@ -161,7 +161,10 @@ export class OffloadJobs {
     return true;
   }
 
-  /** Ends the job of a closed connection: its stdin ends, or after `detachGraceMs` when the connection dropped. */
+  /**
+   * Ends the job of a closed connection: its stdin ends, or after `detachGraceMs` when the connection of a job that can
+   * reattach dropped. A test client never reattaches.
+   */
   disconnected(socket: object, code: number): void {
     const upload = this.uploads.get(socket);
     if (upload) rmSync(upload.dir, { recursive: true, force: true });
@@ -171,7 +174,7 @@ export class OffloadJobs {
     if (!job) return;
     this.spliced.delete(socket);
     job.socket = null;
-    if (code !== CLOSE_ABNORMAL || this.closed) return void job.child.stdin?.end();
+    if (code !== CLOSE_ABNORMAL || this.closed || job.kind === 'offload-test') return void job.child.stdin?.end();
     job.grace = setTimeout(() => job.child.stdin?.end(), this.options.limits.detachGraceMs);
     job.grace.unref();
   }

@@ -22,6 +22,7 @@ import { isJsonObject, testSlotLimit, testWorkersSetting, tryAcquireTestSlotClai
 import { recordAreaUse } from '@stim-cli/server/build';
 import { testSaturation } from '../../engine/test-slots.ts';
 import { getExecutor } from '../../exec.ts';
+import { foreignDescendants } from './descendants.ts';
 import { useAreaHome, validBuildPath, validRepo, type BuildHost, type BuildSession } from './host.ts';
 import { jobLog, keepTail, type CancelReason } from './job-record.ts';
 
@@ -195,17 +196,24 @@ export class TestRuns {
     const stderrTail = keepTail(child.stderr);
     let killTimer: NodeJS.Timeout | null = null;
     let stopped: CancelReason | null = null;
+    let groupGone = false;
+    const foreign = pid === undefined ? null : foreignDescendants(pid);
     const signalGroup = (signal: NodeJS.Signals) => {
-      if (pid === undefined) return;
+      if (pid === undefined || groupGone) return;
       try {
         process.kill(-pid, signal);
       } catch {}
     };
+    const stop = (signal: NodeJS.Signals) => {
+      foreign?.find(!groupGone);
+      signalGroup(signal);
+      foreign?.signal(signal);
+    };
     const cancel = (reason: CancelReason) => {
       if (killTimer) return;
       stopped = reason;
-      signalGroup('SIGTERM');
-      killTimer = setTimeout(() => signalGroup('SIGKILL'), host.limits.killGraceMs);
+      stop('SIGTERM');
+      killTimer = setTimeout(() => stop('SIGKILL'), host.limits.killGraceMs);
       killTimer.unref();
     };
     const timeout = setTimeout(() => cancel('timeout'), host.limits.timeoutMs);
@@ -231,13 +239,15 @@ export class TestRuns {
       child.on('close', async (code, signal) => {
         clearTimeout(timeout);
         jobLog.log('test.job.exit', { job: id, code, signal, stderrTail: stderrTail() });
-        const groupAlive = () => pid !== undefined && processGroupAlive(pid);
-        if (groupAlive()) cancel('group-outlived-worker');
+        const settled = () => {
+          groupGone ||= pid === undefined || !processGroupAlive(pid);
+          return groupGone && (stopped === null || !foreign || foreign.gone());
+        };
+        if (!settled()) cancel('group-outlived-worker');
         const deadline = Date.now() + 2 * host.limits.killGraceMs;
-        while (groupAlive() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
+        while (!settled() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
         if (killTimer) clearTimeout(killTimer);
-        const gone = !groupAlive();
-        const released = gone && releaseClaims();
+        const released = settled() && !(stopped !== null && foreign?.unknown) && releaseClaims();
         const ran: Record<string, unknown> | null = result;
         const refused = ran?.ok === false && typeof ran.code === 'string';
         const exit: TestExitEvent =
