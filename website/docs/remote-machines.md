@@ -417,7 +417,7 @@ stim settings set server.devicesPaused true`} />
   assumes every paired machine belongs to you. It never sends `node_modules`,
   Stim's own secrets, or toolchain and home paths.
 - An iOS offload leaves out `*.p8`, `*.p12`, `*.mobileprovision` and
-  `*.provisionprofile`, unless the Xcode project or a script names the file.
+  `*.provisionprofile`, in any letter case, unless the Xcode project or a script names the file.
   `.env` files, `google-services.json`, `GoogleService-Info.plist`, `*.pem` and
   `*.cer` are still sent. Device builds are signed here and never offload.
 - A release offload refuses known configurations that would send signing

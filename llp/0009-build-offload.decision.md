@@ -109,7 +109,7 @@ An Android offload leaves keystores other than
 `debug.keystore`, and `keystore.properties`, out of the fingerprint and, unless a
 debug build's Gradle script names one, out of the sync
 (`packages/stim-cli/src/offload/signing-files.ts`); an iOS offload does the same for
-`*.p8`, `*.p12`, `*.mobileprovision` and `*.provisionprofile` that no Xcode build file names. A release variant's worker
+`*.p8`, `*.p12`, `*.mobileprovision` and `*.provisionprofile` that no Xcode build file names. Both match these extensions, and `keystore.properties`, in any letter case, so the fingerprint and the sync agree on `upload.JKS` or `Dist.P12`. A release variant's worker
 builds any other signing config unsigned
 (`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs it
 with its `zipalign` then `apksigner` path, or refuses.

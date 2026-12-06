@@ -76,21 +76,23 @@ const BUILT_IN = compileIgnore(
   ].join('\n'),
 );
 
-const SIGNING = compileIgnore(
-  [
-    '*.p8',
-    '*.p12',
-    '*.mobileprovision',
-    '*.provisionprofile',
-    '*.keystore',
-    '*.jks',
-    '*.pfx',
-    'keystore.properties',
-    '!debug.keystore',
-    '!**/src/*/assets/**',
-    '!**/src/*/res/**',
-  ].join('\n'),
-);
+// @ref LLP 0009#signing-stays-with-the-client -- extensions match in any case, as the offload sync filters do
+const SIGNING = [
+  ...compileIgnore(
+    [
+      '*.p8',
+      '*.p12',
+      '*.mobileprovision',
+      '*.provisionprofile',
+      '*.keystore',
+      '*.jks',
+      '*.pfx',
+      'keystore.properties',
+    ].join('\n'),
+    { ignoreCase: true },
+  ),
+  ...compileIgnore(['!debug.keystore', '!**/src/*/assets/**', '!**/src/*/res/**'].join('\n')),
+];
 
 function globSource(glob: string): string {
   let out = '';
@@ -136,7 +138,7 @@ function globSource(glob: string): string {
  * directories only, any other `/` anchors the pattern to the list's base, `**` crosses directories, and the last
  * matching pattern wins.
  */
-export function compileIgnore(text: string): Pattern[] {
+export function compileIgnore(text: string, { ignoreCase = false }: { ignoreCase?: boolean } = {}): Pattern[] {
   const patterns: Pattern[] = [];
   for (const raw of text.split(/\r?\n/)) {
     let line = raw.replace(/(?<!\\)\s+$/, '');
@@ -150,7 +152,11 @@ export function compileIgnore(text: string): Pattern[] {
     line = line.replace(/^\//, '');
     if (!line || /(?<!\\)(?:\\\\)*\\$/.test(line)) continue;
     try {
-      patterns.push({ negate, dirOnly, regex: new RegExp(`^${anchored ? '' : '(?:.*/)?'}${globSource(line)}$`) });
+      patterns.push({
+        negate,
+        dirOnly,
+        regex: new RegExp(`^${anchored ? '' : '(?:.*/)?'}${globSource(line)}$`, ignoreCase ? 'i' : ''),
+      });
     } catch {}
   }
   return patterns;

@@ -197,7 +197,7 @@ test('a script generated outside the synced files still keeps the file it names 
 
 test.each([
   { path: 'apps/app/ios/fastlane/AuthKey_ABC.p8', omitted: true },
-  { path: 'ios/dist.P12', omitted: false },
+  { path: 'ios/dist.P12', omitted: true },
   { path: 'ios/App.mobileprovision', omitted: true },
   { path: 'ios/App.provisionprofile', omitted: true },
   { path: 'ios/pinned.cer', omitted: false },
@@ -235,6 +235,8 @@ test.each([
   { path: 'ios/fastlane/AuthKey_ABC.p8', platform: 'ios' as const, moves: false },
   { path: 'ios/App.mobileprovision', platform: 'ios' as const, moves: false },
   { path: 'ios/App.provisionprofile', platform: 'ios' as const, moves: false },
+  { path: 'ios/Dist.P12', platform: 'ios' as const, moves: false },
+  { path: 'android/app/upload.JKS', platform: 'android' as const, moves: false },
   { path: 'ios/pinned.cer', platform: 'ios' as const, moves: true },
   { path: 'ios/GoogleService-Info.plist', platform: 'ios' as const, moves: true },
   { path: 'android/app/google-services.json', platform: 'android' as const, moves: true },
