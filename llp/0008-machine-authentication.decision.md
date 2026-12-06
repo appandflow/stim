@@ -58,7 +58,8 @@ person on the machine approves it with `stim setup --settings` and the
 requesting machine's setup ticket; Stim Desktop's in-app approval does not
 offer it. The approved key connects with `access: 'settings'` and may send
 only `settings.write`, which `stim settings set --remote` and `unset --remote`
-use. A paired device with control may send it too. Build, device-host and test
+use. A paired device with control may send it too, pending the maintainer's
+confirmation on the issue. Build, device-host and test
 approvals of the same key do not cover it. A settings approval reads nothing:
 its reply carries only the machine layer it wrote.
 

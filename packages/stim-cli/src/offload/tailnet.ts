@@ -712,7 +712,7 @@ export async function reachMachine(input: AccessInput): Promise<AccessOutcome> {
       if ('result' in again && again.result.capabilities.includes(access))
         return approved(input, again, pending.requestedAt);
       // A stim-server older than settings approval answers an access it does not know with bad-request. Without a
-      // sibling key an older machine stays pending; its `stim setup --settings` then refuses the unknown flag.
+      // sibling key an older machine stays pending; the printed setup then updates its server or refuses it.
       if (access === 'settings' && 'error' in again && again.error.code === 'bad-request')
         return { state: 'outdated', credential: pending, command, reason: again.error.message };
     }
