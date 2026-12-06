@@ -179,6 +179,7 @@ import { hostedMethod } from './handlers/device-host.ts';
 import { machineMethod, planBuild } from './handlers/build.ts';
 import { subscribeLogs, queryLogs } from './handlers/logs.ts';
 import { replayRange, archiveDetail, replayKeyframe, setRecording } from './handlers/replay.ts';
+import { readSettingsSchema, writeSetting } from './handlers/settings.ts';
 import { workspaceChanges, workspaceCommand } from './handlers/workspace.ts';
 import { runAction } from './handlers/lifecycle.ts';
 import { beginControl, input } from './handlers/control.ts';
@@ -209,6 +210,8 @@ interface ServerHealth {
   tailscale: { state: TailscaleState['state']; dnsName?: string | null; backendState?: string; reason?: string };
   route?: ServeRoute;
   nativeViewerOpened: boolean;
+  /** Always true: this server takes `settings` approvals and answers `settings.write`. */
+  settingsWrites: true;
   /** Present and true when the server serves this machine only, so a paired phone or another machine cannot connect. */
   loopbackOnly?: true;
   /** The local network addresses the server listens on now, from `server.lanAddresses`; absent when there are none. */
@@ -614,7 +617,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     }
   };
   const approved = (): Registries =>
-    readApprovals() ?? approvals ?? { devices: [], build: [], deviceHost: [], test: [] };
+    readApprovals() ?? approvals ?? { devices: [], build: [], deviceHost: [], test: [], settings: [] };
   const buildAllowed = (session: Pick<PairedDevice, 'id'>) =>
     approved().build.some((entry) => entry.id === session.id && entry.capabilities.includes('build'));
   let startupProbe: ReturnType<typeof probeDirectories> | null = null;
@@ -1145,7 +1148,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       watchServerDir();
       console.error('stim-server: the Stim home answers again; serving clients.');
     }
-    const devices = [...registries.devices, ...registries.build, ...registries.deviceHost, ...registries.test];
+    const devices = [
+      ...registries.devices,
+      ...registries.build,
+      ...registries.deviceHost,
+      ...registries.test,
+      ...registries.settings,
+    ];
     const registry = JSON.stringify(devices);
     if (registry === checkedRegistry) return;
     checkedRegistry = registry;
@@ -1529,6 +1538,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       'machine.subscribe': (id) => subscribeMachine(ctx, id),
       'builds.history': (id, params) => readBuildsHistory(ctx, id, params),
       'archived.list': (id, params) => listArchived(ctx, id, params),
+      'settings.schema': (id, params) => readSettingsSchema(ctx, id, params),
       'worktrees.list': (id) =>
         statusRead<'worktrees.list'>(ctx, id, (payload) => ({ result: { worktrees: payload.unprovisionedWorktrees } })),
       'maintenance.get': (id) =>
@@ -1662,6 +1672,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       'share.stop': (id, params) => shareMethod(ctx, id, 'share.stop', params),
       'share.list': (id, params) => shareMethod(ctx, id, 'share.list', params),
       'presence.publish': (id, params) => publishPresence(ctx, id, params),
+      'settings.write': (id, params) => (device ? writeSetting(ctx, id, params, device) : undefined),
     };
 
     async function handle(raw: string): Promise<void> {
@@ -1981,12 +1992,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         return refuse('home-unavailable');
       }
       if (!records) return refuse('unknown-secret');
-      if (!records.device && !records.build && !records['device-host'] && !records.test) return refuse('unauthorized');
+      if (Object.keys(records).length === 0) return refuse('unauthorized');
     } else {
       const registries = readApprovals();
       if (!registries) return refuse('home-unavailable');
       records = recordsForKey(publicKey, registries);
-      if (!records.device && !records.build && !records['device-host'] && !records.test) return refuse('unauthorized');
+      if (Object.keys(records).length === 0) return refuse('unauthorized');
     }
     if (ws.readyState !== ws.OPEN) return;
     pendingPools.get(request.socket)?.settle(request.socket);
@@ -2048,6 +2059,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       tailscale: healthTailscale(state),
       route,
       nativeViewerOpened,
+      settingsWrites: true,
       ...(options.loopbackOnly ? { loopbackOnly: true as const } : {}),
       ...lanHealth(),
       keepAwake: keepAwake.status(),

@@ -38,9 +38,10 @@ export const PROTOCOL_SCHEMA_FILE = 'protocol.schema.json';
  * `read` serves state. `control` also runs {@link ACTIONS}; only the machine grants it. `build` lets another machine run
  * project code here to build for it; it never comes with `read` or `control`, and only the machine approves it.
  * `device-host` permits a client's native app code in its own hosted sessions, and grants no other capability. `test`
- * is a separate worker approval that can authorize managed engine updates.
+ * is a separate worker approval that can authorize managed engine updates. `settings` lets another machine write this
+ * machine's settings through `settings.write`, except the gate and sensitive ones; it grants no other capability.
  */
-export const CAPABILITIES = ['read', 'control', 'build', 'device-host', 'test'] as const;
+export const CAPABILITIES = ['read', 'control', 'build', 'device-host', 'test', 'settings'] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
 
@@ -126,6 +127,8 @@ export const METHODS = [
   'logs.subscribe',
   'stats.get',
   'settings.get',
+  'settings.schema',
+  'settings.write',
   'workspace.files',
   'workspace.diff',
   'frames.subscribe',
@@ -354,10 +357,10 @@ export interface HelloParams {
    */
   client: { name: string; version: string; runId?: string; peer?: number; phoneApi?: number; desktopApi?: number };
   /**
-   * Which of the key's own records this connection acts as: its `build`, `device-host` or `test` approval. Without it,
-   * the pairing in `devices.json`. It never widens what a record allows.
+   * Which of the key's own records this connection acts as: its `build`, `device-host`, `test` or `settings` approval.
+   * Without it, the pairing in `devices.json`. It never widens what a record allows.
    */
-  access?: 'build' | 'device-host' | 'test';
+  access?: 'build' | 'device-host' | 'test' | 'settings';
   /** On the local Unix socket only: asks for the private Desktop bootstrap challenge. It grants nothing by itself. */
   desktopBootstrap?: true;
 }
@@ -473,6 +476,9 @@ export type DesktopSettingsWriteParams = { cwd: string; key: string; scope?: Set
   | { action: 'set'; value: string }
   | { action: 'unset' }
 );
+
+/** One machine-layer settings mutation from another machine. Values use CLI text syntax. */
+export type SettingsWriteParams = { key: string } & ({ action: 'set'; value: string } | { action: 'unset' });
 
 /** A masked write result or the CLI's typed refusal; transport failures use the RPC error channel. */
 export type DesktopSettingsWriteResult = SettingWriteResult | { code: string; message: string; remedy: string | null };
@@ -2004,6 +2010,8 @@ export interface Methods {
   'logs.subscribe': { params: LogFilter; result: SubscribeResult };
   'stats.get': { params?: WorkspaceParams; result: StatsResult };
   'settings.get': { params?: WorkspaceParams; result: SettingsResult };
+  'settings.schema': { params?: Record<string, never>; result: Record<string, unknown> };
+  'settings.write': { params: SettingsWriteParams; result: DesktopSettingsWriteResult };
   'frames.subscribe': { params: FrameTarget; result: FramesSubscribeResult };
   'frames.keyframe': { params: KeyframeParams; result: Record<string, never> };
   'frames.seek': { params: FramesSeekParams; result: FramesSeekResult };

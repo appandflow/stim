@@ -49,6 +49,7 @@ function leafSchema(setting: SettingDefinition, scope: SettingScope): JsonSchema
     ...(type.kind === 'path' && type.relative ? { relative: true } : {}),
     ...(setting.env ? { env: setting.env } : {}),
     ...(setting.sensitive ? { sensitive: true } : {}),
+    ...(setting.gate ? { gate: true } : {}),
     ...(setting.committedAt ? { committedAt: setting.committedAt } : {}),
   };
   return schema;
@@ -82,7 +83,8 @@ function objectSchema(settings: readonly SettingDefinition[], scope: SettingScop
  * The published settings schema. The root describes a committed `.stim.json`;
  * `$defs.machine` describes the settings keys of `$STIM_HOME/config.json`.
  * Every leaf carries `x-stim` with its dotted key, kind, writable scopes,
- * environment override, and sensitivity.
+ * environment override, sensitivity, and whether it is a gate setting that
+ * another machine never writes.
  */
 export function settingsJsonSchema(): JsonSchema {
   const committed = objectSchema(

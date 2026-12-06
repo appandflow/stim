@@ -892,7 +892,7 @@ export function protocolJsonSchema(): JsonSchema {
               desktopApi: { type: 'integer' },
             },
           },
-          access: { enum: ['build', 'device-host', 'test'] },
+          access: { enum: ['build', 'device-host', 'test', 'settings'] },
           desktopBootstrap: { const: true },
         },
       },
@@ -2091,6 +2091,19 @@ export function protocolJsonSchema(): JsonSchema {
           request('machine.details'),
           optionalParams('stats.get', { $ref: '#/$defs/WorkspaceParams' }),
           optionalParams('settings.get', { $ref: '#/$defs/WorkspaceParams' }),
+          optionalParams('settings.schema', { type: 'object', maxProperties: 0 }),
+          request('settings.write', {
+            oneOf: ['set', 'unset'].map((action) => ({
+              type: 'object',
+              required: ['action', 'key', ...(action === 'set' ? ['value'] : [])],
+              additionalProperties: false,
+              properties: {
+                action: { const: action },
+                key: { type: 'string', minLength: 1, maxLength: 256 },
+                ...(action === 'set' ? { value: { type: 'string' } } : {}),
+              },
+            })),
+          }),
           request('workspace.files', {
             type: 'object',
             required: ['workspace', 'group'],

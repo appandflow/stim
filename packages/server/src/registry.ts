@@ -35,7 +35,7 @@ import { arrayElementSpans, otherMembers } from './json-spans.ts';
 
 export const PAIRING_TTL_MS: number = 5 * 60_000;
 
-const CLIENT_CAPABILITIES = ['build', 'device-host', 'test'] as const;
+const CLIENT_CAPABILITIES = ['build', 'device-host', 'test', 'settings'] as const;
 
 type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 
@@ -424,7 +424,7 @@ function writeRecords(file: string, devices: PairedDevice[]): void {
  * a newer Stim wrote. It is kept as it is and grants nothing.
  */
 export interface UnreadableRecord {
-  /** The registry file's name: `devices.json`, `build-clients.json`, `device-host-clients.json` or `test-clients.json`. */
+  /** The registry file's name: `devices.json` or `<capability>-clients.json` for each machine capability. */
   file: string;
   /** The entry's position in that file's `devices` list. Absent for a whole file. */
   index?: number;
@@ -460,6 +460,7 @@ export interface Registries {
   build: PairedDevice[];
   deviceHost: PairedDevice[];
   test: PairedDevice[];
+  settings: PairedDevice[];
 }
 
 /**
@@ -472,6 +473,7 @@ export function readRegistries(): Registries {
     build: readRecords(clientsFile('build')),
     deviceHost: readRecords(clientsFile('device-host')),
     test: readRecords(clientsFile('test')),
+    settings: readRecords(clientsFile('settings')),
   };
 }
 
@@ -590,6 +592,11 @@ export function readDeviceHostClients(): PairedDevice[] {
 /** Test approvals live apart from the other worker grants. */
 export function readTestClients(): PairedDevice[] {
   return recordsOrNone(clientsFile('test'));
+}
+
+/** Settings approvals live apart from the other worker grants, so no other approval writes settings here. */
+export function readSettingsClients(): PairedDevice[] {
+  return recordsOrNone(clientsFile('settings'));
 }
 
 /**
@@ -734,6 +741,7 @@ export interface KeyRecords {
   build?: PairedDevice;
   'device-host'?: PairedDevice;
   test?: PairedDevice;
+  settings?: PairedDevice;
 }
 
 export function recordsForKey(publicKey: string, registries: Registries = readRegistries()): KeyRecords {
@@ -741,11 +749,13 @@ export function recordsForKey(publicKey: string, registries: Registries = readRe
   const build = registries.build.find((entry) => entry.publicKey === publicKey);
   const host = registries.deviceHost.find((entry) => entry.publicKey === publicKey);
   const test = registries.test.find((entry) => entry.publicKey === publicKey);
+  const settings = registries.settings.find((entry) => entry.publicKey === publicKey);
   return {
     ...(device ? { device } : {}),
     ...(build ? { build } : {}),
     ...(host ? { 'device-host': host } : {}),
     ...(test ? { test } : {}),
+    ...(settings ? { settings } : {}),
   };
 }
 
@@ -849,7 +859,7 @@ export function touchDevice(id: string, client: HelloClient = {}, now: number = 
   });
 }
 
-/** Sets a pairing's read/control permissions. Build, device-host and test clients are approved only by `stim setup`. */
+/** Sets a pairing's read/control permissions. Build, device-host, test and settings clients are approved only by `stim setup`. */
 export function grantDevice(id: string, capabilities: Capability[]): GrantOutcome {
   return transaction<GrantOutcome>(() => {
     const devices = readRecords(devicesFile());
