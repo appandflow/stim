@@ -1671,6 +1671,7 @@ describe('explicit remote backend behavior', () => {
         output: () => {},
         deviceSetup: () => {},
         deviceSetupKnown: () => undefined,
+        cacheEntry: () => {},
         activity: () => {},
         waitingOn: () => {},
         estimate: () => {},
@@ -2097,6 +2098,32 @@ describe('a cache miss', () => {
     expect(labelled(h.stderr, 'build')[1]).toMatch(/^  build {7}ok \(2m41s\)$/);
     assert(result.facts);
     expect(result.facts.cacheHit).toBe(false);
+  });
+
+  test('the active record names the stored entry while the APK installs, before the run records its build', async () => {
+    let installing: string | undefined;
+    await withNativeBuildRun(
+      testContext(),
+      root,
+      { command: 'android', platform: 'android', slot: 'default' },
+      async (claim) => {
+        const progress = startBuildProgress({ root, platform: 'android', slot: 'default', claim });
+        try {
+          const h = harness({
+            progress,
+            install: (args: InstallArgs = {}) => {
+              installing = parseActiveBuild(readWorkspaceState(root)?.[ACTIVE_BUILD_KEY])?.cacheKey;
+              return { ok: true, apkPath: args.apkPath ?? '' };
+            },
+          });
+          expect((await h.run()).ok).toBe(true);
+        } finally {
+          progress.clear();
+        }
+      },
+      { write: () => {} },
+    );
+    expect(installing).toBe(CACHE_KEY);
   });
 
   test('hands the resolved ccache environment to Gradle and reports its counts', async () => {
@@ -2899,6 +2926,7 @@ describe('the other refusals', () => {
       output: () => {},
       deviceSetup: () => {},
       deviceSetupKnown: () => undefined,
+      cacheEntry: () => {},
       activity: () => {},
       waitingOn: () => {},
       estimate: () => {},
@@ -7272,6 +7300,7 @@ describe('run statistics', () => {
       output: () => {},
       deviceSetup: () => {},
       deviceSetupKnown: () => undefined,
+      cacheEntry: () => {},
       activity: () => {},
       waitingOn: () => {},
       estimate: () => {},
@@ -7300,6 +7329,7 @@ describe('run statistics', () => {
       output: () => {},
       deviceSetup: (setup: unknown) => seen.push(setup),
       deviceSetupKnown: () => undefined,
+      cacheEntry: () => {},
       activity: () => {},
       waitingOn: () => {},
       estimate: () => {},

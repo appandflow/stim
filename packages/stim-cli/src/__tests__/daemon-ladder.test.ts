@@ -75,6 +75,8 @@ import { writeCacheFile } from '../cache-file.ts';
 import { getProject, loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
+import { startBuildProgress } from '../engine/build-progress.ts';
+import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { serveShareList, shareRow } from './_share-list-server.ts';
 import * as archive from '../archive.ts';
 import { testContext } from './_context.ts';
@@ -1028,6 +1030,36 @@ describe('the pressure ladder', () => {
       [3, 'empty-cache', 'done'],
     ]);
     expect(deleted).toEqual([]);
+  });
+
+  test.each([
+    ['keeps', true],
+    ['deletes', false],
+  ])('at critical it %s the cache entry an unrecorded run names while its claim is live: %s', async (_, live) => {
+    const { root } = workspace('running', 0, 'Booted');
+    const attempt = tryAcquireClaim({
+      root: join(home, 'native-run.lock'),
+      mode: 'exclusive',
+      label: 'native-run lock',
+    });
+    if (!attempt.acquired) throw new Error('claim not acquired');
+    const progress = startBuildProgress({ root, platform: 'ios', slot: 'default', claim: attempt.acquired });
+    try {
+      progress.cacheEntry('running-key');
+      if (!live) releaseClaim(attempt.acquired);
+      caches('running-key');
+
+      await runLadder(
+        input(true, async () => pressure('critical')),
+        pressure('critical'),
+      );
+
+      expect(existsSync(join(buildCache(), 'ios', 'running-key'))).toBe(live);
+      expect(existsSync(join(buildCache(), 'ios', 'unused'))).toBe(false);
+    } finally {
+      progress.clear();
+      if (live) releaseClaim(attempt.acquired);
+    }
   });
 
   async function cargoApp(name = 'rust-app') {

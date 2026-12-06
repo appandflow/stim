@@ -75,6 +75,8 @@ export interface ActiveBuildRecord {
   loadPerCore?: number;
   /** When the run's first owned-device boot started, and the load per core then. */
   boot?: { startedAt: string; loadPerCore: number };
+  /** The build cache key of the app the run installs, once acquired; cleanup keeps that entry while the run's claim is not stale. */
+  cacheKey?: string;
 }
 
 /**
@@ -116,6 +118,8 @@ export interface BuildProgress {
   waitingFor(info: BuildWaitingFor | null, kind?: BuildWaitingFor['kind']): void;
   /** Records that the run's owned-device boot starts now; a later boot of the same run keeps the first. */
   bootStarted(): void;
+  /** Records the build cache key of the app the run acquired; null or undefined when the app has no cache entry. */
+  cacheEntry(key: string | null | undefined): void;
   /** Reads one record the run writes to its build log, for the native tool's progress. */
   output(record: unknown): void;
   durations(): Record<string, number>;
@@ -152,6 +156,7 @@ export const NO_BUILD_PROGRESS: BuildProgress = {
   waitingOn: () => {},
   waitingFor: () => {},
   bootStarted: () => {},
+  cacheEntry: () => {},
   output: () => {},
   durations: () => ({}),
   phase: () => null,
@@ -405,6 +410,12 @@ export function startBuildProgress({
     bootStarted() {
       if (record.boot) return;
       record.boot = { startedAt: new Date(now()).toISOString(), loadPerCore: load() };
+      write();
+    },
+    cacheEntry(key) {
+      if (record.cacheKey === (key || undefined)) return;
+      if (key) record.cacheKey = key;
+      else delete record.cacheKey;
       write();
     },
     waitingOn(holder) {
@@ -685,6 +696,7 @@ export function parseActiveBuild(value: unknown): ActiveBuildRecord | null {
     ...(activity ? { activity } : {}),
     ...(isLoad(record.loadPerCore) ? { loadPerCore: record.loadPerCore } : {}),
     ...(boot ? { boot } : {}),
+    ...(typeof record.cacheKey === 'string' ? { cacheKey: record.cacheKey } : {}),
     claim: {
       root: claim.root,
       path: typeof claim.path === 'string' ? claim.path : '',

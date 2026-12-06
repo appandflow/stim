@@ -1415,6 +1415,7 @@ async function runIos(
         appPath: artifact.path,
         bundleId: artifact.bundleId,
       };
+      progress.cacheEntry(acquiredBuild.cacheKey);
       compilationCache = artifact.cache.compilation;
       if (hostedTarget)
         return await finishHostedIosRun({

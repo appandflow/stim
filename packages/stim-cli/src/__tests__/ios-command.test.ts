@@ -3062,6 +3062,25 @@ describe('single-flight builds', () => {
   });
 });
 
+describe('the cache entry a run installs', () => {
+  test('the active record names it while the app installs, before the run records its build', async () => {
+    reserve();
+    let installing: string | undefined;
+    await run(
+      {},
+      {
+        installIosApp: async () => {
+          installing = parseActiveBuild(readWorkspaceState(root)?.[ACTIVE_BUILD_KEY])?.cacheKey;
+          return { ok: true };
+        },
+      },
+    );
+    const recorded = readWorkspaceState(root)?.lastBuild?.cacheKey;
+    expect(recorded).toEqual(expect.any(String));
+    expect(installing).toBe(recorded);
+  });
+});
+
 describe('pods', () => {
   test("status reports the first lookup's miss as provisional while pods install, and the final miss at compile", async () => {
     reserve();
