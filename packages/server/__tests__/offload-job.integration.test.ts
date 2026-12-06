@@ -131,11 +131,12 @@ async function testWorker(): Promise<{ endpoint: Endpoint; credential: MachineCr
   return { endpoint, credential, machine };
 }
 
-/** A git checkout with a package.json and no lockfile, so the worker installs nothing. */
-function checkout(): string {
+/** A git checkout with a package.json and, unless `files` adds one, no lockfile, so the worker installs nothing. */
+function checkout(files: Record<string, unknown> = {}): string {
   const app = join(home, 'app');
   mkdirSync(app);
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'app', private: true }));
+  for (const [name, value] of Object.entries({ 'package.json': { name: 'app', private: true }, ...files }))
+    writeFileSync(join(app, name), JSON.stringify(value));
   execFileSync('git', ['init', '-q'], { cwd: app });
   execFileSync('git', ['add', '.'], { cwd: app });
   return app;
@@ -322,6 +323,17 @@ test('an offload-test job needs the test approval, and a test record starts no b
     code: 'forbidden',
     failure: expect.stringContaining('test access'),
   });
+  expect(await builder.startJob('offload-build', 'app', false)).toBeNull();
+  expect(
+    await builder.request('test.start', {
+      repo: 'app',
+      dir: '',
+      argv: ['true'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    }),
+  ).toMatchObject({ error: { code: 'unknown-method' } });
   builder.close();
   revokeDevice(readBuildClients()[0]?.id ?? '');
   const tester = await BuildConnection.open(endpoint, credential.serverKey ?? '', 5000, 'test');
@@ -343,17 +355,40 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     const { exited } = stimTest(
       app,
       machine,
-      "console.log('out-line', require('node:path').basename(process.cwd())); console.error('err-line'); process.exit(3)",
+      "process.stdout.write('x'.repeat(300000) + '\\n'); console.log('out-line', require('node:path').basename(process.cwd())); console.error('err-line'); process.exitCode = 3",
     );
     const { code, stdout, stderr } = await exited;
     expect({ code, stdout, stderr }).toMatchObject({
       code: 3,
-      stdout: expect.stringContaining('out-line src'),
+      stdout: expect.stringContaining(`${'x'.repeat(300000)}\nout-line src`),
       stderr: expect.stringContaining('err-line'),
     });
     expect(stderr).toContain(`running on ${machine}`);
     await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+  }, 180_000);
+
+  test('a run whose dependency install fails there runs here under remote, and is refused for a named machine', async () => {
+    const { machine } = await testWorker();
+    const app = checkout({
+      'package.json': { name: 'app', private: true, dependencies: { 'left-pad': '1.3.0' } },
+      'package-lock.json': { name: 'app', lockfileVersion: 3, requires: true, packages: { '': { name: 'app' } } },
+    });
+    writeFileSync(
+      join(home, 'config.json'),
+      JSON.stringify({
+        server: { maxLoadPerCore: 1000 },
+        concurrency: { maxTests: 2 },
+        remote: { machines: [machine] },
+      }),
+    );
+    const script = "console.log('out-line', require('node:path').basename(process.cwd())); process.exit(3)";
+    const fellBack = await stimTest(app, 'remote', script).exited;
+    expect(fellBack).toMatchObject({ code: 3, stdout: expect.stringContaining('out-line app') });
+    expect(fellBack.stderr).toMatch(/deps-failed.*running here/);
+    const refused = await stimTest(app, machine, script).exited;
+    expect(refused).toMatchObject({ code: 1, stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
+    expect(refused.stdout).not.toContain('out-line');
   }, 180_000);
 
   test('an interrupt stops the remote run and frees its test slot there', async () => {
