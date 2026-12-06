@@ -74,8 +74,8 @@ export interface OffloadJobsOptions {
   /** The environment jobs start with, read at each start so they see tools installed since. */
   env: () => NodeJS.ProcessEnv;
   limits: BuildLimits;
-  /** Called before each job starts: why it cannot start now, or null. */
-  admit: (client: string) => Pick<ProtocolError, 'message' | 'reason'> | null;
+  /** Called before each job of `kind` starts: why it cannot start now, or null. */
+  admit: (client: string, kind: OffloadJobKind) => Pick<ProtocolError, 'message' | 'reason'> | null;
   /** Called after the last job of `client` exits. */
   idle: (client: string) => void;
   /**
@@ -123,14 +123,14 @@ export class OffloadJobs {
     return this.options.env().STIM_ENGINE_ROOT || join(homedir(), '.stim', 'engine');
   }
 
-  /** The repositories the running jobs use, by client. */
-  live(): { client: string; repo: string }[] {
-    return [...this.jobs.values()].map(({ client, repo }) => ({ client, repo }));
+  /** The repositories the running jobs use, by client and kind. */
+  live(): { client: string; repo: string; kind: OffloadJobKind }[] {
+    return [...this.jobs.values()].map(({ client, repo, kind }) => ({ client, repo, kind }));
   }
 
-  /** The `offload-build` jobs running now. */
-  running(): number {
-    return [...this.jobs.values()].filter((job) => job.kind === 'offload-build').length;
+  /** The `offload-build` jobs running now, or the `offload-test` jobs with `kind`. */
+  running(kind: OffloadJobKind = 'offload-build'): number {
+    return [...this.jobs.values()].filter((job) => job.kind === kind).length;
   }
 
   /** Whether `socket` belongs to a job now; its messages then go to {@link deliver}. */
@@ -209,7 +209,7 @@ export class OffloadJobs {
       return refused('bad-request', 'job.start needs kind, stim, a 12-hex build and repo, or attach.');
     const kind = params.kind as OffloadJobKind;
     const { stim, build, repo } = params;
-    const why = this.refusal(client);
+    const why = this.refusal(client, kind);
     if (why) return refused('build-busy', why.message, why.reason);
     let entry = this.entry(build);
     if (entry && typeof entry !== 'string') this.recordUse(build, stim);
@@ -250,7 +250,7 @@ export class OffloadJobs {
       if (!entry) return refused('job-refused', this.cannotInstall(stim, 'the installed build is gone'));
     }
     if (typeof entry === 'string') return refused('job-refused', entry);
-    const late = this.refusal(client);
+    const late = this.refusal(client, kind);
     if (late) return refused('build-busy', late.message, late.reason);
     if (socket.readyState !== socket.OPEN) return refused('build-refused', 'The connection closed.');
     const job = this.spawn(kind, client, repo, entry);
@@ -276,8 +276,10 @@ export class OffloadJobs {
     } catch {}
   }
 
-  private refusal(client: JobClient): Pick<ProtocolError, 'message' | 'reason'> | null {
-    return this.closed ? { message: 'This machine is stopping.', reason: 'draining' } : this.options.admit(client.id);
+  private refusal(client: JobClient, kind: OffloadJobKind): Pick<ProtocolError, 'message' | 'reason'> | null {
+    return this.closed
+      ? { message: 'This machine is stopping.', reason: 'draining' }
+      : this.options.admit(client.id, kind);
   }
 
   private cannotInstall(stim: string, failure: string): string {

@@ -30,6 +30,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { loadavg } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip } from 'node:zlib';
@@ -60,6 +61,14 @@ import { stripAnsi } from '../../process-output.ts';
 import { resolveBundleExtras, stageBundle } from '../../macos/stage.ts';
 import { manifestDigest } from '../../offload/manifest.ts';
 import { pathNodeVersion, projectNodeLine, unmetNodePin, withProjectNode } from '../../stimd/metro/project-node.ts';
+import {
+  configuredWorkers,
+  packageScripts,
+  planTestRun,
+  testWorkerCount,
+  vitestVersionFor,
+  type PackageManager,
+} from '../../engine/test-run.ts';
 import { logLines, parseNdjsonText, type NdjsonWriter } from '../../ndjson.ts';
 import type { Optimizations } from '../../optimizations.ts';
 import { isReleaseConfiguration, podAction } from '../../commands/ios/support.ts';
@@ -483,8 +492,11 @@ function initializeMirror(src: string, { run, hasGitDir, head }: ReturnType<type
   }
 }
 
+/** The fields of a job that preparing its mirror reads: a build's, or a test run's with no native inputs. */
+type MirrorJob = Pick<WorkerJob, 'area' | 'blobs' | 'manifest' | 'native' | 'plugin' | 'project'>;
+
 async function materialize(
-  job: WorkerJob,
+  job: MirrorJob,
   src: string,
   runGit: ReturnType<typeof mirrorGit>['run'],
 ): Promise<{ written: number; removed: number; record: MirrorRecord }> {
@@ -613,7 +625,7 @@ async function materialize(
 }
 
 // @ref LLP 0009#repository-ownership-and-cleanup -- only mirror file operations and private Git run here
-async function prepareMirror(job: WorkerJob, checkout: string) {
+async function prepareMirror(job: MirrorJob, checkout: string) {
   try {
     cancelled.signal.throwIfAborted();
     if (process.platform !== 'win32') ensureCheckout(job.area, checkout, job);
@@ -775,7 +787,7 @@ function useXcodeNode(iosDir: string): void {
 }
 
 /** Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. */
-async function ensureDependencies(job: WorkerJob, src: string): Promise<void> {
+async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src: string): Promise<void> {
   const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
   if (!install) return;
   const { command, args, digest, lockfile } = install;
@@ -806,6 +818,8 @@ async function ensureDependencies(job: WorkerJob, src: string): Promise<void> {
 
 /** The labels of the simulators offloaded builds create and delete, which another build must not borrow. */
 const JOB_SIMULATOR = /^stim-(?:build|exact)-/;
+
+const OUTPUT_DRAIN_MS = 1000;
 
 /**
  * Names the simulator `xcodebuild` builds for on `runtime`. The generic simulator destination compiles arm64 and
@@ -2029,6 +2043,82 @@ async function compileAndroid(
  * query: `offer [ruby]`, `offer-native-xcode`, `offer-native-gradle`, `native-gradle-artifact`, `swiftpm-artifact` or
  * `build`, each reading its input from stdin and writing JSON lines to stdout.
  */
+/** What the job host hands a test run's worker on stdin: the synced checkout, the run, and the host's sizing inputs. */
+interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest'> {
+  dir: string;
+  argv: string[];
+  script: string | null;
+  manager: PackageManager;
+  extra: string[];
+  cores: number;
+  slots: number;
+  fixed: number;
+}
+
+/**
+ * Mirrors the checkout, installs its dependencies, sizes the runner to this machine as `stim test` does, and runs the
+ * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
+ */
+async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
+  const failed = (code: string, message: string) => ({ ok: false, code, message });
+  const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'));
+  if (prepared.problem) return failed(prepared.problem.code, prepared.problem.message);
+  const { src, realSrc, realRoot: root, mirrored } = prepared;
+  note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);
+  const node = withProjectNode(root, process.env, { top: realSrc });
+  if (node.pinned) process.env.PATH = node.env.PATH;
+  note(
+    'deps',
+    node.pinned ? projectNodeLine(node.pinned) : `Node ${pathNodeVersion(process.env) ?? 'unknown'} on PATH`,
+  );
+  try {
+    await ensureDependencies({ area: job.area, project: job.dir }, src);
+  } catch (error) {
+    return failed(
+      'deps-failed',
+      [(error as Error).message, unmetNodePin(root, process.env, { top: realSrc })].filter(Boolean).join(' '),
+    );
+  }
+  const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
+  const workers = testWorkerCount({ cores: job.cores, slots: job.slots, load1, fixed: job.fixed });
+  const plan = planTestRun({
+    argv: job.argv,
+    workers,
+    script: job.script,
+    manager: job.manager,
+    extra: job.extra,
+    configured: configuredWorkers(root),
+    scripts: packageScripts(root),
+    vitestVersion: vitestVersionFor(job.argv, root, (file) =>
+      getExecutor().findExecutable(file, { env: process.env, cwd: root }),
+    ),
+    nodeOptions: process.env.NODE_OPTIONS,
+  });
+  const basis = `${job.cores} cores, ${job.slots} test slot${job.slots === 1 ? '' : 's'}, load ${load1}`;
+  note(
+    'test',
+    plan.applied
+      ? `${workers} workers (${job.fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
+      : `no worker count passed: ${plan.skipped}`,
+  );
+  const [file = '', ...args] = plan.argv;
+  const child = getExecutor().spawn(file, args, { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
+    emit({ type: 'output', stream, data: chunk.toString('base64') });
+  child.stdout?.on('data', relay('stdout'));
+  child.stderr?.on('data', relay('stderr'));
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+    child.once('error', (error) => {
+      relay('stderr')(Buffer.from(`${basename(file)} could not start: ${error.message}\n`));
+      resolve({ code: 127, signal: null });
+    });
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, OUTPUT_DRAIN_MS).unref())]);
+  return { ok: true, ...exit };
+}
+
 export async function runOffloadWorker(mode: string | undefined, arg?: string): Promise<void> {
   cancelled = new AbortController();
   resultWritten = false;
@@ -2108,6 +2198,11 @@ async function workerMode(mode: string | undefined, arg?: string): Promise<void>
     );
     return emit({ identity });
   }
+  if (mode === 'test') {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+    return emitResult(await runTestJob(JSON.parse(Buffer.concat(chunks).toString('utf8')) as TestWorkerJob));
+  }
   if (mode === 'build') {
     const chunks: Buffer[] = [];
     for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
@@ -2132,7 +2227,7 @@ async function workerMode(mode: string | undefined, arg?: string): Promise<void>
     }
   }
   process.stderr.write(
-    'usage: stim __job offload-worker offer | offer-native-xcode | offer-native-gradle | native-gradle-artifact | swiftpm-artifact | build < job.json\n',
+    'usage: stim __job offload-worker offer | offer-native-xcode | offer-native-gradle | native-gradle-artifact | swiftpm-artifact | build | test < job.json\n',
   );
   process.exitCode = 2;
 }

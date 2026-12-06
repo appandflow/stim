@@ -5,6 +5,7 @@ import { isJsonObject } from '@stim-cli/core/state';
 import { appendAudit, type BuildLimits } from '@stim-cli/server/build';
 import { BuildHost } from './host.ts';
 import type { CancelReason } from './job-record.ts';
+import { TestRuns } from './test-host.ts';
 
 /** What stimd tells an offload job in `STIM_JOB_SPEC`: the client it serves and the worker's build limits. */
 export interface OffloadJobSpec {
@@ -20,7 +21,8 @@ type Answer = { result: unknown } | { error: ProtocolError };
 
 /**
  * Serves one client's offload methods over stdin and stdout, one Noise message per frame, until stdin ends or SIGTERM:
- * `offload-build` every method of {@link OFFLOAD_JOB_METHODS}, `offload-probe` only `build.offer`. `worker` is the
+ * `offload-build` the `build.*` methods of {@link OFFLOAD_JOB_METHODS}, `offload-probe` only `build.offer`, and
+ * `offload-test` `build.sync` and the `test.*` methods. `worker` is the
  * script and arguments that start the offload worker's modes. Resolves the exit code.
  */
 export async function serveOffloadJob(
@@ -63,10 +65,44 @@ export async function serveOffloadJob(
     send: (data: Buffer, options: { binary: boolean }) => write(data, options.binary),
   };
   const session = host.session(spec.client, socket, send);
+  const tests =
+    kind === 'offload-test'
+      ? new TestRuns({
+          host,
+          session,
+          client: spec.client,
+          worker,
+          send,
+          finished: ({ repo, ok, error, durationMs }) =>
+            appendAudit({
+              at: new Date().toISOString(),
+              device: { id: spec.client, name: spec.clientName },
+              action: 'test',
+              workspace: repo,
+              ok,
+              ...(error ? { error } : {}),
+              durationMs,
+            }),
+        })
+      : null;
+  const unknown = (method: string): Answer => ({
+    error: { code: 'unknown-method', message: `Unknown method ${method}.` },
+  });
   const answer = async (method: string, params: unknown): Promise<Answer> => {
+    if (tests) {
+      if (method === 'build.sync') return session.sync(params);
+      if (method === 'test.offer') return tests.offer(params);
+      if (method === 'test.start') return tests.start(params);
+      if (method === 'test.cancel') return tests.cancel(params);
+      return unknown(method);
+    }
     if (method === 'build.offer') return host.offer(spec.client, params, session.signal);
-    if (kind === 'offload-probe' || !(OFFLOAD_JOB_METHODS as readonly string[]).includes(method))
-      return { error: { code: 'unknown-method', message: `Unknown method ${method}.` } };
+    if (
+      kind === 'offload-probe' ||
+      method.startsWith('test.') ||
+      !(OFFLOAD_JOB_METHODS as readonly string[]).includes(method)
+    )
+      return unknown(method);
     if (method === 'build.sync') return session.sync(params);
     if (method === 'build.fingerprint') return session.fingerprint(params);
     if (method === 'build.start') return session.start(params);
@@ -125,6 +161,7 @@ export async function serveOffloadJob(
     stop.addEventListener('abort', () => end(0, 'job-stopped'), { once: true });
   });
   await ended;
+  await tests?.close(reason);
   session.close(reason);
   await host.close(reason);
   return code;

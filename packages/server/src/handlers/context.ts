@@ -315,6 +315,7 @@ export interface ConnectionContext {
   readonly readApprovals: () => Registries | null;
   readonly approved: () => Registries;
   readonly buildAllowed: (session: Pick<PairedDevice, 'id'>) => boolean;
+  readonly testAllowed: (session: Pick<PairedDevice, 'id'>) => boolean;
   readonly running: Set<() => Promise<void>>;
   readonly cancelling: Pending;
   readonly logLimits: LogLimits;
