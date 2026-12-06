@@ -114,7 +114,7 @@
     },
     "test": {
       "as": 283,
-      "nonNull": 401
+      "nonNull": 400
     }
   },
   "packages/stim-cli": {
