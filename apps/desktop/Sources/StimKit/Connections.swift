@@ -7,6 +7,7 @@ public enum ConnectionAccess: String, CaseIterable, Sendable {
   case build
   case runDevices = "run-devices"
   case test
+  case settings
   case shareLink = "share-link"
 
   public var title: String {
@@ -16,6 +17,7 @@ public enum ConnectionAccess: String, CaseIterable, Sendable {
     case .build: return "Build"
     case .runDevices: return "Run devices"
     case .test: return "Test"
+    case .settings: return "Settings"
     case .shareLink: return "Share link"
     }
   }
@@ -24,11 +26,11 @@ public enum ConnectionAccess: String, CaseIterable, Sendable {
   public var tone: Tone {
     switch self {
     case .build, .runDevices, .test: return .warning
-    case .view, .control, .shareLink: return .neutral
+    case .view, .control, .settings, .shareLink: return .neutral
     }
   }
 
-  /// The level a stim-server capability grants: `read`, `control`, `build`, `device-host` or `test`.
+  /// The level a stim-server capability grants: `read`, `control`, `build`, `device-host`, `test` or `settings`.
   public init?(capability: String) {
     switch capability {
     case "read": self = .view
@@ -36,6 +38,7 @@ public enum ConnectionAccess: String, CaseIterable, Sendable {
     case "build": self = .build
     case "device-host": self = .runDevices
     case "test": self = .test
+    case "settings": self = .settings
     default: return nil
     }
   }
