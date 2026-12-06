@@ -31,6 +31,8 @@ const refusal = (code: ErrorCode, message: string, reason?: ProtocolError['reaso
   error: { code, message, ...(reason ? { reason } : {}) },
 });
 
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 const MANAGERS = new Set(['pnpm', 'yarn', 'bun', 'npm']);
 const GROUP_POLL_MS = 200;
 
@@ -131,7 +133,7 @@ export class TestRuns {
       }
       claim = attempt.acquired;
     } catch (error) {
-      return refusal('build-refused', (error as Error).message);
+      return refusal('build-refused', errorMessage(error));
     }
     const slots = testSlotLimit().max;
     let slot: ClaimHandle | null = null;
@@ -150,7 +152,7 @@ export class TestRuns {
     } catch (error) {
       if (slot) releaseClaim(slot);
       releaseClaim(claim);
-      return refusal('build-refused', (error as Error).message);
+      return refusal('build-refused', errorMessage(error));
     }
     const releaseClaims = () => [slot ? releaseClaim(slot) : true, releaseClaim(claim)].every(Boolean);
     let child: ChildProcess;
@@ -163,7 +165,7 @@ export class TestRuns {
       });
     } catch (error) {
       releaseClaims();
-      return refusal('build-refused', (error as Error).message);
+      return refusal('build-refused', errorMessage(error));
     }
     child.stdin?.on('error', () => {});
     child.stdin?.end(
@@ -207,31 +209,32 @@ export class TestRuns {
     };
     const timeout = setTimeout(() => cancel('timeout'), host.limits.timeoutMs);
     let result: Record<string, unknown> | null = null;
-    createInterface({ input: child.stdout!, crlfDelay: Infinity }).on('line', (line) => {
-      let value: unknown;
-      try {
-        value = JSON.parse(line);
-      } catch {
-        return;
-      }
-      if (!isJsonObject(value)) return;
-      if (value.type === 'output' && (value.stream === 'stdout' || value.stream === 'stderr'))
-        send({ event: 'test.output', job: id, stream: value.stream, data: String(value.data) });
-      else if (value.type === 'phase' && typeof value.phase === 'string' && typeof value.msg === 'string')
-        send({ event: 'build.progress', job: id, phase: value.phase, msg: value.msg });
-      else if (value.type === 'result') result = value;
-    });
+    if (child.stdout)
+      createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', (line) => {
+        let value: unknown;
+        try {
+          value = JSON.parse(line);
+        } catch {
+          return;
+        }
+        if (!isJsonObject(value)) return;
+        if (value.type === 'output' && (value.stream === 'stdout' || value.stream === 'stderr'))
+          send({ event: 'test.output', job: id, stream: value.stream, data: String(value.data) });
+        else if (value.type === 'phase' && typeof value.phase === 'string' && typeof value.msg === 'string')
+          send({ event: 'build.progress', job: id, phase: value.phase, msg: value.msg });
+        else if (value.type === 'result') result = value;
+      });
     const done = new Promise<void>((resolve) => {
       child.on('error', () => {});
       child.on('close', async (code, signal) => {
         clearTimeout(timeout);
         jobLog.log('test.job.exit', { job: id, code, signal, stderrTail: stderrTail() });
-        if (pid !== undefined && processGroupAlive(pid)) cancel('group-outlived-worker');
+        const groupAlive = () => pid !== undefined && processGroupAlive(pid);
+        if (groupAlive()) cancel('group-outlived-worker');
         const deadline = Date.now() + 2 * host.limits.killGraceMs;
-        while (pid !== undefined && processGroupAlive(pid) && Date.now() < deadline)
-          await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
+        while (groupAlive() && Date.now() < deadline) await new Promise((wake) => setTimeout(wake, GROUP_POLL_MS));
         if (killTimer) clearTimeout(killTimer);
-        const gone = pid === undefined || !processGroupAlive(pid);
+        const gone = !groupAlive();
         const released = gone && releaseClaims();
         const ran: Record<string, unknown> | null = result;
         const exit: TestExitEvent =

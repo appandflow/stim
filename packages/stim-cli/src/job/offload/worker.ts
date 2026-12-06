@@ -2055,14 +2055,15 @@ interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest'> {
   fixed: number;
 }
 
+const testFailure = (code: string, message: string) => ({ ok: false, code, message });
+
 /**
  * Mirrors the checkout, installs its dependencies, sizes the runner to this machine as `stim test` does, and runs the
  * command in this worker's process group. Its output goes out as `output` lines, its exit as the result.
  */
 async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> {
-  const failed = (code: string, message: string) => ({ ok: false, code, message });
   const prepared = await prepareMirror({ ...job, project: job.dir }, join(job.area, 'src'));
-  if (prepared.problem) return failed(prepared.problem.code, prepared.problem.message);
+  if (prepared.problem) return testFailure(prepared.problem.code, prepared.problem.message);
   const { src, realSrc, realRoot: root, mirrored } = prepared;
   note('sync', `${job.manifest.length} files, ${mirrored.written} written, ${mirrored.removed} removed`);
   const node = withProjectNode(root, process.env, { top: realSrc });
@@ -2074,9 +2075,11 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   try {
     await ensureDependencies({ area: job.area, project: job.dir }, src);
   } catch (error) {
-    return failed(
+    return testFailure(
       'deps-failed',
-      [(error as Error).message, unmetNodePin(root, process.env, { top: realSrc })].filter(Boolean).join(' '),
+      [error instanceof Error ? error.message : String(error), unmetNodePin(root, process.env, { top: realSrc })]
+        .filter(Boolean)
+        .join(' '),
     );
   }
   const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
@@ -2200,8 +2203,9 @@ async function workerMode(mode: string | undefined, arg?: string): Promise<void>
   }
   if (mode === 'test') {
     const chunks: Buffer[] = [];
-    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-    return emitResult(await runTestJob(JSON.parse(Buffer.concat(chunks).toString('utf8')) as TestWorkerJob));
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const job: TestWorkerJob = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return emitResult(await runTestJob(job));
   }
   if (mode === 'build') {
     const chunks: Buffer[] = [];

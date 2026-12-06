@@ -172,7 +172,62 @@ where Stim sees the whole `node --test` command. The refusal of other kinds,
 the `--list` payload and the `node --test` rules are proposals in the pull
 request, not quoted decisions.
 
+## Test runs on a worker
+
+`stim test --remote-test <local|auto|remote|remote-only|machine>` decides
+where a run goes; the default is `auto`. With `auto` a run stays on this
+machine unless the machine is loaded: every `concurrency.maxTests` slot is
+taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`.
+An unloaded `auto` run makes no network call. A loaded run, and every
+`remote` run, asks the machines in `remote.machines` order whose credential
+pins the machine's server key, and the first that takes it runs it. When none
+does, the run comes back here with a stderr line naming why. `remote-only` and
+a machine name never run here and refuse with `STIM_OFFLOAD_REFUSED` instead.
+A run nested in another `stim test` run, or in a workspace that runs
+services, stays here, since the outer slot and the service env exist only on
+this machine; `remote-only` and a machine name refuse it.
+
+The worker serves the run as the `offload-test` job kind, which needs its
+`test` approval: a build approval alone is refused, and a test record cannot
+start an `offload-build` or `offload-probe` job. stimd stops a running job
+only when its client loses the approval of that job's kind. The job answers
+`build.sync` and `test.offer`, `test.start` and `test.cancel`. It syncs the
+checkout the way a build does, tracked and untracked files without gitignored
+ones and without signing files, into an area under the test record's own
+folder in `server.workerRoot`. It takes one of the worker's own test slots and
+the area's exclusive claim, installs dependencies with the build's
+frozen-lockfile install, sizes the runner to the worker the way a local run
+is sized, and runs the whole command in the worker's process group. Its
+stdout and stderr stream back as `test.output` events and its exit status as
+`test.exit`, which the job sends only after the output closed. The claims are
+released only once that group is empty. `busy.tests` in `/health` counts these
+runs. Revoking the approval leaves the areas, which age out with build areas.
+
+A run the worker refused before the command started falls back here as
+above; once the command started, the client never runs it again here. A lost
+connection reports and exits 1. Ctrl-C sends `test.cancel` and waits for the
+exit, so the worker's slot and claim settle first. Every remote run prints
+that gitignored files, such as build output and `.env`, stay on this machine,
+and names `--remote-test local`; Stim cannot tell whether a suite reads them.
+
+Maintainer decision: "Auto when loaded (Recommended)", 2026-11-12, in answer
+to where `stim test` should run by default
+([#5529](https://github.com/appandflow/stim/issues/5529#issuecomment-6834426069)).
+
+Maintainer decision: "Use ur recs for test", 2026-11-12, accepting the
+coordinator's recommendations of the flag name `--remote-test`, separate
+worker folders for tests and no environment forwarding
+([#5529](https://github.com/appandflow/stim/issues/5529#issuecomment-6834426069)).
+
+[#5941](https://github.com/appandflow/stim/issues/5941) scopes the first
+version to one whole command on one worker, with output streamed back and the
+exit status returned; sharding and result caching come later. The meaning of
+loaded, the candidate list, the fallback rules, the nested and services rules
+and the reuse of the build job timeout are proposals in the pull request, not
+quoted decisions.
+
 ## Code
 
 - [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts) and [its runner plan](../packages/stim-cli/src/engine/test-run.ts).
+- [The remote run](../packages/stim-cli/src/offload/test-client.ts) and [the worker's job](../packages/stim-cli/src/job/offload/test-host.ts).
 - [Test records](../packages/server/src/registry.ts), [approval](../packages/server/src/setup.ts), [hello](../packages/server/src/handlers/hello.ts) and [listing](../packages/server/src/cli.ts).

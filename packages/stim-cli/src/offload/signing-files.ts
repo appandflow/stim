@@ -137,3 +137,12 @@ export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): P
     refusal: null,
   };
 }
+
+/** What a test offload of `paths` leaves out: every Android keystore `isSigningKeystore` names and every Apple signing file. */
+// @ref LLP 0009#signing-stays-with-the-client -- a test run needs no signing material
+export async function testSyncPlan(_repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {
+  return {
+    omit: new Set(paths.filter((path) => isSigningKeystore(path) || APPLE_SIGNING_FILE.test(path))),
+    refusal: null,
+  };
+}

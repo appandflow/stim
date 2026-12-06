@@ -66,7 +66,7 @@ export type Access = 'build' | 'device-host';
  * contact with the setup ticket the worker's `stim setup` approved. Both use this machine's client key.
  */
 export type MachineAuth =
-  | { access: Access; serverKey: string }
+  | { access: Access | 'test'; serverKey: string }
   | {
       access: Access;
       ticket: string;

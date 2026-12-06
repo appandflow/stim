@@ -19,6 +19,10 @@ export const JOB_BAD_REQUEST = 64;
 
 type Answer = { result: unknown } | { error: ProtocolError };
 
+const unknownMethod = (method: string): Answer => ({
+  error: { code: 'unknown-method', message: `Unknown method ${method}.` },
+});
+
 /**
  * Serves one client's offload methods over stdin and stdout, one Noise message per frame, until stdin ends or SIGTERM:
  * `offload-build` the `build.*` methods of {@link OFFLOAD_JOB_METHODS}, `offload-probe` only `build.offer`, and
@@ -85,16 +89,13 @@ export async function serveOffloadJob(
             }),
         })
       : null;
-  const unknown = (method: string): Answer => ({
-    error: { code: 'unknown-method', message: `Unknown method ${method}.` },
-  });
   const answer = async (method: string, params: unknown): Promise<Answer> => {
     if (tests) {
       if (method === 'build.sync') return session.sync(params);
       if (method === 'test.offer') return tests.offer(params);
       if (method === 'test.start') return tests.start(params);
       if (method === 'test.cancel') return tests.cancel(params);
-      return unknown(method);
+      return unknownMethod(method);
     }
     if (method === 'build.offer') return host.offer(spec.client, params, session.signal);
     if (
@@ -102,7 +103,7 @@ export async function serveOffloadJob(
       method.startsWith('test.') ||
       !(OFFLOAD_JOB_METHODS as readonly string[]).includes(method)
     )
-      return unknown(method);
+      return unknownMethod(method);
     if (method === 'build.sync') return session.sync(params);
     if (method === 'build.fingerprint') return session.fingerprint(params);
     if (method === 'build.start') return session.start(params);
