@@ -26,6 +26,7 @@ import {
   readBuildClients,
   readDeviceHostClients,
   readTestClients,
+  readSettingsClients,
   readDevices,
   readUnreadable,
   watchClientRegistries,
@@ -288,7 +289,7 @@ const RECONCILE_MS = 60_000;
 
 /**
  * Loads the Tailscale transport once this machine uses the tailnet: while the tailnet marker exists, when the running
- * service recorded a `tailscale serve` route, and when a build, device-host or test client is approved while the tailscale
+ * service recorded a `tailscale serve` route, and when a build, device-host, test or settings client is approved while the tailscale
  * command is installed. File events are hints; a check every minute repairs a missed one and retries a failed load.
  */
 async function watchTailnetTriggers(tailnet: Tailnet, label: string | null): Promise<() => void> {
@@ -314,7 +315,10 @@ async function watchTailnetTriggers(tailnet: Tailnet, label: string | null): Pro
     if (hasTailnetMarker()) return void (await tailnet.load('tailnet marker'));
     if ((served ??= await servedRoute())) return void (await tailnet.load('service serve route'));
     if (
-      readBuildClients().length + readDeviceHostClients().length + readTestClients().length &&
+      readBuildClients().length +
+        readDeviceHostClients().length +
+        readTestClients().length +
+        readSettingsClients().length &&
       (await tailnet.binary())
     )
       await tailnet.load('approved clients');
@@ -357,6 +361,7 @@ const SCOPE_TEXT: Record<Scope, string> = {
   build: 'run its project code on this machine to build',
   'device-host': 'request session-owned device hosting on this machine',
   test: 'request managed engine updates',
+  settings: 'write the machine settings of this machine, except gate and sensitive ones',
 };
 
 /**
@@ -404,15 +409,17 @@ export async function pair(
 
 function describe(device: PairedDevice): string {
   const from = `${device.from ?? 'unknown'}, key ${keyFingerprint(Buffer.from(device.publicKey, 'base64url')).slice(0, 12)}`;
-  const scope = device.capabilities.includes('test')
-    ? 'test'
-    : device.capabilities.includes('device-host')
-      ? 'device-host'
-      : device.capabilities.includes('build')
-        ? 'build'
-        : device.capabilities.includes('control')
-          ? 'control'
-          : 'read';
+  const scope = device.capabilities.includes('settings')
+    ? 'settings'
+    : device.capabilities.includes('test')
+      ? 'test'
+      : device.capabilities.includes('device-host')
+        ? 'device-host'
+        : device.capabilities.includes('build')
+          ? 'build'
+          : device.capabilities.includes('control')
+            ? 'control'
+            : 'read';
   return `${device.id}  ${device.name}  ${scope}  from ${from}  paired ${device.pairedAt}  last seen ${device.lastSeenAt ?? 'never'}`;
 }
 
@@ -427,6 +434,7 @@ const KINDS = {
   build: 'build-client',
   'device-host': 'device-host-client',
   test: 'test-client',
+  settings: 'settings-client',
 } as const;
 
 const ACCESS: Record<Capability, string> = {
@@ -435,6 +443,7 @@ const ACCESS: Record<Capability, string> = {
   build: 'build',
   'device-host': 'run-devices',
   test: 'test',
+  settings: 'settings',
 };
 
 function listed(device: PairedDevice, registry: keyof typeof KINDS) {
@@ -606,6 +615,7 @@ export function listPairings(json: boolean): void {
     ...readBuildClients().map((device) => [device, 'build'] as const),
     ...clients.map((device) => [device, 'device-host'] as const),
     ...readTestClients().map((device) => [device, 'test'] as const),
+    ...readSettingsClients().map((device) => [device, 'settings'] as const),
   ];
   const devices = sources.map(([device]) => device);
   let hostedSessions: ReturnType<typeof readHostedSessionRows> = [];

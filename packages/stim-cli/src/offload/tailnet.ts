@@ -59,7 +59,7 @@ const HELLO_TIMEOUT_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 3000;
 const GENERATED_TICKET_MS = 2 * 60 * 60_000 - 60_000;
 
-export type Access = 'build' | 'device-host';
+export type Access = 'build' | 'device-host' | 'settings';
 
 /**
  * How this machine proves itself to a remote stim-server: as a returning client that pins `serverKey`, or on first
@@ -299,6 +299,18 @@ export function sayHello(
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<{ result: Record<string, unknown> } | { error: { code: string; message: string } }> {
+  return sayRequest(socket, 1, 'hello', params, timeoutMs, signal);
+}
+
+/** Sends one request with `id` and resolves its reply; a close before the reply carries the server's refusal code. */
+export function sayRequest(
+  socket: NoiseSocket,
+  id: number,
+  method: string,
+  params: Record<string, unknown>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ result: Record<string, unknown> } | { error: { code: string; message: string } }> {
   return new Promise((resolve) => {
     const done = (reply: { result: Record<string, unknown> } | { error: { code: string; message: string } }) => {
       clearTimeout(timer);
@@ -316,7 +328,7 @@ export function sayHello(
       } catch {
         message = null;
       }
-      if (!isJsonObject(message) || message.id !== 1) return;
+      if (!isJsonObject(message) || message.id !== id) return;
       if (isJsonObject(message.error))
         return done({ error: { code: String(message.error.code), message: String(message.error.message) } });
       done({ result: isJsonObject(message.result) ? message.result : {} });
@@ -325,7 +337,7 @@ export function sayHello(
       done({
         error: {
           code: reason.length ? reason.toString() : 'closed',
-          message: `the connection closed before a hello result (${code}${reason.length ? ` ${reason.toString()}` : ''})`,
+          message: `the connection closed before a ${method} result (${code}${reason.length ? ` ${reason.toString()}` : ''})`,
         },
       });
     const timer = setTimeout(() => done({ error: { code: 'timeout', message: 'no reply in time' } }), timeoutMs);
@@ -333,7 +345,7 @@ export function sayHello(
     signal?.addEventListener('abort', onAbort, { once: true });
     socket.on('message', onMessage);
     socket.on('close', onClose);
-    socket.send(JSON.stringify({ id: 1, method: 'hello', params }));
+    socket.send(JSON.stringify({ id, method, params }));
   });
 }
 
@@ -520,7 +532,7 @@ export interface AccessInput {
   persist: (credential: MachineCredential) => void | Promise<void>;
   fix: boolean;
   deviceName: string;
-  /** The `--build`/`--device-host` flags the printed setup command carries. */
+  /** The `--build`/`--device-host`/`--settings` flags the printed setup command carries. */
   setupFlags: Access[];
   serverVersion: string;
   io: TailnetMachineIo;
@@ -688,6 +700,10 @@ export async function reachMachine(input: AccessInput): Promise<AccessOutcome> {
       const again = await io.hello(input.endpoint, { access, serverKey: sibling });
       if ('result' in again && again.result.capabilities.includes(access))
         return approved(input, again, pending.requestedAt);
+      // A stim-server older than settings approval answers an access it does not know with bad-request. Without a
+      // sibling key an older machine stays pending; the printed setup then updates its server or refuses it.
+      if (access === 'settings' && 'error' in again && again.error.code === 'bad-request')
+        return { state: 'outdated', credential: pending, command, reason: again.error.message };
     }
     if ('error' in reply && (reply.error.code === 'unknown-secret' || reply.error.code === 'forbidden'))
       return {

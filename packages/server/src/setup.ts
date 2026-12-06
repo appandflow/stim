@@ -21,6 +21,7 @@ import {
   readBuildClients,
   readDeviceHostClients,
   readTestClients,
+  readSettingsClients,
   serverDir,
   serverIdentity,
   storeSetupSecret,
@@ -99,6 +100,7 @@ export function parseSetupArgs(args: string[], now: number, ticket: string | und
       build: { type: 'boolean' },
       'device-host': { type: 'boolean' },
       test: { type: 'boolean' },
+      settings: { type: 'boolean' },
       port: { type: 'string' },
       label: { type: 'string' },
       env: { type: 'string', multiple: true },
@@ -111,8 +113,8 @@ export function parseSetupArgs(args: string[], now: number, ticket: string | und
   });
   const secret = ticket ? decodeSecret(ticket) : null;
   if (!secret) throw new SetupRefusal('STIM_SETUP_TICKET takes the 43 base64url characters of the setup ticket.');
-  const capabilities = (['build', 'device-host', 'test'] as const).filter((cap) => values[cap]);
-  if (!capabilities.length) throw new SetupRefusal('setup needs --build, --device-host or --test.');
+  const capabilities = (['build', 'device-host', 'test', 'settings'] as const).filter((cap) => values[cap]);
+  if (!capabilities.length) throw new SetupRefusal('setup needs --build, --device-host, --test or --settings.');
   const expires = values.expires;
   const until = Date.parse(expires ?? '');
   if (
@@ -162,18 +164,20 @@ function selectGrants(
  * Whether setup installs, updates or reuses the server. `protocol` comes from a running server's `/health`; a server
  * that reports none, or one below protocol 2, cannot take a setup ticket. `tests` says whether that `/health` counts
  * test commands: a running server that does not would never turn a `test` ticket into a record, so setup that asks
- * for `test` refuses to reuse it.
+ * for `test` refuses to reuse it. `settings` says the same of `settings` approval, from `/health`'s `settingsWrites`.
  */
 export function setupVersionDecision(
-  current: { version: string; protocol?: number; running: boolean; tests?: boolean } | null,
+  current: { version: string; protocol?: number; running: boolean; tests?: boolean; settings?: boolean } | null,
   desired: string,
   managed: boolean,
   test = false,
-): 'install' | 'update' | 'reuse' | 'too-old' | 'no-test' {
+  settings = false,
+): 'install' | 'update' | 'reuse' | 'too-old' | 'no-test' | 'no-settings' {
   if (current === null) return 'install';
   if (managed && compareVersions(current.version, desired) < 0) return 'update';
   if (current.running && (current.protocol ?? 0) < SETUP_PROTOCOL) return 'too-old';
-  return test && current.running && !current.tests ? 'no-test' : 'reuse';
+  if (test && current.running && !current.tests) return 'no-test';
+  return settings && current.running && !current.settings ? 'no-settings' : 'reuse';
 }
 
 function tailscaleRefusal(install: TailscaleInstall, platform: SetupDeps['platform']): string {
@@ -449,7 +453,7 @@ export function defaultSetupDeps(): SetupDeps {
       const result = await run((await binary()) ?? 'tailscale', args, tailscaleEnv(process.env));
       if (!result.ok) throw new ServiceError(result.stderr.trim());
     },
-    records: () => [...readBuildClients(), ...readDeviceHostClients(), ...readTestClients()],
+    records: () => [...readBuildClients(), ...readDeviceHostClients(), ...readTestClients(), ...readSettingsClients()],
     watchRecords: watchClientRegistries,
     storeSecret: storeSetupSecret,
     dropSecret: dropSetupSecret,
@@ -655,6 +659,7 @@ const CAPABILITY_NOUNS: Record<SetupCapability, string> = {
   build: 'builds',
   'device-host': 'hosted simulators',
   test: 'tests',
+  settings: 'settings writes',
 };
 
 const capabilityNoun = (capability: SetupCapability) => CAPABILITY_NOUNS[capability];
@@ -662,6 +667,10 @@ const capabilityNoun = (capability: SetupCapability) => CAPABILITY_NOUNS[capabil
 const nounList = (capabilities: SetupCapability[]) => capabilities.map(capabilityNoun).join(' or ');
 
 function approvalQuestion(concise: boolean, capability: SetupCapability, here: string): string {
+  if (capability === 'settings')
+    return concise
+      ? `Approve the machine holding this ticket to change the Stim settings of ${here}, except the gate and sensitive ones? [Y/n] `
+      : `Let the machine holding this setup ticket change the Stim settings of ${here}, except the gate and sensitive ones? [Y/n] `;
   if (capability === 'test')
     return concise
       ? `Approve the machine holding this ticket to run any command it sends on ${here}, as this user, with no sandbox? [Y/n] `
@@ -678,6 +687,8 @@ function approvalQuestion(concise: boolean, capability: SetupCapability, here: s
 function approvalExplanation(capability: SetupCapability, here: string): string {
   if (capability === 'build') return `This runs its project code on ${here} to build.`;
   if (capability === 'device-host') return 'This runs its native app code in session-owned simulators on this Mac.';
+  if (capability === 'settings')
+    return `This lets it write the machine settings of ${here}, such as disk and concurrency limits. It never changes approvals, the worker root, network exposure, plugins or sensitive settings.`;
   return `This runs any command that machine sends, such as its tests, on ${here} as this user, with no sandbox: it can read and change this user's files.`;
 }
 
@@ -700,7 +711,7 @@ function printSuccess(
   const { printer, gaps, exit } = concise;
   const machine = output.route.dnsName?.split('.')[0] ?? output.label;
   const client = output.granted[0]?.client.name ?? 'the requesting machine';
-  const names = { build: 'build', 'device-host': 'host simulators', test: 'run tests' };
+  const names = { build: 'build', 'device-host': 'host simulators', test: 'run tests', settings: 'take settings' };
   const what = options.capabilities.map((c) => names[c]).join(' and ');
   if (exit === 0) printer.headline('ok', `${machine} is ready to ${what} for ${client}`);
   else if (exit === 1) printer.headline('failed', 'Setup did not finish');
@@ -731,7 +742,7 @@ function summarizeSetup(
   for (const capability of options.capabilities) {
     if (!output.granted.some((g) => g.capability === capability))
       output.warnings.push(
-        `${capability === 'build' ? 'Builds' : capability === 'test' ? 'Tests' : 'Hosted simulators'} have no approval.`,
+        `${capability === 'build' ? 'Builds' : capability === 'test' ? 'Tests' : capability === 'settings' ? 'Settings writes' : 'Hosted simulators'} have no approval.`,
       );
   }
   if (options.capabilities.includes('device-host')) {
@@ -925,10 +936,12 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
           protocol: health?.protocol,
           running: health !== null,
           tests: health?.busy?.tests !== undefined,
+          settings: health?.settingsWrites === true,
         },
         version,
         !desktop,
         opts.capabilities.includes('test'),
+        opts.capabilities.includes('settings'),
       );
       const fix = desktop
         ? `If Stim Desktop runs this server, update Stim Desktop with Check for Updates in its app menu. Otherwise run npm install --global stim@${version} and restart the server.`
@@ -942,6 +955,12 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
       if (decision === 'no-test')
         throw new SetupRefusal(
           `This server (stim-server ${current?.version}) predates test approval and would never record it. ${desktop ? "Update and restart the app's server, then rerun setup." : 'Update the service, then rerun setup.'}`,
+          false,
+          fix,
+        );
+      if (decision === 'no-settings')
+        throw new SetupRefusal(
+          `This server (stim-server ${current?.version}) predates settings approval and would never record it. ${desktop ? "Update and restart the app's server, then rerun setup." : 'Update the service, then rerun setup.'}`,
           false,
           fix,
         );
@@ -1138,10 +1157,13 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
       try {
         deps.storeSecret(opts.ticket, approved, opts.expiresAt, deps.now());
         secretStored = true;
+        const reconnect = approved.includes('settings')
+          ? 'the same `stim settings set --remote` or `unset --remote` command again'
+          : '`stim remote list`';
         const waiting = preflight.lan
-          ? `Waiting for the requesting machine to reconnect. Run \`stim remote list\` in a terminal on that machine: when it names this one by its local network address, it shows this machine's server key fingerprint, ${output.fingerprint}, and pins the key only after you confirm it matches.`
+          ? `Waiting for the requesting machine to reconnect. Run ${reconnect} in a terminal on that machine: when it names this one by its local network address, it shows this machine's server key fingerprint, ${output.fingerprint}, and pins the key only after you confirm it matches.`
           : deps.fromDoctor
-            ? 'Waiting for the requesting machine to reconnect. Run `stim remote list` on that machine to finish.'
+            ? `Waiting for the requesting machine to reconnect. Run ${reconnect} on that machine to finish.`
             : 'Waiting for the requesting machine to connect. Stim Desktop sends this automatically.';
         step('approve', 'running', 'Access approval', waiting, undefined, { running: waiting });
         while (deps.now() < Date.parse(opts.expiresAt)) {
@@ -1171,7 +1193,7 @@ export async function runSetup(args: string[], version: string, deps: SetupDeps)
     );
     if (journal.granted.length) {
       if (opts.capabilities.includes('device-host')) await checkPermissions(deps, opts, host, desktop, output, step);
-      if (opts.capabilities.some((capability) => capability !== 'test')) {
+      if (opts.capabilities.some((capability) => capability === 'build' || capability === 'device-host')) {
         step('tools', 'running', 'Tools', undefined, undefined, { running: 'Checking build tools' });
         const tools = await wait(deps.toolchain(opts));
         if (!tools) throw new SetupRefusal('Could not read the local build toolchain.');

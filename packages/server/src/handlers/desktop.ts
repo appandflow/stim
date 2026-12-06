@@ -413,6 +413,12 @@ function subscribeDesktopSetup(ctx: ConnectionContext, id: RequestId, params: un
       'bad-request',
       'Stim Desktop does not approve test access. Run the setup command with --test in a terminal on this machine.',
     );
+  if (params.capabilities.includes('settings'))
+    return ctx.error(
+      id,
+      'bad-request',
+      'Stim Desktop does not approve settings access. Run the setup command with --settings in a terminal on this machine.',
+    );
   const capabilities = params.capabilities.filter(
     (capability): capability is SetupCapability => capability === 'build' || capability === 'device-host',
   );

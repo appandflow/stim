@@ -51,6 +51,39 @@ the action log.
 
 [Issue 5035](https://github.com/appandflow/stim/issues/5035).
 
+## Settings approval writes machine settings
+
+`settings` is a machine capability beside build, device-host and test. A
+person on the machine approves it with `stim setup --settings` and the
+requesting machine's setup ticket; Stim Desktop's in-app approval does not
+offer it. The approved key connects with `access: 'settings'` and may send
+only `settings.write`, which `stim settings set --remote` and `unset --remote`
+use. A paired device with control may send it too, pending the maintainer's
+confirmation on the issue. Build, device-host and test
+approvals of the same key do not cover it. A settings approval reads nothing:
+its reply carries only the machine layer it wrote.
+
+`settings.write` writes the machine layer through the same registry path as
+`stim settings set --scope machine`. It refuses with `STIM_SETTING_NOT_REMOTE`
+a key that is not a machine setting, a sensitive key, and a gate key: one the
+registry marks `gate` because it decides what other machines may do on this
+one, such as `server.acceptClientBuilds`, `share.exposure`, `remote.machines`
+and `server.workerRoot`, or names code or folders Stim runs, writes or cleans,
+such as `plugins`, `caches.buildCache`, `maintenance.managedFolders`,
+`maintenance.autoDiscover` and `optimizations.android.casToolchain`. Each write and each
+refusal is written to the action log with the key and the requester, never the
+value. A stim-server that predates settings approval refuses the access or the
+method, and the requester asks for a Stim update there instead of falling back
+to ssh.
+
+Changing a remote machine's limits is routine, but approvals, exposure and code
+that runs there stay with a person on that machine, so a stolen settings key
+cannot widen its own access.
+
+> Maintainer decision, Dec 6: "What if we make it a new permission instead"
+
+[Issue 6246](https://github.com/appandflow/stim/issues/6246).
+
 ## Code
 
-- [Network admission](../packages/server/src/server.ts), [Desktop proof](../packages/server/src/desktop-bootstrap.ts), and [device and machine records](../packages/server/src/registry.ts).
+- [Settings writes](../packages/server/src/handlers/settings.ts), [network admission](../packages/server/src/server.ts), [Desktop proof](../packages/server/src/desktop-bootstrap.ts), and [device and machine records](../packages/server/src/registry.ts).

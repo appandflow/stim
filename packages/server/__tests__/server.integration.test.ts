@@ -869,7 +869,7 @@ describe('setup approval', () => {
     });
   });
 
-  describe.each(['build', 'device-host', 'test'] as const)('%s access', (capability) => {
+  describe.each(['build', 'device-host', 'test', 'settings'] as const)('%s access', (capability) => {
     test('serves no read method and only its own capability, until revoked', async () => {
       const port = await start();
       const { keyPair, records: made } = setupClient([capability]);
@@ -882,11 +882,20 @@ describe('setup approval', () => {
                 ['build.offer', undefined],
                 ['control.begin', { workspace: '/unrelated', slot: 'ios' }],
               ]
-            : [
-                ['build.offer', undefined],
-                ['device-host.offer', { platform: 'ios' }],
-                ['control.begin', { workspace: '/unrelated', slot: 'ios' }],
-              ];
+            : capability === 'settings'
+              ? [
+                  ['build.offer', undefined],
+                  ['device-host.offer', { platform: 'ios' }],
+                  ['control.begin', { workspace: '/unrelated', slot: 'ios' }],
+                  ['settings.get', undefined],
+                  ['settings.schema', undefined],
+                  ['recording.set', { enabled: false }],
+                ]
+              : [
+                  ['build.offer', undefined],
+                  ['device-host.offer', { platform: 'ios' }],
+                  ['control.begin', { workspace: '/unrelated', slot: 'ios' }],
+                ];
       const refused: [string, unknown][] = [
         ['machine.subscribe', undefined],
         ['machine.get', undefined],
@@ -898,7 +907,9 @@ describe('setup approval', () => {
       for (const [method, params] of refused) {
         expect(await approved.request(method, params)).toMatchObject({ error: { code: 'forbidden' } });
       }
-      for (const other of (['build', 'device-host', 'test'] as const).filter((each) => each !== capability)) {
+      for (const other of (['build', 'device-host', 'test', 'settings'] as const).filter(
+        (each) => each !== capability,
+      )) {
         const wider = await connect(port, '100.64.0.2', { keyPair });
         expect(await wider.request('hello', { client: CLIENT, access: other })).toMatchObject({
           error: { code: 'forbidden' },
@@ -990,6 +1001,7 @@ setTimeout(() => console.log(fs.readFileSync(${JSON.stringify(grants)}, 'utf8'))
       busy: { builds: 0, hostedSessions: 0, hostedWork: 0, tests: 0, resumes: true },
       tailscale: { state: 'not-running', backendState: 'Stopped' },
       nativeViewerOpened: false,
+      settingsWrites: true,
       keepAwake: { setting: false, held: false, reason: 'off' },
       workerRoot: null,
     });

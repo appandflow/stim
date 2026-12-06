@@ -65,8 +65,22 @@ export async function hello(ctx: ConnectionContext, id: RequestId, params: unkno
     return ctx.refuse(id, 'bad-request', 'hello needs params.client.', CLOSE_BAD_REQUEST);
   }
   const access = params.access;
-  if (access !== undefined && access !== 'build' && access !== 'device-host' && access !== 'test') {
-    return ctx.refuse(id, 'bad-request', 'params.access is build, device-host or test.', CLOSE_BAD_REQUEST);
+  if (
+    access !== undefined &&
+    access !== 'build' &&
+    access !== 'device-host' &&
+    access !== 'test' &&
+    access !== 'settings'
+  ) {
+    return ctx.refuse(id, 'bad-request', 'params.access is build, device-host, test or settings.', CLOSE_BAD_REQUEST);
+  }
+  if (access === 'settings' && ctx.local) {
+    return ctx.refuse(
+      id,
+      'forbidden',
+      'Settings access is for another machine, approved with `stim setup --settings` here.',
+      CLOSE_REFUSED,
+    );
   }
   // @ref LLP 0020#test-approval -- the local socket never acts as a test client
   if (access === 'test' && ctx.local) {

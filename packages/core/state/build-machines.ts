@@ -1,4 +1,4 @@
-import { buildMachinesFile } from './paths.ts';
+import { buildMachinesFile, settingsMachinesFile } from './paths.ts';
 import { isJsonObject, readJsonFile } from './json-file.ts';
 import { parseMachine, parseTailnetIdentity, type TailnetIdentity } from './tailnet.ts';
 
@@ -56,8 +56,17 @@ export function parseMachineCredential(value: unknown): MachineCredential | null
 }
 
 export function readBuildMachines(): BuildMachineCredential[] {
+  return readCredentials(buildMachinesFile());
+}
+
+/** The machines this machine asked for settings access; an unreadable store holds none. */
+export function readSettingsMachines(): MachineCredential[] {
+  return readCredentials(settingsMachinesFile());
+}
+
+function readCredentials(file: string): MachineCredential[] {
   try {
-    const store = readJsonFile(buildMachinesFile()) as {
+    const store = readJsonFile(file) as {
       version?: unknown;
       machines?: unknown;
     };

@@ -30,9 +30,14 @@ public struct SettingField: Hashable, Identifiable, Sendable {
   public var defaultValue: JSONValue?
   public var env: String?
   public var sensitive: Bool
+  /// A setting that decides what other machines may do on this one, which only a person on the machine changes.
+  public var gate: Bool
   public var committedAtRepository: Bool
 
   public var id: String { key }
+
+  /// Whether another machine may write it with `settings.write`: a machine setting that is neither a gate nor sensitive.
+  public var remotelyWritable: Bool { scopes.contains(.machine) && !gate && !sensitive }
 
   public var control: SettingControl {
     if sensitive { return .secure }
@@ -105,6 +110,7 @@ public enum SettingsSchema {
       defaultValue: schema["default"].flatMap(jsonValue),
       env: stim["env"] as? String,
       sensitive: stim["sensitive"] as? Bool ?? false,
+      gate: stim["gate"] as? Bool ?? false,
       committedAtRepository: stim["committedAt"] as? String == "repository")
   }
 
