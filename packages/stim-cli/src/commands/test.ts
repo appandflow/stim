@@ -334,10 +334,14 @@ async function runTest(
   });
   if (placement.where === 'refused')
     return refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote-test local.');
-  if (placement.note) note(context, placement.note);
+  if (placement.where === 'local' && placement.note) note(context, placement.note);
   if (placement.where === 'remote') {
-    const remote = await runRemoteTest(context, selected, { argv, dir, script, manager, extra }, (text) =>
-      note(context, text),
+    const remote = await runRemoteTest(
+      context,
+      selected,
+      { argv, dir, script, manager, extra },
+      (text) => note(context, text),
+      placement.note,
     );
     if ('exit' in remote) {
       debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
@@ -351,7 +355,8 @@ async function runTest(
         `no remote machine took the test run: ${remote.failure}`,
         'Run it here with --remote-test local, or ask the worker for test approval with stim setup --test there.',
       );
-    note(context, `no remote machine took the test run (${remote.failure}); running here`);
+    if (!(remote.unpaired && placementWord(selected) === 'auto'))
+      note(context, `no remote machine took the test run (${remote.failure}); running here`);
   }
   try {
     const fixed = testWorkersSetting({ env });

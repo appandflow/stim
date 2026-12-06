@@ -102,8 +102,9 @@ export type RemoteTestRun = Omit<TestStartParams, 'repo'>;
 
 /**
  * Runs `run` on the first machine `selected` names that takes it, after syncing the repository there, and relays its
- * output. Resolves the exit code once the command ran there, or why no machine started it, so the caller may run it
- * here instead. A cancellation of `context` stops the remote run and waits for its exit.
+ * output; `lead` is noted first when there is a machine to ask. Resolves the exit code once the command ran there, or
+ * why no machine started it, with `unpaired` when none was paired, so the caller may run it here instead. A
+ * cancellation of `context` stops the remote run and waits for its exit.
  */
 // @ref LLP 0020#test-runs-on-a-worker -- never rerun here once the command started remotely
 export async function runRemoteTest(
@@ -111,7 +112,8 @@ export async function runRemoteTest(
   selected: string,
   run: RemoteTestRun,
   note: (text: string) => void,
-): Promise<{ exit: number } | { failure: string }> {
+  lead: string | null,
+): Promise<{ exit: number } | { failure: string; unpaired?: true }> {
   const signal = reportSignal(context);
   const machines = testMachines(selected);
   if (!machines.length)
@@ -120,7 +122,9 @@ export async function runRemoteTest(
         placementWord(selected) === null
           ? `${selected} is not a paired machine`
           : 'no machine in remote.machines is paired with this one',
+      unpaired: true,
     };
+  if (lead) note(lead);
   let identity: RepoIdentity;
   try {
     identity = repoIdentity(run.dir);
