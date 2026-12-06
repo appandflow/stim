@@ -295,6 +295,38 @@ test('an app server that predates test approval is refused for --test with its u
   expect(current.stored).toEqual([['test']]);
 });
 
+const settingsArgs = ['--expires', '2026-10-06T12:30:00Z', '--settings'];
+
+test('approving settings stores only settings, checks no build tools, and refuses a server that predates it', async () => {
+  const questions: string[] = [];
+  const f = fixture({
+    tty: true,
+    health: async () => ({
+      version: '1.16.0',
+      stim: '1.16.0',
+      stimHome: home,
+      protocol: 2,
+      stimBuild: 'digest',
+      settingsWrites: true,
+    }),
+    confirm: async (question) => {
+      questions.push(question);
+      return true;
+    },
+    toolchain: async () => {
+      throw new Error('a settings approval must not check build tools');
+    },
+  });
+  expect(await runSetup(settingsArgs, '1.16.0', f.deps)).toBe(0);
+  expect(questions).toEqual([expect.stringContaining('change the Stim settings of')]);
+  expect(f.stored).toEqual([['settings']]);
+  const old = fixture({ installed: async () => null, health: testHealth });
+  expect(await runSetup([...settingsArgs, '--yes'], '1.16.0', old.deps)).toBe(1);
+  expect(old.stored).toEqual([]);
+  const server = readSetupJournal(options.journal)?.steps.find((s) => s.id === 'server');
+  expect(server?.detail).toContain('predates settings approval');
+});
+
 test('on Linux, setup approves --test', async () => {
   const f = fixture({ platform: 'linux', health: testHealth });
   expect(await runSetup([...testArgs, '--yes'], '1.16.0', f.deps)).toBe(0);
@@ -340,6 +372,13 @@ test.each([
   ['1.16.0-rc.2', '1.16.0-rc.1', 'reuse'],
 ])('managed RC %s targeting %s retains full version ordering', (current, desired, expected) => {
   expect(setupVersionDecision({ version: current, protocol: 2, running: true }, desired, true)).toBe(expected);
+});
+
+test('refuses to reuse a running server that cannot record a settings approval', () => {
+  const running = { version: '1.16.0', protocol: 2, running: true };
+  expect(setupVersionDecision(running, '1.16.0', false, false, true)).toBe('no-settings');
+  expect(setupVersionDecision({ ...running, settings: true }, '1.16.0', false, false, true)).toBe('reuse');
+  expect(setupVersionDecision(running, '1.16.0', false, false, false)).toBe('reuse');
 });
 
 const APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale';
