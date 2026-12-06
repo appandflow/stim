@@ -9,6 +9,7 @@ const setupOp: Op = defineOp({
     build: { flags: '--build', description: 'approve builds' },
     deviceHost: { flags: '--device-host', description: 'approve hosted devices' },
     test: { flags: '--test', description: 'record test approval for stim test runs and managed worker updates' },
+    settings: { flags: '--settings', description: 'approve writing machine settings, except gate and sensitive ones' },
     port: { flags: '--port <n>', description: 'server port' },
     label: { flags: '--label <name>', description: 'service label' },
     env: { flags: '--env <KEY=VALUE>', description: 'set a server environment variable' },

@@ -118,6 +118,17 @@ loop. Run \`stim engine update\` on a pinned worker to resume updates. If the
 worker's peer is too old, pass --to with this machine's version. The
 command prints the version and the worker's staged, switched or refused answer.
 
+\`stim settings set --remote <machine> <key> <value>\` and \`stim settings unset
+--remote <machine> <key>\` change the machine layer of a remote.machines entry.
+That machine must approve this one for settings: the first run prints the
+\`stim setup --settings\` command a person runs there; then run it again. Only
+machine settings that are neither sensitive nor gates are written, so the
+remote machine's approvals, server.acceptClientBuilds, share.*, server.lanAddresses,
+server.workerRoot, remote.machines, plugins and hosting.agentDriver change only
+there; others refuse with STIM_SETTING_NOT_REMOTE. A machine whose Stim
+predates it refuses with the update command to run. Stim Desktop edits the same
+settings on a paired machine's page when that pairing has control.
+
 The order of \`remote.machines\` is the priority order: the
 simulator, emulator and macOS app each go to the first listed machine that
 has approval, a free slot, a 5-minute load per core under that machine's own
