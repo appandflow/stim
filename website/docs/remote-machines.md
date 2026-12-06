@@ -232,8 +232,9 @@ itself.
 
 A person on the worker records a test approval with `stim setup --test`, in a
 terminal: add `--test` to the `stim setup` command that `stim remote add`
-prints, before running it. A machine paired without it has no command yet that
-asks for test access afterwards. Approve it only for your own machines: the
+prints, before running it, and keep its `--build` or `--device-host`: a worker
+that approves only `--test` is never used. A machine paired without it has no
+command yet that asks for test access afterwards. Approve it only for your own machines: the
 approved machine may then run any command as the worker user without a sandbox.
 Windows workers refuse it.
 

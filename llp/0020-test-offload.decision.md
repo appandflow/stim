@@ -201,11 +201,14 @@ is sized, and runs the whole command in the worker's process group. Its
 stdout and stderr stream back as `test.output` events and its exit status as
 `test.exit`, which the job sends only after the output closed. The claims are
 released only once that group is empty. `busy.tests` in `/health` counts these
-runs. Revoking the approval leaves the areas, which age out with build areas.
+runs. The areas of an approved test record age out with build areas, and
+revoking or replacing the record removes its folder the way a build
+revocation does: the registry records its id with the dropped build ids.
 
 A run the worker refused before the command started falls back here as
 above; once the command started, the client never runs it again here. A lost
-connection reports and exits 1. Ctrl-C sends `test.cancel` and waits for the
+connection reports and exits 1, and the worker stops the run at once, since a
+test client never reattaches. Ctrl-C sends `test.cancel` and waits for the
 exit, so the worker's slot and claim settle first. Every remote run prints
 that gitignored files, such as build output and `.env`, stay on this machine,
 and names `--remote-test local`; Stim cannot tell whether a suite reads them.
@@ -241,7 +244,13 @@ These gaps are deliberate in the first version; each call site points here.
 - `remote.buildPoolDisabled` does not apply to test runs.
 - A test run takes no claim on the engine build its worker runs from, as a
   build does, so an engine cleanup during a run can break it.
-- Revoking a test approval leaves its areas, which age out with build areas.
+- A worker that refuses `test.start` after it took the offer, for example
+  because its last slot filled during the sync, sends the run back here
+  instead of to the next machine.
+- Only a build or device-host hello pins a worker's server key on this
+  machine, so a worker that approved `test` alone is never used; it also
+  approves build or device hosting, as the `stim setup` command `stim remote
+add` prints does.
 - No client command asks a machine that is already paired for test access;
   the worker adds `--test` to the `stim setup` command it runs for the
   pairing.
