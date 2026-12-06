@@ -59,6 +59,7 @@ export function testPlacement({
 
 /** The machines a remote test run asks, in `remote.machines` order: each credential that pins the machine's key. */
 // @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
+// @ref LLP 0020#what-the-first-version-leaves-out -- only a build or device-host hello pins the key
 function testMachines(selected: string): Array<BuildMachineCredential & { serverKey: string }> {
   const pinned = readBuildMachines().flatMap((each) =>
     each.serverKey ? [{ ...each, serverKey: each.serverKey }] : [],
@@ -83,23 +84,23 @@ async function openTestJob(
       failure: `${machine}: ${connection.failure}`,
       ...(connection.code === 'forbidden' ? { forbidden: true } : {}),
     };
-  const started = await connection.startJob('offload-test', identity.repo, false);
-  if (started) {
-    connection.close();
-    return { failure: `${machine}: ${started.failure}`, ...(started.code === 'forbidden' ? { forbidden: true } : {}) };
-  }
-  const offer = await connection.request('test.offer', { repo: identity.repo }, OFFER_TIMEOUT_MS);
-  const declined =
-    'error' in offer
-      ? `${offer.error.code}: ${offer.error.message}`
-      : isJsonObject(offer.result) && typeof offer.result.declined === 'string'
-        ? offer.result.declined
-        : null;
-  if (declined) {
+  try {
+    const started = await connection.startJob('offload-test', identity.repo, false);
+    const offer = started ? null : await connection.request('test.offer', { repo: identity.repo }, OFFER_TIMEOUT_MS);
+    const declined = started
+      ? started.failure
+      : offer && 'error' in offer
+        ? `${offer.error.code}: ${offer.error.message}`
+        : isJsonObject(offer?.result) && typeof offer.result.declined === 'string'
+          ? offer.result.declined
+          : null;
+    if (!declined) return { connection, machine };
     connection.close();
     return { failure: `${machine}: ${declined}` };
+  } catch (error) {
+    connection.close();
+    throw error;
   }
-  return { connection, machine };
 }
 
 /** The run `stim test` resolved, with `dir` the directory on this machine it runs in. */
@@ -158,6 +159,7 @@ export async function runRemoteTest(
     };
   const { connection, machine } = opened;
   try {
+    // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
     return await runOn(context, connection, machine, identity, run, note, lead);
   } finally {
     connection.close();
@@ -223,24 +225,28 @@ async function runOn(
     manager: run.manager,
     extra: run.extra,
   };
-  const reply = await connection.request('test.start', params);
-  if ('error' in reply) {
-    if (reply.error.code !== 'closed' && reply.error.code !== 'timeout')
-      return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}` };
-    note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
-    return { exit: 1 };
-  }
-  const job = isJsonObject(reply.result) ? reply.result.job : undefined;
   const state = operationState(context);
+  let job: unknown;
+  let cancelled = false;
   const cancel = () => {
+    cancelled = true;
     state.handled = true;
     state.draining = true;
-    void connection.request('test.cancel', { job });
+    if (job !== undefined) void connection.request('test.cancel', { job });
   };
-  connection.watch();
   context.signal.addEventListener('abort', cancel, { once: true });
-  if (context.signal.aborted) cancel();
   try {
+    if (context.signal.aborted) return { failure: 'cancelled' };
+    const reply = await connection.request('test.start', params);
+    if ('error' in reply) {
+      if (reply.error.code !== 'closed' && reply.error.code !== 'timeout')
+        return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}` };
+      note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
+      return { exit: 1 };
+    }
+    job = isJsonObject(reply.result) ? reply.result.job : undefined;
+    connection.watch();
+    if (cancelled) cancel();
     const exit = await exited;
     for (const stream of ['stdout', 'stderr'] as const) {
       const rest = decoders[stream].end();
