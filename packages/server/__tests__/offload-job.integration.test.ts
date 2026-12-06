@@ -1,6 +1,6 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,7 @@ const NPM_TEST_CACHE = fileURLToPath(new URL('../../../node_modules/.cache/stim-
 import { BuildConnection } from '../../stim-cli/src/offload/client.ts';
 import { reachMachine, realIo } from '../../stim-cli/src/offload/tailnet.ts';
 import { removeTree } from '../../stim-cli/src/engine-store/tree.ts';
+import { listTestSlots } from '../../stim-cli/src/engine/test-slots.ts';
 
 const stimPackage = fileURLToPath(new URL('../../stim-cli/', import.meta.url));
 const stimCli = join(stimPackage, 'dist', 'cli.mjs');
@@ -49,6 +50,7 @@ afterEach(async () => {
 async function paired(
   attached = false,
   busy?: (count: number) => void,
+  capabilities: Parameters<typeof storeSetupSecret>[1] = ['build'],
 ): Promise<{ endpoint: Endpoint; credential: MachineCredential }> {
   server = await startServer({
     ...(busy ? { busy } : {}),
@@ -73,7 +75,7 @@ async function paired(
   port = server.addresses[0]!.port;
   const endpoint = { url: `ws://127.0.0.1:${port}`, servername: 'worker', host: `127.0.0.1:${port}` };
   const ticket = newSecret();
-  storeSetupSecret(decodeSecret(ticket)!, ['build'], new Date(Date.now() + 60_000).toISOString());
+  storeSetupSecret(decodeSecret(ticket)!, capabilities, new Date(Date.now() + 60_000).toISOString());
   const outcome = await reachMachine({
     machine: 'worker',
     access: 'build',
@@ -106,8 +108,57 @@ async function open(endpoint: Endpoint, credential: MachineCredential): Promise<
   return connection;
 }
 
-const runningJobs = async (): Promise<number> =>
-  ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { busy: { builds: number } }).busy.builds;
+const busy = async (): Promise<{ builds: number; tests: number }> =>
+  ((await (await fetch(`http://127.0.0.1:${port}/health`)).json()) as { busy: { builds: number; tests: number } }).busy;
+
+const runningJobs = async (): Promise<number> => (await busy()).builds;
+
+const runningTests = async (): Promise<number> => (await busy()).tests;
+
+/** A worker whose client holds only the test approval, the client's credential for it, and an idle-machine config. */
+async function testWorker(): Promise<{ endpoint: Endpoint; credential: MachineCredential; machine: string }> {
+  const { endpoint, credential } = await paired(false, undefined, ['build', 'test']);
+  revokeDevice(readBuildClients()[0]?.id ?? '');
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({ server: { maxLoadPerCore: 1000 }, concurrency: { maxTests: 2 } }),
+  );
+  const machine = `local:127.0.0.1:${port}`;
+  writeFileSync(
+    join(home, 'build-machines.json'),
+    JSON.stringify({ version: 2, machines: [{ ...credential, machine, transport: 'local', address: '127.0.0.1' }] }),
+  );
+  return { endpoint, credential, machine };
+}
+
+/** A git checkout with a package.json and, unless `files` adds one, no lockfile, so the worker installs nothing. */
+function checkout(files: Record<string, unknown> = {}): string {
+  const app = join(home, 'app');
+  mkdirSync(app);
+  for (const [name, value] of Object.entries({ 'package.json': { name: 'app', private: true }, ...files }))
+    writeFileSync(join(app, name), JSON.stringify(value));
+  execFileSync('git', ['init', '-q'], { cwd: app });
+  execFileSync('git', ['add', '.'], { cwd: app });
+  return app;
+}
+
+function stimTest(app: string, machine: string, script: string, onStdout?: (text: string) => void) {
+  const child = spawn(process.execPath, [stimCli, 'test', '--remote-test', machine, '--', 'node', '-e', script], {
+    cwd: app,
+    env: process.env,
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+    onStdout?.(stdout);
+  });
+  child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+  const exited = new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) =>
+    child.once('close', (code) => resolve({ code, stdout, stderr })),
+  );
+  return { child, exited };
+}
 
 test('counts an offload from the accepted package upload until its connection ends', async () => {
   const counts: number[] = [];
@@ -212,7 +263,7 @@ test('job.start runs the running build as __job: frames pass both ways, EOF and 
   const again = await open(endpoint, credential);
   expect(await again.attachJob(job)).toMatchObject({ result: { job } });
   expect(await again.request('build.offer', { repo: 'app' }, 60_000)).toHaveProperty('result.capacity');
-  revokeDevice(readBuildClients()[0]!.id);
+  revokeDevice(readBuildClients()[0]?.id ?? '');
   await vi.waitFor(() => expect(again.failure).not.toBeNull(), { timeout: 10_000 });
   await vi.waitFor(async () => expect(await runningJobs()).toBe(0), { timeout: 10_000 });
 }, 120_000);
@@ -263,3 +314,96 @@ test('a build the worker lacks runs from the packed tarball only under server.ac
   expect(await connection.request('build.offer', { repo: 'app' }, 60_000)).toHaveProperty('result.toolchain');
   connection.close();
 }, 660_000);
+
+test('an offload-test job needs the test approval, and a test record starts no build or probe job', async () => {
+  const { endpoint, credential } = await paired(false, undefined, ['build', 'test']);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ server: { maxLoadPerCore: 1000 } }));
+  const builder = await open(endpoint, credential);
+  expect(await builder.startJob('offload-test', 'app', false)).toMatchObject({
+    code: 'forbidden',
+    failure: expect.stringContaining('test access'),
+  });
+  expect(await builder.startJob('offload-build', 'app', false)).toBeNull();
+  expect(
+    await builder.request('test.start', {
+      repo: 'app',
+      dir: '',
+      argv: ['true'],
+      script: null,
+      manager: 'npm',
+      extra: [],
+    }),
+  ).toMatchObject({ error: { code: 'unknown-method' } });
+  builder.close();
+  revokeDevice(readBuildClients()[0]?.id ?? '');
+  const tester = await BuildConnection.open(endpoint, credential.serverKey ?? '', 5000, 'test');
+  if (!(tester instanceof BuildConnection)) throw new Error(tester.failure);
+  for (const kind of ['offload-build', 'offload-probe'] as const)
+    expect(await tester.startJob(kind, 'app', false)).toMatchObject({ code: 'forbidden' });
+  expect(await tester.startJob('offload-test', 'app', false)).toBeNull();
+  expect(await tester.request('test.offer', { repo: 'app' }, 60_000)).toMatchObject({ result: { declined: null } });
+  expect(await tester.request('build.offer', { repo: 'app' })).toMatchObject({ error: { code: 'unknown-method' } });
+  expect(await runningTests()).toBe(1);
+  tester.close();
+  await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
+}, 120_000);
+
+describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
+  test('runs the command in the synced checkout there and relays its output and exit status', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    const { exited } = stimTest(
+      app,
+      machine,
+      "process.stdout.write('x'.repeat(300000) + '\\n'); console.log('out-line', require('node:path').basename(process.cwd())); console.error('err-line'); process.exitCode = 3",
+    );
+    const { code, stdout, stderr } = await exited;
+    expect({ code, stdout, stderr }).toMatchObject({
+      code: 3,
+      stdout: expect.stringContaining(`${'x'.repeat(300000)}\nout-line src`),
+      stderr: expect.stringContaining('err-line'),
+    });
+    expect(stderr).toContain(`running on ${machine}`);
+    await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
+    expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+  }, 180_000);
+
+  test('a run whose dependency install fails there runs here under remote, and is refused for a named machine', async () => {
+    const { machine } = await testWorker();
+    const app = checkout({
+      'package.json': { name: 'app', private: true, dependencies: { 'left-pad': '1.3.0' } },
+      'package-lock.json': { name: 'app', lockfileVersion: 3, requires: true, packages: { '': { name: 'app' } } },
+    });
+    writeFileSync(
+      join(home, 'config.json'),
+      JSON.stringify({
+        server: { maxLoadPerCore: 1000 },
+        concurrency: { maxTests: 2 },
+        remote: { machines: [machine] },
+      }),
+    );
+    const script = "console.log('out-line', require('node:path').basename(process.cwd())); process.exit(3)";
+    const fellBack = await stimTest(app, 'remote', script).exited;
+    expect(fellBack).toMatchObject({ code: 3, stdout: expect.stringContaining('out-line app') });
+    expect(fellBack.stderr).toMatch(/deps-failed.*running here/);
+    const refused = await stimTest(app, machine, script).exited;
+    expect(refused).toMatchObject({ code: 1, stderr: expect.stringContaining('STIM_OFFLOAD_REFUSED') });
+    expect(refused.stdout).not.toContain('out-line');
+  }, 180_000);
+
+  test('an interrupt stops the remote run and frees its test slot there', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => (ready = resolve));
+    const { child, exited } = stimTest(app, machine, "console.log('ready'); setInterval(() => {}, 1000)", (text) => {
+      if (text.includes('ready')) ready();
+    });
+    await started;
+    expect(listTestSlots().filter((slot) => slot.alive)).toHaveLength(1);
+    child.kill('SIGINT');
+    const { code } = await exited;
+    expect(code).not.toBe(0);
+    expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+  }, 180_000);
+});

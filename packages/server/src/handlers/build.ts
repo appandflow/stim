@@ -69,10 +69,17 @@ export function queuePlan(
 }
 
 async function jobMethod(ctx: ConnectionContext, id: RequestId, params: unknown, session: PairedDevice): Promise<void> {
-  if (!ctx.buildAllowed(session)) {
+  // @ref LLP 0020#test-runs-on-a-worker -- a test job needs the test approval, every other job the build approval
+  if (isJsonObject(params) && params.kind === 'offload-test') {
+    if (!ctx.testAllowed(session))
+      return ctx.error(
+        id,
+        'forbidden',
+        'A test job needs test access, which this machine has not granted this device.',
+      );
+  } else if (!ctx.buildAllowed(session)) {
     return ctx.error(id, 'forbidden', 'job.start needs build access, which this machine has not granted this device.');
-  }
-  ctx.builds.serve(session.id);
+  } else ctx.builds.serve(session.id);
   const answer = await ctx.jobs.start({ id: session.id, name: session.name }, ctx.socket, params);
   send(ctx.socket, 'error' in answer ? { id, error: answer.error } : { id, result: answer.result });
 }

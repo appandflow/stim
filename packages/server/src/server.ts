@@ -617,6 +617,8 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     readApprovals() ?? approvals ?? { devices: [], build: [], deviceHost: [], test: [] };
   const buildAllowed = (session: Pick<PairedDevice, 'id'>) =>
     approved().build.some((entry) => entry.id === session.id && entry.capabilities.includes('build'));
+  const testAllowed = (session: Pick<PairedDevice, 'id'>) =>
+    approved().test.some((entry) => entry.id === session.id && entry.capabilities.includes('test'));
   let startupProbe: ReturnType<typeof probeDirectories> | null = null;
   const startupAbort = new AbortController();
   let homeCheck: Promise<void> | undefined;
@@ -885,7 +887,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const builds: BuildWorkerRoot = new BuildWorkerRoot({
     limits: options.buildLimits,
     ready: () => startup.state === 'ready',
-    allowed: (client) => buildAllowed({ id: client }),
+    allowed: (client) => buildAllowed({ id: client }) || testAllowed({ id: client }),
     removed: removedBuildClients,
     forget: forgetRemovedBuildClient,
     mayBeApproved: buildClientMayBeApproved,
@@ -900,10 +902,13 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     attached: options.attached,
     env: () => options.currentEnv?.() ?? options.env,
     limits: builds.limits,
-    admit: (client) => {
+    admit: (client, kind) => {
       builds.maintainAreas();
-      if (!buildAllowed({ id: client }))
-        return { message: 'This machine no longer grants this device build access.', reason: 'access' };
+      if (kind === 'offload-test' ? !testAllowed({ id: client }) : !buildAllowed({ id: client }))
+        return {
+          message: `This machine no longer grants this device ${kind === 'offload-test' ? 'test' : 'build'} access.`,
+          reason: 'access',
+        };
       if (builds.drained) return { message: builds.drained, reason: 'draining' };
       return builds.removing(client)
         ? { message: 'This machine is removing this build client.', reason: 'access' }
@@ -1155,8 +1160,9 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       if (device.id !== LOCAL_DEVICE_ID && !paired.has(device.id)) socket.close(CLOSE_REFUSED, 'unauthorized');
     }
     hostedDevices.revoke();
-    for (const { client } of jobs.live())
-      if (!paired.get(client)?.capabilities.includes('build')) void jobs.stop(client);
+    for (const { client, kind } of jobs.live())
+      if (!paired.get(client)?.capabilities.includes(kind === 'offload-test' ? 'test' : 'build'))
+        void jobs.stop(client);
     builds.abandonDetached(
       (client) => paired.get(client)?.capabilities.includes('build') ?? false,
       buildClientsReadable(),
@@ -1352,6 +1358,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       readApprovals,
       approved,
       buildAllowed,
+      testAllowed,
       running,
       cancelling,
       logLimits,
@@ -2042,7 +2049,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
         builds: jobs.running(),
         hostedSessions: hostedDevices.active(),
         hostedWork: hostedDevices.working(),
-        tests: 0,
+        tests: jobs.running('offload-test'),
         resumes: true,
       },
       tailscale: healthTailscale(state),

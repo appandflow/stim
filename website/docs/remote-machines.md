@@ -230,10 +230,23 @@ itself.
 
 ### Test approval
 
-`stim test` runs on this machine only. A person on the worker can still record a
-test approval with `stim setup --test`, in a terminal. Approve it only for your
-own machines: it is meant to let the approved machine run commands as the worker
-user without a sandbox. Windows workers refuse it.
+A person on the worker records a test approval with `stim setup --test`, in a
+terminal: add `--test` to the `stim setup` command that `stim remote add`
+prints, before running it, and keep its `--build` or `--device-host`: a worker
+that approves only `--test` is never used. A machine paired without it has no
+command yet that asks for test access afterwards. Approve it only for your own machines: the
+approved machine may then run any command as the worker user without a sandbox.
+Windows workers refuse it.
+
+With it, `stim test` sends a run to the worker when the approved machine is
+loaded: every test slot is taken, or its load per core is at or above
+`server.maxLoadPerCore`. `--remote-test` picks the placement: `local`, `auto`
+(the default), `remote`, `remote-only` or a machine name. The worker syncs
+tracked and untracked files, never gitignored ones such as build output or
+`.env`, installs the lockfile's dependencies, and runs the whole command under
+one of its own test slots. Output and exit status come back as if the command
+ran here. Run a suite that reads build output or other ignored files with
+`--remote-test local`.
 
 ## Requirements
 
