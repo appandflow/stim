@@ -146,7 +146,7 @@ export async function writeRemoteSetting(
     address: peer?.dnsName ?? parsed.name,
     ...(signedIn ? { tailnet: signedIn } : {}),
     credential,
-    other: () => readBuildMachines().find((each) => each.machine === machine),
+    other: () => readBuildMachines().find((each) => each.machine === machine && each.state === 'approved'),
     persist: save,
     fix: true,
     deviceName:

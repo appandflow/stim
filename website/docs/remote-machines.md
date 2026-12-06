@@ -263,7 +263,9 @@ or name code and folders Stim runs, writes or cleans there
 (`server.acceptClientBuilds`, `share.*`, `server.lanAddresses`,
 `server.workerRoot`, `remote.machines`, `plugins`, `hosting.agentDriver`,
 `caches.buildCache`, `caches.metroCache`, `tempDir`,
-`maintenance.managedFolders` and `optimizations.android.casToolchain`),
+`maintenance.managedFolders`, `maintenance.autoDiscover`,
+`maintenance.cleanAutoDiscoveredDependencies` and
+`optimizations.android.casToolchain`),
 sensitive settings and settings that are not machine settings. It records each
 write and refusal in its action log, without the value. A worker whose Stim
 predates settings approval refuses; update it with `stim remote update <worker>`.

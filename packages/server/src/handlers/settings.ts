@@ -20,7 +20,7 @@ function remoteRefusal(setting: SettingDefinition | null): Methods['settings.wri
   const refuse = (why: string) => ({
     code: 'STIM_SETTING_NOT_REMOTE',
     message: `${setting.key} ${why}, so another machine cannot change it.`,
-    remedy: `A person on that machine changes it there with \`stim settings set ${setting.key} <value>\`.`,
+    remedy: `A person on that machine changes it there with \`stim settings set ${setting.key} <value> --scope ${setting.scopes.includes('machine') ? 'machine' : setting.scopes[0]}\`.`,
   });
   if (!setting.scopes.includes('machine')) return refuse('is not a machine setting');
   if (setting.gate) return refuse('is a gate setting');
@@ -111,9 +111,21 @@ export function writeSetting(ctx: ConnectionContext, id: RequestId, params: unkn
       if (Buffer.byteLength(JSON.stringify(result)) > ctx.actionLimits.maxOutputBytes)
         return finish({ error: { code: 'action-failed', message: 'Settings write exceeded its output limit.' } });
       if (session.capabilities.includes('read')) return finish({ result });
-      const { recordingsDeleted: _deleted, ...written } = result;
-      const { env: _env, ...entry } = result.setting;
-      finish({ result: { ...written, setting: entry } });
+      const machine = result.setting.layers.machine;
+      finish({
+        result: {
+          key: result.key,
+          scope: result.scope,
+          file: result.file,
+          changed: result.changed,
+          setting: {
+            key: result.setting.key,
+            value: machine ?? null,
+            origin: machine === undefined ? null : 'machine',
+            layers: machine === undefined ? {} : { machine },
+          },
+        },
+      });
       return undefined;
     })
     .catch((cause: unknown) => {
