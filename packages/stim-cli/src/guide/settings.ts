@@ -124,7 +124,7 @@ That machine must approve this one for settings: the first run prints the
 \`stim setup --settings\` command a person runs there; then run it again. Only
 machine settings that are neither sensitive nor gates are written, so the
 remote machine's approvals, network exposure, worker root, plugins, agent driver,
-cache and temporary folders, managed folders and CAS toolchain change only
+cache and temporary folders, discovery and CAS toolchain change only
 there; the rest refuse with STIM_SETTING_NOT_REMOTE. A machine whose Stim
 predates it refuses with the update command to run. Stim Desktop edits the same
 settings on a paired machine's page when that pairing has control.

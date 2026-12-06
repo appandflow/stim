@@ -937,6 +937,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: false,
     env: 'STIM_MAINTENANCE_AUTO_DISCOVER',
+    gate: true,
     description:
       'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.managedFolders: linked worktrees of repositories Stim knows and direct children of folders holding a known project. Off, they act only on registered workspaces and maintenance.managedFolders. Either way the home folder scan only reports',
   },
@@ -946,6 +947,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: false,
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
+    gate: true,
     description:
       'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.managedFolders reaches (a direct child of one of those folders, or a linked worktree inside one whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
   },

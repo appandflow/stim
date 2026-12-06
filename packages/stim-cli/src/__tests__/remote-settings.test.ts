@@ -94,6 +94,31 @@ test('asks for settings approval with a --settings setup command, then writes on
   expect(readSettingsMachines()).toEqual([expect.objectContaining({ machine: 'mini', state: 'approved' })]);
 });
 
+test('asks with its own ticket while a build request to the same machine is pending', async () => {
+  const buildTicket = 'b'.repeat(42) + 'A';
+  writeFileSync(
+    buildMachinesFile(),
+    JSON.stringify({
+      version: MACHINE_CREDENTIALS_VERSION,
+      machines: [
+        {
+          machine: 'mini',
+          transport: 'tailscale',
+          address: 'mini.tail1.ts.net',
+          state: 'pending',
+          requestedAt: '2026-12-01T00:00:00.000Z',
+          ticket: buildTicket,
+          expiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      ],
+    }),
+  );
+  const { io, auths } = fakeIo([{ error: { code: 'unknown-secret', message: 'not yet' } }], { result: WRITTEN });
+  await expect(writeRemoteSetting('mini', SET, '9.9.9', io)).rejects.toMatchObject({ code: 'STIM_SETTINGS_REFUSED' });
+  expect(auths).toEqual([expect.objectContaining({ access: 'settings', ticket: expect.any(String) })]);
+  expect(auths[0]).not.toMatchObject({ ticket: buildTicket });
+});
+
 test('passes on a refusal the machine answered, such as a gate setting', async () => {
   const refusal = { code: 'STIM_SETTING_NOT_REMOTE', message: 'server.acceptClientBuilds is a gate', remedy: 'there' };
   const { io } = fakeIo([approved], { result: refusal });

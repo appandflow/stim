@@ -75,16 +75,19 @@ describe('settings.write', () => {
     const written = await approval.request('settings.write', off);
     expect(written).toMatchObject({ result: { key: 'recording.enabled', setting: { value: false } } });
     expect(written).not.toHaveProperty('result.recordingsDeleted');
+    expect(written).toMatchObject({
+      result: { setting: { value: false, origin: 'machine', layers: { machine: false } } },
+    });
     const controller = await returning(port, (await pair(port, PEER, true)).keyPair, PEER);
     expect(await controller.request('settings.write', off)).toMatchObject({ result: { recordingsDeleted: [] } });
   });
 
   test.each([
-    ['a gate setting', 'server.acceptClientBuilds', 'true', 'is a gate setting'],
-    ['a folder Stim cleans', 'maintenance.managedFolders', '["/Users"]', 'is a gate setting'],
-    ['a sensitive setting', 'ios.appStoreConnectKeyPath', '/tmp/key.p8', 'is sensitive'],
-    ['a setting that is not machine scope', 'ios.scheme', 'App', 'is not a machine setting'],
-  ])('refuses %s', async (_, key, value, why) => {
+    ['a gate setting', 'server.acceptClientBuilds', 'true', 'is a gate setting', 'machine'],
+    ['a folder Stim cleans', 'maintenance.managedFolders', '["/Users"]', 'is a gate setting', 'machine'],
+    ['a sensitive setting', 'ios.appStoreConnectKeyPath', '/tmp/key.p8', 'is sensitive', 'machine'],
+    ['a setting that is not machine scope', 'ios.scheme', 'App', 'is not a machine setting', 'workspace'],
+  ])('refuses %s', async (_, key, value, why, scope) => {
     const port = await start();
     const client = await returning(port, setupClient(['settings']).keyPair, PEER, 'settings');
     expect(await client.request('settings.write', { action: 'set', key, value })).toEqual({
@@ -92,7 +95,7 @@ describe('settings.write', () => {
       result: {
         code: 'STIM_SETTING_NOT_REMOTE',
         message: `${key} ${why}, so another machine cannot change it.`,
-        remedy: `A person on that machine changes it there with \`stim settings set ${key} <value>\`.`,
+        remedy: `A person on that machine changes it there with \`stim settings set ${key} <value> --scope ${scope}\`.`,
       },
     });
     expect(await client.request('settings.write', { action: 'unset', key })).toMatchObject({
