@@ -1660,12 +1660,13 @@ describe('a build client whose approval was removed', () => {
     mayBeApproved: buildClientMayBeApproved,
   };
 
-  function approveBuild(publicKey = newKey()): string {
+  function approveBuild(publicKey = newKey(), capability: 'build' | 'test' = 'build'): string {
     const ticket = Buffer.from(newSecret(), 'base64url');
-    storeSetupSecret(ticket, ['build'], new Date(Date.now() + 60_000).toISOString());
+    storeSetupSecret(ticket, [capability], new Date(Date.now() + 60_000).toISOString());
     const records = spendSecret(secretValues(ticket).lookup.toString('hex'), publicKey, 'Laptop', 'laptop.ts.net');
-    assert(records?.build);
-    return records.build.id;
+    const made = records?.[capability];
+    assert(made);
+    return made.id;
   }
 
   function addApproval(id: string, capabilities: unknown = ['build']): void {
@@ -1702,6 +1703,18 @@ describe('a build client whose approval was removed', () => {
     expect(logs.join('\n')).toMatch(new RegExp(`removing the build area of ${id}: its build approval was removed`));
     expect(existsSync(kept)).toBe(true);
     expect(readFileSync(join(stray, 'notes.txt'), 'utf8')).toBe('mine');
+  });
+
+  test('a revoked test record loses its folder the same way', async () => {
+    const publicKey = newKey();
+    const kept = area(approveBuild(publicKey), 'subject', 0);
+    const id = approveBuild(publicKey, 'test');
+    area(id, 'subject', 0);
+    expect(revokeDevice(id)).toBe(true);
+    await start({}, removals).evictAreas();
+
+    expect(existsSync(join(root, id))).toBe(false);
+    expect(existsSync(kept)).toBe(true);
   });
 
   test("a fresh setup of the same key removes the replaced record's folder and keeps the new one", async () => {
