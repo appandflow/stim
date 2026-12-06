@@ -324,12 +324,11 @@ async function runTest(
   const parent = env.STIM_TEST_RUN;
   const nested = parent !== undefined && heldTestRun(parent);
   const root = findServerWorkspace(cwd)?.root ?? null;
-  const records = root ? Object.values(serviceRecords(root)) : [];
   // @ref LLP 0020#test-runs-on-a-worker -- loaded means no free test slot or load at server.maxLoadPerCore
   const placement = testPlacement({
     selected,
     nested,
-    services: records.length > 0,
+    services: root !== null && Object.keys(serviceRecords(root)).length > 0,
     saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
   });
   if (placement.where === 'refused')
@@ -406,7 +405,7 @@ async function runTest(
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
     // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
-    const services = Object.assign({}, ...records.map((record) => record.env));
+    const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
     const result = await runCommand(
       context,
       plan.argv,

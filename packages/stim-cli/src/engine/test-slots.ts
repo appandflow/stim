@@ -75,8 +75,7 @@ export function testSlotUsage(
  */
 export function testSaturation(): string | null {
   const max = testSlotLimit().max;
-  if (max > 0 && listTestSlots().filter((slot) => slot.alive || slot.unresolved).length >= max)
-    return `all ${max} test slots busy`;
+  if (max > 0 && slotUsage(max, listTestSlots()).inUse >= max) return `all ${max} test slots busy`;
   const limit = maxLoadPerCore();
   const { loadPerCore: load } = loadPerCore();
   return load >= limit ? `load ${load}/core, at or above server.maxLoadPerCore ${limit}` : null;
