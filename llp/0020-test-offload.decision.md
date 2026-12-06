@@ -226,6 +226,26 @@ loaded, the candidate list, the fallback rules, the nested and services rules
 and the reuse of the build job timeout are proposals in the pull request, not
 quoted decisions.
 
+## What the first version leaves out
+
+These gaps are deliberate in the first version; each call site points here.
+
+- Gitignored files, build output among them, never reach the worker. Stim
+  cannot tell whether a suite reads them, so every remote run says so and
+  names `--remote-test local`.
+- The job sends output without waiting for the client to read it, so a suite
+  that prints faster than the network carries it is buffered in memory on the
+  worker.
+- Machines are asked one at a time, so an unreachable machine costs its
+  connect timeout before the next is asked.
+- `remote.buildPoolDisabled` does not apply to test runs.
+- A test run takes no claim on the engine build its worker runs from, as a
+  build does, so an engine cleanup during a run can break it.
+- Revoking a test approval leaves its areas, which age out with build areas.
+- No client command asks a machine that is already paired for test access;
+  the worker adds `--test` to the `stim setup` command it runs for the
+  pairing.
+
 ## Code
 
 - [The test command](../packages/stim-cli/src/commands/test.ts), [its kinds](../packages/stim-cli/src/engine/test-kinds.ts) and [its runner plan](../packages/stim-cli/src/engine/test-run.ts).

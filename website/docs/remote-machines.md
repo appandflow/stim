@@ -231,10 +231,11 @@ itself.
 ### Test approval
 
 A person on the worker records a test approval with `stim setup --test`, in a
-terminal, for example by adding `--test` to the `stim setup` command that
-`stim remote add` prints. Approve it only for your own machines: the approved
-machine may then run any command as the worker user without a sandbox. Windows
-workers refuse it.
+terminal: add `--test` to the `stim setup` command that `stim remote add`
+prints, before running it. A machine paired without it has no command yet that
+asks for test access afterwards. Approve it only for your own machines: the
+approved machine may then run any command as the worker user without a sandbox.
+Windows workers refuse it.
 
 With it, `stim test` sends a run to the worker when the approved machine is
 loaded: every test slot is taken, or its load per core is at or above
