@@ -120,7 +120,8 @@ export async function androidSyncPlan(
 /**
  * What an iOS offload of `paths`, relative to `repoRoot`, leaves out: an App Store Connect key, certificate or
  * provisioning profile that no Xcode project, xcconfig, Podfile, podspec or shell script names. A simulator build
- * signs ad hoc and reads none of them; a file one of those names stays, so the build finds it.
+ * signs ad hoc and reads none of them; a file one of those names, in the same letter case, stays, so the build finds
+ * it. A name in another case does not keep the file.
  */
 // @ref LLP 0009#signing-stays-with-the-client -- ignored fingerprint inputs can contain signing secrets
 export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {
