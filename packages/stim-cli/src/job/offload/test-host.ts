@@ -157,6 +157,7 @@ export class TestRuns {
     const releaseClaims = () => [slot ? releaseClaim(slot) : true, releaseClaim(claim)].every(Boolean);
     let child: ChildProcess;
     try {
+      // @ref LLP 0020#what-the-first-version-leaves-out -- a test run takes no claim on the engine build it runs from
       child = getExecutor().spawn(process.execPath, [...this.options.worker, 'test'], {
         cwd: area,
         detached: true,
@@ -218,6 +219,7 @@ export class TestRuns {
           return;
         }
         if (!isJsonObject(value)) return;
+        // @ref LLP 0020#what-the-first-version-leaves-out -- output is sent without waiting for the client to read it
         if (value.type === 'output' && (value.stream === 'stdout' || value.stream === 'stderr'))
           send({ event: 'test.output', job: id, stream: value.stream, data: String(value.data) });
         else if (value.type === 'phase' && typeof value.phase === 'string' && typeof value.msg === 'string')
@@ -237,6 +239,7 @@ export class TestRuns {
         const gone = !groupAlive();
         const released = gone && releaseClaims();
         const ran: Record<string, unknown> | null = result;
+        const refused = ran?.ok === false && typeof ran.code === 'string';
         const exit: TestExitEvent =
           ran?.ok === true
             ? {
@@ -244,18 +247,19 @@ export class TestRuns {
                 job: id,
                 code: typeof ran.code === 'number' ? ran.code : null,
                 signal: typeof ran.signal === 'string' ? ran.signal : null,
+                started: true,
               }
             : {
                 event: 'test.exit',
                 job: id,
                 code: null,
                 signal: null,
-                error:
-                  ran && typeof ran.code === 'string'
-                    ? { code: ran.code, message: String(ran.message) }
-                    : stopped
-                      ? { code: 'cancelled', message: `The test run was stopped (${stopped}).` }
-                      : { code: 'worker-exited', message: 'The test worker exited without a result.' },
+                started: !refused,
+                error: refused
+                  ? { code: String(ran.code), message: String(ran.message) }
+                  : stopped
+                    ? { code: 'cancelled', message: `The test run was stopped (${stopped}).` }
+                    : { code: 'worker-exited', message: 'The test worker exited without a result.' },
               };
         if (!released)
           exit.error = {

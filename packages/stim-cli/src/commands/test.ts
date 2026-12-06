@@ -343,6 +343,7 @@ async function runTest(
       (text) => note(context, text),
       placement.note,
     );
+    if (context.signal.aborted) return 1;
     if ('exit' in remote) {
       debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
       note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
@@ -355,7 +356,7 @@ async function runTest(
         `no remote machine took the test run: ${remote.failure}`,
         'Run it here with --remote-test local, or ask the worker for test approval with stim setup --test there.',
       );
-    if (!(remote.unpaired && placementWord(selected) === 'auto'))
+    if (!(remote.unapproved && placementWord(selected) === 'auto'))
       note(context, `no remote machine took the test run (${remote.failure}); running here`);
   }
   try {

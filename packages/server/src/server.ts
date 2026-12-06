@@ -887,6 +887,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
   const builds: BuildWorkerRoot = new BuildWorkerRoot({
     limits: options.buildLimits,
     ready: () => startup.state === 'ready',
+    // @ref LLP 0020#what-the-first-version-leaves-out -- a revoked test record's areas age out instead of being deleted
     allowed: (client) => buildAllowed({ id: client }) || testAllowed({ id: client }),
     removed: removedBuildClients,
     forget: forgetRemovedBuildClient,

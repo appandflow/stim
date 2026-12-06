@@ -2111,13 +2111,11 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
     emit({ type: 'output', stream, data: chunk.toString('base64') });
   child.stdout?.on('data', relay('stdout'));
   child.stderr?.on('data', relay('stderr'));
-  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-    child.once('error', (error) => {
-      relay('stderr')(Buffer.from(`${basename(file)} could not start: ${error.message}\n`));
-      resolve({ code: 127, signal: null });
-    });
+  const exit = await new Promise<{ code: number | null; signal: NodeJS.Signals | null } | Error>((resolve) => {
+    child.once('error', resolve);
     child.once('exit', (code, signal) => resolve({ code, signal }));
   });
+  if (exit instanceof Error) return testFailure('spawn-failed', `${basename(file)} could not start: ${exit.message}`);
   await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, OUTPUT_DRAIN_MS).unref())]);
   return { ok: true, ...exit };
 }

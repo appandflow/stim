@@ -1429,13 +1429,15 @@ export interface TestOutputEvent {
 
 /**
  * The end of a test run, after its last output: the command's exit `code` or `signal`, or `error` when the worker
- * could not run it (the checkout or the dependency install failed, or it was cancelled before the command started).
+ * could not run it or stopped it. `started` is false only when the worker refused before the command started (the
+ * checkout, the dependency install or the spawn failed), so the client may run it elsewhere.
  */
 export interface TestExitEvent {
   event: 'test.exit';
   job: string;
   code: number | null;
   signal: string | null;
+  started: boolean;
   error?: { code: string; message: string };
 }
 

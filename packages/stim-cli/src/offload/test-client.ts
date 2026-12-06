@@ -58,6 +58,7 @@ export function testPlacement({
 }
 
 /** The machines a remote test run asks, in `remote.machines` order: each credential that pins the machine's key. */
+// @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
 function testMachines(selected: string): Array<BuildMachineCredential & { serverKey: string }> {
   const pinned = readBuildMachines().flatMap((each) =>
     each.serverKey ? [{ ...each, serverKey: each.serverKey }] : [],
@@ -66,7 +67,7 @@ function testMachines(selected: string): Array<BuildMachineCredential & { server
   return entries.flatMap((entry) => pinned.filter((each) => each.machine === entry));
 }
 
-type Opened = { connection: BuildConnection; machine: string } | { failure: string };
+type Opened = { connection: BuildConnection; machine: string } | { failure: string; forbidden?: true };
 
 async function openTestJob(
   credential: BuildMachineCredential & { serverKey: string },
@@ -77,11 +78,15 @@ async function openTestJob(
   const target = await resolveEndpoint(credential, undefined, signal);
   if (typeof target === 'string') return { failure: `${machine}: ${target}` };
   const connection = await BuildConnection.open(target, credential.serverKey, CONNECT_TIMEOUT_MS, 'test', signal);
-  if (!(connection instanceof BuildConnection)) return { failure: `${machine}: ${connection.failure}` };
+  if (!(connection instanceof BuildConnection))
+    return {
+      failure: `${machine}: ${connection.failure}`,
+      ...(connection.code === 'forbidden' ? { forbidden: true } : {}),
+    };
   const started = await connection.startJob('offload-test', identity.repo, false);
   if (started) {
     connection.close();
-    return { failure: `${machine}: ${started.failure}` };
+    return { failure: `${machine}: ${started.failure}`, ...(started.code === 'forbidden' ? { forbidden: true } : {}) };
   }
   const offer = await connection.request('test.offer', { repo: identity.repo }, OFFER_TIMEOUT_MS);
   const declined =
@@ -100,11 +105,13 @@ async function openTestJob(
 /** The run `stim test` resolved, with `dir` the directory on this machine it runs in. */
 export type RemoteTestRun = Omit<TestStartParams, 'repo'>;
 
+type RemoteOutcome = { exit: number } | { failure: string; unapproved?: true };
+
 /**
  * Runs `run` on the first machine `selected` names that takes it, after syncing the repository there, and relays its
- * output; `lead` is noted first when there is a machine to ask. Resolves the exit code once the command ran there, or
- * why no machine started it, with `unpaired` when none was paired, so the caller may run it here instead. A
- * cancellation of `context` stops the remote run and waits for its exit.
+ * output; `lead` is noted first once a machine took it. Resolves the exit code once the command started there, or why
+ * no machine started it, with `unapproved` when no machine is paired or approves test runs for this one, so the caller
+ * may run it here instead. A cancellation of `context` stops the remote run and waits for its exit.
  */
 // @ref LLP 0020#test-runs-on-a-worker -- never rerun here once the command started remotely
 export async function runRemoteTest(
@@ -113,8 +120,7 @@ export async function runRemoteTest(
   run: RemoteTestRun,
   note: (text: string) => void,
   lead: string | null,
-): Promise<{ exit: number } | { failure: string; unpaired?: true }> {
-  const signal = reportSignal(context);
+): Promise<RemoteOutcome> {
   const machines = testMachines(selected);
   if (!machines.length)
     return {
@@ -122,48 +128,70 @@ export async function runRemoteTest(
         placementWord(selected) === null
           ? `${selected} is not a paired machine`
           : 'no machine in remote.machines is paired with this one',
-      unpaired: true,
+      unapproved: true,
     };
-  if (lead) note(lead);
   let identity: RepoIdentity;
   try {
     identity = repoIdentity(run.dir);
   } catch {
     return { failure: `${run.dir} is not in a git repository, which a remote test run syncs` };
   }
-  const failures: string[] = [];
+  const signal = reportSignal(context);
+  const failures: Extract<Opened, { failure: string }>[] = [];
   let opened: Extract<Opened, { connection: BuildConnection }> | null = null;
+  // @ref LLP 0020#what-the-first-version-leaves-out -- machines are asked one at a time
   for (const credential of machines) {
     if (context.signal.aborted) return { failure: 'cancelled' };
-    const attempt = await openTestJob(credential, identity, signal);
-    if ('failure' in attempt) failures.push(attempt.failure);
-    else {
+    const attempt = await openTestJob(credential, identity, signal).catch((error: unknown) => ({
+      failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
+    }));
+    if ('connection' in attempt) {
       opened = attempt;
       break;
     }
+    failures.push(attempt);
   }
-  if (!opened) return { failure: failures.join('; ') };
+  if (!opened)
+    return {
+      failure: failures.map((each) => each.failure).join('; '),
+      ...(failures.every((each) => 'forbidden' in each) ? { unapproved: true as const } : {}),
+    };
   const { connection, machine } = opened;
+  try {
+    return await runOn(context, connection, machine, identity, run, note, lead);
+  } finally {
+    connection.close();
+  }
+}
+
+async function runOn(
+  context: StimContext,
+  connection: BuildConnection,
+  machine: string,
+  identity: RepoIdentity,
+  run: RemoteTestRun,
+  note: (text: string) => void,
+  lead: string | null,
+): Promise<RemoteOutcome> {
+  if (lead) note(lead);
   note(`running on ${machine}`);
   note(
-    `gitignored files, such as build output and .env, stay on this machine; run with --remote-test local when the tests need them`,
+    'gitignored files, such as build output and .env, stay on this machine; run with --remote-test local when the tests need them',
   );
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
-  let settle!: (exit: { code: number | null; signal: string | null; error?: string }) => void;
-  const exited = new Promise<{ code: number | null; signal: string | null; error?: string }>(
-    (resolve) => (settle = resolve),
-  );
+  let settle!: (exit: TestExit) => void;
+  const exited = new Promise<TestExit>((resolve) => (settle = resolve));
   connection.onProgress((event) => {
     if (typeof event.phase === 'string' && typeof event.msg === 'string')
       note(remotePhaseText(event.phase, event.msg, machine));
     else if (event.outcome?.ok === false)
-      settle({ code: null, signal: null, error: `the connection ended: ${String(event.outcome.message)}` });
+      settle({
+        code: null,
+        signal: null,
+        started: true,
+        error: `the connection ended: ${String(event.outcome.message)}`,
+      });
   });
-  const synced = await syncSource(connection, identity, () => {}, undefined, signal, [], testSyncPlan);
-  if ('failure' in synced) {
-    connection.close();
-    return { failure: `${machine}: ${synced.failure}` };
-  }
   connection.onEvent((event) => {
     if (event.event === 'test.output' && (event.stream === 'stdout' || event.stream === 'stderr'))
       context.output(event.stream, decoders[event.stream].write(Buffer.from(String(event.data), 'base64')));
@@ -174,10 +202,19 @@ export async function runRemoteTest(
       settle({
         code: typeof event.code === 'number' ? event.code : null,
         signal: typeof event.signal === 'string' ? event.signal : null,
+        started: event.started !== false,
         ...(error ? { error } : {}),
       });
     }
   });
+  const signal = reportSignal(context);
+  let synced: Awaited<ReturnType<typeof syncSource>>;
+  try {
+    synced = await syncSource(connection, identity, () => {}, undefined, signal, [], testSyncPlan);
+  } catch (error) {
+    return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if ('failure' in synced) return { failure: `${machine}: ${synced.failure}` };
   const params: TestStartParams = {
     repo: identity.repo,
     dir: identity.project.split(sep).join('/'),
@@ -187,18 +224,20 @@ export async function runRemoteTest(
     extra: run.extra,
   };
   const reply = await connection.request('test.start', params);
-  if ('error' in reply || !isJsonObject(reply.result) || typeof reply.result.job !== 'string') {
-    connection.close();
-    return { failure: `${machine}: ${'error' in reply ? `${reply.error.code}: ${reply.error.message}` : 'no job'}` };
+  if ('error' in reply) {
+    if (reply.error.code !== 'closed' && reply.error.code !== 'timeout')
+      return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}` };
+    note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
+    return { exit: 1 };
   }
-  const job = reply.result.job;
-  connection.watch();
+  const job = isJsonObject(reply.result) ? reply.result.job : undefined;
   const state = operationState(context);
   const cancel = () => {
     state.handled = true;
     state.draining = true;
     void connection.request('test.cancel', { job });
   };
+  connection.watch();
   context.signal.addEventListener('abort', cancel, { once: true });
   if (context.signal.aborted) cancel();
   try {
@@ -207,6 +246,7 @@ export async function runRemoteTest(
       const rest = decoders[stream].end();
       if (rest) context.output(stream, rest);
     }
+    if (!exit.started) return { failure: `${machine}: ${exit.error ?? 'the run did not start'}` };
     if (exit.error) {
       note(`${machine}: ${exit.error}`);
       return { exit: 1 };
@@ -218,6 +258,12 @@ export async function runRemoteTest(
     };
   } finally {
     context.signal.removeEventListener('abort', cancel);
-    connection.close();
   }
+}
+
+interface TestExit {
+  code: number | null;
+  signal: string | null;
+  started: boolean;
+  error?: string;
 }
