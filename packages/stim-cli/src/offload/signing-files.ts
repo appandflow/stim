@@ -120,8 +120,7 @@ export async function androidSyncPlan(
 /**
  * What an iOS offload of `paths`, relative to `repoRoot`, leaves out: an App Store Connect key, certificate or
  * provisioning profile that no Xcode project, xcconfig, Podfile, podspec or shell script names. A simulator build
- * signs ad hoc and reads none of them; a file one of those names stays, so the build finds it. A name in another
- * letter case counts only when no other signing file has the same name in any case.
+ * signs ad hoc and reads none of them; a file one of those names stays, so the build finds it.
  */
 // @ref LLP 0009#signing-stays-with-the-client -- ignored fingerprint inputs can contain signing secrets
 export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {
@@ -132,17 +131,8 @@ export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): P
       .filter((path) => XCODE_BUILD_FILE.test(path))
       .map((path) => readFile(join(repoRoot, path), 'utf8').catch(() => '')),
   );
-  const folded = texts.map((text) => text.toLowerCase());
-  const sameName = new Map<string, number>();
-  for (const path of signing) {
-    const name = basename(path).toLowerCase();
-    sameName.set(name, (sameName.get(name) ?? 0) + 1);
-  }
-  const named = (path: string) => {
-    const name = basename(path);
-    if (texts.some((text) => text.includes(name))) return true;
-    const lower = name.toLowerCase();
-    return sameName.get(lower) === 1 && folded.some((text) => text.includes(lower));
+  return {
+    omit: new Set(signing.filter((path) => !texts.some((text) => text.includes(basename(path))))),
+    refusal: null,
   };
-  return { omit: new Set(signing.filter((path) => !named(path))), refusal: null };
 }

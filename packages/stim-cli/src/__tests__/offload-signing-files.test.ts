@@ -230,20 +230,6 @@ test.each([
   expect(paths.filter((path) => !plan.omit.has(path))).toHaveLength(1);
 });
 
-test('an iOS sync keeps a signing file an Xcode project names in another letter case', async () => {
-  const paths = [write('ios/identity.P12', 'x'), write('ios/Other.P12', 'x')];
-  const project = write('ios/App.xcodeproj/project.pbxproj', 'path = "identity.p12";');
-  const plan = await iosSyncPlan(root, [...paths, project]);
-  expect([...plan.omit]).toEqual(['ios/Other.P12']);
-});
-
-test('a name in another letter case keeps no signing file when another one shares that name', async () => {
-  const paths = [write('ios/Tests/Identity.p12', 'x'), write('ios/Release/identity.p12', 'x')];
-  const phase = write('ios/scripts/test.sh', 'cp Tests/Identity.p12 "$DST"');
-  const plan = await iosSyncPlan(root, [...paths, phase]);
-  expect([...plan.omit]).toEqual(['ios/Release/identity.p12']);
-});
-
 test.each([
   { path: 'ios/client.p12', platform: 'ios' as const, moves: false },
   { path: 'ios/fastlane/AuthKey_ABC.p8', platform: 'ios' as const, moves: false },
