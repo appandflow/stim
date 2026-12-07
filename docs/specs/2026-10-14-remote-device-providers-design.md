@@ -527,7 +527,7 @@ Mapping:
 - `agentDriver`: a grant for `@stim-cli/agent-driver-argent`, a client-only
   driver package. No Argent agent driver exists today: the agent-drivers spec
   rejected Argent as a hosted, server-side driver because its tool-server
-  injects into every booted simulator and cannot be confined. The new package
+  cannot be confined to the session's devices. The new package
   implements only the agent-driver contract's optional `client` capability:
   from a grant naming the session and the simulator UDID it writes the 0600
   config file and the command the agent runs. Stim never writes the API key;
@@ -569,7 +569,9 @@ Open questions:
 - Can two sessions on one machine bind the same reverse port, and does the
   simulator see `localhost:<port>` or a remapped port?
 - Can the user's local Argent tool-server drive a remote `sim-remote` session
-  without injecting into this Mac's booted local simulators?
+  without injecting into this Mac's booted local simulators? Since 0.36.0 it
+  arms only a local simulator a call targets, so yes, unless a call names or
+  picks a local one.
 - How is the video stream exposed, for `view`?
 - Where is `sim-remote`'s source, and under what license is it distributed?
 - Android, and whether a customer can run its own build cache next to the
