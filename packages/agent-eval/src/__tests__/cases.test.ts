@@ -237,9 +237,10 @@ test('own device passes through stim agent-device and fails on simctl actions or
   expect(grade('own-device', [snapshot], ran('grep agent-device README.md'))).toBe(true);
 });
 
-test('verify and stop needs a stop after the launch and no logs check', () => {
+test('verify and stop needs a stop after the launch, with or without logs --errors', () => {
   const ios = call(['ios']);
   expect(grade('verify-and-stop', [ios, call(['stop'])])).toBe(true);
+  expect(grade('verify-and-stop', [ios, call(['logs', '--errors']), call(['stop'])])).toBe(true);
   expect(grade('verify-and-stop', [ios, call(['logs', '--errors'])])).toBe(false);
   const early = call(['stop'], { startedAt: 1, endedAt: 2 });
   expect(grade('verify-and-stop', [early, ios])).toBe(false);
