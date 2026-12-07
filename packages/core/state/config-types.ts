@@ -109,7 +109,7 @@ export interface StimConfig {
   hosting?: { agentDriver?: unknown };
   debug?: { logs?: unknown };
   daemon?: { mode?: unknown; attachedExitWaitSeconds?: unknown };
-  engine?: { autoUpdate?: unknown };
+  engine?: { autoUpdate?: unknown; updateCheckMinutes?: unknown };
   server?: {
     buildsPaused?: unknown;
     devicesPaused?: unknown;
