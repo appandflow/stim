@@ -138,11 +138,16 @@ export async function iosSyncPlan(repoRoot: string, paths: readonly string[]): P
   };
 }
 
-/** What a test offload of `paths` leaves out: every Android keystore `isSigningKeystore` names and every Apple signing file. */
+/**
+ * What a test offload of `paths`, relative to `repoRoot`, leaves out or refuses: every Android keystore
+ * `isSigningKeystore` names and every Apple signing file are left out, and a file holding an Android signing password,
+ * which a filename cannot leave out, refuses the sync as a release build's does.
+ */
 // @ref LLP 0009#signing-stays-with-the-client -- a test run needs no signing material
-export async function testSyncPlan(_repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {
+export async function testSyncPlan(repoRoot: string, paths: readonly string[]): Promise<SyncPlan> {
+  const found = await firstSigningFile(repoRoot, paths, []);
   return {
     omit: new Set(paths.filter((path) => isSigningKeystore(path) || APPLE_SIGNING_FILE.test(path))),
-    refusal: null,
+    refusal: found ? `${found} ${HOLDS_SIGNING_FILE}, and a test run never sends those to another machine` : null,
   };
 }

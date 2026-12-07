@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { staticInputs } from '../fingerprint/inputs.ts';
 import { isUncertain, preimage, preimageHash } from '../fingerprint/key.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { androidSyncPlan, iosSyncPlan, isSigningKeystore } from '../offload/signing-files.ts';
+import { androidSyncPlan, iosSyncPlan, isSigningKeystore, testSyncPlan } from '../offload/signing-files.ts';
 
 let root: string;
 
@@ -167,6 +167,17 @@ test.each([
   write(path, text);
   const plan = await androidSyncPlan(root, [path], { release: false, configured: [], projectScripts: [] });
   expect(plan).toEqual({ omit: new Set(), refusal: null });
+});
+
+test('a test offload is refused over a password file a release offload refuses, and leaves keystores out', async () => {
+  const paths = [
+    write('android/gradle.properties', 'MYAPP_RELEASE_KEY_PASSWORD = x\n'),
+    write('android/app/upload.jks'),
+  ];
+  const plan = await testSyncPlan(root, paths);
+  expect(plan.refusal).toMatch(/^android\/gradle\.properties /);
+  expect(plan.omit).toEqual(new Set(['android/app/upload.jks']));
+  expect((await testSyncPlan(root, ['android/app/upload.jks'])).refusal).toBe(null);
 });
 
 test('a release offload is not refused over a .env holding a signing password', async () => {
