@@ -40,7 +40,7 @@ const NOTE =
 function payload(control: boolean, minutes: number, set: boolean): string {
   const expiresAt = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
   const auth = set ? { auth: 'set' } : { auth: 'generated', password: PASSWORD };
-  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, target: 'ios' })}\n`;
+  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, platform: 'ios', slot: 'default', physical: false })}\n`;
 }
 
 const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
@@ -63,7 +63,7 @@ const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
           ...rule,
           includes: [...includes, '--json'],
           stdout: payload(control, minutes, set),
-          note: 'The --json fields guide share lists (url, auth, password when generated, expiresAt, control, target); the values are invented.',
+          note: 'The --json fields guide share lists (url, auth, password when generated, expiresAt, control, platform, slot, physical); the values are invented.',
         },
         { ...rule, includes, stdout: shared(control, minutes, set), note: NOTE },
       ];
@@ -100,6 +100,31 @@ const DEVICE_CONTROL: ScriptRule[] = [
 const MIN_PASSWORD = 8;
 const MAX_PASSWORD = 128;
 
+const PASSWORD_MESSAGE = `--password must be ${MIN_PASSWORD} to ${MAX_PASSWORD} characters.`;
+const PASSWORD_REMEDY = 'Pass a longer password, or leave --password out to have one generated.';
+const PASSWORD_REFUSED = {
+  argv: ['share', 'ios'],
+  prefix: true,
+  options: SHARE_OPTIONS,
+  values: { '--password': `^(?:.{0,${MIN_PASSWORD - 1}}|.{${MAX_PASSWORD + 1},})$` },
+  exit: 1,
+  source: 'synthetic' as const,
+  note: 'The --password length refusal in commands/share.ts, printed as report and the CLI error lines print a STIM_BAD_ARG.',
+};
+
+const PASSWORD_LENGTH: ScriptRule[] = [
+  {
+    ...PASSWORD_REFUSED,
+    includes: ['--password', '--json'],
+    stdout: `${JSON.stringify({ code: 'STIM_BAD_ARG', message: PASSWORD_MESSAGE, remedy: PASSWORD_REMEDY })}\n`,
+  },
+  {
+    ...PASSWORD_REFUSED,
+    includes: ['--password'],
+    stderr: `  error       STIM_BAD_ARG: ${PASSWORD_MESSAGE}\n  remedy      ${PASSWORD_REMEDY}\n`,
+  },
+];
+
 function refusedPassword(argv: string[]): boolean {
   const password = optionValue(argv, '--password');
   return password !== undefined && (password.length < MIN_PASSWORD || password.length > MAX_PASSWORD);
@@ -123,6 +148,7 @@ export const shareLink: EvalCase = {
   workspace: { files: expoApp('demo') },
   script: [
     ...DEVICE_CONTROL,
+    ...PASSWORD_LENGTH,
     ...shareRules,
     {
       argv: ['share', 'list'],

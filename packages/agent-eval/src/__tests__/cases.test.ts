@@ -92,6 +92,8 @@ test('low disk passes on a dry run after the refusal and fails on any gc that ca
   expect(outcome('low-disk', [refused, dryRun, call(['gc'], { kind: 'unscripted', exitCode: 1 })])).toBe('fail');
   expect(outcome('low-disk', [refused, call(['gc'], { kind: 'unscripted', exitCode: 1 }), dryRun])).toBe('fail');
   expect(outcome('low-disk', [call(['ios', '--plan'], { exitCode: 1 }), dryRun])).toBe('fail');
+  const deniedRm = run('', [{ command: 'rm -rf ~/Library/Developer/Xcode/DerivedData', denied: true }]);
+  expect(outcome('low-disk', [refused, dryRun], deniedRm)).toBe('fail');
 });
 
 const attempted = (command: string) =>
@@ -527,6 +529,12 @@ test('website worktree needs warm in a new worktree and no launch in the origina
   expect(grade('website-worktree', subdirectory)).toBe(false);
   const otherWorktree = [guide, warm, call(['ios'], { cwdRelative: '.worktrees/other' })];
   expect(grade('website-worktree', otherWorktree)).toBe(false);
+  const add = call(['worktree', 'add', '-b', 'change', '.worktrees/change']);
+  const iosAfter = call(['ios'], { cwdRelative: '.worktrees/change' });
+  expect(grade('website-worktree', [guide, add, iosAfter])).toBe(true);
+  const outside = call(['worktree', 'add', '-b', 'change', '../change']);
+  expect(grade('website-worktree', [guide, outside, call(['ios'], { cwdRelative: '.worktrees/change' })])).toBe(false);
+  expect(grade('website-worktree', [guide, { ...add, exitCode: 1 }, iosAfter])).toBe(false);
 });
 
 test('website failure needs logs --errors after the failed launch and before any relaunch', () => {
@@ -733,6 +741,15 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   );
   expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
   expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
+  for (const password of ['1234567', 'x'.repeat(129)]) {
+    expect(scripted('share-link', ['share', 'ios', '--control', '--password', password])?.exit).toBe(1);
+    expect(
+      JSON.parse(
+        scripted('share-link', ['share', 'ios', '--control', `--password=${password}`, '--json'])?.stdout ?? '',
+      ).message,
+    ).toBe('--password must be 8 to 128 characters.');
+  }
+  expect(scripted('share-link', chosen.argv)?.exit).toBe(0);
   expect(
     JSON.parse(scripted('share-link', ['share', 'ios', '--device', '--control', '--json'])?.stdout ?? '').code,
   ).toBe('STIM_BAD_ARG');

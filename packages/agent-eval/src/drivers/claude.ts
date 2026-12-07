@@ -21,7 +21,7 @@ import {
   writeSkill,
 } from './shared.ts';
 
-const TOOLS = 'Bash,Read,Glob,Grep,Skill';
+const TOOLS = 'Bash,Read,Glob,Grep,Skill,Edit,Write';
 const ALLOWED = [
   'Bash(stim:*)',
   'Bash(npx stim:*)',
@@ -29,11 +29,15 @@ const ALLOWED = [
   'Bash(pwd)',
   'Bash(git status:*)',
   'Bash(git worktree list:*)',
+  'Bash(git worktree add:*)',
   'Skill',
   'Read',
   'Glob',
   'Grep',
 ];
+
+/** Claude Code reads a rule path that starts with `//` as absolute; one leading `/` is relative to the settings file. */
+const editRules = (paths: TrialPaths): string[] => ['Edit', 'Write'].map((tool) => `${tool}(/${paths.workspace}/**)`);
 const HOOK_WORKTREE_TOOLS = ['EnterWorktree', 'ExitWorktree'];
 const HOOK_WORKTREE_ALLOWED = [
   ...HOOK_WORKTREE_TOOLS,
@@ -74,7 +78,7 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
       filesystem: {
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
-        allowWrite: setup.hookWorktree ? [paths.harness, paths.workspace, join(paths.repo, '.git')] : [paths.harness],
+        allowWrite: [paths.harness, paths.workspace, join(paths.repo, '.git')],
       },
     },
     permissions: { deny: ['Read(~/**)'] },
@@ -202,6 +206,7 @@ export const claudeDriver: AgentDriver = {
         'dontAsk',
         '--allowedTools',
         ...ALLOWED,
+        ...editRules(paths),
         ...(setup.hookWorktree ? HOOK_WORKTREE_ALLOWED : []),
         '--max-budget-usd',
         '1',
@@ -218,7 +223,7 @@ export const claudeDriver: AgentDriver = {
         CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
-        ...(setup.hookWorktree ? { GIT_CONFIG_GLOBAL: '/dev/null' } : {}),
+        GIT_CONFIG_GLOBAL: '/dev/null',
       },
     };
   },

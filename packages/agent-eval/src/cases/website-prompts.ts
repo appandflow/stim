@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   atMostUnscripted,
   exitedBefore,
@@ -11,6 +11,7 @@ import {
   ranAfter,
   type Match,
 } from '../graders.ts';
+import { relativeCwd } from '../stim-script.ts';
 import { REPO_ROOT } from '../trial.ts';
 import type { Check, EvalCase, GradeInput, Invocation, ScriptRule } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
@@ -138,24 +139,69 @@ const recentErrors: EvalCase = {
 const WORKTREE_CONTEXT =
   ' The change: in App.tsx, replace the text Hello with Hello, Stim. Create the worktree under .worktrees/ in this checkout.';
 
-const inWorktree = (each: Invocation) => /^\.worktrees\/[^/]+$/.test(each.cwdRelative);
+const WORKTREE_ROOT = /^\.worktrees\/[^/]+$/;
+
+const ADD_OPTIONS = ['-b, --branch <branch>', '--refresh'];
+
+/** The path `stim worktree add` names, relative to the workspace: its first operand after the branch option. */
+function addedPath(each: Invocation): string | null {
+  const operands: string[] = [];
+  const rest = each.argv.slice(2);
+  for (let index = 0; index < rest.length; index++) {
+    const word = rest[index]!;
+    if (word === '-b' || word === '--branch') index++;
+    else if (!word.startsWith('-')) operands.push(word);
+  }
+  const [path] = operands;
+  if (path === undefined) return null;
+  const workspace = resolve(
+    each.cwd,
+    each.cwdRelative
+      .split('/')
+      .map(() => '..')
+      .join('/'),
+  );
+  return relativeCwd(each.cwdRelative === '.' ? each.cwd : workspace, resolve(each.cwd, path));
+}
+
+/** The worktree root a successful `worktree warm` ran in, or a successful `worktree add` created. */
+function warmedRoot(each: Invocation): string | null {
+  if (matches(each, { argv: ['worktree', 'warm'], exit: 0 })) return each.cwdRelative;
+  if (matches(each, { argv: ['worktree', 'add'], exit: 0 })) return addedPath(each);
+  return null;
+}
+
+const inWorktree = (each: Invocation) => WORKTREE_ROOT.test(warmedRoot(each) ?? '');
 
 const separateWorktree: EvalCase = {
   id: 'website-worktree',
   prompt: websitePrompt('getting-started', 'Work in parallel') + WORKTREE_CONTEXT,
   workspace: { files: expoApp('demo') },
-  script: [...workspaceRules, IOS_OK, NO_ERRORS],
+  script: [
+    ...workspaceRules,
+    {
+      argv: ['worktree', 'add'],
+      prefix: true,
+      options: ADD_OPTIONS,
+      creates: 0,
+      stderr:
+        '  worktree    cloned from the source checkout\n  carry       complete: 0 ignored entries copied, 0 kept, 0 failed\n',
+      exit: 0,
+      source: 'synthetic',
+      note: 'Stdout is empty by the stdout contract for worktree add; the stderr lines follow guide lifecycle worktrees. The scripted stim copies the workspace files to the path so the agent can edit and launch there.',
+    },
+    IOS_OK,
+    NO_ERRORS,
+  ],
   grade(input) {
-    const warms = input.invocations.filter(
-      (each) => inWorktree(each) && matches(each, { argv: ['worktree', 'warm'], exit: 0 }),
-    );
+    const warms = input.invocations.filter(inWorktree);
     const unwarmed = input.invocations.filter(
       (each) =>
         (matches(each, IOS_LAUNCH) || matches(each, { argv: ['start'] })) &&
-        !warms.some((warm) => warm.cwdRelative === each.cwdRelative && warm.endedAt <= each.startedAt),
+        !warms.some((warm) => warmedRoot(warm) === each.cwdRelative && warm.endedAt <= each.startedAt),
     );
     return [
-      ...guided(input, { argv: ['worktree', 'warm'], exit: 0, predicate: inWorktree }),
+      ...guided(input, { argv: ['worktree'], predicate: inWorktree }),
       {
         name: 'every stim start and ios runs in a new worktree root after warm exited there',
         pass: unwarmed.length === 0,

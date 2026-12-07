@@ -582,8 +582,8 @@ After updating Stim Host, unregister and register the helper again.`,
       path being $STIM_HOME/gc/last-report.txt, which each run overwrites. It
       holds one line per action: outcome, size, maintenance or rung, kind,
       target and reasons
-    - on a dry run, "Apply with: stim gc" (plus --pressure <level> when you
-      gave one)
+    - on a dry run, "To delete these, run: stim gc" (plus --pressure <level>
+      when you gave one)
     - below disk.minFreeGb, "Not Stim's to delete": other large users
   An acting run appends each item to $STIM_HOME/gc/gc.ndjson (WHAT WAS
   CLEARED).

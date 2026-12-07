@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import {
   isBlanked,
   matchRule,
@@ -40,6 +41,17 @@ const probed = homeReadable();
 
 const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).href);
 
+function createCheckout(target: string): void {
+  const inside = relative(config.workspace, target);
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || existsSync(target)) return;
+  mkdirSync(target, { recursive: true });
+  for (const entry of readdirSync(config.workspace)) {
+    const source = join(config.workspace, entry);
+    if (entry === '.git' || entry === '.worktrees' || !relative(source, target).startsWith('..')) continue;
+    cpSync(source, join(target, entry), { recursive: true });
+  }
+}
+
 async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> & { stdout: Buffer; stderr: Buffer }> {
   if (isBlanked(config.blank, argv))
     return { kind: 'blanked', exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
@@ -54,7 +66,9 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
   if (argv[0] === 'guide') return { kind: 'guide', ...real(argv) };
   const rule = matchRule(config.rules, argv, cwdRelative, history);
   const reader = optionsRule(config.rules, argv, rule);
-  const { help, refusal } = reader ? await readOptions(parser, reader, argv) : { help: false, refusal: null };
+  const { help, refusal, operands } = reader
+    ? await readOptions(parser, reader, argv)
+    : { help: false, refusal: null, operands: [] };
   const read = reader?.options ? { help } : {};
   if (reader?.options && help) return { kind: 'scripted', ...read, ...real(shownInstead(reader, argv)) };
   if (!rule)
@@ -66,6 +80,8 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
       stderr: Buffer.from(unscriptedMessage(argv)),
     };
   if (refusal) return { kind: 'refused', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
+  const created = rule.creates === undefined ? undefined : operands[rule.creates];
+  if (created !== undefined) createCheckout(resolve(cwd, created));
   return {
     kind: 'scripted',
     ...read,

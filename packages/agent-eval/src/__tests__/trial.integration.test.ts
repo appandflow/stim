@@ -118,6 +118,38 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     );
   }, 30_000);
 
+  test('a rule with creates copies the workspace to the path it names inside the workspace, and nowhere else', async () => {
+    const adding: EvalCase = {
+      ...firstLaunch,
+      script: [
+        {
+          argv: ['worktree', 'add'],
+          prefix: true,
+          options: ['-b, --branch <branch>'],
+          creates: 0,
+          ...TEST_RULE,
+        },
+      ],
+    };
+    const bin = fakeAgent(`
+stim worktree add -b inside .worktrees/inside
+stim worktree add -b outside ../outside
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s","usage":{}}\\n' "$(ls .worktrees/inside | tr '\\n' ' ')" "$(test -e .worktrees/inside/.worktrees && echo nested)" "$(test -e ../outside && echo outside)"
+`);
+    const outcome = await runTrial(adding, withSkill, claudeDriver, {
+      model: null,
+      bin,
+      timeoutMs: 60_000,
+      confine: false,
+      roots,
+    });
+    expect(outcome.invocations.map((each) => [each.kind, each.exitCode])).toEqual([
+      ['scripted', 0],
+      ['scripted', 0],
+    ]);
+    expect(outcome.run.finalMessage).toMatch(/^.*App\.tsx.*package\.json.*\|\|$/);
+  }, 30_000);
+
   test('a call whose --help is an option value is logged as no help request, so a rule with after counts it', async () => {
     const logging: EvalCase = {
       ...firstLaunch,

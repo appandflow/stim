@@ -23,6 +23,13 @@ test('a rule with excludes does not answer a command that holds one of them, in 
   expect(matchRule(rules, ['logs', '--grep=x'], '.')).toBeNull();
 });
 
+test('a rule with values answers only when each named option has a matching value, in either spelling', () => {
+  const rules = [rule({ prefix: true, includes: ['--grep'], values: { '--grep': '^.{0,2}$' } })];
+  expect(matchRule(rules, ['logs', '--grep', 'ab'], '.')).not.toBeNull();
+  expect(matchRule(rules, ['logs', '--grep=ab'], '.')).not.toBeNull();
+  expect(matchRule(rules, ['logs', '--grep', 'abc'], '.')).toBeNull();
+});
+
 test('a prefix longer than the command never matches, so a bare gc is not a dry run', () => {
   expect(matchRule([rule({ argv: ['gc', '--dry-run'], prefix: true })], ['gc'], '.')).toBeNull();
 });
@@ -85,10 +92,21 @@ test.each([
   [['share', 'ios', '--versio'], "error: unknown option '--versio'\n(Did you mean --version?)\n"],
   [['share', 'ios', '-bfeature'], null],
 ])('options on a rule answer %j as the CLI parser does', async (argv, expected) => {
-  expect(await readOptions(parser, rule({ argv: ['share', 'ios'], options: OPTIONS }), argv)).toEqual({
+  expect(await readOptions(parser, rule({ argv: ['share', 'ios'], options: OPTIONS }), argv)).toMatchObject({
     help: false,
     refusal: expected,
   });
+});
+
+test('options read the operands of a command line, so a rule can name the path it creates', async () => {
+  const add = rule({ argv: ['worktree', 'add'], options: ['-b, --branch <branch>', '--refresh'] });
+  expect((await readOptions(parser, add, ['worktree', 'add', '-b', 'x', '.worktrees/x'])).operands).toEqual([
+    '.worktrees/x',
+  ]);
+  expect((await readOptions(parser, add, ['worktree', 'add', '--branch=x', '.worktrees/x', 'main'])).operands).toEqual([
+    '.worktrees/x',
+    'main',
+  ]);
 });
 
 test.each([

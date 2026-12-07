@@ -46,13 +46,7 @@ export const IOS_OPTIONS: string[] = [
   '--no-wait',
 ];
 
-export function optionValue(argv: string[], name: string): string | undefined {
-  for (const [index, word] of argv.entries()) {
-    if (word === name) return argv[index + 1];
-    if (word.startsWith(`${name}=`)) return word.slice(name.length + 1);
-  }
-  return undefined;
-}
+export { optionValue } from '../stim-script.ts';
 
 export function prefixed(prefix: string, files: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(files).map(([path, text]) => [`${prefix}/${path}`, text]));

@@ -23,6 +23,17 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
   );
 }
 
+export function optionValue(argv: string[], name: string): string | undefined {
+  for (const [index, word] of argv.entries()) {
+    if (word === name) return argv[index + 1];
+    if (word.startsWith(`${name}=`)) return word.slice(name.length + 1);
+  }
+  return undefined;
+}
+
+const valuesMatch = (argv: string[], values: Record<string, string> = {}): boolean =>
+  Object.entries(values).every(([name, pattern]) => new RegExp(pattern).test(optionValue(argv, name) ?? ''));
+
 const words = (argv: string[]): string[] =>
   argv.flatMap((word) => (/^--[^=]+=/.test(word) ? word.split(/=(.*)/s, 2) : [word]));
 
@@ -39,7 +50,7 @@ export function matchRule(
       : argv.length === rule.argv.length && startsWith(argv, rule.argv);
     const includes = (rule.includes ?? []).every((word) => words(argv).includes(word));
     const excluded = (rule.excludes ?? []).some((word) => words(argv).includes(word));
-    if (same && includes && !excluded && ranBefore(history, rule)) return rule;
+    if (same && includes && !excluded && valuesMatch(argv, rule.values) && ranBefore(history, rule)) return rule;
   }
   return null;
 }
@@ -88,7 +99,7 @@ export interface Parser<Op = unknown> {
     arguments?: string;
     options?: Record<string, { flags: string; description: string }>;
     commands?: readonly Op[];
-    run?(): unknown;
+    run?(input: { args: readonly unknown[] }): unknown;
   }): Op;
   runCli(op: Op, args: string[], context: { version: string }): Promise<number>;
 }
@@ -102,16 +113,18 @@ export async function readOptions<Op>(
   parser: Parser<Op>,
   rule: ScriptRule,
   argv: string[],
-): Promise<{ help: boolean; refusal: string | null }> {
-  if (!rule.options) return { help: isHelp(argv), refusal: null };
+): Promise<{ help: boolean; refusal: string | null; operands: string[] }> {
+  if (!rule.options) return { help: isHelp(argv), refusal: null, operands: [] };
   let ran = false;
+  let operands: string[] = [];
   const leaf = parser.defineOp({
     name: rule.argv.at(-1) ?? '',
     arguments: '[operands...]',
     description: '',
     options: Object.fromEntries(rule.options.map((flags, index) => [`option${index}`, { flags, description: '' }])),
-    run: () => {
+    run: ({ args }) => {
       ran = true;
+      operands = args.flat().filter((each): each is string => typeof each === 'string');
     },
   });
   const op = rule.argv
@@ -125,13 +138,13 @@ export async function readOptions<Op>(
   try {
     await parser.runCli(op, argv.slice(1), { version: '0.0.0' });
   } catch (error) {
-    if (error instanceof parser.CliUsageError) return { help: false, refusal: `${error.message}\n` };
+    if (error instanceof parser.CliUsageError) return { help: false, refusal: `${error.message}\n`, operands: [] };
     throw error;
   } finally {
     stdout.write = out;
     stderr.write = err;
   }
-  return { help: !ran, refusal: null };
+  return { help: !ran, refusal: null, operands };
 }
 
 export function isBlanked(blank: string[][], argv: string[]): boolean {

@@ -20,6 +20,14 @@ export interface ScriptRule {
   options?: string[];
   /** The rule answers only once each of these argv prefixes got a scripted answer earlier, with this exit code when given. */
   after?: { argv: string[]; exit?: number }[];
+  /** The rule answers only when each named option has a value matching this regular expression (`--name value` or `--name=value`). */
+  values?: Record<string, string>;
+  /**
+   * The index of the operand, as `options` reads argv, that names a directory the command creates: before answering,
+   * the workspace's files (not `.git` or `.worktrees`) are copied there when it resolves inside the workspace, as
+   * `stim worktree add` leaves a checkout. Needs `options`.
+   */
+  creates?: number;
   source: OutputSource;
   note: string;
 }
