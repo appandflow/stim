@@ -63,6 +63,7 @@ test('an existing home moves each old folder once, with its contents and its cac
     oldFolder(join(home, 'metro-cache', 'app')),
     oldFolder(join(workspaceDir(root), 'agent-device', 'sessions')),
   ];
+  writeFileSync(join(home, 'workspaces', '.DS_Store'), '');
   writeFileSync(
     join(home, 'caches.json'),
     JSON.stringify({

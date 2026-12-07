@@ -107,7 +107,9 @@ function moveClaimedCache(to: string, link: boolean): NoindexRename | null {
 function workspaceEntries(): string[] {
   const root = join(configDir(), 'workspaces');
   try {
-    return readdirSync(root).map((name) => join(root, name));
+    return readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(root, entry.name));
   } catch {
     return [];
   }
