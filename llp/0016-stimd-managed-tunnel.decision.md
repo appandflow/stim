@@ -49,8 +49,9 @@ origin is fixed when it starts.
 ## Tunnels an older CLI recorded
 
 A tunnel record in workspace state with no claim is not a running tunnel.
-`tunnel.stop` clears the record and its log file without signalling the
-recorded process, and `tunnel.ensure` starts a new tunnel. A tunnel the 1.40
+The CLI clears such a record and its log file itself, without signalling the
+recorded process, so `stop` does not start a stimd for it; `tunnel.stop` does
+the same, and `tunnel.ensure` starts a new tunnel. A tunnel the 1.40
 CLI left running is stopped with `npx stim@1.40.0 stop` before the upgrade, as
 the migration guide says. Compatibility row C29, which adopted or stopped such a
 tunnel by its verified process identity, ended with #5907.
@@ -77,4 +78,4 @@ Related: #5421, #5384, #5426.
 
 - `packages/stim-cli/src/stimd/metro/children.ts`: `ensureTunnel`, `stopManagedTunnel`, adoption.
 - `packages/stim-cli/src/daemon/client.ts`: `ensureTunnelThroughStimd`, `stopTunnelThroughStimd`, `workspaceManagedTunnel`.
-- `packages/stim-cli/src/engine/tunnel.ts`: the provider processes and `stopTunnel` for a recorded tunnel.
+- `packages/stim-cli/src/engine/tunnel.ts`: the provider processes.

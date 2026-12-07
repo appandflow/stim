@@ -18,9 +18,9 @@ Upgrading from 1.40 takes three steps. Then hand the leftovers to your agent.
 
 ## Upgrade
 
-1. With 1.40 still installed, run `stim status` to find your running
-   workspaces, and run `stim stop` in each one. Repeat for each Stim home you
-   use.
+1. With 1.40 still installed, run `stim stop` in each workspace you used with
+   it, not only the ones `stim status` lists as running. Repeat for each Stim
+   home you use.
 2. Upgrade the [CLI](./getting-started.md) and any project pins or
    CI inputs that still select 1.x. Keep the same `STIM_HOME` so 2.0 reads your
    settings, workspaces and device ownership. Before you open Desktop or run
