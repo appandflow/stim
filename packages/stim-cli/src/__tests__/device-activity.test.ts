@@ -348,6 +348,34 @@ describe('createActivityReader', () => {
     expect(driversKeepDevice(activity)).toBe(false);
   });
 
+  test("an Argent helper is dated by Argent's newest MCP call on the device, and keeps it when no call names it", () => {
+    vi.stubEnv('ARGENT_MCP_LOG', '');
+    vi.stubEnv('ARGENT_HOME_DIR', '');
+    try {
+      ps = `   300     1 20480   1.0 ${RUNNER_START}     /Users/me/.npm/_npx/1/node_modules/@swmansion/argent/bin/darwin/simulator-server ios --id ${UDID}\n`;
+      expect(driversKeepDevice(read({}))).toBe(true);
+      expect(read({})).toMatchObject({ state: 'driven', basis: ['argent-process'], unknown: ['argent-undated'] });
+      const calledAt = NOW - 3 * 3_600_000;
+      const call = (at: number, udid: string) =>
+        JSON.stringify({ ts: new Date(at).toISOString(), event: 'tool_called', name: 'gesture-tap', args: { udid } });
+      mkdirSync(join(home, '.argent'));
+      writeFileSync(join(home, '.argent', 'mcp-calls.log.1'), `${call(calledAt, UDID.toLowerCase())}\n`);
+      writeFileSync(join(home, '.argent', 'mcp-calls.log'), `${call(NOW - 60_000, 'OTHER-SIMULATOR')}\n`);
+      const activity = read({});
+      expect(activity).toMatchObject({
+        state: 'driven',
+        driver: { tool: 'argent', pid: 300 },
+        basis: ['argent-process'],
+        recent: { 'agent-action': new Date(calledAt).toISOString() },
+      });
+      expect(activity.unknown).toBeUndefined();
+      expect(driversKeepDevice(activity)).toBe(false);
+      expect(idleShutdownDueMs(activity, { idleMs: 3_600_000, now: NOW, buildInProgress: false })).toBe(NOW - calledAt);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('a runner whose session events cannot be found keeps the device', () => {
     writeLease(runnerLease());
     ps = runnerRow(RUNNER_START);

@@ -35,8 +35,8 @@ A workspace moves through these as it sits unused:
 | Dormant  | 1 day without activity                                                                                          | `idle.dormantDays` (1)          |
 | Finished | 2 hours after it last changed or finished, for a linked worktree that is merged or whose pull request has ended | `gc.worktreeGraceMinutes` (120) |
 
-Activity is a Stim command, a build, a Metro request, an agent-device command
-or input to a device; for dormant, also a file or git write or a process in
+Activity is a Stim command, a build, a Metro request, an agent-device command,
+an Argent MCP call on the device, or input to a device; for dormant, also a file or git write or a process in
 the checkout. App logs do not count. A clean linked worktree with no commits of
 its own counts as finished.
 

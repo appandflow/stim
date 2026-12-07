@@ -71,6 +71,19 @@ function deviceOf(args: unknown): string | null {
   return typeof udid === 'string' ? udid : typeof deviceId === 'string' ? deviceId : null;
 }
 
+/** The newest `tool_called` time in `lines` for each device id, keyed by the uppercased `udid` or `device_id`. */
+export function argentLastCalls(lines: Iterable<string>): Map<string, number> {
+  const last = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.includes('"event":"tool_called"')) continue;
+    const entry = parseEntry(line);
+    const device = entry?.event === 'tool_called' ? deviceOf(entry.args)?.toUpperCase() : undefined;
+    const at = typeof entry?.ts === 'string' ? Date.parse(entry.ts) : Number.NaN;
+    if (device && Number.isFinite(at) && !((last.get(device) ?? -Infinity) >= at)) last.set(device, at);
+  }
+  return last;
+}
+
 export interface ArgentActionReaderOptions {
   targets: AgentTarget[] | (() => AgentTarget[]);
   sinceTs?: number;

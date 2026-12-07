@@ -86,7 +86,7 @@ frees the memory overnight. Real activity is the newest of: a Stim command in
 the workspace (start, ios, android, macos, web, reload, revive, logs, worktree warm),
 the end of its last native build, the start, progress or end of a Metro
 bundle or manifest request, or an HMR update, in metro.ndjson, an agent-device command in the workspace's
-agent-device sessions, input stim-server forwarded to its device, and
+agent-device sessions, an Argent MCP call on a device an Argent helper drives, input stim-server forwarded to its device, and
 recent keyboard or mouse input while its simulator or emulator window is
 frontmost (guide metro).
 Device and system log lines, in-app console logs, dev server output,

@@ -322,6 +322,17 @@ test.each(['darwin', 'win32'] as const)(
     );
     expect(masked.skips).toEqual([expect.objectContaining({ reason: expect.stringMatching(/cannot be dated/) })]);
 
+    const argent = activity('driven', ['argent-process'], 'argent');
+    const argentCalled = await plan(device({ ...argent, recent: { 'agent-action': old } }), platform);
+    expect(argentCalled.actions.map((action) => action.target)).toEqual([root]);
+    const argentUndated = await plan(
+      device({ ...argent, recent: { 'agent-action': old }, unknown: ['argent-undated'] }),
+      platform,
+    );
+    expect(argentUndated.skips).toEqual([
+      expect.objectContaining({ reason: expect.stringMatching(/Argent helper and no MCP call/) }),
+    ]);
+
     const unprobed = await plan(
       device({ ...claimed, recent: { 'agent-action': old }, unknown: ['driver-process'] }),
       platform,

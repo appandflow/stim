@@ -6,6 +6,7 @@ import { getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { runOperationFileQuiet } from '../engine/operation-exec.ts';
 import { cdpClientTool, hostDriverTool, instrumentationTool } from './automation-tools.ts';
+import { argentCallLogPath, argentLastCalls } from './argent-actions.ts';
 import { inspectProcessStart, type ProcessStart } from '../process-identity.ts';
 import { leaseIsExpired, listLeaseFiles, type LeaseFileEntry } from '../engine/device-lease.ts';
 import { workspaceLogsDir } from '../workspace/paths.ts';
@@ -346,22 +347,29 @@ function sessionDirActedAt(dir: string): number | null {
  */
 export const AGENT_DEVICE_UNDATED = 'agent-device-undated';
 
-/** The bases of the evidence that an agent-device session, rather than another tool, drives a device. */
+/**
+ * The `unknown` entry for an Argent helper process on a device that Argent's MCP call log names in no call Stim can
+ * read: one `argent run` or an SDK started, or a call log Stim does not find.
+ */
+export const ARGENT_UNDATED = 'argent-undated';
+
+/** The bases of the evidence that an agent tool whose commands Stim dates, rather than another tool, drives a device. */
 const AGENT_DEVICE_BASES: ReadonlySet<string> = new Set([
   'agent-device-claim',
   'agent-device-lease',
   'agent-device-runner',
+  'argent-process',
 ]);
 
-/** Whether only agent-device drives the device: its claim, lease or runner, and nothing else. */
+/** Whether only agent tools whose commands Stim dates drive the device: agent-device or Argent, and nothing else. */
 export function drivenOnlyByAgentDevice(activity: DeviceActivity): boolean {
   return activity.state === 'driven' && activity.basis.every((basis) => AGENT_DEVICE_BASES.has(basis));
 }
 
 /**
- * Whether the drivers of a device keep it running regardless of idle time: any driver but agent-device, and an
- * agent-device session whose last command cannot be dated. An agent-device session that is dated is activity, so
- * once it is older than the idle threshold it does not keep the device.
+ * Whether the drivers of a device keep it running regardless of idle time: any driver but agent-device and Argent,
+ * and a session or helper of theirs whose last command cannot be dated. A dated one is activity, so once it is older
+ * than the idle threshold it does not keep the device.
  */
 export function driversKeepDevice(activity: DeviceActivity): boolean {
   return (
@@ -369,9 +377,22 @@ export function driversKeepDevice(activity: DeviceActivity): boolean {
     !(
       drivenOnlyByAgentDevice(activity) &&
       activity.recent?.['agent-action'] &&
-      !activity.unknown?.includes(AGENT_DEVICE_UNDATED)
+      !activity.unknown?.some((entry) => entry === AGENT_DEVICE_UNDATED || entry === ARGENT_UNDATED)
     )
   );
+}
+
+/** The newest MCP call Argent logged for each device, from the tail of its call log and, when that is short, its `.1`. */
+function readArgentLastCalls(env: NodeJS.ProcessEnv, home: string): Map<string, number> {
+  const path = argentCallLogPath(env, home);
+  let size = 0;
+  try {
+    size = statSync(path).size;
+  } catch {}
+  return argentLastCalls([
+    ...(size < LOG_TAIL_BYTES ? (tailLines(`${path}.1`) ?? []) : []),
+    ...(tailLines(path) ?? []),
+  ]);
 }
 
 export function readAgentDeviceRecords(home: string, env: NodeJS.ProcessEnv = process.env): AgentDeviceRecord[] {
@@ -589,6 +610,7 @@ export function createActivityReader({
   let agentDevice: { record: AgentDeviceRecord; liveness: Liveness }[] | undefined;
   let stimLeases: LeaseFileEntry[] | undefined;
   let viewed: ViewedDevice[] | undefined;
+  let argentCalls: Map<string, number> | undefined;
   const logs = new Map<string, string[] | null>();
   const log = (path: string) => {
     if (!logs.has(path)) logs.set(path, tailLines(path));
@@ -663,6 +685,12 @@ export function createActivityReader({
         const actedAt = lease?.record.sessionDir ? sessionDirActedAt(lease.record.sessionDir) : null;
         if (actedAt !== null) evidence.recency.push({ basis: 'agent-action', at: actedAt });
         else evidence.unknown.push(AGENT_DEVICE_UNDATED);
+      } else if (tool === 'argent') {
+        evidence.drivers.push({ basis: 'argent-process', tool, pid: row.pid, since: row.startedAt });
+        argentCalls ??= readArgentLastCalls(env, home);
+        const calledAt = argentCalls.get(target.id.toUpperCase());
+        if (calledAt !== undefined) evidence.recency.push({ basis: 'agent-action', at: calledAt });
+        else evidence.unknown.push(ARGENT_UNDATED);
       } else if (tool) evidence.drivers.push({ basis: 'driver-process', tool, pid: row.pid, since: row.startedAt });
     }
 

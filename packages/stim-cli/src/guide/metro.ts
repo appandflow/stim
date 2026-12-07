@@ -321,8 +321,9 @@ end the job with \`stim stop\`.
   workspace is in progress, while a stim ios, android, share or stop run holds the
   workspace's native-run lock, while the workspace holds an unexpired device
   lease (\`stim device lock\` or a --device run, physical devices included),
-  while one of its devices is driven by a tool other than agent-device, or by
-  an agent-device session whose last command cannot be dated (a dated session
+  while one of its devices is driven by a tool other than agent-device or
+  Argent, or by an agent-device session or Argent helper whose last command
+  cannot be dated (an Argent helper by its MCP calls; a dated session
   is activity, so one idle past the threshold, runner alive or not, no longer
   keeps the workspace; under memory or disk pressure its window is 10 minutes), or its activity is unknown (\`guide facts status\`; on Windows, which has
   no ps, the host driver-process probe is skipped), while simctl or adb cannot

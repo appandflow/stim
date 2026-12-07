@@ -28,7 +28,7 @@ import {
   listAdbDevicesAsync,
 } from '../../devices/android.ts';
 import { projectDeviceSlots } from '../../devices/device-slots.ts';
-import { drivenOnlyByAgentDevice, driversKeepDevice } from '../../devices/activity.ts';
+import { ARGENT_UNDATED, drivenOnlyByAgentDevice, driversKeepDevice } from '../../devices/activity.ts';
 import { leaseIsExpired, listLeaseFiles } from '../../engine/device-lease.ts';
 import { liveShareKeepReason } from '../../local-server.ts';
 import {
@@ -135,6 +135,8 @@ function deviceKeepReason(device: OwnedDeviceActivity, platform: NodeJS.Platform
   const what = `its ${device.kind === 'ios' ? 'simulator' : 'emulator'} ${device.name}`;
   if (driversKeepDevice(activity)) {
     if (!drivenOnlyByAgentDevice(activity)) return `${what} is driven by ${activity.driver?.tool ?? 'an unknown tool'}`;
+    if (activity.unknown?.includes(ARGENT_UNDATED))
+      return `${what} has an Argent helper and no MCP call in Argent's call log that dates it`;
     const kind = activity.basis.includes('agent-device-runner')
       ? 'runner'
       : activity.basis.includes('agent-device-claim')
