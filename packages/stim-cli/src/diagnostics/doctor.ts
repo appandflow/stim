@@ -1577,7 +1577,7 @@ function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env:
       'note',
       'Stim finds no Argent MCP call log',
       `Argent is set up on this machine or in this project, but ${callLog} is not a file. Argent's MCP server writes it once an editor connects, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
-      "If an editor has connected Argent's MCP server and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same value in the environment Stim runs in.",
+      "If an editor has connected Argent's MCP server and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same location, as an absolute path, in the environment Stim runs in.",
     ),
   };
 }
