@@ -1678,6 +1678,30 @@ function workerOperation<T>(root: string, fn: (context: StimContext) => Promise<
   return withAmbientContext(context, () => fn(context));
 }
 
+const MAX_RELAYED_BUILD_LOG_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Relays the native build operation's log to the client, except the worker's own placement records. Best-effort: a
+ * log that is missing, unreadable or over the cap is left on the worker, so it never replaces the build's result.
+ */
+function relayBuildLog(file: string, log: NdjsonWriter): void {
+  try {
+    const size = statSync(file, { throwIfNoEntry: false })?.size;
+    if (size === undefined) return;
+    if (size > MAX_RELAYED_BUILD_LOG_BYTES) {
+      log.write({
+        src: 'build',
+        level: 'warn',
+        msg: `The build log on this machine is ${size} bytes; it stays at ${file}.`,
+      });
+      return;
+    }
+    for (const record of parseNdjsonText(readFileSync(file, 'utf8'))) if (record.src !== 'placement') log.write(record);
+  } catch (error) {
+    log.write({ src: 'build', level: 'warn', msg: `The build log at ${file} could not be relayed: ${String(error)}` });
+  }
+}
+
 async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter, time: Timer): Promise<Compiled> {
   if (job.native?.provider !== 'xcode' || !job.optimizations)
     return { ok: false, code: 'bad-request', message: 'The native Xcode build has no compiler options.' };
@@ -1716,9 +1740,7 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
     }
     return { ok: false, code: 'native-build-failed', message: (error as Error).message };
   } finally {
-    if (existsSync(logFile))
-      for (const record of parseNdjsonText(readFileSync(logFile, 'utf8')))
-        if (record.src !== 'placement') log.write(record);
+    relayBuildLog(logFile, log);
   }
 }
 
@@ -1824,9 +1846,7 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
     };
   } finally {
     cancelCleanups.delete(stop);
-    if (existsSync(logFile))
-      for (const record of parseNdjsonText(readFileSync(logFile, 'utf8')))
-        if (record.src !== 'placement') log.write(record);
+    relayBuildLog(logFile, log);
   }
 }
 
