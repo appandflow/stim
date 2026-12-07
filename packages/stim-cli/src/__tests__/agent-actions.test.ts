@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { workspaceAgentDeviceDir } from '../workspace/paths.ts';
 
 import type { ProcessStart } from '../process-identity.ts';
@@ -192,4 +192,98 @@ test('async live-claim attribution preserves identity checks and yields across r
   const pending = createAsyncAgentActionReader({ targets: [emulator], home, startOf: live }, abort.signal)();
   setImmediate(() => abort.abort());
   await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+describe('Argent MCP call log', () => {
+  const ARGENT_SIM = '6B3E0A52-8C1D-4F7A-9E2B-3D4C5A6B7C8D';
+  const ios: AgentTarget = { platform: 'ios', id: ARGENT_SIM, slot: 'default' };
+  const android: AgentTarget = { platform: 'android', id: 'emulator-5554', slot: 'tablet', name: 'stim-tablet' };
+  const T0 = Date.parse('2026-12-07T10:00:00.000Z');
+  const at = (ms: number) => new Date(T0 + ms).toISOString();
+  const called = (ms: number, name: string, args: object) =>
+    JSON.stringify({ ts: at(ms), event: 'tool_called', name, args });
+  const result = (ms: number, start: number, name: string, extra: object = { isError: false, result: { ok: 1 } }) =>
+    JSON.stringify({ ts: at(ms), event: 'tool_result', name, durationMs: ms - start, ...extra });
+  const append = (file: string, ...lines: string[]) => {
+    mkdirSync(dirname(file), { recursive: true });
+    appendFileSync(file, lines.map((line) => `${line}\n`).join(''));
+  };
+
+  test('completed calls on workspace devices become agent records without their arguments or results', async () => {
+    append(
+      join(home, 'argent-home', 'mcp-calls.log'),
+      called(0, 'gesture-tap', { udid: ARGENT_SIM.toLowerCase(), x: 0.5, y: 0.5 }),
+      JSON.stringify({ ts: at(5), event: 'auto_screenshot', name: 'gesture-tap', durationMs: 3 }),
+      result(40, 0, 'gesture-tap'),
+      called(100, 'keyboard', { udid: 'OTHER-SIMULATOR', text: 'secret' }),
+      result(120, 100, 'keyboard'),
+      called(200, 'launch-app', { device_id: 'emulator-5554', bundleId: 'com.example' }),
+      result(260, 200, 'launch-app', { isError: true, error: 'App not installed\nstack' }),
+      called(300, 'list-devices', {}),
+      result(310, 300, 'list-devices'),
+    );
+    const reader = createAsyncAgentActionReader({
+      targets: [ios, android],
+      home,
+      env: { ARGENT_HOME_DIR: join(home, 'argent-home') },
+      startOf: live,
+    });
+    expect(await reader()).toEqual([
+      {
+        ts: T0 + 40,
+        startedAt: T0,
+        src: 'agent',
+        level: 'info',
+        msg: 'argent gesture-tap',
+        event: 'agent_action',
+        command: 'gesture-tap',
+        platform: 'ios',
+        deviceId: ARGENT_SIM,
+      },
+      {
+        ts: T0 + 260,
+        startedAt: T0 + 200,
+        src: 'agent',
+        level: 'error',
+        msg: 'argent launch-app failed: App not installed',
+        event: 'agent_failed',
+        command: 'launch-app',
+        platform: 'android',
+        deviceId: 'emulator-5554',
+        slot: 'tablet',
+      },
+    ]);
+  });
+
+  test('a result matches its call by tool name and start time, and one two devices could own is dropped', async () => {
+    append(
+      join(home, '.argent', 'mcp-calls.log'),
+      called(0, 'describe', { udid: ARGENT_SIM }),
+      called(1000, 'describe', { device_id: 'emulator-5554' }),
+      result(1030, 1000, 'describe'),
+      result(1500, 0, 'describe', { isError: true, error: 'timed out' }),
+      called(2000, 'screenshot', { udid: ARGENT_SIM }),
+      called(2001, 'screenshot', { device_id: 'emulator-5554' }),
+      result(2050, 2000, 'screenshot'),
+      result(2060, 2001, 'screenshot'),
+    );
+    expect((await read([ios, android])).map((record) => [record.deviceId, record.level])).toEqual([
+      ['emulator-5554', 'info'],
+      [ARGENT_SIM, 'error'],
+    ]);
+  });
+
+  test('later reads return only new calls, finishing a log Argent rotated to mcp-calls.log.1', async () => {
+    const log = join(home, '.argent', 'mcp-calls.log');
+    append(log, called(0, 'gesture-tap', { udid: ARGENT_SIM }), result(10, 0, 'gesture-tap'));
+    const reader = createAsyncAgentActionReader({ targets: [ios], home, startOf: live });
+    expect((await reader()).map((record) => record.ts)).toEqual([T0 + 10]);
+    append(log, called(100, 'gesture-swipe', { udid: ARGENT_SIM }));
+    expect(await reader()).toEqual([]);
+    append(log, result(150, 100, 'gesture-swipe'));
+    renameSync(log, `${log}.1`);
+    append(log, called(200, 'describe', { udid: ARGENT_SIM }), result(220, 200, 'describe'));
+    expect((await reader()).map((record) => record.command)).toEqual(['gesture-swipe', 'describe']);
+    expect(await reader()).toEqual([]);
+  });
 });

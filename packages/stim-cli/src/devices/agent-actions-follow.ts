@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { agentDeviceStateDirsIn, type NdjsonRecord } from '@stim-cli/core/state';
 import { envDir } from './activity.ts';
+import { argentCallLogPath } from './argent-actions.ts';
 
 interface Binding {
   directory: string;
@@ -44,6 +45,7 @@ export function followAgentActions(
     [override ? resolve(override) : join(home, '.agent-device'), true],
     [envDir('AGENT_DEVICE_CLAIMS_DIR', context.env) ?? join(home, '.agent-device', 'device-claims'), true],
     [workspaces, false],
+    [dirname(argentCallLogPath(context.env, home)), false],
   ]);
   let rootCount = baseRoots.size;
   const bindings = new Map<string, Binding>();
