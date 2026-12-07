@@ -2210,7 +2210,11 @@ export async function runGcThroughStimd(
       [
         {
           op: 'gc.run',
-          params: { ...request, ...(headroom ? {} : { progress: true }), cwd: operation?.cwd ?? process.cwd() },
+          params: {
+            ...request,
+            ...(headroom || 'item' in request ? {} : { progress: true }),
+            cwd: operation?.cwd ?? process.cwd(),
+          },
         },
       ],
       (message) => {
