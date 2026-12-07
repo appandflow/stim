@@ -366,6 +366,24 @@ never enters the local cache key.
 
 A client job can run on a different engine, but a retained artifact still needs proof that its producer would build and describe the same artifact. Keeping the version out of the local key preserves locally valid cache entries when a wire contract changes. [Wire versions](https://github.com/appandflow/stim/pull/5327).
 
+## Worker dependency installs
+
+A worker reuses its dependency install while the lockfile, the install
+arguments and the pinned Node major match its install marker. Beside the
+marker it records a digest of the `package.json` and `.patch` files under the
+install folder, taken from the job's manifest and written only after an install
+exits 0. When `node_modules` exists and that record is missing or differs, the
+worker removes the record, the marker and `node_modules` in the install folder
+and next to each of those `package.json` files, then installs. An install over
+the tree is not enough: Yarn classic's `install --frozen-lockfile` does not
+rerun an edited workspace member's `postinstall`, and no install reverts a
+removed patch, so the worker would compile against the old tree and store the
+result under the new key. One record covers every app under the install folder,
+so switching apps does not reinstall. It overcounts a `package.json` edit no
+install reads, which costs a clean install, never a stale tree. Chosen by the
+coordinating session for [#6779](https://github.com/appandflow/stim/issues/6779),
+not by the maintainer.
+
 ## Worker artifacts in the client cache
 
 The client stores an app or APK a worker returned in its own build cache with
