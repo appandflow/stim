@@ -2,6 +2,7 @@ import { resolveSettings } from '../workspace/settings.ts';
 import assert from 'node:assert';
 import { createStim } from '../api.ts';
 import { execFileSync, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { testContext } from './_context.ts';
 import {
   cpSync,
@@ -632,19 +633,17 @@ test.each(['identity', 'validate', 'api-plan'] as const)(
       setExecutor(makeExecutor({ runFileAsync: async () => 'Tool identity' }));
       await recipe.identity();
     }
-    let child: ChildProcess | undefined;
-    let probes = 0;
+    const children: ChildProcess[] = [];
     setExecutor(
       makeExecutor({
         runFileAsync: (file, _args, options) => {
           if (file === 'git') return Promise.reject(new Error('Fixture is not a Git checkout.'));
-          probes++;
           return executor.runFileAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
             ...options,
             onSpawn(spawned) {
-              child = spawned;
+              children.push(spawned);
               options.onSpawn?.(spawned);
-              setTimeout(() => controller.abort(reason), 10);
+              if (children.length === 5) setTimeout(() => controller.abort(reason), 10);
             },
           });
         },
@@ -660,8 +659,11 @@ test.each(['identity', 'validate', 'api-plan'] as const)(
     );
     const actual = method === 'api-plan' && failure instanceof Error && 'code' in failure ? failure.code : failure;
     expect(actual).toBe(method === 'api-plan' ? 'STIM_CANCELLED' : reason);
-    expect(child?.signalCode).toBe('SIGKILL');
-    expect(probes).toBe(1);
+    expect(children).toHaveLength(5);
+    await Promise.all(
+      children.map((child) => (child.exitCode === null && child.signalCode === null ? once(child, 'exit') : null)),
+    );
+    expect(children.map((child) => child.signalCode)).toEqual(Array(5).fill('SIGKILL'));
   },
 );
 
