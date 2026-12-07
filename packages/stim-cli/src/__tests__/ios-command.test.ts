@@ -167,6 +167,7 @@ const iosFingerprint = (hash: string, fields: Partial<Fingerprint> = {}): Finger
   configModules: [],
   config: null,
   portable: true,
+  outsideLinks: [],
   opaque: [],
   from: 'evaluated',
   fingerprintConfigKeys: [],

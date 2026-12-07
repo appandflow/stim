@@ -93,6 +93,8 @@ export interface Fingerprint {
   configModules: string[];
   config: Record<string, unknown> | null;
   portable: boolean;
+  /** The project links whose target lies outside the project and install root, which make the key non-portable. */
+  outsideLinks: string[];
   /** Parts whose result came from code that spawned, connected or loaded native code, or ran without ESM capture. */
   opaque: string[];
   /** `index` when any evaluator part came from the validation index instead of a child. */
@@ -1073,6 +1075,7 @@ async function evaluate(
     configModules: [...new Set(configModules)].toSorted(byCodeUnit),
     opaque,
     fromIndex: evaluated.some((part) => part.fromIndex),
+    outsideLinks: pathRows.outsideLinks,
     portable:
       pathRows.portable &&
       evaluated.every((part) => part.derived.portable) &&
@@ -1237,6 +1240,7 @@ async function fingerprintOwned(
     configModules: evaluated.configModules,
     config: evaluated.config,
     portable,
+    outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],
     opaque: evaluated.opaque,
     from: evaluated.fromIndex ? 'index' : 'evaluated',
     fingerprintConfigKeys: strings(record(evaluated.fingerprintConfig).keys),

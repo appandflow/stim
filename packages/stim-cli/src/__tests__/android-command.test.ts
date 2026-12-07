@@ -150,6 +150,7 @@ const androidFingerprint = (hash: string, fields: Partial<Fingerprint> = {}): Fi
   configModules: [],
   config: null,
   portable: true,
+  outsideLinks: [],
   opaque: [],
   from: 'evaluated',
   fingerprintConfigKeys: [],
