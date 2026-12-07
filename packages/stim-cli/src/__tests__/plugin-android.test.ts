@@ -49,8 +49,8 @@ function plugin(declared: Record<string, unknown>) {
   write(join(directory, 'state', 'config.json'), JSON.stringify({ plugins: [dir] }));
 }
 
-function build(variant?: string) {
-  const context = testContext({ cwd: root, projectRoot: root });
+function build(variant?: string, env: NodeJS.ProcessEnv = process.env) {
+  const context = testContext({ cwd: root, projectRoot: root, env });
   return withAmbientContext(context, () =>
     buildAndroidOperation(context, root, { remoteBuild: 'local', abi: 'arm64-v8a', ...(variant ? { variant } : {}) }),
   );
@@ -325,6 +325,28 @@ export const createProjectPlugin = () => ({
     vi.stubEnv('ANDROID_HOME', defaultAndroidSdkRoot(process.env));
     const named = await build();
     expect(named).toMatchObject({ cacheHit: 'local', cacheKey: found.cacheKey });
+  });
+
+  test('a declared environment variable keys the value Windows finds under another case, with the SDK Stim found', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], environment: ['GAME_SETTING'] }");
+    vi.stubEnv('ANDROID_HOME', undefined);
+    vi.stubEnv('ANDROID_SDK_ROOT', undefined);
+    mkdirSync(dirname(defaultAndroidSdkRoot(process.env)), { recursive: true });
+    renameSync(join(directory, 'sdk'), defaultAndroidSdkRoot(process.env));
+    const windows = (value: string): NodeJS.ProcessEnv =>
+      new Proxy(
+        { ...process.env, Game_Setting: value },
+        {
+          get: (target, name) =>
+            typeof name === 'string'
+              ? Object.entries(target).find(([key]) => key.toUpperCase() === name.toUpperCase())?.[1]
+              : undefined,
+        },
+      );
+    const first = await build(undefined, windows('a'));
+    const second = await build(undefined, windows('b'));
+    expect(second.cacheKey).not.toBe(first.cacheKey);
+    expect(second.cacheHit).toBe(false);
   });
 
   test('a variant the module refuses fails before anything runs', async () => {

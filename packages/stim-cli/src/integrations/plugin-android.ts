@@ -375,10 +375,15 @@ export function pluginAndroidModuleProject(
       const signal = operation ? (runCancellationSignal(operation) ?? operation.signal) : undefined;
       const sdk = androidHome(env);
       // @ref LLP 0014#use-fixed-invocations -- Gradle finds the SDK Stim uses, as the native Gradle build passes it
-      const buildEnv = {
-        ...env,
-        ...(!env.ANDROID_HOME && !env.ANDROID_SDK_ROOT && existsSync(sdk) ? { ANDROID_HOME: sdk } : {}),
-      };
+      const injected: NodeJS.ProcessEnv =
+        !env.ANDROID_HOME && !env.ANDROID_SDK_ROOT && existsSync(sdk) ? { ANDROID_HOME: sdk } : {};
+      const buildEnv = { ...env, ...injected };
+      // On Windows `process.env` looks names up case-insensitively and a spread copy does not, so the key reads the
+      // declared names through the operation's own environment with only the injected SDK on top.
+      const keyEnv = new Proxy(env, {
+        get: (target, name) =>
+          typeof name === 'string' && name in injected ? injected[name] : Reflect.get(target, name),
+      });
       const input = { root, variant: buildPlan.variant, release: buildPlan.release, abi: target.abi, env: buildEnv };
       let cached: PluginCacheIdentity | null = null;
       let ineligible = uncached;
@@ -400,7 +405,7 @@ export function pluginAndroidModuleProject(
             );
             return { machine: (await fingerprintNativeInputs(machine.inputs, { parameters: java, signal })).hash };
           },
-          env: buildEnv,
+          env: keyEnv,
           signal,
         });
       const keyed = ({ snapshot }: PluginCacheIdentity) => ({
