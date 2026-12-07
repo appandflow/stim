@@ -1525,7 +1525,9 @@ RULES
                    lock, argent, xcodebuild, idb, maestro, appium, simctl,
                    uiautomator or instrumentation; pid and since are null when
                    the claim does not record them. Argent's helpers end with
-                   its tool-server: 30 idle minutes when Argent started it,
+                   its tool-server, which a connected Argent MCP client keeps
+                   up (its 30 s health check counts); without one it exits
+                   30 minutes after the last request when Argent started it,
                    never for argent server start without --idle-timeout
   lastActivityAt   the newest of this platform's Metro bundle requests, the
                    workspace's last Stim run, while agent-device drives it

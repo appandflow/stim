@@ -944,7 +944,9 @@ test('argent.installed follows the argent executable on PATH, apart from agent-d
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-1', platforms: {} } } }));
-    const lookup = vi.fn((name: string) => (name === 'argent' ? '/usr/local/bin/argent' : null));
+    const lookup = vi.fn<(name: string) => string | null>((name) =>
+      name === 'argent' ? '/usr/local/bin/argent' : null,
+    );
     setExecutor({ ...getExecutor(), findExecutable: lookup });
     vi.setSystemTime(new Date('2032-01-01T00:00:00Z'));
     const [environment] = (await runStatusJson()).environments;

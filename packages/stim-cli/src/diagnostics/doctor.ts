@@ -1181,7 +1181,7 @@ export async function runDoctor(
         )
       : null,
     simslimFinding,
-    localIos
+    localIos && localSimulatorPossible(remoteIosSetting(projectSettings))
       ? argentFinding(projectRoot, lookupArgent, options.operation?.env ?? options.remoteEnv ?? process.env)
       : null,
     localIos && deviceWorkflowPlausible(readWorkspaceState(projectRoot), projectSettings)
@@ -1532,24 +1532,36 @@ function agentDeviceIsOnPath(): boolean {
   }
 }
 
+function localSimulatorPossible(remote: ReturnType<typeof remoteIosSetting>): boolean {
+  return remote === null || (remote.kind === 'machine' && remote.machine === 'auto');
+}
+
+function argentIsOnPath(): boolean {
+  try {
+    return Boolean(getExecutor().findExecutable('argent'));
+  } catch {
+    return false;
+  }
+}
+
 function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env: NodeJS.ProcessEnv): Finding | null {
-  const onPath = () => {
-    try {
-      return Boolean(getExecutor().findExecutable('argent'));
-    } catch {
-      return false;
-    }
-  };
-  if (!(lookup ?? onPath)() && !isPackageResolvable(projectRoot, '@swmansion/argent')) return null;
-  const callLog = argentCallLogPath(env, env.HOME ?? homedir());
+  const home = env.HOME || homedir();
+  const callLog = argentCallLogPath(env, home);
+  const argentHome = env.ARGENT_HOME_DIR?.trim() ? resolve(env.ARGENT_HOME_DIR.trim()) : join(home, '.argent');
   if (existsSync(callLog)) return null;
+  if (
+    !existsSync(argentHome) &&
+    !(lookup ?? argentIsOnPath)() &&
+    !isPackageResolvable(projectRoot, '@swmansion/argent')
+  )
+    return null;
   return {
     code: 'argent-call-log',
     ...finding(
       'note',
       'Stim finds no Argent MCP call log',
-      `Argent is on PATH or in this project, but ${callLog} does not exist. Argent's MCP server writes it on its first call: at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent. Until it is there, \`stim logs --source agent\` shows no Argent calls.`,
-      'If the MCP server sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same value in the environment Stim runs in.',
+      `Argent is set up on this machine or in this project, but ${callLog} does not exist. Argent's MCP server writes it on its first call, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
+      "If Argent's MCP server has made calls and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same value in the environment Stim runs in.",
     ),
   };
 }

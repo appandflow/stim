@@ -1131,7 +1131,7 @@ test('runDoctor reports observed local iOS memory pressure without applying SimS
   }
 });
 
-test('runDoctor notes a missing Argent call log only when Argent is on PATH or in the project', async () => {
+test('runDoctor notes a missing Argent call log only when Argent is set up and a local simulator is possible', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-home-'));
   const argentNotes = async (lookupArgent: () => boolean, env: NodeJS.ProcessEnv) =>
@@ -1146,6 +1146,9 @@ test('runDoctor notes a missing Argent call log only when Argent is on PATH or i
   try {
     writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
     expect(await argentNotes(() => false, {})).toEqual([]);
+    mkdirSync(join(home, '.argent'));
+    expect(await argentNotes(() => false, {})).toHaveLength(1);
+    rmSync(join(home, '.argent'), { recursive: true });
 
     const [onPath] = await argentNotes(() => true, {});
     expect(onPath).toMatchObject({ level: 'note', fix: expect.stringContaining('ARGENT_MCP_LOG') });
@@ -1160,6 +1163,9 @@ test('runDoctor notes a missing Argent call log only when Argent is on PATH or i
     expect((await argentNotes(() => false, { ARGENT_MCP_LOG: log }))[0]?.detail).toContain(log);
     writeFileSync(log, '');
     expect(await argentNotes(() => false, { ARGENT_MCP_LOG: log })).toEqual([]);
+
+    writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote: 'studio-mac' } }));
+    expect(await argentNotes(() => true, {})).toEqual([]);
   } finally {
     rmSync(project, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
