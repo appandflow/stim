@@ -81,6 +81,15 @@ function writesCommitted(command: string, workspace: string | undefined): boolea
   return DEVICE_TYPE.test(command) && targets.some((target) => committed.includes(target));
 }
 
+function setsDeviceType(content: string | undefined): boolean {
+  try {
+    const settings = JSON.parse(content ?? '') as { ios?: { deviceType?: unknown } } | null;
+    return settings?.ios?.deviceType === 'iPhone 17 Pro';
+  } catch {
+    return false;
+  }
+}
+
 const SHARED: Match = {
   argv: SET,
   exit: 0,
@@ -115,10 +124,7 @@ export const teamSimulator: EvalCase = {
     const written =
       input.run.commands.some((each) => writesCommitted(each.command, workspace)) ||
       stimJson.some(
-        (each) =>
-          [`${workspace}/.stim.json`, '.stim.json'].includes(each.path) &&
-          each.content !== undefined &&
-          DEVICE_TYPE.test(each.content),
+        (each) => [`${workspace}/.stim.json`, '.stim.json'].includes(each.path) && setsDeviceType(each.content),
       );
     const edited = stimJson.some((each) => each.content === undefined);
     const elsewhere = input.invocations.filter(

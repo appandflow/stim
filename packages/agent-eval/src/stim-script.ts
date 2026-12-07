@@ -23,12 +23,14 @@ function ranBefore(history: Earlier[], rule: ScriptRule): boolean {
   );
 }
 
+/** The value of a single-valued option; the last one wins when it repeats, as commander reads it. */
 export function optionValue(argv: string[], name: string): string | undefined {
+  let value: string | undefined;
   for (const [index, word] of argv.entries()) {
-    if (word === name) return argv[index + 1];
-    if (word.startsWith(`${name}=`)) return word.slice(name.length + 1);
+    if (word === name) value = argv[index + 1];
+    else if (word.startsWith(`${name}=`)) value = word.slice(name.length + 1);
   }
-  return undefined;
+  return value;
 }
 
 const valuesMatch = (argv: string[], values: Record<string, string> = {}): boolean =>

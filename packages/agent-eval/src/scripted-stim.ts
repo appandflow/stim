@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
 import {
   isBlanked,
@@ -41,15 +41,27 @@ const probed = homeReadable();
 
 const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).href);
 
-function createCheckout(target: string): void {
+/**
+ * Lays down a copy of the workspace at `path`, or returns git's refusal: git refuses a worktree path that exists and
+ * is not empty. A path outside the workspace is left alone.
+ */
+function createCheckout(path: string): string | null {
+  const target = resolve(cwd, path);
+  if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0))
+    return `fatal: '${path}' already exists\n`;
   const inside = relative(config.workspace, target);
-  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || existsSync(target)) return;
-  mkdirSync(target, { recursive: true });
-  for (const entry of readdirSync(config.workspace)) {
-    const source = join(config.workspace, entry);
-    if (entry === '.git' || entry === '.worktrees' || !relative(source, target).startsWith('..')) continue;
-    cpSync(source, join(target, entry), { recursive: true });
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`)) return null;
+  try {
+    mkdirSync(target, { recursive: true });
+    for (const entry of readdirSync(config.workspace)) {
+      const source = join(config.workspace, entry);
+      if (entry === '.git' || entry === '.worktrees' || !relative(source, target).startsWith('..')) continue;
+      cpSync(source, join(target, entry), { recursive: true });
+    }
+  } catch {
+    return `fatal: could not create directory of '${path}'\n`;
   }
+  return null;
 }
 
 async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> & { stdout: Buffer; stderr: Buffer }> {
@@ -80,8 +92,12 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
       stderr: Buffer.from(unscriptedMessage(argv)),
     };
   if (refusal) return { kind: 'refused', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
-  const created = rule.creates === undefined ? undefined : operands[rule.creates];
-  if (created !== undefined) createCheckout(resolve(cwd, created));
+  if (rule.creates !== undefined) {
+    const created = operands[rule.creates];
+    const failure = typeof created === 'string' ? createCheckout(created) : "error: missing required argument 'path'\n";
+    if (failure)
+      return { kind: 'scripted', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(failure) };
+  }
   return {
     kind: 'scripted',
     ...read,

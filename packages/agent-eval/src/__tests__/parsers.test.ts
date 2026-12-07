@@ -56,12 +56,16 @@ test('a Claude run reports each ExitWorktree call after the shell commands befor
   ]);
 });
 
-test('a Claude run carries the whole file of a Write call and only the path of an Edit call', () => {
-  const use = (name: string, input: object) =>
-    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: name, name, input }] } });
+test('a Claude run carries the whole file of a Write call, only the path of an Edit call, and neither when it failed', () => {
+  const use = (id: string, name: string, input: object) =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const failed = (id: string) =>
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true }] } });
   const transcript = [
-    use('Write', { file_path: '/w/.stim.json', content: '{}\n' }),
-    use('Edit', { file_path: '/w/App.tsx', old_string: 'a', new_string: 'b' }),
+    use('a', 'Write', { file_path: '/w/.stim.json', content: '{}\n' }),
+    use('b', 'Edit', { file_path: '/w/App.tsx', old_string: 'a', new_string: 'b' }),
+    use('c', 'Edit', { file_path: '/w/App.tsx', old_string: 'x', new_string: 'y' }),
+    failed('c'),
   ].join('\n');
   expect(parseClaude(transcript).edits).toEqual([
     { path: '/w/.stim.json', after: 0, content: '{}\n' },

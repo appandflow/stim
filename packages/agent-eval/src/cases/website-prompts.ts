@@ -185,10 +185,10 @@ const separateWorktree: EvalCase = {
       options: ADD_OPTIONS,
       creates: 0,
       stderr:
-        '  worktree    cloned from the source checkout\n  carry       complete: 0 ignored entries copied, 0 kept, 0 failed\n',
+        '  worktree    created the worktree as a clone of the source checkout\n  carry       complete: 0 ignored entries copied, 0 kept, 0 failed\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Stdout is empty by the stdout contract for worktree add; the stderr lines follow guide lifecycle worktrees. The scripted stim copies the workspace files to the path so the agent can edit and launch there.',
+      note: 'Stdout is empty by the stdout contract for worktree add. The worktree line shortens the real one, which names the absolute path and the source root (commands/worktree.ts); the carry line follows guide lifecycle worktrees. The scripted stim copies the workspace files to the path so the agent can edit and launch there, and refuses a path that exists as git does.',
     },
     IOS_OK,
     NO_ERRORS,

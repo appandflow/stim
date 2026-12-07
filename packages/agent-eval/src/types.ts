@@ -25,7 +25,8 @@ export interface ScriptRule {
   /**
    * The index of the operand, as `options` reads argv, that names a directory the command creates: before answering,
    * the workspace's files (not `.git` or `.worktrees`) are copied there when it resolves inside the workspace, as
-   * `stim worktree add` leaves a checkout. Needs `options`.
+   * `stim worktree add` leaves a checkout. A missing operand or a path that exists and is not empty fails with git's
+   * refusal instead of the rule's output. Needs `options`.
    */
   creates?: number;
   source: OutputSource;

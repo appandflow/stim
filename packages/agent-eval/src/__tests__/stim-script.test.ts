@@ -28,6 +28,8 @@ test('a rule with values answers only when each named option has a matching valu
   expect(matchRule(rules, ['logs', '--grep', 'ab'], '.')).not.toBeNull();
   expect(matchRule(rules, ['logs', '--grep=ab'], '.')).not.toBeNull();
   expect(matchRule(rules, ['logs', '--grep', 'abc'], '.')).toBeNull();
+  expect(matchRule(rules, ['logs', '--grep', 'abc', '--grep', 'ab'], '.')).not.toBeNull();
+  expect(matchRule(rules, ['logs', '--grep=ab', '--grep', 'abc'], '.')).toBeNull();
 });
 
 test('a prefix longer than the command never matches, so a bare gc is not a dry run', () => {

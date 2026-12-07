@@ -368,7 +368,8 @@ A rule with `values` answers only when each named option's value, `--name value`
 `--name=value`, matches its regular expression. A rule with `options` and `creates`
 copies the workspace's files, except `.git` and `.worktrees`, to the directory its
 `creates`-th operand names, resolved from the call's directory, before it answers;
-a path outside the workspace, or one that exists, is left alone.
+a path outside the workspace is left alone. A missing operand, or a path that exists
+and is not empty, fails with exit 1 and git's refusal instead of the rule's output.
 Rules are tried in order, so a rule with `after` placed before one without
 answers a retry, or a run after a fix, differently from the first call.
 

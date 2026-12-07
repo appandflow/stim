@@ -118,7 +118,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     );
   }, 30_000);
 
-  test('a rule with creates copies the workspace to the path it names inside the workspace, and nowhere else', async () => {
+  test('a rule with creates copies the workspace to the path it names inside the workspace, nowhere else, and refuses an existing path or none', async () => {
     const adding: EvalCase = {
       ...firstLaunch,
       script: [
@@ -134,6 +134,8 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     const bin = fakeAgent(`
 stim worktree add -b inside .worktrees/inside
 stim worktree add -b outside ../outside
+stim worktree add -b again .worktrees/inside 2> /dev/null
+stim worktree add -b none 2> /dev/null
 printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s","usage":{}}\\n' "$(ls .worktrees/inside | tr '\\n' ' ')" "$(test -e .worktrees/inside/.worktrees && echo nested)" "$(test -e ../outside && echo outside)"
 `);
     const outcome = await runTrial(adding, withSkill, claudeDriver, {
@@ -146,6 +148,8 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     expect(outcome.invocations.map((each) => [each.kind, each.exitCode])).toEqual([
       ['scripted', 0],
       ['scripted', 0],
+      ['scripted', 1],
+      ['scripted', 1],
     ]);
     expect(outcome.run.finalMessage).toMatch(/^.*App\.tsx.*package\.json.*\|\|$/);
   }, 30_000);

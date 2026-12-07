@@ -108,6 +108,7 @@ export function parseClaude(transcript: string): AgentRun {
   };
   const byId = new Map<string, AttemptedCommand>();
   const exits = new Map<string, AgentRun['worktreeExits'][number]>();
+  const edits = new Map<string, AgentRun['edits'][number]>();
   let lastText = '';
   for (const event of parseLines(transcript)) {
     if (event.type === 'system' && event.subtype === 'init') {
@@ -129,14 +130,15 @@ export function parseClaude(transcript: string): AgentRun {
           run.commands.push(attempt);
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
-        else if (block.name === 'Edit') run.edits.push({ path: asString(input.file_path), after: run.commands.length });
-        else if (block.name === 'Write')
-          run.edits.push({
+        else if (block.name === 'Edit' || block.name === 'Write') {
+          const edit = {
             path: asString(input.file_path),
             after: run.commands.length,
-            content: asString(input.content),
-          });
-        else if (block.name === 'ExitWorktree') {
+            ...(block.name === 'Write' ? { content: asString(input.content) } : {}),
+          };
+          run.edits.push(edit);
+          edits.set(asString(block.id), edit);
+        } else if (block.name === 'ExitWorktree') {
           const exit = {
             action: asString(input.action),
             discardChanges: input.discard_changes === true,
@@ -155,6 +157,8 @@ export function parseClaude(transcript: string): AgentRun {
           exit.failed = block.is_error === true;
           exit.result = resultText(block.content);
         }
+        const edit = edits.get(asString(block.tool_use_id));
+        if (edit && block.is_error === true) run.edits.splice(run.edits.indexOf(edit), 1);
         const attempt = byId.get(asString(block.tool_use_id));
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;
