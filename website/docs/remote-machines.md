@@ -259,17 +259,17 @@ worker, then you run the write again. Stim Desktop's paired machine page edits
 the same settings when its pairing has control.
 
 The worker refuses gate settings, which decide what other machines may do there,
-name code and folders Stim runs, writes or cleans there, or decide what Stim
-installs or deletes that it cannot recreate
+or name code and folders Stim runs, writes or cleans there
 (`server.acceptClientBuilds`, `share.*`, `server.lanAddresses`,
 `server.workerRoot`, `remote.machines`, `plugins`, `hosting.agentDriver`,
 `caches.buildCache`, `caches.metroCache`, `tempDir`,
 `maintenance.managedFolders`, `maintenance.autoDiscover`,
-`maintenance.cleanAutoDiscoveredDependencies`,
-`optimizations.android.casToolchain`, `engine.autoUpdate`,
-the `archive.*` retention limits,
-`maintenance.removeFinishedWorktrees` and `maintenance.removeIdleWorktrees`),
-sensitive settings and settings that are not machine settings. It records each
+`maintenance.cleanAutoDiscoveredDependencies` and
+`optimizations.android.casToolchain`),
+sensitive settings and settings that are not machine settings. A settings
+approval, like a pairing with control, is full trust in the other machine: it
+can change cleanup, retention, recording and disk thresholds there, including
+values that make Stim delete archives, recordings or worktrees sooner. It records each
 write and refusal in its action log, without the value. A worker whose Stim
 predates settings approval refuses; update it with `stim remote update <worker>`.
 

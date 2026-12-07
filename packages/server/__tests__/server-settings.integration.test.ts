@@ -85,9 +85,6 @@ describe('settings.write', () => {
   test.each([
     ['a gate setting', 'server.acceptClientBuilds', 'true', 'is a gate setting', 'machine'],
     ['a folder Stim cleans', 'maintenance.managedFolders', '["/Users"]', 'is a gate setting', 'machine'],
-    ['the retention of archived changes', 'archive.maxAgeDays', '0', 'is a gate setting', 'machine'],
-    ['the retention of archived recordings', 'archive.recordings.maxAgeDays', '0', 'is a gate setting', 'machine'],
-    ['the engine update policy', 'engine.autoUpdate', 'on', 'is a gate setting', 'machine'],
     ['a sensitive setting', 'ios.appStoreConnectKeyPath', '/tmp/key.p8', 'is sensitive', 'machine'],
     ['a setting that is not machine scope', 'ios.scheme', 'App', 'is not a machine setting', 'workspace'],
   ])('refuses %s', async (_, key, value, why, scope) => {
