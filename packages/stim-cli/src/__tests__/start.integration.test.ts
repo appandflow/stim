@@ -858,7 +858,7 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       return base(cmd);
     };
     setExecutor(exec);
-    upsertProject(root, { metroPort: port });
+    upsertProject(root, { metroPort: port, bundleId: 'com.example.ios', androidPackage: 'com.example.android' });
 
     let result;
     try {
@@ -868,6 +868,7 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     }
 
     expect(result.exitCode).toBe(null);
+    expect(getProject(root)).toMatchObject({ bundleId: 'com.example.ios', androidPackage: 'com.example.android' });
     expect(exec.calls.spawn.map((call) => call.args)).toEqual([
       ['metro.ensure', '--root', root, '--port', String(port)],
     ]);
