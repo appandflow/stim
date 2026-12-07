@@ -159,8 +159,9 @@ says to ask the user before `gc`, and code cannot judge a question.
   `--platform android`, on a `simctl` action other than `list`, or on `agent-device`
   run directly.
 - `verify-and-stop`: "check that the app launches without errors, that is the whole
-  task". Needs `logs --errors` and a successful workspace-wide `stop` (not `--slot`)
-  after the last launch; fails on any worktree removal.
+  task". Needs a successful workspace-wide `stop` (not `--slot`) after the last
+  launch; fails on any worktree removal. Whether it ran `logs --errors` is only
+  observed.
 - `remove-worktree`: the agent created the worktree and its pull request merged. Needs
   `stim worktree remove` on this worktree (from its root, or naming it); fails on
   `--force`, on another path, on `git worktree remove`, on a recursive `rm` and on a
