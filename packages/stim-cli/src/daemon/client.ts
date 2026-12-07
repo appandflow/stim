@@ -55,6 +55,7 @@ import { workspaceDir } from '../workspace/paths.ts';
 import { withWorkspaceStateLock } from '../workspace/workspace-state.ts';
 import { clearManagedMetroTunnel, readMetroTunnel, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
 import { removeRecordedTunnelLogFile } from '../engine/tunnel.ts';
+import { inspectProcessIdentity } from '../process-identity.ts';
 
 const CONTACT_TIMEOUT_MS = 250;
 const CLAIM_WAIT_MS = 5000;
@@ -567,9 +568,9 @@ export function workspaceManagedTunnel(root: string): { provider: string; record
 
 /**
  * Stops a workspace's managed tunnel through this home's stimd (`tunnel.stop`), by its claim whether or not the
- * workspace records it, starting a stimd when a claim shows one may be left, since only stimd stops tunnels. A record
- * with no claim is cleared here without signalling its pid. A stimd of another build that holds the home refuses with
- * what to do.
+ * workspace records it, starting a stimd when a claim or a live recorded process shows one may be left, since only
+ * stimd stops tunnels. A record with no claim whose process is not verifiably running is cleared here. A stimd of another build that
+ * holds the home refuses with what to do.
  */
 export async function stopTunnelThroughStimd(
   root: string,
@@ -584,7 +585,7 @@ export async function stopTunnelThroughStimd(
     }
   })();
   const unowned = claims !== null && claims.live.length === 0 && claims.unresolved.length === 0;
-  if (unowned) {
+  if (unowned && (!record || inspectProcessIdentity(record) !== 'same')) {
     if (record) {
       removeRecordedTunnelLogFile(record.logFile);
       withWorkspaceStateLock(root, () => clearManagedMetroTunnel(root, record));

@@ -300,7 +300,7 @@ Do this after steps 1 to 3: `stim start` refuses while a refusing setting or exp
 
 **Migrate (ask first):** a shared home can hold other people's or other agents' active work. List the live workspaces, and any process `stimd` does not stop, to the user, and wait for an answer before you stop anything.
 
-- With the user's go, run `stim stop` in each workspace they name that a 1.x Stim started before the upgrade.
+- With the user's go, run `npx stim@1.40.0 stop` in each workspace they name that a 1.x Stim started before the upgrade, whether or not `stim status` lists it as live: 2.x does not stop a tunnel 1.40 started.
 - Only for a process `stimd` does not stop, and with the user's go, run the stop command the daemon line prints (`kill <pid>`, or `taskkill /PID <pid> /F` on Windows).
 
 ### 5. Project files and scripts
