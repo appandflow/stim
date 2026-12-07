@@ -27,7 +27,8 @@ import {
 /**
  * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested`, `services`
  * and `bun` are why a run must stay here: it runs inside another stim test run, its workspace runs services whose env
- * only this machine has, or its Bun dependencies would not be installed on the worker.
+ * only this machine has, or its Bun dependencies would not be installed on the worker. `bun` is called only for a run
+ * that would otherwise leave this machine.
  * `saturation` is why this machine counts as loaded, or null; only `auto` reads it.
  */
 export function testPlacement({
@@ -42,7 +43,7 @@ export function testPlacement({
   source: string;
   nested: boolean;
   services: boolean;
-  bun: boolean;
+  bun: () => boolean;
   saturation: string | null;
 }):
   | { where: 'local'; note: string | null }
@@ -55,7 +56,7 @@ export function testPlacement({
     ? 'it runs inside another stim test run'
     : services
       ? "this workspace's services give it env only this machine has"
-      : bun
+      : bun()
         ? "a worker installs npm, pnpm and Yarn dependencies, not Bun's"
         : null;
   if (here)

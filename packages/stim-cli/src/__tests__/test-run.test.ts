@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  bunLockfileOnly,
   configuredWorkers,
   installedVitestVersion,
   packageManagerFor,
@@ -310,6 +312,34 @@ test('finds the nearest lockfile, package.json and runner config above the worki
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ scripts: {}, jest: { maxWorkers: '50%' } }));
   expect(testScriptFor(pkg)).toBeNull();
   expect(configuredWorkers(join(pkg, 'src'))).toEqual({ jest: true, vitest: true });
+});
+
+test('a worker installs nothing only when every lockfile from the package up to the repository is Bun', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-test-run-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(root, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(false);
+  writeFileSync(join(repo, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(true);
+  writeFileSync(join(repo, 'package-lock.json'), '{}');
+  expect(bunLockfileOnly(repo)).toBe(false);
+  const pkg = join(repo, 'packages', 'app');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, 'bun.lock'), '');
+  expect(bunLockfileOnly(pkg)).toBe(false);
+});
+
+test('a gitignored lockfile does not count, since the sync to a worker leaves it out', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'stim-test-run-'));
+  onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', repo]);
+  writeFileSync(join(repo, '.gitignore'), 'bun.lock\n');
+  writeFileSync(join(repo, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(false);
+  rmSync(join(repo, '.gitignore'));
+  expect(bunLockfileOnly(repo)).toBe(true);
 });
 
 test('reads the Vitest version from the nearest node_modules above the package', () => {

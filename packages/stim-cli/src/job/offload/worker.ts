@@ -2082,11 +2082,6 @@ async function compileAndroid(
   }
 }
 
-/**
- * Runs one mode of the offload worker, the child an offload job starts for each build, offer probe and artifact
- * query: `offer [ruby]`, `offer-native-xcode`, `offer-native-gradle`, `native-gradle-artifact`, `swiftpm-artifact` or
- * `build`, each reading its input from stdin and writing JSON lines to stdout.
- */
 /** What the job host hands a test run's worker on stdin: the synced checkout, the run, and the host's sizing inputs. */
 interface TestWorkerJob extends Pick<WorkerJob, 'area' | 'blobs' | 'manifest'> {
   dir: string;
@@ -2164,6 +2159,11 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
   return { ok: true, ...exit };
 }
 
+/**
+ * Runs one mode of the offload worker, the child an offload job starts for each build, test run, offer probe and
+ * artifact query: `offer [ruby]`, `offer-native-xcode`, `offer-native-gradle`, `native-gradle-artifact`,
+ * `swiftpm-artifact`, `build` or `test`, each reading its input from stdin and writing JSON lines to stdout.
+ */
 export async function runOffloadWorker(mode: string | undefined, arg?: string): Promise<void> {
   cancelled = new AbortController();
   resultWritten = false;
