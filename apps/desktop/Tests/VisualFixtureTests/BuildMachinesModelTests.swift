@@ -64,10 +64,6 @@ final class BuildMachinesModelTests: XCTestCase {
           return try JSONDecoder().decode(DoctorReport.self, from: JSONSerialization.data(withJSONObject: object))
         },
         serverVersion: { _, _ in "1.25.0" },
-        remoteListing: { fresh in
-          self.listings.append(fresh)
-          return RemoteMachineListing(machines: [])
-        },
         localStim: { self.local },
         request: { method, _ in
           self.requests.append(method)
@@ -75,6 +71,10 @@ final class BuildMachinesModelTests: XCTestCase {
             method == "machines.update.start"
             ? #"{"startedAt":"2026-10-22T10:00:00.000Z"}"# : self.remoteServer
           return try JSONDecoder().decode(JSONValue.self, from: Data(reply.utf8))
+        },
+        remoteListing: { fresh in
+          self.listings.append(fresh)
+          return try JSONDecoder().decode(RemoteMachineListing.self, from: Data(#"{"machines":[]}"#.utf8))
         })
     }
 
