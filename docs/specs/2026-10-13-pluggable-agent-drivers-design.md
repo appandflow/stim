@@ -140,27 +140,34 @@ tool-server through `ARGENT_TOOLS_URL` and `ARGENT_AUTH_TOKEN`, keeping a path
 prefix. It does not fit the confinement half, and it is not shipped:
 
 - The tool-server has no daemon-side policy Stim can grant: no lease, device
-  allowlist or command allowlist. `list-devices`, `boot-device`, `stop-all-simulator-servers`,
-  `update-argent`, `stop-metro`, `/upload` and the debugger tools, which take a
-  loopback Metro port, reach the whole hosting Mac. Confinement would rest
-  entirely on Stim rewriting per-tool bodies. Since 0.36.0 a call that sends a
-  session (`ARGENT_SESSION`, or the MCP connection's) claims the devices it
-  names in the tool-server's memory. A claim ends on `release-device`, when an
-  Android device or Chromium instance restarts, or once no call of it has been in flight for 60 seconds, held
-  up to 30 minutes while a capture it started runs. A call without a session is
-  never refused.
+  allowlist or command allowlist. `list-devices`, `boot-device`,
+  `stop-all-simulator-servers`, `update-argent`, `stop-metro`, `/upload` and the
+  debugger tools, which take a loopback Metro port, reach the whole hosting
+  Mac. Confinement would rest entirely on Stim rewriting per-tool bodies. Since
+  0.36.0 a call that sends a session (`ARGENT_SESSION`, or the MCP
+  connection's) claims, in the tool-server's memory, the devices it names or
+  picks, and another session's call on a claimed device is refused. A claim
+  lapses about 60 seconds after its session's last call, or sooner when the
+  session releases it (Argent's `docs/reference/tools.mdx` has the full
+  lifecycle). A call without a session is never refused.
 - Since 0.36.0 the tool-server sets `DYLD_INSERT_LIBRARIES` in a simulator's
   launchd only once a tool call targets that simulator, and its 10-second poll
-  re-arms that simulator after a reboot or failure (`tool-server/src/utils/simulator-watcher.ts`,
-  `utils/ios-host.ts`). `ARGENT_SIMULATOR_WATCH_UDIDS`, a comma-separated list,
-  limits which simulators the watcher arms; an empty value arms none. It filters
-  only the watcher: a tool that starts native devtools itself is not subject to
-  it. A hosted session's tool-server leaves other simulators alone until a call
-  reaches one, and nothing stops a call from naming one, or a tool such as
-  `e2e-execute` from picking a booted simulator itself.
-- Since 0.36.0 each Argent home, `ARGENT_HOME_DIR` (default `~/.argent`), has
-  its own tool-server, so separate homes give separate tool-servers.
-- Since 0.33 Argent also drives native macOS apps, on by default.
+  re-arms that simulator after a reboot or failure
+  (`tool-server/src/utils/simulator-watcher.ts`, `utils/ios-host.ts`).
+  `ARGENT_SIMULATOR_WATCH_UDIDS`, a comma-separated list, limits which
+  simulators the watcher arms; an empty value arms none. It filters only the
+  watcher: a tool that starts native devtools itself is not subject to it. A
+  hosted session's tool-server leaves other simulators alone until a call
+  reaches one, and a call can name any simulator, or let a tool such as
+  `e2e-execute` pick a booted one. The exception is a simulator that a device
+  provider descriptor in `<argent-home>/providers/` claims without granting
+  `native-devtools`: Argent then refuses tools that need it, though it may
+  still inject before it reads a new descriptor, and a descriptor cannot cover
+  simulators Stim does not know about.
+- Since 0.36.0 tool-servers are separate per Argent home, `ARGENT_HOME_DIR`
+  (default `~/.argent`), and per install within a home.
+
+Since 0.33 Argent also drives native macOS apps, on by default.
 
 The tool-server event log (software-mansion/argent#367) keeps the same record
 shape through 0.37.2; its files moved into the Argent home. Stim does not read
@@ -177,8 +184,10 @@ archives:
 - Its `tool.invoked`, `tool.completed` and `tool.failed` records carry `time`,
   `toolId`, `toolInvocationId`, the tool's display message in `msg`, `durationMs`
   and, on failure, `failureSignal`, but no device, platform or caller. One
-  tool-server serves every device and workspace that share an Argent home, so a
-  record cannot be attributed to a workspace's device or slot.
+  tool-server serves every device and workspace that use its install and home,
+  so a record cannot be attributed to a workspace's device or slot. Tool-servers
+  that share a home also share the default file, and each truncates it when it
+  starts.
 - The record shape is not documented beyond "lifecycle events", and the file
   carries no schema version besides Bunyan's `v: 0`.
 

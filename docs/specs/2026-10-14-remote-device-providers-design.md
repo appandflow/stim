@@ -569,7 +569,9 @@ Open questions:
 - Can two sessions on one machine bind the same reverse port, and does the
   simulator see `localhost:<port>` or a remapped port?
 - Can the user's local Argent tool-server drive a remote `sim-remote` session
-  without injecting into this Mac's booted local simulators?
+  without injecting into this Mac's booted local simulators? Since 0.36.0 it
+  arms only a local simulator a call targets, so yes, unless a call names or
+  picks a local one.
 - How is the video stream exposed, for `view`?
 - Where is `sim-remote`'s source, and under what license is it distributed?
 - Android, and whether a customer can run its own build cache next to the
