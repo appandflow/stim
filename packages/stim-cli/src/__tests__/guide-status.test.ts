@@ -200,6 +200,15 @@ test('guideStatus in a nested app honors updateCheck.disabled in the repository 
   expect(registry.calls).toEqual([]);
 });
 
+test('guideStatus honors a committed updateCheck.disabled when the machine config does not parse', async () => {
+  const root = appRoot();
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ updateCheck: { disabled: true } }));
+  writeFileSync(join(home, 'config.json'), '{not json');
+  const registry = fakeFetch('1.5.0');
+  await guideStatus({ projectRoot: root, running: '1.4.0', now: NOW, fetch: registry.fetch });
+  expect(registry.calls).toEqual([]);
+});
+
 test('checkForUpdate treats an error status or a body without a version as no answer', async () => {
   for (const response of [
     { ok: false, json: async () => ({ version: '9.0.0' }) },

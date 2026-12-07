@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getConfigDir, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
-import { mainCheckoutCounterpart } from './workspace/worktree.ts';
+import { mainCheckoutCounterpart, repoRoot } from './workspace/worktree.ts';
+import { readCommittedSettings } from './workspace/settings.ts';
 import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
 import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
@@ -23,6 +24,7 @@ import {
   parseUnit,
   RETIRED_SETTING_KEYS,
   settingDefinition,
+  settingValueAt,
   UPGRADE_GUIDE_URL,
   type DoctorRunRecord,
   type ProjectRecord,
@@ -422,8 +424,16 @@ async function upgradeLeftovers(
   return found;
 }
 
-function updateCheckDisabled(settings: SettingsContext | null, env: NodeJS.ProcessEnv): boolean {
-  if (!settings) return Boolean(env.STIM_NO_UPDATE_CHECK);
+function updateCheckDisabled(
+  settings: SettingsContext | null,
+  projectRoot: string | null,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (!settings) {
+    if (env.STIM_NO_UPDATE_CHECK) return true;
+    const committed = readCommittedSettings(projectRoot && (repoRoot(projectRoot) ?? projectRoot));
+    return settingValueAt(committed, 'updateCheck.disabled') === true;
+  }
   const setting = settingDefinition('updateCheck.disabled');
   return setting !== null && settingEntry(settings, setting).value === true;
 }
@@ -498,7 +508,7 @@ export async function guideStatus({
     settings = await readSettingsContext(cwd, env);
   } catch {}
   const leftovers = await upgradeLeftovers(projectRoot, settings, env, recorded, running);
-  const checkOff = updateCheckDisabled(settings, env);
+  const checkOff = updateCheckDisabled(settings, projectRoot, env);
   const root = engineRoot(env);
   let engine: Current | null = null;
   try {
