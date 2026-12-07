@@ -126,10 +126,15 @@ export const EXACT_PLUGIN_DIR: string = fileURLToPath(new URL('../../../plugin-e
  * Installs this repository's `packages/plugin-<name>` in the Stim home `home` as `stim plugin add` installs
  * `@stim-cli/plugin-<name>` at the version its package.json gives, and returns the `plugins` entry `add` writes for it.
  */
+const knownPluginSource = (name: 'exact' | 'godot') =>
+  fileURLToPath(new URL(`../../../plugin-${name}`, import.meta.url));
+
+export function knownPluginVersion(name: 'exact' | 'godot'): string {
+  return (JSON.parse(readFileSync(join(knownPluginSource(name), 'package.json'), 'utf8')) as { version: string }).version;
+}
+
 export function installKnownPlugin(name: 'exact' | 'godot', home: string = configDir()): string {
-  const source = fileURLToPath(new URL(`../../../plugin-${name}`, import.meta.url));
-  const { version }: { version: string } = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
-  return installPlugin(home, source, `@stim-cli/plugin-${name}`, version);
+  return installPlugin(home, knownPluginSource(name), `@stim-cli/plugin-${name}`, knownPluginVersion(name));
 }
 
 /**
