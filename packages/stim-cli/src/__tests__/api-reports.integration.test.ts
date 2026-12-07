@@ -23,6 +23,7 @@ import { collectGradleVersions } from '../commands/gc/gradle-versions.ts';
 import * as tailnet from '../offload/tailnet.ts';
 import { testContext } from './_context.ts';
 import * as androidDevices from '../devices/android.ts';
+import * as measure from '../daemon/measure.ts';
 import { decodeSecret } from '@stim-cli/core/noise-session';
 import { listLeaseFiles, takeLease } from '../engine/device-lease.ts';
 
@@ -574,6 +575,11 @@ test('GC API matches CLI JSON and ignores mutation options supplied by a JavaScr
     signal: new AbortController().signal,
     output: () => {},
   };
+  const gib = 1024 ** 3;
+  const memory = vi
+    .spyOn(measure, 'measureMemory')
+    .mockResolvedValue({ level: 'normal', availableBytes: 2 * gib, totalBytes: 64 * gib });
+  onTestFinished(() => memory.mockRestore());
   let json = '';
   const log = vi.spyOn(console, 'log').mockImplementation((text: unknown) => {
     json = String(text);
@@ -589,7 +595,6 @@ test('GC API matches CLI JSON and ignores mutation options supplied by a JavaScr
   const result = await createStim({ projectRoot: item.root, home: item.home, env: item.env }).previewGarbage(request);
   const normalize = (report: StimGcReport) => ({
     ...report,
-    pressure: Object.keys(report.pressure),
     inventory: report.inventory && {
       ...report.inventory,
       devices: report.inventory.devices.filter(
@@ -599,6 +604,7 @@ test('GC API matches CLI JSON and ignores mutation options supplied by a JavaScr
   });
   const { measured, ...cli } = JSON.parse(json);
   expect(measured).toMatchObject({ from: 'scan' });
+  expect(cli.pressure).toMatchObject({ memory: 'high', memoryWarningSince: null });
   expect(normalize(result)).toEqual(normalize(cli));
   expect(readFileSync(join(item.cache, 'artifact'), 'utf8')).toBe('parity');
 });
