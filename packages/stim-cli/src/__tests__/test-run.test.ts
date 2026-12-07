@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  bunLockfileOnly,
   configuredWorkers,
   installedVitestVersion,
   packageManagerFor,
@@ -302,9 +303,6 @@ test('finds the nearest lockfile, package.json and runner config above the worki
   writeFileSync(join(root, 'yarn.lock'), '');
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
   expect(packageManagerFor(join(pkg, 'src'))).toBe('yarn');
-  mkdirSync(join(pkg, '.git'));
-  expect(packageManagerFor(join(pkg, 'src'), { inRepo: true })).toBe('npm');
-  rmSync(join(pkg, '.git'), { recursive: true });
   expect(testScriptFor(join(pkg, 'src'))).toBe('jest');
   expect(configuredWorkers(pkg)).toEqual({ jest: false, vitest: false });
   writeFileSync(join(root, 'vitest.config.ts'), 'export default { test: { fileParallelism: false } };');
@@ -313,6 +311,19 @@ test('finds the nearest lockfile, package.json and runner config above the worki
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ scripts: {}, jest: { maxWorkers: '50%' } }));
   expect(testScriptFor(pkg)).toBeNull();
   expect(configuredWorkers(join(pkg, 'src'))).toEqual({ jest: true, vitest: true });
+});
+
+test('a worker installs nothing only when the nearest lockfiles inside the repository are all Bun', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-test-run-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, 'repo');
+  mkdirSync(join(repo, '.git'), { recursive: true });
+  writeFileSync(join(root, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(false);
+  writeFileSync(join(repo, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(true);
+  writeFileSync(join(repo, 'package-lock.json'), '{}');
+  expect(bunLockfileOnly(repo)).toBe(false);
 });
 
 test('reads the Vitest version from the nearest node_modules above the package', () => {

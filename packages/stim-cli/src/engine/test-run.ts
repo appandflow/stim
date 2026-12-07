@@ -12,15 +12,24 @@ const LOCKFILES: readonly [string, PackageManager][] = [
   ['package-lock.json', 'npm'],
 ];
 
-/**
- * The package manager whose lockfile is nearest to `cwd`, walking up, and with `inRepo` no higher than the folder that
- * holds `.git`; npm when none is found.
- */
-export function packageManagerFor(cwd: string, { inRepo = false }: { inRepo?: boolean } = {}): PackageManager {
+/** The package manager whose lockfile is nearest to `cwd`, walking up; npm when none is found. */
+export function packageManagerFor(cwd: string): PackageManager {
   for (let dir = cwd; ; dir = dirname(dir)) {
     const found = LOCKFILES.find(([file]) => existsSync(join(dir, file)));
     if (found) return found[1];
-    if (dirname(dir) === dir || (inRepo && existsSync(join(dir, '.git')))) return 'npm';
+    if (dirname(dir) === dir) return 'npm';
+  }
+}
+
+/**
+ * Whether the lockfiles nearest to `cwd`, walking up no higher than the folder that holds `.git`, are only Bun's, so a
+ * worker, which installs from pnpm, Yarn and npm lockfiles, would install nothing.
+ */
+export function bunLockfileOnly(cwd: string): boolean {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const found = LOCKFILES.filter(([file]) => existsSync(join(dir, file)));
+    if (found.length) return found.every(([, manager]) => manager === 'bun');
+    if (dirname(dir) === dir || existsSync(join(dir, '.git'))) return false;
   }
 }
 

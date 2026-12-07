@@ -23,6 +23,7 @@ import {
 import {
   configuredWorkers,
   packageScripts,
+  bunLockfileOnly,
   packageManagerFor,
   planTestRun,
   testScriptFor,
@@ -363,7 +364,7 @@ async function runTest(
     source,
     nested,
     services: root !== null && Object.keys(serviceRecords(root)).length > 0,
-    bun: manager === 'bun' || packageManagerFor(dir, { inRepo: true }) === 'bun',
+    bun: manager === 'bun' || bunLockfileOnly(dir),
     saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
   });
   if (placement.where === 'refused')
