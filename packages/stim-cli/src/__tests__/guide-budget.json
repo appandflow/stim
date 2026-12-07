@@ -33,7 +33,7 @@
     "lifecycle hosted-android": 11896,
     "lifecycle hosted-ios": 23115,
     "lifecycle pool": 13606,
-    "lifecycle builds": 20760,
+    "lifecycle builds": 20850,
     "lifecycle build-setup": 11574,
     "lifecycle concurrency": 15600,
     "lifecycle budget": 18103,
@@ -41,6 +41,6 @@
     "lifecycle worktrees": 15259,
     "lifecycle devices": 10932,
     "cleanup gc": 70850,
-    "cleanup disk": 15708
+    "cleanup disk": 15740
   }
 }

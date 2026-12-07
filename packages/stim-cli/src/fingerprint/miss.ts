@@ -151,7 +151,8 @@ function describeChange({ name, kind, change }: InputChange): { category: BuildM
 /**
  * The `.fingerprintignore` hint for a lone changed file under ios/ or android/. Rows the config evaluation records,
  * such as `.env.local`, share the file name form but never pass through `.fingerprintignore`, and `ios/Podfile.lock`
- * is a real native input the guide says never to list.
+ * is a real native input the guide says never to list. A native file that app config also reads still gets the hint
+ * although ignoring it leaves the miss: the rows do not record which pass read them, and the case is rare.
  */
 const ignoreHint = (name: string) =>
   /^(?:ios|android)\//.test(name) && name !== 'ios/Podfile.lock'
