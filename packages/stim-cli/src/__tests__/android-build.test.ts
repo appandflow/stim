@@ -38,6 +38,7 @@ let cancelCompile: boolean;
 let cancelMaterialize: boolean;
 let temporaryCopies: string[];
 let preparations: number;
+let events: string[];
 let runsProjectNode: boolean;
 
 beforeEach(() => {
@@ -49,6 +50,7 @@ beforeEach(() => {
   writeFileSync(join(root, 'Main.kt'), 'initial source');
   compilations = 0;
   preparations = 0;
+  events = [];
   runsProjectNode = false;
   failBuild = false;
   cancelCompile = false;
@@ -80,8 +82,10 @@ beforeEach(() => {
         identity: async () => identity,
         cache: () => filesystemBuildCapability(),
         ...(runsProjectNode ? { runsProjectNode: true as const } : {}),
-        prepare: async () => {
+        prepare: async (_beforePrepare, beforeProjectNode) => {
+          beforeProjectNode?.();
           preparations++;
+          events.push('prepare');
         },
         reconcile: async () => ({ identity, rekeyedBy: [], cacheRefusal: null }),
         validate: async () => identity,
@@ -136,7 +140,7 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test('a local Android build that runs project Node warns before compiling when PATH has another Node than the installed pin', async () => {
+test('a local Android build that runs project Node warns before preparing when PATH has another Node than the installed pin', async () => {
   writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
   const nvm = join(scratch, 'nvm');
   mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
@@ -144,13 +148,14 @@ test('a local Android build that runs project Node warns before compiling when P
   vi.stubEnv('NVM_DIR', nvm);
   runsProjectNode = true;
   const stderr: string[] = [];
-  await buildAndroidOperation(
-    testContext({ signal: controller.signal, output: (_stream, text) => void stderr.push(text) }),
-    root,
-    { remoteBuild: 'local' },
-  );
+  const output = (_stream: unknown, text: string) => {
+    stderr.push(text);
+    if (text.includes('on PATH is not Node')) events.push('warning');
+  };
+  await buildAndroidOperation(testContext({ signal: controller.signal, output }), root, { remoteBuild: 'local' });
   expect([preparations, compilations]).toEqual([1, 1]);
   expect(stderr.filter((line) => line.includes('is not Node 999.0.0, which .nvmrc 999.0.0 selects'))).toHaveLength(1);
+  expect(events).toEqual(['warning', 'prepare']);
 });
 
 test('a failed compiler releases the build claim so recovery works without stopping the existing runtime', async () => {

@@ -382,7 +382,7 @@ function reactNativeIosArtifact(
       }
     },
     materialize,
-    async prepare(beforePrepare) {
+    async prepare(beforePrepare, beforeProjectNode) {
       mutatingSteps = [];
 
       const prebuild = storeFingerprint
@@ -408,6 +408,7 @@ function reactNativeIosArtifact(
         podAction(pods, d.podsAreStale(pods.lockText, pods.manifestText, pods.dir)).install;
       if (mutates && cachePolicy.read) beforePrepare();
       if (prebuild === 'generate' || prebuild === 'regenerate') {
+        beforeProjectNode?.();
         step('prebuild');
         await recordPrebuildAsync(root, PLATFORM, null);
         const result = await d.runPrebuild(root, PLATFORM, logWriter());
@@ -441,6 +442,7 @@ function reactNativeIosArtifact(
       if (action.install && buildsOnlyOnWorker(await d.iosToolchain(root, null))) {
         phase('pods', `${action.reason} -> no Xcode here; the Mac that builds runs pod install`);
       } else if (action.install) {
+        beforeProjectNode?.();
         step('pods');
         const result = await d.runPodInstall(root, logWriter(), {
           onHeartbeat: note,

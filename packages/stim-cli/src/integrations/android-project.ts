@@ -34,7 +34,10 @@ export interface AndroidSourcePreparation {
 export interface AndroidArtifactRecipe {
   /** The APK carries its builder's JS bundle, so a copy built elsewhere is never installed as-is. */
   embedsJs?: boolean;
-  /** The local build runs the project's own Node code on the `node` first on `PATH`. */
+  /**
+   * The local build runs the project's own Node code on the `node` first on `PATH`; `prepare` calls `beforeProjectNode`
+   * right before a step here runs it.
+   */
   runsProjectNode?: true;
   /** What compiles the APK, as the build phase names it. Gradle when absent. */
   compiler?: string;
@@ -45,7 +48,7 @@ export interface AndroidArtifactRecipe {
   /** The background check of a memoized fingerprint that identity() used, if any. */
   fingerprintCheck?(): FingerprintCheck | null;
   cache(compiled?: boolean): LocalBuildCache;
-  prepare(beforePrepare: () => void): Promise<void>;
+  prepare(beforePrepare: () => void, beforeProjectNode?: () => void): Promise<void>;
   reconcile(): Promise<AndroidSourcePreparation>;
   validate(): Promise<AndroidArtifactIdentity | null>;
   materialize(

@@ -72,7 +72,9 @@ describe('project Node pins', () => {
   it('reads the PATH Node without a NODE_OPTIONS preload that would break the probe', () => {
     writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
     nvm('v30.2.0');
-    const env = { PATH: process.env.PATH, NODE_OPTIONS: `--require ${join(dir, 'missing-preload.cjs')}` };
+    vi.stubEnv('NODE_OPTIONS', `--require ${join(dir, 'missing-preload.cjs')}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const env = { PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS };
     expect(nodePinBuildWarning(app, env, { top: top() })).toContain('on PATH is not Node 30.2.0');
   });
 

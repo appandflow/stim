@@ -9,14 +9,15 @@ import {
 import { getExecutor } from '../../exec.ts';
 import { STIM_NODE_FLOOR } from '../../stim-version.ts';
 
-/** The version of the `node` that `env`'s `PATH` runs, in `cwd` when given. */
-export function pathNodeVersion(env: NodeJS.ProcessEnv, cwd?: string): string | null {
+/** The version of the `node` that `env`'s `PATH` runs, in `cwd` when given, without the `omitEnv` variables. */
+export function pathNodeVersion(env: NodeJS.ProcessEnv, cwd?: string, omitEnv?: readonly string[]): string | null {
   const childEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) if (value !== undefined) childEnv[key] = value;
   return getExecutor().runFileQuiet('node', ['-p', 'process.versions.node'], {
     timeoutMs: 5000,
     env: childEnv,
     ...(cwd ? { cwd } : {}),
+    ...(omitEnv ? { omitEnv } : {}),
   });
 }
 
@@ -101,7 +102,7 @@ export function nodePinBuildWarning(
   root: string,
   env: NodeJS.ProcessEnv,
   {
-    nodeVersion = (probed) => pathNodeVersion({ ...probed, NODE_OPTIONS: undefined }, root),
+    nodeVersion = (probed) => pathNodeVersion(probed, root, ['NODE_OPTIONS']),
     top = root,
   }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
 ): string | null {

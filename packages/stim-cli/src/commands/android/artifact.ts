@@ -789,10 +789,7 @@ export async function acquireAndroidArtifact(
   };
 
   async function prepareSource(): Promise<AndroidSourcePreparation> {
-    await recipe.prepare(() => {
-      warnNodePin();
-      miss(reasonForMiss([]).reason, true);
-    });
+    await recipe.prepare(() => miss(reasonForMiss([]).reason, true), warnNodePin);
     return recipe.reconcile();
   }
 

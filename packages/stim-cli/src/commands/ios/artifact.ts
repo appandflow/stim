@@ -894,10 +894,7 @@ export async function acquireIosArtifact(
   };
 
   async function prepareSource(): Promise<IosSourcePreparation> {
-    await recipe.prepare(() => {
-      warnNodePin();
-      miss(reasonForMiss([]).reason, true);
-    });
+    await recipe.prepare(() => miss(reasonForMiss([]).reason, true), warnNodePin);
     return recipe.reconcile();
   }
 
