@@ -329,11 +329,10 @@ function installScriptsRow(roots: Roots): Input | null {
 /**
  * A digest of what an install at `roots.install` runs for the app at `roots.project` beyond its lockfile: the patch
  * files `patches` finds and those in the patch folders, with their contents, and the text of the install scripts. A
- * build worker installs from scratch when it moves.
+ * build worker installs from scratch when it moves. A postinstall `patches` cannot read still counts its patch folders.
  */
-export function installRows(roots: Roots): string | Uncertain {
+export function installRows(roots: Roots): string {
   const discovered = patches(roots);
-  if (isUncertain(discovered)) return discovered;
   const dirs = [...new Set([roots.project, roots.install])];
   const files = new Set<string>();
   const seen = new Set<string>();
@@ -347,8 +346,7 @@ export function installRows(roots: Roots): string | Uncertain {
     for (const name of readdirSync(path)) add(join(path, name));
   };
   for (const path of [
-    ...discovered.files,
-    ...discovered.dirs,
+    ...(isUncertain(discovered) ? [] : [...discovered.files, ...discovered.dirs]),
     ...dirs.flatMap((dir) => PATCH_DIRS.map((name) => join(dir, name))),
   ])
     add(path);

@@ -108,18 +108,23 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
-  'two apps with different install scripts on one install do not reinstall when builds switch between them',
+  'two apps with different install scripts on one install switch without reinstalling, and an edited script reinstalls from an empty tree',
   async () => {
-    const files = {
+    const files = (b = 'echo b') => ({
       'yarn.lock': 'lock',
       'package.json': JSON.stringify({ private: true, workspaces: ['apps/*'] }),
       'apps/a/package.json': JSON.stringify({ name: 'a', scripts: { postinstall: 'echo a' } }),
-      'apps/b/package.json': JSON.stringify({ name: 'b', scripts: { postinstall: 'echo b' } }),
-    };
-    await testJob(files, 'apps/a');
-    await testJob(files, 'apps/b');
-    await testJob(files, 'apps/a');
-    await testJob(files, 'apps/b');
+      'apps/b/package.json': JSON.stringify({ name: 'b', scripts: { postinstall: b } }),
+    });
+    await testJob(files(), 'apps/a');
+    await testJob(files(), 'apps/b');
+    await testJob(files(), 'apps/a');
+    await testJob(files(), 'apps/b');
+    expect(installs()).toHaveLength(1);
+    await testJob(files('echo b2'), 'apps/b');
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(files('echo b2'), 'apps/a');
     expect(installs()).toHaveLength(2);
   },
 );
