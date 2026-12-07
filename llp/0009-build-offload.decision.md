@@ -111,8 +111,11 @@ An offload sends signing files the way it sends every other file: a keystore,
 fingerprint source reads, and one under a native tree the fingerprint walks is
 hashed on both machines, so the client and the worker compute the same key. No
 offload is refused over a file that holds a signing key or password. A signing
-file that links outside the project and its install root makes the fingerprint
-non-portable, as any such link does, so that project builds here. A release variant's worker
+file reached through a symlink behaves like any other linked file: a link outside
+the project and its install root makes the fingerprint non-portable, and a link
+to a gitignored file outside the walked native tree syncs as a dangling link, so
+in both cases automatic placement builds that project here and a named machine
+refuses. A release variant's worker
 still builds any signing config other than `debug.keystore` unsigned
 (`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs
 it with its `zipalign` then `apksigner` path, because a release key or its
@@ -129,6 +132,10 @@ edge cases, [#6954](https://github.com/appandflow/stim/issues/6954),
 [#6956](https://github.com/appandflow/stim/issues/6956), went away with them.
 
 Maintainer decision: "I kinda wonder if its really useful since all machines are considered trusted", then "Can we remove it from builds too? Basically everywhere we sync to remote machine", 2026-12-06.
+
+Maintainer decision: "Accept as is", 2026-12-07, answering whether a signing
+file reached through a symlink may stop offloads for that project like any other
+linked file, rather than keep a signing-name exclusion for links.
 
 ## Exact builds
 
