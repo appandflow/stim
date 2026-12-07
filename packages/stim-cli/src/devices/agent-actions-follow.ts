@@ -1,9 +1,10 @@
 import { readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { agentDeviceStateDirsIn, type NdjsonRecord } from '@stim-cli/core/state';
 import { envDir } from './activity.ts';
+import { argentCallLogPath } from './argent-actions.ts';
 
 interface Binding {
   directory: string;
@@ -45,6 +46,10 @@ export function followAgentActions(
     [envDir('AGENT_DEVICE_CLAIMS_DIR', context.env) ?? join(home, '.agent-device', 'device-claims'), true],
     [workspaces, false],
   ]);
+  const argentLog = argentCallLogPath(context.env, home);
+  const argentDir = dirname(argentLog);
+  const argentNames = baseRoots.has(argentDir) ? null : new Set([basename(argentLog), `${basename(argentLog)}.1`]);
+  if (argentNames) baseRoots.set(argentDir, false);
   let rootCount = baseRoots.size;
   const bindings = new Map<string, Binding>();
   let stopped = false;
@@ -115,6 +120,8 @@ export function followAgentActions(
       try {
         const watcher = watch(next.directory, { recursive: next.recursive }, (event, name) => {
           if (stopped || !relevant(root, next.directory, name)) return;
+          if (argentNames && root === argentDir && next.directory === root && name !== null && !argentNames.has(name))
+            return;
           if (event === 'rename' || next.directory !== root) reconcile();
           scheduleRefresh();
         });
