@@ -1,3 +1,4 @@
+import type { StimContext } from '@stim-cli/core';
 import chalk from 'chalk';
 import { processContext } from '../cli-operation.ts';
 import {
@@ -90,6 +91,7 @@ export interface ReactNativeAndroidDependencies {
   swapApk?: typeof swapApkBundle;
   signApk?: typeof zipalignAndSignApk;
   signersOf?: typeof apkSigners;
+  packageOf?: (apkPath: string, operation: StimContext | undefined) => Promise<string | null>;
   readState?: typeof readWorkspaceState;
   platform?: NodeJS.Platform;
 }
@@ -190,6 +192,7 @@ function reactNativeAndroidArtifact(
     swapApk = swapApkBundle,
     signApk = zipalignAndSignApk,
     signersOf = apkSigners,
+    packageOf = async (apkPath, probe) => apkPackage(await dumpApkManifest(apkPath, { context: probe })),
     readState = readWorkspaceState,
   }: ReactNativeAndroidDependencies,
 ): AndroidArtifactRecipe {
@@ -241,9 +244,11 @@ function reactNativeAndroidArtifact(
   };
 
   const signerChange = async (apkPath: string, keystore: KeystoreConfig): Promise<string | null> => {
-    const installed = await installedSigners?.();
+    if (!installedSigners) return null;
+    const packageName = await packageOf(apkPath, operation);
+    const installed = packageName ? await installedSigners(packageName, operation) : null;
     if (!installed?.length) return null;
-    const signers = await signersOf(apkPath);
+    const signers = await signersOf(apkPath, { context: operation });
     if (!signers || signers.join() === installed.join()) return null;
     return `the app on the device is signed with another key than ${displayPath(root, keystore.path)}`;
   };
@@ -280,9 +285,13 @@ function reactNativeAndroidArtifact(
       storedAssets: assets,
     });
     if (swap?.ok && swap.apkPath) {
-      const changed = await signerChange(swap.apkPath, keystore);
+      const discard = () => swap.tmpDir && rmSync(swap.tmpDir, { recursive: true, force: true });
+      const changed = await signerChange(swap.apkPath, keystore).catch((error: unknown) => {
+        discard();
+        throw error;
+      });
       if (changed) {
-        if (swap.tmpDir) rmSync(swap.tmpDir, { recursive: true, force: true });
+        discard();
         phase(
           'swap',
           chalk.yellow(

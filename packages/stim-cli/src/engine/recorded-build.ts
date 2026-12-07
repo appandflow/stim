@@ -12,6 +12,8 @@ export interface RecordedBuild {
   bundleId: string | null;
   builtAt: string;
   cache?: { fingerprint: string; key: string; hit: 'local' | 'remote' };
+  /** The Android APK must not replace an installed app signed with another key. */
+  keepInstalledApp?: boolean;
 }
 
 export function recordedBuildKey(selectors: {
@@ -65,6 +67,7 @@ function readRecordedBuild(root: string, key: string): RecordedBuild | null {
     appPath: entry.appPath,
     bundleId: typeof entry.bundleId === 'string' ? entry.bundleId : null,
     builtAt: typeof entry.builtAt === 'string' ? entry.builtAt : '',
+    ...(entry.keepInstalledApp === true ? { keepInstalledApp: true } : {}),
   };
 }
 

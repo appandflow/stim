@@ -347,6 +347,7 @@ async function buildAndroidInScope(
               {
                 appPath: built.apkPath,
                 bundleId: built.androidPackage,
+                ...(artifact?.keepInstalledApp ? { keepInstalledApp: true } : {}),
               },
             );
             await pruneArtifactCopies(root, 'android', dirname(built.apkPath), (line) =>

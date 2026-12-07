@@ -164,11 +164,13 @@ the unsigned APK a build machine returns), it first compares that APK's signer
 with the app already on a local device. When they differ, a cache hit builds
 the release APK through Gradle on this machine, with the project's own signing
 config, and an offloaded build refuses with a remedy that names
-`android.keystore`. A named build machine refuses in both cases. A re-signed
-APK is never installed by uninstalling, so a conflict Stim could not see
-before (a remote or hosted device, a split install, a probe failure) refuses
-at install. A Gradle-built release APK keeps the uninstall and retry of #57
-phase 2 for a signer or version conflict.
+`android.keystore`. A named build machine or `remote-only` refuses in both
+cases. The probe reads the package id from the APK, not the Gradle namespace.
+Neither a re-signed APK nor the Gradle build a mismatch caused is installed by
+uninstalling, so a conflict that remains (Gradle signs with the same key, a
+remote or hosted device, a split install, a probe failure) refuses at install.
+A recorded build keeps that mark. Any other Gradle-built release APK keeps the
+uninstall and retry of #57 phase 2 for a signer or version conflict.
 
 Reason: the uninstall deletes the app's data, and a swap signed with
 `android/app/debug.keystore` replaced an app the project's real key had

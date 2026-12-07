@@ -5637,18 +5637,21 @@ describe('installing a re-signed release APK', () => {
   const stimKey = 'b'.repeat(64);
 
   test('a cached release APK swapped onto a device whose app another key signed is built with Gradle instead', async () => {
+    const installedSigners = vi.fn<(target: { packageName: string }) => Promise<string[]>>(async () => [realKey]);
     const h = harness({
       variant: 'productionRelease',
       resolveCached: () => cached,
-      installedSigners: async () => [realKey],
+      packageOf: async () => 'com.example.app.production',
+      installedSigners,
       signersOf: async () => [stimKey],
     });
     const result = await h.run();
     expect(result.ok).toBe(true);
+    expect(installedSigners.mock.calls[0]?.[0]).toMatchObject({ packageName: 'com.example.app.production' });
     expect(h.calls.swapApk.length).toBe(1);
     expect(h.calls.build.length).toBe(1);
     expect(h.calls.install[0]?.apkPath).not.toContain('apk-swap');
-    expect(h.calls.install[0]?.allowUninstall).toBe(true);
+    expect(h.calls.install[0]?.allowUninstall).toBe(false);
     expect(h.stderr.join('\n')).toMatch(
       /signed with another key than .*builds the productionRelease APK with Gradle here/,
     );
@@ -5658,6 +5661,7 @@ describe('installing a re-signed release APK', () => {
     const h = harness({
       variant: 'productionRelease',
       resolveCached: () => cached,
+      packageOf: async () => 'com.example.app',
       installedSigners: async () => [stimKey],
       signersOf: async () => [stimKey],
     });
@@ -5684,7 +5688,39 @@ describe('installing a re-signed release APK', () => {
     const result = await h.run();
     expect(result.ok).toBe(false);
     expect(h.calls.install[0]?.allowUninstall).toBe(false);
-    expect(result.error?.remedy).toMatch(/Set android\.keystore and android\.keystorePassword to that key/);
+    expect(result.error?.remedy).toMatch(/Sign release builds with that key \(android\.keystore/);
+  });
+
+  test('remote-only refuses a swap that meets another signer, since only Gradle here keeps the app', async () => {
+    const h = harness({
+      variant: 'productionRelease',
+      buildMachine: 'remote-only',
+      resolveCached: () => cached,
+      packageOf: async () => 'com.example.app',
+      installedSigners: async () => [realKey],
+      signersOf: async () => [stimKey],
+    });
+    const result = await h.run();
+    expect(result.error?.code).toBe('STIM_OFFLOAD_REFUSED');
+    expect(result.error?.message).toContain('the app on the device is signed with another key than');
+    expect(result.error?.remedy).toContain('android.keystore');
+    expect(h.calls.build.length).toBe(0);
+    expect(h.calls.install).toHaveLength(0);
+  });
+
+  test('a recorded release APK Stim re-signed refuses a signer conflict instead of uninstalling', async () => {
+    const recorded = join(root, 'artifacts', 'android-abc', 'app.apk');
+    mkdirSync(dirname(recorded), { recursive: true });
+    writeFileSync(recorded, 'apk');
+    recordBuild(root, recordedBuildKey({ platform: 'android', configuration: 'productionRelease' }), {
+      appPath: recorded,
+      bundleId: 'com.example.app',
+      keepInstalledApp: true,
+    });
+    const h = harness({ variant: 'productionRelease', recordedBuild: true, build: never('the build') });
+    await h.run();
+    expect(h.calls.install[0]?.apkPath).toBe(recorded);
+    expect(h.calls.install[0]?.allowUninstall).toBe(false);
   });
 
   test('the uninstall note reaches stderr and the build log, so the lost data is never silent', async () => {
@@ -8458,6 +8494,7 @@ describe('strict remote machine selection', () => {
       buildMachine: 'mini',
       variant: 'release',
       signApk: async () => null,
+      packageOf: async () => 'com.example.app',
       installedSigners: async () => ['a'.repeat(64)],
       signersOf: async () => ['b'.repeat(64)],
       storeCached: store,
@@ -8468,6 +8505,36 @@ describe('strict remote machine selection', () => {
     expect(result.error?.message).toContain('the app on the device is signed with another key than');
     expect(result.error?.remedy).toContain('android.keystore');
     expect(store).not.toHaveBeenCalled();
+    expect(h.calls.install).toHaveLength(0);
+  });
+
+  test('a post-prebuild cache hit whose swap meets another signer refuses the named machine without offloading', async () => {
+    configureMini();
+    const offload = vi.spyOn(offloadClient, 'offloadBuild');
+    rmSync(join(root, 'android'), { recursive: true, force: true });
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', dependencies: { expo: '54.0.0' } }));
+    writeFileSync(
+      join(root, 'app.json'),
+      JSON.stringify({ expo: { name: 'app', android: { package: 'com.example.app' } } }),
+    );
+    let call = 0;
+    const h = harness({
+      buildMachine: 'mini',
+      variant: 'release',
+      fingerprint: async () => androidFingerprint(call++ === 0 ? 'cccccc1111' : 'wwwwww2222', { native: 'generated' }),
+      resolveCached: (_platform: string, key: string) =>
+        key.startsWith('wwwwww2222') ? '/cache/android/entry/app-release.apk' : null,
+      packageOf: async () => 'com.example.app',
+      installedSigners: async () => ['a'.repeat(64)],
+      signersOf: async () => ['b'.repeat(64)],
+      build: vi.fn<() => never>(),
+    });
+    const result = await h.run();
+    expect(h.calls.prebuild.length).toBe(1);
+    expect(h.calls.swapApk.length).toBe(1);
+    expect(result.error?.code).toBe('STIM_OFFLOAD_REFUSED');
+    expect(result.error?.remedy).toContain('android.keystore');
+    expect(offload).not.toHaveBeenCalled();
     expect(h.calls.install).toHaveLength(0);
   });
 

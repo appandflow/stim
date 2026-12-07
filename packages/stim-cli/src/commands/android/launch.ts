@@ -651,8 +651,8 @@ interface FinishAndroidRunArgs {
   providerName: string | null;
   remote: LoadProjectProviderResult | null;
   abandonedRemote: boolean;
-  /** Stim signed the APK with `android.keystore`; a signer conflict then refuses instead of uninstalling. */
-  signedHere: boolean;
+  /** A signer conflict refuses instead of uninstalling the app, as `PreparedAndroidArtifact.keepInstalledApp` says. */
+  keepInstalledApp: boolean;
   started: number;
   startedAt: string;
   writer: AndroidWriter;
@@ -907,7 +907,7 @@ export async function finishAndroidRun({
   providerName,
   remote,
   abandonedRemote: remoteWasAbandoned,
-  signedHere,
+  keepInstalledApp,
   started,
   startedAt,
   writer,
@@ -1050,7 +1050,7 @@ export async function finishAndroidRun({
         serial: target,
         apkPath: apkPath!,
         packageName: androidPackage,
-        allowUninstall: (release && !signedHere) || adopting,
+        allowUninstall: (release && !keepInstalledApp) || adopting,
       });
     };
     let installed: InstallResultLike;
@@ -1085,7 +1085,7 @@ export async function finishAndroidRun({
           packageName: androidPackage,
           serial,
           useBuildCache,
-          signedHere,
+          keepInstalledApp,
         });
       return fail(installed.code || INSTALL_FAILED, installed.reason, installRemedy, { lastBuildStatus: true });
     }
@@ -1388,18 +1388,18 @@ function localInstallRemedy({
   packageName,
   serial,
   useBuildCache,
-  signedHere,
+  keepInstalledApp,
 }: {
   reason: string | undefined;
   packageName: string | null | undefined;
   serial: string;
   useBuildCache: boolean;
-  signedHere: boolean;
+  keepInstalledApp: boolean;
 }): string {
   const conflict = installConflictKind(reason);
   if (!conflict) return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
-  if (conflict === 'signature' && signedHere)
-    return `${packageName} on ${serial} is signed with another key than the android.keystore Stim signed this APK with. Set android.keystore and android.keystorePassword to that key, or uninstall it first (\`adb -s ${serial} uninstall ${packageName}\`; its data goes with it), then run this command again.`;
+  if (conflict === 'signature' && keepInstalledApp)
+    return `${packageName} on ${serial} is signed with another key than this APK. Sign release builds with that key (android.keystore and android.keystorePassword for APKs Stim re-signs, the Gradle signingConfig for APKs Gradle builds), or uninstall it first (\`adb -s ${serial} uninstall ${packageName}\`; its data goes with it), then run this command again.`;
   const rerun = useBuildCache
     ? ' Then run this command again; it installs the APK from cache without building it again.'
     : ' Then run this command again.';

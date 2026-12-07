@@ -1507,11 +1507,9 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               writer,
               ...(release && !hostedTarget && !remoteDevice
                 ? {
-                    installedSigners: async () => {
+                    installedSigners: async (packageName: string, operation: StimContext | undefined) => {
                       const { serial } = await bootPromise;
-                      return serial && androidPackage
-                        ? installedSigners({ serial, packageName: androidPackage })
-                        : null;
+                      return serial ? installedSigners({ serial, packageName }, { context: operation }) : null;
                     },
                   }
                 : {}),
@@ -1764,7 +1762,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         providerName: artifact.providerName,
         remote: artifact.remote,
         abandonedRemote: artifact.abandonedRemote,
-        signedHere: artifact.signedHere,
+        keepInstalledApp: artifact.keepInstalledApp,
         started,
         startedAt,
         writer,

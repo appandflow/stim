@@ -143,8 +143,11 @@ export interface PreparedAndroidArtifact {
   providerName: string | null;
   remote: LoadProjectProviderResult | null;
   abandonedRemote: boolean;
-  /** Stim signed this APK with `android.keystore`, so it never replaces an app signed with another key. */
-  signedHere: boolean;
+  /**
+   * Stim signed this APK with `android.keystore`, or built it because the installed app has another signer, so it never
+   * replaces an app signed with another key.
+   */
+  keepInstalledApp: boolean;
 }
 
 type AndroidArtifactResult =
@@ -506,9 +509,18 @@ export async function acquireAndroidArtifact(
     machines: ReturnType<typeof pairedMachines>;
   }
 
+  const requireSignerBuildHere = (reason: string): void => {
+    if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, reason, SIGNER_REMEDY);
+    try {
+      requireLocalBuild(buildMachine, reason);
+    } catch (error) {
+      throw error instanceof OffloadRefusal ? new OffloadRefusal(buildMachine, error.message, SIGNER_REMEDY) : error;
+    }
+  };
+
   async function placeBuild(): Promise<Candidate | null> {
     if (signerBuildsHere) {
-      if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, signerBuildsHere, SIGNER_REMEDY);
+      requireSignerBuildHere(signerBuildsHere);
       hereReason = signerBuildsHere;
       return null;
     }
@@ -858,7 +870,10 @@ export async function acquireAndroidArtifact(
   ): Promise<ReadyArtifact<string> | null> {
     explainMiss(rekeyedBy);
     step('compile');
-    if (cacheRefusal) {
+    if (signerBuildsHere) {
+      requireSignerBuildHere(signerBuildsHere);
+      fallBack(signerBuildsHere);
+    } else if (cacheRefusal) {
       fallBack(cacheRefusal, `offload failed: ${cacheRefusal}`);
     } else {
       const choice = await chooseMachine(offload);
@@ -1083,7 +1098,7 @@ export async function acquireAndroidArtifact(
       providerName,
       remote,
       abandonedRemote,
-      signedHere: apkSignedHere,
+      keepInstalledApp: apkSignedHere || signerBuildsHere !== null,
     },
   };
 }
@@ -1098,13 +1113,17 @@ export async function acquireAndroidArtifactOrRecorded(
   deps: AndroidArtifactDeps,
 ): Promise<AndroidArtifactResult> {
   return recorded
-    ? { ok: true, artifact: existingAndroidArtifact(recorded.bundleId, recorded.appPath) }
+    ? {
+        ok: true,
+        artifact: existingAndroidArtifact(recorded.bundleId, recorded.appPath, recorded.keepInstalledApp === true),
+      }
     : acquireAndroidArtifact(request, deps);
 }
 
 export function existingAndroidArtifact(
   packageName: string | null,
   apkPath: string | null = null,
+  keepInstalledApp = false,
 ): PreparedAndroidArtifact {
   return {
     apkPath,
@@ -1119,6 +1138,6 @@ export function existingAndroidArtifact(
     providerName: null,
     remote: null,
     abandonedRemote: false,
-    signedHere: false,
+    keepInstalledApp,
   };
 }

@@ -93,8 +93,11 @@ export interface AndroidArtifactContext {
   root: string;
   buildLog: string;
   writer: AndroidWriter;
-  /** The certificate digests of the app installed on the run's device, empty when none is, null when unknown. */
-  installedSigners?(): Promise<string[] | null>;
+  /**
+   * The certificate digests of the app `packageName` installed on the run's device, empty when none is, null when
+   * unknown.
+   */
+  installedSigners?(packageName: string, context: StimContext | undefined): Promise<string[] | null>;
   settings: SettingsObject;
   buildPlan: AndroidBuildPlan['build'];
   target: AndroidBuildTarget;
