@@ -135,9 +135,9 @@ Before it creates the worktrees, the harness compares the project's tracked `ios
 differs it writes the committed content over the working-tree file (the index is untouched, so a staged version stays staged) and keeps
 the file it replaced in `<out>/restored/ios-Podfile.lock.original`, or under a numbered name when a reused `--out` already
 holds one. This is the one change the harness makes to the project checkout. The
-pressure ladder deletes a workspace's Pods only when its `ios/Podfile.lock` equals the source checkout's, and the
+dormant step deletes a workspace's Pods only when its `ios/Podfile.lock` equals the source checkout's, and the
 worktrees carry the committed one, so a modified lockfile in the source (a copy of a working checkout, or any checkout
-where `pod install` rewrote the checkout-path-dependent checksum) would keep rung 5 from ever acting on Pods. Pass a copy
+where `pod install` rewrote the checkout-path-dependent checksum) would keep the dormant step from ever deleting Pods. Pass a copy
 or a checkout whose lockfile changes you do not need.
 
 Each worktree gets `stim worktree warm`, then the harness removes the worktree's copy of `ios/.xcode.env.local` when it is untracked (`warm` carries that gitignored file from the source checkout, and it holds the source machine's `NODE_BINARY`, which breaks the first build on another host; Xcode then falls back to the committed `ios/.xcode.env`; the source checkout's file is never touched), then, when `ios/Pods` holds dangling symlinks (the source checkout's Pods can
