@@ -1988,7 +1988,7 @@ test('plain doctor names what to fix on its first and last lines, around the che
   console.log = (msg) => logs.push(String(msg));
   process.chdir(project);
   try {
-    await runCli(doctor, ['--platform', 'ios'], { version: '1.2.3' });
+    await runCli(doctor, ['--platform', 'ios', '--discovered'], { version: '1.2.3' });
   } finally {
     process.chdir(cwd);
     console.log = originalLog;
@@ -2259,7 +2259,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('doctor lists the checkouts Stim does not manage and, above the threshold, suggests automatic discovery or their folder', async () => {
+test('doctor --discovered lists the checkouts Stim does not manage, plain doctor only counts them, and above the threshold it suggests automatic discovery or their folder', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-discovery-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-discovery-home-'));
   process.env.STIM_HOME = home;
@@ -2317,9 +2317,13 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
   const doctor = doctorOp(() => testStimVersions);
   console.log = (msg) => logs.push(String(msg));
   process.chdir(project);
+  let plain: string[] = [];
   try {
     await runCli(doctor, ['--json'], { version: '1.2.3' });
+    const plainFrom = logs.length;
     await runCli(doctor, [], { version: '1.2.3' });
+    plain = logs.splice(plainFrom);
+    await runCli(doctor, ['--discovered'], { version: '1.2.3' });
     process.env.STIM_MAINTENANCE_AUTO_DISCOVER = '0';
     await runCli(doctor, ['--json'], { version: '1.2.3' });
   } finally {
@@ -2362,6 +2366,9 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
   expect(text).toContain('/work/dev');
   expect(text).toContain(command);
   expect(text).toContain('2026-10-01');
+  const plainText = plain.join('\n');
+  expect(plainText).not.toContain('/work/dev/a');
+  expect(plainText).toContain('2 checkouts Stim does not fully manage; `stim doctor --discovered` lists them');
 });
 
 describe('doctor on a stimd whose last tick is late', () => {

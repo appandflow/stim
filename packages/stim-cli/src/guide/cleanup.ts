@@ -1262,7 +1262,7 @@ maintenance.autoDiscover says, and reads no repository. Discovery
 registers nothing, writes nothing and recomputes each run; no git fetch runs in
 a discovered repository and pull requests come from the cache.
 The full scan only reports: at every maintenance.autoDiscover setting, no
-pass or gc acts on a checkout because the scan found it; stim doctor lists those no other route
+pass or gc acts on a checkout because the scan found it; stim doctor --discovered lists those no other route
 reaches and the command that adds their folder to maintenance.managedFolders.
 The scan is a pruned walk of the home
 folder, run by the daemon after a maintenance pass has acted (never before its

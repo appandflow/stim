@@ -71,7 +71,7 @@ import { androidImageDecision, runDoctor } from '../diagnostics/doctor.ts';
 import { installSystemImage } from '../devices/android-image.ts';
 import { detectXcodeMajorAsync } from '../engine/xcode.ts';
 import type { DoctorPlatform, Finding } from '../diagnostics/doctor.ts';
-import { phaseLine, refuseNoProject } from '../command-output.ts';
+import { phaseLine, plural, refuseNoProject } from '../command-output.ts';
 import { noProjectRefusal } from '../workspace/project.ts';
 import { compareStimVersions, inspectStimVersions, type StimVersionReport } from '../diagnostics/stim-installations.ts';
 import { measureDisk, measureMemory } from '../daemon/measure.ts';
@@ -262,6 +262,18 @@ function discoverySection(report: DiscoveryReport, env: NodeJS.ProcessEnv): stri
       ? ['A scoped Stim home never scans the home folder, so it lists nothing.']
       : discoveryLines(report, homedir());
   return lines.map((line) => (line ? `  ${line}` : line));
+}
+
+function discoveredPointer(report: DiscoveryReport): string[] {
+  const checkouts = report.groups.reduce((sum, group) => sum + group.checkouts, 0);
+  return checkouts
+    ? [
+        phaseLine(
+          'discovered',
+          `${plural(checkouts, 'checkout')} Stim does not fully manage; \`stim doctor --discovered\` lists them`,
+        ),
+      ]
+    : [];
 }
 
 function pressureLines(pressure: DaemonPressure | null): string[] {
@@ -900,6 +912,11 @@ export function doctorOp(
       'Inspect the source checkout and report project state that can make native worktrees slow or invalid. The checkout is left untouched unless --fix is passed; --platform filters native findings. Each run in a supported native app is recorded in Stim state so guide can say when doctor is due.',
     options: {
       json: { flags: '--json', description: 'print the findings as JSON' },
+      discovered: {
+        flags: '--discovered',
+        description:
+          'also list the checkouts the daemon found that Stim does not fully manage, with the command that adds their folder; --json always carries them',
+      },
       platform: {
         flags: '--platform <platform>',
         description: 'report shared findings plus only this native platform: ios or android',
@@ -979,9 +996,9 @@ export function doctorOp(
             toolchain ? toolchainLines(toolchain) : [],
           ),
           ...maintenanceLines,
-          '',
-          DISCOVERY_TITLE,
-          ...discoverySection(report.discovery, process.env),
+          ...(opts.discovered
+            ? ['', DISCOVERY_TITLE, ...discoverySection(report.discovery, process.env)]
+            : discoveredPointer(report.discovery)),
           '',
           `Doctor (${doctorTarget(opts.platform)}): PASS, 0 findings.`,
         ];
@@ -1015,8 +1032,10 @@ export function doctorOp(
         if (f.fix) console.log(chalk.dim(`  -> ${f.fix}`));
       }
 
-      console.log(chalk.bold(`\n${DISCOVERY_TITLE}`));
-      for (const line of discoverySection(report.discovery, process.env)) console.log(chalk.dim(line));
+      if (opts.discovered) {
+        console.log(chalk.bold(`\n${DISCOVERY_TITLE}`));
+        for (const line of discoverySection(report.discovery, process.env)) console.log(chalk.dim(line));
+      } else for (const line of discoveredPointer(report.discovery)) console.log(chalk.dim(`\n${line}`));
 
       const projectCosts = findings.some((finding) => finding.level === 'cost' && !isServerFinding(finding));
       console.log(
