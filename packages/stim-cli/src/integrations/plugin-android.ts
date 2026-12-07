@@ -381,8 +381,8 @@ export function pluginAndroidModuleProject(
       // On Windows `process.env` looks names up case-insensitively and a spread copy does not, so the key reads the
       // declared names through the operation's own environment with only the injected SDK on top.
       const keyEnv = new Proxy(env, {
-        get: (target, name) =>
-          typeof name === 'string' && Object.hasOwn(injected, name) ? injected[name] : Reflect.get(target, name),
+        get: (envTarget, name) =>
+          typeof name === 'string' && Object.hasOwn(injected, name) ? injected[name] : Reflect.get(envTarget, name),
       });
       const input = { root, variant: buildPlan.variant, release: buildPlan.release, abi: target.abi, env: buildEnv };
       let cached: PluginCacheIdentity | null = null;
