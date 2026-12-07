@@ -164,9 +164,12 @@ APK a build machine returns) installs with an uninstall allowed only on a
 versionCode downgrade. When that install fails on a signer conflict, the run
 builds the APK once more with Gradle on this machine, with no cache read,
 cache write, remote cache or offload, and installs that build. A named build
-machine or `remote-only` refuses the rebuild, and the run fails with the app
-still installed. A recorded build keeps the mark, so installing it later
-rebuilds the same way. The Gradle build is not re-signed: a signer conflict
+machine, `remote-only` or a disabled local build refuses the rebuild, and the
+run fails with the app still installed. A physical device's run lease is
+handed back while Gradle runs and taken again before the second install,
+which also checks the device serial again and refuses a build whose package
+is not the installed one. A recorded build keeps the mark, so installing it
+later rebuilds the same way. The Gradle build is not re-signed: a signer conflict
 it meets, and a versionCode downgrade on any release APK, keep the uninstall
 and retry of #57 phase 2. On Android 15 a downgrade is reported before the
 signer, so a downgraded re-signed APK still uninstalls.

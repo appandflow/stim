@@ -1668,7 +1668,8 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         });
       return releasingLease;
     };
-    if (physical) {
+    const takeLease = async (): Promise<RunAndroidResult | null> => {
+      if (target.kind !== 'physical') return null;
       progress.step('device');
       const acquired = await acquireLease({
         root,
@@ -1706,6 +1707,11 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
           `${acquired.kind} lease on ${device.serial} until ${leaseExpiryText(acquired.expiresAt, now())}`,
         );
       }
+      return null;
+    };
+    if (physical) {
+      const refused = await takeLease();
+      if (refused) return refused;
     }
 
     try {
@@ -1714,7 +1720,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         runtime,
         runtimePreparation,
         slot,
-        lease: leaseHandle,
+        lease: () => leaseHandle,
         releaseLease,
         root,
         json,
@@ -1752,16 +1758,26 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         abandonedRemote: artifact.abandonedRemote,
         resigned: artifact.resigned,
         rebuildHere: async (reason) => {
+          if (physical) {
+            await releaseLease();
+            releasingLease = null;
+          }
           const rebuilt = await prepareArtifact(null, reason);
+          ccacheActivity = rebuilt.ok ? rebuilt.artifact.ccache : rebuilt.ccache;
           if (!rebuilt.ok) return rebuilt;
+          const refused = physical ? await takeLease() : null;
+          if (refused) return { refused };
           const replaced = preparedArtifact;
           preparedArtifact = {
             ...rebuilt.artifact,
             release: () => settleArtifactCleanup(undefined, replaced?.release(), rebuilt.artifact.release()),
           };
-          ccacheActivity = rebuilt.artifact.ccache;
           record.appPath = rebuilt.artifact.apkPath;
-          return rebuilt;
+          const builtPackage = await readApkPackage(rebuilt.artifact.apkPath);
+          return {
+            ok: true,
+            artifact: { ...rebuilt.artifact, androidPackage: builtPackage ?? rebuilt.artifact.androidPackage },
+          };
         },
         started,
         startedAt,

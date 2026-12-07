@@ -317,7 +317,7 @@ export async function acquireAndroidArtifact(
     record.cacheSkipped = !useBuildCache;
     phase(
       'fingerprint',
-      `${shortHash(hash)} ${cached ? 'hit' : 'miss'}${useBuildCache ? '' : !requestedBuildCache ? ' (--no-build-cache)' : ' (cache reuse off in config)'} ${fingerprintTimer()}`,
+      `${shortHash(hash)} ${cached ? 'hit' : 'miss'}${useBuildCache ? '' : ` (${buildHere ? 'rebuilding here' : !requestedBuildCache ? '--no-build-cache' : 'cache reuse off in config'})`} ${fingerprintTimer()}`,
     );
     if (found?.tier === 'provider') {
       record.cacheHit = 'remote';
@@ -453,6 +453,7 @@ export async function acquireAndroidArtifact(
       };
     }
     if (cacheIneligible) return { reason: skippedMissReason(cacheIneligible), diff: null };
+    if (buildHere) return { reason: skippedMissReason(buildHere), diff: null };
     if (!useBuildCache) {
       return {
         reason: skippedMissReason(
@@ -513,6 +514,9 @@ export async function acquireAndroidArtifact(
       if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, buildHere);
       requireLocalBuild(buildMachine, buildHere);
       hereReason = buildHere;
+      record.offloadedTo = null;
+      record.offloadReason = null;
+      record.offloadFallback = null;
       return null;
     }
     if (cacheIneligible && !recipe.offload?.supportsUncachedArtifacts) {

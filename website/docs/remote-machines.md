@@ -297,8 +297,10 @@ Install the CLI on each machine:
 Apps signed with the template's debug keystore sign there. Custom signing builds
 unsigned on the worker, then aligns and signs here with your local keystore and
 build-tools. If the app on your device is signed with another key, the install
-fails and Stim builds the APK with Gradle here instead of uninstalling the app;
-set `android.keystore` to that key to avoid the extra build.
+fails and the app stays installed. A named machine then stops the run; with
+`--remote-build auto` or `remote`, Stim builds the APK with Gradle here and
+installs that build. Set `android.keystore` to the installed app's key to avoid
+both.
 
 ### Exact apps on the worker
 

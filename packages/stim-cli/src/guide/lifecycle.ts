@@ -3607,8 +3607,10 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   INSTALL_FAILED_UPDATE_INCOMPATIBLE, the run builds the APK with Gradle here,
   with no cache read or write, and installs that build; it never uninstalls
   the app for a re-signed APK. Set android.keystore to the installed app's key
-  to reuse cached release APKs instead. A named build machine or remote-only
-  refuses that build, and the run fails with the app left installed. Any
+  to reuse cached release APKs instead. A named build machine, remote-only or
+  a disabled local build refuses that build, and the run fails with the app
+  left installed. On a physical device the run hands its lease back while
+  Gradle runs and waits for it again before installing. Any
   other release APK, the Gradle rebuild included, meets a signer conflict, and
   any release APK a version downgrade, by uninstalling the package once and
   retrying, printing a note -- the app's data goes with it, which is why only

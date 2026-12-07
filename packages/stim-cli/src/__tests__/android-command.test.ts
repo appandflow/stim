@@ -6807,6 +6807,48 @@ describe('--device: the lease on the device', () => {
     expect(JSON.parse(emulator.stdout[0] as string)).not.toHaveProperty('lease');
   });
 
+  test('a signer-conflict rebuild hands the lease back while Gradle runs and takes it again to install', async () => {
+    const events: string[] = [];
+    const { lease } = fakeLease({ release: () => void events.push('release') });
+    const h = leased(lease, {
+      variant: 'productionRelease',
+      resolveCached: () => '/cache/android/entry/app-production-release.apk',
+      acquireLease: async () => {
+        events.push('acquire');
+        return { status: 'leased', kind: 'run', expiresAt: lease.expiresAt };
+      },
+      build: async () => {
+        events.push('build');
+        return makeAndroidBuildSuccess({ apkPath: join(root, 'gradle.apk'), durationMs: 1, lastLines: [] });
+      },
+      install: (args: InstallArgs = {}) => {
+        events.push('install');
+        return events.filter((event) => event === 'install').length === 1
+          ? { failed: true, code: 'STIM_INSTALL_FAILED', reason: 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]' }
+          : { ok: true, apkPath: args.apkPath ?? '' };
+      },
+    });
+    expect((await h.run()).ok).toBe(true);
+    expect(events.slice(0, 6)).toEqual(['acquire', 'install', 'release', 'build', 'acquire', 'install']);
+  });
+
+  test('a rebuilt APK whose package is not the installed one is not installed in its place', async () => {
+    const installs: InstallArgs[] = [];
+    const { lease } = fakeLease();
+    const h = leased(lease, {
+      variant: 'productionRelease',
+      resolveCached: () => '/cache/android/entry/app-production-release.apk',
+      readApkPackage: (path: string | null) => (path?.includes('apk-swap') ? null : 'com.example.renamed'),
+      install: (args: InstallArgs = {}) => {
+        installs.push(args);
+        return { failed: true, code: 'STIM_INSTALL_FAILED', reason: 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]' };
+      },
+    });
+    const result = await h.run();
+    expect(result.error?.message).toMatch(/The Gradle build is com\.example\.renamed, not /);
+    expect(installs).toHaveLength(1);
+  });
+
   test('every device step raises the lease: install, launch, the collector, the bundle deadline', async () => {
     const { lease, raises } = fakeLease();
     await leased(lease).run();

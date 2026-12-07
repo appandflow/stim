@@ -617,7 +617,8 @@ interface FinishAndroidRunArgs {
   operation?: StimContext;
   runtime: AndroidRuntimePlan;
   runtimePreparation: MobileRuntimePreparation;
-  lease: RunLease | null;
+  /** The run's current device lease, which a signer-conflict rebuild hands back and takes again. */
+  lease: () => RunLease | null;
   releaseLease: () => void | Promise<void>;
   root: string;
   slot?: string;
@@ -655,7 +656,7 @@ interface FinishAndroidRunArgs {
   /** `PreparedAndroidArtifact.resigned`: a signer conflict never uninstalls the app for this APK. */
   resigned: boolean;
   /** Builds the APK again with Gradle here, for an install of a re-signed APK that failed on a signer conflict. */
-  rebuildHere: (reason: string) => Promise<AndroidArtifactResult>;
+  rebuildHere: (reason: string) => Promise<AndroidArtifactResult | { refused: RunAndroidResult }>;
   started: number;
   startedAt: string;
   writer: AndroidWriter;
@@ -952,7 +953,7 @@ export async function finishAndroidRun({
   let rebuilt = false;
   let leaseWarned = false;
   const raiseLeaseFor = (boundMs: number, beforeInstall: boolean): RunAndroidResult | null => {
-    const step = lease?.raise(boundMs);
+    const step = lease()?.raise(boundMs);
     if (!step || step.ok) return null;
     if (beforeInstall) {
       const refusal = lostRefusal(step.holder, step.expiresAt, now());
@@ -979,26 +980,30 @@ export async function finishAndroidRun({
       logPath: diag.logPath ? displayPath(root, diag.logPath) : null,
     });
   }
-  let serial: string;
-  try {
-    serial = await resolveInstallSerial({
-      root,
-      slot,
-      device,
-      physical,
-      remoteDevice,
-      serial: booted.serial!,
-      resolveAvdSerial,
-      waitForDeviceBoot,
-      phase,
-    });
-  } catch (error) {
-    return fail(
-      NO_DEVICE,
-      error instanceof Error ? error.message : String(error),
-      `Run \`stim status\` to inspect the owned AVD, then retry \`${runCommand}\`; the APK was not installed.`,
-    );
-  }
+  const verifiedSerial = async (current: string): Promise<string | RunAndroidResult> => {
+    try {
+      return await resolveInstallSerial({
+        root,
+        slot,
+        device,
+        physical,
+        remoteDevice,
+        serial: current,
+        resolveAvdSerial,
+        waitForDeviceBoot,
+        phase,
+      });
+    } catch (error) {
+      return fail(
+        NO_DEVICE,
+        error instanceof Error ? error.message : String(error),
+        `Run \`stim status\` to inspect the owned AVD, then retry \`${runCommand}\`; the APK was not installed.`,
+      );
+    }
+  };
+  const bootSerial = await verifiedSerial(booted.serial!);
+  if (typeof bootSerial !== 'string') return bootSerial;
+  let serial = bootSerial;
   phase(
     'device',
     physical
@@ -1093,13 +1098,21 @@ export async function finishAndroidRun({
         ),
       );
       const built = await rebuildHere(reason);
+      if ('refused' in built) return built.refused;
       if (!built.ok) return fail(built.failure.code, built.failure.message, built.failure.remedy, built.failure.extra);
       rebuilt = true;
       apkPath = built.artifact.apkPath;
       ccache = built.artifact.ccache;
       throwIfCancelled(cancellation, 'Android launch');
-      const lostAfterBuild = physical ? raiseLeaseFor(ADB_INSTALL_TIMEOUT_MS, true) : null;
-      if (lostAfterBuild) return lostAfterBuild;
+      if (built.artifact.androidPackage !== androidPackage)
+        return fail(
+          INSTALL_FAILED,
+          `The Gradle build is ${built.artifact.androidPackage}, not ${androidPackage}, so Stim did not install it in place of the app on ${serial}.`,
+          `Check the applicationId of the ${variant} variant, then run \`${runCommand}\` again; the installed app was left as it is.`,
+        );
+      const rebuiltSerial = await verifiedSerial(serial);
+      if (typeof rebuiltSerial !== 'string') return rebuiltSerial;
+      serial = rebuiltSerial;
       enterPhase('install');
       installed = await installApk(serial);
     }
@@ -1364,7 +1377,7 @@ export async function finishAndroidRun({
     }),
   );
 
-  const leaseFacts = lease?.facts() ?? null;
+  const leaseFacts = lease()?.facts() ?? null;
   await releaseLease();
 
   const facts = reportAndroidResult({
