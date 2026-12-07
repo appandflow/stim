@@ -26,7 +26,7 @@ interface ApkInspection {
 
 const inspections = new WeakMap<StimContext, Map<string, ApkInspection>>();
 
-/** Verifies the APK at `path`; within one operation, bytes already verified with the same tools are not run again. */
+/** Verifies the APK at `path`; within one operation, bytes already verified with the same tools are not passed to them again. */
 export async function inspectApk(
   path: string,
   sdk: string,
@@ -63,10 +63,10 @@ export async function inspectApk(
     const abis = native
       ? [...native.matchAll(/'([^']+)'/g)].flatMap((match) => (match[1] ? [match[1]] : [])).toSorted()
       : [];
-    if ((await digest(path, signal)) !== before) throw new Error('The native APK changed during verification.');
     inspection = { androidPackage, signers, abis, nativeCode: Boolean(native) };
-    memo?.set(memoKey, inspection);
   }
+  if ((await digest(path, signal)) !== before) throw new Error('The native APK changed during verification.');
+  memo?.set(memoKey, inspection);
   const { androidPackage, signers, abis, nativeCode } = inspection;
   if (abi && nativeCode && !abis.includes(abi)) throw new Error('The native APK does not contain the target ABI.');
   return { androidPackage, signers, abis, sha256: before };
