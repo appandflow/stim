@@ -228,6 +228,14 @@ not pay. A phone that speaks a newer phone API
 keeps its existing update card; stimd checks for a newer engine on its hello
 only under `on` or `auto`.
 
+stimd's own check runs every `engine.updateCheckMinutes` (default 1440, a
+day; at least 15), which it reads at each tick. A machine that follows `next`
+sets it lower to pick up builds soon after they publish, which replaces a
+polling script that pinned each version and so stopped automatic updates
+(#7033). The floor keeps one stimd to at most four `npm view` calls an hour.
+The checks that Stim Desktop, a phone or a crash hold ask for keep their
+one-hour gap.
+
 An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in
 the same major, otherwise to the newest release of the engine's major on that

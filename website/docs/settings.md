@@ -227,6 +227,15 @@ never automatic: run `stim engine update` to move to it.
 stim settings set engine.autoUpdate on --scope machine
 ```
 
+stimd checks for a newer engine once a day by default. `engine.updateCheckMinutes`
+(default `1440`, at least `15`) sets how often, for example to pick up `next`
+builds soon after they publish. stimd reads it at each tick, so a change needs
+no restart:
+
+```bash
+stim settings set engine.updateCheckMinutes 30 --scope machine
+```
+
 A project that pins its `stim` version, for example as a dev dependency behind
 a minimum-age rule, can turn off that check and the update line for everyone
 who checks it out with `updateCheck.disabled` in the repository-root
