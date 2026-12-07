@@ -367,8 +367,7 @@ between its rung's startedAt and its end. Steps and what items counts:
   rank_dependencies,
   rank_source_dependencies      the dependencies ranked, and for the source
                                 step also those kept
-  plan_rung6, plan_worktrees,
-  plan_history                  the actions or worktrees the plan returned
+  plan_rung6, plan_history      the actions the plan returned
   dormant_dependencies          the dormant dependency step, when it runs (at
                                 most hourly); the actions it took or kept
   build_end_measure             folders walked

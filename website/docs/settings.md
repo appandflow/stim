@@ -90,8 +90,7 @@ review a committed value the way you review a build script.
 
 - `disk.minFreeGb` (`40`), `disk.criticalFreeGb` (`20`), `disk.hardFloorGb`
   (`5`): below the first two, the Stim daemon starts reclaiming caches, devices
-  and dormant workspaces, deeper at critical. It only reports the
-  `node_modules` and Pods of idle worktrees. Below the hard floor, `start`,
+  and dormant workspaces, deeper at critical. Below the hard floor, `start`,
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
 - `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
   caches and temporary copies to another volume (absolute paths, machine only).

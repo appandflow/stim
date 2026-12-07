@@ -269,10 +269,8 @@ export async function rankDependencies(
 }
 
 export interface SourceRule {
-  level: 'normal' | 'critical';
   /** `idle.sourceDormantDays` in milliseconds; 0 never. */
   dormantMs: number;
-  criticalIdleMs: number;
   /** The idle time the workspaces in `idle` were selected by. */
   thresholdMs: number;
   setting: string;
@@ -339,13 +337,7 @@ export async function rankSourceDependencies(
     }
     const warmed = warmedFromAt(candidate.keys);
     const sinceWarm = Number.isFinite(warmed) ? Date.now() - warmed : Infinity;
-    const due = sourceDependenciesDue({
-      level: rule.level,
-      idleMs: Math.min(verdict.idleMs, sinceWarm),
-      dormantMs: rule.dormantMs,
-      criticalIdleMs: rule.criticalIdleMs,
-    });
-    if (!due) {
+    if (!sourceDependenciesDue({ idleMs: Math.min(verdict.idleMs, sinceWarm), dormantMs: rule.dormantMs })) {
       kept.push({
         target: candidate.path,
         workspace,
@@ -728,9 +720,7 @@ async function takeIdleDependencies(
           keeps,
           input.protectedRoot ?? '',
           {
-            level: 'normal',
             dormantMs: afterMs,
-            criticalIdleMs: Infinity,
             thresholdMs: afterMs,
             setting: 'idle.sourceDormantDays',
           },

@@ -96,7 +96,7 @@ function freePath(base) {
   for (let n = 1; ; n++) if (!existsSync(`${base}.${n}`)) return `${base}.${n}`;
 }
 
-// Rung 5 of the pressure ladder deletes a workspace's Pods only when its ios/Podfile.lock equals the source checkout's,
+// The dormant step deletes a workspace's Pods only when its ios/Podfile.lock equals the source checkout's,
 // and the worktrees carry the committed one; the file it replaces is kept in <out>/restored, under a new name when
 // that directory already holds one. Only the working-tree file changes, so a staged version stays staged.
 export async function restoreProjectLockfile(ctx) {

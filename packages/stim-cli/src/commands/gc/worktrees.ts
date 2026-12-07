@@ -10,7 +10,7 @@ import { listAllIosSimsAsync, type IosSimRecord } from '../../devices/ios.ts';
 import { leaseIsExpired, listLeaseFiles } from '../../engine/device-lease.ts';
 import { isTimeoutError, type ExecOptions } from '../../exec.ts';
 import { WorkspaceProcessCleanupError } from '../../engine/workspace-process-lock.ts';
-import { gitQuiet, gitQuietAsync } from '../../workspace/git.ts';
+import { gitQuiet } from '../../workspace/git.ts';
 import { childEnvironment } from '../../workspace/git-read.ts';
 import { MAINTENANCE_LOG_NAME, settingDefinition, type GcWorktreeObservation } from '@stim-cli/core/state';
 import { getProject, loadConfig } from '../../workspace/config.ts';
@@ -72,7 +72,7 @@ import { phase } from './progress.ts';
 import { GC_OUTPUT, type GcOutput } from './results.ts';
 import { gitReadsOpen, sharedRead } from '../../workspace/git-reads.ts';
 
-export const DEFAULT_WORKTREE_IDLE_DAYS = 7;
+const DEFAULT_WORKTREE_IDLE_DAYS = 7;
 const DIRTY_PATHS_SHOWN = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -729,116 +729,6 @@ function reportFreshMs(operation?: StimContext): number {
     machineNumber(WORKTREE_CHECK_SETTING, loadConfig(), operation?.env ?? process.env).value ??
     Number(settingDefinition(WORKTREE_CHECK_SETTING)?.default);
   return Math.max(FETCH_FRESH_MS, 2 * minutes * MINUTE_MS);
-}
-
-/** Current report thresholds, including the existing empty-branch activity floor. */
-export function worktreeReportThresholds(
-  level: 'high' | 'critical',
-  operation?: StimContext,
-): { graceMs: number; emptyBranchMs: number } {
-  const graceMs = level === 'critical' ? 0 : graceMsSetting(operation);
-  return { graceMs, emptyBranchMs: Math.max(graceMs, protectRecentMs(operation), NO_OWN_COMMITS_PRESSURE_FLOOR_MS) };
-}
-
-/** One device and agent inventory for the currently authorized saved worktrees. */
-export async function savedWorktreeUse(
-  roots: readonly { path: string; keys: string[] }[],
-  operation?: StimContext,
-): Promise<string[][]> {
-  if (!roots.length) return [];
-  const devices = await reportDeviceReads(
-    roots.flatMap(({ keys }) => keys),
-    operation,
-  );
-  const agents = await agentSessionUse(
-    roots.map(({ path }) => path),
-    Date.now(),
-    operation?.signal,
-    operation,
-  );
-  const checked = await Promise.allSettled(
-    roots.map(async ({ path, keys }, i) => [
-      ...stimCliUseOf(path, canonicalPath, stimCliEntries(operation?.env)),
-      ...(await inUseOf(keys, { managedLocks: true }, devices, operation?.signal, operation)),
-      ...(agents[i] ?? []),
-    ]),
-  );
-  const failure = checked.find((result) => result.status === 'rejected');
-  if (failure?.status === 'rejected') throw failure.reason;
-  return checked.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-}
-
-/** Rechecks one saved, currently authorized worktree without discovering candidates or fetching repository state. */
-export async function savedWorktreeFacts(
-  path: string,
-  canonicalRoot: string,
-  keys: string[],
-  head: string,
-  sourcePath: string,
-  inUse: string[],
-  operation?: StimContext,
-): Promise<WorktreeFacts | { keep: string }> {
-  const read = {
-    ...childEnvironment(operation?.env ?? process.env),
-    signal: operation?.signal,
-    declareFor: operation,
-    timeoutMs: 3_000,
-    cache: false as const,
-  };
-  const { entries, ...source } = await resolveSourceCheckoutAsync(path, read);
-  if ('refusal' in source) return { keep: source.refusal };
-  if (source.path !== sourcePath) return { keep: 'its source checkout changed since the normal observation' };
-  const entry = entries.find((listed) => listed.path === canonicalRoot);
-  if (!entry || entry.bare || entry.prunable || source.path === entry.path)
-    return { keep: 'it is no longer a listed linked worktree' };
-  const status = await branchStatusAsync(path, read);
-  if (!status || status.head !== head)
-    return { keep: 'its HEAD moved or could not be read since the normal observation' };
-  const porcelain = await porcelainOf(path, status.dirty, operation);
-  const index = await gitQuietAsync(path, ['ls-files', '-v', '-z'], read);
-  if (index === null) return { keep: 'its current index flags are unknown' };
-  if (index.split('\0').some((record) => record[0] === 'S' || /^[a-z]/.test(record)))
-    return { keep: 'its sparse or hidden tracked files need a normal eligibility check' };
-  const target = await localDefaultBranchAsync(source.path, {
-    ...childEnvironment(operation?.env ?? process.env),
-    signal: operation?.signal,
-    declareFor: operation,
-  });
-  const merge =
-    'error' in target
-      ? null
-      : await mergeStateAsync(path, target, {
-          ...childEnvironment(operation?.env ?? process.env),
-          signal: operation?.signal,
-          declareFor: operation,
-        });
-  const pullRequest = cachedPullRequest(
-    { path, branch: entry.branch ?? null, head },
-    { maxAgeMs: reportFreshMs(operation) },
-  );
-  const facts: WorktreeFacts = {
-    source: 'linked',
-    bare: false,
-    locked: entry.locked === true,
-    pinned: await anyPinned(keys, operation),
-    discovered: false,
-    nested: entries
-      .filter((listed) => listed.path !== entry.path && listed.path.startsWith(`${entry.path}${sep}`))
-      .map((listed) => listed.path),
-    porcelain,
-    // @ref LLP 0001#the-lane-marks-what-each-checkout-could-free -- current Pod churn is uncertain without the normal dependency check
-    podChurn: [],
-    hiddenEdit: null,
-    unpushed: await unpushedCommitsAsync(path, read, status),
-    submodules: await hasPopulatedSubmodulesAsync(path, read),
-    inUse,
-    idleDays: idleDaysOf(keys, Date.now()),
-    merge,
-    pullRequest,
-    activity: await worktreeActivityOfAsync(path, keys, operation),
-    archiveDirty: false,
-  };
-  return facts;
 }
 
 function notRefreshedNote(fetch: string | null, facts: WorktreeFacts): string | null {

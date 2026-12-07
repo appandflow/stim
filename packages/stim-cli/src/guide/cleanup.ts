@@ -271,8 +271,8 @@ DISK PRESSURE
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
   cache and Gradle daemons and versions. It deletes no node_modules, Pods or
-  worktree: rungs 5 and 7 only report them, and only the dormant stage and
-  worktree removal (step 5 above) delete them. The last rung, 9, cleans other tools' caches, Xcode's
+  worktree: only the dormant stage and worktree removal (step 5 above) delete
+  them. The last rung, 9, cleans other tools' caches, Xcode's
   CompilationCache.noindex included, only at critical and only while the
   earlier rungs left the disk short (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
@@ -371,8 +371,7 @@ WHAT RECLAIMS AN OWNED DEVICE
                             worktree of a registered repository whose branch is
                             merged, or whose pull request was merged or closed,
                             and that shows no activity within
-                            gc.worktreeGraceMinutes (at high or critical,
-                            without waiting), and deletes the owned
+                            gc.worktreeGraceMinutes, and deletes the owned
                             devices of a finished worktree it keeps (dirty,
                             unpushed, locked) when its workspace is idle for
                             that grace, not pinned by maintenance.keep and not
@@ -599,8 +598,7 @@ After updating Stim Host, unregister and register the helper again.`,
   high      plus the pressure ladder at high (\`guide lifecycle budget\`):
             idle stage at 2 minutes (memory pressure), parked devices until
             the level clears, shared caches trimmed to half their caps, owned
-            devices of workspaces idle 10 minutes, idle daemons; it only
-            reports dependencies and finished worktrees
+            devices of workspaces idle 10 minutes, idle daemons
   critical  plus every parked device, every shared cache Stim registered
             emptied, owned devices of
             workspaces idle 2 minutes,
@@ -668,22 +666,10 @@ After updating Stim Host, unregister and register the helper again.`,
     workspace.
   Owned devices, logs archived, idle 10 minutes (H) or 2 minutes (C)
     rung 4, H. Kept: as the dormant reduction.
-  node_modules and Pods of linked worktrees idle 1 hour (H) or 2 minutes (C)
-    rung 5, H, reported only, last, in stim gc only, never by the
-    stim-daemon. Not listed: a copy-on-write clone, in use, pinned.
   Idle Gradle and Kotlin daemons, unused watchman, unpinned Gradle versions (C:
   all unpinned), TMPDIR leftovers, worktree trash
     rung 6, H. Kept: a build running, a project pins it, modified within 24
     hours.
-  Clean finished worktrees after gc.worktreeGraceMinutes (H), without it (C);
-  clean pushed worktrees idle 7 days (C)
-    rung 7, H and C, reported only, last, in stim gc only, while
-    maintenance.removeFinishedWorktrees is true; the idle pushed ones only
-    while maintenance.removeIdleWorktrees is true. Not listed: dirty,
-    unpushed, in use, leased, locked, pinned.
-  node_modules and Pods of source checkouts idle 2 minutes, on a volume still
-  under the critical level
-    rung 5 in stim gc at C, reported only.
   Every device recording and archived logs, recordings and agent actions
     rung 8, C. Kept: a recording being written, those of a workspace pinned
     with maintenance.keep or in use (checked again under the workspace's
@@ -731,9 +717,9 @@ After updating Stim Host, unregister and register the helper again.`,
   warmed app has a Stim workspace in the source, and a running warm keeps it;
   runs from or works in it means a process whose working directory is in the
   checkout or whose command line names a path in it, and reading files in an
-  editor with no process there is not activity), at any level. At critical,
-  stim gc's ladder rung 8 only reports one idle 2 minutes. Nothing that runs from or works in it, builds, drives,
-  leases, hosts or is pinned with maintenance.keep is touched, nor a checkout
+  editor with no process there is not activity), at any level. Nothing that
+  runs from or works in it, builds, drives, leases, hosts or is pinned with
+  maintenance.keep is touched, nor a checkout
   whose node_modules a linked worktree listed by git links to (a symlink at the
   same relative path resolving into the tree; links elsewhere and unlisted
   worktrees are not checked), nor a tree of unknown size at the 7-day
@@ -1170,7 +1156,6 @@ SWEEPING FINISHED WORKTREES
   head is or contains HEAD.
     stim gc --dry-run    # report merged worktrees from local state
     stim gc              # refresh, then remove them
-    stim gc --pressure critical   # also reports the finished ones without the grace period, and the clean idle ones while maintenance.removeIdleWorktrees is true
   An acting gc runs the \`stim worktree remove\` pipeline, never --force,
   on each removable worktree. That pipeline re-inspects the worktree and
   re-checks use and recent activity under the removal locks, and idleness
@@ -1206,12 +1191,6 @@ THE PRESSURE LADDER
        recordings and agent actions
     9  critical only: caches Stim does not own, and the Android NDKs, system
        images and ~/.cache/exact it only reports
-    5  reported only, last: node_modules and Pods of idle linked worktrees,
-       at high (idle 1 hour), and at critical (2 minutes) of idle source
-       checkouts too
-    7  reported only: finished worktrees, and at critical idle pushed ones
-       (maintenance.removeIdleWorktrees false means never, at any level).
-       Only stim gc runs rungs 5 and 7, never the stim-daemon
   stim gc --pressure critical is the free-everything command.
   It runs whatever daemon.mode says and covers every registered workspace,
   the one gc runs in included: its dev server stops and its devices shut
@@ -1914,8 +1893,7 @@ WORKTREE DEPENDENCIES
   A linked worktree that has a Stim workspace loses its node_modules and
   ios/Pods, at the root or a project root, never the source checkout's, in
   one way: the dormant reduction at every level once its workspace has been
-  idle for idle.dormantDays (1 day); rung 5 of the ladder stim gc runs only
-  reports them. A worktree
+  idle for idle.dormantDays (1 day). A worktree
   locked with git worktree lock keeps them always, so a rollback checkout
   stays runnable. Otherwise a worktree keeps them while it is in use (its
   dev server runs, a native run or build holds it), while it was used within

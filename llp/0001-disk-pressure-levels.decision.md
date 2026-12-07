@@ -59,8 +59,8 @@ idle stage the next stimd tick runs, which no acting `stim gc` at normal runs: t
 `idle.minutes` as a `kept` `idle-stage` row with rung null, reason `no activity
 for idle.minutes`, and its threshold and last activity in the detail. Without
 disk pressure the idle stop keeps build outputs (The idle stop keeps build
-outputs), so the rows free no bytes and say the outputs stay. The rows are `kept`, like the
-report-only rungs, because `stim gc` itself does not take them: they count
+outputs), so the rows free no bytes and say the outputs stay. The rows are `kept`
+because `stim gc` itself does not take them: they count
 toward no dry-run total or `actionable`, and the plain summary lists them as
 the next daemon tick's. A workspace whose idle check failed, or whose
 simulators could not be listed, is a `failed` row instead. Like the acting tick,
@@ -215,28 +215,25 @@ Each level includes the ones below it.
   records, finished linked worktrees after `gc.worktreeGraceMinutes`, unused
   simulator runtimes), and every workspace idle `idle.dormantDays` reduced to
   its minimal size.
-- high: the pressure ladder, rungs 0 to 7; every Cargo `target/` on the
-  volume loses its stale profiles and `incremental/` data (LLP 0005). The
-  `node_modules` and Pods of linked worktrees idle an hour are reported by
-  `stim gc`, not deleted (Rungs 5, 7 and 8 only report).
-- critical: rungs 0 to 8 with shorter idle times and no grace, then rung 9,
-  the caches of tools Stim does not own (LLP 0003).
+- high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
+  volume loses its stale profiles and `incremental/` data (LLP 0005).
+- critical: rungs 0 to 8 with shorter idle times, then rung 9, the caches of
+  tools Stim does not own (LLP 0003).
 
-Maintainer decision: "1 hour", 2026-11-11, for the idle time before a linked
-worktree loses `node_modules` and Pods at high. Since #6025 it is the idle time
-at which rung 5 reports them.
+The ladder takes no `node_modules`, Pods or worktree at any level (The ladder
+takes no dependencies or worktrees).
 
 Maintainer decision: "make sure all things we can delete are actually deleted
-at max pressure level", 2026-11-11. #6025 narrows it: the dependency and
-worktree steps of the ladder only report.
+at max pressure level", 2026-11-11. #6025 and #6962 narrow it: the ladder
+takes no dependencies or worktrees.
 
 ## The ladder runs by yield
 
 The ladder runs its rungs in this order: rung 0 (memory), rung 2 (parked
 devices), rung 3 (Stim's shared caches, then the Cargo trims), rung 1 (the
-build outputs of stopped workspaces), rungs 4, 6, 8 and 9, then the report
-rungs 5 and 7 (Rungs 5, 7 and 8 only report). The rung numbers name the steps
-and do not change. Each rung measures again before it starts and the ladder
+build outputs of stopped workspaces), then rungs 4, 6, 8 and 9. The rung
+numbers name the steps and do not change; 5 and 7 are retired and not reused
+(The ladder takes no dependencies or worktrees). Each rung measures again before it starts and the ladder
 stops once no volume is under pressure.
 
 Rung 3 runs its Cargo trims even when its shared caches failed (a lock that did
@@ -393,38 +390,27 @@ both the critical-pressure bypass and the falling-free-space bypass of the
 ladder's pacing wait
 ([#6011 comment](https://github.com/appandflow/stim/issues/6011#issuecomment-7031008184)).
 
-## Rungs 5, 7 and 8 only report
+## The ladder takes no dependencies or worktrees
 
-Rung 5 (the `node_modules` and Pods of idle linked worktrees), rung 7
-(finished worktrees) and the first step of rung 8 (the `node_modules` and Pods
-of idle main checkouts) delete nothing. Each records, as a `kept` action, what
-it would have taken, what that would free when the size is known, and why. Rung
-8 itself, device recordings and archived history, still acts; rung 5 runs the
-main checkout report after its own. Rungs 5 and 7 run last, after rung 9. Only
-`stim gc` and `stim gc --dry-run` run them, each time, at critical too. The
-stim-daemon's ladder passes and the ladder a command runs, a build's headroom
-run included, never run them. The dormant steps,
-`stim worktree remove` and the worktree check of the maintenance pass are what
-delete dependencies and worktrees.
+No rung deletes or reports the `node_modules` and Pods of a linked worktree or
+a main checkout, or a finished worktree, and `stim gc` and `stim gc --dry-run`
+list no ladder row for them. Rung 8 holds only device recordings and archived
+history. The dormant steps delete dependencies after `idle.dormantDays` and
+`idle.sourceDormantDays`, and the worktree check of the maintenance pass and
+`stim worktree remove` remove finished worktrees.
 
-Reason: over 2026-11-16 to 2026-11-20 on the maintainer's MacBook, rungs 5, 7
-and 8 took 30,179 s, 71% of all rung time, and freed 1.3 GiB, 0.4% of the
-bytes. Rung 5 ran 758 actions and kept every one; 79% of its time was its
-evidence loop over every checkout.
+Reason: over 2026-11-16 to 2026-11-20 on the maintainer's MacBook, rung 5, rung
+7 and the dependency step of rung 8 took 30,179 s, 71% of all rung time, and
+freed 1.3 GiB, 0.4% of the bytes. Rung 5 ran 758 actions and kept every one;
+79% of its time was its evidence loop over every checkout. #6025 made them
+report only and #6063 kept them only in `stim gc`, where their rows still cost
+that walk on each run and described space the dormant steps and the worktree
+check already reclaim.
 
-Maintainer decision: "I agree lets do this and ur recommendations from prev
-messages, also lets do the changes now that u flagged as after 2.0 id rather
-delay than ship what we have", 2026-11-20, on #6025, whose decided list makes
-rungs 5, 7 and 8 report-only and drops hard-link sampling and dependency-edit
-detection from the pressure path.
+The maintainer approved removing them on 2026-12-06, as #6962 records.
 
-Maintainer decision: "Remove from daemon", 2026-11-20, on #6063, choosing to
-remove the report-only rungs from the stim-daemon while `stim gc --dry-run`
-still reports their rows.
-
-Chosen by the coordinator of #6025, after the first review of #6029, not the
-maintainer: run them last, and keep them in `stim gc`, where a person asked for
-the report.
+Chosen by the implementer of #6962, not the maintainer: the remaining rungs
+keep their numbers, and 5 and 7 are not reused.
 
 ## One task runs every gc deletion
 
@@ -519,8 +505,7 @@ so none ever runs beside another.
   that child, which stimd watches as it does one of the tick's. An abort of
   the passes thread reaches a disk pass as well as the lane's job.
 - The ladder's clocks live as long as stimd, like the dormant step's: rung 9's
-  hourly limit, each level's 10-minute Cargo trim limit and each report rung's
-  hourly limit. A new passes thread does not run them again early.
+  hourly limit and each level's 10-minute Cargo trim limit. A new passes thread does not run them again early.
 
 The fingerprint precompute deletes nothing and runs beside a disk pass. The
 idle stage's output deletion and the dormant stage's device and archive work
@@ -860,20 +845,6 @@ also holds the newest activity the walk read, and the walk reads at
   collection before selection. Source grouping, current linked-worktree sharing,
   copied-from activity and exclusive warm claims remain required. Explicit
   previews keep their existing collection path.
-- Acting pressure dependency reports use saved candidates, cached estimates
-  and targeted current scope, membership, path/device, Git role/lock,
-  pin, activity and warm checks. They discover no dependency candidates,
-  measure no new sizes and delete nothing. Missing, due or dirty evidence
-  is reported as unknown. For a validated source dependency, the current Git
-  worktree list supplies fixed matching dependency-link locations. A current
-  direct link into that saved path reports its borrower. One supervised Node
-  query uses native canonical paths, with a three-second command timeout and
-  at most 64 total candidate–borrower locations per source; its JSON input is capped at 64 KiB.
-  No recursive listing or size walk runs, and an optional stalled lookup does
-  not occupy the passes isolate's shared filesystem-read slot. A negative, changed, deeper, inaccessible or timed-out
-  link remains sharing-unknown, never evidence that the source is unshared.
-  Explicit read-only dry runs retain discovery previews.
-  Normal dependency deletion and its thresholds are unchanged.
 - The scheduled normal worktree inventory also publishes an optional section,
   preserving actual clean/dirty facts separately from archive eligibility,
   HEAD/source identity, finish and activity times, exact last Stim use and
@@ -881,16 +852,6 @@ also holds the newest activity the walk read, and the walk reads at
   Newly observed Git activity or a finish event can select the worktree
   section's active cadence without advancing output or dependency stamps.
   All represented sections retain their independent dirty watermark.
-- Acting rung 7 reports saved worktrees only. It preserves finished-worktree
-  grace, the empty-branch activity floor, and the optional pushed-idle policy,
-  then rechecks selected worktrees with current local/cached Git, scope,
-  path/device, pin and claim facts and one shared device/agent inventory.
-  Automatic-only roots, hidden/sparse index flags and
-  current Pod churn stay uncertain where proving removal would need a
-  dependency or filesystem walk. Pressure performs no such walks, full
-  worktree collection, fetch or pull-request refresh. Missing, due,
-  dirty or uncertain evidence stays explicitly unknown. Normal removal and
-  its archive and final-lock safeguards are unchanged.
 - The acting normal worktree planner uses a fresh clean finished observation
   as a shortlist for the existing current reconciliation, reusing its current
   branch-status read. Dirty or unknown status, empty branches and opted-in
@@ -905,7 +866,7 @@ also holds the newest activity the walk read, and the walk reads at
 - Normal mark-first
   scheduling, per-candidate disk-turn yielding and yield ranking remain
   pending. The no-discovery guarantee applies to output rung 1 and Cargo
-  pressure candidate selection and saved dependency/worktree reports, not the other maintenance stages or normal
+  pressure candidate selection, not the other maintenance stages or normal
   size/cap passes. `stim gc --dry-run` retains discovery previews.
 
 Reason: planning dominates a pressure pass (rung 5's evidence loop took about
@@ -1205,8 +1166,8 @@ Maintainer decision: "Need to be more aggressive in our resources reclaim, i
 dont want to have computers in this situation again", 2026-11-11.
 
 Wherever the stages and the ladder read discovered checkouts (the dormant
-stage's output and dependency steps, and the `stim gc --dry-run` previews of
-rungs 1, 5 and 8), they also read every root a Stim command recorded a
+stage's output and dependency steps, and the `stim gc --dry-run` preview of
+rung 1), they also read every root a Stim command recorded a
 workspace for (`workspaces/<id>/workspace.json`) that has no registry entry,
 still exists, and holds no registered project. Such a root is
 judged idle by the full evidence, as a discovered checkout is, since most
@@ -1235,9 +1196,7 @@ says on stderr that the source has no installed dependencies to copy, and
 
 A main checkout's `node_modules` and Pods go in one case only, after those of
 every linked worktree: no activity for `idle.sourceDormantDays` (default 7, 0
-for never), at any level. At critical, `stim gc` reports in rung 8 those of a
-main checkout idle 2 minutes whose volume is still under the critical level, and
-deletes nothing (Rungs 5, 7 and 8 only report).
+for never), at any level.
 
 Activity is the newest of a Stim command, a source file write, a git index,
 HEAD or reflog write and the last commit, in the checkout and in every Stim
@@ -1276,8 +1235,8 @@ worktree are created from, ideally it will also be clear that when a main
 checkout is cleaned it should be rebuilt first", 2026-11-12.
 
 Maintainer decision: "I think we should consider deleting main checkout deps
-and pods on critical", 2026-11-12. Superseded by #6025: rung 8 only reports
-them.
+and pods on critical", 2026-11-12. Superseded by #6025 and #6962: no rung
+takes them (The ladder takes no dependencies or worktrees).
 
 Maintainer decision: "I think a main checkout could also be considered idle but
 with maybe like 7 d", 2026-11-12. Maintainer decision: "I meant deps yes",
@@ -1408,7 +1367,7 @@ the 2026-11-18 decision.
 
 ## Links
 
-- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6067, #6685. Pull requests: #5514, #5540.
+- Issues: #5492, #5512, #5524, #5877, #5933, #5942, #5998, #6011, #6025, #6063, #6067, #6685, #6962. Pull requests: #5514, #5540.
 - Code: `packages/stim-cli/src/policy/checkout-order.ts`,
   `packages/stim-cli/src/workspace/source-dependencies.ts`,
   `packages/stim-cli/src/stimd/passes/artifacts.ts`,

@@ -13,17 +13,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gcMarkFile, readGcMark, worktreeArchiveRoot, type Config } from '@stim-cli/core/state';
 import * as worktrees from '../commands/gc/worktrees.ts';
-import * as discovery from '../workspace/discovery.ts';
-import * as pullRequests from '../pull-request-state.ts';
 import * as mergeState from '../workspace/merge-state.ts';
 import * as gitWorktrees from '../workspace/worktree.ts';
-import * as iosDevices from '../devices/ios.ts';
-import * as agentSessions from '../agent-sessions.ts';
-import * as discoveredRemoval from '../workspace/discovered-removal.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { worktreeMarkObserver } from '../daemon/worktree-marks.ts';
-import { savedWorktreeReports } from '../daemon/worktree-reports.ts';
 import { markWriter } from '../daemon/marks.ts';
 import { testContext } from './_context.ts';
 import { workspaceDir } from '../workspace/paths.ts';
@@ -121,7 +115,7 @@ function finished() {
   git(source, 'push', '-q', 'origin', 'main');
 }
 
-test('saves a clean finished worktree still inside normal grace, reports it only at critical, and performs no pressure discovery or refresh', async () => {
+test('saves a clean finished worktree still inside normal grace with its keep reason', async () => {
   finished();
   await observe();
   expect(readGcMark(linked)?.worktree).toMatchObject({
@@ -129,59 +123,18 @@ test('saves a clean finished worktree still inside normal grace, reports it only
     finished: { reason: 'merged into origin/main' },
     keep: { code: 'recent-activity' },
   });
-  const before = readFileSync(gcMarkFile(linked), 'utf8');
-  const collect = vi.spyOn(worktrees, 'collectWorktreeSweep').mockRejectedValue(new Error('must not collect'));
-  const discover = vi.spyOn(discovery, 'discoverCheckouts').mockRejectedValue(new Error('must not discover'));
-  const refresh = vi.spyOn(pullRequests, 'refreshPullRequests').mockImplementation(() => {
-    throw new Error('must not refresh PRs');
-  });
-  const fetch = vi.spyOn(mergeState, 'fetchDefaultBranchAsync').mockRejectedValue(new Error('must not fetch'));
-
-  const high = await savedWorktreeReports(config, reading(), 'high', false);
-  const critical = await savedWorktreeReports(config, reading(), 'critical', false);
-
-  expect(high).toEqual([
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('inside the current grace') }),
-  ]);
-  expect(critical).toEqual([
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('report only:') }),
-  ]);
-  expect(collect).not.toHaveBeenCalled();
-  expect(discover).not.toHaveBeenCalled();
-  expect(refresh).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalled();
-  expect(readFileSync(gcMarkFile(linked), 'utf8')).toBe(before);
-  expect(existsSync(linked)).toBe(true);
-}, 20_000);
-
-test('reports a finished worktree from a stim gc run outside any project, whose protected root does not exist', async () => {
-  finished();
-  await observe();
-  const outside = { ...reading(), protectedRoot: join(base, 'home', 'maintenance', 'no-project') };
-
-  expect(await savedWorktreeReports(config, outside, 'critical', false)).toEqual([
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('report only:') }),
-  ]);
 });
 
-test('records actual dirty work separately from archive eligibility and keeps it in a critical report', async () => {
+test('records actual dirty work separately from archive eligibility', async () => {
   finished();
   writeFileSync(join(linked, 'feature.txt'), 'uncommitted');
   await observe();
   expect(readGcMark(linked)?.worktree?.clean).toBe(false);
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain(
-    'uncommitted changes',
-  );
 });
 
-test('preserves the existing empty-branch activity floor', async () => {
+test('records an empty branch', async () => {
   await observe();
   expect(readGcMark(linked)?.worktree?.emptyBranch).toBe(true);
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain(
-    'empty branch is inside its activity grace',
-  );
-  vi.setSystemTime(Date.now() + 6 * 60_000);
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain('report only:');
 });
 
 test('new actual Git finish activity advances only the worktree observation of a previously dormant mark', async () => {
@@ -209,38 +162,7 @@ test('new actual Git finish activity advances only the worktree observation of a
   expect(readGcMark(linked)?.worktree?.finished).toMatchObject({ reason: 'merged into origin/main' });
 });
 
-test.each(['pin', 'lock', 'volume'])(
-  'keeps a saved finished worktree after its current %s protection changes',
-  async (change) => {
-    finished();
-    await observe();
-    if (change === 'pin') writeFileSync(join(linked, '.stim.json'), JSON.stringify({ maintenance: { keep: true } }));
-    if (change === 'lock') git(source, 'worktree', 'lock', linked);
-    if (change === 'volume') {
-      const mark = readGcMark(linked);
-      if (!mark) throw new Error('fixture mark missing');
-      writeFileSync(gcMarkFile(linked), JSON.stringify({ ...mark, device: mark.device + 1 }));
-    }
-    const report = await savedWorktreeReports(config, reading(), 'critical', false);
-    expect(report[0]?.detail).toContain(change === 'pin' ? 'pinned' : change === 'lock' ? 'locked' : 'changed volume');
-    expect(existsSync(linked)).toBe(true);
-  },
-);
-
-test('reports the optional pushed-idle policy without requiring the normal collector to select an idle deletion', async () => {
-  writeFileSync(join(linked, 'feature.txt'), 'unfinished');
-  git(linked, 'add', '-A');
-  git(linked, 'commit', '-q', '-m', 'unfinished');
-  git(linked, 'push', '-q', '-u', 'origin', 'feature');
-  await observe();
-  expect(readGcMark(linked)?.worktree).toMatchObject({ clean: true, pushed: true, finished: null });
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain(
-    'not observed finished',
-  );
-  expect((await savedWorktreeReports(config, reading(), 'critical', true))[0]?.detail).toContain('report only:');
-});
-
-test('keeps changed HEAD and independent dirty generations explicit, while malformed optional worktree data leaves output marks valid', async () => {
+test('an output-only mark write keeps the worktree generation, while malformed optional worktree data leaves output marks valid', async () => {
   finished();
   await observe();
   const original = readGcMark(linked);
@@ -254,72 +176,7 @@ test('keeps changed HEAD and independent dirty generations explicit, while malfo
   const at = Date.now() + 2;
   await markWriter(config)({ path: linked, at, lastActivityAt: null, kept: null });
   expect(readGcMark(linked)?.worktree?.markedAt).toBe(original?.worktree?.markedAt);
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain('due or dirty');
-  writeFileSync(gcMarkFile(linked), JSON.stringify(original));
-  git(linked, 'commit', '-q', '--allow-empty', '-m', 'moved');
-  expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain('HEAD moved');
 });
-
-test('saved reports share one device and agent inventory across currently authorized worktrees', async () => {
-  finished();
-  const other = join(base, 'other');
-  git(source, 'worktree', 'add', '-q', '-b', 'feature-two', other, git(linked, 'rev-parse', 'HEAD'));
-  writeFileSync(join(other, 'other.txt'), 'other feature');
-  git(other, 'add', '-A');
-  git(other, 'commit', '-q', '-m', 'other feature');
-  git(source, 'merge', '-q', '--no-ff', 'feature-two', '-m', 'other merged');
-  git(source, 'push', '-q', 'origin', 'main');
-  config.projects[other] = {};
-  saveConfig(config);
-  recordWorkspaceUse(other, new Date(Date.now() - 10 * day));
-  await observe();
-  for (const path of [linked, other])
-    config.projects[path] = { platforms: { ios: { owned: true, deviceUdid: path, deviceName: 'stim-test' } } };
-  saveConfig(config);
-  const devices = vi.spyOn(iosDevices, 'listAllIosSimsAsync').mockResolvedValue(
-    [linked, other].map((udid) => ({
-      udid,
-      name: 'stim-test',
-      state: 'Shutdown',
-      runtime: 'test',
-      deviceTypeIdentifier: 'test',
-      available: true,
-    })),
-  );
-  const agents = vi.spyOn(agentSessions, 'discoverAgentSessions').mockResolvedValue([]);
-  const rows = await savedWorktreeReports(config, reading(), 'critical', false);
-  expect(rows).toEqual([
-    expect.objectContaining({ detail: expect.stringContaining('report only:') }),
-    expect.objectContaining({ detail: expect.stringContaining('report only:') }),
-  ]);
-  expect(agents).toHaveBeenCalledTimes(1);
-  expect(devices).toHaveBeenCalledTimes(1);
-}, 20_000);
-
-test('saved reports keep hidden index layouts without filesystem edit walks', async () => {
-  finished();
-  await observe();
-  git(linked, 'update-index', '--assume-unchanged', 'package.json');
-  const removal = vi
-    .spyOn(discoveredRemoval, 'discoveredRemovalHold')
-    .mockRejectedValue(new Error('must not walk dependencies'));
-  const rows = await savedWorktreeReports(config, reading(), 'critical', false);
-  expect(rows).toEqual([
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('normal eligibility check') }),
-  ]);
-  expect(removal).not.toHaveBeenCalled();
-}, 20_000);
-
-test('an unrelated proven missing registration does not hide a saved worktree report', async () => {
-  finished();
-  await observe();
-  config.projects[join(base, 'removed-registration')] = {};
-  saveConfig(config);
-  const rows = await savedWorktreeReports(config, reading(), 'critical', false);
-  expect(rows).toContainEqual(
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('report only:') }),
-  );
-}, 20_000);
 
 test('malformed optional worktree evidence leaves the existing output mark readable', async () => {
   await observe();
@@ -329,7 +186,7 @@ test('malformed optional worktree evidence leaves the existing output mark reada
   expect(readGcMark(linked)).toEqual({ ...mark, worktree: undefined });
 });
 
-test('a registered nested app authorizes its worktree-only saved Git-holder evidence', async () => {
+test('a registered nested app saves worktree-only evidence on its Git holder', async () => {
   const app = join(linked, 'apps', 'mobile');
   mkdirSync(app, { recursive: true });
   writeFileSync(join(app, 'package.json'), '{}');
@@ -342,89 +199,7 @@ test('a registered nested app authorizes its worktree-only saved Git-holder evid
   expect(mark?.dependencies).toBeUndefined();
   expect(mark?.candidates.some(({ kind }) => kind === 'cargo-target')).toBe(false);
   expect(mark?.worktree?.clean).toBe(true);
-  const rows = await savedWorktreeReports(config, reading(), 'critical', false);
-  expect(rows).toContainEqual(
-    expect.objectContaining({ target: linked, detail: expect.stringContaining('report only:') }),
-  );
 }, 20_000);
-
-test.each(['dirty', 'expired'])(
-  '%s worktree evidence reports uncertainty before its saved blocker',
-  async (change) => {
-    finished();
-    git(source, 'worktree', 'lock', linked);
-    await observe();
-    const mark = readGcMark(linked);
-    if (!mark?.worktree) throw new Error('fixture observation missing');
-    expect(mark.worktree.keep?.reason).toContain('locked');
-    git(source, 'worktree', 'unlock', linked);
-    if (change === 'dirty') mark.dirtyAt = new Date(Date.now() + 1).toISOString();
-    else mark.worktree.markedAt = new Date(Date.now() - 2 * day).toISOString();
-    writeFileSync(gcMarkFile(linked), JSON.stringify(mark));
-    expect((await savedWorktreeReports(config, reading(), 'critical', false))[0]?.detail).toContain('due or dirty');
-  },
-  20_000,
-);
-
-test.each([false, true])(
-  'the shared report deadline keeps evidence and awaits cleanup (refusal %s)',
-  async (refuse) => {
-    finished();
-    await observe();
-    config.projects[linked] = { platforms: { ios: { owned: true, deviceUdid: 'U1', deviceName: 'stim-test' } } };
-    saveConfig(config);
-    const before = readFileSync(gcMarkFile(linked), 'utf8');
-    const failure = Object.assign(new Error('controlled cleanup refusal'), {
-      code: 'STIM_CLAIM_UNAVAILABLE',
-      reportCleanup: true,
-    });
-    const cleanup = new AbortController();
-    let settled = false;
-    let enter = () => {};
-    const entered = new Promise<void>((resolve) => {
-      enter = resolve;
-    });
-    const agents = vi.spyOn(agentSessions, 'discoverAgentSessions');
-    vi.spyOn(iosDevices, 'listAllIosSimsAsync').mockImplementation(async (options) => {
-      enter();
-      await new Promise<void>((_resolve, reject) =>
-        options?.signal?.addEventListener(
-          'abort',
-          () => {
-            settled = true;
-            reject(refuse ? failure : options.signal?.reason);
-          },
-          { once: true },
-        ),
-      );
-      return [];
-    });
-    const pending = savedWorktreeReports(
-      config,
-      { ...reading(), operation: testContext({ signal: cleanup.signal }) },
-      'critical',
-      false,
-    );
-    const result = pending.then(
-      (rows) => ({ rows, error: null }),
-      (error: unknown) => ({ rows: null, error }),
-    );
-    try {
-      await entered;
-      await vi.advanceTimersByTimeAsync(3000);
-      const observed = await result;
-      expect(observed.error).toBe(refuse ? failure : null);
-      expect(observed.rows?.[0]?.detail).toBe(refuse ? undefined : 'current device or agent use is unknown; it stays');
-      expect(settled).toBe(true);
-      expect(agents).not.toHaveBeenCalled();
-      expect(readFileSync(gcMarkFile(linked), 'utf8')).toBe(before);
-    } finally {
-      cleanup.abort();
-      await result;
-    }
-  },
-  20_000,
-);
 
 const normalPlan = (idleDays: number | null = null) =>
   planWorktrees({
