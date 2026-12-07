@@ -88,33 +88,45 @@ interface ProviderHost {
   profilePath?: string; // phase 1 only: the legacy agent-device.remote.json
 }
 
-type Platform = 'ios' | 'android';
-type AppMode = 'development' | 'release' | 'process';
-type Selectors = { deviceType?: string; runtime?: string } | { systemImage?: string; deviceProfile?: string };
+type Platform = "ios" | "android";
+type AppMode = "development" | "release" | "process";
+type Selectors =
+  | { deviceType?: string; runtime?: string }
+  | { systemImage?: string; deviceProfile?: string };
 type Refusal = { refused: true; code: string; reason: string; remedy?: string };
-type Handle = { lease: string; [fact: string]: string | number | boolean | null };
-type Result = { ok: true } | { ok: false; code: string; reason: string; remedy?: string };
+type Handle = {
+  lease: string;
+  [fact: string]: string | number | boolean | null;
+};
+type Result =
+  { ok: true } | { ok: false; code: string; reason: string; remedy?: string };
 type LaunchResult =
-  | { ok: true; launched: true | 'bundling' | 'unverified'; mode: 'launch' | 'openurl'; url?: string }
+  | {
+      ok: true;
+      launched: true | "bundling" | "unverified";
+      mode: "launch" | "openurl";
+      url?: string;
+    }
   | { ok: false; code: string; reason: string; remedy?: string }; // invariant 11; false stays reserved
 interface Description {
   platforms: Platform[];
   modes: AppMode[];
-  buildTarget: { architecture: 'arm64' | 'x86_64'; runtime?: string } | null; // null: decided by capacity
-  billing: 'none' | 'metered' | 'reserved';
-  owns: 'device' | 'lease' | 'nothing';
-  targets: 'none' | 'required' | 'optional';
+  buildTarget: { architecture: "arm64" | "x86_64"; runtime?: string } | null; // null: decided by capacity
+  billing: "none" | "metered" | "reserved";
+  owns: "device" | "lease" | "nothing";
+  targets: "none" | "required" | "optional";
   exclusive: boolean; // false when the service shares the lease with others
   limits: {
     maxLeaseMinutes: number | null;
     idleReleaseSeconds: number | null;
     uploadBytes: number | null;
     acquireHoldMs: number; // longest acquire may hold the provider lock
-    slots: 'default' | 'any';
+    slots: "default" | "any";
   };
 }
 type ProviderAgentGrant =
-  { driver: 'none' } | { driver: string; grant: Record<string, unknown>; baseUrl: string | null };
+  | { driver: "none" }
+  | { driver: string; grant: Record<string, unknown>; baseUrl: string | null };
 
 interface AcquireInput {
   workspace: string; // canonical root
@@ -126,10 +138,12 @@ interface AcquireInput {
   target: string | null; // the part after `<provider>/`, e.g. a Mac name
   maxLeaseMinutes: number | null;
 }
-type ReleaseResult = { status: 'released' } | { status: 'failed'; reason: string; remedy?: string };
+type ReleaseResult =
+  | { status: "released" }
+  | { status: "failed"; reason: string; remedy?: string };
 interface MetroEndpoint {
   origin: string; // as the device must request it
-  via: 'bridge' | 'public';
+  via: "bridge" | "public";
   gated: boolean; // a bundle request through `origin` reached this workspace's Metro
 }
 interface BuildHandoff {
@@ -147,9 +161,18 @@ interface Offer {
     deviceProfile?: string;
   };
   capacity: { available: number | null };
-  resources: { loadPerCore: number | null; memoryFreeBytes: number | null; memoryPressure: string | null };
+  resources: {
+    loadPerCore: number | null;
+    memoryFreeBytes: number | null;
+    memoryPressure: string | null;
+  };
 }
-type Unusable = { usable: false; target: string | null; code: string; reason: string };
+type Unusable = {
+  usable: false;
+  target: string | null;
+  code: string;
+  reason: string;
+};
 interface LogPage {
   records: unknown[];
   cursor: unknown;
@@ -158,14 +181,32 @@ interface LogPage {
 
 interface DeviceProvider {
   id: string;
-  describe(input: { platform: Platform; selectors: Selectors; target: string | null }): Promise<Description>;
+  describe(input: {
+    platform: Platform;
+    selectors: Selectors;
+    target: string | null;
+  }): Promise<Description>;
   acquire(input: AcquireInput): Promise<{ handle: Handle } | Refusal>;
-  reuse(handle: Handle, input: AcquireInput): Promise<{ handle: Handle } | { gone: true } | Refusal>;
-  release(handle: Handle, input: { reason: 'stop' | 'remove' | 'gc' | 'abandon' }): Promise<ReleaseResult>;
-  install(handle: Handle, artifact: { path: string; sha256: string; handoff?: BuildHandoff }): Promise<Result>;
+  reuse(
+    handle: Handle,
+    input: AcquireInput,
+  ): Promise<{ handle: Handle } | { gone: true } | Refusal>;
+  release(
+    handle: Handle,
+    input: { reason: "stop" | "remove" | "gc" | "abandon" },
+  ): Promise<ReleaseResult>;
+  install(
+    handle: Handle,
+    artifact: { path: string; sha256: string; handoff?: BuildHandoff },
+  ): Promise<Result>;
   launch(
     handle: Handle,
-    input: { appId: string; mode: AppMode; metro: MetroEndpoint | null; devClientScheme?: string },
+    input: {
+      appId: string;
+      mode: AppMode;
+      metro: MetroEndpoint | null;
+      devClientScheme?: string;
+    },
   ): Promise<LaunchResult>;
   agentDriver(handle: Handle): Promise<ProviderAgentGrant>;
 
@@ -175,14 +216,21 @@ interface DeviceProvider {
     close(handle: Handle): Promise<void>;
   };
   parking?: { park(handle: Handle): Promise<ReleaseResult> }; // adoption happens inside acquire
-  logs?: { pull(handle: Handle, input: { cursor: unknown; final: boolean }): Promise<LogPage> };
+  logs?: {
+    pull(
+      handle: Handle,
+      input: { cursor: unknown; final: boolean },
+    ): Promise<LogPage>;
+  };
   capacity?(input: {
     target: string | null;
     platform: Platform;
     selectors: Selectors;
     mode: AppMode;
   }): Promise<Offer | Unusable>;
-  inventory?(input: { workspace: string }): Promise<{ lease: string; name: string | null; platform: Platform }[]>;
+  inventory?(input: {
+    workspace: string;
+  }): Promise<{ lease: string; name: string | null; platform: Platform }[]>;
 }
 ```
 
@@ -527,7 +575,7 @@ Mapping:
 - `agentDriver`: a grant for `@stim-cli/agent-driver-argent`, a client-only
   driver package. No Argent agent driver exists today: the agent-drivers spec
   rejected Argent as a hosted, server-side driver because its tool-server
-  injects into every booted simulator and cannot be confined. The new package
+  cannot be confined to the session's devices. The new package
   implements only the agent-driver contract's optional `client` capability:
   from a grant naming the session and the simulator UDID it writes the 0600
   config file and the command the agent runs. Stim never writes the API key;
