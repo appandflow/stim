@@ -170,7 +170,11 @@ and the APK carries the previous bundle (#4600). Expo's fix,
 cold build on unchanged JS pays one bundle. A variant React Native marks
 debuggable registers no bundle task and fails with Gradle's task-not-found
 error; such an app needs Metro, which Stim does not start for Release
-variants. Maintainer decision: "use ur recs for all of them", 2026-12-07
+variants. Per-task `--rerun` needs Gradle 7.6, and the task name needs React
+Native 0.71's Gradle plugin; React Native 0.72 and later ship both, and a
+React Native 0.71 project on its template's Gradle 7.5.1 fails its Release
+build until it updates the wrapper. Maintainer decision: "use ur recs for all
+of them", 2026-12-07
 ([comment](https://github.com/appandflow/stim/issues/4600#issuecomment-7489368455)),
 which chose Gradle's per-task `--rerun` on the bundle task if that covers the
 case with no other changes.
