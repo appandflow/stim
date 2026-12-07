@@ -120,7 +120,7 @@ function sameRoot(path: string, root: string | undefined): boolean {
  * placement (whose own automatic stop covers it), an owned simulator while `simctl list` failed, or an owned emulator
  * `adb devices` cannot rule out.
  */
-export async function runsSomething(path: string, project: ProjectRecord, reading: DeviceReading): Promise<boolean> {
+async function runsSomething(path: string, project: ProjectRecord, reading: DeviceReading): Promise<boolean> {
   if (reading.devices.some((device) => device.project === path)) return true;
   const slots = projectDeviceSlots(project);
   if (reading.simsFailed && slots.some(({ platforms }) => platforms.ios?.owned)) return true;
@@ -406,13 +406,12 @@ export async function notIdleReason(
   {
     operation,
     full = false,
-    locked = true,
     setting = PRESSURE_THRESHOLD,
     checkout,
-  }: { operation?: StimContext; full?: boolean; locked?: boolean; setting?: string; checkout?: string },
+  }: { operation?: StimContext; full?: boolean; setting?: string; checkout?: string },
 ): Promise<string | null> {
   const verdict = await idleVerdict(path, thresholdMs, setting, {
-    locked,
+    locked: true,
     operation,
     full,
     ...(checkout ? { checkout } : {}),

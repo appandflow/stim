@@ -378,8 +378,7 @@ Ask the user before these actions:
   idle 2 minutes or more goes idle under memory pressure (stim revive
   resumes it), parked devices
   are deleted, shared caches are trimmed, and workspaces idle 10 minutes or
-  more go dormant, losing their owned devices; it only reports the
-  node_modules and Pods of idle worktrees and finished worktrees. At critical
+  more go dormant, losing their owned devices. At critical
   it also empties every shared cache and, when
   stim gc --pressure critical names the level or a measured critical still
   leaves the disk under the critical level after the earlier rungs, cleans

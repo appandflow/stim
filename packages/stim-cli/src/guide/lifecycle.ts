@@ -2597,19 +2597,6 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        measures free disk again after the earlier rungs and runs it only if
        the disk is still under the critical level; an explicit
        \`stim gc --pressure critical\` always runs it
-    5. reported only, never deleted: node_modules and Pods of idle linked
-       worktrees at high (idle 1 hour), each a kept action with the bytes
-       deleting it would free when known; then, in \`stim gc\` at critical, those
-       of source (main) checkouts idle 2 minutes on a volume still under the
-       critical level. Rungs 5 and 7 run last and only in \`stim gc\`, each
-       time; the daemon's ladder and a command's never run them. Only the
-       dormant stage deletes them
-    7. reported only, never removed: worktrees, only while
-       maintenance.removeFinishedWorktrees is true: at
-       high clean finished linked worktrees after the gc.worktreeGraceMinutes
-       wait; at critical without it, and also clean pushed worktrees no Stim
-       command used for 7 days, only while maintenance.removeIdleWorktrees is
-       true. \`stim gc\` looks the pull requests up again
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of
@@ -2626,15 +2613,15 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   \`stim gc --pressure high\` at high whatever the level,
   and \`stim gc --pressure critical\` at critical (\`guide cleanup\`).
 
-  7. refuse: \`start\`, \`ios\` and \`android\` refuse with STIM_LOW_DISK only
-     while free disk on the workspace's or $STIM_HOME's volume is under
-     disk.hardFloorGb (5 GB) after the ladder ran: they ask the daemon
-     for a tick first, or run the ladder themselves when no daemon holds the
-     home. With no daemon holding the home, they run
-     automatic maintenance and the ladder from rung 2 in the command before
-     building, unless daemon.mode is off; the idle stage of rung 1 is the
-     daemon's, and a command with no daemon runs it only for owned devices
-     whose workspace has no running dev server (IDLE SHUTDOWN below).
+  HARD FLOOR: \`start\`, \`ios\` and \`android\` refuse with STIM_LOW_DISK only
+  while free disk on the workspace's or $STIM_HOME's volume is under
+  disk.hardFloorGb (5 GB) after the ladder ran: they ask the daemon
+  for a tick first, or run the ladder themselves when no daemon holds the
+  home. With no daemon holding the home, they run
+  automatic maintenance and the ladder from rung 2 in the command before
+  building, unless daemon.mode is off; the idle stage of rung 1 is the
+  daemon's, and a command with no daemon runs it only for owned devices
+  whose workspace has no running dev server (IDLE SHUTDOWN below).
 
   BUILD HEADROOM: before a local native compile (ios, android, macos; a cache
   hit or an offloaded build writes little here and is not checked), Stim
@@ -2666,7 +2653,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   is still short, one warning on stderr (also in --json mode) gives the bytes
   expected and available. The check adds no refusal and no error code, a
   failure inside it never fails the build; disk.hardFloorGb still refuses as
-  rung 7 says. It does something the daemon would not when the target is
+  HARD FLOOR says. It does something the daemon would not when the target is
   over disk.minFreeGb (a project whose median build is over disk.minFreeGb
   minus the critical floor), when the daemon has not yet run its pass, or
   when it is not running; with the default estimates under the high level
@@ -2692,7 +2679,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   or commit, in the checkout and in every Stim workspace in it, registered or
   not; a worktree warm copying from it is activity when the warmed app has a
   Stim workspace in the source, and a running warm keeps it, without moving its
-  last use); at critical \`stim gc\`'s rung 8 only reports it. Runs from or
+  last use). Runs from or
   works in it means a process whose working directory is in the checkout or
   whose command line names a path in it; reading files in an editor with no
   process there is not activity. A tree of unknown size is not taken at the

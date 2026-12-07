@@ -344,7 +344,6 @@ export async function planWorktrees({
   protectedRoot,
   pinned,
   now,
-  graceMs,
   sizes,
   protectRecentMs = 0,
   refresh,
@@ -358,7 +357,6 @@ export async function planWorktrees({
   pinned: (workspace: string) => boolean;
   now: number;
   idleDays?: number | null;
-  graceMs?: number;
   sizes?: readonly MaintenanceSize[];
   protectRecentMs?: number;
   refresh?: boolean;
@@ -375,7 +373,6 @@ export async function planWorktrees({
     operation,
     onObservation,
     ...(normalMarks ? { select: normalWorktreeSelection(operation, idleDays !== null).select } : {}),
-    ...(graceMs === undefined ? {} : { graceMs }),
     ...(refresh === undefined ? {} : { refresh }),
   });
   const actions: MaintenanceAction[] = [];

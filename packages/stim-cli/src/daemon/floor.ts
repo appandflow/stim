@@ -67,7 +67,7 @@ const LOW_DISK_REMEDY =
   'Run `stim status` to see what the stim-daemon reclaimed and `stim gc --dry-run` to see what `stim gc` would delete, then stop and ask the user: `stim gc` deletes, so run it only after they agree to that list. Ask before deleting any of the largest uses listed outside Stim. Lowering disk.hardFloorGb only removes the protection.';
 
 /**
- * Rung 7 of the pressure ladder, before `start`, `ios` and `android` do their work: while free disk on the
+ * The hard floor, before `start`, `ios` and `android` do their work: while free disk on the
  * workspace's or the Stim home's volume is under `disk.hardFloorGb`, the gate requests one daemon tick and
  * refuses with `STIM_LOW_DISK` when free disk is still under the floor
  * after it.
