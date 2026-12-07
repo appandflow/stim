@@ -825,8 +825,7 @@ writeFileSync(${JSON.stringify(ready)},JSON.stringify(answer.result));void contr
       expect(existsSync(join(deviceHostArea(session.id), 'home', 'stopped'))).toBe(false);
       process.kill(foldPid, 'SIGKILL');
       await vi.waitFor(() => expect(alive(foldPid!)).toBe(false));
-      const stopped = host.stop('client', { session: session.id });
-      expect(stopped, JSON.stringify(stopped)).toHaveProperty('result.state', 'stopping');
+      expect(host.stop('client', { session: session.id })).toMatchObject({ result: { state: 'stopping' } });
       await state(session.id, 'stopped');
     } finally {
       if (owner.exitCode === null && owner.signalCode === null) owner.kill('SIGKILL');
