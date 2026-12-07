@@ -458,6 +458,30 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(refused.stdout).not.toContain('out-line');
   }, 180_000);
 
+  test('a project with only bun.lock stays here when npm launches its test script', async () => {
+    const { machine } = await testWorker();
+    const app = checkout({
+      'package.json': { name: 'app', private: true, scripts: { test: 'node -e "console.log(1)"' } },
+      'bun.lock': {},
+    });
+    const child = spawn(process.execPath, [stimCli, 'test', '--remote', machine, '--', 'npm', 'test'], { cwd: app });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => (stderr += String(chunk)));
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    expect({ code, stderr }).toMatchObject({ code: 1, stderr: expect.stringContaining("not Bun's") });
+  }, 180_000);
+
+  test('an invalid concurrency.testWorkers there refuses the run before it holds the test slot or the repository', async () => {
+    const { machine } = await testWorker();
+    const app = checkout();
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ ...IDLE_CONFIG, concurrency: { testWorkers: 'many' } }));
+    const refused = await stimTest(app, machine, "console.log('ran')").exited;
+    expect(refused).toMatchObject({ code: 1, stderr: expect.stringContaining('concurrency.testWorkers') });
+    expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+    writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
+    expect(await stimTest(app, machine, "console.log('ran')").exited).toMatchObject({ code: 0, stdout: 'ran\n' });
+  }, 180_000);
+
   test('an interrupt stops the remote run and frees its test slot there', async () => {
     const { machine } = await testWorker();
     const app = checkout();

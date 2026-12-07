@@ -2413,7 +2413,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   runs (stim setup --test) only while every slot here is taken or load per
   core is at or above server.maxLoadPerCore. The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
-  status; a refusal before the command starts runs it here.
+  status; a refusal before the command starts runs it here, except under
+  remote-only or a machine name.
 
   Beyond the caps, at most 2 boots run at once in a Stim home, and no boot
   starts while the stim-daemon's last tick measured macOS memory pressure
