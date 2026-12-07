@@ -1625,6 +1625,9 @@ repository area. Native Gradle projects keep their existing home.
 When no installed Node fits the pin, the steps run on the worker's node
 and a deps-failed or prebuild-failed reason names the pin and that Node's
 version. A change of the pinned Node's major reinstalls the dependencies.
+A local build keeps the Node on this shell's PATH. When the app's pin, found
+the same way, is installed and that Node does not satisfy it, the build
+refuses before compiling and its remedy names the pin and nvm use.
 
 Load per core is the 5-minute load average divided by the CPU count; a machine's
 native builds are its Stim runs in prebuild, pods or compile on that machine, not

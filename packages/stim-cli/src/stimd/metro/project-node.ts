@@ -85,3 +85,29 @@ export function devServerNodeLine(server: string, pinned: ProjectNodePin, runWit
     ? `${server} runs on Stim's Node ${process.versions.node} at ${process.execPath}. Stim put ${pin} first on PATH for child processes.`
     : `${server} runs on ${pin}`;
 }
+
+/**
+ * The refusal for a local native build whose `PATH` Node does not fit the installed Node that `root`, or the nearest
+ * directory above it up to `top`, pins, as `withProjectNode` decides; null when the pin is missing, not installed, or
+ * already met.
+ */
+export function nodePinBuildRefusal(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  {
+    nodeVersion = pathNodeVersion,
+    top = root,
+  }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
+): { code: 'STIM_BUILD_FAILED'; message: string; remedy: string } | null {
+  let current: string | null = null;
+  const { pinned } = withProjectNode(root, env, {
+    top,
+    nodeVersion: (probed) => (current = nodeVersion(probed)),
+  });
+  if (!pinned) return null;
+  return {
+    code: 'STIM_BUILD_FAILED',
+    message: `Node ${current ?? 'unknown'} on PATH does not satisfy ${pinned.pin} ${pinned.spec}, so the native build would run the project's Node code on it.`,
+    remedy: `Put the pinned Node first on PATH and run the command again in that same shell, for example \`nvm use ${pinned.version} && <command>\` (Node ${pinned.version} is installed for ${pinned.pin} ${pinned.spec}).`,
+  };
+}

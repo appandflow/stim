@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { toolchainReport } from '../commands/doctor.ts';
-import { unmetNodePin, withProjectNode } from '../stimd/metro/project-node.ts';
+import { nodePinBuildRefusal, unmetNodePin, withProjectNode } from '../stimd/metro/project-node.ts';
 
 describe('project Node pins', () => {
   let dir: string;
@@ -51,6 +51,17 @@ describe('project Node pins', () => {
     mkdirSync(join(dir, 'home', '.nvm', 'alias', 'lts'), { recursive: true });
     writeFileSync(join(dir, 'home', '.nvm', 'alias', 'lts', 'jod'), '1\n');
     expect(unmetNodePin(app, {}, { top: top(), nodeVersion: () => '1.5.0' })).toBeNull();
+  });
+
+  it('refuses a native build only when the pinned Node is installed and the PATH Node does not fit it', () => {
+    const env = { PATH: '/usr/bin' };
+    expect(nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '2.0.0' })).toBeNull();
+    nvm('v1.2.0');
+    expect(nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '1.2.0' })).toBeNull();
+    const refusal = nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '2.0.0' });
+    expect(refusal?.code).toBe('STIM_BUILD_FAILED');
+    expect(refusal?.message).toContain('Node 2.0.0 on PATH does not satisfy .nvmrc 1.2.0');
+    expect(refusal?.remedy).toContain('nvm use 1.2.0');
   });
 
   it("doctor reports the pin in a monorepo's repository root that Metro and the fingerprint use", () => {

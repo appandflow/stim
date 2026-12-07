@@ -76,6 +76,8 @@ import {
 } from '../../integrations/android-project.ts';
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { StimContext } from '@stim-cli/core';
+import { nodePinBuildRefusal } from '../../stimd/metro/project-node.ts';
+import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const FALLBACK_LINES = 5;
 
@@ -863,6 +865,11 @@ export async function acquireAndroidArtifact(
       });
     }
     requireLocalBuild(buildMachine);
+    const nodeRefusal = nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (nodeRefusal) {
+      phaseFailure = fail(nodeRefusal.code, nodeRefusal.message, nodeRefusal.remedy, { lastBuildStatus: true });
+      throw new ArtifactRefusal(phaseFailure);
+    }
     record.builtOn = 'here';
     phase('build', `compiling ${variant || 'debug'} with ${recipe.compiler ?? 'Gradle'}`);
     const built = await recipe.compile();

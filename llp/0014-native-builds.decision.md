@@ -210,6 +210,26 @@ maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
 
+## A local build refuses a PATH Node that misses the installed pin
+
+Before a local native compile, Stim reads the Node pin that `withProjectNode`
+finds for the app (`.nvmrc`, `.node-version`, `.tool-versions` or `volta.node`, from the app
+directory up to the repository root). When that pin is installed and the Node
+on `PATH` does not satisfy it, the build refuses with `STIM_BUILD_FAILED` and a
+remedy that names the pin and `nvm use <version>`. Stim does not put the pinned
+Node on the compile's `PATH`, edit project files, or stop Gradle daemons. A pin
+that is not installed, or no pin, builds as before. Offloaded builds follow
+LLP 0009 instead.
+
+Reason: Gradle, CocoaPods and the bundler phase run the project's Node code
+through whatever `node` the shell gives them, and a Gradle daemon started
+under one Node keeps it for later builds, so a silent switch inside the
+compile can still build with the wrong Node. Refusing early leaves the choice,
+and the shell the daemons inherit, to the user
+([#4078](https://github.com/appandflow/stim/issues/4078)).
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/4078#issuecomment-7489369014))
+
 ## Code
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).

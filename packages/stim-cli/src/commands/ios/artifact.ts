@@ -77,6 +77,8 @@ import {
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { BuildFailureFields, FailArgs, RemoteUploadLike, WaitedForBuild } from './types.ts';
 import type { StimContext } from '@stim-cli/core';
+import { nodePinBuildRefusal } from '../../stimd/metro/project-node.ts';
+import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const PROVIDER_SKIPPED_ON_DEVICE =
   'a device build is local-tier only: its cache key names the iphoneos slice, and a remote or provider entry is keyed for the simulator';
@@ -954,6 +956,8 @@ export async function acquireIosArtifact(
       });
     }
     requireLocalBuild(buildMachine);
+    const nodeRefusal = nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (nodeRefusal) fail({ ...nodeRefusal, build: buildFailure });
     builtOn = 'here';
     buildFailure = { ...buildFailure, builtOn };
     const tool = recipe.buildTool ?? 'xcodebuild';
