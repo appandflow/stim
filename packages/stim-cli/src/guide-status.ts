@@ -423,7 +423,7 @@ async function upgradeLeftovers(
 }
 
 function updateCheckDisabled(settings: SettingsContext | null, env: NodeJS.ProcessEnv): boolean {
-  if (!settings) return Boolean(env.STIM_NO_UPDATE_CHECK?.trim());
+  if (!settings) return Boolean(env.STIM_NO_UPDATE_CHECK);
   const setting = settingDefinition('updateCheck.disabled');
   return setting !== null && settingEntry(settings, setting).value === true;
 }
