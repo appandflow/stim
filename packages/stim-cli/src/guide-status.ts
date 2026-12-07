@@ -425,11 +425,7 @@ async function upgradeLeftovers(
 function updateCheckDisabled(settings: SettingsContext | null, env: NodeJS.ProcessEnv): boolean {
   if (!settings) return Boolean(env.STIM_NO_UPDATE_CHECK?.trim());
   const setting = settingDefinition('updateCheck.disabled');
-  try {
-    return setting !== null && settingEntry(settings, setting).value === true;
-  } catch {
-    return true;
-  }
+  return setting !== null && settingEntry(settings, setting).value === true;
 }
 
 function renderGuideStatus({ leftovers, doctor, updates }: GuideStatusFacts): string | null {

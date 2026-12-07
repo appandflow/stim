@@ -146,6 +146,7 @@ export function settingExample(setting: SettingDefinition): string {
 }
 
 function envSettingValue(setting: SettingDefinition, raw: string): unknown {
+  if (setting.envPresence) return true;
   const value = coerceSettingText(setting, raw);
   const error = settingValueError(setting, value);
   if (error) {

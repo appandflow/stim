@@ -229,7 +229,8 @@ stim settings set engine.autoUpdate on --scope machine
 
 A project that pins its `stim` version, for example as a dev dependency behind
 a minimum-age rule, can turn off that check and the update line for everyone
-who checks it out with `updateCheck.disabled` (env `STIM_NO_UPDATE_CHECK`):
+who checks it out with `updateCheck.disabled` in the repository-root
+`.stim.json`. Any nonempty `STIM_NO_UPDATE_CHECK` also turns it off:
 
 ```bash
 stim settings set updateCheck.disabled true --scope committed
