@@ -89,6 +89,8 @@ export function shownSettingType(type: SettingType): Exclude<SettingType, Plugin
  * replaces every layer and the default while STIM_HOME is set and `env` is not.
  * `ciValue` replaces every layer and the default while CI is set and `env` is not.
  * `desktopDefault` replaces `default` on macOS while Stim Desktop is installed.
+ * `envPresence` makes any nonempty value of `env` read as true, for a variable whose
+ * meaning predates the registry.
  * `formerly` is the key an earlier Stim read: a config value under it counts while
  * `key` is unset in that layer, and `stim settings` takes it as `key`. A `gate`
  * setting controls what other machines may do here, or names code Stim runs or
@@ -102,6 +104,7 @@ export interface SettingDefinition {
   description: string;
   default?: string | number | boolean | readonly string[];
   env?: string;
+  envPresence?: true;
   sensitive?: boolean;
   gate?: true;
   committedAt?: 'repository';
@@ -607,6 +610,17 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: PROJECT,
     default: 'desktop',
     description: 'Viewport of the owned Chrome page: desktop, or phone for a 390x844 touch screen',
+  },
+  {
+    key: 'updateCheck.disabled',
+    type: BOOLEAN,
+    scopes: PROJECT,
+    committedAt: 'repository',
+    default: false,
+    env: 'STIM_NO_UPDATE_CHECK',
+    envPresence: true,
+    description:
+      'Turn off the daily check for a newer Stim release and the update line `stim guide` prints, for a project that pins its stim version',
   },
   {
     key: 'recording.enabled',
@@ -1541,7 +1555,7 @@ export function machineSettingValue(
   let checked: unknown;
   let source = key;
   if (explicit) {
-    value = coerceSettingText(setting, raw.trim());
+    value = setting.envPresence ? true : coerceSettingText(setting, raw.trim());
     checked = value;
   } else {
     const parts = key.split('.');
