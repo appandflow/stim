@@ -229,12 +229,17 @@ keeps its existing update card; stimd checks for a newer engine on its hello
 only under `on` or `auto`.
 
 stimd's own check runs every `engine.updateCheckMinutes` (default 1440, a
-day; at least 15), which it reads at each tick. A machine that follows `next`
-sets it lower to pick up builds soon after they publish, which replaces a
-polling script that pinned each version and so stopped automatic updates
-(#7033). The floor keeps one stimd to at most four `npm view` calls an hour.
-The checks that Stim Desktop, a phone or a crash hold ask for keep their
-one-hour gap.
+day; at least 15), which it reads at each tick, so a machine that follows
+`next` can pick up builds soon after they publish without a script that pins
+each version. Every stimd of an engine shares the check time in
+`update-check.json`, so the floor holds an engine to about four `npm view`
+calls an hour. The checks that Stim Desktop, a phone or a crash hold ask for
+keep their one-hour gap.
+
+Maintainer decision: "Can we allow updating check time so we can make it every 30 min then it should work like the script?", 2026-12-07, quoted on [#7033](https://github.com/appandflow/stim/issues/7033).
+
+Chosen by the implementing agent, not the maintainer: the name
+`engine.updateCheckMinutes`, the default 1440 and the minimum 15.
 
 An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in

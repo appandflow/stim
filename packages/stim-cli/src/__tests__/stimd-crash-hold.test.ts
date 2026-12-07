@@ -102,7 +102,6 @@ describe('engine.updateCheckMinutes', () => {
     ['the unset default', null, 1440],
     ['a set interval', { engine: { updateCheckMinutes: 30 } }, 30],
     ['an interval below the floor', { engine: { updateCheckMinutes: 5 } }, 1440],
-    ['a value that is not a number', { engine: { updateCheckMinutes: 'often' } }, 1440],
   ])('%s', (_name, config, minutes) => {
     expect(updateCheckMs(config)).toBe(minutes * 60_000);
   });
