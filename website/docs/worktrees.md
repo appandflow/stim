@@ -186,7 +186,7 @@ like its own, and removes a finished worktree only when it is clean and
 nothing runs from it; its git-ignored files go with it. `maintenance.autoDiscover`
 (off by default) reaches further. [Which checkouts it
 maintains](./maintenance.md#which-checkouts-it-maintains) has the rules.
-`stim doctor` reports how much build output such checkouts hold and the command
+`stim doctor --discovered` reports how much build output such checkouts hold and the command
 that adds their folder.
 
 <PromptBox title="Find reclaimable checkouts">

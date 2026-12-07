@@ -1964,7 +1964,7 @@ test.each(['win32'] as const)('doctor --platform ios on a %s host runs no Xcode 
   expect(titles).toContain(`iOS runs on a remote Mac or through EAS on this ${host} host`);
 });
 
-test('plain doctor names what to fix on its first and last lines, around the checkout listing', async () => {
+test('doctor --discovered names what to fix on its first and last lines, around the checkout listing', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-home-'));
   process.env.STIM_HOME = home;
