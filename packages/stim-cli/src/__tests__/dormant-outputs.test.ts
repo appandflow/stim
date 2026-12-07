@@ -903,6 +903,23 @@ describe.skipIf(process.platform === 'win32')(
       expect(existsSync(join(root, 'target', 'debug', '.fingerprint', 'unit'))).toBe(true);
     });
 
+    test("a Cargo target/ holding Exact's ledger with no Exact app beside it is kept by the dry run and the acting run alike", async () => {
+      installKnownPlugin('exact');
+      writeConfigSetting({ scope: 'machine' }, 'plugins', ['exact']);
+      const root = onlyTarget(cargo('app', 'untagged'));
+      writeFileSync(join(root, 'target', '.exact-sweep.json'), JSON.stringify({ at: 0, units: {} }));
+      idleFor(3, root);
+      const kept = expect.objectContaining({
+        target: root,
+        outcome: 'kept',
+        detail: expect.stringContaining("it holds Exact's .exact-sweep.json but no Exact app beside it"),
+      });
+
+      expect(await gc(false)).toEqual([kept]);
+      expect(await gc()).toEqual([kept]);
+      expect(existsSync(join(root, 'target', 'debug'))).toBe(true);
+    });
+
     test('a dry run leaves out a folder holding a Solana keypair deeper inside', async () => {
       const root = onlyTarget(cargo('app', 'untagged'));
       mkdirSync(join(root, 'target', 'deploy', 'debug'), { recursive: true });

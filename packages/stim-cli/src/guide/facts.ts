@@ -2098,7 +2098,9 @@ RULES
                 lastPass, running, queued?, deferred?, recent, plan, invalid?, history?, diskPacer? }
     mode is off, report or on. Plan actions start with would-; the records
     of actions taken drop the prefix (clear-outputs, trim-cache, empty-cache,
-    remove-worktree, remove-orphan, unregister-cache).
+    remove-worktree, remove-orphan, unregister-cache). A plan action an acting
+    pass kept carries held, the reason; the status line counts them as
+    "N held: <most common reason>".
     deferred lists the checks host load is holding back, each with the epoch
     milliseconds it was first deferred; it is absent when none is.
     diskPacer: fillMbPerSecond, firstFreeMs (null if unknown), predictive target/times.

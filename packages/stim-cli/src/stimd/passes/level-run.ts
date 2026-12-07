@@ -1,5 +1,10 @@
 import type { StimContext } from '@stim-cli/core';
-import { readDaemonSnapshot, type DaemonPressure, type PressureLevel } from '@stim-cli/core/state';
+import {
+  readDaemonSnapshot,
+  type DaemonPressure,
+  type MaintenanceAction,
+  type PressureLevel,
+} from '@stim-cli/core/state';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
 import { measureDisk, measureMemory } from '../../daemon/measure.ts';
@@ -20,6 +25,7 @@ import { plannedMaintenance } from './preview.ts';
 import { executionRank } from './run.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
 import { existsSync } from 'node:fs';
+import { sep } from 'node:path';
 import { plural } from '../../command-output.ts';
 import {
   broadDiscoverRoots,
@@ -124,6 +130,24 @@ async function idleStagePreview(
  * `onAction` sees each action once it is decided, `onLevel` the level once it is known, and `onPhase` each phase as it
  * starts, as a label and a line of text.
  */
+/**
+ * Whether the dry run previews the trim `action` as the acting run selects its entries: every cap trim, and an age sweep
+ * unless a cap trim of the same or an enclosing folder counts the same old entries.
+ */
+function previewsTrim(action: MaintenanceAction, actions: readonly MaintenanceAction[]): boolean {
+  if (action.kind !== 'would-trim-cache') return false;
+  if (action.olderThanDays === undefined) return true;
+  const { dir } = action;
+  if (dir === undefined) return false;
+  return !actions.some(
+    (cap) =>
+      cap.kind === 'would-trim-cache' &&
+      cap.olderThanDays === undefined &&
+      cap.dir !== undefined &&
+      (dir === cap.dir || dir.startsWith(`${cap.dir}${sep}`) || cap.dir.startsWith(`${dir}${sep}`)),
+  );
+}
+
 export async function runMaintenanceAtLevel({
   level: chosen,
   act,
@@ -243,10 +267,9 @@ export async function runMaintenanceAtLevel({
   for (const action of plan.actions.toSorted((a, b) => executionRank(a) - executionRank(b))) {
     operation?.signal.throwIfAborted();
     if (!act) {
-      const outcome =
-        action.kind === 'would-trim-cache' && action.olderThanDays === undefined
-          ? await trimCache(action, context, true)
-          : { status: 'done' as const, bytes: action.bytes, detail: 'stim gc would do this' };
+      const outcome = previewsTrim(action, plan.actions)
+        ? await trimCache(action, context, true)
+        : { status: 'done' as const, bytes: action.bytes, detail: 'stim gc would do this' };
       const row = fromOutcome(action, outcome);
       if (outcome.status === 'done') {
         row.outcome = 'would';
