@@ -107,16 +107,18 @@ session for #5960, not by the maintainer.
 
 An offload sends signing files the way it sends every other file: a keystore,
 `keystore.properties`, `*.p8`, `*.p12`, `*.mobileprovision` or
-`*.provisionprofile` goes when git tracks it or a fingerprint source reads it,
-and the fingerprint hashes it on both machines, so the client and the worker
-compute the same key. No offload is refused over a file that holds a signing
-key or password. A release variant's worker still builds any signing config
-other than `debug.keystore` unsigned
+`*.provisionprofile` goes when it is tracked, untracked or a gitignored file a
+fingerprint source reads, and one under a native tree the fingerprint walks is
+hashed on both machines, so the client and the worker compute the same key. No
+offload is refused over a file that holds a signing key or password. A signing
+file that links outside the repository makes the fingerprint non-portable, as
+any such link does, so that project builds here. A release variant's worker
+still builds any signing config other than `debug.keystore` unsigned
 (`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs
 it with its `zipalign` then `apksigner` path, because a release key or its
-password often lives outside the repository, at an absolute keystore path, in
-`~/.gradle/gradle.properties` or in an environment variable, which the sync
-never sends.
+password often lives where the sync cannot reach it, at an absolute keystore
+path or in `~/.gradle/gradle.properties`. An environment variable the build
+reads, `ORG_GRADLE_PROJECT_*` included, is sent with the job.
 
 Paired build machines are trusted. The filters this replaces left signing files
 out of the sync and the fingerprint and refused a release offload over a
