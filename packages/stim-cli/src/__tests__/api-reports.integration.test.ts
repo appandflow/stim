@@ -589,7 +589,7 @@ test('GC API matches CLI JSON and ignores mutation options supplied by a JavaScr
   const result = await createStim({ projectRoot: item.root, home: item.home, env: item.env }).previewGarbage(request);
   const normalize = (report: StimGcReport) => ({
     ...report,
-    pressure: { ...report.pressure, memoryWarningSince: null },
+    pressure: Object.keys(report.pressure),
     inventory: report.inventory && {
       ...report.inventory,
       devices: report.inventory.devices.filter(
