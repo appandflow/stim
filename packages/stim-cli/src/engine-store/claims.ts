@@ -29,19 +29,20 @@ const waitFor = (claim: ClaimHolder, build?: string): string => {
         : claim.details.drained === true
           ? 'it still runs'
           : 'pinned work';
-  return `${typeof claim.details.home === 'string' ? 'stimd ' : ''}pid ${claim.owner.pid}${build ? ` on build ${build}` : ''}: ${what}`;
+  const child = claim.child ? ` (child pid ${claim.child.pid})` : '';
+  return `${typeof claim.details.home === 'string' ? 'stimd ' : ''}pid ${claim.owner.pid}${child}${build ? ` on build ${build}` : ''}: ${what}`;
 };
 const problemWait = (problem: ClaimProblem): string =>
   `a claim that cannot be resolved at ${problem.path}: ${problem.reason}`;
 
 /**
- * What keeps a staged build from replacing `build`. While `build` has claims, its stimds flip once each has drained:
- * each claim that has not, with the work a stimd recorded as pinning it, and each that cannot be resolved. Without
- * one, the flip waits until no build has a live or unresolved claim, so every such claim is named.
+ * What keeps a staged build from replacing `build`. While a detached stimd of `build` runs, it flips once every claim
+ * of `build` has drained: each claim that has not, with the work a stimd recorded as pinning it, and each that cannot
+ * be resolved. Without one, the flip waits until no build has a live or unresolved claim, so every such claim is named.
  */
 export function drainWaits(root: string, build: string): string[] {
   const own = readClaimSet(buildClaimRoot(root, build));
-  if (own.live.length > 0 || own.unresolved.length > 0)
+  if (own.live.some((claim) => typeof claim.details.home === 'string' && claim.details.retained !== true))
     return [
       ...own.live.filter((claim) => claim.details.drained !== true).map((claim) => waitFor(claim)),
       ...own.unresolved.map(problemWait),

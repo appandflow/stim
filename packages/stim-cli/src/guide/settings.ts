@@ -1014,8 +1014,8 @@ update, and it never moves to a build at or below one that crash-looped.
 Three abnormal stimd exits of a build within 10 minutes mark the build bad
 and point the engine back at its previous build (stim engine status shows
 "crash loop in <version>"); the next newer build resumes updates. A staged
-build waits for the running stimds to drain; stim engine status names each
-process that holds it and why.
+build waits for running work to end; stim engine status names each process
+that holds it and why.
 On and auto also update an installed Stim Host at each stimd start.
   stim settings set engine.autoUpdate on --scope machine
 

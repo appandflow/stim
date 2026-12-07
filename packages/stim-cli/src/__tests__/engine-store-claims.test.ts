@@ -83,7 +83,7 @@ describe('what holds a staged build', () => {
     expect(waits[3]).toMatch(/^a claim that cannot be resolved at .*unknown/);
   });
 
-  test('without a claim of the running build, names every live or unresolved claim of any build', () => {
+  test('without a detached stimd of the running build, names every live or unresolved claim of any build', () => {
     const live = liveClaimOwner();
     plant(A, live, { home: '/h', drained: true }, 'old');
     plant(A, goneClaimOwner(), { home: '/h', drained: false }, 'gone');
@@ -94,11 +94,18 @@ describe('what holds a staged build', () => {
     expect(waits).toContain(`stimd pid ${live.pid} on build ${A}: it still runs`);
     expect(waits.find((wait) => wait.startsWith('a claim that cannot be resolved at'))).toContain(C);
     rmSync(join(root, 'claims', C), { recursive: true });
+    plant(B, live, { drained: false, retained: true }, 'ci');
+    expect(drainWaits(root, B).toSorted()).toEqual(
+      [
+        `stimd pid ${live.pid} on build ${A}: it still runs`,
+        `pid ${live.pid} on build ${B}: it keeps this build while it runs`,
+      ].toSorted(),
+    );
     plant(B, live, { home: '/h', drained: true }, 'running');
-    expect(drainWaits(root, B)).toEqual([]);
+    expect(drainWaits(root, B)).toEqual([`pid ${live.pid}: it keeps this build while it runs`]);
   });
 
-  test('stimd records and logs what pins it, and drops it once drained', () => {
+  test('stimd records and logs what pins it, keeps it when a caller names nothing, and drops it once drained', () => {
     const engine = vi.spyOn(engineSwitch, 'ownStoreEngine').mockReturnValue({ root, build: A });
     const events: { event: string; msg: string }[] = [];
     const follower = followEngine((_level, event, msg) => events.push({ event, msg }));
@@ -109,6 +116,8 @@ describe('what holds a staged build', () => {
       expect(details()).toEqual([['stim ios']]);
       follower.record(true, [], ['stim ios']);
       follower.record(true, [], ['stim ios', 'stim gc']);
+      expect(details()).toEqual([['stim ios', 'stim gc']]);
+      follower.record(true, [B]);
       expect(details()).toEqual([['stim ios', 'stim gc']]);
       follower.record(false, [], []);
       expect(details()).toEqual([undefined]);
