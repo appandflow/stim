@@ -1612,7 +1612,8 @@ RULES
                     read; never "stopped"
 
   app is absent when the device is not owned or no app id is known: the
-  process was not checked.
+  process was not checked. A hosted iOS record carries the app its session
+  launched, always "unknown".
 
   Each ios and android device record, in every slot, also carries
   appPresence, whether the device lacks the app:
