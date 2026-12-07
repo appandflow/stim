@@ -77,7 +77,7 @@ export function readGcLog(file: string = gcLogFile()): (GcLogRecord | GcLogEntry
     .toSorted((a, b) => a.ts - b.ts);
 }
 
-export const GC_REPORT_CACHE_VERSION = 4;
+export const GC_REPORT_CACHE_VERSION = 5;
 
 /** stimd sweeps a cached gc report this old once a gc mark changed after it; about three of the slowest sweeps seen (#6606). */
 export const GC_REPORT_STALE_MS: number = 15 * 60_000;
