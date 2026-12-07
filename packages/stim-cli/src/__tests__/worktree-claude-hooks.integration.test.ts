@@ -220,6 +220,22 @@ test('a worktree hook in another settings file Claude Code reads stops the repai
   expect(await codes()).toEqual(['claude-worktree-hooks-foreign']);
 });
 
+test('a settings file Stim does not write that is not JSON is a note and the repair skips it; the file Stim writes fails the repair', async () => {
+  mkdirSync(join(root, '.claude'));
+  const user = join(base, 'claude-user', 'settings.json');
+  write(join(base, 'claude-user'), 'settings.json', '{ // a comment\n}');
+
+  const [finding] = await claudeHooksFindings(root, env);
+  expect(finding).toMatchObject({ code: 'claude-worktree-hooks-unreadable', detail: expect.stringContaining(user) });
+  expect(await repair(true)).toEqual({ questions: [], notes: [expect.stringContaining(user)] });
+  expect(existsSync(settingsPath)).toBe(false);
+
+  rmSync(user);
+  write(root, '.claude/settings.local.json', '{ // a comment\n}');
+  expect(await codes()).toEqual(['claude-worktree-hooks-unreadable']);
+  await expect(repair(true)).rejects.toThrow(settingsPath);
+});
+
 test('the create hook adds a warm worktree beside the checkout and prints only its path; remove keeps unsaved work', async () => {
   const created = await runHook(base, 'create', {
     cwd: join(root, 'src'),

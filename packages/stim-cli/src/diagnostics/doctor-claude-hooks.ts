@@ -53,15 +53,16 @@ function withGroups(settings: Json, event: HookEvent, groups: unknown[]): Json {
 
 function readSettings(path: string): Json {
   if (!existsSync(path)) return {};
-  const value: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf-8'));
+  } catch (error) {
+    throw new Error(`${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
+  }
   if (!isJsonObject(value)) throw new Error(`${path} does not hold a JSON object.`);
   return value;
-}
-
-function foreignHookFiles(paths: string[]): string[] {
-  return paths.filter((path) =>
-    HOOK_EVENTS.some((event) => hookGroups(readSettings(path), event).some((group) => !isStimGroup(group, event))),
-  );
 }
 
 function stimHooksState(settings: Json): 'installed' | 'missing' | 'stale' {
@@ -91,10 +92,21 @@ function hooksState(
   checkout: string,
   project: string,
   env: NodeJS.ProcessEnv,
-): { state: HooksState; local: string; foreign: string[] } {
+): { state: HooksState; local: string; foreign: string[]; unreadable: string[] } {
   const { local, all } = settingsFiles(checkout, project, env);
-  const foreign = foreignHookFiles(all);
-  return { state: foreign.length ? 'foreign' : stimHooksState(readSettings(local)), local, foreign };
+  const unreadable: string[] = [];
+  const foreign = all.filter((path) => {
+    let settings: Json;
+    try {
+      settings = readSettings(path);
+    } catch (error) {
+      if (path === local) throw error;
+      unreadable.push(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+    return HOOK_EVENTS.some((event) => hookGroups(settings, event).some((group) => !isStimGroup(group, event)));
+  });
+  return { state: foreign.length ? 'foreign' : stimHooksState(readSettings(local)), local, foreign, unreadable };
 }
 
 /** The source checkout whose Claude Code settings the hooks belong in, when Claude Code is in use there. */
@@ -108,6 +120,16 @@ async function claudeCheckout(root: string, env: NodeJS.ProcessEnv, operation?: 
   return usesClaude ? checkout.path : null;
 }
 
+const unreadable = (detail: string): Finding[] => [
+  {
+    code: 'claude-worktree-hooks-unreadable',
+    level: 'note',
+    title: 'Claude Code settings could not be read',
+    detail,
+    fix: 'Fix that settings file, then run stim doctor again.',
+  },
+];
+
 // @ref LLP 0032#doctor-reports-the-hooks -- a .claude folder or a Claude Code shell, and no Stim hooks yet
 export async function claudeHooksFindings(
   root: string,
@@ -120,17 +142,10 @@ export async function claudeHooksFindings(
   try {
     inspected = hooksState(checkout, root, env);
   } catch (error) {
-    return [
-      {
-        code: 'claude-worktree-hooks-unreadable',
-        level: 'note',
-        title: 'Claude Code settings could not be read',
-        detail: error instanceof Error ? error.message : String(error),
-        fix: 'Fix that settings file, then run stim doctor again.',
-      },
-    ];
+    return unreadable(error instanceof Error ? error.message : String(error));
   }
   const { state, local: path, foreign } = inspected;
+  if (inspected.unreadable.length) return unreadable(inspected.unreadable.join(' '));
   if (state === 'installed') return [];
   if (state === 'foreign')
     return [
@@ -174,6 +189,10 @@ export async function repairClaudeHooks({
   const before = hooksState(checkout, root, env);
   if (before.state !== 'missing' && before.state !== 'stale') return;
   const path = before.local;
+  if (before.unreadable.length) {
+    note(phaseLine('claude', `kept ${path}: ${before.unreadable.join(' ')}`));
+    return;
+  }
   // @ref LLP 0032#doctor-reports-the-hooks -- the file holds this machine's paths, so git must not track it
   if ((await gitQuietAsync(checkout, ['ls-files', '--', SETTINGS]))?.trim()) {
     note(phaseLine('claude', `kept ${path}: git tracks it, and the hooks name this machine's paths`));
@@ -187,7 +206,7 @@ export async function repairClaudeHooks({
     return;
   }
   const after = hooksState(checkout, root, env);
-  if (after.state !== 'missing' && after.state !== 'stale') {
+  if (after.unreadable.length || (after.state !== 'missing' && after.state !== 'stale')) {
     note(phaseLine('claude', `kept ${path}: its worktree hooks changed while doctor asked`));
     return;
   }
