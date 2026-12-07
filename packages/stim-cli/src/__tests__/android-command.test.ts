@@ -29,7 +29,7 @@ import * as installedArtifact from '../engine/installed-artifact.ts';
 import { hashFile } from '../engine/installed-artifact.ts';
 import { onTestFinished, vi } from 'vitest';
 import * as crashDiagnostics from '../diagnostics/native-crash.ts';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import assert from 'node:assert';
 import { captureProcessToken } from '../process-identity.ts';
@@ -173,6 +173,13 @@ let androidHome: string | undefined;
 let androidSdkRoot: string | undefined;
 
 beforeEach(() => {
+  const real = getExecutor();
+  setExecutor({
+    ...real,
+    runFileQuietAsync: (file, args, opts) =>
+      file === 'adb' ? Promise.resolve(null) : real.runFileQuietAsync(file, args, opts),
+  });
+  onTestFinished(() => resetExecutor());
   home = mkdtempSync(join(tmpdir(), 'stim-home-'));
   process.env.STIM_HOME = home;
   for (const name of ['stim-adopted', 'stim-app-412', 'stim-replacement']) recordCreatedDevice('android', name);
