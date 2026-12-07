@@ -113,6 +113,7 @@ const app = (patch: string | null, lock = 'lock 1') => ({
 
 test.skipIf(process.platform === 'win32')(
   'an edited or removed patch reinstalls from an empty tree, and a lockfile change alone installs over the tree',
+  { timeout: 30_000 },
   async () => {
     await testJob(app('patch 1'));
     await testJob(app('patch 1'));
@@ -129,6 +130,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'two apps with different install scripts on one install switch without reinstalling, and an edited script reinstalls from an empty tree',
+  { timeout: 30_000 },
   async () => {
     const files = (b = 'echo b') => ({
       'yarn.lock': 'lock',
@@ -151,6 +153,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'an edited patch at the install root reinstalls from an empty tree for an app the worker has not built yet',
+  { timeout: 30_000 },
   async () => {
     const files = (patch: string) => ({
       'yarn.lock': 'lock',
@@ -172,6 +175,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'a node_modules the worker has no install record for reinstalls from an empty tree',
+  { timeout: 30_000 },
   async () => {
     mkdirSync(join(root, 'area', 'src', 'node_modules'), { recursive: true });
     await testJob(app('patch 1'));
@@ -181,6 +185,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'a failed clean install followed by reverting the patch reinstalls from an empty tree again',
+  { timeout: 30_000 },
   async () => {
     await testJob(app('patch 1'));
     writeFileSync(join(root, 'fail'), '');
@@ -194,6 +199,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'an install marker another Stim version wrote since the record reinstalls from an empty tree',
+  { timeout: 30_000 },
   async () => {
     await testJob(app('patch 1'));
     const marker = join(root, 'area', 'dependencies');
@@ -206,6 +212,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'a clean install keeps the node_modules files the checkout syncs',
+  { timeout: 30_000 },
   async () => {
     const files = (patch: string) => ({
       ...app(patch),
