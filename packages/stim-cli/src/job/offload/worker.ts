@@ -1723,6 +1723,30 @@ function workerOperation<T>(root: string, fn: (context: StimContext) => Promise<
   return withAmbientContext(context, () => fn(context));
 }
 
+const MAX_RELAYED_BUILD_LOG_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Relays a failed native build operation's log to the client, except the worker's own placement records. Best-effort: a
+ * log that is missing, unreadable or over the cap is left on the worker, so it never replaces the build's result.
+ */
+function relayBuildLog(file: string, log: NdjsonWriter): void {
+  try {
+    const size = statSync(file, { throwIfNoEntry: false })?.size;
+    if (size === undefined) return;
+    if (size > MAX_RELAYED_BUILD_LOG_BYTES) {
+      log.write({
+        src: 'build',
+        level: 'warn',
+        msg: `The build log on this machine is ${size} bytes; it stays at ${file}.`,
+      });
+      return;
+    }
+    for (const record of parseNdjsonText(readFileSync(file, 'utf8'))) if (record.src !== 'placement') log.write(record);
+  } catch (error) {
+    log.write({ src: 'build', level: 'warn', msg: `The build log at ${file} could not be relayed: ${String(error)}` });
+  }
+}
+
 async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter, time: Timer): Promise<Compiled> {
   if (job.native?.provider !== 'xcode' || !job.optimizations)
     return { ok: false, code: 'bad-request', message: 'The native Xcode build has no compiler options.' };
@@ -1732,7 +1756,8 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
     writeConfigSetting({ scope: 'workspace', projectPath: root }, `optimizations.ios.${key}`, value ?? undefined);
   }
   note('build', `native Xcode ${job.configuration ?? 'Debug'}`);
-  const logFile = join(workspaceLogsDir(root), 'build-ios.ndjson');
+  const logFile = join(workspaceLogsDir(root), 'build-artifact-ios.ndjson');
+  let succeeded = false;
   try {
     rmSync(logFile, { force: true });
     const built = await time('buildMs', () =>
@@ -1753,6 +1778,7 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
         message: 'The worker resolved a different native artifact identity.',
       };
     }
+    succeeded = true;
     return { ok: true, path: built.appPath, cache: built.compilationCache, temporary: dirname(built.appPath) };
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === COMPILATION_CACHE_CORRUPT) {
@@ -1761,7 +1787,7 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
     }
     return { ok: false, code: 'native-build-failed', message: (error as Error).message };
   } finally {
-    if (existsSync(logFile)) for (const record of parseNdjsonText(readFileSync(logFile, 'utf8'))) log.write(record);
+    if (!succeeded) relayBuildLog(logFile, log);
   }
 }
 
@@ -1806,9 +1832,10 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
   const gradlew = join(root, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
   const stop = () => stopGradleDaemons(gradlew, 4000);
   cancelCleanups.add(stop);
-  const logFile = join(workspaceLogsDir(root), 'build-android.ndjson');
+  const logFile = join(workspaceLogsDir(root), 'build-artifact-android.ndjson');
   let cacheArtifact: { identity: { hash: string; key: string }; receipt: NativeGradleArtifactReceipt } | undefined;
   note('build', `native Gradle ${options.variant ?? 'debug'}`);
+  let succeeded = false;
   try {
     rmSync(logFile, { force: true });
     const built = await time('buildMs', () =>
@@ -1848,6 +1875,7 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
         message: 'The native Gradle worker returned no verified APK package.',
       };
     }
+    succeeded = true;
     return {
       ok: true,
       path: built.apkPath,
@@ -1867,7 +1895,7 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
     };
   } finally {
     cancelCleanups.delete(stop);
-    if (existsSync(logFile)) for (const record of parseNdjsonText(readFileSync(logFile, 'utf8'))) log.write(record);
+    if (!succeeded) relayBuildLog(logFile, log);
   }
 }
 
