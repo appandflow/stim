@@ -204,17 +204,12 @@ export async function runMacos(
               throw error;
             }
           }
-          const connection = await connectHost(remote);
-          const write = (patch: Partial<MacosAppRecord>) =>
-            writeWorkspaceStateAsync(root, { macos: { ...record, ...patch } });
-          let placement = record.host;
           try {
-            const entitlements = await getExecutor()
-              .runFileAsync('codesign', ['-d', '--entitlements', '-', '--xml', record.bundle], {
-                timeoutMs: 30_000,
-                declareFor: context,
-              })
-              .catch(() => '');
+            const entitlements = await getExecutor().runFileAsync(
+              'codesign',
+              ['-d', '--entitlements', '-', '--xml', record.bundle],
+              { timeoutMs: 30_000, declareFor: context },
+            );
             if (entitlements.includes('<key>'))
               throw Object.assign(
                 new Error(
@@ -226,6 +221,15 @@ export async function runMacos(
                     "Run stim macos --remote local, or remove the entitlements from the app's export to run it on another Mac.",
                 },
               );
+          } catch (error) {
+            await writeWorkspaceStateAsync(root, { macos: { ...record, supervisor: undefined } });
+            throw error;
+          }
+          const connection = await connectHost(remote);
+          const write = (patch: Partial<MacosAppRecord>) =>
+            writeWorkspaceStateAsync(root, { macos: { ...record, ...patch } });
+          let placement = record.host;
+          try {
             const run = await placeHostedMacos(connection, {
               root,
               bundle: record.bundle,

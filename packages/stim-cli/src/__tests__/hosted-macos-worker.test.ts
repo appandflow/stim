@@ -195,7 +195,7 @@ test('stamps and signs verified bytes, launches with an isolated home, and delet
   );
   expect(native.runFile.mock.calls.filter(([file]) => file === 'codesign').map(([, args]) => args)).toEqual([
     ['--force', '--sign', '-', join(bundle, 'Contents', 'Frameworks', 'Dependency.framework')],
-    ['--force', '--sign', '-', bundle],
+    ['--force', '--sign', '-', '--preserve-metadata=flags', bundle],
   ]);
   expect(native.spawn).toHaveBeenCalledWith(
     process.execPath,

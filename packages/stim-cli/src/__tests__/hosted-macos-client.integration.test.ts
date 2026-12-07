@@ -732,15 +732,17 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
     expect(host.methods).not.toContain('device-host.reserve');
   });
 
-  function pluginProject(mode: 'plain' | 'sandboxed'): void {
+  function pluginProject(): string {
     const plugin = join(dir, 'plugin');
     mkdirSync(plugin);
     writeFileSync(
       join(plugin, 'export.mjs'),
       `import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-const [mode, app] = process.argv.slice(2);
+const app = process.argv[2];
+const modeFile = new URL('mode', import.meta.url);
+const mode = existsSync(modeFile) ? readFileSync(modeFile, 'utf8') : '';
 mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
 writeFileSync(join(app, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Game</string><key>CFBundleIdentifier</key><string>dev.fixture.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n');
 const game = join(app, 'Contents', 'MacOS', 'Game');
@@ -766,7 +768,7 @@ if (mode === 'sandboxed') {
             markers: ['game.project'],
             targets: {
               macos: {
-                build: { debug: [process.execPath, join(plugin, 'export.mjs'), mode, '{output}'], output: 'app' },
+                build: { debug: [process.execPath, join(plugin, 'export.mjs'), '{output}'], output: 'app' },
               },
             },
           },
@@ -783,10 +785,11 @@ if (mode === 'sandboxed') {
       ...real,
       findExecutable: (name, options) => (name === 'agent-device' ? null : real.findExecutable(name, options)),
     });
+    return join(plugin, 'mode');
   }
 
   test('a project plugin app is exported here, then delivered to and launched on the named Mac', async () => {
-    pluginProject('plain');
+    pluginProject();
     const record = await runMacos(testContext(), root, () => {}, 'mini', 'local');
     expect(record).toMatchObject({ product: 'Game', bundleId: 'dev.fixture.app', host: { machine: 'mini' } });
     expect(record.app).toBeUndefined();
@@ -794,14 +797,33 @@ if (mode === 'sandboxed') {
     expect([...host.blobs.values()].map(String)).toContain('#!/bin/sh\nexit 0\n');
   });
 
-  test('a plugin app signed with entitlements refuses a hosted launch before the host reserves a session', async () => {
-    pluginProject('sandboxed');
+  test('a plugin relaunch refuses an app signed with entitlements, or whose signature cannot be read, and the hosted app keeps running', async () => {
+    const mode = pluginProject();
+    const first = await runMacos(testContext(), root, () => {}, 'mini', 'local');
+    const launches = () => host.methods.filter((method) => method === 'device-host.app.launch').length;
+    const kept = () => {
+      const record = readMacosRecord(root);
+      expect(record).toMatchObject({ host: { session: first.host?.session }, hostLaunched: true });
+      expect(record?.supervisor).toBeUndefined();
+    };
+    writeFileSync(mode, 'sandboxed');
     await expect(runMacos(testContext(), root, () => {}, 'mini', 'local')).rejects.toMatchObject({
       code: 'STIM_HOSTING_REFUSED',
       remedy: expect.stringContaining('stim macos --remote local'),
     });
-    expect(host.methods).not.toContain('device-host.reserve');
-    expect(readMacosRecord(root)?.supervisor).toBeUndefined();
+    kept();
+    writeFileSync(mode, '');
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      runFileAsync: (file, args, options) =>
+        file === 'codesign' && args[0] === '-d'
+          ? Promise.reject(new Error('codesign timed out'))
+          : real.runFileAsync(file, args, options),
+    });
+    await expect(runMacos(testContext(), root, () => {}, 'mini', 'local')).rejects.toThrow('codesign timed out');
+    kept();
+    expect(launches()).toBe(1);
   });
 
   test.each([undefined, ['-notify.enabled', 'false']])(

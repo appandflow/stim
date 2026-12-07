@@ -259,8 +259,7 @@ command shape writing an app bundle. `@stim-cli/plugin-godot` 1.1.0 and later de
 path ending in `.app`, in an empty folder of Stim's state for the workspace.
 It takes the bundle the command wrote, gives it the workspace's own bundle id
 and name as it does for a Swift package, signs it ad hoc with the
-entitlements and hardened runtime the export signed it with, and launches it. A remote Mac re-signs a hosted copy
-without either.
+entitlements and hardened runtime the export signed it with, and launches it.
 `stim logs` shows the app's output and `stim stop` ends it.
 
 - The executable rules are the Android ones above.

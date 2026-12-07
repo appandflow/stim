@@ -195,7 +195,7 @@ export async function runHostedMacosApp(
           exec.runFile('codesign', ['--force', '--sign', '-', join(frameworks, entry)], options);
       }
     }
-    exec.runFile('codesign', ['--force', '--sign', '-', bundle], options);
+    exec.runFile('codesign', ['--force', '--sign', '-', '--preserve-metadata=flags', bundle], options);
     if (requiredMacosRecord(runRoot)) await stopMacosAppHeld(runRoot);
     await stopHostedBundleInstances(area);
     const previousId = preferenceIdentity(home, device.appSlot);
