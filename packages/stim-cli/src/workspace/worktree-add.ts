@@ -157,12 +157,13 @@ export async function cloneCheckout({
 
 /**
  * Replaces each Git LFS file the reset wrote in `target` with a clone of its object, as `git lfs dedup` does, when
- * every LFS pointer of `HEAD` whose object is here is a `filter=lfs` path whose file holds that object. A failure
- * leaves the files as the reset wrote them.
+ * every LFS pointer of `HEAD` is a `filter=lfs` path whose file holds its object. A file the dedup removed or cut
+ * short is written again by a second reset.
  * @ref LLP 0029#git-lfs-files-share-their-objects -- dedup reads no attribute, so a pointer a checkout wrote stays
  */
 async function shareLfsObjects(target: string, asACheckout: string[], operation: StimContext): Promise<void> {
   const read = gitOptions(operation);
+  const write = gitOptions(operation, true);
   const filtered = new Set(
     (await gitAsync(target, [...asACheckout, 'ls-files', '-z', ':(attr:filter=lfs)'], read))
       .split('\0')
@@ -170,24 +171,28 @@ async function shareLfsObjects(target: string, asACheckout: string[], operation:
   );
   if (filtered.size === 0) return;
   try {
-    const { files }: { files: { name: string; size: number; checkout: boolean; downloaded: boolean }[] } = JSON.parse(
+    const { files }: { files: { name: string; size: number; checkout: boolean }[] } = JSON.parse(
       await gitAsync(target, ['lfs', 'ls-files', '--json'], read),
     );
     for (const file of files) {
-      if (!file.downloaded) continue;
       if (!filtered.has(file.name) || !file.checkout) return;
       // git-lfs smudge writes the pointer itself for a skipped or excluded path; a pointer is under 1024 bytes.
       if (file.size < 1024 && (await readFile(join(target, file.name), 'latin1')).startsWith('version https://git-lfs'))
         return;
     }
-    // git-lfs-dedup(1) refuses while an LFS extension is configured, since the object is not then the file.
-    await gitAsync(target, ['lfs', 'dedup'], gitOptions(operation, true));
   } catch (error) {
     if (endsOperation(error, operation)) throw error;
     return;
   }
-  // A clone is a new inode with the object's times, so the index entry is refreshed as a checkout leaves it.
-  await gitAsync(target, [...asACheckout, 'update-index', '-q', '--refresh'], gitOptions(operation, true));
+  // git-lfs-dedup(1) refuses while an LFS extension is configured, since the object is not then the file. Its clone
+  // removes or truncates the file first and exits 0 when a clone then fails.
+  await gitAsync(target, ['lfs', 'dedup'], write).catch((error: unknown) => {
+    if (endsOperation(error, operation)) throw error;
+  });
+  // A clone is a new inode with the object's times, so the refresh reads each LFS file and the reset writes only
+  // what no longer cleans to its blob.
+  await gitAsync(target, [...asACheckout, 'update-index', '-q', '--refresh'], write);
+  await gitAsync(target, [...asACheckout, '-c', 'submodule.recurse=false', 'reset', '-q', '--hard'], write);
 }
 
 /** Passes what a git child prints on to the operation's stderr as it comes, as git shows a hook's output. */

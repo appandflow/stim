@@ -1338,6 +1338,21 @@ const gitLfs = (() => {
   }
 })();
 
+/** Runs `whenDedup` in place of each `git lfs dedup` and returns the calls, which go on to git when it returns null. */
+function interceptDedup(whenDedup: () => string | null = () => null): string[][] {
+  const real = getExecutor();
+  const calls: string[][] = [];
+  setExecutor({
+    ...real,
+    async runFileAsync(file, args, opts) {
+      if (file !== 'git' || !args.includes('dedup')) return real.runFileAsync(file, args, opts);
+      calls.push(args);
+      return whenDedup() ?? real.runFileAsync(file, args, opts);
+    },
+  });
+  return calls;
+}
+
 /** Commits `assets.bin` as a Git LFS file of the source checkout and returns the path of its object. */
 function commitLfsFile(): string {
   git(root, 'lfs', 'install', '--local');
@@ -1349,6 +1364,31 @@ function commitLfsFile(): string {
   const oid = createHash('sha256').update(bytes).digest('hex');
   return join(root, '.git/lfs/objects', oid.slice(0, 2), oid.slice(2, 4), oid);
 }
+
+test.skipIf(!gitLfs || !clones)(
+  'a file a dedup removed or cut short and reported as done is written again by git',
+  async () => {
+    const object = commitLfsFile();
+    write(root, 'second.bin', 'another LFS file\n');
+    git(root, 'add', 'second.bin');
+    git(root, 'commit', '-qm', 'second');
+    const calls = interceptDedup(() => {
+      rmSync(join(base, 'added/assets.bin'));
+      writeFileSync(join(base, 'added/second.bin'), '');
+      return '';
+    });
+
+    const added = await run(addOp, root, ['-b', 'added', '../added']);
+    resetExecutor();
+
+    expect(added.code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(readFileSync(join(base, 'added/assets.bin'))).toEqual(readFileSync(object));
+    expect(git(join(base, 'added'), 'status', '--porcelain')).toBe('');
+    expect(tree(join(base, 'added'))).toEqual(tree(await plain('plain')));
+  },
+  60_000,
+);
 
 test.skipIf(!gitLfs)(
   'a Git LFS file of the new worktree is a clone of its object and the worktree is what git worktree add writes',
@@ -1371,13 +1411,18 @@ test.skipIf(!gitLfs)(
   60_000,
 );
 
-describe.skipIf(!gitLfs)('a pointer a checkout writes stays a pointer', () => {
+describe.skipIf(!gitLfs)('a pointer a checkout writes stays a pointer and no dedup runs', () => {
+  const skipSmudge = () => {
+    git(root, 'config', 'filter.lfs.smudge', 'git-lfs smudge --skip -- %f');
+    git(root, 'config', 'filter.lfs.process', 'git-lfs filter-process --skip');
+  };
   test.each([
+    ['a skipped smudge', skipSmudge],
     [
-      'a skipped smudge',
-      () => {
-        git(root, 'config', 'filter.lfs.smudge', 'git-lfs smudge --skip -- %f');
-        git(root, 'config', 'filter.lfs.process', 'git-lfs filter-process --skip');
+      'a skipped smudge of an object not here yet, which a fetch could bring before the dedup',
+      (object: string) => {
+        skipSmudge();
+        rmSync(object);
       },
     ],
     [
@@ -1390,14 +1435,16 @@ describe.skipIf(!gitLfs)('a pointer a checkout writes stays a pointer', () => {
     ],
   ])(
     '%s',
-    async (_name, prepare) => {
-      commitLfsFile();
-      prepare();
+    async (_name, prepare: (object: string) => void) => {
+      prepare(commitLfsFile());
+      const calls = interceptDedup();
 
       const added = await run(addOp, root, ['-b', 'added', '../added']);
+      resetExecutor();
 
       expect(added.code).toBe(0);
       expect(added.stderr).toContain(clones ? cloned : checkedOut);
+      expect(calls).toEqual([]);
       expect(git(join(base, 'added'), 'status', '--porcelain')).toBe('');
       expect(tree(join(base, 'added'))).toEqual(tree(await plain('plain')));
     },
