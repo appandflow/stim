@@ -670,7 +670,6 @@ export async function acquireIosArtifact(
       choice,
       expectedFingerprint: null,
       request: offload.request(candidate.runtime),
-      syncPlan: offload.syncPlan,
       stagingDir,
       onPhase: (name, msg) => phase(name, remotePhaseText(name, msg, choice.machine)),
       onEnter: (name) => {
@@ -766,7 +765,6 @@ export async function acquireIosArtifact(
       expectedFingerprint: storeHash,
       request: recipe.offload!.request(runtime),
       fingerprintInputs: preflightInputs ? () => preflightInputs! : recipe.offload!.fingerprintInputs,
-      syncPlan: recipe.offload!.syncPlan,
       stagingDir,
       onPhase: (name, msg) => phase(name, remotePhaseText(name, msg, choice.machine)),
       onEnter: (name) => {

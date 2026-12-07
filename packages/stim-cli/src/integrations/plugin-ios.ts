@@ -29,7 +29,6 @@ import { getExecutor } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
-import { iosSyncPlan } from '../offload/signing-files.ts';
 import { fillDevServerUrl, type ProjectPluginIos, type ProjectPluginIosLaunch } from '../project-plugin.ts';
 import {
   parseIosRemote,
@@ -430,17 +429,11 @@ function pluginRecipe(
           },
         };
       },
-      syncPlan: iosSyncPlan,
       unchanged: async (sourceDigest) => {
         const found = await repoRootAsync(root, { env: context.operation?.env, signal });
         if (found === null) return false;
         const repoRoot = realpathSync(found);
-        const files = await sourceManifest(repoRoot, false, signal);
-        const synced = await iosSyncPlan(
-          repoRoot,
-          files.map((file) => file.path),
-        );
-        return sourceDigest === manifestDigest(files.filter((file) => !synced.omit.has(file.path)));
+        return sourceDigest === manifestDigest(await sourceManifest(repoRoot, false, signal));
       },
     },
   };

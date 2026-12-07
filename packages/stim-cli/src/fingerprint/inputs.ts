@@ -58,7 +58,6 @@ export interface StaticTarget {
   platform: Platform;
   iosProjectPath?: string;
   androidLayout?: AndroidLayout | null;
-  keepSigningFiles?: boolean;
   fingerprintInputs?: readonly string[];
 }
 
@@ -437,7 +436,6 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
       ...(context.replay?.verifyMembership
         ? { workspaceInputs: new Set(context.replay.files.map((input) => input.name)) }
         : {}),
-      keepSigningFiles: target.keepSigningFiles,
       hashes: context.hashes,
       transforms: new Map(
         ios

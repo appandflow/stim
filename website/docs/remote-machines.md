@@ -429,12 +429,9 @@ stim settings set server.devicesPaused true`} />
   shell when project code enumerates `process.env`. These can hold secrets: Stim
   assumes every paired machine belongs to you. It never sends `node_modules`,
   Stim's own secrets, or toolchain and home paths.
-- An iOS offload leaves out `*.p8`, `*.p12`, `*.mobileprovision` and
-  `*.provisionprofile`, in any letter case, unless the Xcode project or a script names the file.
-  `.env` files, `google-services.json`, `GoogleService-Info.plist`, `*.pem` and
-  `*.cer` are still sent. Device builds are signed here and never offload.
-- A release offload refuses known configurations that would send signing
-  credentials. Review your checkout before offloading one that holds secrets.
+- Signing files in the checkout, such as keystores, `keystore.properties`,
+  `*.p8`, `*.p12` and provisioning profiles, are sent like any other file.
+  iOS device builds are signed here and never offload.
 - **A worker you build on can run code on this Mac.** The iOS simulator app or
   macOS app it returns runs as your user when it runs on this Mac. An Android
   emulator app runs inside the emulator. Nothing here checks what the returned

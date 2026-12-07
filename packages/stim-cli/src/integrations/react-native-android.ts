@@ -28,7 +28,7 @@ import { runCancellationSignal } from '../engine/native-run.ts';
 import { formatDuration, shortHash } from '../command-output.ts';
 import { androidMetroRuntime, androidProcessRuntime } from '../commands/android/launch.ts';
 import { existsSync } from 'node:fs';
-import { join, relative, resolve as resolvePath, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { androidHome } from '../devices/android.ts';
 import { androidSdkRefusal } from '../engine/gradle.ts';
 import {
@@ -490,21 +490,6 @@ function reactNativeAndroidArtifact(
         if (!full || full.hash !== storeFingerprint.hash)
           return { uncertain: 'the native inputs changed before offload' };
         return fingerprintOffloadInputs(root, fpTarget, full, operation?.env ?? processContext(root).env);
-      },
-      syncPlan: async (repoRoot: string, paths: readonly string[]) => {
-        const keystore = resolveKeystore(root, settings, layout);
-        const { androidSyncPlan } = await import('../offload/signing-files.ts');
-        return androidSyncPlan(repoRoot, paths, {
-          release,
-          configured: [
-            keystore.path,
-            ...(keystore.pass.startsWith('file:') ? [resolvePath(root, keystore.pass.slice('file:'.length))] : []),
-          ],
-          projectScripts: [layout.gradleRoot, layout.moduleDir].flatMap((dir) => [
-            join(dir, 'build.gradle'),
-            join(dir, 'build.gradle.kts'),
-          ]),
-        });
       },
       ...(release
         ? {

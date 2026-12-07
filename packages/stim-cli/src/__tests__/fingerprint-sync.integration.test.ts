@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fingerprintSyncFiles } from '../fingerprint/replay.ts';
 import { sourceManifest } from '../offload/native-source.ts';
-import { iosSyncPlan } from '../offload/signing-files.ts';
 import type { Input } from '../fingerprint/key.ts';
 
 test('explicit keyed ignored files transfer while existence and directory probes transfer no contents', async () => {
@@ -31,14 +30,10 @@ test('explicit keyed ignored files transfer while existence and directory probes
       undefined,
       files.map((file) => relative(root, file)),
     );
-    const plan = await iosSyncPlan(
-      root,
-      manifest.map((file) => file.path),
-    );
-    const paths = manifest.filter((file) => !plan.omit.has(file.path)).map((file) => file.path);
+    const paths = manifest.map((file) => file.path);
     expect(paths).toContain('private/keyed.txt');
     expect(paths).not.toContain('private/probe.txt');
-    expect(paths).not.toContain('private/signing.p12');
+    expect(paths).toContain('private/signing.p12');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

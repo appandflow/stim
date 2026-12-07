@@ -8369,18 +8369,6 @@ describe('strict remote machine selection', () => {
     expect(inputs.ignored.includes(join(root, '.env.production'))).toBe(sent);
   });
 
-  test.each([
-    { variant: 'release', refused: true },
-    { variant: null, refused: false },
-  ])('a $variant offload refuses a file that sets a signing password: $refused', async ({ variant, refused }) => {
-    configureMini();
-    const { offload } = offloadedRelease();
-    writeFileSync(join(root, 'signing.properties'), 'storePassword=hunter2\n');
-    await harness({ buildMachine: 'mini', variant, build: vi.fn<() => never>() }).run();
-    const plan = await offload.mock.calls[0]?.[0].syncPlan?.(root, ['signing.properties']);
-    expect(plan?.refusal?.includes('signing.properties') ?? false).toBe(refused);
-  });
-
   test('an unsigned Release APK from the machine is signed here, and the signed APK is what gets stored', async () => {
     configureMini();
     const unsigned = fakeApk('app-release-unsigned.apk');
@@ -8426,15 +8414,6 @@ describe('strict remote machine selection', () => {
     expect(result.error?.message).toContain(failure);
     expect(result.error?.remedy).toContain('android.keystore');
     expect(store).not.toHaveBeenCalled();
-  });
-
-  test('a password file in the sync gets a remedy about that file, not about signing here', async () => {
-    configureMini();
-    const reason = 'signing.properties holds an Android signing key or its password, and it stays here';
-    const { offload } = offloadedRelease();
-    offload.mockResolvedValue({ ok: false, machine: 'mini', reason });
-    const result = await harness({ buildMachine: 'mini', variant: 'release', build: vi.fn<() => never>() }).run();
-    expect(result.error?.remedy).toContain('Remove that key or password');
   });
 
   test('a worker build stopped by a missing keystore carries the signing remedy', async () => {

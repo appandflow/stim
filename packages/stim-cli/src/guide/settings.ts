@@ -1522,28 +1522,16 @@ Device, --remote, Android CAS compiler builds, builds with the build cache off, 
 and refuse on a cache miss, with a remedy to rerun with --remote-build local or
 auto. An iOS simulator Release or other non-Debug build can: the remote machine
 bundles the JS of the synced checkout into the app.
-An iOS offload leaves out *.p8, *.p12, *.mobileprovision and *.provisionprofile, which a
-simulator build never reads, unless an Xcode project, xcconfig, Podfile, podspec or
-shell script names the file. The rule is by name, in any letter case, so a tracked file is left out too.
-.env files, google-services.json, GoogleService-Info.plist and every other gitignored
-file are still sent.
-An Android release variant can too. A release offload leaves out keystores
-(*.keystore, *.jks, *.p12, *.pfx) other than debug.keystore and those under an APK's
-src/*/assets or src/*/res, and keystore.properties. A release build type signed with
+An Android release variant can too. A release build type signed with
 debug.keystore, as the React Native and Expo templates are, is signed there. Any
 other signing config builds as an unsigned APK, which this machine zipaligns and signs
 with android.keystore, or android/app/debug.keystore when that is unset; it needs the
 Android SDK build-tools and refuses without them. Gradle scripts that read a missing
-key or password while configuring fail there. A release offload refuses before
-uploading anything when the android.keystore or android.keystorePassword file has
-another name inside the repository, or a .properties, credentials.json or Gradle file
-sets a signing password. The remote machine's stim-server must have this release's
+key or password while configuring fail there. The remote machine's stim-server must have this release's
 Android release support, and it always rebundles the JS of the synced checkout. Any of
 these falls back to a local build unless a machine was named.
-A debug offload leaves out those same signing files unless a build.gradle or
-build.gradle.kts names one, because a script can need it to configure, and it is never
-refused over them. All other gitignored files the fingerprint reads, and .env files,
-are sent as before.
+An offload sends tracked and untracked files and the gitignored files the fingerprint
+reads, signing files such as keystores, *.p8, *.p12 and provisioning profiles included.
 An APK built on a remote machine has no asset list, so its JS cannot be swapped: a
 later run with the same fingerprint builds again there.
 Invalid values, unlisted names and unpaired names refuse
