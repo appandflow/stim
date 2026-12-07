@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { autoUpdateOn, autoUpdateTarget, checkForUpdate, observedUpdate } from '../stimd/auto-update.ts';
+import { autoUpdateOn, autoUpdateTarget, checkForUpdate, observedUpdate, updateCheckMs } from '../stimd/auto-update.ts';
 import { crashLoop, keptBoots, type Boot } from '@stim-cli/core/state';
 import { resetExecutor, setExecutor, type ExecOptions } from '../exec.ts';
 import { loadConfig } from '../workspace/config.ts';
@@ -94,6 +94,16 @@ describe('engine.autoUpdate', () => {
     ['the unset default for a Desktop install a service runs', undefined, 'install:desktop', true, false],
   ])('%s', (_name, setting, installedBy, service, on) => {
     expect(autoUpdateOn(setting, installedBy, service)).toBe(on);
+  });
+});
+
+describe('engine.updateCheckMinutes', () => {
+  it.each([
+    ['the unset default', null, 1440],
+    ['a set interval', { engine: { updateCheckMinutes: 30 } }, 30],
+    ['an interval below the floor', { engine: { updateCheckMinutes: 5 } }, 1440],
+  ])('%s', (_name, config, minutes) => {
+    expect(updateCheckMs(config)).toBe(minutes * 60_000);
   });
 });
 
