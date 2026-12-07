@@ -79,6 +79,9 @@ import type { StimContext } from '@stim-cli/core';
 
 const FALLBACK_LINES = 5;
 
+const SIGNER_REMEDY =
+  'Set android.keystore and android.keystorePassword to the key the installed app is signed with, or run with `--remote-build local` to build it with Gradle here.';
+
 const UNSIGNED_APK = /-unsigned\.apk$/;
 
 interface AndroidArtifactRequest {
@@ -140,6 +143,8 @@ export interface PreparedAndroidArtifact {
   providerName: string | null;
   remote: LoadProjectProviderResult | null;
   abandonedRemote: boolean;
+  /** Stim signed this APK with `android.keystore`, so it never replaces an app signed with another key. */
+  signedHere: boolean;
 }
 
 type AndroidArtifactResult =
@@ -320,6 +325,8 @@ export async function acquireAndroidArtifact(
 
   let remote: LoadProjectProviderResult | null = null;
   let abandonedRemote = false;
+  let apkSignedHere = false;
+  let signerBuildsHere: string | null = null;
   let uploadPending: Promise<RemoteUploadLike> | null = null;
 
   async function resolveRemoteArtifact(): Promise<void> {
@@ -413,10 +420,12 @@ export async function acquireAndroidArtifact(
 
   const installableCachedApk = async (key: string, cachedPath: string): Promise<string | null> => {
     const prepared = await recipe.materialize(key, cachedPath);
-    if (!prepared) {
+    if (!prepared || 'buildHere' in prepared) {
+      if (prepared) signerBuildsHere = prepared.buildHere;
       swapFellBack = true;
       return null;
     }
+    apkSignedHere = prepared.signedHere === true;
     if (prepared.directory) run.own(prepared.directory);
     if (prepared.androidPackage) {
       androidPackage = prepared.androidPackage;
@@ -498,6 +507,11 @@ export async function acquireAndroidArtifact(
   }
 
   async function placeBuild(): Promise<Candidate | null> {
+    if (signerBuildsHere) {
+      if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, signerBuildsHere, SIGNER_REMEDY);
+      hereReason = signerBuildsHere;
+      return null;
+    }
     if (cacheIneligible && !recipe.offload?.supportsUncachedArtifacts) {
       if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, cacheIneligible);
       hereReason = cacheIneligible;
@@ -684,6 +698,17 @@ export async function acquireAndroidArtifact(
       }
       if (unchanged && UNSIGNED_APK.test(artifactPath) && recipe.offload?.signUnsigned) {
         const signed = await recipe.offload.signUnsigned(artifactPath);
+        if ('refusal' in signed) {
+          disownStaging?.();
+          try {
+            rmSync(stagingDir, { recursive: true, force: true });
+          } catch {}
+          throw new OffloadRefusal(
+            choice.machine,
+            `${signed.refusal}, which signed the ${variant} APK this machine built unsigned`,
+            SIGNER_REMEDY,
+          );
+        }
         if ('failure' in signed) {
           unchanged = false;
           reason = signed.failure;
@@ -751,6 +776,7 @@ export async function acquireAndroidArtifact(
     }
     if (outcome.cacheHit) lateHit();
     apkPath = stored;
+    apkSignedHere = signedHere;
     handoff = signedHere ? null : (outcome.handoff ?? null);
     record.builtOn = outcome.machine;
     record.offloadedTo = outcome.machine;
@@ -1057,6 +1083,7 @@ export async function acquireAndroidArtifact(
       providerName,
       remote,
       abandonedRemote,
+      signedHere: apkSignedHere,
     },
   };
 }
@@ -1092,5 +1119,6 @@ export function existingAndroidArtifact(
     providerName: null,
     remote: null,
     abandonedRemote: false,
+    signedHere: false,
   };
 }

@@ -110,6 +110,7 @@ import {
   DEFAULT_METRO_PORT,
 } from '../engine/app-install.ts';
 import { verifyAndroidReleaseLaunch, verifyLaunch } from '../engine/launch-verify.ts';
+import { installedApkSigners } from '../engine/installed-artifact.ts';
 import {
   androidDeviceAbi,
   emulatorProbeSession,
@@ -499,6 +500,7 @@ interface RunAndroidOptions {
   loadCacheProviderModule?: typeof loadCacheProvider;
   storedAppId?: typeof cacheEntryAppId;
   install?: typeof installAndroidApp;
+  installedSigners?: typeof installedApkSigners;
   launch?: typeof launchAndroidApp;
   launchRelease?: typeof launchAndroidReleaseApp;
   verifyReleaseLaunched?: typeof verifyAndroidReleaseLaunch;
@@ -585,6 +587,7 @@ function resolveRunAndroidOptions(
     loadCacheProviderModule = async (input) => (await import('@stim-cli/cache')).loadCacheProvider(input),
     storedAppId = cacheEntryAppId,
     install = installAndroidApp,
+    installedSigners = installedApkSigners,
     launch = launchAndroidApp,
     launchRelease = launchAndroidReleaseApp,
     verifyReleaseLaunched = verifyAndroidReleaseLaunch,
@@ -670,6 +673,7 @@ function resolveRunAndroidOptions(
     loadCacheProviderModule,
     storedAppId,
     install,
+    installedSigners,
     launch,
     launchRelease,
     verifyReleaseLaunched,
@@ -852,6 +856,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     loadCacheProviderModule,
     storedAppId,
     install,
+    installedSigners,
     launch,
     launchRelease,
     verifyReleaseLaunched,
@@ -1500,6 +1505,16 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               root,
               buildLog,
               writer,
+              ...(release && !hostedTarget && !remoteDevice
+                ? {
+                    installedSigners: async () => {
+                      const { serial } = await bootPromise;
+                      return serial && androidPackage
+                        ? installedSigners({ serial, packageName: androidPackage })
+                        : null;
+                    },
+                  }
+                : {}),
               settings,
               buildPlan,
               target: await androidBuildOptions({
@@ -1749,6 +1764,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         providerName: artifact.providerName,
         remote: artifact.remote,
         abandonedRemote: artifact.abandonedRemote,
+        signedHere: artifact.signedHere,
         started,
         startedAt,
         writer,

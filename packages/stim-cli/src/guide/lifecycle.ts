@@ -3600,11 +3600,16 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   normally. The same replacement happens after any gate refusal or swap
   failure, which is what stops a bad entry from refusing every run forever.
 
-  Local re-signing also
-  means an APK signed by CI cannot be updated over: on
-  INSTALL_FAILED_UPDATE_INCOMPATIBLE (or a version downgrade) a release run
-  uninstalls the package once and retries, printing a note -- the app's data
-  goes with it, which is why only release runs do this.
+  Before installing a re-signed copy, Stim compares its signer with the app
+  already on a local device (adb pull of the installed APK, apksigner
+  --print-certs). When they differ, the run builds the release APK with
+  Gradle here instead, so the project's own signing config keeps the app and
+  its data; set android.keystore to that key to reuse cached release APKs.
+  A re-signed APK is never installed by uninstalling: a conflict Stim could
+  not see refuses with STIM_INSTALL_FAILED. A Gradle-built release APK still
+  meets INSTALL_FAILED_UPDATE_INCOMPATIBLE (or a version downgrade) by
+  uninstalling the package once and retrying, printing a note -- the app's
+  data goes with it, which is why only release runs do this.
 
   Local installs only, onto an owned emulator or, with
   \`android --device\`, a connected physical device. Store signing and

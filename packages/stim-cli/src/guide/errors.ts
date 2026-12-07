@@ -370,7 +370,9 @@ Rerun with --remote-build auto or remote for placement with local fallback, or
   installed -- the built APK's applicationId, which on a flavored project is
   the flavor's id and not the gradle namespace -- and gives you the
   \`adb -s <serial> uninstall <applicationId>\` that clears it. Re-running after
-  that is a cache hit: one install, no build.
+  that is a cache hit: one install, no build. A release APK Stim re-signed with
+  android.keystore names that setting first, since the uninstall deletes the
+  app's data.
   On a REMOTE device (\`--remote\`) agent-device refused the upload or install.
   With \`--remote eas\` the EAS Simulator session stays up and billed; the
   remedy names it. Rerun to reuse it, or run \`stim stop\` to end it.`,

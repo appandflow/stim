@@ -8,6 +8,7 @@ import { cacheRoot, cachedBuild, entryDir, resolveBuild, trustedEntry, writeOrig
 import { register } from '../cache/cache-manifest.ts';
 import { findBuildTool } from '../devices/android.ts';
 import { getExecutor } from '../exec.ts';
+import { parseApkSigners } from '../engine/installed-artifact.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 
 const RECEIPT = 'native-android.json';
@@ -33,11 +34,7 @@ export async function inspectApk(
   const options = { timeoutMs: 30_000, signal, declareFor: operation };
   const executor = getExecutor();
   const signature = await executor.runFileAsync(signer.path, ['verify', '--print-certs', path], options);
-  const signers = [
-    ...signature.matchAll(/^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-f\d]{64})\s*$/gim),
-  ]
-    .flatMap((match) => (match[1] ? [match[1].toLowerCase()] : []))
-    .toSorted();
+  const signers = parseApkSigners(signature);
   if (!signers.length) throw new Error('The native APK has no verified signing certificate.');
   const badging = await executor.runFileAsync(aapt2.path, ['dump', 'badging', path], options);
   const line = badging.split(/\r?\n/).find((value) => value.startsWith('package:'));

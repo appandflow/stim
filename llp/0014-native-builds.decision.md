@@ -157,6 +157,27 @@ require an emitted-asset manifest match, then `zipalign` before `apksigner`.
 
 A release app has no Metro to supply new JS. Native reuse is only valid if Stim can replace the bundle and assets in a copy and produce an installable artifact. [Android release cache](https://github.com/appandflow/stim/commit/69e8493e389b00e6c084b571cf881f55388fe172).
 
+## A re-signed release APK keeps the installed app's signer
+
+When Stim signs a release APK itself (a release cache hit's swapped copy, or
+the unsigned APK a build machine returns), it first compares that APK's signer
+with the app already on a local device. When they differ, a cache hit builds
+the release APK through Gradle on this machine, with the project's own signing
+config, and an offloaded build refuses with a remedy that names
+`android.keystore`. A named build machine refuses in both cases. A re-signed
+APK is never installed by uninstalling, so a conflict Stim could not see
+before (a remote or hosted device, a split install, a probe failure) refuses
+at install. A Gradle-built release APK keeps the uninstall and retry of #57
+phase 2 for a signer or version conflict.
+
+Reason: the uninstall deletes the app's data, and a swap signed with
+`android/app/debug.keystore` replaced an app the project's real key had
+signed ([#6970](https://github.com/appandflow/stim/issues/6970)). The
+comparison runs after the swap or signing, before install: it needs the
+device, which may still be booting while the APK is prepared.
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/6970#issuecomment-7489367443))
+
 ## Provisioning is an explicit operation
 
 An iOS device build is always signed, Debug included. Before Stim installs or

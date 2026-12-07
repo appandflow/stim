@@ -46,10 +46,18 @@ export interface AndroidArtifactRecipe {
   prepare(beforePrepare: () => void): Promise<void>;
   reconcile(): Promise<AndroidSourcePreparation>;
   validate(): Promise<AndroidArtifactIdentity | null>;
+  /**
+   * A copy of the cached APK to install, null to build fresh, or `buildHere` to build fresh on this machine for the
+   * reason given. `signedHere` marks a copy Stim signed with `android.keystore`.
+   */
   materialize(
     key: string,
     path: string,
-  ): Promise<{ apkPath: string; directory: string | null; androidPackage?: string } | null>;
+  ): Promise<
+    | { apkPath: string; directory: string | null; androidPackage?: string; signedHere?: true }
+    | { buildHere: string }
+    | null
+  >;
   compile(): Promise<BuildAndroidResult>;
   explain(rekeyedBy: string[]): { reason: BuildMissReason; diff: Record<string, unknown> | null };
   untrackedLine(): string | null;
@@ -66,8 +74,11 @@ export interface AndroidArtifactRecipe {
       | Promise<Parameters<typeof chooseBuildMachine>[0]['target']>;
     request: Extract<Parameters<typeof offloadBuild>[0]['request'], { platform: 'android' }>;
     fingerprintInputs?: Parameters<typeof offloadBuild>[0]['fingerprintInputs'];
-    /** Signs here an APK the machine built without a key; the failure is a reason the machine's build cannot be used. */
-    signUnsigned?(unsignedPath: string): Promise<{ apkPath: string } | { failure: string }>;
+    /**
+     * Signs here an APK the machine built without a key; the failure is a reason the machine's build cannot be used,
+     * and the refusal one that stops the run.
+     */
+    signUnsigned?(unsignedPath: string): Promise<{ apkPath: string } | { failure: string } | { refusal: string }>;
     unchanged(): Promise<boolean>;
   } | null;
 }
@@ -82,6 +93,8 @@ export interface AndroidArtifactContext {
   root: string;
   buildLog: string;
   writer: AndroidWriter;
+  /** The certificate digests of the app installed on the run's device, empty when none is, null when unknown. */
+  installedSigners?(): Promise<string[] | null>;
   settings: SettingsObject;
   buildPlan: AndroidBuildPlan['build'];
   target: AndroidBuildTarget;

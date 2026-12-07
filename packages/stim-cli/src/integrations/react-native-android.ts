@@ -27,7 +27,7 @@ import type { StaticTarget } from '../fingerprint/inputs.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { formatDuration, shortHash } from '../command-output.ts';
 import { androidMetroRuntime, androidProcessRuntime } from '../commands/android/launch.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { androidHome } from '../devices/android.ts';
 import { androidSdkRefusal } from '../engine/gradle.ts';
@@ -38,7 +38,8 @@ import {
   displayPath,
   dumpApkManifest,
 } from '../commands/android/support.ts';
-import { resolveKeystore, swapApkBundle, zipalignAndSignApk } from '../engine/apk-swap.ts';
+import { resolveKeystore, swapApkBundle, zipalignAndSignApk, type KeystoreConfig } from '../engine/apk-swap.ts';
+import { apkSigners } from '../engine/installed-artifact.ts';
 import { captureAssetManifest } from '../engine/asset-manifest.ts';
 import { resolveCcache } from '../engine/ccache.ts';
 import {
@@ -88,6 +89,7 @@ export interface ReactNativeAndroidDependencies {
   ccacheFor?: typeof resolveCcache;
   swapApk?: typeof swapApkBundle;
   signApk?: typeof zipalignAndSignApk;
+  signersOf?: typeof apkSigners;
   readState?: typeof readWorkspaceState;
   platform?: NodeJS.Platform;
 }
@@ -159,6 +161,7 @@ function reactNativeAndroidArtifact(
     root,
     buildLog,
     writer,
+    installedSigners,
     settings,
     buildPlan,
     target,
@@ -186,6 +189,7 @@ function reactNativeAndroidArtifact(
     ccacheFor = resolveCcache,
     swapApk = swapApkBundle,
     signApk = zipalignAndSignApk,
+    signersOf = apkSigners,
     readState = readWorkspaceState,
   }: ReactNativeAndroidDependencies,
 ): AndroidArtifactRecipe {
@@ -236,6 +240,14 @@ function reactNativeAndroidArtifact(
     return resolveKeystore(root, settings, layout, committed ? (context.repoRoot ?? root) : null);
   };
 
+  const signerChange = async (apkPath: string, keystore: KeystoreConfig): Promise<string | null> => {
+    const installed = await installedSigners?.();
+    if (!installed?.length) return null;
+    const signers = await signersOf(apkPath);
+    if (!signers || signers.join() === installed.join()) return null;
+    return `the app on the device is signed with another key than ${displayPath(root, keystore.path)}`;
+  };
+
   const materialize: AndroidArtifactRecipe['materialize'] = async (key, cachedPath) => {
     if (!release) return { apkPath: cachedPath, directory: null };
     const assets = storedAssets('android', key);
@@ -268,12 +280,23 @@ function reactNativeAndroidArtifact(
       storedAssets: assets,
     });
     if (swap?.ok && swap.apkPath) {
+      const changed = await signerChange(swap.apkPath, keystore);
+      if (changed) {
+        if (swap.tmpDir) rmSync(swap.tmpDir, { recursive: true, force: true });
+        phase(
+          'swap',
+          chalk.yellow(
+            `${changed}, so this run builds the ${variant} APK with Gradle here instead of replacing that app -- set android.keystore to its key to reuse cached ${variant} APKs`,
+          ),
+        );
+        return { buildHere: changed };
+      }
       if (swap.note) phase('swap', chalk.yellow(swap.note));
       phase(
         'swap',
         `${swap.hermes ? 'hermes bytecode' : 'plain JS'} repacked (store), zipaligned and re-signed (${formatDuration(swap.durationMs)})`,
       );
-      return { apkPath: swap.apkPath, directory: swap.tmpDir ?? null };
+      return { apkPath: swap.apkPath, directory: swap.tmpDir ?? null, signedHere: true };
     }
     if (swap?.assetMismatch) {
       phase(
@@ -511,9 +534,9 @@ function reactNativeAndroidArtifact(
                 output: signedPath,
                 keystore,
               });
-              return failed
-                ? { failure: `could not sign the unsigned ${variant} APK here: ${failed.reason}` }
-                : { apkPath: signedPath };
+              if (failed) return { failure: `could not sign the unsigned ${variant} APK here: ${failed.reason}` };
+              const changed = await signerChange(signedPath, keystore);
+              return changed ? { refusal: changed } : { apkPath: signedPath };
             },
           }
         : {}),

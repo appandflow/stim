@@ -517,6 +517,7 @@ function harness(overrides: Record<string, unknown> & Pick<ReactNativeAndroidDep
       calls.install.push(args);
       return { ok: true, apkPath: args.apkPath ?? '' };
     },
+    installedSigners: async () => [],
     launch: (args: LaunchArgs = {}) => {
       calls.launch.push(args);
       return {
@@ -5631,6 +5632,61 @@ describe('installing a re-signed release APK', () => {
     expect(debug.calls.install[0]?.allowUninstall).toBe(false);
   });
 
+  const cached = '/cache/android/entry/app-production-release.apk';
+  const realKey = 'a'.repeat(64);
+  const stimKey = 'b'.repeat(64);
+
+  test('a cached release APK swapped onto a device whose app another key signed is built with Gradle instead', async () => {
+    const h = harness({
+      variant: 'productionRelease',
+      resolveCached: () => cached,
+      installedSigners: async () => [realKey],
+      signersOf: async () => [stimKey],
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(true);
+    expect(h.calls.swapApk.length).toBe(1);
+    expect(h.calls.build.length).toBe(1);
+    expect(h.calls.install[0]?.apkPath).not.toContain('apk-swap');
+    expect(h.calls.install[0]?.allowUninstall).toBe(true);
+    expect(h.stderr.join('\n')).toMatch(
+      /signed with another key than .*builds the productionRelease APK with Gradle here/,
+    );
+  });
+
+  test('a swapped APK the installed app shares a signer with installs without the uninstall fallback', async () => {
+    const h = harness({
+      variant: 'productionRelease',
+      resolveCached: () => cached,
+      installedSigners: async () => [stimKey],
+      signersOf: async () => [stimKey],
+    });
+    await h.run();
+    expect(h.calls.build.length).toBe(0);
+    expect(h.calls.install[0]?.apkPath).toContain('apk-swap');
+    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+  });
+
+  test('a swapped APK whose signer conflict Stim could not see refuses at install instead of uninstalling', async () => {
+    const h = harness({
+      variant: 'productionRelease',
+      resolveCached: () => cached,
+      installedSigners: async () => null,
+      install: (args: InstallArgs = {}) => {
+        h.calls.install.push(args);
+        return {
+          failed: true,
+          code: 'STIM_INSTALL_FAILED',
+          reason: `adb install failed for ${args.apkPath}: INSTALL_FAILED_UPDATE_INCOMPATIBLE`,
+        };
+      },
+    });
+    const result = await h.run();
+    expect(result.ok).toBe(false);
+    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+    expect(result.error?.remedy).toMatch(/Set android\.keystore and android\.keystorePassword to that key/);
+  });
+
   test('the uninstall note reaches stderr and the build log, so the lost data is never silent', async () => {
     const h = harness({
       variant: 'productionRelease',
@@ -8390,6 +8446,29 @@ describe('strict remote machine selection', () => {
       output: unsigned.replace('-unsigned.apk', '.apk'),
     });
     expect(store.mock.calls[0]?.[2]).toBe(unsigned.replace('-unsigned.apk', '.apk'));
+  });
+
+  test('an unsigned Release APK signed here with a key the installed app does not have refuses without storing or installing it', async () => {
+    configureMini();
+    offloadedRelease(fakeApk('app-release-unsigned.apk'));
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'debug.keystore'), 'key');
+    const store = vi.fn<() => never>();
+    const h = harness({
+      buildMachine: 'mini',
+      variant: 'release',
+      signApk: async () => null,
+      installedSigners: async () => ['a'.repeat(64)],
+      signersOf: async () => ['b'.repeat(64)],
+      storeCached: store,
+      build: vi.fn<() => never>(),
+    });
+    const result = await h.run();
+    expect(result.error?.code).toBe('STIM_OFFLOAD_REFUSED');
+    expect(result.error?.message).toContain('the app on the device is signed with another key than');
+    expect(result.error?.remedy).toContain('android.keystore');
+    expect(store).not.toHaveBeenCalled();
+    expect(h.calls.install).toHaveLength(0);
   });
 
   test.each([
