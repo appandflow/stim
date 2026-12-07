@@ -82,6 +82,7 @@ import type { OwnedDeviceRecord } from '../../engine/device.ts';
 import { remoteAndroidDeps } from '../../engine/device-remote.ts';
 import { type RunLease, DEBUG_VERIFY_STEP_MS, lostLine, lostRefusal } from '../../engine/device-lease-run.ts';
 import type { LoadProjectProviderResult } from '../../engine/remote-cache.ts';
+import type { AndroidArtifactResult } from './artifact.ts';
 import { type ReportAndroidResultArgs, finishAndroidUpload, reportAndroidResult, persistLastBuild } from './result.ts';
 import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import { loadConfig, saveConfig, setDevice, withConfigLockAsync, upsertProject } from '../../workspace/config.ts';
@@ -651,8 +652,10 @@ interface FinishAndroidRunArgs {
   providerName: string | null;
   remote: LoadProjectProviderResult | null;
   abandonedRemote: boolean;
-  /** A signer conflict refuses instead of uninstalling the app, as `PreparedAndroidArtifact.keepInstalledApp` says. */
-  keepInstalledApp: boolean;
+  /** `PreparedAndroidArtifact.resigned`: a signer conflict never uninstalls the app for this APK. */
+  resigned: boolean;
+  /** Builds the APK again with Gradle here, for an install of a re-signed APK that failed on a signer conflict. */
+  rebuildHere: (reason: string) => Promise<AndroidArtifactResult>;
   started: number;
   startedAt: string;
   writer: AndroidWriter;
@@ -895,19 +898,20 @@ export async function finishAndroidRun({
   waitForDeviceBoot,
   bootDuration,
   bootPending,
-  apkPath,
+  apkPath: preparedApkPath,
   androidPackage: initialPackage,
   androidPackageProblem,
   record,
   waitedForBuild,
-  ccache,
+  ccache: preparedCcache,
   uploadPending,
   fingerprintCheck,
   providerUpload,
   providerName,
   remote,
   abandonedRemote: remoteWasAbandoned,
-  keepInstalledApp,
+  resigned,
+  rebuildHere,
   started,
   startedAt,
   writer,
@@ -943,6 +947,9 @@ export async function finishAndroidRun({
 }: FinishAndroidRunArgs): Promise<RunAndroidResult> {
   const { env, signal } = operation ?? {};
   let androidPackage = initialPackage;
+  let apkPath = preparedApkPath;
+  let ccache = preparedCcache;
+  let rebuilt = false;
   let leaseWarned = false;
   const raiseLeaseFor = (boundMs: number, beforeInstall: boolean): RunAndroidResult | null => {
     const step = lease?.raise(boundMs);
@@ -1050,7 +1057,7 @@ export async function finishAndroidRun({
         serial: target,
         apkPath: apkPath!,
         packageName: androidPackage,
-        allowUninstall: adopting || (release && (keepInstalledApp ? 'downgrade' : true)),
+        allowUninstall: adopting || (release && (resigned && !rebuilt ? 'downgrade' : true)),
       });
     };
     let installed: InstallResultLike;
@@ -1077,16 +1084,29 @@ export async function finishAndroidRun({
         );
       }
     } else installed = await installApk(serial);
+    if (installed.failed && resigned && installConflictKind(installed.reason) === 'signature') {
+      const reason = `${androidPackage} on ${serial} is signed with another key than the APK Stim signed again`;
+      phase(
+        'install',
+        chalk.yellow(
+          `${reason}; building it with Gradle here instead of uninstalling it (set android.keystore to that key to reuse cached ${variant} APKs)`,
+        ),
+      );
+      const built = await rebuildHere(reason);
+      if (!built.ok) return fail(built.failure.code, built.failure.message, built.failure.remedy, built.failure.extra);
+      rebuilt = true;
+      apkPath = built.artifact.apkPath;
+      ccache = built.artifact.ccache;
+      throwIfCancelled(cancellation, 'Android launch');
+      const lostAfterBuild = physical ? raiseLeaseFor(ADB_INSTALL_TIMEOUT_MS, true) : null;
+      if (lostAfterBuild) return lostAfterBuild;
+      enterPhase('install');
+      installed = await installApk(serial);
+    }
     if (installed.failed) {
       const installRemedy =
         remoteDevice?.failureRemedy() ??
-        localInstallRemedy({
-          reason: installed.reason,
-          packageName: androidPackage,
-          serial,
-          useBuildCache,
-          keepInstalledApp,
-        });
+        localInstallRemedy({ reason: installed.reason, packageName: androidPackage, serial, useBuildCache });
       return fail(installed.code || INSTALL_FAILED, installed.reason, installRemedy, { lastBuildStatus: true });
     }
     if (adopting) {
@@ -1388,18 +1408,14 @@ function localInstallRemedy({
   packageName,
   serial,
   useBuildCache,
-  keepInstalledApp,
 }: {
   reason: string | undefined;
   packageName: string | null | undefined;
   serial: string;
   useBuildCache: boolean;
-  keepInstalledApp: boolean;
 }): string {
   const conflict = installConflictKind(reason);
   if (!conflict) return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
-  if (conflict === 'signature' && keepInstalledApp)
-    return `${packageName} on ${serial} is signed with another key than this APK. Sign release builds with that key (android.keystore and android.keystorePassword for APKs Stim re-signs, the Gradle signingConfig for APKs Gradle builds; build a recorded APK again after changing it), or uninstall it first (\`adb -s ${serial} uninstall ${packageName}\`; its data goes with it), then run this command again.`;
   const rerun = useBuildCache
     ? ' Then run this command again; it installs the APK from cache without building it again.'
     : ' Then run this command again.';

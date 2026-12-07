@@ -110,7 +110,6 @@ import {
   DEFAULT_METRO_PORT,
 } from '../engine/app-install.ts';
 import { verifyAndroidReleaseLaunch, verifyLaunch } from '../engine/launch-verify.ts';
-import { installedApkSigners } from '../engine/installed-artifact.ts';
 import {
   androidDeviceAbi,
   emulatorProbeSession,
@@ -500,7 +499,6 @@ interface RunAndroidOptions {
   loadCacheProviderModule?: typeof loadCacheProvider;
   storedAppId?: typeof cacheEntryAppId;
   install?: typeof installAndroidApp;
-  installedSigners?: typeof installedApkSigners;
   launch?: typeof launchAndroidApp;
   launchRelease?: typeof launchAndroidReleaseApp;
   verifyReleaseLaunched?: typeof verifyAndroidReleaseLaunch;
@@ -587,7 +585,6 @@ function resolveRunAndroidOptions(
     loadCacheProviderModule = async (input) => (await import('@stim-cli/cache')).loadCacheProvider(input),
     storedAppId = cacheEntryAppId,
     install = installAndroidApp,
-    installedSigners = installedApkSigners,
     launch = launchAndroidApp,
     launchRelease = launchAndroidReleaseApp,
     verifyReleaseLaunched = verifyAndroidReleaseLaunch,
@@ -673,7 +670,6 @@ function resolveRunAndroidOptions(
     loadCacheProviderModule,
     storedAppId,
     install,
-    installedSigners,
     launch,
     launchRelease,
     verifyReleaseLaunched,
@@ -856,7 +852,6 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
     loadCacheProviderModule,
     storedAppId,
     install,
-    installedSigners,
     launch,
     launchRelease,
     verifyReleaseLaunched,
@@ -1490,11 +1485,11 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   record.deviceProfile = device.deviceProfile;
 
   let preparedArtifact: PreparedAndroidArtifact | undefined;
-  async function prepareArtifact(eas: Extract<typeof easBuild, { ok: true }> | null) {
+  async function prepareArtifact(eas: Extract<typeof easBuild, { ok: true }> | null, buildHere?: string) {
     return installedApp
       ? { ok: true as const, artifact: existingAndroidArtifact(installedApp.appId) }
       : acquireAndroidArtifactOrRecorded(
-          recordedLookup.build,
+          buildHere ? null : recordedLookup.build,
           {
             context,
             root,
@@ -1505,14 +1500,6 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               root,
               buildLog,
               writer,
-              ...(release && !hostedTarget && !remoteDevice && !device.adoptionPending
-                ? {
-                    installedSigners: async (packageName: string, operation: StimContext | undefined) => {
-                      const { serial } = await bootPromise;
-                      return serial ? installedSigners({ serial, packageName }, { context: operation }) : null;
-                    },
-                  }
-                : {}),
               settings,
               buildPlan,
               target: await androidBuildOptions({
@@ -1541,6 +1528,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
             androidPackage,
             record,
             maxBuilds: limits.maxBuilds,
+            buildHere,
             progress: {
               phase,
               out,
@@ -1762,7 +1750,19 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         providerName: artifact.providerName,
         remote: artifact.remote,
         abandonedRemote: artifact.abandonedRemote,
-        keepInstalledApp: artifact.keepInstalledApp,
+        resigned: artifact.resigned,
+        rebuildHere: async (reason) => {
+          const rebuilt = await prepareArtifact(null, reason);
+          if (!rebuilt.ok) return rebuilt;
+          const replaced = preparedArtifact;
+          preparedArtifact = {
+            ...rebuilt.artifact,
+            release: () => settleArtifactCleanup(undefined, replaced?.release(), rebuilt.artifact.release()),
+          };
+          ccacheActivity = rebuilt.artifact.ccache;
+          record.appPath = rebuilt.artifact.apkPath;
+          return rebuilt;
+        },
         started,
         startedAt,
         writer,

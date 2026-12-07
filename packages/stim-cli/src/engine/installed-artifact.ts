@@ -1,13 +1,8 @@
 import { createHash } from 'node:crypto';
-import { closeSync, mkdtempSync, openSync, readSync, lstatSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { closeSync, openSync, readSync, lstatSync, readdirSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import type { StimContext } from '@stim-cli/core';
-import { findBuildTool } from '../devices/android.ts';
-import { killOnAbort } from '../workspace/git-read.ts';
 import { getExecutor, type Executor } from '../exec.ts';
 import { signedTailFor, type SignedTail } from './apk-signed-tail.ts';
-import { runCancellationSignal } from './native-run.ts';
 
 const READ_CHUNK_BYTES = 1024 * 1024;
 
@@ -195,73 +190,6 @@ export async function deviceHoldsApk(
   }
   if (!installed) return false;
   return artifactsMatch(hashFile(apkPath), installed);
-}
-
-/** The sorted SHA-256 certificate digests in `apksigner verify --print-certs` output. */
-export function parseApkSigners(text: string): string[] {
-  return [...text.matchAll(/^(?:Signer #\d+|V\d+(?:\.\d+)? Signer:) certificate SHA-256 digest: ([a-f\d]{64})\s*$/gim)]
-    .flatMap((match) => (match[1] ? [match[1].toLowerCase()] : []))
-    .toSorted();
-}
-
-/** The certificate digests that sign `apkPath`, or null when apksigner is missing or cannot verify it. */
-export async function apkSigners(
-  apkPath: string,
-  { exec = null, context, signal }: { exec?: Executor | null; context?: StimContext; signal?: AbortSignal } = {},
-): Promise<string[] | null> {
-  const signer = findBuildTool(['apksigner']);
-  if (!signer) return null;
-  try {
-    const signers = parseApkSigners(
-      await (exec || getExecutor()).runFileAsync(signer.path, ['verify', '--print-certs', apkPath], {
-        timeoutMs: APKSIGNER_TIMEOUT_MS,
-        declareFor: context,
-        onSpawn: killOnAbort(signal),
-      }),
-    );
-    return signers.length ? signers : null;
-  } catch (error) {
-    if (error instanceof Error && 'reportCleanup' in error) throw error;
-    return null;
-  }
-}
-
-/**
- * The certificate digests that sign the APK `serial` has installed for `packageName`: empty when the package is not
- * installed, null when Stim cannot tell (a split install, or an adb or apksigner failure). Throws when `context`'s
- * operation or native run is cancelled.
- */
-export async function installedApkSigners(
-  { serial, packageName }: { serial: string; packageName: string },
-  { exec = null, context }: { exec?: Executor | null; context?: StimContext } = {},
-): Promise<string[] | null> {
-  if (!PACKAGE_NAME.test(packageName)) return null;
-  const e = exec || getExecutor();
-  const runSignal = runCancellationSignal(context);
-  const signal = context && runSignal ? AbortSignal.any([context.signal, runSignal]) : context?.signal;
-  const options = { declareFor: context, onSpawn: killOnAbort(signal) };
-  const installed = await androidPackageInstalled(serial, packageName, { exec: e, signal });
-  signal?.throwIfAborted();
-  if (installed !== true) return installed === false ? [] : null;
-  let dir: string | null = null;
-  try {
-    const listed = await e.runFileAsync('adb', ['-s', serial, 'shell', 'pm', 'path', packageName], {
-      timeoutMs: DEVICE_PATH_TIMEOUT_MS,
-      ...options,
-    });
-    const path = parseInstalledApkPath(listed);
-    if (!path) return null;
-    dir = mkdtempSync(join(tmpdir(), 'stim-installed-apk-'));
-    const local = join(dir, 'installed.apk');
-    await e.runFileAsync('adb', ['-s', serial, 'pull', path, local], { timeoutMs: DEVICE_HASH_TIMEOUT_MS, ...options });
-    return await apkSigners(local, { exec: e, context, signal });
-  } catch (error) {
-    if (error instanceof Error && 'reportCleanup' in error) throw error;
-    return null;
-  } finally {
-    if (dir) rmSync(dir, { recursive: true, force: true });
-    signal?.throwIfAborted();
-  }
 }
 
 /** Checks the exact Android package id on the booted emulator. Null means the check failed. */

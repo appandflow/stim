@@ -157,30 +157,27 @@ require an emitted-asset manifest match, then `zipalign` before `apksigner`.
 
 A release app has no Metro to supply new JS. Native reuse is only valid if Stim can replace the bundle and assets in a copy and produce an installable artifact. [Android release cache](https://github.com/appandflow/stim/commit/69e8493e389b00e6c084b571cf881f55388fe172).
 
-## A re-signed release APK keeps the installed app's signer
+## A re-signed release APK never uninstalls the installed app
 
-When Stim signs a release APK itself (a release cache hit's swapped copy, or
-the unsigned APK a build machine returns), it first compares that APK's signer
-with the app already on a local device. When they differ, a cache hit builds
-the release APK through Gradle on this machine, with the project's own signing
-config, and an offloaded build refuses with a remedy that names
-`android.keystore`. A named build machine or `remote-only` refuses in both
-cases. The probe reads the package id from the APK, not the Gradle namespace,
-and skips an emulator Stim is adopting, whose app data adoption clears anyway.
-Neither a re-signed APK nor the Gradle build a mismatch caused uninstalls the
-app on a signer conflict, so a conflict that remains (Gradle signs with the
-same key, a remote or hosted device, a split install, a probe failure) refuses
-at install. A recorded build keeps that mark. A versionCode downgrade, and any
-signer conflict of another Gradle-built release APK, keep the uninstall and
-retry of #57 phase 2.
+A release APK Stim signs itself (a swapped release cache hit, or the unsigned
+APK a build machine returns) installs with an uninstall allowed only on a
+versionCode downgrade. When that install fails on a signer conflict, the run
+builds the APK once more with Gradle on this machine, with no cache read,
+cache write, remote cache or offload, and installs that build. A named build
+machine or `remote-only` refuses the rebuild, and the run fails with the app
+still installed. A recorded build keeps the mark, so installing it later
+rebuilds the same way. The Gradle build is not re-signed: a signer conflict
+it meets, and a versionCode downgrade on any release APK, keep the uninstall
+and retry of #57 phase 2. On Android 15 a downgrade is reported before the
+signer, so a downgraded re-signed APK still uninstalls.
 
 Reason: the uninstall deletes the app's data, and a swap signed with
 `android/app/debug.keystore` replaced an app the project's real key had
-signed ([#6970](https://github.com/appandflow/stim/issues/6970)). The
-comparison runs after the swap or signing, before install: it needs the
-device, which may still be booting while the APK is prepared.
+signed ([#6970](https://github.com/appandflow/stim/issues/6970)). Rebuilding
+after the failed install needs no probe of the device before install, and
+the Gradle build signs with the project's own signing config.
 
-Maintainer decision: "use ur recs for all of them", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/6970#issuecomment-7489367443))
+Maintainer decision: "Install first, rebuild on conflict", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/6970#issuecomment-7495189482))
 
 ## Provisioning is an explicit operation
 

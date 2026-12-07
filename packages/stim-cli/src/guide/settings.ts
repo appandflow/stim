@@ -1546,10 +1546,7 @@ with android.keystore, or android/app/debug.keystore when that is unset; it need
 Android SDK build-tools and refuses without them. Gradle scripts that read a missing
 key or password while configuring fail there. The remote machine's stim-server must have this release's
 Android release support, and it always rebundles the JS of the synced checkout. Any of
-these falls back to a local build unless a machine was named. One refusal never falls
-back: when the app on a local device is signed with another key than the one this
-machine signed with, the run stops with STIM_OFFLOAD_REFUSED and a remedy naming
-android.keystore.
+these falls back to a local build unless a machine was named.
 An offload sends tracked and untracked files and the gitignored files the fingerprint
 reads, signing files such as keystores, *.p8, *.p12 and provisioning profiles included.
 An APK built on a remote machine has no asset list, so its JS cannot be swapped: a

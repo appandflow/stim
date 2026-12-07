@@ -3600,17 +3600,19 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   normally. The same replacement happens after any gate refusal or swap
   failure, which is what stops a bad entry from refusing every run forever.
 
-  Before installing a re-signed copy, Stim compares its signer with the app
-  already on a local device (adb pull of the installed APK, apksigner
-  --print-certs). When they differ, the run builds the release APK with
-  Gradle here instead, so the project's own signing config keeps the app and
-  its data; set android.keystore to that key to reuse cached release APKs.
-  Neither a re-signed APK nor that Gradle build uninstalls the app on a
-  signer conflict: one that remains refuses with STIM_INSTALL_FAILED. Any
-  other Gradle-built release APK still meets INSTALL_FAILED_UPDATE_INCOMPATIBLE,
-  and any release APK a version downgrade, by uninstalling the package once
-  and retrying, printing a note -- the app's data goes with it, which is why
-  only release runs do this.
+  Local re-signing also means the installed app may be signed with another
+  key, such as the project's real key from an earlier Gradle build. When the
+  install of a re-signed APK (a swapped cache hit, or the unsigned APK a build
+  machine returns and Stim signs here) fails with
+  INSTALL_FAILED_UPDATE_INCOMPATIBLE, the run builds the APK with Gradle here,
+  with no cache read or write, and installs that build; it never uninstalls
+  the app for a re-signed APK. Set android.keystore to the installed app's key
+  to reuse cached release APKs instead. A named build machine or remote-only
+  refuses that build, and the run fails with the app left installed. Any
+  other release APK, the Gradle rebuild included, meets a signer conflict, and
+  any release APK a version downgrade, by uninstalling the package once and
+  retrying, printing a note -- the app's data goes with it, which is why only
+  release runs do this.
 
   Local installs only, onto an owned emulator or, with
   \`android --device\`, a connected physical device. Store signing and
