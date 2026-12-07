@@ -262,6 +262,7 @@ export async function buildMacosBundle({
             progress.place(null);
             if (!outcome.ok) {
               refusalReason = outcome.refusalReason;
+              failedMachine = outcome.machine ?? failedMachine;
               workerReason = outcome.reason;
               throw new Error(`${outcome.machine}: ${outcome.reason}`);
             }

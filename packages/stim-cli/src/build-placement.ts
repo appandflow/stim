@@ -64,12 +64,16 @@ export function prebuildFailedRemedy(machine: string, reason: string): string | 
 
 const WORKER_BUILD_FAILED = /^(?:STIM_BUILD_FAILED|[a-z0-9-]+-build-failed|swift-failed): /;
 
-/** The remedy for a build that ran on `machine` and failed there, or whose native directory it refused; undefined for any other reason. */
-export function workerBuildFailedRemedy(machine: string, reason: string): string | undefined {
+/**
+ * The remedy for a build that ran on `machine` and failed there, or whose native directory it refused; undefined for
+ * any other reason. `local` false leaves out the local rerun, for a host that cannot build the app.
+ */
+export function workerBuildFailedRemedy(machine: string, reason: string, local = true): string | undefined {
+  const retry = `run the same command again${local ? ', or rerun with --remote-build local' : ''}.`;
   if (reason.startsWith('prebuild-refused: '))
-    return `Make the change the message from ${machine} names, then run the same command again, or rerun with --remote-build local.`;
+    return `Make the change the message from ${machine} names, then ${retry}`;
   if (!WORKER_BUILD_FAILED.test(reason)) return undefined;
-  return `\`stim logs --source build\` shows the build output from ${machine}. Fix what it reports, then run the same command again, or rerun with --remote-build local.`;
+  return `\`stim logs --source build\` shows the build output from ${machine}. Fix what it reports, then ${retry}`;
 }
 
 export function busyBuildMachineRemedy(

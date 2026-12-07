@@ -1570,18 +1570,18 @@ describe('macOS build placement and promotion', () => {
     },
   );
 
-  it('a SwiftPM build that fails on a named worker points at its relayed build log', async () => {
-    writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini']);
+  it('a SwiftPM build that fails on a worker points at the relayed build log of the worker that ran it', async () => {
+    writeConfigSetting({ scope: 'machine' }, 'remote.machines', ['mini', 'studio']);
     vi.mocked(offload.chooseBuildMachine).mockResolvedValue(choice);
     vi.spyOn(offload, 'offloadBuild').mockResolvedValue({
       ok: false,
-      machine: 'mini',
+      machine: 'studio',
       reason: "swift-failed: error: cannot find 'Foo' in scope",
     });
-    await expect(build({ buildMachine: 'mini' })).rejects.toMatchObject({
+    await expect(build({ buildMachine: 'remote-only' })).rejects.toMatchObject({
       code: 'STIM_OFFLOAD_REFUSED',
       remedy:
-        '`stim logs --source build` shows the build output from mini. Fix what it reports, then run the same command again, or rerun with --remote-build local.',
+        '`stim logs --source build` shows the build output from studio. Fix what it reports, then run the same command again, or rerun with --remote-build local.',
     });
     expect(localBuilds).toBe(0);
   });

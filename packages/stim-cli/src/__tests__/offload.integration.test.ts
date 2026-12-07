@@ -949,6 +949,9 @@ it('a worker build failure or prebuild refusal gets its own remedy, and transpor
   expect(workerBuildFailedRemedy('build-mac', workerFailureReason('prebuild-refused', 'ios/ is tracked.'))).toBe(
     'Make the change the message from build-mac names, then run the same command again, or rerun with --remote-build local.',
   );
+  expect(workerBuildFailedRemedy('build-mac', workerFailureReason('STIM_BUILD_FAILED', 'error'), false)).not.toContain(
+    '--remote-build local',
+  );
   for (const reason of [
     workerFailureReason('fingerprint-mismatch', 'the checkout there differs'),
     'the machine did not hand the build back (closed)',

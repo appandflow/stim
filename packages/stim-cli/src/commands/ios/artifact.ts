@@ -591,7 +591,7 @@ export async function acquireIosArtifact(
     missingPackageManagerRemedy(machine, outcome.reason) ??
     podsFailedRemedy(machine, outcome.reason, localCocoapods) ??
     prebuildFailedRemedy(machine, outcome.reason) ??
-    workerBuildFailedRemedy(machine, outcome.reason) ??
+    workerBuildFailedRemedy(machine, outcome.reason, !hostRefusal) ??
     busyBuildMachineRemedy(machine, [], outcome.refusalReason);
   let preflightInputs:
     | ReturnType<NonNullable<NonNullable<IosArtifactRecipe['offload']>['fingerprintInputs']>>

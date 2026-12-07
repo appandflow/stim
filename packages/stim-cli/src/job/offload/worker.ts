@@ -1687,7 +1687,7 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
     writeConfigSetting({ scope: 'workspace', projectPath: root }, `optimizations.ios.${key}`, value ?? undefined);
   }
   note('build', `native Xcode ${job.configuration ?? 'Debug'}`);
-  const logFile = join(workspaceLogsDir(root), 'build-ios.ndjson');
+  const logFile = join(workspaceLogsDir(root), 'build-artifact-ios.ndjson');
   try {
     rmSync(logFile, { force: true });
     const built = await time('buildMs', () =>
@@ -1761,7 +1761,7 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
   const gradlew = join(root, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
   const stop = () => stopGradleDaemons(gradlew, 4000);
   cancelCleanups.add(stop);
-  const logFile = join(workspaceLogsDir(root), 'build-android.ndjson');
+  const logFile = join(workspaceLogsDir(root), 'build-artifact-android.ndjson');
   let cacheArtifact: { identity: { hash: string; key: string }; receipt: NativeGradleArtifactReceipt } | undefined;
   note('build', `native Gradle ${options.variant ?? 'debug'}`);
   try {
