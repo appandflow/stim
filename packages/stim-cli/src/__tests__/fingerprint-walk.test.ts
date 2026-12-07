@@ -305,15 +305,36 @@ describe.skipIf(process.platform === 'win32')('fingerprint walk through symlinks
     const outside = tree({ 'Common/A.swift': 'v1' });
     const root = tree({ 'ios/Podfile': '' });
     symlinkSync(join(outside, 'Common'), join(root, 'ios/Common'));
+    mkdirSync(join(root, 'ios/Shared'));
+    mkdirSync(join(root, 'ios/App'));
+    symlinkSync(join(outside, 'Common/A.swift'), join(root, 'ios/Shared/A.swift'));
+    symlinkSync('../Shared', join(root, 'ios/App/Shared'));
     const run = () => walk({ roots: { project: root, install: root }, trees: [root], tracked: null });
     const before = run();
     if (isUncertain(before)) throw new Error(before.uncertain);
     expect(before.portable).toBe(false);
+    expect(before.outsideLinks).toEqual(['ios/Common', 'ios/Shared/A.swift']);
     const row = before.inputs.find((input) => input.name.startsWith('outside:'));
     expect(row).toBeDefined();
     write(outside, { 'Common/A.swift': 'v2' });
     const after = run();
     expect(isUncertain(after) ? null : hashOf(after.inputs, row?.name ?? '')).not.toBe(row?.hash);
+  });
+
+  test('a declared input that links outside is named by its project path, a link inside an outside source is not', () => {
+    const outside = tree({ 'release.keystore': 'k', 'shared/A.swift': '' });
+    symlinkSync(join(outside, 'release.keystore'), join(outside, 'shared/key'));
+    const root = tree({ 'ios/Podfile': '' });
+    mkdirSync(join(root, 'certs'));
+    symlinkSync(join(outside, 'release.keystore'), join(root, 'certs/release.keystore'));
+    const result = walk({
+      roots: { project: root, install: root },
+      trees: [join(root, 'ios'), join(root, 'certs/release.keystore'), join(outside, 'shared')],
+      tracked: null,
+    });
+    if (isUncertain(result)) throw new Error(result.uncertain);
+    expect(result.portable).toBe(false);
+    expect(result.outsideLinks).toEqual(['certs/release.keystore']);
   });
 });
 

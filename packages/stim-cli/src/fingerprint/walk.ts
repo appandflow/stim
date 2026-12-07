@@ -283,6 +283,8 @@ export interface WalkOptions {
 export interface WalkResult {
   inputs: Input[];
   portable: boolean;
+  /** The names of the links whose target lies outside the project and the install root. */
+  outsideLinks: string[];
 }
 
 class LimitExceeded extends Error {}
@@ -307,6 +309,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
       trackedDirs.add(dir);
   const inputs: Input[] = [];
   let portable = true;
+  const outsideLinks = new Set<string>();
   let files = 0;
   let bytes = 0;
   const walked = new Set<string>();
@@ -393,6 +396,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
 
   const row: Sink = (path, hash, outside) => {
     const name = pathForm(path, roots);
+    if (outside && !name.startsWith('outside:')) outsideLinks.add(name);
     if (outside || name.startsWith('outside:')) portable = false;
     if (name.startsWith('npm:') && !projectPackagePath(roots.project, realOrNull(path) ?? path)) portable = false;
     const input: Input = { name: outside ? `outside:${sha256(name)}` : name, kind: 'file', hash };
@@ -413,6 +417,8 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
         (excluded(real, dirname(real), stat.isDirectory(), readdirSync(dirname(real))) || ignoredAncestor(real))
       )
         continue;
+      if (within(tree, roots.project) && !within(real, roots.project) && !within(real, roots.install))
+        outsideLinks.add(pathForm(tree, roots));
       if (stat.isDirectory()) visit(real, real, row);
       else if (stat.isFile()) row(real, hashFile(real, stat.size), false);
     }
@@ -426,5 +432,5 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
       return { uncertain: `${error.message} links to the app directory or a directory that contains it` };
     throw error;
   }
-  return { inputs, portable };
+  return { inputs, portable, outsideLinks: [...outsideLinks] };
 }
