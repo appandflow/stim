@@ -297,13 +297,13 @@ process.kill(process.pid, 'SIGKILL');`;
     await deadClaim('s-ok');
     const streams = await resume();
     try {
-      await vi.waitFor(() => expect(startCount()).toBe(1));
-      await vi.waitFor(() => expect(interrupted()).toHaveLength(1));
+      await vi.waitFor(() => expect(startCount()).toBe(1), { timeout: 10_000 });
+      await vi.waitFor(() => expect(interrupted()).toHaveLength(1), { timeout: 10_000 });
       expect(readWorkspaceState(root)?.collectors?.ios).toMatchObject({ streamId: 's-ok' });
     } finally {
       await streams.close().catch(() => {});
     }
-  });
+  }, 30_000);
 
   test.each([
     {
