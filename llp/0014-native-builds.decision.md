@@ -59,8 +59,9 @@ bundle id and name, writes the files the manifest's `resources` declares into
 keeping the entitlements and hardened runtime the export signed it with, and
 runs it with the `stim macos` launch, logs and stop
 ([LLP 0017](./0017-macos-app-supervisor.decision.md)). The build is never
-cached and never goes to a build machine, and the app never runs on another
-Mac. Maintainer decision: "Yes, declared command", 2026-12-01
+cached and never goes to a build machine; `--remote` places the app like a
+Swift package's ([LLP 0023](./0023-public-api.decision.md),
+[#7040](https://github.com/appandflow/stim/issues/7040)). Maintainer decision: "Yes, declared command", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
 The question was whether to add a macOS target to the plugin contract so
 `stim macos` can build and run Godot's macOS export, and the chosen option
@@ -72,9 +73,7 @@ and stop. Extends the LLP 0014 fixed-invocation passage to macOS." The
 that is a symbolic link or holds one resolving outside it or nowhere, running
 one plugin macOS export at a time on a Mac (Godot writes the entitlements it
 signs with to a fixed name in the user's temporary folder, which `TMPDIR` does
-not move, and deletes it when it ends), launching here for `--remote` or `macos.remote` `auto` and `remote` unless
-`remote.devicePoolDisabled` excludes `local`, refusing `remote-only` and a
-machine name, and building only `debug`, because `stim macos`
+not move, and deletes it when it ends), and building only `debug`, because `stim macos`
 has no configuration selector, are choices of the pull request for
 [#6784](https://github.com/appandflow/stim/issues/6784), not the maintainer's
 words. Which configuration selects `release` is an open product question.
