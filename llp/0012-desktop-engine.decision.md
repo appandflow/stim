@@ -84,13 +84,13 @@ token in the CLI, also when the operation is cancelled.
 
 An engine switch waits while admitted commands pin stimd, so it does not cut
 one. A stimd that decided to exit idle exits only if, after it checked the
-engine, no command is admitted, no net thread runs and no client contacted it
-within the last tick interval. A `stim ci` hold of a persistent stimd that is
-ending when it asks waits for it to go and pins the stimd that replaces it,
-starting one when none did; a stimd of another build, or one an attached
-command hosts, is refused at once. A stimd that stops while the hold holds it
-is not replaced: the hold prints one stderr line, and the job's next command
-admits itself.
+engine, no command is admitted, no net thread runs, no tick request waits for
+its answer and no client contacted it within the last tick interval. A `stim ci`
+hold of a persistent stimd that is ending when it asks waits for it to go and
+pins the stimd that replaces it, starting one when none did; a stimd of another
+build, or one an attached command hosts, is refused at once. A stimd that stops
+while the hold holds it is not replaced: the hold prints one stderr line, and
+the job's next command admits itself.
 
 Maintainer decision: "And yes i think the resumeability thing was maybe a bad idea? If we can avoid by having clear errors if we interrup commants or have stuff wait automatically it would be better", 2026-11-20 (quoted on [#6025](https://github.com/appandflow/stim/issues/6025#issuecomment-7031965051)).
 It replaces the CLI re-admission that followed from the decision of
