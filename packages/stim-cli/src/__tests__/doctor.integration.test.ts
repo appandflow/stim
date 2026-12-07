@@ -1131,6 +1131,51 @@ test('runDoctor reports observed local iOS memory pressure without applying SimS
   }
 });
 
+test('runDoctor notes a missing Argent call log only when Argent is set up and a local simulator is possible', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-'));
+  const home = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-home-'));
+  const argentNotes = async (lookupArgent: () => boolean, env: NodeJS.ProcessEnv) =>
+    (
+      await runDoctor(project, {
+        host: 'darwin',
+        concurrency: { maxBuilds: 0, maxDevices: 0 },
+        lookupArgent,
+        remoteEnv: { HOME: home, ...env },
+      })
+    ).filter((finding) => finding.code === 'argent-call-log');
+  try {
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
+    expect(await argentNotes(() => false, {})).toEqual([]);
+    mkdirSync(join(home, '.argent'));
+    expect(await argentNotes(() => false, {})).toHaveLength(1);
+    rmSync(join(home, '.argent'), { recursive: true });
+
+    const [onPath] = await argentNotes(() => true, {});
+    expect(onPath).toMatchObject({ level: 'note', fix: expect.stringContaining('ARGENT_MCP_LOG') });
+    expect(onPath?.detail).toContain(join(home, '.argent', 'mcp-calls.log'));
+
+    mkdirSync(join(project, 'node_modules', '@swmansion', 'argent'), { recursive: true });
+    writeFileSync(
+      join(project, 'node_modules', '@swmansion', 'argent', 'package.json'),
+      '{"name":"@swmansion/argent"}',
+    );
+    const log = join(home, 'calls.log');
+    expect((await argentNotes(() => false, { ARGENT_MCP_LOG: log }))[0]?.detail).toContain(log);
+    writeFileSync(log, '');
+    expect(await argentNotes(() => false, { ARGENT_MCP_LOG: log })).toEqual([]);
+
+    expect(await argentNotes(() => false, { ARGENT_MCP_LOG: home })).toHaveLength(1);
+
+    for (const remote of ['studio-mac', 'remote-only']) {
+      writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote } }));
+      expect(await argentNotes(() => true, {})).toEqual([]);
+    }
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('runDoctor reports a SimSlim profile with an unknown category', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-simslim-'));
   try {

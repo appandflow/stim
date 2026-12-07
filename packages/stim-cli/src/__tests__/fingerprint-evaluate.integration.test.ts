@@ -710,6 +710,29 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     return root;
   }
 
+  test.skipIf(process.platform === 'win32')(
+    'an offload names the project links that point outside the project, never their targets',
+    SLOW,
+    async () => {
+      const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } });
+      const keys = realpathSync(mkdtempSync(join(tmpdir(), 'stim-fp-keys-')));
+      temps.push(keys);
+      for (const name of ['a.p8', 'b.p8', 'c.p8', 'd.p8', 'e.p8']) write(join(keys, name), name);
+      for (const name of ['a.p8', 'b.p8', 'c.p8', 'd.p8']) symlinkSync(join(keys, name), join(root, 'ios', name));
+      write(join(root, 'ios', 'Podfile'), "signing = ENV['SIGNING_DIR']\n");
+      mkdirSync(join(root, 'signing'));
+      symlinkSync(join(keys, 'e.p8'), join(root, 'signing', 'e.p8'));
+      const env = { ...baseEnv(), SIGNING_DIR: join(root, 'signing') };
+      const target = { platform: 'ios' as const };
+      const result = await fingerprint(root, target, { env, embedMode: 'development', index: 'skip' });
+      if (isUncertain(result)) throw new Error(result.uncertain);
+      expect(fingerprintOffloadInputs(root, target, result, env)).toEqual({
+        uncertain:
+          'these links point outside the project, so the fingerprint cannot be mapped to this worker: ios/a.p8, ios/b.p8, ios/c.p8 and 2 more',
+      });
+    },
+  );
+
   test('npm registry packages keep a portable fingerprint through a shared node_modules symlink', SLOW, async () => {
     const root = colorApp({ 'node_modules/color': '1.0.0', 'node_modules/owner/node_modules/color': '2.0.0' }, true);
     const packages = Object.fromEntries(

@@ -73,7 +73,7 @@ async function prepare(build: (paths: { pidFile: string; foreignFile: string }) 
   vi.stubEnv('STIM_HOME', home);
   vi.stubEnv('STIM_ENGINE_ROOT', join(root, 'engine'));
   vi.stubEnv('PATH', path);
-  script(join(bin, 'pnpm'), ':');
+  script(join(bin, 'pnpm'), `[ -e node_modules ] || ln -s ${JSON.stringify(modules)} node_modules`);
   script(
     join(bin, 'pod'),
     "mkdir -p Pods\nprintf 'PODS:\\n  - Fixture (1.0.0)\\n\\nCOCOAPODS: 1.16.2\\n' > Podfile.lock\ncp Podfile.lock Pods/Manifest.lock",
