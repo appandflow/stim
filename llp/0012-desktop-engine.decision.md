@@ -209,7 +209,8 @@ load, its Android detail and the hosting check send a plain
 or joins the read under way. A retry, closing the Add Machine sheet, an Ask, a
 removal, a finished machine update, a changed `remote.machines` list and the
 automatic build-machine check invalidate first. An automatic update starts
-only from a fresh read, and only on a machine the current list still names, so
+only from a fresh read, and only on a machine the current list still names. A
+poll that shows an outdated machine asks for one fresh read to confirm it, so
 a report cached before a machine updated or before a machine was added cannot
 start an update or delay the next automatic check. While a machine waits for approval
 after an Ask, the page's 15 s poll can show the approval up to a minute late.

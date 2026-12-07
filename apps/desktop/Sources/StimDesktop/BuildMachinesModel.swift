@@ -41,6 +41,7 @@ final class BuildMachinesModel {
   private var remoteServers: [String: MachineUpdateStatus] = [:]
   private var statusRefreshes: [String: Task<Void, Never>] = [:]
   private var refreshedEntries: [String: [String]] = [:]
+  private var confirmingUpdates: Set<String> = []
   private var hostingCheckedAt: [String: Date] = [:]
   private var checks: [String: Check] = [:]
   private(set) var androidChecks: [String: AndroidCheck] = [:]
@@ -197,14 +198,29 @@ final class BuildMachinesModel {
     await refreshStatuses(checkout: checkout, ask: false, fresh: true)
   }
 
-  private func updateAutomatically(_ statuses: [BuildMachineStatus], checkout: String?) {
+  private func updateAutomatically(_ statuses: [BuildMachineStatus], checkout: String, fresh: Bool) {
     guard UserDefaults.standard.bool(forKey: AppPreferences.Key.updatesBuildMachines) else { return }
-    for status in statuses where entries?.contains(status.machine) == true && install(for: status) == .install {
-      let key = ([status.machine] + (status.reasons ?? [])).joined(separator: "\n")
-      guard !autoUpdated.contains(key), updates[status.machine]?.isDone ?? true else { continue }
-      autoUpdated.insert(key)
+    let due = statuses.filter { status in
+      entries?.contains(status.machine) == true && install(for: status) == .install
+        && !autoUpdated.contains(Self.updateKey(status)) && updates[status.machine]?.isDone ?? true
+    }
+    guard fresh else {
+      if !due.isEmpty, confirmingUpdates.insert(checkout).inserted {
+        Task {
+          await refreshStatuses(checkout: checkout, ask: false, fresh: true)
+          confirmingUpdates.remove(checkout)
+        }
+      }
+      return
+    }
+    for status in due {
+      autoUpdated.insert(Self.updateKey(status))
       Task { await update(status.machine, checkout: checkout) }
     }
+  }
+
+  private static func updateKey(_ status: BuildMachineStatus) -> String {
+    ([status.machine] + (status.reasons ?? [])).joined(separator: "\n")
   }
 
   func keepMachinesCurrent(status: StatusStore) {
@@ -396,7 +412,7 @@ final class BuildMachinesModel {
         problem: report.remoteMachines == nil ? .unsupported : nil, findings: report.findings)
       await readRemoteServers(report.remoteMachines ?? [])
       guard !Task.isCancelled else { return }
-      if fresh { updateAutomatically(report.remoteMachines ?? [], checkout: checkout) }
+      updateAutomatically(report.remoteMachines ?? [], checkout: checkout, fresh: fresh)
     case .failure(let error):
       checks[checkout] = Check(
         statuses: check(in: checkout)?.statuses ?? [], hosts: check(in: checkout)?.hosts,

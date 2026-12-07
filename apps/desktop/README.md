@@ -1606,7 +1606,8 @@ home and never fall back to a CLI process. The Machines page's polls, page load,
 Android detail read doctor without invalidating, so the server answers with a report under a minute old
 or joins the read under way; a retry, the end of an Add Machine sheet, an **Ask**, a removal, a finished
 machine update, a changed `remote.machines` list and the automatic build-machine check invalidate first.
-An automatic machine update starts only from a report read fresh. The remote machine listing, read once
+An automatic machine update starts only from a report read fresh; a poll that shows an outdated
+machine reads fresh once to confirm it. The remote machine listing, read once
 when the page opens, and the Add Machine wizard always invalidate: a Remove acts on the pairing the
 listing names, and the wizard waits for an approval on the other Mac that the local server cannot see. A cancelled
 check leaves the shared connection open; the report follows the server's existing execution and
