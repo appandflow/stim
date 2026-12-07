@@ -91,9 +91,9 @@ export function shownSettingType(type: SettingType): Exclude<SettingType, Plugin
  * `desktopDefault` replaces `default` on macOS while Stim Desktop is installed.
  * `formerly` is the key an earlier Stim read: a config value under it counts while
  * `key` is unset in that layer, and `stim settings` takes it as `key`. A `gate`
- * setting controls what other machines may do here, or names code Stim runs or
- * folders it writes and cleans, so another machine's `settings.write` never
- * changes it.
+ * setting controls what other machines may do here, names code Stim runs or
+ * installs or folders it writes and cleans, or lets Stim delete work it cannot
+ * recreate, so another machine's `settings.write` never changes it.
  */
 export interface SettingDefinition {
   key: string;
@@ -633,6 +633,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 30,
     env: 'STIM_ARCHIVE_MAX_AGE_DAYS',
     description: 'Days to keep archived workspace records and worktree change archives; 0 keeps nothing',
+    gate: true,
   },
   {
     key: 'archive.maxCount',
@@ -641,6 +642,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 200,
     env: 'STIM_ARCHIVE_MAX_COUNT',
     description: 'Archived workspace count; oldest records go first, 0 keeps nothing',
+    gate: true,
   },
   {
     key: 'archive.maxTotalGb',
@@ -649,6 +651,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 5,
     env: 'STIM_ARCHIVE_MAX_TOTAL_GB',
     description: 'Total archived bytes in binary GB, and separately the worktree change archives; 0 keeps no artifacts',
+    gate: true,
   },
   {
     key: 'archive.logs.maxAgeDays',
@@ -933,6 +936,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     env: 'STIM_MAINTENANCE_REMOVE_FINISHED_WORKTREES',
     description:
       "Remove linked worktrees whose branch or pull request finished, under gc.worktreeGraceMinutes, archiving a dirty one's uncommitted files first, and clean, pushed ones with no commits of their own once idle",
+    gate: true,
   },
   {
     key: 'maintenance.removeIdleWorktrees',
@@ -942,6 +946,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     env: 'STIM_MAINTENANCE_REMOVE_IDLE_WORKTREES',
     description:
       'In the age sweep, also remove clean, pushed linked worktrees whose branch is not merged once no Stim command has used them for maintenance.olderThanDays, with their git-ignored files; needs maintenance.removeFinishedWorktrees',
+    gate: true,
   },
   {
     key: 'maintenance.autoDiscover',
@@ -1096,6 +1101,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 'off',
     description:
       "Whether stimd moves the machine engine to the newest version in its major on its channel by itself, once a day, when Stim Desktop connects, when a phone needs a newer engine, and at most once an hour while a crash-looping build is held, and at each start installs the Stim Host its build pins over an older one in ~/Applications. off: neither. on: both. auto: both for an engine Stim Desktop installed or a service runs, only Stim Host for any other. A new major is never automatic. A person's stim engine use or rollback pin stops it until stim engine update, and it never moves to a build at or below one that crash-looped. Needs an engine installed with stim engine install",
+    gate: true,
   },
   {
     key: 'debug.logs',

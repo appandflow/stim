@@ -1585,7 +1585,7 @@
 [*] interface WorktreeBuildState { @@2 path: string;
 [*] interface WorktreeBuildState { @@2 privateBytes: number | null;
 [*] interface WorktreeBuildState { @@2 reportOnly?: true;
-[*] type Access = "build" | "device-host";
+[*] type Access = "build" | "device-host" | "settings";
 [*] type ActivityRecencyBasis = (typeof ACTIVITY_RECENCY_BASES)[number];
 [*] type ActivityState = "driven" | "active" | "idle" | "unknown";
 [*] type AndroidBuildOptions = Omit<Extract<PlatformBuildOptions, {

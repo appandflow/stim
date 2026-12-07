@@ -258,14 +258,17 @@ prints a `stim setup --settings` command; a person runs it in a terminal on the
 worker, then you run the write again. Stim Desktop's paired machine page edits
 the same settings when its pairing has control.
 
-The worker refuses gate settings, which decide what other machines may do there
-or name code and folders Stim runs, writes or cleans there
+The worker refuses gate settings, which decide what other machines may do there,
+name code and folders Stim runs, writes or cleans there, or decide what Stim
+installs or deletes that it cannot recreate
 (`server.acceptClientBuilds`, `share.*`, `server.lanAddresses`,
 `server.workerRoot`, `remote.machines`, `plugins`, `hosting.agentDriver`,
 `caches.buildCache`, `caches.metroCache`, `tempDir`,
 `maintenance.managedFolders`, `maintenance.autoDiscover`,
-`maintenance.cleanAutoDiscoveredDependencies` and
-`optimizations.android.casToolchain`),
+`maintenance.cleanAutoDiscoveredDependencies`,
+`optimizations.android.casToolchain`, `engine.autoUpdate`,
+`archive.maxAgeDays`, `archive.maxCount`, `archive.maxTotalGb`,
+`maintenance.removeFinishedWorktrees` and `maintenance.removeIdleWorktrees`),
 sensitive settings and settings that are not machine settings. It records each
 write and refusal in its action log, without the value. A worker whose Stim
 predates settings approval refuses; update it with `stim remote update <worker>`.

@@ -123,7 +123,7 @@ function readableCredentials(): MachineCredential[] {
   try {
     hosting = readDeviceHostMachines();
   } catch {}
-  return [...readBuildMachines(), ...hosting];
+  return [...readBuildMachines(), ...hosting, ...readSettingsMachines()];
 }
 
 function revokeCommands(credentials: MachineCredential[]): string[] {

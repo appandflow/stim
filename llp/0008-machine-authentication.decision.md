@@ -70,7 +70,11 @@ registry marks `gate` because it decides what other machines may do on this
 one, such as `server.acceptClientBuilds`, `share.exposure`, `remote.machines`
 and `server.workerRoot`, or names code or folders Stim runs, writes or cleans,
 such as `plugins`, `caches.buildCache`, `maintenance.managedFolders`,
-`maintenance.autoDiscover` and `optimizations.android.casToolchain`. Each write and each
+`maintenance.autoDiscover` and `optimizations.android.casToolchain`, or decides
+what Stim installs or deletes that it cannot recreate, such as
+`engine.autoUpdate`, the `archive.maxAgeDays`, `archive.maxCount` and
+`archive.maxTotalGb` retention of archived worktree changes, and
+`maintenance.removeFinishedWorktrees` and `maintenance.removeIdleWorktrees`. Each write and each
 refusal is written to the action log with the key and the requester, never the
 value. A stim-server that predates settings approval refuses the access or the
 method, and the requester asks for a Stim update there instead of falling back
