@@ -149,7 +149,17 @@ export async function buildAndroid(
         outputsDir: apkOutputsDir(layout),
       },
       task: layout.custom ? `${layout.module}:${assembleTaskFor(variant)}` : assembleTaskFor(variant),
-      projectArgs: abi ? [`-PreactNativeArchitectures=${abi}`] : [],
+      projectArgs: [
+        ...(abi ? [`-PreactNativeArchitectures=${abi}`] : []),
+        // React Native's createBundle<Variant>JsAndAssets declares no environment inputs, so Gradle keeps an
+        // EXPO_PUBLIC_* or .env change UP-TO-DATE (https://github.com/expo/expo/pull/49839, closed unmerged).
+        ...(/release$/i.test(variant ?? '')
+          ? [
+              `${layout.module === ':' ? '' : layout.module}:createBundle${assembleTaskFor(variant).slice('assemble'.length)}JsAndAssets`,
+              '--rerun',
+            ]
+          : []),
+      ],
       preflightFailure: androidPathRoomRefusal(root, { abi, variant, platform: options.platform ?? process.platform }),
     },
     options,

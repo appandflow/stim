@@ -3544,10 +3544,10 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   Metro config, including an existing EXPO_OVERRIDE_METRO_CONFIG, still loads;
   native tools keep ambient TMPDIR. This prevents stale EXPO_PUBLIC_ transforms
   in CI when the native bundle task runs. SDK <=53 lacks the config override
-  and is not isolated; SDK >=58 includes Expo's transform-cache fix. This does
-  not fix Gradle skipping its bundle task after environment-only changes
-  (https://github.com/expo/expo/pull/49839). The same isolation applies to
-  non-Debug iOS configurations.
+  and is not isolated; SDK >=58 includes Expo's transform-cache fix. The same
+  isolation applies to non-Debug iOS configurations. An Android Release build
+  always reruns its JS bundle task, which Gradle otherwise skips after
+  environment-only changes (https://github.com/expo/expo/pull/49839).
 
   SDK 53 projects can opt in through metro.config.js. After creating and
   merging the existing config, before exporting it:

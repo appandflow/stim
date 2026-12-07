@@ -157,6 +157,24 @@ require an emitted-asset manifest match, then `zipalign` before `apksigner`.
 
 A release app has no Metro to supply new JS. Native reuse is only valid if Stim can replace the bundle and assets in a copy and produce an installable artifact. [Android release cache](https://github.com/appandflow/stim/commit/69e8493e389b00e6c084b571cf881f55388fe172).
 
+## Android Release builds rerun the JS bundle task
+
+A React Native or Expo Android build of a variant ending in `Release` names
+`<module>:createBundle<Variant>JsAndAssets --rerun` after the assemble task, so
+Gradle bundles the JS on every such build.
+
+Reason: React Native's bundle task declares no environment inputs, so Gradle
+reports it UP-TO-DATE when only `EXPO_PUBLIC_*` values or `.env` files changed,
+and the APK carries the previous bundle (#4600). Expo's fix,
+[expo/expo#49839](https://github.com/expo/expo/pull/49839), closed unmerged. A
+cold build on unchanged JS pays one bundle. A variant React Native marks
+debuggable registers no bundle task and fails with Gradle's task-not-found
+error; such an app needs Metro, which Stim does not start for Release
+variants. Maintainer decision: "use ur recs for all of them", 2026-12-07
+([comment](https://github.com/appandflow/stim/issues/4600#issuecomment-7489368455)),
+which chose Gradle's per-task `--rerun` on the bundle task if that covers the
+case with no other changes.
+
 ## Provisioning is an explicit operation
 
 An iOS device build is always signed, Debug included. Before Stim installs or

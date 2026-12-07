@@ -360,6 +360,30 @@ describe('buildAndroid', () => {
     );
   });
 
+  test('a release variant reruns its JS bundle task, which Gradle skips after an environment-only change', async () => {
+    makeAndroidProject();
+    const calls: string[][] = [];
+    await buildAndroid(
+      { root, variant: 'stagingRelease' },
+      {
+        spawnFn: (_cmd, args) => {
+          calls.push(args);
+          return fakeChild({ lines: ['BUILD SUCCESSFUL in 1s'] });
+        },
+      },
+    );
+    expect(calls).toEqual([
+      [
+        'assembleStagingRelease',
+        '--build-cache',
+        ':app:createBundleStagingReleaseJsAndAssets',
+        '--rerun',
+        '--init-script',
+        nativeScript,
+      ],
+    ]);
+  });
+
   test('two flavored debug APKs and no variant is a refusal listing them, never a guess', async () => {
     makeAndroidProject();
     writeFlavoredApk('preview', 'debug', 'app-preview-debug.apk');
