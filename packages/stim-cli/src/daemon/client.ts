@@ -52,9 +52,7 @@ import { daemonMode, spawnsDaemon } from './mode.ts';
 import { systemdDaemonArgs } from './systemd-launch.ts';
 import { STIMD_LAUNCHD_ROOT } from './launchd-jobs.ts';
 import { workspaceDir } from '../workspace/paths.ts';
-import { withWorkspaceStateLock } from '../workspace/workspace-state.ts';
-import { clearManagedMetroTunnel, readMetroTunnel, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
-import { checkRecordedTunnel, removeRecordedTunnelLogFile } from '../engine/tunnel.ts';
+import { readMetroTunnel, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
 
 const CONTACT_TIMEOUT_MS = 250;
 const CLAIM_WAIT_MS = 5000;
@@ -584,15 +582,6 @@ export async function stopTunnelThroughStimd(
   })();
   const unowned = claims !== null && claims.live.length === 0 && claims.unresolved.length === 0;
   if (!record && unowned) return { status: 'missing' };
-  // compat C29 until 2.1.0
-  const checked = record && unowned ? checkRecordedTunnel(record) : 'same';
-  if (record && checked !== 'same') {
-    if (checked.status === 'failed') return checked;
-    removeRecordedTunnelLogFile(record.logFile);
-    withWorkspaceStateLock(root, () => clearManagedMetroTunnel(root, record));
-    return { status: 'missing' };
-  }
-  // compat end
   const ask = () =>
     askStimd(
       'tunnel.stop',
