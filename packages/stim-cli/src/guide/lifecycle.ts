@@ -580,7 +580,8 @@ providers without files are skipped. Private input contents are neither logged
 nor transferred. This contract grants no build-worker transfer access.
 Without it, native builds remain uncached and Gradle retains its incremental and
 task caches. optimizations.buildCache=false disables artifact reads and writes.
---no-build-cache skips reads and shared-build waits, but stores the fresh build.
+--no-build-cache skips reads and shared-build waits; a build made here removes
+this machine's entry for its key and stores nothing.
 Native Android --plan verifies the same key and cached APK without running Gradle;
 unresolved ABI (including legacy unowned emulator assignments), missing declarations,
 hosted placement and CAS setup refuse it.
@@ -1925,10 +1926,11 @@ WHAT THE KEY COUNTS
   app without the edit. Make the change a patch (patch-package's patches/, or
   pnpm patch), or build it with \`--no-build-cache --remote-build local\`;
   --no-build-cache alone can place the build on another machine, which
-  installs from the lockfile and builds without the edit. That fresh build is
-  stored under the unchanged key and handed to any cache provider, so every
-  worktree reuses it, edit included, until the dependency's version or
-  patches change; undo the edit with another --no-build-cache build.
+  installs from the lockfile and builds without the edit. A --no-build-cache
+  build made here removes this machine's entry for the key and stores
+  nothing, so the edit stays out of the cache. Undo the edit before the next
+  build without the flag: that build stores what it compiles under the
+  unchanged key, edit included.
 
   A patch-package postinstall caches only when patch-package runs directly
   with a literal patch directory and supported error flags, alone or in a &&
@@ -2024,7 +2026,8 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   duplicates its edit when run twice. The next build prints
   \`ios/ absent -> generated\` and runs a full \`pod install\`. If you already
   built after such a change, also pass --no-build-cache on that next build so
-  it stores over the stale artifact. A STIM_PREBUILD_FAILED over an existing
+  it removes the stale artifact from this machine's cache; the build after it
+  stores a fresh one. A STIM_PREBUILD_FAILED over an existing
   directory names this remedy. Hand edits under a gitignored ios/ or android/
   survive an in-place prebuild unless a plugin rewrites them and are lost on
   delete; put them in the app config (such as ios.appleTeamId) or a config
@@ -2321,8 +2324,9 @@ Run it before copying the checkout into worktrees.`,
 
   --no-build-cache looks nothing up -- not the local cache, not either
   provider -- and takes no lock and never waits, because it asked for a compile
-  of its own. It still STORES the result, over the entry it was told not to
-  trust, and still uploads it. Use it when a cached artifact is suspect; the
+  of its own. A build made here REMOVES this machine's entry for the key
+  and stores nothing (decided 2026-12-07); a provider keeps its copy. Use it
+  when a cached artifact is suspect; the
   --json payload reports cacheSkipped: true so a caller can tell that run apart
   from a plain miss.
 

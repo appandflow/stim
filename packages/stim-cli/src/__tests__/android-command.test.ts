@@ -3519,6 +3519,7 @@ describe('the remote cache', () => {
 describe('--no-build-cache', () => {
   test('looks nothing up: not the local cache, not the provider', async () => {
     let activeReport: ReturnType<typeof buildReport> | undefined;
+    let built = 0;
     await withNativeBuildRun(
       testContext(),
       root,
@@ -3529,11 +3530,12 @@ describe('--no-build-cache', () => {
           const h = harness({
             progress,
             useBuildCache: false,
-            storeCached: (_platform: string, _key: string, path: string) => {
+            build: async () => {
+              built++;
               const active = parseActiveBuild(readWorkspaceState(root)?.[ACTIVE_BUILD_KEY]);
               assert(active);
               activeReport = buildReport(active, { state: 'running', history: undefined });
-              return path;
+              return makeAndroidBuildSuccess({ apkPath: fakeApk(), durationMs: 161000, lastLines: [] });
             },
             resolveCached: never('the local cache'),
             loadProvider: async () => ({ provider: { easCli: '/fixture/eas' }, name: 'eas' }),
@@ -3541,7 +3543,7 @@ describe('--no-build-cache', () => {
           });
           const result = await h.run();
           expect(result.ok).toBe(true);
-          expect(h.calls.build.length).toBe(1);
+          expect(built).toBe(1);
           assert(result.facts);
           expect(result.facts.cacheHit).toBe(false);
           expect(result.facts.cacheSkipped).toBe(true);
@@ -3572,18 +3574,23 @@ describe('--no-build-cache', () => {
     expect(consulted).toEqual([false]);
   });
 
-  test('still STORES -- over the entry it was told not to trust -- and still uploads', async () => {
+  test('removes the entry here and stores nothing, and the next build stores a fresh one', async () => {
+    vi.stubEnv('STIM_BUILD_CACHE', join(home, 'flag-cache'));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const entry = join(home, 'flag-cache', 'android', CACHE_KEY);
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'app.apk'), 'stale');
     const h = harness({
       useBuildCache: false,
       loadProvider: async () => ({ provider: { easCli: '/fixture/eas' }, name: 'eas' }),
     });
-    await h.run();
-    expect(h.calls.storeCached[0]?.[3]).toEqual({
-      overwrite: true,
-      inputs: { schema: FINGERPRINT_SCHEMA, hash: FINGERPRINT, inputs: [] },
-      assetManifest: null,
-    });
-    expect(h.calls.uploadRemoteBuild.length).toBe(1);
+    expect((await h.run()).ok).toBe(true);
+    expect(existsSync(entry)).toBe(false);
+    expect(h.calls.storeCached).toEqual([]);
+    expect(h.calls.uploadRemoteBuild).toEqual([]);
+    const next = harness();
+    await next.run();
+    expect(next.calls.storeCached[0]?.[3]).toMatchObject({ overwrite: false });
   });
 
   test('a default run stores without overwriting: two worktrees at the same fingerprint agree', async () => {
@@ -6319,7 +6326,7 @@ describe('the project cache provider', () => {
     expect(h.stderr.join('\n')).toMatch(/\.\/cache\.cjs upload failed: upload denied/);
   });
 
-  test('--no-build-cache skips the provider read and still uploads', async () => {
+  test('--no-build-cache skips the provider read and uploads nothing', async () => {
     const uploads: unknown[] = [];
     const h = harness(
       providerOptions(
@@ -6334,8 +6341,7 @@ describe('the project cache provider', () => {
     );
 
     expect((await h.run()).ok).toBe(true);
-    expect(uploads.length).toBe(1);
-    expect(uploads[0]).toMatchObject({ overwrite: true });
+    expect(uploads).toEqual([]);
   });
 });
 

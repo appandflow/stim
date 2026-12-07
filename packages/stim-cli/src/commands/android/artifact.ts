@@ -17,7 +17,12 @@ import {
   type ProviderCallResult,
 } from '@stim-cli/cache/tiers';
 import type { loadCacheProvider } from '@stim-cli/cache';
-import { prepareProviderDownloadDir, providerDownloadPath, type storedAppId } from '../../cache/build-cache.ts';
+import {
+  prepareProviderDownloadDir,
+  providerDownloadPath,
+  evictBuild,
+  type storedAppId,
+} from '../../cache/build-cache.ts';
 import type { RecordedBuild } from '../../engine/recorded-build.ts';
 import type { FingerprintCheck } from '../../fingerprint/operation.ts';
 import { skippedMissReason } from '../../cache/miss-reason.ts';
@@ -288,6 +293,7 @@ export async function acquireAndroidArtifact(
     record.cacheKey = cacheKey;
     storeHash = hash;
     storeKey = cacheKey;
+    if (!requestedBuildCache) await evictBuild(PLATFORM, cacheKey);
 
     const found = await withDrainingCancellation(context, signal, () =>
       resolveTieredBuild({
@@ -913,6 +919,10 @@ export async function acquireAndroidArtifact(
   }
 
   async function storeArtifact(artifactPath: string): Promise<void> {
+    if (!requestedBuildCache) {
+      if (storeKey) await evictBuild(PLATFORM, storeKey);
+      return;
+    }
     if (cachePolicy.write) {
       const local = recipe.cache(true);
       try {

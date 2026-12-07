@@ -35,7 +35,7 @@ import * as sharedState from '@stim-cli/core/state';
 import { requestNativeRunCancel } from '../engine/native-run.ts';
 import { SETTING_SHAPE_REMEDY } from '../workspace/settings.ts';
 import assert from 'node:assert';
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import * as crashDiagnostics from '../diagnostics/native-crash.ts';
 import type { NdjsonRecord } from '../ndjson.ts';
 import { captureProcessToken } from '../process-identity.ts';
@@ -2160,15 +2160,22 @@ describe('the cache', () => {
   test('--no-build-cache looks nothing up: not the local cache, not the provider', async () => {
     reserve();
     let activeReport: ReturnType<typeof buildReport> | undefined;
+    let built = false;
     const cachedApp = join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app');
     const { exitCode, calls, logs } = await run(
       { json: true, buildCache: false },
       {
-        storeBuild: (_platform, _key, path) => {
+        buildIos: async () => {
+          built = true;
           const active = parseActiveBuild(readWorkspaceState(root)?.[ACTIVE_BUILD_KEY]);
           assert(active);
           activeReport = buildReport(active, { state: 'running', history: undefined });
-          return path;
+          return makeIosBuildSuccess({
+            appPath: join(root, 'build', 'Fixture.app'),
+            bundleId: 'com.example.app',
+            durationMs: 161000,
+            scheme: 'Fixture',
+          });
         },
         resolveBuild: () => {
           throw new Error('the local cache must not be consulted');
@@ -2180,7 +2187,7 @@ describe('the cache', () => {
       },
     );
     expect(exitCode).toBe(null);
-    expect(calls.order.includes('buildIos')).toBeTruthy();
+    expect(built).toBe(true);
     expect(!calls.order.includes('resolveRemote')).toBeTruthy();
     const facts = parseFirst(logs);
     expect(facts.cacheHit).toBe(false);
@@ -2190,20 +2197,24 @@ describe('the cache', () => {
     expect(!facts.appPath.startsWith(cachedApp)).toBeTruthy();
   });
 
-  test('--no-build-cache still STORES -- over the entry it was told not to trust -- and still uploads', async () => {
+  test('--no-build-cache removes the entry here and stores nothing, and the next build stores a fresh one', async () => {
     reserve();
-    const { exitCode, calls } = await run(
+    vi.stubEnv('STIM_BUILD_CACHE', join(tmpHome, 'flag-cache'));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const entry = join(tmpHome, 'flag-cache', 'ios', `${FINGERPRINT}-debug-sim-arm64`);
+    mkdirSync(join(entry, 'Fixture.app'), { recursive: true });
+    const flagged = await run(
       { buildCache: false },
       {
         loadProjectProvider: async () => ({ provider: { easCli: '/fixture/eas' }, name: 'eas' }),
       },
     );
-    expect(exitCode).toBe(null);
-    expect(calls.args.storeBuild.options).toEqual({
-      overwrite: true,
-      inputs: { schema: FINGERPRINT_SCHEMA, hash: FINGERPRINT, inputs: [] },
-    });
-    expect(calls.order.includes('uploadRemote')).toBeTruthy();
+    expect(flagged.exitCode).toBe(null);
+    expect(existsSync(entry)).toBe(false);
+    expect(flagged.calls.order).not.toContain('storeBuild');
+    expect(flagged.calls.order).not.toContain('uploadRemote');
+    const next = await run({});
+    expect(next.calls.args.storeBuild.options).toMatchObject({ overwrite: false });
   });
 
   test('a default run stores without overwriting: two worktrees at the same fingerprint agree', async () => {
@@ -6508,7 +6519,7 @@ describe('the project cache provider', () => {
     expect(errs.join('\n')).toMatch(/^ {2}cache {7}uploaded \(\.\/cache\.cjs\)$/m);
   });
 
-  test('--no-build-cache skips the provider read and still uploads', async () => {
+  test('--no-build-cache skips the provider read and uploads nothing', async () => {
     reserve();
     const uploads: unknown[] = [];
     const { exitCode, calls } = await run(
@@ -6525,8 +6536,7 @@ describe('the project cache provider', () => {
 
     expect(exitCode).toBe(null);
     expect(calls.order.includes('buildIos')).toBe(true);
-    expect(uploads.length).toBe(1);
-    expect(uploads[0]).toMatchObject({ overwrite: true });
+    expect(uploads).toEqual([]);
   });
 
   test('an unusable provider reports once and the build still succeeds', async () => {

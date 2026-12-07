@@ -77,9 +77,10 @@ code={`stim ios --no-build-cache --remote-build local
 stim android --no-build-cache --remote-build local`}
 />
 
-That fresh build replaces the cache entry, so every worktree reuses it until
-the dependency or its patches change. Undo it with another `--no-build-cache`
-build.
+That build removes this machine's cache entry for the key and stores nothing,
+so the edit stays out of the cache. Undo the edit before you build without the
+flag: that build stores what it compiles under the unchanged key, edit
+included.
 
 :::
 
@@ -130,7 +131,9 @@ caches:
 <StimTabs code={`stim ios --no-build-cache
 stim android --no-build-cache`} />
 
-`--no-build-cache` skips artifact reads but still stores the fresh build.
+`--no-build-cache` skips artifact reads. A build made on this machine removes
+its entry for the key and stores nothing; a cache provider keeps its copy, and
+an offloaded build still stores the worker's result.
 Gradle task caching and existing outputs can still avoid compilation, so a fast
 build alone does not prove a compiler-cache hit.
 

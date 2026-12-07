@@ -259,7 +259,7 @@ export function androidOp(): Op {
       buildCache: {
         flags: '--no-build-cache',
         description:
-          "Build fresh, ignoring cached artifacts (local and the project's build-cache provider); the fresh build still replaces the cache entry",
+          "Build fresh, ignoring cached artifacts (local and the project's build-cache provider); a build made here removes this machine's entry for the key and stores nothing",
       },
       variant: {
         flags: '--variant <name>',

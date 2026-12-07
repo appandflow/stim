@@ -858,7 +858,8 @@ Limits:
   `google-services.json`, is not in the key, and neither is a gitignored
   folder that `app.json` `modules` names. After changing one, build with
   `stim ios --no-build-cache` or `stim android --no-build-cache`, which also
-  replaces the entry the other worktrees of the app read. When worktrees need
+  removes this machine's entry the other worktrees of the app read, so their
+  next build compiles again. When worktrees need
   different values of such a file, turn the cache off in each of them with
   `stim settings set optimizations.buildCache false --scope workspace`
   ([#6933](https://github.com/appandflow/stim/issues/6933)).

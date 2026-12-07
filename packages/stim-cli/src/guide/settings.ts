@@ -1237,7 +1237,8 @@ The example shows the defaults. Full setting names and behavior:
   optimizations.buildCache
     false skips native artifact reads AND writes, including remote providers.
     Compiler caches remain independent. The existing --no-build-cache flag
-    only bypasses reads and still stores the fresh build.
+    bypasses reads, and a build it makes here removes this machine's entry
+    for the key instead of storing.
   optimizations.remoteBuildCache
     false skips both optional remote artifact providers, including loading
     their modules and authentication. Local artifact caching stays enabled.

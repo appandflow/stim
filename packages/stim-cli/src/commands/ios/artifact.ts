@@ -19,6 +19,7 @@ import {
   prepareProviderDownloadDir,
   providerDownloadPath,
   providerUploadOutcome,
+  evictBuild,
   storedAppId,
   workerScopedKey,
 } from '../../cache/build-cache.ts';
@@ -298,6 +299,7 @@ export async function acquireIosArtifact(
     stats.setCacheKey(cacheKey);
     storeHash = fingerprint;
     storeKey = cacheKey;
+    if (cache.disabledByFlag) await evictBuild(PLATFORM, cacheKey);
 
     const found = await withDrainingCancellation(context, signal, () =>
       resolveTieredBuild({
@@ -985,6 +987,10 @@ export async function acquireIosArtifact(
   }
 
   async function storeArtifact(artifactPath: string): Promise<void> {
+    if (storeKey && cache.disabledByFlag) {
+      await evictBuild(PLATFORM, storeKey);
+      return;
+    }
     if (storeKey && cachePolicy.write) {
       const key = storeKey;
       try {
@@ -1026,7 +1032,7 @@ export async function acquireIosArtifact(
       });
     installPath = prepared;
 
-    if (remote && !physical && storeHash) {
+    if (remote && !physical && storeHash && !cache.disabledByFlag) {
       uploadPending = d.uploadRemote({
         context,
         logWriter: logWriter(),
