@@ -170,7 +170,7 @@ import {
   recordLostPredecessors,
   updateBoot,
 } from './crash-hold.ts';
-import { ASKED_MS, autoUpdateOn, checkForUpdate, DAILY_MS, lastUpdateCheck, updateDue } from './auto-update.ts';
+import { ASKED_MS, autoUpdateOn, checkForUpdate, lastUpdateCheck, updateCheckMs, updateDue } from './auto-update.ts';
 import { ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
 import { readRecords } from '../engine-store/store.ts';
 import {
@@ -1084,15 +1084,17 @@ async function runStimdInner(
   };
   let netTurns: Promise<unknown> = Promise.resolve();
   let updating: Promise<void> | null = null;
-  const maybeUpdate = (why: string, everyMs: number) => {
+  const maybeUpdate = (why: string, everyMs?: number) => {
     if (!follower || updating || closing) return;
     try {
+      const config = loadConfig();
       const on = autoUpdateOn(
-        loadConfig()?.engine?.autoUpdate,
+        config?.engine?.autoUpdate,
         readRecords(follower.engine.root).state.installedBy,
         service || serviceListening,
       );
-      if (!on || !updateDue(lastUpdateCheck(follower.engine.root), Date.now(), everyMs)) return;
+      const due = updateDue(lastUpdateCheck(follower.engine.root), Date.now(), everyMs ?? updateCheckMs(config));
+      if (!on || !due) return;
     } catch {
       return;
     }
@@ -2717,7 +2719,7 @@ async function runStimdInner(
       await checkEngine();
       lapTail('engineCheckMs');
       markSegment('tick update check');
-      maybeUpdate('daily check', DAILY_MS);
+      maybeUpdate('scheduled check');
       lapTail('updateMs');
       markSegment('tick ended');
     } catch (error) {

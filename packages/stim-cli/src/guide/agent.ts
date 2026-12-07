@@ -317,7 +317,20 @@ parseable. Take snapshots with --json so viewers can outline the element each
 press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
 apps (guide macos). Without it, set AGENT_DEVICE_STATE_DIR from
 agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
-set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
+set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
+
+WITH ARGENT
+
+Only if the user chose Argent, only on this environment's iOS simulator, and
+only with gesture-tap, gesture-swipe, keyboard, button, screenshot, describe
+and ui-tree. Use no other Argent tool: its Metro, debugger, profiler, network,
+flow, boot and stop tools can act on another workspace's app or device. On
+Android, use stim agent-device: an emulator serial can name another host's
+emulator. Pass ios.udid (or that of its slots[]) from stim status --json on
+every call, while ios.state is Booted; otherwise run stim ios first. Do not
+use Argent when the device has a host, or with a linked tool-server
+(ARGENT_TOOLS_URL, argent link). ARGENT_UDID does not replace the explicit
+id. ARGENT_SESSION puts argent run calls in one session.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',

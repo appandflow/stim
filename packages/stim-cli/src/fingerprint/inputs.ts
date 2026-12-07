@@ -83,6 +83,7 @@ export interface StaticInputs {
   layout: Layout;
   inputs: Input[];
   portable: boolean;
+  outsideLinks: string[];
 }
 
 function readJson(path: string): unknown {
@@ -456,7 +457,7 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
     const added = discovered.inputs.find((input) => !listed.has(input.name) && !(ios && input.name === lockName));
     if (added) return { uncertain: `the native inputs added ${added.name} during the worker build` };
   }
-  const walked = context.replay ? { inputs: context.replay.files, portable: true } : walkInputs();
+  const walked = context.replay ? { inputs: context.replay.files, portable: true, outsideLinks: [] } : walkInputs();
   if (isUncertain(walked)) return walked;
   const projected = Object.fromEntries(
     Object.entries(manifest && typeof manifest === 'object' ? manifest : {}).filter(
@@ -481,7 +482,13 @@ export function staticInputs(context: StaticContext, target: StaticTarget): Stat
   if (manifest !== null)
     inputs.push({ name: 'package.json#native', kind: 'manifest', hash: sha256(canonicalJson(projected)) });
   try {
-    return { native, layout, inputs: mergeInputs(inputs), portable: walked.portable };
+    return {
+      native,
+      layout,
+      inputs: mergeInputs(inputs),
+      portable: walked.portable,
+      outsideLinks: walked.outsideLinks,
+    };
   } catch (error) {
     return { uncertain: `${String(error instanceof Error ? error.message : error)}, so they cannot be told apart` };
   }

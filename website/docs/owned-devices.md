@@ -100,6 +100,13 @@ phase. Set it to `0` to turn idle stop off:
 
 Run `stim revive`, `stim ios` or `stim android` to use the workspace again.
 
+A device that [Argent](https://github.com/software-mansion/argent) drives
+does not count as idle while Argent's helper processes for it run. They end
+with Argent's tool-server, which stays up while an editor keeps Argent's MCP
+server connected, since its health check counts as use. Once nothing calls it,
+a tool-server Argent started itself exits after 30 minutes; one started with
+`argent server start` and no `--idle-timeout` runs until it stops.
+
 ## Memory
 
 A booted iOS simulator uses roughly 1 to 2 GB of RAM and an Android emulator 2
