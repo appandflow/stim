@@ -67,7 +67,7 @@ such as a Godot game with the godot plugin on, builds with the plugin's declared
 export instead: stim macos takes the .app it wrote, renames and signs it as
 above and launches it with the same logs and stop. It builds here, uncached
 (--remote-build remote-only or a machine refuses); --remote places the app (ON
-ANOTHER MAC) unless it has entitlements, which the host would drop.
+ANOTHER MAC), where it runs without its entitlements and hardened runtime.
 
 EACH RUN
 

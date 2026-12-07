@@ -204,27 +204,6 @@ export async function runMacos(
               throw error;
             }
           }
-          try {
-            const entitlements = await getExecutor().runFileAsync(
-              'codesign',
-              ['-d', '--entitlements', '-', '--xml', record.bundle],
-              { timeoutMs: 30_000, declareFor: context },
-            );
-            if (entitlements.includes('<key>'))
-              throw Object.assign(
-                new Error(
-                  `${record.product} is signed with entitlements, and ${remote} re-signs a hosted app without them.`,
-                ),
-                {
-                  code: 'STIM_HOSTING_REFUSED',
-                  remedy:
-                    "Run stim macos --remote local, or remove the entitlements from the app's export to run it on another Mac.",
-                },
-              );
-          } catch (error) {
-            await writeWorkspaceStateAsync(root, { macos: { ...record, supervisor: undefined } });
-            throw error;
-          }
           const connection = await connectHost(remote);
           const write = (patch: Partial<MacosAppRecord>) =>
             writeWorkspaceStateAsync(root, { macos: { ...record, ...patch } });

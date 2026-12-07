@@ -409,11 +409,12 @@ release like the other two.
   Mac, which checks, re-signs and launches it as it does any client app
   ([LLP 0010](./0010-hosted-devices.decision.md)), so the plugin needs nothing
   on that Mac ([#7040](https://github.com/appandflow/stim/issues/7040)). The
-  host re-signs keeping the signature's flags, such as the hardened runtime,
-  but not its entitlements. An app signed with entitlements therefore refuses
-  a hosted launch with `STIM_HOSTING_REFUSED`, and one whose entitlements Stim
-  cannot read fails, before the host is asked, rather than run there without
-  its sandbox. The plugin that serves the folder builds macOS when
+  host re-signs it ad hoc like any hosted app, so the hosted copy runs without
+  the export's entitlements and hardened runtime; `--remote local` runs it with
+  them. Keeping the hardened runtime without the entitlements would stop a
+  Godot export that loads a GDExtension or runs .NET, and the sandbox and
+  runtime restrict only the client's own code, which LLP 0010 already lets the
+  host run unsandboxed. This is a choice of the pull request for #7040. The plugin that serves the folder builds macOS when
   it declares a macOS target, and a Swift package in the same root keeps its own macOS build. The
   macOS-only manifest needs no `module`. An optional `targets.macos.resources`
   names at most 4 plain file names whose text, at most 4096 characters with
