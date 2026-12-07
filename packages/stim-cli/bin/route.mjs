@@ -20,6 +20,18 @@ export function compareVersions(left, right) {
   return 0;
 }
 
+/** Whether `current` is pinned to a built checkout by `stim engine use <path>`, as opposed to a version or a rollback. */
+export function pinnedToCheckout(current) {
+  const prefix = 'set by stim engine use ';
+  const reason = current?.pinReason;
+  return (
+    current?.pinned === true &&
+    typeof reason === 'string' &&
+    reason.startsWith(prefix) &&
+    !/^\d+\.\d+\.\d+/.test(reason.slice(prefix.length))
+  );
+}
+
 /** Whether Node `version` meets an `engines.node` range of the form `>=X.Y.Z`; another form is not checked. */
 function satisfies(version, range) {
   const floor = /^>=\s*(\d+)\.(\d+)(?:\.(\d+))?$/.exec(range ?? '');
@@ -76,7 +88,7 @@ export function route({ args, copy, current, staged, node, failed = null, now = 
           note: `no recorded Node satisfies ${current.engines}; this command runs this copy`,
         };
   const order = copy.kind === 'store' ? 0 : (compareVersions(copy.version, current.version) ?? 0);
-  if (current.pinned && current.pinReason?.startsWith('set by stim engine use ')) return target;
+  if (pinnedToCheckout(current)) return target;
   if (current.pinned) {
     const resume = `run stim engine update to resume updates${order > 0 ? ` or stim engine use ${copy.version}` : ''}`;
     return { ...target, note: `the engine is pinned at ${current.version} (${current.pinReason}); ${resume}` };

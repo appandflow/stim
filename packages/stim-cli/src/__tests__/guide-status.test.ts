@@ -266,7 +266,7 @@ test.each<[string, string, unknown, RegExp, boolean]>([
   },
 );
 
-test('an engine pinned by stim engine use gets one pin line instead of the npm update hint', async () => {
+test('an engine pinned to a checkout by stim engine use gets one pin line instead of the npm update hint', async () => {
   mkdirSync(join(home, 'engine'));
   const pinReason = 'set by stim engine use /src/stim/packages/stim-cli';
   writeFileSync(
