@@ -169,7 +169,12 @@ async function build(
     android: null,
     expectedFingerprint: manifestDigest(manifest),
     plugin,
-    pluginInstall: join(root, 'stim-home', 'plugins', pluginInstallFolder('@stim-cli/plugin-exact', knownPluginVersion('exact'))),
+    pluginInstall: join(
+      root,
+      'stim-home',
+      'plugins',
+      pluginInstallFolder('@stim-cli/plugin-exact', knownPluginVersion('exact')),
+    ),
     optimizations: null,
     compat: 5,
   };
