@@ -625,7 +625,7 @@ test('native validate reprobes only xcode-select while the selected Xcode is unc
   let developer = '/Applications/Xcode.app/Contents/Developer';
   setExecutor(
     makeExecutor({
-      runFileAsync: async (file, args) => {
+      runFileAsync: async (file) => {
         if (file === 'git') throw new Error('Fixture is not a Git checkout.');
         probes.push(file);
         return file === 'xcode-select' ? developer : 'Tool identity';
