@@ -122,14 +122,22 @@ export function useFixturePlugin(fixture: { dir: string }): { sentinel: () => st
 /** The source of the Exact plugin, `packages/plugin-exact`. */
 export const EXACT_PLUGIN_DIR: string = fileURLToPath(new URL('../../../plugin-exact', import.meta.url));
 
+const knownPluginSource = (name: 'exact' | 'godot') =>
+  fileURLToPath(new URL(`../../../plugin-${name}`, import.meta.url));
+
+export function knownPluginVersion(name: 'exact' | 'godot'): string {
+  const { version }: { version: string } = JSON.parse(
+    readFileSync(join(knownPluginSource(name), 'package.json'), 'utf8'),
+  );
+  return version;
+}
+
 /**
  * Installs this repository's `packages/plugin-<name>` in the Stim home `home` as `stim plugin add` installs
  * `@stim-cli/plugin-<name>` at the version its package.json gives, and returns the `plugins` entry `add` writes for it.
  */
 export function installKnownPlugin(name: 'exact' | 'godot', home: string = configDir()): string {
-  const source = fileURLToPath(new URL(`../../../plugin-${name}`, import.meta.url));
-  const { version }: { version: string } = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
-  return installPlugin(home, source, `@stim-cli/plugin-${name}`, version);
+  return installPlugin(home, knownPluginSource(name), `@stim-cli/plugin-${name}`, knownPluginVersion(name));
 }
 
 /**

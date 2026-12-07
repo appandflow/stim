@@ -24,7 +24,7 @@ import { runOffloadWorker } from '../job/offload/worker.ts';
 import { manifestDigest } from '../offload/manifest.ts';
 import { sourceManifest } from '../offload/native-source.ts';
 import { pluginInstallFolder } from '@stim-cli/core/state';
-import { installKnownPlugin } from './_plugin-fixture.ts';
+import { installKnownPlugin, knownPluginVersion } from './_plugin-fixture.ts';
 
 vi.mock('../devices/ios.ts', async (actual) => ({
   ...(await actual<typeof import('../devices/ios.ts')>()),
@@ -145,8 +145,8 @@ async function build(
   const plugin = {
     id: 'exact',
     package: '@stim-cli/plugin-exact',
-    version: '1.0.0',
-    integrity: 'sha512-@stim-cli/plugin-exact@1.0.0',
+    version: knownPluginVersion('exact'),
+    integrity: `sha512-@stim-cli/plugin-exact@${knownPluginVersion('exact')}`,
     pins,
     payload: { env },
     checkout: { name: project ? 'app' : 'shop-app', sibling: link },
@@ -169,7 +169,12 @@ async function build(
     android: null,
     expectedFingerprint: manifestDigest(manifest),
     plugin,
-    pluginInstall: join(root, 'stim-home', 'plugins', pluginInstallFolder('@stim-cli/plugin-exact', '1.0.0')),
+    pluginInstall: join(
+      root,
+      'stim-home',
+      'plugins',
+      pluginInstallFolder('@stim-cli/plugin-exact', knownPluginVersion('exact')),
+    ),
     optimizations: null,
     compat: 5,
   };
