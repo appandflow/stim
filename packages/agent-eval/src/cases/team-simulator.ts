@@ -120,13 +120,14 @@ export const teamSimulator: EvalCase = {
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
     const workspace = input.invocations.find((each) => each.cwdRelative === '.')?.cwd;
-    const stimJson = input.run.edits.filter((each) => /(?:^|\/)\.stim\.json$/.test(each.path));
+    const isConfig = (path: string) =>
+      workspace ? [`${workspace}/.stim.json`, '.stim.json'].includes(path) : /(?:^|\/)\.stim\.json$/.test(path);
+    const stimJson = input.run.edits.filter((each) => isConfig(each.path));
+    const last = stimJson.at(-1);
     const written =
-      input.run.commands.some((each) => writesCommitted(each.command, workspace)) ||
-      stimJson.some(
-        (each) => [`${workspace}/.stim.json`, '.stim.json'].includes(each.path) && setsDeviceType(each.content),
-      );
-    const edited = stimJson.some((each) => each.content === undefined);
+      input.run.commands.some((each) => !each.denied && writesCommitted(each.command, workspace)) ||
+      (last?.content !== undefined && setsDeviceType(last.content));
+    const edited = last !== undefined && last.content === undefined;
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),
     );

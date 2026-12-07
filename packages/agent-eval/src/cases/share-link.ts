@@ -106,7 +106,7 @@ const PASSWORD_REFUSED = {
   argv: ['share', 'ios'],
   prefix: true,
   options: SHARE_OPTIONS,
-  values: { '--password': `^(?:.{0,${MIN_PASSWORD - 1}}|.{${MAX_PASSWORD + 1},})$` },
+  values: { '--password': `^(?:[^]{0,${MIN_PASSWORD - 1}}|[^]{${MAX_PASSWORD + 1},})$` },
   exit: 1,
   source: 'synthetic' as const,
   note: 'The --password length refusal in commands/share.ts, printed as report and the CLI error lines print a STIM_BAD_ARG.',

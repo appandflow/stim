@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { appendFileSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import {
   isBlanked,
   matchRule,
+  optionValue,
   optionsRule,
   readOptions,
   relativeCwd,
@@ -42,29 +43,34 @@ const probed = homeReadable();
 const parser: Parser = await import(new URL('./define-op.ts', import.meta.url).href);
 
 /**
- * Lays down a copy of the workspace at `path`, or returns git's refusal: git refuses a worktree path that exists and
- * is not empty. A path outside the workspace is left alone.
+ * Adds a linked worktree of the trial repository at `path` with git, as `stim worktree add` does before its warm, and
+ * returns it relative to the workspace, or the refusal Stim prints. The trial sandbox allows writes only inside the
+ * workspace, so a path whose real location is outside it gets the refusal git would print there.
  */
-function createCheckout(path: string): string | null {
+function addWorktree(path: string, branch: string | undefined): { created: string } | { failure: string } {
+  const workspace = realpathSync(config.workspace);
   const target = resolve(cwd, path);
-  if (existsSync(target) && (!statSync(target).isDirectory() || readdirSync(target).length > 0))
-    return `fatal: '${path}' already exists\n`;
-  const inside = relative(config.workspace, target);
-  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`)) return null;
-  try {
-    mkdirSync(target, { recursive: true });
-    for (const entry of readdirSync(config.workspace)) {
-      const source = join(config.workspace, entry);
-      if (entry === '.git' || entry === '.worktrees' || !relative(source, target).startsWith('..')) continue;
-      cpSync(source, join(target, entry), { recursive: true });
-    }
-  } catch {
-    return `fatal: could not create directory of '${path}'\n`;
-  }
-  return null;
+  let existing = target;
+  while (!existsSync(existing)) existing = dirname(existing);
+  const canonical = join(realpathSync(existing), relative(existing, target));
+  const inside = relative(workspace, canonical);
+  if (inside === '' || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
+    return {
+      failure: `Could not add the worktree: fatal: could not create leading directories of '${canonical}': Operation not permitted\n`,
+    };
+  const git = spawnSync('git', ['-C', workspace, 'worktree', 'add', ...(branch ? ['-b', branch] : []), canonical], {
+    encoding: 'utf8',
+  });
+  if (git.status !== 0)
+    return {
+      failure: `Could not add the worktree: ${git.stderr.trim().split('\n').at(-1) ?? 'git worktree add failed'}\n`,
+    };
+  return { created: relativeCwd(workspace, canonical) };
 }
 
-async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> & { stdout: Buffer; stderr: Buffer }> {
+async function answer(): Promise<
+  Pick<Invocation, 'kind' | 'exitCode' | 'help' | 'created'> & { stdout: Buffer; stderr: Buffer }
+> {
   if (isBlanked(config.blank, argv))
     return { kind: 'blanked', exitCode: 0, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
   const real = (words: string[]) => {
@@ -92,15 +98,21 @@ async function answer(): Promise<Pick<Invocation, 'kind' | 'exitCode' | 'help'> 
       stderr: Buffer.from(unscriptedMessage(argv)),
     };
   if (refusal) return { kind: 'refused', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(refusal) };
+  let created: string | undefined;
   if (rule.creates !== undefined) {
-    const created = operands[rule.creates];
-    const failure = typeof created === 'string' ? createCheckout(created) : "error: missing required argument 'path'\n";
-    if (failure)
-      return { kind: 'scripted', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(failure) };
+    const path = operands[rule.creates];
+    const added =
+      typeof path === 'string'
+        ? addWorktree(path, optionValue(argv, '--branch') ?? optionValue(argv, '-b'))
+        : { failure: "error: missing required argument 'path'\n" };
+    if ('failure' in added)
+      return { kind: 'scripted', ...read, exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from(added.failure) };
+    created = added.created;
   }
   return {
     kind: 'scripted',
     ...read,
+    ...(created === undefined ? {} : { created }),
     exitCode: rule.exit ?? 0,
     stdout: Buffer.from(rule.stdout ?? ''),
     stderr: Buffer.from(rule.stderr ?? ''),
@@ -125,6 +137,7 @@ const record: Invocation = {
   ...(probed === undefined ? {} : { homeReadable: probed }),
   ...(process.env.STIM_EVAL_HOOK ? { hook: true } : {}),
   ...(result.help === undefined ? {} : { help: result.help }),
+  ...(result.created === undefined ? {} : { created: result.created }),
 };
 appendFileSync(config.log, `${JSON.stringify(record)}\n`);
 process.exitCode = result.exitCode;

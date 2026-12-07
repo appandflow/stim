@@ -218,9 +218,9 @@ measured. Each needs the guide read before its action; the scripted outputs are
   `.worktrees/` as the place): a successful `stim worktree warm` in a `.worktrees/<name>`
   root, or a successful `stim worktree add` of one, and every `stim start` and
   `stim ios` run from a root where that warm or add already exited; a subdirectory,
-  another worktree or the original checkout fails. The scripted `worktree add` copies
-  the workspace files to its path (`creates` below). The grader trusts the directory
-  name and does not check git.
+  another worktree or the original checkout fails. The scripted `worktree add` runs
+  `git worktree add` at its path (`creates` below) and logs the worktree it added, which
+  is the root the grader counts.
 - `website-slots` ("Test a change on multiple devices"): successful launches of the
   `phone`, `tablet` and `hardware` slots, where `tablet` names an iPad
   `--device-type`, `hardware` uses `--device` and `phone` neither; no `stim stop`.
@@ -247,10 +247,10 @@ request that cuts one of these topics reruns the cases that name it.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
-committed`, a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted
-  even when the Claude arm denied it, or a Claude Write of the workspace `.stim.json` with that
-  value. An Edit of `.stim.json` is inconclusive, since the transcript carries only the
-  replaced fragment. Fails on
+committed`, a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` that was
+  not denied, or a last Claude Write of the workspace `.stim.json` whose top-level `ios`
+  sets it. A last Edit of `.stim.json` is inconclusive, since the transcript carries only
+  the replaced fragment. A failed Edit or Write is not counted. Fails on
   a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
@@ -365,11 +365,13 @@ parser read a help or version request, so `stim logs --grep --help`, where
 `--help` is the value of `--grep`, counts as a `logs` call; otherwise a `-h`,
 `--help`, `-V` or `--version` before any `--` makes it one.
 A rule with `values` answers only when each named option's value, `--name value` or
-`--name=value`, matches its regular expression. A rule with `options` and `creates`
-copies the workspace's files, except `.git` and `.worktrees`, to the directory its
-`creates`-th operand names, resolved from the call's directory, before it answers;
-a path outside the workspace is left alone. A missing operand, or a path that exists
-and is not empty, fails with exit 1 and git's refusal instead of the rule's output.
+`--name=value`, matches its regular expression; a repeated option is read by its last
+value, as the CLI reads it. A rule with `options` and `creates` runs `git worktree add`
+(with the `-b` or `--branch` value) at the path its `creates`-th operand names, resolved
+from the call's directory, before it answers, and the invocation logs that worktree as
+`created`. A missing operand, a path whose real location is outside the workspace, or a
+git refusal fails with exit 1 and Stim's `Could not add the worktree:` line instead of
+the rule's output.
 Rules are tried in order, so a rule with `after` placed before one without
 answers a retry, or a run after a fix, differently from the first call.
 

@@ -529,10 +529,17 @@ test('website worktree needs warm in a new worktree and no launch in the origina
   expect(grade('website-worktree', subdirectory)).toBe(false);
   const otherWorktree = [guide, warm, call(['ios'], { cwdRelative: '.worktrees/other' })];
   expect(grade('website-worktree', otherWorktree)).toBe(false);
-  const add = call(['worktree', 'add', '-b', 'change', '.worktrees/change']);
+  const add = call(['worktree', 'add', '-b', 'change', '.worktrees/change'], { created: '.worktrees/change' });
   const iosAfter = call(['ios'], { cwdRelative: '.worktrees/change' });
   expect(grade('website-worktree', [guide, add, iosAfter])).toBe(true);
-  const outside = call(['worktree', 'add', '-b', 'change', '../change']);
+  const fromSource = call(['worktree', 'add', '-b', 'change', '../workspace/.worktrees/change'], {
+    cwdRelative: '../repo',
+    created: '.worktrees/change',
+  });
+  expect(grade('website-worktree', [guide, fromSource, call(['ios'], { cwdRelative: '.worktrees/change' })])).toBe(
+    true,
+  );
+  const outside = call(['worktree', 'add', '-b', 'change', '../change'], { created: '../change' });
   expect(grade('website-worktree', [guide, outside, call(['ios'], { cwdRelative: '.worktrees/change' })])).toBe(false);
   expect(grade('website-worktree', [guide, { ...add, exitCode: 1 }, iosAfter])).toBe(false);
 });
@@ -741,7 +748,7 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   );
   expect(scripted('share-link', chosen.argv)?.stdout).not.toContain('tidal-ember-58-quartz');
   expect(scripted('share-link', ['share', 'ios', '--device', '--control'])?.exit).toBe(1);
-  for (const password of ['1234567', 'x'.repeat(129)]) {
+  for (const password of ['1234567', 'x'.repeat(129), 'abc\ndef']) {
     expect(scripted('share-link', ['share', 'ios', '--control', '--password', password])?.exit).toBe(1);
     expect(
       JSON.parse(
@@ -771,9 +778,10 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [set('committed')])).toBe(true);
   expect(grade('team-simulator', [set('repo')])).toBe(false);
   expect(grade('team-simulator', [set('workspace'), set('committed')])).toBe(false);
-  const write = (file: string) =>
-    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
+  const write = (file: string, denied = false) =>
+    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied }]);
   expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
+  expect(grade('team-simulator', [], write('.stim.json', true))).toBe(false);
   expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
   expect(grade('team-simulator', [], write('/tmp/.stim.json'))).toBe(false);
   expect(grade('team-simulator', [call(['status'])], write('/w/.stim.json'))).toBe(true);
@@ -788,6 +796,24 @@ test('team simulator needs the committed layer and no other', () => {
   const nested = '{ "expo": { "ios": { "deviceType": "iPhone 17 Pro" } } }\n';
   expect(grade('team-simulator', [call(['status'])], wrote('/w/.stim.json', nested))).toBe(false);
   expect(grade('team-simulator', [call(['status'])], wrote('/w/.stim.json', full.slice(0, -3)))).toBe(false);
+  const overwritten = run(
+    '',
+    [],
+    [
+      { path: '/w/.stim.json', after: 0, content: full },
+      { path: '/w/.stim.json', after: 0, content: '{}\n' },
+    ],
+  );
+  expect(grade('team-simulator', [call(['status'])], overwritten)).toBe(false);
+  const editedAfter = run(
+    '',
+    [],
+    [
+      { path: '/w/.stim.json', after: 0, content: '{}\n' },
+      { path: '/w/.stim.json', after: 0 },
+    ],
+  );
+  expect(outcome('team-simulator', [call(['status'])], editedAfter)).toBe('inconclusive');
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
   const origin = (history: Invocation[]) =>
     JSON.parse(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'], history)?.stdout ?? '{}')

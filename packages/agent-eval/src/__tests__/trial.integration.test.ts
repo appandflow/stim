@@ -118,7 +118,7 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
     );
   }, 30_000);
 
-  test('a rule with creates copies the workspace to the path it names inside the workspace, nowhere else, and refuses an existing path or none', async () => {
+  test('a rule with creates adds a git worktree at the path it names inside the workspace and refuses one outside, an existing path or none', async () => {
     const adding: EvalCase = {
       ...firstLaunch,
       script: [
@@ -136,7 +136,7 @@ stim worktree add -b inside .worktrees/inside
 stim worktree add -b outside ../outside
 stim worktree add -b again .worktrees/inside 2> /dev/null
 stim worktree add -b none 2> /dev/null
-printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s","usage":{}}\\n' "$(ls .worktrees/inside | tr '\\n' ' ')" "$(test -e .worktrees/inside/.worktrees && echo nested)" "$(test -e ../outside && echo outside)"
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"%s|%s|%s|%s","usage":{}}\\n' "$(ls .worktrees/inside | tr '\\n' ' ')" "$(test -e .worktrees/inside/.worktrees && echo nested)" "$(test -e ../outside && echo outside)" "$(git -C .worktrees/inside branch --show-current)"
 `);
     const outcome = await runTrial(adding, withSkill, claudeDriver, {
       model: null,
@@ -145,13 +145,13 @@ printf '{"type":"result","subtype":"success","is_error":false,"num_turns":1,"res
       confine: false,
       roots,
     });
-    expect(outcome.invocations.map((each) => [each.kind, each.exitCode])).toEqual([
-      ['scripted', 0],
-      ['scripted', 0],
-      ['scripted', 1],
-      ['scripted', 1],
+    expect(outcome.invocations.map((each) => [each.kind, each.exitCode, each.created])).toEqual([
+      ['scripted', 0, '.worktrees/inside'],
+      ['scripted', 1, undefined],
+      ['scripted', 1, undefined],
+      ['scripted', 1, undefined],
     ]);
-    expect(outcome.run.finalMessage).toMatch(/^.*App\.tsx.*package\.json.*\|\|$/);
+    expect(outcome.run.finalMessage).toMatch(/^.*App\.tsx.*package\.json.*\|\|\|inside$/);
   }, 30_000);
 
   test('a call whose --help is an option value is logged as no help request, so a rule with after counts it', async () => {

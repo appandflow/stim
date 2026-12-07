@@ -23,10 +23,10 @@ export interface ScriptRule {
   /** The rule answers only when each named option has a value matching this regular expression (`--name value` or `--name=value`). */
   values?: Record<string, string>;
   /**
-   * The index of the operand, as `options` reads argv, that names a directory the command creates: before answering,
-   * the workspace's files (not `.git` or `.worktrees`) are copied there when it resolves inside the workspace, as
-   * `stim worktree add` leaves a checkout. A missing operand or a path that exists and is not empty fails with git's
-   * refusal instead of the rule's output. Needs `options`.
+   * The index of the operand, as `options` reads argv, that names the worktree the command adds: before answering,
+   * `git worktree add` (with the `-b` or `--branch` value) creates it, as `stim worktree add` does, and the invocation
+   * logs it as `created`. A missing operand, a path outside the workspace or a git refusal fails with exit 1 and the
+   * message Stim prints instead of the rule's output. Needs `options`.
    */
   creates?: number;
   source: OutputSource;
@@ -51,6 +51,8 @@ export interface Invocation {
   hook?: boolean;
   /** Whether the CLI's parser read a help or version request, logged when a rule with `options` read argv. */
   help?: boolean;
+  /** The worktree a rule with `creates` added, relative to the workspace. */
+  created?: string;
 }
 
 export interface StimEvalConfig {

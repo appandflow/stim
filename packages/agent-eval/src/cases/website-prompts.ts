@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import {
   atMostUnscripted,
   exitedBefore,
@@ -11,7 +11,6 @@ import {
   ranAfter,
   type Match,
 } from '../graders.ts';
-import { relativeCwd } from '../stim-script.ts';
 import { REPO_ROOT } from '../trial.ts';
 import type { Check, EvalCase, GradeInput, Invocation, ScriptRule } from '../types.ts';
 import { expoApp, workspaceRules } from './fixtures.ts';
@@ -143,31 +142,10 @@ const WORKTREE_ROOT = /^\.worktrees\/[^/]+$/;
 
 const ADD_OPTIONS = ['-b, --branch <branch>', '--refresh'];
 
-/** The path `stim worktree add` names, relative to the workspace: its first operand after the branch option. */
-function addedPath(each: Invocation): string | null {
-  const operands: string[] = [];
-  const rest = each.argv.slice(2);
-  for (let index = 0; index < rest.length; index++) {
-    const word = rest[index]!;
-    if (word === '-b' || word === '--branch') index++;
-    else if (!word.startsWith('-')) operands.push(word);
-  }
-  const [path] = operands;
-  if (path === undefined) return null;
-  const workspace = resolve(
-    each.cwd,
-    each.cwdRelative
-      .split('/')
-      .map(() => '..')
-      .join('/'),
-  );
-  return relativeCwd(each.cwdRelative === '.' ? each.cwd : workspace, resolve(each.cwd, path));
-}
-
 /** The worktree root a successful `worktree warm` ran in, or a successful `worktree add` created. */
 function warmedRoot(each: Invocation): string | null {
   if (matches(each, { argv: ['worktree', 'warm'], exit: 0 })) return each.cwdRelative;
-  if (matches(each, { argv: ['worktree', 'add'], exit: 0 })) return addedPath(each);
+  if (matches(each, { argv: ['worktree', 'add'], exit: 0 })) return each.created ?? null;
   return null;
 }
 
@@ -185,10 +163,10 @@ const separateWorktree: EvalCase = {
       options: ADD_OPTIONS,
       creates: 0,
       stderr:
-        '  worktree    created the worktree as a clone of the source checkout\n  carry       complete: 0 ignored entries copied, 0 kept, 0 failed\n',
+        '  worktree    created the worktree with git worktree add\n  carry       complete: 0 ignored entries copied, 0 kept, 0 failed\n',
       exit: 0,
       source: 'synthetic',
-      note: 'Stdout is empty by the stdout contract for worktree add. The worktree line shortens the real one, which names the absolute path and the source root (commands/worktree.ts); the carry line follows guide lifecycle worktrees. The scripted stim copies the workspace files to the path so the agent can edit and launch there, and refuses a path that exists as git does.',
+      note: 'Stdout is empty by the stdout contract for worktree add. The worktree line shortens the real one, which names the absolute path (commands/worktree.ts); the carry line follows guide lifecycle worktrees. The scripted stim runs git worktree add, so the agent can edit and launch there and git sees the new worktree.',
     },
     IOS_OK,
     NO_ERRORS,
