@@ -1445,7 +1445,7 @@ result as proof instead of requiring an unrelated screenshot.`,
   \`lock        acquired shared (seed current)\`; a refresh needing changes
   reports \`acquired exclusive\` with the reason from its initial check:
 
-    lock        acquired exclusive (fast-forward 2 commits) (waited 12s for stim worktree warm --refresh pid 41233) -- stim guide lifecycle options
+    lock        acquired exclusive (fast-forward 2 commits) (waited 12s for stim worktree warm --refresh pid 41233) -- stim guide lifecycle worktrees
     checkout    janic/wip 2 commits behind origin/janic/wip -> fast-forwarded to 4b81e0c
                 not the default branch (main); worktrees seeded from this copy
                 carry janic/wip's dependencies
@@ -1453,7 +1453,7 @@ result as proof instead of requiring an unrelated screenshot.`,
     pods        source /w/main/apps/mobile: ios/Podfile.lock changed -> pod install (1m12s)
 
   A wait reports how long this caller has waited and names the holder:
-  \`lock        waiting 40s for stim worktree warm --refresh (pid 41233) -- stim guide lifecycle options\`.
+  \`lock        waiting 40s for stim worktree warm --refresh (pid 41233) -- stim guide lifecycle worktrees\`.
 
   \`start\` names the port and the dev server mode on one line
   (\`metro       starting on port 8083 (expo-child, supervisor pid 34856)\`),
@@ -1765,11 +1765,13 @@ result as proof instead of requiring an unrelated screenshot.`,
       summary:
         'cache misses, .fingerprintignore, --plan, cache levels, the key, generated native dirs, install, restart',
       body: () => `WHY A BUILD MISSED THE CACHE
-  The cache line of \`stim ios\` or \`stim android\` names what changed:
+  The cache line of \`stim ios\` or \`stim android\` names what changed. One
+  changed file is named, with the hint below; several group by top directory:
 
+    cache       miss: ios/reports/last-run.json changed -- list it in .fingerprintignore if it is build-irrelevant
     cache       miss: ios/ changed
 
-  Find the changed file without building:
+  Find the changed files without building:
 
     stim ios --plan --json       missReason.changes[].source
     stim status --json           lastBuilds.<platform>.missReason, and the last
@@ -1820,6 +1822,11 @@ WHAT .FINGERPRINTIGNORE IS FOR
   \`pod install\` get one key. It does so only for a checksum that equals the
   sha1 of the pod's file in ios/Pods/Local Podspecs, so any other change to
   the podspec, or to the lock, still changes the key.
+
+  Gitignored signing files count too. When upload keystores,
+  keystore.properties, fastlane-made provisioning profiles or .p8 keys differ
+  per machine, list them here so developers and CI share keys; a listed
+  gitignored file is then no longer sent to build machines.
 
   \`stim doctor\` recomputes the current fingerprint and reports inputs it
   cannot safely evaluate or offload. Its determinism and worktree parity checks
@@ -2736,8 +2743,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   for idle.minutes, the stim-daemon shuts its owned simulators and emulators
   down together with its dev server, in the idle stage (\`guide metro\`, IDLE
   STOP), whether or not a dev server runs. Its build outputs stay unless disk
-  is short on their volume, and go at idle.dormantDays or when all
-  workspaces' outputs together pass maintenance.workspaceOutputsMaxGb. A device stays booted while it is
+  is short on their volume, and go at idle.dormantDays, in the age sweep once
+  unused for maintenance.olderThanDays, or when all workspaces' outputs
+  together pass maintenance.workspaceOutputsMaxGb. A device stays booted while it is
   driven, locked or leased, while a build runs in its workspace, while a web
   share of its workspace is live (\`guide share\`), and while its activity is
   unknown. Activity is the workspace's Stim commands and native

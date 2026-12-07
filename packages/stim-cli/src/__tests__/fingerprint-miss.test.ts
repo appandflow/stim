@@ -42,6 +42,18 @@ describe('the miss explanation of the own key', () => {
     expect(JSON.stringify(reason)).not.toContain('"b"');
   });
 
+  test.each([
+    [
+      'one changed file by name, with the .fingerprintignore hint',
+      ['ios/App/Info.plist'],
+      'ios/App/Info.plist changed -- list it in .fingerprintignore if it is build-irrelevant',
+    ],
+    ['two changed files by their directory', ['ios/App/Info.plist', 'ios/App/AppDelegate.swift'], 'ios/ changed'],
+  ])('names %s', (_case, changed, summary) => {
+    const after = before.map((input) => (changed.includes(input.name) ? { ...input, hash: 'b' } : input));
+    expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: before }, after).summary).toBe(summary);
+  });
+
   test('an added install scripts row reads as a package.json scripts change', () => {
     const reason = explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: before }, [
       ...before,

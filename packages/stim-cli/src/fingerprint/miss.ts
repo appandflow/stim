@@ -186,10 +186,15 @@ function missReasonFromChanges({
     .toSorted((a, b) => CATEGORY_RANK[a.category] - CATEGORY_RANK[b.category] || a.index - b.index);
   const labels = [...new Set(described.map((entry) => entry.label))];
   const more = labels.length > 1 ? ` (+${labels.length - 1} more)` : '';
+  const [only] = changes;
+  const summary =
+    changes.length === 1 && only?.kind === 'file'
+      ? `${only.name} ${only.change} -- list it in .fingerprintignore if it is build-irrelevant`
+      : `${labels[0]}${more}`;
   return {
     ...base,
     kind: 'changed',
-    summary: `${prefix}${labels[0]}${more}`,
+    summary: `${prefix}${summary}`,
     changes: described
       .slice(0, MISS_CHANGE_CAP)
       .map(({ change, category }): BuildMissChange => ({ source: change.name, change: change.change, category })),

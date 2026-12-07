@@ -208,5 +208,5 @@ what automatic cleanup deletes at each and the settings that change it. Run
 `stim logs --source gc` to see what cleanup removed.
 
 The agent gets the full cache, fingerprint and cleanup rules from
-`stim guide lifecycle builds`, `stim guide lifecycle budget` and
+`stim guide lifecycle build-setup`, `stim guide lifecycle budget` and
 `stim guide cleanup`.

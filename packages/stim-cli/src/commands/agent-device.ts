@@ -835,7 +835,10 @@ async function execute(
   let exit = await spawnAgentDevice(invocation, args, env, { tee, capture: reopen !== null }, onStdout);
   if (reopen && lostSession(exit)) {
     console.error(
-      phaseLine('agent-device', `the host no longer holds this agent-device session; opening ${reopen[1]} again`),
+      phaseLine(
+        'agent-device',
+        `the host no longer holds this agent-device session; opening ${reopen[1]} again and retrying on the reopened app; take a fresh snapshot before more gestures`,
+      ),
     );
     const opened = await spawnAgentDevice(invocation, reopen, env, { capture: true });
     if (opened.code === 0) exit = await spawnAgentDevice(invocation, args, env, { capture: true });

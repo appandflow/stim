@@ -35,6 +35,7 @@ import { STIM_DESKTOP_INSTALLED, workspaceLinkLine } from '../devices/stim-deskt
 import TOPICS from '../guide/index.ts';
 import { TUTORIAL_STEPS } from '../guide/tutorial-data.ts';
 import { detectTutorial } from '../workspace/project.ts';
+import { settingsGuide } from '../workspace/settings.ts';
 import webCommand from '../commands/web.ts';
 import macosCommand from '../commands/macos.ts';
 import { buildReport } from '../engine/build-progress.ts';
@@ -372,6 +373,14 @@ test('the settings topic and its sections document every registered setting and 
   const body = renderSettings();
   const names = SETTINGS.flatMap((setting) => (setting.env ? [setting.key, setting.env] : [setting.key]));
   expect(names.filter((name) => !body.includes(name))).toEqual([]);
+});
+
+test('the settings section a remedy names for each setting documents that setting', () => {
+  const missing = SETTINGS.filter((setting) => {
+    const section = settingsGuide(setting.key).split(' ')[3];
+    return !section || !renderSection('settings', section)?.includes(setting.key);
+  });
+  expect(missing.map((setting) => setting.key)).toEqual([]);
 });
 
 test('the share topic documents every share setting and the default proxy port', () => {
@@ -771,7 +780,7 @@ test('access ticket guidance routes agents to settings and reserves setup for a 
     expect(body).toContain(env);
     expect(body).toMatch(/Agents never set/i);
     expect(body).toContain('stim setup');
-    expect(body).toMatch(/never approve (?:access )?requests|or approve requests/);
+    expect(body).toMatch(/never\s+approve (?:access )?requests/);
   }
   expect(renderTopic('agent')).toContain('stim guide settings');
 });

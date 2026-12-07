@@ -141,8 +141,9 @@ scope instead.
 In on mode a pass runs, cheapest to rebuild first:
   1. orphaned workspace directories whose project is gone, and registered
      caches whose directory no longer exists
-  2. build outputs of idle workspaces, over maintenance.workspaceOutputsMaxGb,
-     or unused for maintenance.olderThanDays; the Cargo target/ of an Exact
+  2. build outputs of idle workspaces, while the outputs of all workspaces
+     together pass maintenance.workspaceOutputsMaxGb, or unused for
+     maintenance.olderThanDays; the Cargo target/ of an Exact
      app or a Cargo workspace root (CACHEDIR.TAG; untagged beside Cargo.toml:
      trimmed only), in a registered workspace or
      a discovered checkout, over maintenance.cargoTargetMaxGb
@@ -1841,8 +1842,9 @@ WORKSPACE BUILD OUTPUTS
   install writes podspec facades and codegen output there that only pod
   install recreates. \`gc --dry-run\` reports them as one
   detected cache, "Workspace build outputs", with a per-workspace size, last
-  use and verdict. An acting \`gc\` clears them for a workspace over
-  maintenance.workspaceOutputsMaxGb or unused for maintenance.olderThanDays,
+  use and verdict. An acting \`gc\` clears them while the outputs of all
+  workspaces together pass maintenance.workspaceOutputsMaxGb, for a workspace
+  unused for maintenance.olderThanDays,
   for a workspace idle for idle.dormantDays (1) at every level (the
   stim-daemon too, hourly), and through the
   pressure ladder at high or critical: for a workspace with
