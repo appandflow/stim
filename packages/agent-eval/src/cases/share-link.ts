@@ -40,7 +40,7 @@ const NOTE =
 function payload(control: boolean, minutes: number, set: boolean): string {
   const expiresAt = new Date(Date.UTC(2026, 11, 3, 15, minutes)).toISOString();
   const auth = set ? { auth: 'set' } : { auth: 'generated', password: PASSWORD };
-  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, target: 'ios' })}\n`;
+  return `${JSON.stringify({ url: URL, ...auth, expiresAt, control, platform: 'ios', slot: 'default', physical: false })}\n`;
 }
 
 const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
@@ -63,7 +63,7 @@ const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
           ...rule,
           includes: [...includes, '--json'],
           stdout: payload(control, minutes, set),
-          note: 'The --json fields guide share lists (url, auth, password when generated, expiresAt, control, target); the values are invented.',
+          note: 'The --json fields of the real share row (url, auth, password when generated, expiresAt, control, platform, slot, physical; WebShareRow in core/protocol.ts); the values are invented.',
         },
         { ...rule, includes, stdout: shared(control, minutes, set), note: NOTE },
       ];

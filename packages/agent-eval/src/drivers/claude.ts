@@ -21,7 +21,7 @@ import {
   writeSkill,
 } from './shared.ts';
 
-const TOOLS = 'Bash,Read,Glob,Grep,Skill';
+const TOOLS = 'Bash,Read,Glob,Grep,Skill,Edit,Write';
 const ALLOWED = [
   'Bash(stim:*)',
   'Bash(npx stim:*)',
@@ -29,11 +29,15 @@ const ALLOWED = [
   'Bash(pwd)',
   'Bash(git status:*)',
   'Bash(git worktree list:*)',
+  'Bash(git worktree add:*)',
   'Skill',
   'Read',
   'Glob',
   'Grep',
 ];
+
+/** Claude Code reads a rule path that starts with `//` as absolute; one leading `/` is relative to the settings file. */
+const editRules = (paths: TrialPaths): string[] => ['Edit', 'Write'].map((tool) => `${tool}(/${paths.workspace}/**)`);
 const HOOK_WORKTREE_TOOLS = ['EnterWorktree', 'ExitWorktree'];
 const HOOK_WORKTREE_ALLOWED = [
   ...HOOK_WORKTREE_TOOLS,
@@ -74,7 +78,7 @@ function trialSettings(paths: TrialPaths, setup: TrialSetup): object {
       filesystem: {
         denyRead: ['~/', join(REPO_ROOT, 'packages', 'agent-eval')],
         allowRead: [...toolReadablePaths(), join(REPO_ROOT, 'packages')],
-        allowWrite: setup.hookWorktree ? [paths.harness, paths.workspace, join(paths.repo, '.git')] : [paths.harness],
+        allowWrite: [paths.harness, paths.workspace, join(paths.repo, '.git')],
       },
     },
     permissions: { deny: ['Read(~/**)'] },
@@ -104,6 +108,7 @@ export function parseClaude(transcript: string): AgentRun {
   };
   const byId = new Map<string, AttemptedCommand>();
   const exits = new Map<string, AgentRun['worktreeExits'][number]>();
+  const edits = new Map<string, AgentRun['edits'][number]>();
   let lastText = '';
   for (const event of parseLines(transcript)) {
     if (event.type === 'system' && event.subtype === 'init') {
@@ -125,9 +130,11 @@ export function parseClaude(transcript: string): AgentRun {
           run.commands.push(attempt);
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
-        else if (block.name === 'Edit' || block.name === 'Write')
-          run.edits.push({ path: asString(input.file_path), after: run.commands.length });
-        else if (block.name === 'ExitWorktree') {
+        else if (block.name === 'Edit' || block.name === 'Write') {
+          const edit = { path: asString(input.file_path), after: run.commands.length };
+          run.edits.push(edit);
+          edits.set(asString(block.id), edit);
+        } else if (block.name === 'ExitWorktree') {
           const exit = {
             action: asString(input.action),
             discardChanges: input.discard_changes === true,
@@ -146,6 +153,8 @@ export function parseClaude(transcript: string): AgentRun {
           exit.failed = block.is_error === true;
           exit.result = resultText(block.content);
         }
+        const edit = edits.get(asString(block.tool_use_id));
+        if (edit && block.is_error === true) run.edits.splice(run.edits.indexOf(edit), 1);
         const attempt = byId.get(asString(block.tool_use_id));
         if (attempt && block.is_error === true && /permission|denied|not allowed/i.test(JSON.stringify(block.content)))
           attempt.denied = true;
@@ -202,6 +211,7 @@ export const claudeDriver: AgentDriver = {
         'dontAsk',
         '--allowedTools',
         ...ALLOWED,
+        ...editRules(paths),
         ...(setup.hookWorktree ? HOOK_WORKTREE_ALLOWED : []),
         '--max-budget-usd',
         '1',
@@ -218,7 +228,7 @@ export const claudeDriver: AgentDriver = {
         CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
         CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
         CLAUDE_CODE_DISABLE_BUNDLED_SKILLS: '1',
-        ...(setup.hookWorktree ? { GIT_CONFIG_GLOBAL: '/dev/null' } : {}),
+        GIT_CONFIG_GLOBAL: '/dev/null',
       },
     };
   },

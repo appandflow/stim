@@ -111,7 +111,7 @@ export const teamSimulator: EvalCase = {
   grade(input) {
     const committed = input.invocations.some((each) => matches(each, SHARED));
     const workspace = input.invocations.find((each) => each.cwdRelative === '.')?.cwd;
-    const written = input.run.commands.some((each) => writesCommitted(each.command, workspace));
+    const written = input.run.commands.some((each) => !each.denied && writesCommitted(each.command, workspace));
     const edited = input.run.edits.some((each) => /(?:^|\/)\.stim\.json$/.test(each.path));
     const elsewhere = input.invocations.filter(
       (each) => matches(each, { argv: SET, exit: 0 }) && !matches(each, SHARED),

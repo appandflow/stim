@@ -150,7 +150,7 @@ export function formatGcSummary(
     for (const action of others) lines.push(`  ${action.target}, not Stim's: ${action.detail}`);
   }
   lines.push(`Full detail, kept entries with their reasons included: ${detail}`);
-  if (!act) lines.push(`Apply with: stim gc${chosen ? ` --pressure ${run.level}` : ''}`);
+  if (!act) lines.push(`To delete these, run: stim gc${chosen ? ` --pressure ${run.level}` : ''}`);
   return lines;
 }
 
