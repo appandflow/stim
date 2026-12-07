@@ -109,7 +109,13 @@ function workspaceEntries(): string[] {
   try {
     return readdirSync(root)
       .map((name) => join(root, name))
-      .filter((path) => !lstatSync(path, { throwIfNoEntry: false })?.isFile());
+      .filter((path) => {
+        try {
+          return !lstatSync(path, { throwIfNoEntry: false })?.isFile();
+        } catch {
+          return true;
+        }
+      });
   } catch {
     return [];
   }

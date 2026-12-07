@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -200,6 +201,21 @@ test('a dev server that holds its Metro claim through a linked workspace folder 
   releaseClaim(metro);
   expect(moved().map((rename) => rename.from)).toEqual([join(home, 'metro-cache')]);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a workspace folder Stim cannot look into keeps the Metro cache, since its claim is unresolved',
+  () => {
+    oldFolder(join(home, 'metro-cache'));
+    const workspaces = join(home, 'workspaces');
+    chmodSync(workspaces, 0o644);
+    try {
+      expect(moved()).toEqual([]);
+    } finally {
+      chmodSync(workspaces, 0o755);
+    }
+    expect(existsSync(join(home, 'metro-cache'))).toBe(true);
+  },
+);
 
 test('a running build keeps ccache, which no build claims, under its old name', () => {
   const ccache = oldFolder(join(home, 'ccache'));
