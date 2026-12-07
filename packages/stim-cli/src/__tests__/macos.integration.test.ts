@@ -1581,7 +1581,7 @@ describe('macOS build placement and promotion', () => {
     await expect(build({ buildMachine: 'remote-only' })).rejects.toMatchObject({
       code: 'STIM_OFFLOAD_REFUSED',
       remedy:
-        '`stim logs --source build` shows the build output from studio. Fix what it reports, then run the same command again, or rerun with --remote-build local.',
+        'Fix what the message reports, or what `stim logs --source build` shows from studio when the build wrote output there, then run the same command again, or rerun with --remote-build local.',
     });
     expect(localBuilds).toBe(0);
   });

@@ -945,7 +945,7 @@ it('a worker prebuild failure points at its relayed output instead of build appr
 it('a worker build failure or prebuild refusal gets its own remedy, and transport or fingerprint failures do not', () => {
   expect(
     workerBuildFailedRemedy('build-mac', workerFailureReason('exact-build-failed', 'production updater')),
-  ).toContain('`stim logs --source build` shows the build output from build-mac.');
+  ).toContain('`stim logs --source build` shows from build-mac');
   expect(workerBuildFailedRemedy('build-mac', workerFailureReason('prebuild-refused', 'ios/ is tracked.'))).toBe(
     'Make the change the message from build-mac names, then run the same command again, or rerun with --remote-build local.',
   );

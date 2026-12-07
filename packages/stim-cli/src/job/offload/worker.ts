@@ -1716,7 +1716,9 @@ async function compileNativeIos(job: WorkerJob, root: string, log: NdjsonWriter,
     }
     return { ok: false, code: 'native-build-failed', message: (error as Error).message };
   } finally {
-    if (existsSync(logFile)) for (const record of parseNdjsonText(readFileSync(logFile, 'utf8'))) log.write(record);
+    if (existsSync(logFile))
+      for (const record of parseNdjsonText(readFileSync(logFile, 'utf8')))
+        if (record.src !== 'placement') log.write(record);
   }
 }
 
@@ -1822,7 +1824,9 @@ async function compileNativeAndroid(job: WorkerJob, root: string, log: NdjsonWri
     };
   } finally {
     cancelCleanups.delete(stop);
-    if (existsSync(logFile)) for (const record of parseNdjsonText(readFileSync(logFile, 'utf8'))) log.write(record);
+    if (existsSync(logFile))
+      for (const record of parseNdjsonText(readFileSync(logFile, 'utf8')))
+        if (record.src !== 'placement') log.write(record);
   }
 }
 

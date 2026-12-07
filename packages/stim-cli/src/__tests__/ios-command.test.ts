@@ -10458,7 +10458,7 @@ describe('strict remote machine selection', () => {
       reason: workerFailureReason('STIM_BUILD_FAILED', "Cannot find 'Foo' in scope"),
     });
     const remedy =
-      '`stim logs --source build` shows the build output from mini. Fix what it reports, then run the same command again, or rerun with --remote-build local.';
+      'Fix what the message reports, or what `stim logs --source build` shows from mini when the build wrote output there, then run the same command again, or rerun with --remote-build local.';
     for (const remoteBuild of ['mini', 'remote-only']) {
       const failure = parseFirst((await run({ remoteBuild, json: true })).logs);
       expect(failure).toMatchObject({ code: 'STIM_OFFLOAD_REFUSED', remedy });

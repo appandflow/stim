@@ -8432,7 +8432,7 @@ describe('strict remote machine selection', () => {
     offload.mockResolvedValue({ ok: false, machine: 'mini', reason: 'STIM_BUILD_FAILED: Unresolved reference: foo' });
     const result = await harness({ buildMachine: 'mini', build: vi.fn<() => never>() }).run();
     expect(result.error?.remedy).toBe(
-      '`stim logs --source build` shows the build output from mini. Fix what it reports, then run the same command again, or rerun with --remote-build local.',
+      'Fix what the message reports, or what `stim logs --source build` shows from mini when the build wrote output there, then run the same command again, or rerun with --remote-build local.',
     );
   });
 

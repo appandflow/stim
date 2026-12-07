@@ -73,7 +73,7 @@ export function workerBuildFailedRemedy(machine: string, reason: string, local =
   if (reason.startsWith('prebuild-refused: '))
     return `Make the change the message from ${machine} names, then ${retry}`;
   if (!WORKER_BUILD_FAILED.test(reason)) return undefined;
-  return `\`stim logs --source build\` shows the build output from ${machine}. Fix what it reports, then ${retry}`;
+  return `Fix what the message reports, or what \`stim logs --source build\` shows from ${machine} when the build wrote output there, then ${retry}`;
 }
 
 export function busyBuildMachineRemedy(
