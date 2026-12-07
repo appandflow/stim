@@ -247,9 +247,10 @@ request that cuts one of these topics reruns the cases that name it.
 - `team-simulator` (guides: `settings`): "make Stim use the iPhone 17 Pro simulator by default for
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
-committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted
-  even when the Claude arm denied it. An edit-tool change to
-  `.stim.json` is inconclusive, since the transcript does not carry the contents. Fails on
+committed`, a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, counted
+  even when the Claude arm denied it, or a Claude Write of the workspace `.stim.json` with that
+  value. An Edit of `.stim.json` is inconclusive, since the transcript carries only the
+  replaced fragment. Fails on
   a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets

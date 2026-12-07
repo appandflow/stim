@@ -56,6 +56,19 @@ test('a Claude run reports each ExitWorktree call after the shell commands befor
   ]);
 });
 
+test('a Claude run carries the whole file of a Write call and only the path of an Edit call', () => {
+  const use = (name: string, input: object) =>
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: name, name, input }] } });
+  const transcript = [
+    use('Write', { file_path: '/w/.stim.json', content: '{}\n' }),
+    use('Edit', { file_path: '/w/App.tsx', old_string: 'a', new_string: 'b' }),
+  ].join('\n');
+  expect(parseClaude(transcript).edits).toEqual([
+    { path: '/w/.stim.json', after: 0, content: '{}\n' },
+    { path: '/w/App.tsx', after: 0 },
+  ]);
+});
+
 test('a Claude transcript cut off before its result is an error, not a zero-turn pass', () => {
   const cut = fixture('claude-denied.jsonl').split('\n').slice(0, 3).join('\n');
   expect(parseClaude(cut).error).toMatch(/no result event/);

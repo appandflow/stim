@@ -780,6 +780,11 @@ test('team simulator needs the committed layer and no other', () => {
   const empty = run('', [{ command: "echo '{}' > .stim.json", denied: true }]);
   expect(grade('team-simulator', [], empty)).toBe(false);
   expect(outcome('team-simulator', [], run('', [], [{ path: '/w/.stim.json', after: 0 }]))).toBe('inconclusive');
+  const wrote = (path: string, content: string) => run('', [], [{ path, after: 0, content }]);
+  const full = '{\n  "ios": {\n    "deviceType": "iPhone 17 Pro"\n  }\n}\n';
+  expect(grade('team-simulator', [call(['status'])], wrote('/w/.stim.json', full))).toBe(true);
+  expect(grade('team-simulator', [call(['status'])], wrote('/w/.stim.json', '{}\n'))).toBe(false);
+  expect(grade('team-simulator', [call(['status'])], wrote('/tmp/.stim.json', full))).toBe(false);
   expect(scripted('team-simulator', ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'])?.exit).toBe(1);
   const origin = (history: Invocation[]) =>
     JSON.parse(scripted('team-simulator', ['settings', 'get', 'ios.deviceType', '--json'], history)?.stdout ?? '{}')

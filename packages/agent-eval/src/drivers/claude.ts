@@ -129,8 +129,13 @@ export function parseClaude(transcript: string): AgentRun {
           run.commands.push(attempt);
           byId.set(asString(block.id), attempt);
         } else if (block.name === 'Skill') run.skills.push(asString(input.skill));
-        else if (block.name === 'Edit' || block.name === 'Write')
-          run.edits.push({ path: asString(input.file_path), after: run.commands.length });
+        else if (block.name === 'Edit') run.edits.push({ path: asString(input.file_path), after: run.commands.length });
+        else if (block.name === 'Write')
+          run.edits.push({
+            path: asString(input.file_path),
+            after: run.commands.length,
+            content: asString(input.content),
+          });
         else if (block.name === 'ExitWorktree') {
           const exit = {
             action: asString(input.action),

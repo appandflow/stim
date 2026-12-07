@@ -70,6 +70,8 @@ export interface AttemptedCommand {
 interface FileEdit {
   path: string;
   after: number;
+  /** The whole file a Write call wrote; absent for a partial edit. */
+  content?: string;
 }
 
 interface WorktreeExit {
