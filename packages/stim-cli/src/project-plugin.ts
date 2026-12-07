@@ -216,7 +216,7 @@ export interface ProjectPluginCache {
   inHome: readonly string[];
   /** What the report calls it, one line. */
   label: string;
-  /** What the report adds after the command that clears it, one line. */
+  /** What the report adds before the command that clears it, one line. */
   note: string;
 }
 

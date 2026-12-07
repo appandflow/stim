@@ -37,6 +37,7 @@ export interface ReportedCache {
   label: string;
   path: string;
   command: string;
+  note?: string;
 }
 
 export interface ToolCachePlan {
@@ -425,7 +426,7 @@ export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
   for (const cache of projectOutputs().flatMap(({ caches }) => caches)) {
     const path = join(homedir(), ...cache.inHome);
     if (existsSync(path) && !reported.some((each) => each.path === path))
-      reported.push({ label: cache.label, path, command: `rm -rf ${shellQuoted(path)} ${cache.note}` });
+      reported.push({ label: cache.label, path, command: `rm -rf ${shellQuoted(path)}`, note: cache.note });
   }
   return reported;
 }
