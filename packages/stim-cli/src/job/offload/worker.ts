@@ -790,10 +790,11 @@ function useXcodeNode(iosDir: string): void {
 
 /**
  * Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. When the
- * patches or install scripts of this app differ from those recorded for it at the last completed install, the
- * `node_modules` of the install folder and of each recorded app are removed first: an install over the old tree
- * neither undoes a removed patch nor always reruns an edited script. An app the record does not know yet is recorded
- * as it is, so a tree that was already stale before the record existed is not cleaned.
+ * patches or install scripts of this app or of its install folder differ from those recorded at the last completed
+ * install, or the record is unreadable, the `node_modules` of the install folder and of each recorded app are removed
+ * first: an install over the old tree neither undoes a removed patch nor always reruns an edited script. An app the
+ * record does not know yet is recorded as it is, so a tree that was already stale before the record existed is not
+ * cleaned.
  */
 async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src: string): Promise<void> {
   const app = relative(src, realpathSync(join(src, job.project)));
@@ -805,42 +806,46 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src:
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
   const root = realpathSync(src);
   const installDir = realpathSync(join(src, install.dir));
-  const rowsOf = (project: string): string | null => {
+  const rowsOf = (project: string): [string, string | null] => {
     const dir = join(src, project);
     const real = existsSync(dir) ? realpathSync(dir) : null;
-    return real && within(real, root) ? installRows({ project: real, install: installDir }) : null;
+    return [project, real && within(real, root) ? installRows({ project: real, install: installDir }) : null];
   };
   let recorded: Record<string, string> = {};
-  try {
-    recorded = JSON.parse(readFileSync(record, 'utf8'));
-  } catch {}
-  const rows = rowsOf(app);
-  const tree = existsSync(join(src, install.dir, 'node_modules'));
-  const clean = tree && app in recorded && recorded[app] !== rows;
+  let unreadable = false;
+  if (existsSync(record))
+    try {
+      recorded = JSON.parse(readFileSync(record, 'utf8'));
+    } catch {
+      unreadable = true;
+    }
+  const current = [...new Set([relative(src, installDir), app])].map(rowsOf);
+  const tree = existsSync(join(installDir, 'node_modules'));
+  const clean = tree && (unreadable || current.some(([key, rows]) => key in recorded && recorded[key] !== rows));
   const save = (entries: [string, string | null][], base: Record<string, string>) => {
     const next = { ...base };
-    for (const [each, value] of entries)
-      if (value === null) delete next[each];
-      else next[each] = value;
-    writeFileSync(record, JSON.stringify(next));
+    for (const [key, rows] of entries)
+      if (rows === null) delete next[key];
+      else next[key] = rows;
+    writeFileSync(`${record}.tmp`, JSON.stringify(next));
+    renameSync(`${record}.tmp`, record);
   };
   if (!clean && reusableDependencies(job.area, job.project, lockfile)) {
-    if (!(app in recorded)) save([[app, rows]], recorded);
+    const unknown = current.filter(([key]) => !(key in recorded));
+    if (unknown.length > 0) save(unknown, recorded);
     return installed();
   }
   rmSync(marker, { force: true });
   const fresh = clean || !tree;
-  const before = (fresh ? [...new Set([...Object.keys(recorded), app])] : [app]).map(
-    (each): [string, string | null] => [each, rowsOf(each)],
-  );
+  const before = fresh ? [...new Set([...Object.keys(recorded), ...current.map(([key]) => key)])].map(rowsOf) : current;
   note(
     'deps',
     `${clean ? 'clean ' : ''}${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`,
   );
   if (clean) {
     rmSync(join(installDir, 'node_modules'), { recursive: true, force: true });
-    for (const [each, value] of before)
-      if (value !== null) rmSync(join(src, each, 'node_modules'), { recursive: true, force: true });
+    for (const [key, rows] of before)
+      if (rows !== null) rmSync(join(src, key, 'node_modules'), { recursive: true, force: true });
   }
   const child = getExecutor().spawn(command, args, {
     cwd: join(src, install.dir),
@@ -858,9 +863,12 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src:
     child.on('error', reject);
     child.on('exit', resolve);
   });
-  if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(marker, digest);
+  if (code !== 0) {
+    if (clean) rmSync(join(installDir, 'node_modules'), { recursive: true, force: true });
+    throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
+  }
   save(before, fresh ? {} : recorded);
+  writeFileSync(marker, digest);
   installed();
 }
 

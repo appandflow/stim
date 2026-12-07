@@ -128,3 +128,24 @@ test.skipIf(process.platform === 'win32')(
     expect(installs()).toHaveLength(2);
   },
 );
+
+test.skipIf(process.platform === 'win32')(
+  'an edited patch at the install root reinstalls from an empty tree for an app the worker has not built yet',
+  async () => {
+    const files = (patch: string) => ({
+      'yarn.lock': 'lock',
+      'package.json': JSON.stringify({
+        private: true,
+        workspaces: ['apps/*'],
+        scripts: { postinstall: 'patch-package' },
+      }),
+      'patches/dep+1.0.0.patch': patch,
+      'apps/a/package.json': JSON.stringify({ name: 'a' }),
+      'apps/b/package.json': JSON.stringify({ name: 'b' }),
+    });
+    await testJob(files('patch 1'), 'apps/a');
+    await testJob(files('patch 2'), 'apps/b');
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+  },
+);
