@@ -669,7 +669,10 @@ test('a failed toolchain probe reports the first failing probe in order once eve
   setExecutor(
     makeExecutor({
       runFileAsync: (file, args, options) => {
-        if (file === 'xcrun') return Promise.reject(new Error(`no ${args[0]}`));
+        if (file === 'xcrun')
+          return new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`no ${args[0]}`)), args[0] === 'swift' ? 100 : 0),
+          );
         return executor.runFileAsync(process.execPath, ['-e', 'setTimeout(() => console.log("Tool identity"), 300)'], {
           ...options,
           onSpawn(spawned) {
