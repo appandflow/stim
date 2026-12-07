@@ -80,7 +80,7 @@ function fixture(missing = false) {
 
 const record = (msg: string): NdjsonRecord => ({ ts: 1, src: 'agent', level: 'info', msg });
 
-test('file bursts, claims, workspace action changes and the Argent call log wake the reader; unrelated state writes do not', async () => {
+test('file bursts, claims, workspace action changes and the Argent call log wake the reader; unrelated writes do not', async () => {
   const state = fixture();
   await vi.advanceTimersByTimeAsync(500);
   state.read.mockClear();
@@ -107,6 +107,9 @@ test('file bursts, claims, workspace action changes and the Argent call log wake
   watches.callbacks.get(scoped)?.('change', 'sessions/demo/events.ndjson');
   await vi.advanceTimersByTimeAsync(500);
   state.pending.push(record('argent call'));
+  watches.callbacks.get(join(home, '.argent'))?.('change', 'tool-server-events.jsonl');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(state.output.map((item) => item.msg)).not.toContain('argent call');
   watches.callbacks.get(join(home, '.argent'))?.('change', 'mcp-calls.log');
   await vi.advanceTimersByTimeAsync(500);
   expect(state.output.map((item) => item.msg)).toEqual(['action', 'new claim', 'scoped action', 'argent call']);

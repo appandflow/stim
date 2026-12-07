@@ -209,7 +209,7 @@ describe('Argent MCP call log', () => {
     appendFileSync(file, lines.map((line) => `${line}\n`).join(''));
   };
 
-  test('completed calls on workspace simulators become agent records without arguments, results or error text', async () => {
+  test('calls on workspace simulators become agent records at their start, without arguments or results', async () => {
     append(
       join(home, 'argent-home', 'mcp-calls.log'),
       called(0, 'gesture-tap', { udid: ARGENT_SIM.toLowerCase(), x: 0.5, y: 0.5 }),
@@ -218,11 +218,9 @@ describe('Argent MCP call log', () => {
       called(100, 'keyboard', { udid: 'OTHER-SIMULATOR', text: 'secret' }),
       result(120, 100, 'keyboard'),
       called(200, 'open-url', { device_id: ARGENT_SIM, url: 'app://secret' }),
-      result(260, 200, 'open-url', { isError: true, error: 'Cannot open app://secret\nstack' }),
+      result(260, 200, 'open-url', { isError: true, error: 'Cannot open app://secret' }),
       called(300, 'list-devices', {}),
-      result(310, 300, 'list-devices'),
       called(400, 'launch-app', { device_id: 'emulator-5554', bundleId: 'com.example' }),
-      result(450, 400, 'launch-app'),
     );
     const reader = createAsyncAgentActionReader({
       targets: [ios, android],
@@ -230,80 +228,38 @@ describe('Argent MCP call log', () => {
       env: { ARGENT_HOME_DIR: join(home, 'argent-home') },
       startOf: live,
     });
-    const base = { src: 'agent', platform: 'ios', deviceId: ARGENT_SIM };
+    const base = { src: 'agent', level: 'info', event: 'agent_action', platform: 'ios', deviceId: ARGENT_SIM };
     expect(await reader()).toEqual([
-      {
-        ...base,
-        ts: T0 + 40,
-        startedAt: T0,
-        level: 'info',
-        msg: 'argent gesture-tap',
-        event: 'agent_action',
-        command: 'gesture-tap',
-      },
-      {
-        ...base,
-        ts: T0 + 260,
-        startedAt: T0 + 200,
-        level: 'error',
-        msg: 'argent open-url failed',
-        event: 'agent_failed',
-        command: 'open-url',
-      },
+      { ...base, ts: T0, msg: 'argent gesture-tap', command: 'gesture-tap' },
+      { ...base, ts: T0 + 200, msg: 'argent open-url', command: 'open-url' },
     ]);
   });
 
-  test('a result is attributed only when no call of the same tool on another device could own it', async () => {
-    const other: AgentTarget = { platform: 'ios', id: 'C0FFEE00-0000-4000-8000-000000000000', slot: 'tablet' };
-    append(
-      join(home, '.argent', 'mcp-calls.log'),
-      called(0, 'describe', { udid: ARGENT_SIM }),
-      called(1000, 'describe', { udid: other.id }),
-      result(1030, 1000, 'describe'),
-      result(1500, 0, 'describe', { isError: true, error: 'timed out' }),
-      called(2000, 'screenshot', { udid: ARGENT_SIM }),
-      called(2005, 'screenshot', { udid: other.id }),
-      called(2010, 'screenshot', { udid: ARGENT_SIM }),
-      result(2050, 2000, 'screenshot'),
-      result(2060, 2005, 'screenshot'),
-      result(2070, 2010, 'screenshot'),
-      called(3000, 'gesture-tap', { udid: ARGENT_SIM }),
-      called(3001, 'gesture-tap', { udid: other.id }),
-      result(3020, 3000, 'gesture-tap'),
-      result(3030, 3000, 'gesture-tap'),
-    );
-    expect((await read([ios, other])).map((record) => [record.deviceId, record.level])).toEqual([
-      [other.id, 'info'],
-      [ARGENT_SIM, 'error'],
-    ]);
-  });
-
-  test('tail keeps the newest results by time, and a log too long to spread is still read', async () => {
+  test('sinceTs and tail select by call time when calls land out of order', async () => {
     const log = join(home, '.argent', 'mcp-calls.log');
     append(
       log,
-      called(0, 'gesture-tap', { udid: ARGENT_SIM }),
-      called(10, 'describe', { udid: ARGENT_SIM }),
-      result(20, 10, 'describe'),
-      result(15, 0, 'gesture-tap'),
+      called(0, 'describe', { udid: ARGENT_SIM }),
+      called(20, 'gesture-tap', { udid: ARGENT_SIM }),
+      called(10, 'screenshot', { udid: ARGENT_SIM }),
     );
-    appendFileSync(log, '{}\n'.repeat(150_000));
-    const reader = createAsyncAgentActionReader({ targets: [ios], home, startOf: live });
-    expect((await reader({ tail: 1, matches: () => true })).map((record) => record.command)).toEqual(['describe']);
+    const reader = createAsyncAgentActionReader({ targets: [ios], home, sinceTs: T0 + 5, startOf: live });
+    expect((await reader({ tail: 1, matches: () => true })).map((record) => record.command)).toEqual(['gesture-tap']);
+    append(log, called(30, 'describe', { udid: ARGENT_SIM }));
     expect(await reader({ tail: 0, matches: () => true })).toEqual([]);
   });
 
-  test('later reads return only new calls, finishing a log Argent rotated to mcp-calls.log.1', async () => {
+  test('the first read includes the rotated log, and later reads finish a log Argent rotated', async () => {
     const log = join(home, '.argent', 'mcp-calls.log');
-    append(log, called(0, 'gesture-tap', { udid: ARGENT_SIM }), result(10, 0, 'gesture-tap'));
+    append(`${log}.1`, called(0, 'gesture-tap', { udid: ARGENT_SIM }));
+    append(log, called(10, 'describe', { udid: ARGENT_SIM }));
     const reader = createAsyncAgentActionReader({ targets: [ios], home, startOf: live });
-    expect((await reader()).map((record) => record.ts)).toEqual([T0 + 10]);
-    append(log, called(100, 'gesture-swipe', { udid: ARGENT_SIM }));
+    expect((await reader()).map((record) => record.command)).toEqual(['gesture-tap', 'describe']);
     expect(await reader()).toEqual([]);
-    append(log, result(150, 100, 'gesture-swipe'));
+    append(log, called(100, 'gesture-swipe', { udid: ARGENT_SIM }));
     renameSync(log, `${log}.1`);
-    append(log, called(200, 'describe', { udid: ARGENT_SIM }), result(220, 200, 'describe'));
-    expect((await reader()).map((record) => record.command)).toEqual(['gesture-swipe', 'describe']);
+    append(log, called(200, 'screenshot', { udid: ARGENT_SIM }));
+    expect((await reader()).map((record) => record.command)).toEqual(['gesture-swipe', 'screenshot']);
     expect(await reader()).toEqual([]);
   });
 });

@@ -15,21 +15,6 @@ export function argentCallLogPath(env: NodeJS.ProcessEnv, home: string = homedir
   return join(argentHome ? resolve(argentHome) : join(home, '.argent'), 'mcp-calls.log');
 }
 
-interface PendingCall {
-  name: string;
-  at: number;
-  device: string | null;
-  ambiguous: boolean;
-}
-
-/**
- * A `tool_result` carries no arguments or call id, only `ts` and `durationMs` measured from the same start as its
- * `tool_called` record's `ts` (`argent-mcp/src/mcp-server.ts`), so the two agree to a few milliseconds. Two calls of
- * one tool started within twice this tolerance can match the same result.
- */
-const START_TOLERANCE_MS = 5;
-const MAX_PENDING_CALLS = 256;
-
 interface Cursor {
   identity: string;
   offset: number;
@@ -69,8 +54,6 @@ interface CallLogEntry {
   event?: unknown;
   name?: unknown;
   args?: unknown;
-  durationMs?: unknown;
-  isError?: unknown;
 }
 
 function parseEntry(line: string): CallLogEntry | null {
@@ -96,10 +79,11 @@ export interface ArgentActionReaderOptions {
 }
 
 /**
- * Reads the tool calls Argent's MCP server logged for the workspace's simulators, incrementally. Each completed call
- * is one agent record with the tool name, never its arguments, result or error text. A result that a call of the same
- * tool on another device could also own is dropped. Android calls are not read: the log names an emulator only by its
- * serial, which another AVD, or an emulator on the machine a linked tool-server runs on, can also hold.
+ * Reads the tool calls Argent's MCP server logged for the workspace's simulators, incrementally. Each `tool_called`
+ * record is one agent record at the call's start with the tool name, never its arguments. Results are not read: a
+ * `tool_result` names no device or call id (`argent-mcp/src/mcp-server.ts`), so its outcome cannot be tied to a
+ * device. Android calls are not read: the log names an emulator only by its serial, which another AVD, or an emulator
+ * on the machine a linked tool-server runs on, can also hold.
  */
 export function createArgentActionReader({
   targets,
@@ -109,7 +93,6 @@ export function createArgentActionReader({
 }: ArgentActionReaderOptions): (selection?: AgentRecordSelection) => Promise<NdjsonRecord[]> {
   const path = argentCallLogPath(env, home);
   let cursor: Cursor | null = null;
-  let pending: PendingCall[] = [];
 
   return async (selection) => {
     const devices = (typeof targets === 'function' ? targets() : targets).filter((target) => target.platform === 'ios');
@@ -117,9 +100,9 @@ export function createArgentActionReader({
     const texts: string[] = [];
     let chunk: Chunk | null;
     if (!cursor) {
-      const rotated = await readFrom(`${path}.1`, 0);
-      if (rotated) texts.push(rotated.text);
       chunk = await readFrom(path, 0);
+      const rotated = await readFrom(`${path}.1`, 0);
+      if (rotated && rotated.identity !== chunk?.identity) texts.push(rotated.text);
     } else {
       chunk = await readFrom(path, cursor.offset);
       if (chunk && chunk.identity !== cursor.identity) {
@@ -138,53 +121,18 @@ export function createArgentActionReader({
     const records: NdjsonRecord[] = [];
     for (const text of texts)
       for (const line of text.split('\n')) {
-        if (!line.includes('"event":"tool_')) continue;
+        if (!line.includes('"event":"tool_called"')) continue;
         const entry = parseEntry(line);
-        if (!entry) continue;
+        if (entry?.event !== 'tool_called' || typeof entry.name !== 'string') continue;
         const at = typeof entry.ts === 'string' ? Date.parse(entry.ts) : Number.NaN;
-        if (!Number.isFinite(at) || typeof entry.name !== 'string') continue;
-        if (entry.event === 'tool_called') {
-          const call: PendingCall = {
-            name: entry.name,
-            at,
-            device: deviceOf(entry.args)?.toUpperCase() ?? null,
-            ambiguous: false,
-          };
-          for (const other of pending)
-            if (
-              other.name === call.name &&
-              Math.abs(other.at - at) <= 2 * START_TOLERANCE_MS &&
-              (other.device === null || other.device !== call.device)
-            ) {
-              other.ambiguous = true;
-              call.ambiguous = true;
-            }
-          pending.push(call);
-          if (pending.length > MAX_PENDING_CALLS) pending = pending.slice(-MAX_PENDING_CALLS);
-          continue;
-        }
-        if (entry.event !== 'tool_result' || typeof entry.durationMs !== 'number') continue;
-        const startedAt = at - entry.durationMs;
-        let call: PendingCall | undefined;
-        for (const candidate of pending)
-          if (
-            candidate.name === entry.name &&
-            Math.abs(candidate.at - startedAt) <= START_TOLERANCE_MS &&
-            (!call || Math.abs(candidate.at - startedAt) < Math.abs(call.at - startedAt))
-          )
-            call = candidate;
-        if (!call) continue;
-        pending = pending.filter((candidate) => candidate !== call);
-        const target = call.device ? byId.get(call.device) : undefined;
-        if (call.ambiguous || !target || at < sinceTs) continue;
-        const failed = entry.isError === true;
+        const target = byId.get(deviceOf(entry.args)?.toUpperCase() ?? '');
+        if (!target || !(at >= sinceTs)) continue;
         const record: NdjsonRecord = {
           ts: at,
-          ...(call.at <= at ? { startedAt: call.at } : {}),
           src: 'agent',
-          level: failed ? 'error' : 'info',
-          msg: failed ? `argent ${entry.name} failed` : `argent ${entry.name}`,
-          event: failed ? 'agent_failed' : 'agent_action',
+          level: 'info',
+          msg: `argent ${entry.name}`,
+          event: 'agent_action',
           command: entry.name,
           platform: target.platform,
           deviceId: target.id,
