@@ -84,8 +84,8 @@ token in the CLI, also when the operation is cancelled.
 
 An engine switch waits while admitted commands pin stimd, so it does not cut
 one. A stimd that decided to exit idle exits only if, after it checked the
-engine, no command is admitted, no net thread runs and no client contacted it
-within the last tick interval. A `stim ci` hold of a persistent stimd that is
+engine, no command is admitted, no net thread runs, no tick request waits for
+its answer and no client contacted it within the last tick interval. A `stim ci` hold of a persistent stimd that is
 ending when it asks waits for it to go and pins the stimd that replaces it,
 starting one when none did; a stimd of another build, or one an attached
 command hosts, is refused at once. A stimd that stops while the hold holds it
