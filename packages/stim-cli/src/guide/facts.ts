@@ -1327,6 +1327,7 @@ RULES
               path on every environment, shared by its slots, and whether
               the agent-device executable is on PATH. Reporting it creates
               no directory; agent-device creates it when used.
+  argent      { installed }: whether argent is on PATH, not project-local
 
   Each environment carries phase, where the workspace is in its lifecycle:
 
@@ -1523,7 +1524,9 @@ RULES
   driver           { tool, pid, since } for "driven": agent-device, stim device
                    lock, argent, xcodebuild, idb, maestro, appium, simctl,
                    uiautomator or instrumentation; pid and since are null when
-                   the claim does not record them
+                   the claim does not record them. Argent's helpers end with
+                   its tool-server: 30 idle minutes when Argent started it,
+                   never for argent server start without --idle-timeout
   lastActivityAt   the newest of this platform's Metro bundle requests, the
                    workspace's last Stim run, while agent-device drives it
                    the agent's last recorded action, and the last input a

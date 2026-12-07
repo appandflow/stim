@@ -317,7 +317,15 @@ parseable. Take snapshots with --json so viewers can outline the element each
 press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
 apps (guide macos). Without it, set AGENT_DEVICE_STATE_DIR from
 agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
-set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.`,
+set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
+
+WITH ARGENT
+
+Only if the user chose Argent: pass it ios.udid or android.serial of this
+environment (or its slots[]) from stim status --json; ARGENT_UDID fills it into
+argent run calls. One ARGENT_SESSION per task makes Argent refuse the device to
+other sessions. Never boot devices through Argent. Only its MCP calls on iOS
+simulators reach stim logs --source agent.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',
