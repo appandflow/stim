@@ -968,7 +968,7 @@ export function doctorOp(
         return;
       }
       if (opts.fix && clearCrashHold()) console.error('stimd crash hold cleared; the next command starts stimd again.');
-      const { findings, stim, toolchain, maintenance, daemon } = report;
+      const { stim, toolchain, maintenance, daemon } = report;
       const order = (configuredMachines() ?? []).map((machine, at) => `${at + 1} ${machine}`);
       const maintenanceLines = [
         ...(order.length
@@ -985,6 +985,9 @@ export function doctorOp(
         finish();
         return;
       }
+      const findings = opts.discovered
+        ? report.findings
+        : report.findings.filter((finding) => finding.code !== 'auto-discover-suggested');
 
       if (findings.length === 0) {
         const lines = [

@@ -107,7 +107,7 @@ the worktree a removal candidate. A linked worktree that is neither registered n
 discovered is reported `not-registered` before any git, device or pull
 request read.
 
-`stim doctor` reports a `note` finding, `auto-discover-suggested`, when the setting is
+`stim doctor --discovered` reports a `note` finding, `auto-discover-suggested`, when the setting is
 off, the census is current for the last scan and the settings, and the untracked
 groups' measured build output totals at least 10 GiB. It names both remedies with
 exact commands: `stim settings set maintenance.autoDiscover true --scope machine`, and
@@ -546,8 +546,9 @@ maintainer:
   is off by default"). Doctor
   runs only inside a project, so the section does too.
 - Plain `stim doctor` prints only how many such checkouts there are and points at
-  `stim doctor --discovered`, which prints the section; `--json` always carries
-  `discovery`.
+  `stim doctor --discovered`, which prints the section and the
+  `auto-discover-suggested` finding; `--json` always carries both. The low-disk
+  line and that finding name the flag.
 
   Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on
   [#6810](https://github.com/appandflow/stim/issues/6810), choosing project scope

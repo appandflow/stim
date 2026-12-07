@@ -2368,6 +2368,9 @@ test('doctor --discovered lists the checkouts Stim does not manage, plain doctor
   expect(text).toContain('2026-10-01');
   const plainText = plain.join('\n');
   expect(plainText).not.toContain('/work/dev/a');
+  expect(plainText).not.toContain('Checkouts Stim does not manage hold a lot of build output');
+  expect(plainText).not.toContain('maintenance.managedFolders');
+  expect(text).toContain('Checkouts Stim does not manage hold a lot of build output');
   expect(plainText).toContain('2 checkouts Stim does not fully manage; `stim doctor --discovered` lists them');
 });
 
