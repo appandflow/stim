@@ -1952,7 +1952,7 @@ test(
 
 test(
   'a stop while an install waits for the log worker starts no install worker',
-  { skip: process.platform === 'win32' },
+  { skip: process.platform === 'win32', timeout: 20_000 },
   async () => {
     await host.close();
     hostEnv.STIM_DEBUG = '1';

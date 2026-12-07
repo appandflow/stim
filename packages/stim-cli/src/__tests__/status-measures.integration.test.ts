@@ -487,6 +487,7 @@ test('a whole-checkout entry an older Stim wrote is read as is, and the newer of
 
   clock += 60_000;
   createStatusMeasurer({ updated: () => {}, now: () => clock }).schedule([environment()], []);
+  await vi.waitFor(() => expect(readDiskUsage(join(app, 'node_modules'))?.signature).toBeDefined());
   await vi.waitFor(() => expect(readDiskUsage(app + sep + sep + '.')).not.toBeNull());
   expect(read()).toBe(1000 * 1024);
 
