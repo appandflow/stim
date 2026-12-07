@@ -1,0 +1,230 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { runOffloadWorker } from '../job/offload/worker.ts';
+import { sourceManifest } from '../offload/native-source.ts';
+
+let root: string;
+const saved = { ...process.env };
+const stdin = Object.getOwnPropertyDescriptor(process, 'stdin');
+
+function write(path: string, text: string, mode = 0o644): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  chmodSync(path, mode);
+}
+
+function git(dir: string, ...args: string[]): void {
+  execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+}
+
+/** The installs the fake yarn ran, each as `<install folder> <whether node_modules was there>`. */
+const installs = () =>
+  existsSync(join(root, 'installs.log')) ? readFileSync(join(root, 'installs.log'), 'utf8').trim().split('\n') : [];
+
+/** Runs a worker test job for `project` on `files` and `links`, as stim-server hands the worker a synced manifest. */
+async function testJob(
+  files: Record<string, string>,
+  project = '.',
+  ok = true,
+  links: Record<string, string> = {},
+): Promise<void> {
+  const client = join(root, 'client');
+  rmSync(client, { recursive: true, force: true });
+  for (const [path, text] of Object.entries(files)) write(join(client, path), text);
+  for (const [path, target] of Object.entries(links)) symlinkSync(target, join(client, path));
+  git(client, 'init', '-q');
+  git(client, 'add', '.');
+  const blobs = join(root, 'blobs');
+  const manifest = await sourceManifest(client);
+  for (const { path, sha256, kind } of manifest)
+    write(
+      join(blobs, sha256.slice(0, 2), sha256),
+      kind === 'link' ? readlinkSync(join(client, path)) : readFileSync(join(client, path), 'utf8'),
+    );
+  const job = {
+    area: join(root, 'area'),
+    blobs,
+    manifest,
+    dir: project,
+    argv: [process.execPath, '-e', ''],
+    script: null,
+    manager: 'yarn',
+    extra: [],
+    cores: 1,
+    slots: 1,
+    fixed: 1,
+  };
+  mkdirSync(job.area, { recursive: true });
+  Object.defineProperty(process, 'stdin', {
+    value: Readable.from([Buffer.from(JSON.stringify(job))]),
+    configurable: true,
+  });
+  const lines: string[] = [];
+  const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    lines.push(String(chunk));
+    return true;
+  });
+  await runOffloadWorker('test');
+  spy.mockRestore();
+  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
+  expect(result).toMatchObject(ok ? { ok } : { ok, code: 'deps-failed' });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'stim-worker-deps-'));
+  write(
+    join(root, 'bin', 'yarn'),
+    `#!/bin/sh\n[ -d node_modules ] && had=kept || had=fresh\necho "$PWD $had" >> ${JSON.stringify(join(root, 'installs.log'))}\nmkdir -p node_modules\n[ ! -e ${JSON.stringify(join(root, 'fail'))} ]\n`,
+    0o755,
+  );
+  process.env.PATH = `${join(root, 'bin')}${delimiter}${process.env.PATH}`;
+  process.env.STIM_HOME = join(root, 'stim-home');
+});
+
+afterEach(() => {
+  for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+  Object.assign(process.env, saved);
+  if (stdin) Object.defineProperty(process, 'stdin', stdin);
+  vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const app = (patch: string | null, lock = 'lock 1') => ({
+  'yarn.lock': lock,
+  'package.json': JSON.stringify({ name: 'app', scripts: { postinstall: 'patch-package' } }),
+  ...(patch === null ? {} : { 'patches/dep+1.0.0.patch': patch }),
+});
+
+test.skipIf(process.platform === 'win32')(
+  'an edited or removed patch reinstalls from an empty tree, and a lockfile change alone installs over the tree',
+  { timeout: 30_000 },
+  async () => {
+    await testJob(app('patch 1'));
+    await testJob(app('patch 1'));
+    expect(installs()).toEqual([expect.stringMatching(/ fresh$/)]);
+    await testJob(app('patch 2'));
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(app(null));
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(app(null, 'lock 2'));
+    expect(installs()).toHaveLength(4);
+    expect(installs().at(-1)).toMatch(/ kept$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'two apps with different install scripts on one install switch without reinstalling, and an edited script reinstalls from an empty tree',
+  { timeout: 30_000 },
+  async () => {
+    const files = (b = 'echo b') => ({
+      'yarn.lock': 'lock',
+      'package.json': JSON.stringify({ private: true, workspaces: ['apps/*'] }),
+      'apps/a/package.json': JSON.stringify({ name: 'a', scripts: { postinstall: 'echo a' } }),
+      'apps/b/package.json': JSON.stringify({ name: 'b', scripts: { postinstall: b } }),
+    });
+    await testJob(files(), 'apps/a');
+    await testJob(files(), 'apps/b');
+    await testJob(files(), 'apps/a');
+    await testJob(files(), 'apps/b');
+    expect(installs()).toHaveLength(1);
+    await testJob(files('echo b2'), 'apps/b');
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(files('echo b2'), 'apps/a');
+    expect(installs()).toHaveLength(2);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'an edited patch at the install root reinstalls from an empty tree for an app the worker has not built yet',
+  { timeout: 30_000 },
+  async () => {
+    const files = (patch: string) => ({
+      'yarn.lock': 'lock',
+      'package.json': JSON.stringify({
+        private: true,
+        workspaces: ['apps/*'],
+        scripts: { postinstall: 'patch-package' },
+      }),
+      'patches/dep+1.0.0.patch': patch,
+      'apps/a/package.json': JSON.stringify({ name: 'a' }),
+      'apps/b/package.json': JSON.stringify({ name: 'b' }),
+    });
+    await testJob(files('patch 1'), 'apps/a');
+    await testJob(files('patch 2'), 'apps/b');
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a node_modules the worker has no install record for reinstalls from an empty tree',
+  { timeout: 30_000 },
+  async () => {
+    mkdirSync(join(root, 'area', 'src', 'node_modules'), { recursive: true });
+    await testJob(app('patch 1'));
+    expect(installs()).toEqual([expect.stringMatching(/ fresh$/)]);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a failed clean install followed by reverting the patch reinstalls from an empty tree again',
+  { timeout: 30_000 },
+  async () => {
+    await testJob(app('patch 1'));
+    writeFileSync(join(root, 'fail'), '');
+    await testJob(app('patch 2'), '.', false);
+    rmSync(join(root, 'fail'));
+    await testJob(app('patch 1'));
+    expect(installs()).toHaveLength(3);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'an install marker another Stim version wrote since the record reinstalls from an empty tree',
+  { timeout: 30_000 },
+  async () => {
+    await testJob(app('patch 1'));
+    const marker = join(root, 'area', 'dependencies');
+    writeFileSync(marker, readFileSync(marker));
+    await testJob(app('patch 1'));
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a clean install keeps the node_modules files the checkout syncs',
+  { timeout: 30_000 },
+  async () => {
+    const files = (patch: string) => ({
+      ...app(patch),
+      'fixture/package.json': JSON.stringify({ name: 'fixture' }),
+      'fixture/node_modules/dep/index.js': 'module.exports = 1;\n',
+      'linked/package.json': JSON.stringify({ name: 'linked' }),
+    });
+    const links = { 'linked/node_modules': '../fixture/node_modules' };
+    await testJob(files('patch 1'), '.', true, links);
+    await testJob(files('patch 2'), '.', true, links);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    expect(existsSync(join(root, 'area', 'src', 'fixture', 'node_modules', 'dep', 'index.js'))).toBe(true);
+    expect(lstatSync(join(root, 'area', 'src', 'linked', 'node_modules')).isSymbolicLink()).toBe(true);
+  },
+);

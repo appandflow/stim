@@ -788,14 +788,58 @@ function useXcodeNode(iosDir: string): void {
 }
 
 /** Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. */
-async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src: string): Promise<void> {
+// @ref LLP 0009#worker-dependency-installs -- a package.json or patch changed since the last install means a clean install
+async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'manifest'>, src: string): Promise<void> {
   const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
   if (!install) return;
   const { command, args, digest, lockfile } = install;
   const marker = join(job.area, install.marker);
+  const record = `${marker}.inputs`;
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
-  if (reusableDependencies(job.area, job.project, lockfile)) return installed();
-  note('deps', `${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`);
+  const prefix = install.dir === '.' ? '' : `${install.dir.split(sep).join('/')}/`;
+  const manifests = job.manifest.filter(
+    ({ path }) =>
+      path.startsWith(prefix) &&
+      !`/${path}`.includes('/node_modules/') &&
+      (path.endsWith('.patch') || path.split('/').at(-1) === 'package.json'),
+  );
+  const inputs = createHash('sha256')
+    .update(
+      manifests
+        .map(({ path, sha256 }) => `${path}\0${sha256}`)
+        .toSorted()
+        .join('\n'),
+    )
+    .digest('hex');
+  let current = false;
+  try {
+    current = readFileSync(record, 'utf8') === `${inputs} ${statSync(marker).mtimeMs}`;
+  } catch {}
+  const clean = existsSync(join(src, install.dir, 'node_modules')) && !current;
+  if (clean) {
+    rmSync(record, { force: true });
+    const synced = new Set(
+      job.manifest.flatMap(({ path }) => {
+        const at = `/${path}/`.indexOf('/node_modules/');
+        return at < 0 ? [] : [`/${path}`.slice(0, at)];
+      }),
+    );
+    const root = install.dir.split(sep).join('/');
+    for (const dir of [
+      ...manifests
+        .filter(({ path }) => path.endsWith('package.json'))
+        .map(({ path }) => dirname(path))
+        .filter((member) => member !== root),
+      root,
+    ])
+      if (!synced.has(dir === '.' ? '' : `/${dir}`))
+        rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
+  } else if (reusableDependencies(job.area, job.project, lockfile)) return installed();
+  note(
+    'deps',
+    `${clean ? 'clean ' : ''}${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`,
+  );
+  rmSync(marker, { force: true });
   const child = getExecutor().spawn(command, args, {
     cwd: join(src, install.dir),
     env: { ...process.env, CI: '1' },
@@ -814,6 +858,7 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src:
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
   writeFileSync(marker, digest);
+  writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
   installed();
 }
 
@@ -2067,7 +2112,7 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
     node.pinned ? projectNodeLine(node.pinned) : `Node ${pathNodeVersion(process.env) ?? 'unknown'} on PATH`,
   );
   try {
-    await ensureDependencies({ area: job.area, project: job.dir }, src);
+    await ensureDependencies({ area: job.area, project: job.dir, manifest: job.manifest }, src);
   } catch (error) {
     return testFailure(
       'deps-failed',

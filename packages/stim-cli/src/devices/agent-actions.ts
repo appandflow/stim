@@ -14,6 +14,7 @@ import {
 import { inspectProcessStart, type ProcessStart } from '../process-identity.ts';
 import { projectDeviceSlots } from './device-slots.ts';
 import { agentDeviceLiveness, readAgentDeviceRecordsAsync } from './activity.ts';
+import { createArgentActionReader } from './argent-actions.ts';
 
 export type { AgentTarget } from '@stim-cli/core/state';
 
@@ -72,6 +73,7 @@ export function createAsyncAgentActionReader(
     },
     signal,
   );
+  const readArgent = createArgentActionReader({ targets, sinceTs, env, home });
   return async (selection) => {
     signal?.throwIfAborted();
     const roots = await agentDeviceStateDirsAsync(home, env);
@@ -102,6 +104,9 @@ export function createAsyncAgentActionReader(
       }
     }
     signal?.throwIfAborted();
-    return read(selection);
+    const argent = await readArgent(selection);
+    signal?.throwIfAborted();
+    const records = await read(selection);
+    return argent.length ? [...records, ...argent].toSorted((a, b) => Number(a.ts) - Number(b.ts)) : records;
   };
 }
