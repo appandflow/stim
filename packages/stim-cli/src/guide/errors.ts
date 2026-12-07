@@ -133,8 +133,8 @@ the code, never on the message.`,
   workspace does not overwrite. When xcodebuild names failed script phases,
   the first diagnostics are the phase names and the last error lines the
   script printed, ahead of the compiler diagnostics.
-  A local React Native build also refuses with this code before prebuild when
-  the PATH Node is older than the installed Node the project pins; follow its remedy.
+  A React Native build also refuses with this code before prebuild when the
+  PATH Node is not the installed Node the project pins; follow its remedy.
   Three Android refusals share this code without gradle itself failing:
   - NO ANDROID SDK, before gradle starts: local React Native emulator runs
     refuse before Metro or device setup. Nothing exists at the SDK path

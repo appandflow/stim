@@ -1625,9 +1625,9 @@ repository area. Native Gradle projects keep their existing home.
 When no installed Node fits the pin, the steps run on the worker's node
 and a deps-failed or prebuild-failed reason names the pin and that Node's
 version. A change of the pinned Node's major reinstalls the dependencies.
-A local React Native or Expo build keeps the Node on this shell's PATH. When
-the app's pin, found the same way, is installed and that Node is older, the
-build refuses before prebuild and its remedy names the pin's Node.
+A React Native or Expo build keeps the Node on this shell's PATH for its local
+steps. When an installed Node matches the app's pin, found the same way, and
+the PATH Node does not, it refuses before prebuild; the remedy names that Node.
 
 Load per core is the 5-minute load average divided by the CPU count; a machine's
 native builds are its Stim runs in prebuild, pods or compile on that machine, not

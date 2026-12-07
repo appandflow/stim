@@ -136,7 +136,7 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-test('a local Android build that runs project Node refuses before preparing when PATH has an older Node than the installed pin', async () => {
+test('a local Android build that runs project Node refuses before preparing when PATH has another Node than the installed pin', async () => {
   writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
   const nvm = join(scratch, 'nvm');
   mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
@@ -145,7 +145,7 @@ test('a local Android build that runs project Node refuses before preparing when
   runsProjectNode = true;
   await expect(buildAndroidOperation(buildContext(), root, { remoteBuild: 'local' })).rejects.toMatchObject({
     code: 'STIM_BUILD_FAILED',
-    message: expect.stringContaining('is older than Node 999.0.0, which .nvmrc 999.0.0 selects'),
+    message: expect.stringContaining('is not Node 999.0.0, which .nvmrc 999.0.0 selects'),
   });
   expect([preparations, compilations]).toEqual([0, 0]);
   runsProjectNode = false;

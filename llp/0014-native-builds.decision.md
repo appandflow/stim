@@ -210,36 +210,36 @@ maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
 
-## A local build refuses a PATH Node older than the installed pin
+## A React Native build refuses a PATH Node that misses the installed pin
 
-Before a React Native or Expo build on this machine prepares anything (prebuild,
-`pod install`, the compile), Stim reads the Node pin that `withProjectNode`
-finds for the app (`.nvmrc`, `.node-version`, `.tool-versions` or `volta.node`,
-from the app directory up to the repository root). When an installed Node
-matches the pin exactly and the Node on `PATH` is older than it, the build
+Before a React Native or Expo build that missed the cache prepares on this
+machine (prebuild, `pod install`), whether it then compiles here or offloads,
+Stim reads the Node pin that `withProjectNode` finds for the app (`.nvmrc`,
+`.node-version`, `.tool-versions` or `volta.node`, from the app directory up to
+the repository root). When an installed Node matches the pin exactly and the
+`node` on `PATH`, run in the app directory, does not satisfy the pin, the build
 refuses with `STIM_BUILD_FAILED`. The remedy names that Node's directory and
 `nvm use <version>`, plus `./gradlew --stop` on Android and the `NODE_BINARY`
-line of `ios/.xcode.env.local` on iOS, because a warm Gradle daemon and that
-file keep the Node of an earlier build. Stim does not put the pinned Node on the
-build's `PATH`, edit project files, or stop Gradle daemons. Offloaded builds
-follow LLP 0009, and native Xcode, Gradle and plugin builds, which do not run
-the project's Node code, are not checked.
+line of `.xcode.env.local` on iOS, because a warm Gradle daemon and that file
+keep the Node of an earlier build. Stim does not put the pinned Node on the
+build's `PATH`, edit project files, or stop Gradle daemons. Cache hits, EAS
+builds, the offload worker, and native Xcode, Gradle and plugin builds, which
+do not run the project's Node code, are not checked.
 
 Reason: Gradle, CocoaPods and the bundle phase run the project's Node code with
-the `node` the shell gives them, and a mismatch used to fail only after the
-full compile, with no remedy
+the `node` the shell gives them, and without this check a mismatch fails only
+after the full compile, with no remedy
 ([#4078](https://github.com/appandflow/stim/issues/4078)). Switching Node inside
 the build would not reach a Gradle daemon that is already running.
 
 Maintainer decision: "use ur recs for all of them", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/4078#issuecomment-7489369014))
 
-The decision asks for a refusal whenever the two Nodes differ. The check is
-narrower in three cases where that remedy could not work or would not be
-needed. A PATH Node newer than the pin builds, because a pin below Stim's own
-Node floor cannot run Stim at all, and the documented way to run Stim there is
-a newer Node on `PATH` (see `website/docs/requirements.md`). A pin that only a
-newer patch of the same major satisfies (no exact install) builds, as Metro
-treats that install as a stand-in. A `PATH` Node Stim cannot read builds.
+Two exceptions are the implementing agent's choice in
+[#7006](https://github.com/appandflow/stim/pull/7006), not the maintainer's. A
+pin older than Stim's own Node floor is not checked: Stim cannot run on that
+Node, and `website/docs/requirements.md` tells those projects to run Stim on a
+newer one. A `PATH` Node that Stim cannot read is not checked, since nothing
+shows that it differs.
 
 ## Code
 

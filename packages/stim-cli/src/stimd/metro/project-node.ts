@@ -7,12 +7,17 @@ import {
   satisfiesNodePin,
 } from '@stim-cli/core/toolchain';
 import { getExecutor } from '../../exec.ts';
+import { STIM_NODE_FLOOR } from '../../stim-version.ts';
 
-/** The version of the `node` that `env`'s `PATH` runs. */
-export function pathNodeVersion(env: NodeJS.ProcessEnv): string | null {
+/** The version of the `node` that `env`'s `PATH` runs, in `cwd` when given. */
+export function pathNodeVersion(env: NodeJS.ProcessEnv, cwd?: string): string | null {
   const childEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(env)) if (value !== undefined) childEnv[key] = value;
-  return getExecutor().runFileQuiet('node', ['-p', 'process.versions.node'], { timeoutMs: 5000, env: childEnv });
+  return getExecutor().runFileQuiet('node', ['-p', 'process.versions.node'], {
+    timeoutMs: 5000,
+    env: childEnv,
+    ...(cwd ? { cwd } : {}),
+  });
 }
 
 /**
@@ -87,14 +92,15 @@ export function devServerNodeLine(server: string, pinned: ProjectNodePin, runWit
 }
 
 /**
- * The refusal for a local native build whose `PATH` Node is older than the installed Node that exactly matches the pin
- * in `root`, or the nearest directory above it up to `top`, as `withProjectNode` finds it; null otherwise.
+ * The refusal for a native build that runs the project's Node code here when the `node` on `PATH`, run in `root`, does
+ * not fit the installed Node that exactly matches the pin in `root`, or the nearest directory above it up to `top`, as
+ * `withProjectNode` finds it; null otherwise, and for a pin older than the Node Stim needs, which cannot run Stim.
  */
 export function nodePinBuildRefusal(
   root: string,
   env: NodeJS.ProcessEnv,
   {
-    nodeVersion = pathNodeVersion,
+    nodeVersion = (probed) => pathNodeVersion(probed, root),
     top = root,
   }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
 ): { code: 'STIM_BUILD_FAILED'; message: string; remedy: string } | null {
@@ -104,11 +110,12 @@ export function nodePinBuildRefusal(
     nodeVersion: (probed) => (probe.current = nodeVersion(probed)),
   });
   const { current } = probe;
-  if (!pinned || pinned.match !== 'exact' || !current || encodeNode(current) >= encodeNode(pinned.version)) return null;
+  if (!pinned || pinned.match !== 'exact' || !current || encodeNode(pinned.version) < encodeNode(STIM_NODE_FLOOR))
+    return null;
   return {
     code: 'STIM_BUILD_FAILED',
-    message: `Node ${current} on PATH is older than Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, so the native build would run the project's Node code on it.`,
-    remedy: `Put ${pinned.bin} first on PATH in this shell, for example with \`nvm use ${pinned.version}\`, and run the command again.`,
+    message: `Node ${current} on PATH is not Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, and the build runs the project's Node code.`,
+    remedy: `Put ${pinned.bin} first on PATH in this shell, for example with \`nvm use ${pinned.version}\`, and run the command again, through \`npx stim\` if that Node has no global Stim.`,
   };
 }
 

@@ -469,13 +469,6 @@ export async function acquireAndroidArtifact(
 
   async function takeBuildSlot(): Promise<boolean> {
     requireLocalBuild(buildMachine);
-    const nodeRefusal =
-      recipe.runsProjectNode && nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
-    if (nodeRefusal) {
-      const remedy = `${nodeRefusal.remedy} Run \`./gradlew --stop\` in android/ first if Gradle ran under the other Node.`;
-      phaseFailure = fail(nodeRefusal.code, nodeRefusal.message, remedy, { lastBuildStatus: true });
-      return false;
-    }
     if (!maxBuilds) return true;
     try {
       const buildSlot = await run.takeBuildSlot({
@@ -788,6 +781,13 @@ export async function acquireAndroidArtifact(
   }
 
   async function prepareSource(): Promise<AndroidSourcePreparation> {
+    const nodeRefusal =
+      recipe.runsProjectNode && nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (nodeRefusal) {
+      const remedy = `${nodeRefusal.remedy} If Gradle ran under the other Node, run \`./gradlew --stop\` in the Android project first.`;
+      phaseFailure = fail(nodeRefusal.code, nodeRefusal.message, remedy, { lastBuildStatus: true });
+      throw new ArtifactRefusal(phaseFailure);
+    }
     await recipe.prepare(() => miss(reasonForMiss([]).reason, true));
     return recipe.reconcile();
   }

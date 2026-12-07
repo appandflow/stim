@@ -53,21 +53,24 @@ describe('project Node pins', () => {
     expect(unmetNodePin(app, {}, { top: top(), nodeVersion: () => '1.5.0' })).toBeNull();
   });
 
-  it('refuses a native build only when PATH has an older Node than the installed exact pin', () => {
+  it('refuses a native build when PATH has another Node than the installed exact pin that can run Stim', () => {
     const env = { PATH: '/usr/bin' };
     const refuse = (current: string | null) =>
       nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => current });
-    nvm('v1.3.0');
-    expect(refuse('1.0.0')).toBeNull();
-    const bin = nvm('v1.2.0');
-    expect(refuse('1.2.0')).toBeNull();
-    expect(refuse('2.0.0')).toBeNull();
+    writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
+    nvm('v30.3.0');
+    expect(refuse('29.0.0')).toBeNull();
+    const bin = nvm('v30.2.0');
+    expect(refuse('30.2.0')).toBeNull();
     expect(refuse(null)).toBeNull();
-    const refusal = refuse('1.1.9');
+    expect(refuse('31.0.0')?.message).toContain('Node 31.0.0 on PATH is not Node 30.2.0, which .nvmrc 30.2.0 selects');
+    const refusal = refuse('29.0.0');
     expect(refusal?.code).toBe('STIM_BUILD_FAILED');
-    expect(refusal?.message).toContain('Node 1.1.9 on PATH is older than Node 1.2.0, which .nvmrc 1.2.0 selects');
     expect(refusal?.remedy).toContain(`Put ${bin} first on PATH`);
-    expect(refusal?.remedy).toContain('nvm use 1.2.0');
+    expect(refusal?.remedy).toContain('nvm use 30.2.0');
+    writeFileSync(join(dir, 'repo', '.nvmrc'), '1.2.0\n');
+    nvm('v1.2.0');
+    expect(refuse('29.0.0')).toBeNull();
   });
 
   it("doctor reports the pin in a monorepo's repository root that Metro and the fingerprint use", () => {
