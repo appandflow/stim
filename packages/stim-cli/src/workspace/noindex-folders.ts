@@ -108,7 +108,7 @@ function workspaceEntries(): string[] {
   const root = join(configDir(), 'workspaces');
   try {
     return readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
       .map((entry) => join(root, entry.name));
   } catch {
     return [];

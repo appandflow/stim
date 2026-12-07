@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -182,6 +183,22 @@ test('a build that holds the compilation cache and a dev server that holds its M
   releaseClaim(build);
   releaseClaim(metro);
   expect(moved().map((rename) => rename.from)).toEqual([compilation, join(home, 'metro-cache')]);
+});
+
+test('a dev server that holds its Metro claim through a linked workspace folder keeps the Metro cache', () => {
+  oldFolder(join(home, 'metro-cache'));
+  const target = join(home, 'moved-workspace');
+  renameSync(workspaceDir(root), target);
+  symlinkSync(target, workspaceDir(root), 'junction');
+  const metro = tryAcquireClaim({
+    root: join(workspaceDir(root), 'metro.claim'),
+    mode: 'exclusive',
+    label: 'Metro',
+  }).acquired;
+
+  expect(moved()).toEqual([]);
+  releaseClaim(metro);
+  expect(moved().map((rename) => rename.from)).toEqual([join(home, 'metro-cache')]);
 });
 
 test('a running build keeps ccache, which no build claims, under its old name', () => {
