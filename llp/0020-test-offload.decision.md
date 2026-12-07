@@ -180,7 +180,12 @@ machine unless the machine is loaded: every `concurrency.maxTests` slot is
 taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`.
 An unloaded `auto` run makes no network call. A loaded run, and every
 `remote` run, asks the machines in `remote.machines` order whose credential
-pins the machine's server key, and the first that takes it runs it. When none
+pins the machine's server key, and the first that takes it runs it. A build
+or device-host credential pins the key; a worker that approved only `test`
+refuses the build hello after the ticket handshake, so that check then sends
+a `test` hello with the key the handshake proved and, once it grants `test`
+and a person confirms the fingerprint on the local network, pins it in the
+pending build credential. When none
 does, the run comes back here with a stderr line naming why. `remote-only` and
 a machine name never run here and refuse with `STIM_OFFLOAD_REFUSED` instead.
 A run nested in another `stim test` run, or in a workspace that runs
@@ -247,10 +252,10 @@ These gaps are deliberate in the first version; each call site points here.
 - A worker that refuses `test.start` after it took the offer, for example
   because its last slot filled during the sync, sends the run back here
   instead of to the next machine.
-- Only a build or device-host hello pins a worker's server key on this
-  machine, so a worker that approved `test` alone is never used; it also
-  approves build or device hosting, as the `stim setup` command `stim remote
-add` prints does.
+- `stim remote list` reports no test approval: a worker that approved only
+  `test` still lists build and device-host as pending. A `stim remote add` or
+  doctor fix after the setup ticket lapsed makes a new ticket and forgets that
+  worker's key until it approves the new one.
 - No client command asks a machine that is already paired for test access;
   the worker adds `--test` to the `stim setup` command it runs for the
   pairing.

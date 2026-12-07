@@ -47,11 +47,7 @@ afterEach(async () => {
   removeTree(home);
 });
 
-async function paired(
-  attached = false,
-  busy?: (count: number) => void,
-  capabilities: Parameters<typeof storeSetupSecret>[1] = ['build'],
-): Promise<{ endpoint: Endpoint; credential: MachineCredential }> {
+async function startWorker(attached = false, busy?: (count: number) => void): Promise<Endpoint> {
   server = await startServer({
     ...(busy ? { busy } : {}),
     hosts: ['127.0.0.1'],
@@ -73,7 +69,15 @@ async function paired(
   });
   await server.ready;
   port = server.addresses[0]!.port;
-  const endpoint = { url: `ws://127.0.0.1:${port}`, servername: 'worker', host: `127.0.0.1:${port}` };
+  return { url: `ws://127.0.0.1:${port}`, servername: 'worker', host: `127.0.0.1:${port}` };
+}
+
+async function paired(
+  attached = false,
+  busy?: (count: number) => void,
+  capabilities: Parameters<typeof storeSetupSecret>[1] = ['build'],
+): Promise<{ endpoint: Endpoint; credential: MachineCredential }> {
+  const endpoint = await startWorker(attached, busy);
   const ticket = newSecret();
   storeSetupSecret(decodeSecret(ticket)!, capabilities, new Date(Date.now() + 60_000).toISOString());
   const outcome = await reachMachine({
@@ -115,14 +119,13 @@ const runningJobs = async (): Promise<number> => (await busy()).builds;
 
 const runningTests = async (): Promise<number> => (await busy()).tests;
 
+const IDLE_CONFIG = { server: { maxLoadPerCore: 1000 }, concurrency: { maxTests: 2 } };
+
 /** A worker whose client holds only the test approval, the client's credential for it, and an idle-machine config. */
 async function testWorker(): Promise<{ endpoint: Endpoint; credential: MachineCredential; machine: string }> {
   const { endpoint, credential } = await paired(false, undefined, ['build', 'test']);
   revokeDevice(readBuildClients()[0]?.id ?? '');
-  writeFileSync(
-    join(home, 'config.json'),
-    JSON.stringify({ server: { maxLoadPerCore: 1000 }, concurrency: { maxTests: 2 } }),
-  );
+  writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
   const machine = `local:127.0.0.1:${port}`;
   writeFileSync(
     join(home, 'build-machines.json'),
@@ -366,6 +369,66 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(stderr).toContain(`running on ${machine}`);
     await vi.waitFor(async () => expect(await runningTests()).toBe(0), { timeout: 10_000 });
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
+  }, 180_000);
+
+  test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run', async () => {
+    const endpoint = await startWorker();
+    const machine = `local:127.0.0.1:${port}`;
+    const ticket = newSecret();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    storeSetupSecret(decodeSecret(ticket)!, ['test'], expiresAt);
+    const asked: string[] = [];
+    const reach = (credential: MachineCredential) =>
+      reachMachine({
+        machine,
+        access: 'build',
+        endpoint,
+        address: '127.0.0.1',
+        credential,
+        other: () => undefined,
+        persist: () => {},
+        fix: false,
+        deviceName: 'Laptop',
+        setupFlags: ['build'],
+        serverVersion: version,
+        io: realIo,
+        tickets: new Map(),
+        confirmKey: async (key) => {
+          asked.push(key);
+          return true;
+        },
+      });
+    const requested = {
+      machine,
+      transport: 'local' as const,
+      address: '127.0.0.1',
+      state: 'pending' as const,
+      requestedAt: new Date().toISOString(),
+      ticket,
+      expiresAt,
+    };
+    const first = await reach(requested);
+    const serverKey = first.state === 'not-asked' ? undefined : first.credential?.serverKey;
+    expect({ state: first.state, serverKey, asked }).toEqual({
+      state: 'pending',
+      serverKey: expect.any(String),
+      asked: [serverKey],
+    });
+    const listed = await reach({ ...requested, serverKey });
+    expect(listed.state === 'not-asked' ? undefined : listed.credential?.serverKey).toBe(serverKey);
+    expect(asked).toHaveLength(1);
+
+    writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
+    writeFileSync(
+      join(home, 'build-machines.json'),
+      JSON.stringify({ version: 2, machines: [{ ...requested, serverKey }] }),
+    );
+    const { code, stdout } = await stimTest(
+      checkout(),
+      machine,
+      "console.log('ran', require('node:path').basename(process.cwd()))",
+    ).exited;
+    expect({ code, stdout }).toEqual({ code: 0, stdout: 'ran src\n' });
   }, 180_000);
 
   test('a run whose dependency install fails there runs here under remote, and is refused for a named machine', async () => {

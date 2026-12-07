@@ -3,7 +3,13 @@ import { sep } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { StimContext } from '@stim-cli/core';
 import type { TestStartParams } from '@stim-cli/core/protocol';
-import { isJsonObject, placementWord, readBuildMachines, type BuildMachineCredential } from '@stim-cli/core/state';
+import {
+  isJsonObject,
+  placementWord,
+  readBuildMachines,
+  readDeviceHostMachines,
+  type MachineCredential,
+} from '@stim-cli/core/state';
 import { configuredMachines } from '../device-host/machines.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { reportSignal } from '../report-runtime.ts';
@@ -57,21 +63,27 @@ export function testPlacement({
   };
 }
 
-/** The machines a remote test run asks, in `remote.machines` order: each credential that pins the machine's key. */
+/**
+ * The machines a remote test run asks, in `remote.machines` order: each one a build or device-host credential pins the
+ * key of, preferring an approved credential.
+ */
 // @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
-// @ref LLP 0020#what-the-first-version-leaves-out -- only a build or device-host hello pins the key
-function testMachines(selected: string): Array<BuildMachineCredential & { serverKey: string }> {
-  const pinned = readBuildMachines().flatMap((each) =>
-    each.serverKey ? [{ ...each, serverKey: each.serverKey }] : [],
-  );
+function testMachines(selected: string): Array<MachineCredential & { serverKey: string }> {
+  let hosting: MachineCredential[] = [];
+  try {
+    hosting = readDeviceHostMachines();
+  } catch {}
+  const pinned = [...readBuildMachines(), ...hosting]
+    .flatMap((each) => (each.serverKey ? [{ ...each, serverKey: each.serverKey }] : []))
+    .toSorted((a, b) => Number(b.state === 'approved') - Number(a.state === 'approved'));
   const entries = placementWord(selected) === null ? [selected] : (configuredMachines() ?? []);
-  return entries.flatMap((entry) => pinned.filter((each) => each.machine === entry));
+  return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
 }
 
 type Opened = { connection: BuildConnection; machine: string } | { failure: string; forbidden?: true };
 
 async function openTestJob(
-  credential: BuildMachineCredential & { serverKey: string },
+  credential: MachineCredential & { serverKey: string },
   identity: RepoIdentity,
   signal: AbortSignal | undefined,
 ): Promise<Opened> {
