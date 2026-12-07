@@ -388,6 +388,27 @@ final class BuildMachinesModelTests: XCTestCase {
     XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
   }
 
+  @MainActor func testAutomaticUpdatesSkipAMachineNoLongerInTheList() async {
+    UserDefaults.standard.set(true, forKey: AppPreferences.Key.updatesBuildMachines)
+    defer { UserDefaults.standard.removeObject(forKey: AppPreferences.Key.updatesBuildMachines) }
+    let harness = Harness()
+    harness.local = LocalStim(version: "1.25.0", isRelease: true)
+    harness.remoteMachines = Harness.needsUpdate
+    harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)
+    harness.machines = "[\"studio\"]"
+    let model = harness.make()
+    await model.settings.refresh()
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertFalse(harness.requests.contains("machines.update.start"))
+
+    harness.machines = "[\"mini\"]"
+    await model.settings.refresh()
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await waitUntil { harness.requests.contains("machines.update.start") }
+    XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
+  }
+
   @MainActor func testTheWizardInstallsOnAMachineTheSettingsPageHasNotChecked() async throws {
     let harness = Harness()
     harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)

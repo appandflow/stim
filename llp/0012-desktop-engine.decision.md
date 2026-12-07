@@ -208,8 +208,10 @@ load, its Android detail, the hosting check and the automatic build-machine
 check send a plain `desktop.reports.get`: stim-server answers with a report
 under a minute old, or joins the read under way. A retry, closing the Add
 Machine sheet, an Ask, a removal, a finished machine update and a changed
-`remote.machines` list invalidate first, so an automatic update never acts on
-a report that predates the list. The Add Machine wizard also invalidates,
+`remote.machines` list invalidate first, and an automatic update starts only
+on a machine the current list still names. While a machine waits for approval
+after an Ask, the page's 15 s poll can show the approval up to a minute late.
+The Add Machine wizard invalidates,
 since it waits for an approval on another Mac that the local server cannot
 observe. The remote listing, read once when the page opens, invalidates
 because a Remove acts on the pairing it names. The sidebar's setup check and

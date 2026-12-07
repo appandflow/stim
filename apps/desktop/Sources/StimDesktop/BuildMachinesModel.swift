@@ -199,7 +199,7 @@ final class BuildMachinesModel {
 
   private func updateAutomatically(_ statuses: [BuildMachineStatus], checkout: String?) {
     guard UserDefaults.standard.bool(forKey: AppPreferences.Key.updatesBuildMachines) else { return }
-    for status in statuses where install(for: status) == .install {
+    for status in statuses where entries?.contains(status.machine) == true && install(for: status) == .install {
       let key = ([status.machine] + (status.reasons ?? [])).joined(separator: "\n")
       guard !autoUpdated.contains(key), updates[status.machine]?.isDone ?? true else { continue }
       autoUpdated.insert(key)
