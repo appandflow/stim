@@ -309,6 +309,7 @@ describe.skipIf(process.platform === 'win32')('fingerprint walk through symlinks
     const before = run();
     if (isUncertain(before)) throw new Error(before.uncertain);
     expect(before.portable).toBe(false);
+    expect(before.outsideLinks).toEqual(['ios/Common']);
     const row = before.inputs.find((input) => input.name.startsWith('outside:'));
     expect(row).toBeDefined();
     write(outside, { 'Common/A.swift': 'v2' });

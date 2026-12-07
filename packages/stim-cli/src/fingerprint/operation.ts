@@ -76,7 +76,16 @@ export function fingerprintOffloadInputs(
   key: Fingerprint,
   env: NodeJS.ProcessEnv,
 ): FingerprintInputs | Uncertain {
-  if (!key.portable) return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
+  if (!key.portable) {
+    const [first, ...rest] = key.outsideLinks;
+    if (first === undefined)
+      return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
+    const named = [first, ...rest.slice(0, 2)].join(', ');
+    const more = rest.length > 2 ? ` and ${rest.length - 2} more` : '';
+    return {
+      uncertain: `${named}${more} link${rest.length ? '' : 's'} outside the project, so the fingerprint cannot be mapped to this worker`,
+    };
+  }
   const project = realpathSync.native(root);
   const roots = { project, install: installRoot(project) };
   const files = fingerprintSyncFiles(project, key.inputs);

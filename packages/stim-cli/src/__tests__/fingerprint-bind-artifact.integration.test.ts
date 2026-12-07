@@ -95,6 +95,7 @@ test.skipIf(process.platform === 'win32')(
       configModules: [],
       config: null,
       portable: true,
+      outsideLinks: [],
       opaque: [],
       from: 'index',
       fingerprintConfigKeys: [],

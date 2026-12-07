@@ -173,6 +173,7 @@ describe('planAndroid', () => {
                             configModules: [],
                             config: null,
                             portable: true,
+                            outsideLinks: [],
                             opaque: [],
                             from: 'evaluated',
                             fingerprintConfigKeys: [],
