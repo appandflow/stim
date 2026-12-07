@@ -52,12 +52,14 @@ describe('the miss explanation of the own key', () => {
     ['ios/Podfile.lock by name, without the hint', ['ios/Podfile.lock'], 'ios/Podfile.lock changed'],
     ['a config-read file by name, without the hint', ['.env.local'], '.env.local changed'],
     ['a package file by its package', ['npm:expo-camera/ios/Camera.swift'], 'npm:expo-camera/ changed'],
+    ['a file name with a line break by its directory', ['ios/a\nb.txt'], 'ios/ changed'],
   ])('names %s', (_case, changed, summary) => {
     const inputs = [
       ...before,
       row('ios/Podfile.lock', 'file', 'a'),
       row('.env.local', 'file', 'a'),
       row('npm:expo-camera/ios/Camera.swift', 'file', 'a'),
+      row('ios/a\nb.txt', 'file', 'a'),
     ];
     const after = inputs.map((input) => (changed.includes(input.name) ? row(input.name, input.kind, 'b') : input));
     expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs }, after).summary).toBe(summary);

@@ -199,7 +199,7 @@ function missReasonFromChanges({
   const more = labels.length > 1 ? ` (+${labels.length - 1} more)` : '';
   const [only] = changes;
   const summary =
-    changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)/.test(only.name)
+    changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)|\p{Cc}/u.test(only.name)
       ? `${only.name} ${only.change}${ignoreHint(only.name)}`
       : `${labels[0]}${more}`;
   return {

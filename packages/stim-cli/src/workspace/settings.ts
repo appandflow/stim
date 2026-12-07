@@ -134,6 +134,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   services: 'project',
   share: 'machine',
   test: 'project',
+  updateCheck: 'project',
   web: 'project',
   workspace: 'machine',
   worktree: 'project',
