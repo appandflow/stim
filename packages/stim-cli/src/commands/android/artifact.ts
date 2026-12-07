@@ -293,7 +293,6 @@ export async function acquireAndroidArtifact(
     record.cacheKey = cacheKey;
     storeHash = hash;
     storeKey = cacheKey;
-    if (!requestedBuildCache) await evictBuild(PLATFORM, cacheKey);
 
     const found = await withDrainingCancellation(context, signal, () =>
       resolveTieredBuild({
@@ -329,7 +328,7 @@ export async function acquireAndroidArtifact(
   let uploadPending: Promise<RemoteUploadLike> | null = null;
 
   async function resolveRemoteArtifact(): Promise<void> {
-    if (cacheIneligible || !recipe.expoCache) return;
+    if (cacheIneligible || !recipe.expoCache || !requestedBuildCache) return;
 
     if (!apkPath) {
       const loaded: LoadProjectProviderResult = await recipe.expoCache.load();

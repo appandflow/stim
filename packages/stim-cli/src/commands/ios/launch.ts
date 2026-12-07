@@ -797,7 +797,7 @@ async function evictUnbindableCacheHit({
     message: `The cached app cannot start: dyld could not bind ${symbol} between two parts of the app itself.`,
     remedy:
       `Stim removed the cache entry ${storeKey}${provider ? ', but the cache provider may still hold its copy' : ''}. ` +
-      `Run \`${runCommand}\`${provider ? ' with `--no-build-cache`' : ''} again to build the app fresh. ` +
+      `Run \`${runCommand}\`${provider ? ' with `--no-build-cache`' : ''} again to build the app fresh${provider ? ', and set optimizations.remoteBuildCache to false so later runs do not restore that copy' : ''}. ` +
       "If the fresh app crashes the same way, the project's own native code is the cause.",
     logPath: logsDir,
     build: logFields,

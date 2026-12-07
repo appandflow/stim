@@ -79,8 +79,8 @@ stim android --no-build-cache --remote-build local`}
 
 That build removes this machine's cache entry for the key and stores nothing,
 so the edit stays out of the cache. Undo the edit before you build without the
-flag: that build stores what it compiles under the unchanged key, edit
-included.
+flag: unless it downloads a cache provider's copy, that build stores what it
+compiles under the unchanged key, edit included.
 
 :::
 
@@ -132,8 +132,10 @@ caches:
 stim android --no-build-cache`} />
 
 `--no-build-cache` skips artifact reads. A build made on this machine removes
-its entry for the key and stores nothing; a cache provider keeps its copy, and
-an offloaded build still stores the worker's result.
+its entry for the key and stores nothing. A cache provider keeps its copy, which
+the next build without the flag downloads; set `optimizations.remoteBuildCache`
+to false to keep a suspect copy out. An offloaded build still stores the
+worker's result.
 Gradle task caching and existing outputs can still avoid compilation, so a fast
 build alone does not prove a compiler-cache hit.
 

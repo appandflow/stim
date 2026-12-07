@@ -299,7 +299,6 @@ export async function acquireIosArtifact(
     stats.setCacheKey(cacheKey);
     storeHash = fingerprint;
     storeKey = cacheKey;
-    if (cache.disabledByFlag) await evictBuild(PLATFORM, cacheKey);
 
     const found = await withDrainingCancellation(context, signal, () =>
       resolveTieredBuild({
@@ -330,7 +329,7 @@ export async function acquireIosArtifact(
   }
 
   async function resolveRemoteArtifact(): Promise<LoadProjectProviderResult | null> {
-    if (cacheIneligible || !recipe.expoCache) return null;
+    if (cacheIneligible || !recipe.expoCache || cache.disabledByFlag) return null;
     if (!appPath) {
       const loaded: LoadProjectProviderResult = await recipe.expoCache.load();
       if (loaded?.unavailable) {
@@ -1032,7 +1031,7 @@ export async function acquireIosArtifact(
       });
     installPath = prepared;
 
-    if (remote && !physical && storeHash && !cache.disabledByFlag) {
+    if (remote && !physical && storeHash) {
       uploadPending = d.uploadRemote({
         context,
         logWriter: logWriter(),

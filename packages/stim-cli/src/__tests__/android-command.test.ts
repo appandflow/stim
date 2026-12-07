@@ -3580,17 +3580,38 @@ describe('--no-build-cache', () => {
     const entry = join(home, 'flag-cache', 'android', CACHE_KEY);
     mkdirSync(entry, { recursive: true });
     writeFileSync(join(entry, 'app.apk'), 'stale');
+    let providerLoaded = false;
     const h = harness({
       useBuildCache: false,
-      loadProvider: async () => ({ provider: { easCli: '/fixture/eas' }, name: 'eas' }),
+      loadProvider: async () => {
+        providerLoaded = true;
+        return { provider: { easCli: '/fixture/eas' }, name: 'eas' };
+      },
     });
     expect((await h.run()).ok).toBe(true);
     expect(existsSync(entry)).toBe(false);
     expect(h.calls.storeCached).toEqual([]);
     expect(h.calls.uploadRemoteBuild).toEqual([]);
+    expect(providerLoaded).toBe(false);
+    expect(h.calls.easAuth).toEqual([]);
     const next = harness();
     await next.run();
     expect(next.calls.storeCached[0]?.[3]).toMatchObject({ overwrite: false });
+  });
+
+  test('keeps the entry when its build fails', async () => {
+    vi.stubEnv('STIM_BUILD_CACHE', join(home, 'flag-cache'));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const entry = join(home, 'flag-cache', 'android', CACHE_KEY);
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'app.apk'), 'stale');
+    const h = harness({
+      useBuildCache: false,
+      build: async () =>
+        makeAndroidBuildFailure({ code: BUILD_ERROR, reason: 'Gradle failed.', durationMs: 1, lastLines: [] }),
+    });
+    expect((await h.run()).error?.code).toBe(BUILD_ERROR);
+    expect(existsSync(join(entry, 'app.apk'))).toBe(true);
   });
 
   test('a default run stores without overwriting: two worktrees at the same fingerprint agree', async () => {

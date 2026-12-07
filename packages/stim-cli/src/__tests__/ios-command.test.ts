@@ -2203,18 +2203,37 @@ describe('the cache', () => {
     onTestFinished(() => void vi.unstubAllEnvs());
     const entry = join(tmpHome, 'flag-cache', 'ios', `${FINGERPRINT}-debug-sim-arm64`);
     mkdirSync(join(entry, 'Fixture.app'), { recursive: true });
+    let providerLoaded = false;
     const flagged = await run(
       { buildCache: false },
       {
-        loadProjectProvider: async () => ({ provider: { easCli: '/fixture/eas' }, name: 'eas' }),
+        loadProjectProvider: async () => {
+          providerLoaded = true;
+          return { provider: { easCli: '/fixture/eas' }, name: 'eas' };
+        },
       },
     );
     expect(flagged.exitCode).toBe(null);
     expect(existsSync(entry)).toBe(false);
     expect(flagged.calls.order).not.toContain('storeBuild');
     expect(flagged.calls.order).not.toContain('uploadRemote');
+    expect(providerLoaded).toBe(false);
     const next = await run({});
     expect(next.calls.args.storeBuild.options).toMatchObject({ overwrite: false });
+  });
+
+  test('--no-build-cache keeps the entry when its build fails', async () => {
+    reserve();
+    vi.stubEnv('STIM_BUILD_CACHE', join(tmpHome, 'flag-cache'));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const entry = join(tmpHome, 'flag-cache', 'ios', `${FINGERPRINT}-debug-sim-arm64`);
+    mkdirSync(join(entry, 'Fixture.app'), { recursive: true });
+    const { exitCode } = await run(
+      { buildCache: false },
+      { buildIos: async () => makeIosBuildFailure({ code: 'STIM_BUILD_FAILED' }) },
+    );
+    expect(exitCode).toBe(1);
+    expect(existsSync(entry)).toBe(true);
   });
 
   test('a default run stores without overwriting: two worktrees at the same fingerprint agree', async () => {
