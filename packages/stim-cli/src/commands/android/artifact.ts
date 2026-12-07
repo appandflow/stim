@@ -56,6 +56,7 @@ import {
   fingerprintMismatchRemedy,
   missingPackageManagerRemedy,
   prebuildFailedRemedy,
+  workerBuildFailedRemedy,
   androidReleaseRemedy,
   automaticBuild,
   namedBuildMachine,
@@ -206,7 +207,7 @@ export async function acquireAndroidArtifact(
       }),
     );
     if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, reason, info.remedy);
-    requireLocalBuild(buildMachine, reason);
+    requireLocalBuild(buildMachine, reason, info.remedy);
     record.offloadFallback = reason;
     phase('build', `${line} -> building here`);
   };
@@ -737,7 +738,8 @@ export async function acquireAndroidArtifact(
               missingPackageManagerRemedy(choice.machine, outcome.reason) ??
               prebuildFailedRemedy(choice.machine, outcome.reason) ??
               busyBuildMachineRemedy(choice.machine, [], outcome.refusalReason))) ??
-          (embedsJs ? androidReleaseRemedy(why) : undefined),
+          (embedsJs ? androidReleaseRemedy(why) : undefined) ??
+          (outcome.ok ? undefined : workerBuildFailedRemedy(choice.machine, outcome.reason)),
       });
       writer.write({ src: 'build', level: 'warn', event: 'offload_failed', msg: reason, machine: choice.machine });
       return false;

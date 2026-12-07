@@ -8,6 +8,7 @@ import {
   buildPlacementSettings,
   missingPackageManagerRemedy,
   prebuildFailedRemedy,
+  workerBuildFailedRemedy,
   workerFailureReason,
   requireLocalBuild,
   resolveBuildMachine,
@@ -939,4 +940,21 @@ it('a worker prebuild failure points at its relayed output instead of build appr
     '`stim logs --source build` shows the `expo prebuild` output from build-mac. Fix what it reports, then run the same command again, or rerun with --remote-build local.',
   );
   expect(prebuildFailedRemedy('build-mac', 'deps-failed: spawn pnpm ENOENT')).toBeUndefined();
+});
+
+it('a worker build failure or prebuild refusal gets its own remedy, and transport or fingerprint failures do not', () => {
+  expect(
+    workerBuildFailedRemedy('build-mac', workerFailureReason('exact-build-failed', 'production updater')),
+  ).toContain('`stim logs --source build` shows from build-mac');
+  expect(workerBuildFailedRemedy('build-mac', workerFailureReason('prebuild-refused', 'ios/ is tracked.'))).toBe(
+    'Make the change the message from build-mac names, then run the same command again, or rerun with --remote-build local.',
+  );
+  expect(workerBuildFailedRemedy('build-mac', workerFailureReason('STIM_BUILD_FAILED', 'error'), false)).not.toContain(
+    '--remote-build local',
+  );
+  for (const reason of [
+    workerFailureReason('fingerprint-mismatch', 'the checkout there differs'),
+    'the machine did not hand the build back (closed)',
+  ])
+    expect(workerBuildFailedRemedy('build-mac', reason)).toBeUndefined();
 });
