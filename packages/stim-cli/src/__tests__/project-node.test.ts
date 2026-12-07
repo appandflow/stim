@@ -69,17 +69,20 @@ describe('project Node pins', () => {
     expect(warn('29.0.0')).toBeNull();
   });
 
-  it('gives no warning, instead of failing the build, when a version store cannot be read', () => {
-    writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
-    nvm('v30.2.0');
-    const locked = dirname(nvm('v30.1.0'));
-    chmodSync(locked, 0);
-    try {
-      expect(nodePinBuildWarning(app, { PATH: '/usr/bin' }, { top: top(), nodeVersion: () => '29.0.0' })).toBeNull();
-    } finally {
-      chmodSync(locked, 0o755);
-    }
-  });
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'gives no warning, instead of failing the build, when a version store cannot be read',
+    () => {
+      writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
+      nvm('v30.2.0');
+      const locked = dirname(nvm('v30.1.0'));
+      chmodSync(locked, 0);
+      try {
+        expect(nodePinBuildWarning(app, { PATH: '/usr/bin' }, { top: top(), nodeVersion: () => '29.0.0' })).toBeNull();
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    },
+  );
 
   it('reads the PATH Node without a NODE_OPTIONS preload that would break the probe', () => {
     writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
