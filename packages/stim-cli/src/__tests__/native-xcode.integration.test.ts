@@ -618,11 +618,14 @@ test('an ignored native input keeps placement here instead of failing during the
   expect(await recipe.offload!.context()).toEqual({ runtime: 'iOS-26-0', unsupported: null });
 });
 
-test('native validate reprobes only xcode-select while the selected Xcode is unchanged, and all of it after a switch', async () => {
+test('native validate reprobes only xcode-select while the selected Xcode is unchanged, and all of it after a switch or an update', async () => {
   writeNativeXcodeProject(root);
   const recipe = nativeXcodeIosProject(root).artifact(nativeXcodeIdentityContext(root, testContext({ cwd: root })));
   const probes: string[] = [];
-  let developer = '/Applications/Xcode.app/Contents/Developer';
+  const bundle = (name: string) => join(home, name, 'Contents');
+  write(join(bundle('Xcode.app'), 'Info.plist'), 'version 1');
+  write(join(bundle('Xcode-beta.app'), 'Info.plist'), 'version 1');
+  let developer = join(bundle('Xcode.app'), 'Developer');
   setExecutor(
     makeExecutor({
       runFileAsync: async (file) => {
@@ -637,12 +640,16 @@ test('native validate reprobes only xcode-select while the selected Xcode is unc
   expect(await recipe.validate()).not.toBeNull();
   expect(probes).toEqual(['xcode-select']);
   probes.length = 0;
-  developer = '/Applications/Xcode-beta.app/Contents/Developer';
-  expect(await recipe.validate()).toBeNull();
+  developer = join(bundle('Xcode-beta.app'), 'Developer');
+  await recipe.validate();
+  expect(probes).toHaveLength(5);
+  probes.length = 0;
+  write(join(bundle('Xcode-beta.app'), 'Info.plist'), 'version 2');
+  await recipe.validate();
   expect(probes).toHaveLength(5);
 });
 
-test.each(['identity', 'api-plan'] as const)(
+test.each(['identity', 'validate', 'api-plan'] as const)(
   'cancelling native %s stops its pending tool and preserves the cancellation reason',
   async (method) => {
     writeNativeXcodeProject(root);
@@ -652,6 +659,10 @@ test.each(['identity', 'api-plan'] as const)(
     const recipe = nativeXcodeIosProject(root).artifact(
       nativeXcodeIdentityContext(root, testContext({ signal: controller.signal, cwd: root })),
     );
+    if (method === 'validate') {
+      setExecutor(makeExecutor({ runFileAsync: async () => 'Tool identity' }));
+      await recipe.identity();
+    }
     let child: ChildProcess | undefined;
     let probes = 0;
     setExecutor(

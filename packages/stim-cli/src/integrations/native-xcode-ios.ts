@@ -1,6 +1,7 @@
 import type { StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { join } from 'node:path';
@@ -57,7 +58,7 @@ const toolchains = new WeakMap<StimContext, Map<string, Promise<Record<string, s
 
 /**
  * The Xcode toolchain identity for `sdk`. Within one operation, only `xcode-select -p` runs again while the selected
- * developer directory is unchanged; a failed probe is not kept.
+ * developer directory and its Xcode bundle's `Info.plist` are unchanged; a failed probe is not kept.
  */
 export async function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
   const executor = getExecutor();
@@ -94,7 +95,8 @@ export async function xcodeToolchain(sdk: string, context?: StimContext): Promis
   if (!developer.trim()) throw new Error('An Xcode toolchain probe returned no identity.');
   let known = context && toolchains.get(context);
   if (context && !known) toolchains.set(context, (known = new Map()));
-  const key = `${sdk}\0${developer}`;
+  const bundle = await stat(join(developer.trim(), '..', 'Info.plist')).catch(() => null);
+  const key = `${sdk}\0${developer}\0${bundle ? `${bundle.ino}:${bundle.size}:${bundle.mtimeMs}` : ''}`;
   let tools = known?.get(key);
   if (!tools) {
     const pending = (async () => {
