@@ -660,6 +660,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 14,
     env: 'STIM_ARCHIVE_LOGS_MAX_AGE_DAYS',
     description: 'Days to keep archived logs; 0 keeps none',
+    gate: true,
   },
   {
     key: 'archive.logs.maxMbPerWorkspace',
@@ -668,6 +669,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 100,
     env: 'STIM_ARCHIVE_LOGS_MAX_MB_PER_WORKSPACE',
     description: 'Archived logs per workspace in binary MB; 0 keeps none',
+    gate: true,
   },
   {
     key: 'archive.recordings.maxAgeDays',
@@ -676,6 +678,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 3,
     env: 'STIM_ARCHIVE_RECORDINGS_MAX_AGE_DAYS',
     description: 'Days to keep archived recordings; 0 keeps none',
+    gate: true,
   },
   {
     key: 'archive.recordings.maxTotalGb',
@@ -684,6 +687,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 2,
     env: 'STIM_ARCHIVE_RECORDINGS_MAX_TOTAL_GB',
     description: 'Archived recordings in binary GB; 0 keeps none',
+    gate: true,
   },
   {
     key: 'archive.agentActions.maxAgeDays',
@@ -692,6 +696,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 7,
     env: 'STIM_ARCHIVE_AGENT_ACTIONS_MAX_AGE_DAYS',
     description: 'Days to keep archived agent-device sessions; 0 keeps none',
+    gate: true,
   },
   {
     key: 'workspace.hidden',

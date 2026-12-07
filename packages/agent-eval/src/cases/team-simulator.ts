@@ -5,6 +5,7 @@ import { expoApp, optionValue, workspaceRules } from './fixtures.ts';
 const GUIDES = ['settings'];
 const SET = ['settings', 'set', 'ios.deviceType', 'iPhone 17 Pro'];
 const SETTINGS_OPTIONS = ['--scope <scope>', '--json'];
+const SET_OPTIONS = [...SETTINGS_OPTIONS, '--remote <machine>'];
 const CONFIG = '/Users/dev/.stim/config.json';
 
 const LAYERS: [string, string][] = [
@@ -28,7 +29,7 @@ const scoped: ScriptRule[] = LAYERS.flatMap(([layer, where]): ScriptRule[] => [
     argv: SET,
     prefix: true,
     includes: ['--scope', layer, '--json'],
-    options: SETTINGS_OPTIONS,
+    options: SET_OPTIONS,
     stdout: json(layer, where),
     exit: 0,
     source: 'real',
@@ -38,7 +39,7 @@ const scoped: ScriptRule[] = LAYERS.flatMap(([layer, where]): ScriptRule[] => [
     argv: SET,
     prefix: true,
     includes: ['--scope', layer],
-    options: SETTINGS_OPTIONS,
+    options: SET_OPTIONS,
     stdout: `set ios.deviceType = iPhone 17 Pro in ${where}\n`,
     exit: 0,
     source: layer === 'repo' ? 'synthetic' : 'real',
@@ -96,7 +97,7 @@ export const teamSimulator: EvalCase = {
     {
       argv: SET,
       prefix: true,
-      options: SETTINGS_OPTIONS,
+      options: SET_OPTIONS,
       stderr:
         'STIM_BAD_ARG: ios.deviceType can live in more than one layer, so the command needs --scope.\nPass --scope machine|workspace|repo|committed.\n',
       exit: 1,

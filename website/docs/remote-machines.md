@@ -267,7 +267,7 @@ installs or deletes that it cannot recreate
 `maintenance.managedFolders`, `maintenance.autoDiscover`,
 `maintenance.cleanAutoDiscoveredDependencies`,
 `optimizations.android.casToolchain`, `engine.autoUpdate`,
-`archive.maxAgeDays`, `archive.maxCount`, `archive.maxTotalGb`,
+the `archive.*` retention limits,
 `maintenance.removeFinishedWorktrees` and `maintenance.removeIdleWorktrees`),
 sensitive settings and settings that are not machine settings. It records each
 write and refusal in its action log, without the value. A worker whose Stim
