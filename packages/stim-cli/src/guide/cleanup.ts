@@ -371,8 +371,7 @@ WHAT RECLAIMS AN OWNED DEVICE
                             worktree of a registered repository whose branch is
                             merged, or whose pull request was merged or closed,
                             and that shows no activity within
-                            gc.worktreeGraceMinutes (at high or critical,
-                            without waiting), and deletes the owned
+                            gc.worktreeGraceMinutes, and deletes the owned
                             devices of a finished worktree it keeps (dirty,
                             unpushed, locked) when its workspace is idle for
                             that grace, not pinned by maintenance.keep and not
@@ -599,8 +598,7 @@ After updating Stim Host, unregister and register the helper again.`,
   high      plus the pressure ladder at high (\`guide lifecycle budget\`):
             idle stage at 2 minutes (memory pressure), parked devices until
             the level clears, shared caches trimmed to half their caps, owned
-            devices of workspaces idle 10 minutes, idle daemons; it only
-            reports dependencies and finished worktrees
+            devices of workspaces idle 10 minutes, idle daemons
   critical  plus every parked device, every shared cache Stim registered
             emptied, owned devices of
             workspaces idle 2 minutes,

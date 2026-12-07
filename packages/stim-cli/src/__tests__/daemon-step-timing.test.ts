@@ -52,7 +52,7 @@ test('a throw while the signal is aborted is recorded as aborted, without an err
   await expect(
     timedStep(
       log,
-      'plan_worktrees',
+      'plan_history',
       async () => {
         controller.abort();
         throw failure;
