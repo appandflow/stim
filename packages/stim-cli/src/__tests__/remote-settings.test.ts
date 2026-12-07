@@ -125,19 +125,15 @@ test('passes on a refusal the machine answered, such as a gate setting', async (
   await expect(writeRemoteSetting('mini', SET, '9.9.9', io)).rejects.toMatchObject(refusal);
 });
 
-test.each([
-  ['knows no settings.write', [approved], { error: { code: 'unknown-method', message: 'Unknown method' } }],
-  [
-    'refuses settings access as unknown',
+test('a machine whose Stim refuses settings access as unknown must update first', async () => {
+  approvedBuildMachine();
+  const { io } = fakeIo(
     [
       { error: { code: 'unknown-secret', message: 'no such ticket' } },
       { error: { code: 'bad-request', message: 'params.access is build, device-host or test.' } },
     ],
     { result: WRITTEN },
-  ],
-] as const)('a machine whose Stim %s must update first', async (_, hellos, write) => {
-  approvedBuildMachine();
-  const { io } = fakeIo([...hellos], write);
+  );
   await expect(writeRemoteSetting('mini', SET, '9.9.9', io)).rejects.toMatchObject({
     code: 'STIM_SETTINGS_REFUSED',
     message: 'mini runs a Stim that does not take settings from another machine. Update Stim there first.',

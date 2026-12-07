@@ -827,7 +827,7 @@ export function spendSecret(
       if (!secret.capabilities.includes(capability)) continue;
       const created = record([capability], 'Machine');
       const existing = readRecords(clientsFile(capability));
-      if (capability !== 'device-host')
+      if (capability === 'build' || capability === 'test')
         recordRemovedBuildClients(existing.filter((each) => each.publicKey === publicKey).map((each) => each.id));
       writeRecords(clientsFile(capability), [...existing.filter((each) => each.publicKey !== publicKey), created]);
       made[capability] = created;
@@ -960,7 +960,7 @@ export function revokeDevice(id: string): boolean {
       const clients = readRecords(clientsFile(capability));
       const kept = clients.filter((client) => client.id !== id);
       if (kept.length === clients.length) continue;
-      if (capability !== 'device-host') recordRemovedBuildClients([id]);
+      if (capability === 'build' || capability === 'test') recordRemovedBuildClients([id]);
       writeRecords(clientsFile(capability), kept);
       return true;
     }
