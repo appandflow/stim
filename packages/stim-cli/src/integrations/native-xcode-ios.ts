@@ -53,7 +53,24 @@ import type { ProjectDoctor } from './project-doctor.ts';
 import type { NativeInputSnapshot } from './native-inputs.ts';
 import type { IosCommandOptions } from '../commands/ios/types.ts';
 
-export async function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
+const toolchains = new WeakMap<StimContext, Map<string, Promise<Record<string, string>>>>();
+
+/** The Xcode toolchain identity for `sdk`, probed once per operation; a failed probe is not kept. */
+export function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
+  if (!context) return probeXcodeToolchain(sdk);
+  let known = toolchains.get(context);
+  if (!known) toolchains.set(context, (known = new Map()));
+  const cached = known.get(sdk);
+  if (cached) return cached;
+  const pending = probeXcodeToolchain(sdk, context);
+  known.set(sdk, pending);
+  pending.catch(() => {
+    if (known.get(sdk) === pending) known.delete(sdk);
+  });
+  return pending;
+}
+
+async function probeXcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
   const executor = getExecutor();
   const env = context?.env ?? process.env;
   const signal = context?.signal;

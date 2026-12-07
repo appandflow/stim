@@ -618,7 +618,27 @@ test('an ignored native input keeps placement here instead of failing during the
   expect(await recipe.offload!.context()).toEqual({ runtime: 'iOS-26-0', unsupported: null });
 });
 
-test.each(['identity', 'validate', 'api-plan'] as const)(
+test('native validate reuses the toolchain identity the lookup probed in the same operation', async () => {
+  writeNativeXcodeProject(root);
+  const recipe = nativeXcodeIosProject(root).artifact(nativeXcodeIdentityContext(root, testContext({ cwd: root })));
+  const probes: string[] = [];
+  setExecutor(
+    makeExecutor({
+      runFileAsync: async (file, args) => {
+        if (file === 'git') throw new Error('Fixture is not a Git checkout.');
+        probes.push([file, ...args].join(' '));
+        return 'Tool identity';
+      },
+    }),
+  );
+  expect(await recipe.identity()).not.toHaveProperty('cacheIneligible');
+  const lookup = probes.length;
+  expect(lookup).toBeGreaterThan(0);
+  expect(await recipe.validate()).not.toBeNull();
+  expect(probes).toHaveLength(lookup);
+});
+
+test.each(['identity', 'api-plan'] as const)(
   'cancelling native %s stops its pending tool and preserves the cancellation reason',
   async (method) => {
     writeNativeXcodeProject(root);
@@ -628,10 +648,6 @@ test.each(['identity', 'validate', 'api-plan'] as const)(
     const recipe = nativeXcodeIosProject(root).artifact(
       nativeXcodeIdentityContext(root, testContext({ signal: controller.signal, cwd: root })),
     );
-    if (method === 'validate') {
-      setExecutor(makeExecutor({ runFileAsync: async () => 'Tool identity' }));
-      await recipe.identity();
-    }
     let child: ChildProcess | undefined;
     let probes = 0;
     setExecutor(
