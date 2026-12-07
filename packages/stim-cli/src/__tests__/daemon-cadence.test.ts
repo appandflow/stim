@@ -1007,6 +1007,20 @@ describe.skipIf(process.platform === 'win32')(
             }),
         ],
         [
+          'a tick request queued past tickMs',
+          async () => {
+            const socket = connect(stimdSocket());
+            await new Promise<void>((done, fail) => {
+              socket.once('error', fail);
+              socket.once('data', () => done());
+              socket.write(
+                `${JSON.stringify({ kind: 'cli', build: stimdBuildId() })}\n${JSON.stringify({ op: 'tick' })}\n`,
+              );
+            });
+            await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+          },
+        ],
+        [
           'a net thread that starts listening, past tickMs',
           async () => {
             netListening = true;

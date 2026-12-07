@@ -67,6 +67,7 @@ function fixture(missing = false) {
   const workspaces = join(stimHome, 'workspaces');
   mkdirSync(workspaces, { recursive: true });
   if (!missing) mkdirSync(claims, { recursive: true });
+  mkdirSync(join(home, '.argent'));
   const abort = new AbortController();
   const pending: NdjsonRecord[] = [];
   const output: NdjsonRecord[] = [];
@@ -79,7 +80,7 @@ function fixture(missing = false) {
 
 const record = (msg: string): NdjsonRecord => ({ ts: 1, src: 'agent', level: 'info', msg });
 
-test('file bursts, claims and workspace action changes wake the reader; unrelated state writes do not', async () => {
+test('file bursts, claims, workspace action changes and the Argent call log wake the reader; unrelated writes do not', async () => {
   const state = fixture();
   await vi.advanceTimersByTimeAsync(500);
   state.read.mockClear();
@@ -105,7 +106,13 @@ test('file bursts, claims and workspace action changes wake the reader; unrelate
   state.pending.push(record('scoped action'));
   watches.callbacks.get(scoped)?.('change', 'sessions/demo/events.ndjson');
   await vi.advanceTimersByTimeAsync(500);
-  expect(state.output.map((item) => item.msg)).toEqual(['action', 'new claim', 'scoped action']);
+  state.pending.push(record('argent call'));
+  watches.callbacks.get(join(home, '.argent'))?.('change', 'tool-server-events.jsonl');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(state.output.map((item) => item.msg)).not.toContain('argent call');
+  watches.callbacks.get(join(home, '.argent'))?.('change', 'mcp-calls.log');
+  await vi.advanceTimersByTimeAsync(500);
+  expect(state.output.map((item) => item.msg)).toEqual(['action', 'new claim', 'scoped action', 'argent call']);
 });
 
 test('abort closes watches and ignores pending reads, queued events and later repair ticks', async () => {
@@ -131,4 +138,21 @@ test('abort closes watches and ignores pending reads, queued events and later re
   expect(state.output).toEqual([]);
   expect(state.read).toHaveBeenCalledTimes(1);
   expect(watches.closed.size).toBe(watches.opened.size);
+});
+
+test('an Argent call log inside the agent-device state directory keeps that directory watched recursively', () => {
+  const root = join(home, '.agent-device');
+  mkdirSync(join(root, 'device-claims'), { recursive: true });
+  const stimHome = join(home, 'stim');
+  mkdirSync(join(stimHome, 'workspaces'), { recursive: true });
+  stop = followAgentActions(
+    {
+      home: stimHome,
+      env: { HOME: home, ARGENT_MCP_LOG: join(root, 'mcp-calls.log') },
+      signal: new AbortController().signal,
+    },
+    async () => [],
+    () => {},
+  );
+  expect(watches.recursive.get(root)).toBe(true);
 });

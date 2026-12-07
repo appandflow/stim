@@ -668,6 +668,11 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         only to Stim's own profile, never to your browser.
   web.viewport          desktop (default, 1280x800) or phone (390x844 at 3x
                         with touch events) for the owned Chrome page.
+  updateCheck.disabled  true turns off stim guide's daily check for a newer
+                        Stim release and its update line (default false).
+                        Commit it in the repository-root .stim.json for a
+                        project that pins its stim version. Any nonempty
+                        STIM_NO_UPDATE_CHECK also turns it off.
   worktree.exclude      ignored-path skip list for worktree warm. Settings
                         come from the source checkout's repository-root
                         .stim.json. A nonempty .worktreeexclude in the source
@@ -1000,8 +1005,8 @@ new work on a persistent stimd.
 ENGINE UPDATES ARE MACHINE-LEVEL
 engine.autoUpdate  default off. Whether stimd moves the machine engine (stim
 engine install) to the newest version in its major on its channel by itself:
-once a day, when Stim Desktop connects, when a phone needs a newer engine, and
-at most once an hour while a crash-looping build is held. Under off, stim
+every engine.updateCheckMinutes, when Stim Desktop connects, when a phone needs
+a newer engine, and at most once an hour while a crash-looping build is held. Under off, stim
 guide names a newer stim. A new major is never automatic. Exits that a fault of the Stim home caused, such as a config.json that does not parse or a full disk, do not mark the build bad or roll the engine back; stimd stops with the file or disk to fix. A stimd killed with no record has an unknown cause: it never rolls the engine back and holds only after five in 10 minutes. Without a previous engine (an npm or global install) the hold only stops automatic detached restarts; a command falls back to a stimd of its own, an attached stimd is never refused, and stim doctor --fix clears the hold. on turns it on for every
 engine; auto for one Stim Desktop installed or a service runs. A person's
 stim engine use or rollback pins the engine and stops it until stim engine
@@ -1011,6 +1016,10 @@ and point the engine back at its previous build (stim engine status shows
 "crash loop in <version>"); the next newer build resumes updates.
 On and auto also update an installed Stim Host at each stimd start.
   stim settings set engine.autoUpdate on --scope machine
+engine.updateCheckMinutes  default 1440 (a day), at least 15. Minutes between
+stimd's own update checks; stimd reads it at each tick, so a change needs no
+restart. The Desktop, phone and crash-hold checks keep their one-hour floor.
+  stim settings set engine.updateCheckMinutes 30 --scope machine
 
 DEBUG LOGS ARE MACHINE-LEVEL AND OFF BY DEFAULT
 debug.logs STIM_DEBUG  default false. STIM_DEBUG=1 (or 0) overrides the setting
@@ -1601,7 +1610,10 @@ build leaves this machine only when it is busy:
 A reusable dependency installation saves the install on the machine that gets
 the build. The worker checks the requested project, lockfile, install arguments
 and the major of the Node the app pins, and verifies that its modules and install
-marker remain present.
+marker remain present. When the package.json and .patch files under the install
+folder differ from those of its last completed install, or it has no record of
+them, the worker removes node_modules there and next to each package.json before
+it installs.
 
 The worker installs dependencies with the lockfile nearest the app: the first
 pnpm-lock.yaml, yarn.lock or package-lock.json in its directory or above it in

@@ -84,13 +84,13 @@ token in the CLI, also when the operation is cancelled.
 
 An engine switch waits while admitted commands pin stimd, so it does not cut
 one. A stimd that decided to exit idle exits only if, after it checked the
-engine, no command is admitted, no net thread runs and no client contacted it
-within the last tick interval. A `stim ci` hold of a persistent stimd that is
-ending when it asks waits for it to go and pins the stimd that replaces it,
-starting one when none did; a stimd of another build, or one an attached
-command hosts, is refused at once. A stimd that stops while the hold holds it
-is not replaced: the hold prints one stderr line, and the job's next command
-admits itself.
+engine, no command is admitted, no net thread runs, no tick request waits for
+its answer and no client contacted it within the last tick interval. A `stim ci`
+hold of a persistent stimd that is ending when it asks waits for it to go and
+pins the stimd that replaces it, starting one when none did; a stimd of another
+build, or one an attached command hosts, is refused at once. A stimd that stops
+while the hold holds it is not replaced: the hold prints one stderr line, and
+the job's next command admits itself.
 
 Maintainer decision: "And yes i think the resumeability thing was maybe a bad idea? If we can avoid by having clear errors if we interrup commants or have stuff wait automatically it would be better", 2026-11-20 (quoted on [#6025](https://github.com/appandflow/stim/issues/6025#issuecomment-7031965051)).
 It replaces the CLI re-admission that followed from the decision of
@@ -212,7 +212,11 @@ With updates off, Stim still says when a newer release exists. The
 `stim guide` STATUS block checks public npm with a two second timeout and
 caches answers by channel for a day. For managed engines it combines those
 answers with stimd's observations and identifies the source of the notice.
-Manual updates follow the engine's configured channel. A same-major notice
+`updateCheck.disabled` in the repository-root `.stim.json`, or any nonempty
+`STIM_NO_UPDATE_CHECK`, turns that check and its notice off, for a project
+that pins its stim version and cannot take a release when it appears. It
+changes nothing about stimd's own update checks, which `engine.autoUpdate`
+governs. Manual updates follow the engine's configured channel. A same-major notice
 can describe the automatic-update opt-in, and a `next` engine can also see
 an informational notice for `latest`. `stim engine status` reads the same
 caches without a network call and prints
@@ -223,6 +227,19 @@ loads the server bundle, a cost `stim guide`, which agents run often, should
 not pay. A phone that speaks a newer phone API
 keeps its existing update card; stimd checks for a newer engine on its hello
 only under `on` or `auto`.
+
+stimd's own check runs every `engine.updateCheckMinutes` (default 1440, a
+day; at least 15), which it reads at each tick, so a machine that follows
+`next` can pick up builds soon after they publish without a script that pins
+each version. Every stimd of an engine shares the check time in
+`update-check.json`, so the floor holds an engine to about four `npm view`
+calls an hour. The checks that Stim Desktop, a phone or a crash hold ask for
+keep their one-hour gap.
+
+Maintainer decision: "Can we allow updating check time so we can make it every 30 min then it should work like the script?", 2026-12-07, quoted on [#7033](https://github.com/appandflow/stim/issues/7033).
+
+Chosen by the implementing agent, not the maintainer: the name
+`engine.updateCheckMinutes`, the default 1440 and the minimum 15.
 
 An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in
@@ -241,6 +258,13 @@ Maintainer decision: "Can we default to no auto update, but turn on on our machi
 Maintainer decision: "We should keep suggesting to update and turn on autoupdate but i think it is better off", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
 
 Maintainer decision: "Also does it consider major versions? I think auto update shound not update past majors", 2026-11-29, quoted on [#6681](https://github.com/appandflow/stim/issues/6681).
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on [#6911](https://github.com/appandflow/stim/issues/6911), choosing a project-scope setting with `STIM_NO_UPDATE_CHECK` as its env name.
+
+Chosen by the implementing agent, not the maintainer: the key
+`updateCheck.disabled`, reading it from the repository-root `.stim.json` so one
+committed file covers every app of a monorepo, and keeping the variable's
+meaning that any nonempty value turns the check off (RELEASE.md, rule 5).
 
 Stim Desktop updates itself, so when it needs a newer engine than the
 installed one it still moves the engine, whatever `engine.autoUpdate` says: at
