@@ -81,6 +81,20 @@ describe('what holds a staged build', () => {
     );
     expect(waits).toHaveLength(4);
     expect(waits[3]).toMatch(/^a claim that cannot be resolved at .*unknown/);
+  });
+
+  test('without a claim of the running build, names every live or unresolved claim of any build', () => {
+    const live = liveClaimOwner();
+    plant(A, live, { home: '/h', drained: true }, 'old');
+    plant(A, goneClaimOwner(), { home: '/h', drained: false }, 'gone');
+    const C = 'cccccccccccc';
+    plant(C, { pid: 4242, processToken: 'nonsense' }, {}, 'unknown');
+    const waits = drainWaits(root, B);
+    expect(waits).toHaveLength(2);
+    expect(waits).toContain(`stimd pid ${live.pid} on build ${A}: it still runs`);
+    expect(waits.find((wait) => wait.startsWith('a claim that cannot be resolved at'))).toContain(C);
+    rmSync(join(root, 'claims', C), { recursive: true });
+    plant(B, live, { home: '/h', drained: true }, 'running');
     expect(drainWaits(root, B)).toEqual([]);
   });
 

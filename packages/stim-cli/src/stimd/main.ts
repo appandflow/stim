@@ -1433,7 +1433,7 @@ async function runStimdInner(
     hasActiveCommands() || net.running() !== null || tickReplies.length > 0 || Date.now() - lastContact < tickMs;
   const pinnedBy = (): string[] => {
     const devServers = metroRootsEndingWithStimd();
-    return [
+    const why = [
       ...(backgroundFailure ? ['a background failure'] : []),
       ...(cleanups.pending() ? ['a pending cleanup'] : []),
       ...(metroCleanupPending() ? ['a pending dev server cleanup'] : []),
@@ -1443,8 +1443,10 @@ async function runStimdInner(
       ...listBuildSlots()
         .filter((slot) => slot.alive && slot.client !== null)
         .map((slot) => `an offloaded build for ${slot.client}`),
-      ...(net.running() !== null && readHostedSessions().some(hostedNativeWork) ? ['hosted native work'] : []),
     ];
+    if (why.length === 0 && net.running() !== null && readHostedSessions().some(hostedNativeWork))
+      why.push('hosted native work');
+    return why;
   };
   const pinned = (): boolean => pinnedBy().length > 0;
   const failBackground = (error: unknown, why: string) => {
@@ -1452,7 +1454,9 @@ async function runStimdInner(
     if (attached === undefined) recordBoot(why, error);
     keepClaim();
     keepDaemon = true;
-    (retention ?? follower)?.record(true, [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()], pinnedBy());
+    const dirs = [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()];
+    if (retention) retention.record(true, dirs);
+    else follower?.record(true, dirs, pinnedBy());
     if (attached) requestEnd(why, 'error');
     else shutdown(why, 'error');
   };
