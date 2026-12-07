@@ -54,7 +54,7 @@ export function invocation(
     if (!setting.env || setting.sensitive) continue;
     const raw = envByName[setting.env];
     if (raw === undefined || raw === '') continue;
-    const value = coerceSettingText(setting, raw.trim());
+    const value = setting.envPresence ? true : coerceSettingText(setting, raw.trim());
     const error = settingValueError(setting, value);
     overrides[setting.key] = { value, raw, ...(error ? { error } : {}) };
   }
