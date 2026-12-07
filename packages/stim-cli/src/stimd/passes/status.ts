@@ -96,6 +96,7 @@ export function maintenanceLine(status: MaintenanceStatus, includeLabel = true):
 }
 
 function heldNote(status: MaintenanceStatus): string {
+  if (status.lastPass?.mode !== 'on') return '';
   const counts = new Map<string, number>();
   for (const { held } of status.plan) if (held) counts.set(held, (counts.get(held) ?? 0) + 1);
   let total = 0;

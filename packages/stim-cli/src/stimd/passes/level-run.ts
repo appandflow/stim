@@ -14,7 +14,7 @@ import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
 import { discoveredReads } from '../../workspace/discovered-reads.ts';
 import { deviceSweepIsScoped } from '../../commands/gc/devices.ts';
-import { executeAction, trimCache, type ActionOutcome } from './act.ts';
+import { executeAction, trimCache, type ActContext, type ActionOutcome } from './act.ts';
 import { fromLadder, fromOutcome } from './ladder-run.ts';
 import { measureCargoTargets, measuredDiskLevel, planCargoTargetsAtPressure, keepCargoTarget } from './cargo-target.ts';
 import { maintenancePinnedReader } from './protect.ts';
@@ -25,7 +25,6 @@ import { plannedMaintenance } from './preview.ts';
 import { executionRank } from './run.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
 import { existsSync } from 'node:fs';
-import { sep } from 'node:path';
 import { plural } from '../../command-output.ts';
 import {
   broadDiscoverRoots,
@@ -123,6 +122,20 @@ async function idleStagePreview(
 }
 
 /**
+ * What the dry run reports for `action`: a trim selects its entries as the acting run would, so it reads `kept` with
+ * the acting run's reason. An age sweep that would remove entries keeps its planned bytes, because a cap trim or the
+ * pressure ladder may already count those entries.
+ */
+async function previewOutcome(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  if (action.kind !== 'would-trim-cache')
+    return { status: 'done', bytes: action.bytes, detail: 'stim gc would do this' };
+  const outcome = await trimCache(action, context, true);
+  return outcome.status === 'done' && action.olderThanDays !== undefined
+    ? { ...outcome, bytes: action.bytes }
+    : outcome;
+}
+
+/**
  * One maintenance run at `level`, the measured one by default: at every level the plan of automatic maintenance (cap
  * trims, the age sweep with unused simulator runtimes, the prune of stale records and the finished-worktree check) and
  * the dormant reduction of workspaces idle `idle.dormantDays`, then above normal the pressure ladder forced to that
@@ -130,24 +143,6 @@ async function idleStagePreview(
  * `onAction` sees each action once it is decided, `onLevel` the level once it is known, and `onPhase` each phase as it
  * starts, as a label and a line of text.
  */
-/**
- * Whether the dry run previews the trim `action` as the acting run selects its entries: every cap trim, and an age sweep
- * unless a cap trim of the same or an enclosing folder counts the same old entries.
- */
-function previewsTrim(action: MaintenanceAction, actions: readonly MaintenanceAction[]): boolean {
-  if (action.kind !== 'would-trim-cache') return false;
-  if (action.olderThanDays === undefined) return true;
-  const { dir } = action;
-  if (dir === undefined) return false;
-  return !actions.some(
-    (cap) =>
-      cap.kind === 'would-trim-cache' &&
-      cap.olderThanDays === undefined &&
-      cap.dir !== undefined &&
-      (dir === cap.dir || dir.startsWith(`${cap.dir}${sep}`) || cap.dir.startsWith(`${dir}${sep}`)),
-  );
-}
-
 export async function runMaintenanceAtLevel({
   level: chosen,
   act,
@@ -267,9 +262,7 @@ export async function runMaintenanceAtLevel({
   for (const action of plan.actions.toSorted((a, b) => executionRank(a) - executionRank(b))) {
     operation?.signal.throwIfAborted();
     if (!act) {
-      const outcome = previewsTrim(action, plan.actions)
-        ? await trimCache(action, context, true)
-        : { status: 'done' as const, bytes: action.bytes, detail: 'stim gc would do this' };
+      const outcome = await previewOutcome(action, context);
       const row = fromOutcome(action, outcome);
       if (outcome.status === 'done') {
         row.outcome = 'would';

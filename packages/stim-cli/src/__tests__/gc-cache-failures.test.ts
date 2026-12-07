@@ -157,7 +157,7 @@ test('cache cap dry runs agree with acting runs for recent and old entries', asy
   }
 });
 
-test('age sweep dry runs agree with acting runs for a cache under its cap', async () => {
+test('an age sweep the acting run keeps is kept in the dry run too', async () => {
   setExecutor({
     run: () => '',
     runFile: () => '',
@@ -186,9 +186,9 @@ test('age sweep dry runs agree with acting runs for a cache under its cap', asyn
   for (const entry of entries) utimesSync(entry, old, old);
   vi.restoreAllMocks();
   const oldDry = sweep(await gcJson({ dryRun: true, pressure: 'normal' }));
-  expect(oldDry).toMatchObject({ outcome: 'would', bytes: 10_000_000, detail: 'stim gc would do this' });
+  expect(oldDry).toMatchObject({ outcome: 'would', bytes: 0, detail: 'stim gc would do this' });
   expect(entries.every((entry) => existsSync(entry))).toBe(true);
   vi.restoreAllMocks();
-  expect(sweep(await gcJson({ pressure: 'normal' }))).toMatchObject({ outcome: 'done', bytes: oldDry?.bytes });
+  expect(sweep(await gcJson({ pressure: 'normal' }))).toMatchObject({ outcome: 'done', bytes: 10_000_000 });
   expect(entries.every((entry) => !existsSync(entry))).toBe(true);
 });
