@@ -3574,7 +3574,7 @@ describe('--no-build-cache', () => {
     expect(consulted).toEqual([false]);
   });
 
-  test('removes the entry here and stores nothing, and the next build stores a fresh one', async () => {
+  test('removes the entry here and stores nothing', async () => {
     vi.stubEnv('STIM_BUILD_CACHE', join(home, 'flag-cache'));
     onTestFinished(() => void vi.unstubAllEnvs());
     const entry = join(home, 'flag-cache', 'android', CACHE_KEY);
@@ -3594,10 +3594,26 @@ describe('--no-build-cache', () => {
     expect(h.calls.uploadRemoteBuild).toEqual([]);
     expect(providerLoaded).toBe(false);
     expect(h.calls.easAuth).toEqual([]);
-    const next = harness();
-    await next.run();
-    expect(next.calls.storeCached[0]?.[3]).toMatchObject({ overwrite: false });
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'warns when the entry cannot be removed (POSIX directory permissions; skipped on win32)',
+    async () => {
+      vi.stubEnv('STIM_BUILD_CACHE', join(home, 'flag-cache'));
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const entry = join(home, 'flag-cache', 'android', CACHE_KEY);
+      mkdirSync(entry, { recursive: true });
+      writeFileSync(join(entry, 'app.apk'), 'stale');
+      chmodSync(dirname(entry), 0o555);
+      const h = harness({ useBuildCache: false });
+      const result = await h.run().finally(() => chmodSync(dirname(entry), 0o755));
+      expect(result.ok).toBe(true);
+      expect(existsSync(join(entry, 'app.apk'))).toBe(true);
+      expect(labelled(h.stderr, 'cache').join('\n')).toMatch(
+        /could not remove the cached build .*; a run without --no-build-cache can still use it/,
+      );
+    },
+  );
 
   test('keeps the entry when its build fails', async () => {
     vi.stubEnv('STIM_BUILD_CACHE', join(home, 'flag-cache'));

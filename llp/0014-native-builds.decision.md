@@ -210,6 +210,30 @@ maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
 
+## --no-build-cache stores nothing and removes the local entry
+
+`stim ios --no-build-cache` and `stim android --no-build-cache` read no cache
+and store nothing: no local store, no cache provider upload, no EAS cache
+upload, and the EAS provider is not loaded. When the build compiles on this
+machine, Stim removes this machine's entry under the key the build would have
+stored, so one flagged rebuild clears a suspect artifact here. The removal runs
+only after that build completes, so a failed build or a worker that refuses
+leaves the entry. A cache provider keeps its copy, because providers have no
+delete and the decision exists to stop a flagged build from reaching every
+machine; remedies that face a provider copy turn
+`optimizations.remoteBuildCache` off for the workspace. An offloaded flagged
+build still stores the worker's artifact: a worker installs from the lockfile,
+and the add-machine sample build tests a worker with this flag.
+
+Reason: an edit inside `node_modules` does not change the key, so a flagged
+build stored that edit under the unedited key for every worktree and, through a
+provider, every machine. Maintainer decision: "use ur recs for all of them",
+2026-12-07 ([comment](https://github.com/appandflow/stim/issues/6779#issuecomment-7489367942)),
+which chose that `--no-build-cache` stops storing its result. Removing the
+local entry, option 1 of the follow-up question on #6779, was relayed to the
+implementing agent by the coordinator on 2026-12-07 and is not quoted on the
+issue.
+
 ## Code
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).

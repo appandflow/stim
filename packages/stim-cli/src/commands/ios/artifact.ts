@@ -1,6 +1,6 @@
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import { throwIfCancelled } from '../../cancellation.ts';
-import { mkdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import chalk from 'chalk';
 import {
@@ -19,6 +19,7 @@ import {
   prepareProviderDownloadDir,
   providerDownloadPath,
   providerUploadOutcome,
+  entryDir,
   evictBuild,
   storedAppId,
   workerScopedKey,
@@ -987,7 +988,15 @@ export async function acquireIosArtifact(
 
   async function storeArtifact(artifactPath: string): Promise<void> {
     if (storeKey && cache.disabledByFlag) {
-      await evictBuild(PLATFORM, storeKey);
+      if (!(await evictBuild(PLATFORM, storeKey)) && existsSync(entryDir(PLATFORM, storeKey)))
+        note(
+          chalk.yellow(
+            phaseLine(
+              'cache',
+              `could not remove the cached build ${storeKey}; a run without --no-build-cache can still use it`,
+            ),
+          ),
+        );
       return;
     }
     if (storeKey && cachePolicy.write) {

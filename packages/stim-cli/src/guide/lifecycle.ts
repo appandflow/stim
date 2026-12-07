@@ -2027,8 +2027,8 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   built after such a change, also pass --no-build-cache on that next build so
   it removes the stale artifact here. A cache provider's copy comes back on
   the next build unless optimizations.remoteBuildCache is false. A
-  STIM_PREBUILD_FAILED over an existing directory names this remedy. Hand edits under a gitignored ios/ or android/
-  survive an in-place prebuild unless a plugin rewrites them and are lost on
+  STIM_PREBUILD_FAILED over an existing directory names this remedy. Hand
+  edits under a gitignored ios/ or android/ survive an in-place prebuild unless a plugin rewrites them and are lost on
   delete; put them in the app config (such as ios.appleTeamId) or a config
   plugin. A committed native directory is hashed and never regenerated. After
   a manual \`expo prebuild\` with a different config, delete the directory so
@@ -2324,8 +2324,8 @@ Run it before copying the checkout into worktrees.`,
   --no-build-cache looks nothing up -- not the local cache, not either
   provider -- and takes no lock and never waits, because it asked for a compile
   of its own. A build made here REMOVES this machine's entry for the key
-  and stores nothing (decided 2026-12-07); a provider keeps its copy. Use it
-  when a cached artifact is suspect; the
+  and stores nothing; a provider keeps its copy. Use it when a cached artifact
+  is suspect; the
   --json payload reports cacheSkipped: true so a caller can tell that run apart
   from a plain miss.
 

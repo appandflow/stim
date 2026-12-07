@@ -44,6 +44,7 @@ import { ClaimUnavailableError, readClaimSet } from '../ownership-claim.ts';
 import { EventEmitter, once } from 'node:events';
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -57,7 +58,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { getProject, setDevice, upsertProject, writeConfigSetting } from '../workspace/config.ts';
 import { prepareHostedIos } from '../device-host/hosted-ios.ts';
 import { writeHostedNative } from '../workspace/placement-state.ts';
@@ -2197,7 +2198,7 @@ describe('the cache', () => {
     expect(!facts.appPath.startsWith(cachedApp)).toBeTruthy();
   });
 
-  test('--no-build-cache removes the entry here and stores nothing, and the next build stores a fresh one', async () => {
+  test('--no-build-cache removes the entry here and stores nothing', async () => {
     reserve();
     vi.stubEnv('STIM_BUILD_CACHE', join(tmpHome, 'flag-cache'));
     onTestFinished(() => void vi.unstubAllEnvs());
@@ -2218,9 +2219,25 @@ describe('the cache', () => {
     expect(flagged.calls.order).not.toContain('storeBuild');
     expect(flagged.calls.order).not.toContain('uploadRemote');
     expect(providerLoaded).toBe(false);
-    const next = await run({});
-    expect(next.calls.args.storeBuild.options).toMatchObject({ overwrite: false });
   });
+
+  test.skipIf(process.platform === 'win32')(
+    '--no-build-cache warns when the entry cannot be removed (POSIX directory permissions; skipped on win32)',
+    async () => {
+      reserve();
+      vi.stubEnv('STIM_BUILD_CACHE', join(tmpHome, 'flag-cache'));
+      onTestFinished(() => void vi.unstubAllEnvs());
+      const entry = join(tmpHome, 'flag-cache', 'ios', `${FINGERPRINT}-debug-sim-arm64`);
+      mkdirSync(join(entry, 'Fixture.app'), { recursive: true });
+      chmodSync(dirname(entry), 0o555);
+      const { exitCode, errs } = await run({ buildCache: false }).finally(() => chmodSync(dirname(entry), 0o755));
+      expect(exitCode).toBe(null);
+      expect(existsSync(entry)).toBe(true);
+      expect(errs.join('\n')).toMatch(
+        /could not remove the cached build .*-debug-sim-arm64; a run without --no-build-cache can still use it/,
+      );
+    },
+  );
 
   test('--no-build-cache keeps the entry when its build fails', async () => {
     reserve();

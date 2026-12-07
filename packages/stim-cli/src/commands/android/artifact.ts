@@ -1,7 +1,7 @@
 import { retainFailedTranscript } from '../../engine/failed-transcript.ts';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
 import { throwIfCancelled } from '../../cancellation.ts';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import chalk from 'chalk';
 import {
@@ -20,6 +20,7 @@ import type { loadCacheProvider } from '@stim-cli/cache';
 import {
   prepareProviderDownloadDir,
   providerDownloadPath,
+  entryDir,
   evictBuild,
   type storedAppId,
 } from '../../cache/build-cache.ts';
@@ -919,7 +920,13 @@ export async function acquireAndroidArtifact(
 
   async function storeArtifact(artifactPath: string): Promise<void> {
     if (!requestedBuildCache) {
-      if (storeKey) await evictBuild(PLATFORM, storeKey);
+      if (storeKey && !(await evictBuild(PLATFORM, storeKey)) && existsSync(entryDir(PLATFORM, storeKey)))
+        phase(
+          'cache',
+          chalk.yellow(
+            `could not remove the cached build ${storeKey}; a run without --no-build-cache can still use it`,
+          ),
+        );
       return;
     }
     if (cachePolicy.write) {

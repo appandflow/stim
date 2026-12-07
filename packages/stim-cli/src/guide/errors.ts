@@ -400,9 +400,9 @@ Rerun with --remote-build auto or remote for placement with local fallback, or
   (for example React.framework against hermesvm.framework) is a damaged build,
   not a launch problem. Stim removes that cache entry, and the remedy names
   it. Run the command again to build the app fresh. A cache provider's copy is
-  not removed; add \`--no-build-cache\` to skip it, and set
-  optimizations.remoteBuildCache false so later builds without the flag do not
-  restore it. If the fresh app crashes
+  not removed; when the app came from one, the remedy first sets
+  optimizations.remoteBuildCache false for the workspace so the next build
+  compiles instead of restoring it. If the fresh app crashes
   the same way, the project's own native code is the cause.
   With \`--remote eas\` the remedy names the EAS Simulator session that is
   still running, as for STIM_INSTALL_FAILED.`,
