@@ -116,14 +116,14 @@ export async function promote(promotion: Promotion): Promise<PromotionResult> {
       );
       if (refusal) return refuse(refusal);
     }
+    const homes = [ctx.home, machineRoot()].filter((home) => readSchema(home));
+    const schemaRefused = promotion.restoreState
+      ? null
+      : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean);
+    if (schemaRefused) return refuse(schemaRefused);
     ctx.output('stderr', `${phaseLine('engine', `checking and self-testing stim ${manifest.version}`)}\n`);
     if (own !== build) return await handOver(promotion, build);
     else {
-      const homes = [ctx.home, machineRoot()].filter((home) => readSchema(home));
-      const refusal = promotion.restoreState
-        ? null
-        : homes.map((home) => schemaRefusal(home, manifest.schema)).find(Boolean);
-      if (refusal) return refuse(refusal);
       await selfTest(root, build).catch((error: unknown) => {
         collectStore(root);
         throw error;
