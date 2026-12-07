@@ -528,8 +528,8 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   The remedy names the run command or the install command. When
   STIM_AGENT_DEVICE_BIN is set, Stim runs only that path: for a project-local
   agent-device, set it to the absolute node_modules/.bin/agent-device path;
-  when the copy it names is too old, update that dependency or unset the
-  variable before a global install. A UDID, serial, device or remote config
+  when the copy it names is missing or too old, point it at a current copy or
+  unset it before a global install. A UDID, serial, device or remote config
   that is not the workspace's, \`boot\` and \`shutdown\` refuse with
   STIM_BAD_ARG instead.
   If Android creation says an AVD already exists on disk but is not listed,
