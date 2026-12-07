@@ -231,6 +231,10 @@ test('a settings file Stim does not write that is not JSON is a note and the rep
   expect(existsSync(settingsPath)).toBe(false);
 
   rmSync(user);
+  mkdirSync(user);
+  expect((await claudeHooksFindings(root, env))[0]?.detail).toContain(`${user} could not be read`);
+  rmSync(user, { recursive: true });
+
   write(root, '.claude/settings.local.json', '{ // a comment\n}');
   expect(await codes()).toEqual(['claude-worktree-hooks-unreadable']);
   await expect(repair(true)).rejects.toThrow(settingsPath);

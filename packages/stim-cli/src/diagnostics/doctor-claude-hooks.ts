@@ -53,7 +53,14 @@ function withGroups(settings: Json, event: HookEvent, groups: unknown[]): Json {
 
 function readSettings(path: string): Json {
   if (!existsSync(path)) return {};
-  const text = readFileSync(path, 'utf-8');
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf-8');
+  } catch (error) {
+    throw new Error(`${path} could not be read: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
+  }
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -207,7 +214,11 @@ export async function repairClaudeHooks({
     return;
   }
   const after = hooksState(checkout, root, env);
-  if (after.unreadable.length || (after.state !== 'missing' && after.state !== 'stale')) {
+  if (after.unreadable.length) {
+    note(phaseLine('claude', `kept ${path}: ${after.unreadable.join(' ')}`));
+    return;
+  }
+  if (after.state !== 'missing' && after.state !== 'stale') {
     note(phaseLine('claude', `kept ${path}: its worktree hooks changed while doctor asked`));
     return;
   }
