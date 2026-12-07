@@ -8,6 +8,8 @@ import { localMaxWorkers } from './scripts/test-max-workers.mjs';
 // project directory.
 delete process.env.NODE_PATH;
 
+const adbServerPort = 20_000 + (process.pid % 10_000);
+
 export default defineConfig({
   oxc: {
     tsconfig: false,
@@ -27,9 +29,10 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['./vitest.global-tmpdir.ts'],
     setupFiles: ['./vitest.setup.ts', './vitest.reap-children.ts'],
-    // adb starts a server on ANDROID_ADB_SERVER_PORT (default 5037) when none answers there and replaces one of another
-    // version, so a test that reaches the real adb would take over the machine's server. The compat config replaces env.
-    env: { ANDROID_ADB_SERVER_PORT: '15037' },
+    // adb starts a server on ADB_SERVER_SOCKET, else ANDROID_ADB_SERVER_PORT (default 5037), when none answers there and
+    // replaces one of another version, so a test that reaches the real adb would take over the machine's server. Each
+    // run gets its own port, as its teardown kills what it started. The compat config replaces env.
+    env: { ANDROID_ADB_SERVER_PORT: String(adbServerPort), ADB_SERVER_SOCKET: `tcp:localhost:${adbServerPort}` },
     disableConsoleIntercept: true,
     // Real git and spawn work take several times longer on the hosted Windows
     // runner; a hang still fails, just later.
