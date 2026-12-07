@@ -27,6 +27,9 @@ export default defineConfig({
     environment: 'node',
     globalSetup: ['./vitest.global-tmpdir.ts'],
     setupFiles: ['./vitest.setup.ts', './vitest.reap-children.ts'],
+    // adb starts a server on ANDROID_ADB_SERVER_PORT (default 5037) when none answers there and replaces one of another
+    // version, so a test that reaches the real adb would take over the machine's server. The compat config replaces env.
+    env: { ANDROID_ADB_SERVER_PORT: '15037' },
     disableConsoleIntercept: true,
     // Real git and spawn work take several times longer on the hosted Windows
     // runner; a hang still fails, just later.
