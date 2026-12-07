@@ -525,11 +525,13 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   From \`stim agent-device\`, the workspace has no device in the selected slot
   and platform, its owned emulator is not running, its hosted session's host
   offers no agent control, or agent-device is missing or older than 0.21.30.
-  The remedy names the run command or the install command. For a project-local
-  agent-device, set STIM_AGENT_DEVICE_BIN to its node_modules/.bin/agent-device
-  (guide agent). A UDID, serial,
-  device or remote config that is not the workspace's, \`boot\` and
-  \`shutdown\` refuse with STIM_BAD_ARG instead.
+  The remedy names the run command or the install command. When
+  STIM_AGENT_DEVICE_BIN is set, Stim runs only that path: for a project-local
+  agent-device, set it to the absolute node_modules/.bin/agent-device path;
+  when the copy it names is too old, update that dependency or unset the
+  variable before a global install. A UDID, serial, device or remote config
+  that is not the workspace's, \`boot\` and \`shutdown\` refuse with
+  STIM_BAD_ARG instead.
   If Android creation says an AVD already exists on disk but is not listed,
   run \`npx stim gc --dry-run\` to inspect orphaned owned AVDs, then \`npx stim gc\`
   to reclaim those safe to delete before retrying. Keep anything GC cannot
