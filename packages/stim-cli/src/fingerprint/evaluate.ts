@@ -1075,6 +1075,7 @@ async function evaluate(
     configModules: [...new Set(configModules)].toSorted(byCodeUnit),
     opaque,
     fromIndex: evaluated.some((part) => part.fromIndex),
+    outsideLinks: pathRows.outsideLinks,
     portable:
       pathRows.portable &&
       evaluated.every((part) => part.derived.portable) &&
@@ -1239,7 +1240,7 @@ async function fingerprintOwned(
     configModules: evaluated.configModules,
     config: evaluated.config,
     portable,
-    outsideLinks: statics.outsideLinks,
+    outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],
     opaque: evaluated.opaque,
     from: evaluated.fromIndex ? 'index' : 'evaluated',
     fingerprintConfigKeys: strings(record(evaluated.fingerprintConfig).keys),

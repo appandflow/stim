@@ -396,7 +396,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
 
   const row: Sink = (path, hash, outside) => {
     const name = pathForm(path, roots);
-    if (outside) outsideLinks.add(name);
+    if (outside && !name.startsWith('outside:')) outsideLinks.add(name);
     if (outside || name.startsWith('outside:')) portable = false;
     if (name.startsWith('npm:') && !projectPackagePath(roots.project, realOrNull(path) ?? path)) portable = false;
     const input: Input = { name: outside ? `outside:${sha256(name)}` : name, kind: 'file', hash };
@@ -417,6 +417,8 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
         (excluded(real, dirname(real), stat.isDirectory(), readdirSync(dirname(real))) || ignoredAncestor(real))
       )
         continue;
+      if (within(tree, roots.project) && !within(real, roots.project) && !within(real, roots.install))
+        outsideLinks.add(pathForm(tree, roots));
       if (stat.isDirectory()) visit(real, real, row);
       else if (stat.isFile()) row(real, hashFile(real, stat.size), false);
     }

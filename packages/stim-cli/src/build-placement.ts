@@ -33,7 +33,7 @@ const SIGNING_FAILURE = /\bsign(?:ing|ed)?\b|keystore|store_?file/i;
 
 /** The remedy for an offloaded release build stopped by its signing; undefined for any other reason. */
 export function androidReleaseRemedy(reason: string): string | undefined {
-  return SIGNING_FAILURE.test(reason) && !reason.endsWith(OUTSIDE_LINKS_REASON)
+  return SIGNING_FAILURE.test(reason) && !reason.includes(OUTSIDE_LINKS_REASON)
     ? "A remote machine builds a project's real release signing as an unsigned APK and this machine signs it. If the build failed there, the project's Gradle scripts read the key or password while configuring: guard those reads with hasProperty or a file check, or build here with --remote-build local. If the APK could not be signed here, install the Android SDK build-tools, and set android.keystore or keep android/app/debug.keystore."
     : undefined;
 }

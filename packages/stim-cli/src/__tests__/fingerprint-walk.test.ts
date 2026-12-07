@@ -320,6 +320,22 @@ describe.skipIf(process.platform === 'win32')('fingerprint walk through symlinks
     const after = run();
     expect(isUncertain(after) ? null : hashOf(after.inputs, row?.name ?? '')).not.toBe(row?.hash);
   });
+
+  test('a declared input that links outside is named by its project path, a link inside an outside source is not', () => {
+    const outside = tree({ 'release.keystore': 'k', 'shared/A.swift': '' });
+    symlinkSync(join(outside, 'release.keystore'), join(outside, 'shared/key'));
+    const root = tree({ 'ios/Podfile': '' });
+    mkdirSync(join(root, 'certs'));
+    symlinkSync(join(outside, 'release.keystore'), join(root, 'certs/release.keystore'));
+    const result = walk({
+      roots: { project: root, install: root },
+      trees: [join(root, 'ios'), join(root, 'certs/release.keystore'), join(outside, 'shared')],
+      tracked: null,
+    });
+    if (isUncertain(result)) throw new Error(result.uncertain);
+    expect(result.portable).toBe(false);
+    expect(result.outsideLinks).toEqual(['certs/release.keystore']);
+  });
 });
 
 describe('native subsets and static inputs', () => {

@@ -77,14 +77,11 @@ export function fingerprintOffloadInputs(
   env: NodeJS.ProcessEnv,
 ): FingerprintInputs | Uncertain {
   if (!key.portable) {
-    const [first, ...rest] = key.outsideLinks;
-    if (first === undefined)
+    const links = key.outsideLinks;
+    if (links.length === 0)
       return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
-    const named = [first, ...rest.slice(0, 2)].join(', ');
-    const more = rest.length > 2 ? ` and ${rest.length - 2} more` : '';
-    return {
-      uncertain: `${named}${more} link${rest.length ? '' : 's'} ${OUTSIDE_LINKS_REASON}`,
-    };
+    const more = links.length > 3 ? ` and ${links.length - 3} more` : '';
+    return { uncertain: `${OUTSIDE_LINKS_REASON}: ${links.slice(0, 3).join(', ')}${more}` };
   }
   const project = realpathSync.native(root);
   const roots = { project, install: installRoot(project) };
