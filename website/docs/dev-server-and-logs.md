@@ -133,8 +133,8 @@ The timeline holds Metro, app, device and build records, plus the actions an
 agent takes with [agent-device](https://github.com/callstack/agent-device)
 through `stim agent-device`, and the calls an agent makes through
 [Argent](https://github.com/software-mansion/argent)'s MCP server on the
-workspace's simulator or emulator. Argent's `argent run` calls are not
-recorded. `--source placement` shows where a run built and
+workspace's iOS simulator. Argent's calls on Android emulators and its
+`argent run` calls are not recorded. `--source placement` shows where a run built and
 why each remote machine was skipped. Logs live under `$STIM_HOME/workspaces`,
 not in your checkout, capped at about 8 MiB per file.
 

@@ -750,12 +750,12 @@ WHAT WRITES WHAT
                        A session in an
                        unrecognized format yields one warn record
                        (agent_format_unknown) instead of its actions.
-                       Argent's MCP calls on those simulators and emulators
-                       come from its call log (ARGENT_MCP_LOG, else
-                       mcp-calls.log in ARGENT_HOME_DIR or ~/.argent, as
-                       Stim's own environment sets them): msg "argent
-                       <tool>", the tool in command, no session or details.
-                       argent run and SDK calls are not logged there.
+                       Argent's MCP calls on those simulators come from its
+                       call log (ARGENT_MCP_LOG, else mcp-calls.log in
+                       ARGENT_HOME_DIR or ~/.argent, as Stim's own
+                       environment sets them): msg "argent <tool>", the tool
+                       in command, no session or details. Emulator calls,
+                       argent run and SDK calls are not recorded.
   build-ios.ndjson     the xcodebuild / gradle transcript at level debug, the
   build-android.ndjson extracted diagnostics at level error, and the launch as
                        a marker record. One RUN's worth: each build starts the

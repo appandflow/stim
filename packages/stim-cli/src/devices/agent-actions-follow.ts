@@ -45,8 +45,9 @@ export function followAgentActions(
     [override ? resolve(override) : join(home, '.agent-device'), true],
     [envDir('AGENT_DEVICE_CLAIMS_DIR', context.env) ?? join(home, '.agent-device', 'device-claims'), true],
     [workspaces, false],
-    [dirname(argentCallLogPath(context.env, home)), false],
   ]);
+  const argentDir = dirname(argentCallLogPath(context.env, home));
+  if (!baseRoots.has(argentDir)) baseRoots.set(argentDir, false);
   let rootCount = baseRoots.size;
   const bindings = new Map<string, Binding>();
   let stopped = false;
