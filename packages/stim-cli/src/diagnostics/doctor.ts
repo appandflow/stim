@@ -1544,7 +1544,10 @@ function agentDeviceIsOnPath(): boolean {
 }
 
 function localSimulatorPossible(remote: ReturnType<typeof remoteIosSetting>): boolean {
-  return remote === null || (remote.kind === 'machine' && remote.machine === 'auto' && mayRunHere(remote.placement));
+  return (
+    remote === null ||
+    (remote.kind === 'machine' && remote.machine === 'auto' && mayRunHere(remote.placement ?? 'auto'))
+  );
 }
 
 function argentIsOnPath(): boolean {
