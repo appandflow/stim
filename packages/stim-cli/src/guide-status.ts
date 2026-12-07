@@ -210,7 +210,7 @@ const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 export async function updateSuggestions(
   running: string,
   release: UpdateRelease | null,
-  { engine, host = false, pin = false }: { engine: Current | null; host?: boolean; pin?: boolean },
+  { engine, host = false, pin = null }: { engine: Current | null; host?: boolean; pin?: 'state' | 'remedy' | null },
 ): Promise<string[]> {
   let setting: unknown;
   try {
@@ -219,7 +219,7 @@ export async function updateSuggestions(
   const lines: string[] = [];
   if (pin && engine && pinnedToCheckout(engine))
     lines.push(
-      `The engine is pinned at ${engine.version} (${engine.pinReason}); stim engine update returns it to the ${engine.channel ?? 'latest'} channel.`,
+      `The engine is pinned at ${engine.version} (${engine.pinReason})${pin === 'remedy' ? `; stim engine update returns it to the ${engine.channel ?? 'latest'} channel` : ''}.`,
     );
   else if (release) {
     const { version: latest, channel } = release;
@@ -536,6 +536,9 @@ export async function guideStatus({
     running,
     leftovers,
     doctor,
-    updates: await updateSuggestions(engine?.version ?? running, release, { engine, pin: true }),
+    updates: await updateSuggestions(engine?.version ?? running, release, {
+      engine,
+      pin: checkOff ? 'state' : 'remedy',
+    }),
   });
 }
