@@ -758,7 +758,7 @@ bundling requires a bundle request and unverified has no launch evidence.
 Native Gradle apps use process mode for every variant. Native runs close any previous Metro bridge, launch the signed APK and require
 a live app process for launched=true. --no-metro-check is allowed, and reload
 refuses because there is no Metro runtime. Re-run stim android after an edit.
-Hosted Android uses the same hosted-app-state liveness check and three-second
+Hosted Android uses the same hosted-app-state liveness check and one-second
 release/process wait as hosted iOS. Update older hosts to verify process state;
 an unknown query does not establish a crash.
 Native EAS/proxy targets remain unsupported. Build offload requires the complete
