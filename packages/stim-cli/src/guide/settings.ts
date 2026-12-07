@@ -602,7 +602,7 @@ const METRO = `METRO SETTINGS
                         runtime entry-point or dev-menu overrides or auto-fix
                         them. See \`guide metro\` for warmup behavior.`;
 
-const PROJECT = `MACOS, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
+const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
   macos.product         the explicit Swift Package executable product built in
                         Debug by stim macos
   macos.infoPlist       development Info.plist relative to Package.swift,
@@ -628,6 +628,12 @@ const PROJECT = `MACOS, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         named Mac exactly that Mac. The --remote flag
                         overrides it. A recorded hosted app keeps its Mac
                         until stim stop. Unset runs here. See stim guide macos.
+  test.remote           where stim test runs a command, with the words of
+                        macos.remote: "auto", the default, here unless every
+                        concurrency.maxTests slot is taken or the load per
+                        core is at or above server.maxLoadPerCore, then a
+                        remote.machines entry that approved test runs. The
+                        --remote flag overrides it. See stim guide lifecycle.
   services              the workspace services, keyed by name: { "start":
                         command, "stop"?, "teardown"?, "orphanTeardown"?,
                         "ready"?, "ports"?, "idEnv"?, "env"?, "envFile"?,
@@ -1383,15 +1389,15 @@ include no read, control or build capability.
 
 TEST ACCESS
 \`stim setup --test\` records a separate test approval for the machine holding
-the ticket. Its Y/n question describes the authority meant for worker test
-runs, which stim test lacks. The record lives in test-clients.json and never
+the ticket. Its Y/n question describes the authority of worker test runs,
+which stim test --remote uses. The record lives in test-clients.json and never
 comes with read, control, build or device-host, and \`stim pairings grant\`
 never grants it. Approval is terminal-only: Stim Desktop's in-app approval
 refuses --test. A Linux worker may approve it; a Windows worker refuses it.
 Setup refuses --test against a running server whose /health has no
 busy.tests, which predates it, and names the update. Agents never run
 \`stim setup\` or approve requests. Test clients can request managed worker
-engine updates.
+engine updates and run stim test there (stim guide lifecycle).
 On a remote Mac that hosts, Stim Desktop > Settings > Connections > Using this
 machine > Running here lists the simulators, emulators and apps approved machines
 run there, below the machines using it. Stop asks for confirmation, ends the session and deletes

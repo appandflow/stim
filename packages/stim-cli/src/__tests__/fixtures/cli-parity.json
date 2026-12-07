@@ -735,6 +735,19 @@
       "parent": {}
     }
   },
+  "[\"test\",\"--remote\",\"remote-only\",\"--\",\"vitest\",\"run\"]": {
+    "out": "",
+    "err": "",
+    "exitCode": 0,
+    "ran": {
+      "path": ["test"],
+      "args": ["vitest", "run"],
+      "options": {
+        "remote": "remote-only"
+      },
+      "parent": {}
+    }
+  },
   "[\"test\",\"jest\",\"--ci\"]": {
     "out": "",
     "err": "",

@@ -167,6 +167,9 @@ export const METHODS = [
   'build.artifact',
   'build.cached-artifact',
   'build.attach',
+  'test.offer',
+  'test.start',
+  'test.cancel',
   'job.start',
   'build.area.drop',
   'device-host.runtime.install',
@@ -230,8 +233,8 @@ export const ENGINE_UPDATE_METHODS = ['engine.update.status', 'engine.update', '
 export const BUILD_METHODS = ['job.start', 'build.area.drop'] as const;
 
 /**
- * The methods a build connection sends after `job.start`: stimd passes them to the job unread, and the job, which runs
- * the client's own build, answers them.
+ * The methods a build or test connection sends after `job.start`: stimd passes them to the job unread, and the job,
+ * which runs the client's own build, answers them.
  */
 export const OFFLOAD_JOB_METHODS = [
   'build.offer',
@@ -242,10 +245,17 @@ export const OFFLOAD_JOB_METHODS = [
   'build.artifact',
   'build.cached-artifact',
   'build.attach',
+  'test.offer',
+  'test.start',
+  'test.cancel',
 ] as const;
 
-/** What `job.start` spawns: `offload-build` serves every offload method, `offload-probe` only `build.offer`. */
-export const OFFLOAD_JOB_KINDS = ['offload-build', 'offload-probe'] as const;
+/**
+ * What `job.start` spawns: `offload-build` serves every build method, `offload-probe` only `build.offer`, and
+ * `offload-test` `build.sync` and the `test.*` methods. `offload-test` needs the worker's `test` approval of the
+ * client, the others its `build` approval.
+ */
+export const OFFLOAD_JOB_KINDS = ['offload-build', 'offload-probe', 'offload-test'] as const;
 
 /** The 12-hex id of a Stim build: the first 12 hex characters of its `stimBuildDigest`. */
 export const STIM_BUILD_ID_PATTERN = '^[0-9a-f]{12}$';
@@ -1390,6 +1400,47 @@ export interface BuildJobParams {
   job: string;
 }
 
+/** Why the worker would not take a test run now, or null when a test slot is free and its load is under its limit. */
+export interface TestOfferResult {
+  declined: string | null;
+}
+
+/**
+ * One whole test run in the synced checkout of `repo`: `argv` in `dir`, a path relative to the checkout, as the
+ * client's `stim test` resolved it. `script` is the project's test script when `argv` runs it through `manager`, and
+ * `extra` the words passed to that script. The worker sizes the runner's workers to itself, as `stim test` does here.
+ */
+export interface TestStartParams {
+  repo: string;
+  dir: string;
+  argv: string[];
+  script: string | null;
+  manager: 'pnpm' | 'yarn' | 'bun' | 'npm';
+  extra: string[];
+}
+
+/** A chunk of a test run's output, base64, on the stream the command wrote it to. */
+export interface TestOutputEvent {
+  event: 'test.output';
+  job: string;
+  stream: 'stdout' | 'stderr';
+  data: string;
+}
+
+/**
+ * The end of a test run, after its last output: the command's exit `code` or `signal`, or `error` when the worker
+ * could not run it or stopped it. `started` is false only when the worker refused before the command started (the
+ * checkout, the dependency install or the spawn failed), so the client may run it elsewhere.
+ */
+export interface TestExitEvent {
+  event: 'test.exit';
+  job: string;
+  code: number | null;
+  signal: string | null;
+  started: boolean;
+  error?: { code: string; message: string };
+}
+
 /** A job taken over by a new connection: its outcome once it ended, else null and its progress follows. */
 export interface BuildAttachResult {
   outcome: BuildJobOutcome | null;
@@ -2052,6 +2103,9 @@ export interface Methods {
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
+  'test.offer': { params: { repo: string }; result: TestOfferResult };
+  'test.start': { params: TestStartParams; result: BuildJobParams };
+  'test.cancel': { params: BuildJobParams; result: Record<string, never> };
   'job.start': { params: JobStartParams; result: JobStartResult };
   'build.area.drop': { params: { repo: string }; result: BuildAreaDropResult };
 }

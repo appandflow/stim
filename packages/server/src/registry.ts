@@ -492,15 +492,16 @@ export function buildClientsReadable(): boolean {
 }
 
 /**
- * The ids `build-clients.json` names with `build`, counting by its id an entry this version cannot read or whose
- * capabilities are not a list of names, or null when the file is missing, unreadable, of another version or holds an
- * entry whose id is not a record id, so that an id it leaves out is one the worker positively does not approve.
+ * The ids the `kind` registry names with `kind`, counting by its id an entry this version cannot read or
+ * whose capabilities are not a list of names, or null when the file is unreadable, of another version or holds an entry
+ * whose id is not a record id, so that an id it leaves out is one the worker positively does not approve, or
+ * `missing` when the file is not there.
  */
-function listedBuildClients(): ReadonlySet<string> | null {
-  const file = clientsFile('build');
+function listedClients(kind: 'build' | 'test'): ReadonlySet<string> | null | 'missing' {
+  const file = clientsFile(kind);
   try {
     const text = readRegistryText(file);
-    if (text === null) return null;
+    if (text === null) return 'missing';
     const registry = parseRegistry(file, text);
     if (registry.version !== REGISTRY_VERSION) return null;
     const ids = new Set<string>();
@@ -509,7 +510,7 @@ function listedBuildClients(): ReadonlySet<string> | null {
       if (id === undefined || !RECORD_ID.test(id)) return null;
       const raw = isJsonObject(slot.value) ? slot.value.capabilities : undefined;
       const intact = Array.isArray(raw) && raw.every((capability) => typeof capability === 'string');
-      if (!slot.device || !intact || slot.device.capabilities.includes('build')) ids.add(id);
+      if (!slot.device || !intact || slot.device.capabilities.includes(kind)) ids.add(id);
     }
     return ids;
   } catch (error) {
@@ -541,8 +542,8 @@ function readRemovedRecord(): string[] | null {
 }
 
 /**
- * Records build client ids whose records are about to leave `build-clients.json`, inside the registry transaction and
- * before that write. A record that cannot be read whole is left as it is, and records nothing.
+ * Records build or test client ids whose records are about to leave their registry, inside the registry transaction
+ * and before that write. A record that cannot be read whole is left as it is, and records nothing.
  */
 function recordRemovedBuildClients(ids: readonly string[]): void {
   const added = ids.filter((id) => RECORD_ID.test(id));
@@ -552,21 +553,32 @@ function recordRemovedBuildClients(ids: readonly string[]): void {
   writeJson(removedBuildClientsFile(), { version: REMOVED_VERSION, clients });
 }
 
-/** Whether `build-clients.json` may still name `id`: it does, or it cannot be read whole. */
+/**
+ * The ids the build and test registries name, or null when either cannot be read whole. A missing registry names none
+ * while the other is there, since a worker may approve only builds or only test runs; both missing is null.
+ */
+function listedWorkerClients(): ReadonlySet<string> | null {
+  const build = listedClients('build');
+  const test = listedClients('test');
+  if (build === null || test === null || (build === 'missing' && test === 'missing')) return null;
+  return new Set([...(build === 'missing' ? [] : build), ...(test === 'missing' ? [] : test)]);
+}
+
+/** Whether the build or test registry may still name `id`: one does, or one cannot be read whole. */
 export function buildClientMayBeApproved(id: string): boolean {
-  const listed = listedBuildClients();
+  const listed = listedWorkerClients();
   return listed === null || listed.has(id);
 }
 
 /**
- * The build clients whose worker folders may be removed: recorded as dropped from `build-clients.json` and not named
- * there now. Null when either file cannot be read whole.
+ * The build and test clients whose worker folders may be removed: recorded as dropped from their registry and named by
+ * neither registry now. Null when one of those files cannot be read whole.
  */
 export function removedBuildClients(): string[] | null {
   const recorded = readRemovedRecord();
   if (recorded === null) return null;
   if (recorded.length === 0) return [];
-  const listed = listedBuildClients();
+  const listed = listedWorkerClients();
   return listed === null ? null : recorded.filter((id) => !listed.has(id));
 }
 
@@ -805,7 +817,7 @@ export function spendSecret(
       if (!secret.capabilities.includes(capability)) continue;
       const created = record([capability], 'Machine');
       const existing = readRecords(clientsFile(capability));
-      if (capability === 'build')
+      if (capability !== 'device-host')
         recordRemovedBuildClients(existing.filter((each) => each.publicKey === publicKey).map((each) => each.id));
       writeRecords(clientsFile(capability), [...existing.filter((each) => each.publicKey !== publicKey), created]);
       made[capability] = created;
@@ -938,7 +950,7 @@ export function revokeDevice(id: string): boolean {
       const clients = readRecords(clientsFile(capability));
       const kept = clients.filter((client) => client.id !== id);
       if (kept.length === clients.length) continue;
-      if (capability === 'build') recordRemovedBuildClients([id]);
+      if (capability !== 'device-host') recordRemovedBuildClients([id]);
       writeRecords(clientsFile(capability), kept);
       return true;
     }

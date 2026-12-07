@@ -1,4 +1,11 @@
-import { testSlotLimit, testSlotsDir, tryAcquireTestSlotClaim, type StatusBuildSlots } from '@stim-cli/core/state';
+import {
+  loadPerCore,
+  maxLoadPerCore,
+  testSlotLimit,
+  testSlotsDir,
+  tryAcquireTestSlotClaim,
+  type StatusBuildSlots,
+} from '@stim-cli/core/state';
 import {
   acquireSlot,
   listSlots,
@@ -60,4 +67,16 @@ export function testSlotUsage(
       holder.claim = { unresolved: claimProblemText(problem), removeCommand: claimFilesRemoveCommand(problem.path) };
   }
   return usage;
+}
+
+/**
+ * Why this machine should not start another test run now, or null: every `concurrency.maxTests` slot is held, or its
+ * load per core is at or above `server.maxLoadPerCore`, the limit automatic build placement uses.
+ */
+export function testSaturation(): string | null {
+  const max = testSlotLimit().max;
+  if (max > 0 && slotUsage(max, listTestSlots()).inUse >= max) return `all ${max} test slots busy`;
+  const limit = maxLoadPerCore();
+  const { loadPerCore: load } = loadPerCore();
+  return load >= limit ? `load ${load}/core, at or above server.maxLoadPerCore ${limit}` : null;
 }

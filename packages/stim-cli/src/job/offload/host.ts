@@ -142,7 +142,7 @@ const refusal = (code: ErrorCode, message: string, reason?: ProtocolError['reaso
 });
 
 /** A manifest path the mirror can hold: relative, normalized, and never inside `.git`. */
-function validBuildPath(path: unknown): path is string {
+export function validBuildPath(path: unknown): path is string {
   if (typeof path !== 'string' || !path || path.length > MAX_PATH_CHARS || path.includes('\0')) return false;
   return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
 }
@@ -157,7 +157,7 @@ function validFile(file: unknown): file is BuildFile {
   return typeof file.sha256 === 'string' && /^[0-9a-f]{64}$/.test(file.sha256);
 }
 
-const validRepo = (repo: unknown): repo is string =>
+export const validRepo = (repo: unknown): repo is string =>
   typeof repo === 'string' && new RegExp(BUILD_REPO_PATTERN).test(repo);
 
 function capacityLine(loadPerCore: number | null | undefined, running: number, diskFreeBytes: number | null): string {
@@ -845,7 +845,7 @@ export class BuildHost {
     return new BuildArtifactCache(this.artifactCacheDir(client, repo));
   }
 
-  private workerEnvironment(clientDir: string, area: string): NodeJS.ProcessEnv {
+  workerEnvironment(clientDir: string, area: string): NodeJS.ProcessEnv {
     const { maxDevices } = getConcurrencyLimits({ env: this.environment() });
     const { ios } = getPlatformDeviceLimits({ env: this.environment() });
     return {
@@ -1643,7 +1643,7 @@ export class BuildHost {
  * Makes the area's Stim home ready for this build, which runs the client's own Stim: `area.json` records the build and
  * home schema that last used it, and a home of another schema is replaced by an empty one.
  */
-function useAreaHome(area: string): void {
+export function useAreaHome(area: string): void {
   const record = join(area, 'area.json');
   let schema: unknown = SCHEMA;
   try {
@@ -1879,6 +1879,22 @@ export class BuildSession {
     return [...this.files.values()].map((file) => file.sha256);
   }
 
+  /** The whole manifest `build.sync` sent for `repo`, once every blob of it arrived. */
+  syncedManifest(repo: string): BuildFile[] | Refusal {
+    if (!this.done || this.repo !== repo) {
+      return refusal('bad-request', 'Send the whole manifest of this repo with build.sync first.');
+    }
+    if (this.incoming || [...this.files.values()].some((file) => this.expected.has(file.sha256))) {
+      return refusal('bad-request', 'Some files of the manifest were not uploaded.');
+    }
+    for (const file of this.files.values()) {
+      if (!existsSync(this.blobPath(file.sha256))) {
+        return refusal('bad-request', `The blob of ${file.path} is missing; sync again.`);
+      }
+    }
+    return [...this.files.values()];
+  }
+
   syncedRepo(): string | null {
     return this.repo;
   }
@@ -2039,17 +2055,8 @@ export class BuildSession {
     }
     const warmth = params.warmthProject === undefined ? undefined : warmthProject(params.warmthProject);
     if (warmth === null) return refusal('bad-request', 'params.warmthProject must be a 16-digit hex project id.');
-    if (!this.done || this.repo !== params.repo) {
-      return refusal('bad-request', 'Send the whole manifest of this repo with build.sync first.');
-    }
-    if (this.incoming || [...this.files.values()].some((file) => this.expected.has(file.sha256))) {
-      return refusal('bad-request', 'Some files of the manifest were not uploaded.');
-    }
-    for (const file of this.files.values()) {
-      if (!existsSync(this.blobPath(file.sha256))) {
-        return refusal('bad-request', `The blob of ${file.path} is missing; sync again.`);
-      }
-    }
+    const synced = this.syncedManifest(params.repo);
+    if ('error' in synced) return synced;
     if (typeof params.compat !== 'number') return refusal('bad-request', 'build.start needs params.compat.');
     const compat = params.compat;
     const launched = await this.host.launch({
@@ -2058,7 +2065,7 @@ export class BuildSession {
       session: this,
       send: this.send,
       job: {
-        manifest: [...this.files.values()],
+        manifest: synced,
         platform,
         ...(native ? { native } : {}),
         android,

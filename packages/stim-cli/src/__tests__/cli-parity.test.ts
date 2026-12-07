@@ -204,6 +204,7 @@ test.each(
     ['serve', '--service=x'],
     ['test', '--', 'npx', 'jest', '--ci'],
     ['test', '--no-wait', '--wait', '30', '--', 'vitest', 'run'],
+    ['test', '--remote', 'remote-only', '--', 'vitest', 'run'],
     ['test', 'jest', '--ci'],
     ['pairings', '--help'],
     ['pairings', 'list', '--help'],

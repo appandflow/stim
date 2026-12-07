@@ -1,0 +1,299 @@
+import { constants } from 'node:os';
+import { sep } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import type { StimContext } from '@stim-cli/core';
+import type { TestStartParams } from '@stim-cli/core/protocol';
+import {
+  isJsonObject,
+  placementWord,
+  readBuildMachines,
+  readDeviceHostMachines,
+  type MachineCredential,
+} from '@stim-cli/core/state';
+import { configuredMachines } from '../device-host/machines.ts';
+import { operationState } from '../engine/operation-state.ts';
+import { reportSignal } from '../report-runtime.ts';
+import { resolveEndpoint } from './build-machines.ts';
+import {
+  BuildConnection,
+  CONNECT_TIMEOUT_MS,
+  OFFER_TIMEOUT_MS,
+  remotePhaseText,
+  repoIdentity,
+  syncSource,
+  type RepoIdentity,
+} from './client.ts';
+
+/**
+ * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested`, `services`
+ * and `bun` are why a run must stay here: it runs inside another stim test run, its workspace runs services whose env
+ * only this machine has, or its Bun dependencies would not be installed on the worker.
+ * `saturation` is why this machine counts as loaded, or null; only `auto` reads it.
+ */
+export function testPlacement({
+  selected,
+  source,
+  nested,
+  services,
+  bun,
+  saturation,
+}: {
+  selected: string;
+  source: string;
+  nested: boolean;
+  services: boolean;
+  bun: boolean;
+  saturation: string | null;
+}):
+  | { where: 'local'; note: string | null }
+  | { where: 'remote'; fallback: boolean; note: string | null }
+  | { where: 'refused'; message: string } {
+  const word = placementWord(selected);
+  if (word === 'local' || (word === 'auto' && !saturation)) return { where: 'local', note: null };
+  const forced = word === null || word === 'remote-only';
+  const here = nested
+    ? 'it runs inside another stim test run'
+    : services
+      ? "this workspace's services give it env only this machine has"
+      : bun
+        ? "a worker installs npm, pnpm and Yarn dependencies, not Bun's"
+        : null;
+  if (here)
+    return forced
+      ? { where: 'refused', message: `${source} ${selected} cannot run this test elsewhere: ${here}` }
+      : { where: 'local', note: `running here: ${here}` };
+  return {
+    where: 'remote',
+    fallback: !forced,
+    note: word === 'auto' ? `this machine is loaded (${saturation}); looking for a remote machine` : null,
+  };
+}
+
+/**
+ * The machines a remote test run asks, in `remote.machines` order: each one a build or device-host credential pins the
+ * key of, preferring an approved credential.
+ */
+// @ref LLP 0020#what-the-first-version-leaves-out -- remote.buildPoolDisabled does not apply to test runs
+function testMachines(selected: string): Array<MachineCredential & { serverKey: string }> {
+  let hosting: MachineCredential[] = [];
+  try {
+    hosting = readDeviceHostMachines();
+  } catch {}
+  const pinned = [...readBuildMachines(), ...hosting]
+    .flatMap((each) => (each.serverKey ? [{ ...each, serverKey: each.serverKey }] : []))
+    .toSorted((a, b) => Number(b.state === 'approved') - Number(a.state === 'approved'));
+  const entries = placementWord(selected) === null ? [selected] : (configuredMachines() ?? []);
+  return entries.flatMap((entry) => pinned.find((each) => each.machine === entry) ?? []);
+}
+
+type Opened = { connection: BuildConnection; machine: string } | { failure: string; forbidden?: true };
+
+async function openTestJob(
+  credential: MachineCredential & { serverKey: string },
+  identity: RepoIdentity,
+  signal: AbortSignal | undefined,
+): Promise<Opened> {
+  const machine = credential.machine;
+  const target = await resolveEndpoint(credential, undefined, signal);
+  if (typeof target === 'string') return { failure: `${machine}: ${target}` };
+  const connection = await BuildConnection.open(target, credential.serverKey, CONNECT_TIMEOUT_MS, 'test', signal);
+  if (!(connection instanceof BuildConnection))
+    return {
+      failure: `${machine}: ${connection.failure}`,
+      ...(connection.code === 'forbidden' ? { forbidden: true } : {}),
+    };
+  try {
+    const started = await connection.startJob('offload-test', identity.repo, false);
+    const offer = started ? null : await connection.request('test.offer', { repo: identity.repo }, OFFER_TIMEOUT_MS);
+    const declined = started
+      ? started.failure
+      : offer && 'error' in offer
+        ? `${offer.error.code}: ${offer.error.message}`
+        : isJsonObject(offer?.result) && typeof offer.result.declined === 'string'
+          ? offer.result.declined
+          : null;
+    if (!declined) return { connection, machine };
+    connection.close();
+    return { failure: `${machine}: ${declined}` };
+  } catch (error) {
+    connection.close();
+    throw error;
+  }
+}
+
+/** The run `stim test` resolved, with `dir` the directory on this machine it runs in. */
+export type RemoteTestRun = Omit<TestStartParams, 'repo'>;
+
+type RemoteOutcome = { exit: number } | { failure: string; unapproved?: true };
+
+/**
+ * Runs `run` on the first machine `selected` names that takes it, after syncing the repository there, and relays its
+ * output; `lead` is noted first once a machine took it. Resolves the exit code once the command started there, or why
+ * no machine started it, with `unapproved` when no machine is paired or approves test runs for this one, so the caller
+ * may run it here instead. A cancellation of `context` stops the remote run and waits for its exit.
+ */
+// @ref LLP 0020#test-runs-on-a-worker -- never rerun here once the command started remotely
+export async function runRemoteTest(
+  context: StimContext,
+  selected: string,
+  run: RemoteTestRun,
+  note: (text: string) => void,
+  lead: string | null,
+): Promise<RemoteOutcome> {
+  const machines = testMachines(selected);
+  if (!machines.length)
+    return {
+      failure:
+        placementWord(selected) === null
+          ? `${selected} is not a paired machine`
+          : 'no machine in remote.machines is paired with this one',
+      unapproved: true,
+    };
+  let identity: RepoIdentity;
+  try {
+    identity = repoIdentity(run.dir);
+  } catch {
+    return { failure: `${run.dir} is not in a git repository, which a remote test run syncs` };
+  }
+  const signal = reportSignal(context);
+  const failures: Extract<Opened, { failure: string }>[] = [];
+  let opened: Extract<Opened, { connection: BuildConnection }> | null = null;
+  // @ref LLP 0020#what-the-first-version-leaves-out -- machines are asked one at a time
+  for (const credential of machines) {
+    if (context.signal.aborted) return { failure: 'cancelled' };
+    const attempt = await openTestJob(credential, identity, signal).catch((error: unknown) => ({
+      failure: `${credential.machine}: ${error instanceof Error ? error.message : String(error)}`,
+    }));
+    if ('connection' in attempt) {
+      opened = attempt;
+      break;
+    }
+    failures.push(attempt);
+  }
+  if (!opened)
+    return {
+      failure: failures.map((each) => each.failure).join('; '),
+      ...(failures.every((each) => 'forbidden' in each) ? { unapproved: true as const } : {}),
+    };
+  const { connection, machine } = opened;
+  try {
+    // @ref LLP 0020#what-the-first-version-leaves-out -- a refusal after the offer does not move on to the next machine
+    return await runOn(context, connection, machine, identity, run, note, lead);
+  } finally {
+    connection.close();
+  }
+}
+
+async function runOn(
+  context: StimContext,
+  connection: BuildConnection,
+  machine: string,
+  identity: RepoIdentity,
+  run: RemoteTestRun,
+  note: (text: string) => void,
+  lead: string | null,
+): Promise<RemoteOutcome> {
+  if (lead) note(lead);
+  note(`running on ${machine}`);
+  note(
+    'gitignored files, such as build output and .env, stay on this machine; run with --remote local when the tests need them',
+  );
+  const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
+  let settle!: (exit: TestExit) => void;
+  const exited = new Promise<TestExit>((resolve) => (settle = resolve));
+  connection.onProgress((event) => {
+    if (typeof event.phase === 'string' && typeof event.msg === 'string')
+      note(remotePhaseText(event.phase, event.msg, machine));
+    else if (event.outcome?.ok === false)
+      settle({
+        code: null,
+        signal: null,
+        started: true,
+        error: `the connection ended: ${String(event.outcome.message)}`,
+      });
+  });
+  connection.onEvent((event) => {
+    if (event.event === 'test.output' && (event.stream === 'stdout' || event.stream === 'stderr'))
+      context.output(event.stream, decoders[event.stream].write(Buffer.from(String(event.data), 'base64')));
+    else if (event.event === 'test.exit') {
+      const error = isJsonObject(event.error)
+        ? `${String(event.error.code)}: ${String(event.error.message)}`
+        : undefined;
+      settle({
+        code: typeof event.code === 'number' ? event.code : null,
+        signal: typeof event.signal === 'string' ? event.signal : null,
+        started: event.started !== false,
+        ...(error ? { error } : {}),
+      });
+    }
+  });
+  const signal = reportSignal(context);
+  let synced: Awaited<ReturnType<typeof syncSource>>;
+  try {
+    synced = await syncSource(
+      connection,
+      identity,
+      () => note(`syncing the checkout to ${machine}`),
+      undefined,
+      signal,
+    );
+  } catch (error) {
+    return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  if ('failure' in synced) return { failure: `${machine}: ${synced.failure}` };
+  const params: TestStartParams = {
+    repo: identity.repo,
+    dir: identity.project.split(sep).join('/'),
+    argv: run.argv,
+    script: run.script,
+    manager: run.manager,
+    extra: run.extra,
+  };
+  const state = operationState(context);
+  let job: unknown;
+  let cancelled = false;
+  const cancel = () => {
+    cancelled = true;
+    state.handled = true;
+    state.draining = true;
+    if (job !== undefined) void connection.request('test.cancel', { job });
+  };
+  context.signal.addEventListener('abort', cancel, { once: true });
+  try {
+    if (context.signal.aborted) return { failure: 'cancelled' };
+    const reply = await connection.request('test.start', params);
+    if ('error' in reply) {
+      if (reply.error.code !== 'closed' && reply.error.code !== 'timeout')
+        return { failure: `${machine}: ${reply.error.code}: ${reply.error.message}` };
+      note(`${machine}: ${reply.error.message}; the run may have started there, so it does not run here`);
+      return { exit: 1 };
+    }
+    job = isJsonObject(reply.result) ? reply.result.job : undefined;
+    connection.watch();
+    if (cancelled) cancel();
+    const exit = await exited;
+    for (const stream of ['stdout', 'stderr'] as const) {
+      const rest = decoders[stream].end();
+      if (rest) context.output(stream, rest);
+    }
+    if (!exit.started) return { failure: `${machine}: ${exit.error ?? 'the run did not start'}` };
+    if (exit.error) {
+      note(`${machine}: ${exit.error}`);
+      return { exit: 1 };
+    }
+    return {
+      exit: exit.signal
+        ? 128 + (Object.entries(constants.signals).find(([name]) => name === exit.signal)?.[1] ?? 0)
+        : (exit.code ?? 1),
+    };
+  } finally {
+    context.signal.removeEventListener('abort', cancel);
+  }
+}
+
+interface TestExit {
+  code: number | null;
+  signal: string | null;
+  started: boolean;
+  error?: string;
+}

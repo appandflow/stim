@@ -91,8 +91,8 @@ import {
   type HostCapability,
 } from '@stim-cli/core/protocol';
 
-const CONNECT_TIMEOUT_MS = 10_000;
-const OFFER_TIMEOUT_MS = 20_000;
+export const CONNECT_TIMEOUT_MS = 10_000;
+export const OFFER_TIMEOUT_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 120_000;
 const JOB_TIMEOUT_MS = 65 * 60_000;
 const JOB_INSTALL_TIMEOUT_MS = 10 * 60_000;
@@ -572,7 +572,7 @@ export class BuildConnection {
     target: Endpoint,
     serverKey: string,
     timeoutMs: number,
-    capability: 'build' | 'device-host' = 'build',
+    capability: 'build' | 'device-host' | 'test' = 'build',
     signal?: AbortSignal,
   ): Promise<BuildConnection | ConnectFailure> {
     const context = ambientContext();
@@ -602,7 +602,7 @@ export class BuildConnection {
     target: Endpoint,
     serverKey: string,
     timeoutMs: number,
-    capability: 'build' | 'device-host',
+    capability: 'build' | 'device-host' | 'test',
     signal?: AbortSignal,
     context?: StimContext,
   ): Promise<BuildConnection | ConnectFailure> {
@@ -623,7 +623,7 @@ export class BuildConnection {
     if (!Array.isArray(capabilities) || !capabilities.includes(capability)) {
       socket.terminate();
       return {
-        failure: `it has not granted this machine ${capability === 'build' ? 'build' : 'hosting'} access`,
+        failure: `it has not granted this machine ${capability === 'device-host' ? 'hosting' : capability} access`,
         refused: true,
         code: 'forbidden',
       };
@@ -865,7 +865,7 @@ function replyError(reply: Reply): string | null {
   return 'error' in reply ? `${reply.error.code}: ${reply.error.message}` : null;
 }
 
-interface RepoIdentity {
+export interface RepoIdentity {
   repoRoot: string;
   project: string;
   repo: string;
@@ -877,7 +877,7 @@ interface RepoIdentity {
   warmthProject: string;
 }
 
-function repoIdentity(projectRoot: string): RepoIdentity {
+export function repoIdentity(projectRoot: string): RepoIdentity {
   const repoRoot = realpathSync(git(projectRoot, ['rev-parse', '--show-toplevel']));
   const common = realpathSync(git(repoRoot, ['rev-parse', '--path-format=absolute', '--git-common-dir']));
   return repositoryIdentity(projectRoot, repoRoot, common);
@@ -1547,7 +1547,7 @@ function unsupportedBuild(connection: BuildConnection, request: BuildRequest): s
 type SyncPlanner = (repoRoot: string, paths: readonly string[]) => Promise<SyncPlan>;
 
 /** Mirrors the checkout on the machine: the manifest in pages, then every blob it lacks. */
-async function syncSource(
+export async function syncSource(
   connection: BuildConnection,
   identity: RepoIdentity,
   onEnter: (phase: string) => void,

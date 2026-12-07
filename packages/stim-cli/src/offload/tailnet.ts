@@ -66,7 +66,7 @@ export type Access = 'build' | 'device-host';
  * contact with the setup ticket the worker's `stim setup` approved. Both use this machine's client key.
  */
 export type MachineAuth =
-  | { access: Access; serverKey: string }
+  | { access: Access | 'test'; serverKey: string }
   | {
       access: Access;
       ticket: string;
@@ -655,11 +655,13 @@ export async function reachMachine(input: AccessInput): Promise<AccessOutcome> {
         return approved(input, resumed, pending.requestedAt);
     }
     const known = (serverKey: string) => pending.serverKey === serverKey || input.other()?.serverKey === serverKey;
+    const handshake: { serverKey?: string } = {};
     const reply = await io.hello(input.endpoint, {
       access,
       ticket: pending.ticket!,
       name: input.deviceName,
       onServerKey: (serverKey) => {
+        handshake.serverKey = serverKey;
         if (input.confirmKey && !known(serverKey)) return;
         pending = { ...pending, serverKey };
         return input.persist(pending);
@@ -677,6 +679,15 @@ export async function reachMachine(input: AccessInput): Promise<AccessOutcome> {
         await input.persist(pending);
       }
       return approved(input, reply, pending.requestedAt);
+    }
+    const seen = handshake.serverKey;
+    // @ref LLP 0020#test-runs-on-a-worker -- a worker that approved only test pins its key through a test hello
+    if (seen && input.confirmKey && !known(seen) && 'error' in reply && reply.error.code === 'forbidden') {
+      const test = await io.hello(input.endpoint, { access: 'test', serverKey: seen });
+      if ('result' in test && test.result.capabilities.includes('test') && (await input.confirmKey(seen))) {
+        pending = { ...pending, serverKey: seen };
+        await input.persist(pending);
+      }
     }
     const command = pending.expiresAt
       ? setupCommand(input.machine, pending.ticket!, pending.expiresAt, input.setupFlags, input.serverVersion)

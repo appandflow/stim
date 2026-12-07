@@ -2,7 +2,7 @@ import { constants, availableParallelism, loadavg } from 'node:os';
 import { basename } from 'node:path';
 import chalk from 'chalk';
 import type { StimContext } from '@stim-cli/core';
-import { testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
+import { parseMachine, placementWord, testSlotLimit, testWorkersSetting } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
 import { formatElapsed, phaseLine } from '../command-output.ts';
@@ -10,7 +10,8 @@ import { debugLog } from '../debug-log.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { serviceRecords } from '../services.ts';
-import { findServerWorkspace } from '../workspace/project.ts';
+import { findProjectRoot, findServerWorkspace } from '../workspace/project.ts';
+import { resolveProjectSettingsAsync, settingValueAt } from '../workspace/settings.ts';
 import {
   AVAILABLE_KINDS,
   detectKinds,
@@ -30,8 +31,15 @@ import {
   vitestVersionFor,
   type PackageManager,
 } from '../engine/test-run.ts';
-import { acquireTestSlot, listTestSlots, releaseTestSlot, type TestSlotHandle } from '../engine/test-slots.ts';
+import {
+  acquireTestSlot,
+  listTestSlots,
+  releaseTestSlot,
+  testSaturation,
+  type TestSlotHandle,
+} from '../engine/test-slots.ts';
 import { getExecutor } from '../exec.ts';
+import { runRemoteTest, testPlacement } from '../offload/test-client.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import { groupExitBudgetMs, waitForGroupExit } from '../process-group-exit.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
@@ -44,6 +52,35 @@ function refusal(context: StimContext, code: string, message: string, remedy: st
 }
 
 const KILL_GRACE_CAP_MS = 10_000;
+
+/** Where the run goes: `--remote`, else `test.remote`, else auto, with the source a refusal names. */
+async function remotePlacement(
+  context: StimContext,
+  flag: string | undefined,
+): Promise<{ selected: string; source: string } | { refused: number }> {
+  let value = flag;
+  let source = '--remote';
+  if (value === undefined) {
+    const { settings } = await resolveProjectSettingsAsync(findProjectRoot(context.cwd) ?? context.cwd, {
+      env: context.env,
+      signal: context.signal,
+    });
+    const configured = settingValueAt(settings, 'test.remote');
+    value = typeof configured === 'string' ? configured : 'auto';
+    source = 'test.remote';
+  }
+  const trimmed = value.trim();
+  if (!trimmed || !parseMachine(trimmed) || ['eas', 'proxy'].includes(trimmed.toLowerCase()))
+    return {
+      refused: refusal(
+        context,
+        'STIM_BAD_ARG',
+        `${source} ${value} is not a placement: it takes local, auto, remote, remote-only or a remote machine name from remote.machines; tests have no eas or proxy backend.`,
+        source === '--remote' ? 'stim test --remote local' : 'stim settings unset test.remote',
+      ),
+    };
+  return { selected: placementWord(trimmed) ?? trimmed, source };
+}
 
 export interface GroupLeader {
   pid: number;
@@ -279,6 +316,7 @@ async function runTest(
   beforeDash: number,
   ceilingMs: number | undefined,
   list: { json: boolean } | null,
+  remoteFlag: string | undefined,
 ): Promise<number> {
   const { cwd, env } = context;
   if (process.platform === 'win32')
@@ -306,6 +344,9 @@ async function runTest(
   const resolved = resolveRun(context, kindWords, after);
   if ('refused' in resolved) return resolved.refused;
   const { argv, dir, script, manager, extra } = resolved.run;
+  const where = await remotePlacement(context, remoteFlag);
+  if ('refused' in where) return where.refused;
+  const { selected, source } = where;
   const program = basename(argv[0] ?? '');
   debugLog.log('test_start', { program, script: script !== null, manager });
   let slot: TestSlotHandle | undefined;
@@ -313,10 +354,48 @@ async function runTest(
   let signal: NodeJS.Signals | null;
   let retain = false;
   let marker = '1';
+  const parent = env.STIM_TEST_RUN;
+  const nested = parent !== undefined && heldTestRun(parent);
+  const root = findServerWorkspace(cwd)?.root ?? null;
+  // @ref LLP 0020#test-runs-on-a-worker -- loaded means no free test slot or load at server.maxLoadPerCore
+  const placement = testPlacement({
+    selected,
+    source,
+    nested,
+    services: root !== null && Object.keys(serviceRecords(root)).length > 0,
+    bun: manager === 'bun',
+    saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
+  });
+  if (placement.where === 'refused')
+    return refusal(context, 'STIM_OFFLOAD_REFUSED', placement.message, 'Run it here with --remote local.');
+  if (placement.where === 'local' && placement.note) note(context, placement.note);
+  if (placement.where === 'remote') {
+    const remote = await runRemoteTest(
+      context,
+      selected,
+      { argv, dir, script, manager, extra },
+      (text) => note(context, text),
+      placement.note,
+    );
+    if (context.signal.aborted) return 1;
+    if ('exit' in remote) {
+      debugLog.log('test_exit', { exit: remote.exit, signal: null, ms: Date.now() - started, remote: true });
+      note(context, `${program} exited ${remote.exit} after ${formatElapsed(Date.now() - started)}`);
+      return remote.exit;
+    }
+    if (!placement.fallback)
+      return refusal(
+        context,
+        'STIM_OFFLOAD_REFUSED',
+        `no remote machine took the test run: ${remote.failure}`,
+        'Run it here with --remote local, or ask the worker for test approval with stim setup --test there.',
+      );
+    if (!(remote.unapproved && placementWord(selected) === 'auto'))
+      note(context, `no remote machine took the test run (${remote.failure}); running here`);
+  }
   try {
     const fixed = testWorkersSetting({ env });
-    const parent = env.STIM_TEST_RUN;
-    if (parent && heldTestRun(parent)) {
+    if (parent && nested) {
       note(context, 'inside another stim test run, which holds the test slot; running without one');
       marker = parent;
     } else {
@@ -360,7 +439,6 @@ async function runTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
-    const root = findServerWorkspace(cwd)?.root ?? null;
     // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
     const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
     const result = await runCommand(
@@ -419,6 +497,11 @@ const test: Op = defineOp({
       flags: '--json',
       description: 'With --list, print the list as JSON on stdout.',
     },
+    remote: {
+      flags: '--remote <placement>',
+      description:
+        'run it here (local), on the machine a placement word chooses (auto, the default: a paired machine that approved test runs when this one is loaded; remote; remote-only), or on one approved remote machine from remote.machines; overrides test.remote. A remote run syncs the repository, installs its dependencies there, and relays the output and exit status.',
+    },
   },
   run: async ({ args, options, beforeDash }) => {
     const ceilingMs = options.wait === undefined ? undefined : options.wait === false ? 0 : options.wait * 1000;
@@ -428,7 +511,7 @@ const test: Op = defineOp({
       async (context) =>
         options.json && !list
           ? refusal(context, 'STIM_BAD_ARG', '--json applies only to --list.', 'stim test --list --json')
-          : runTest(context, [...args], beforeDash ?? args.length, ceilingMs, list),
+          : runTest(context, [...args], beforeDash ?? args.length, ceilingMs, list, options.remote),
       { hangup: true },
     );
     const code = interrupted ?? value;

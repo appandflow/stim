@@ -489,7 +489,9 @@ the client's jobs and drops its kept bundles, then keeps the folder while the ap
 name the id. An id leaves the record only after this process deleted that folder, never because the folder reads absent,
 which an unmounted volume also shows: the folder is checked again, by device and inode, just before it is deleted, and
 one that went away or changed meanwhile stays recorded. Folders orphaned before this rule, or by hand-editing the
-registry, have no record and are not removed automatically.
+registry, have no record and are not removed automatically. Test records (LLP 0020) get the same record and removal:
+the approvals are `build-clients.json` and `test-clients.json` together. One of the two that is missing names no
+client while the other is there; both missing count as unreadable.
 
 A worker held 7 areas, 20 GB, of a client that `stim pairings` no longer listed a month after a revocation no running
 stimd had served, while age eviction, which reads only approved clients, never reached them. Recorded in
