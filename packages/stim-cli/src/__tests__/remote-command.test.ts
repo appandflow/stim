@@ -248,6 +248,16 @@ test('list --json still prints one payload when the device-host credentials cann
   });
 });
 
+test('list --json includes the revoke command for a settings approval', async () => {
+  await approveMini();
+  const builds = JSON.parse(readFileSync(join(home, 'build-machines.json'), 'utf8'));
+  builds.machines[0].deviceId = 'set-mini';
+  writeFileSync(join(home, 'settings-machines.json'), JSON.stringify(builds));
+  vi.restoreAllMocks();
+  const [mini] = await listJson(fakeIo([granted('build'), granted('device-host')]));
+  expect(mini?.revoke).toEqual(['stim pairings revoke dev-mini', 'stim pairings revoke set-mini']);
+});
+
 test('remove drops the entry and its credentials, keeps the others, and prints the revoke command for there', async () => {
   await approveMini();
   await remote(fakeIo([notYet, notYet]), 'add', 'studio');

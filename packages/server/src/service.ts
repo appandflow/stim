@@ -303,6 +303,7 @@ interface Health {
   stim: string;
   stimBuild?: string | null;
   busy?: { builds: number; hostedSessions: number; hostedWork?: number; tests?: number; resumes?: boolean };
+  settingsWrites?: boolean;
   stimHome: string;
   tailscale?: { state: string; dnsName?: string | null; backendState?: string; reason?: string };
   route?: { state: string; port?: number; ports?: number[]; reason?: string };

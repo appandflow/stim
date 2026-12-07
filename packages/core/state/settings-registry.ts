@@ -90,7 +90,10 @@ export function shownSettingType(type: SettingType): Exclude<SettingType, Plugin
  * `ciValue` replaces every layer and the default while CI is set and `env` is not.
  * `desktopDefault` replaces `default` on macOS while Stim Desktop is installed.
  * `formerly` is the key an earlier Stim read: a config value under it counts while
- * `key` is unset in that layer, and `stim settings` takes it as `key`.
+ * `key` is unset in that layer, and `stim settings` takes it as `key`. A `gate`
+ * setting controls what other machines may do here, or names code Stim runs or
+ * folders it writes and cleans, so another machine's `settings.write` never
+ * changes it.
  */
 export interface SettingDefinition {
   key: string;
@@ -100,6 +103,7 @@ export interface SettingDefinition {
   default?: string | number | boolean | readonly string[];
   env?: string;
   sensitive?: boolean;
+  gate?: true;
   committedAt?: 'repository';
   scopedHomeValue?: string | number | boolean;
   ciValue?: string | number | boolean;
@@ -261,6 +265,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
   {
     ...optimization('android.casToolchain', 'Absolute path to the Android CAS toolchain manifest', ABSOLUTE_PATH),
     env: 'STIM_ANDROID_CAS_TOOLCHAIN',
+    gate: true,
   },
   {
     ...optimization('android.pch', 'Android precompiled headers', { kind: 'choice', choices: ANDROID_PCH_CHOICES }),
@@ -723,6 +728,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'plugins',
     type: { kind: 'strings', absolutePaths: true, pluginPackages: true },
     scopes: MACHINE,
+    gate: true,
     default: [],
     description:
       'Project plugins to turn on: <package>@<version>, which stim plugin add writes for a plugin it installed from npm; <package> or the short name, such as godot for @stim-cli/plugin-godot, for that installed version; or an absolute plugin directory (a leading ~ is the home folder) whose package.json declares the project kind. Stim reads each manifest to recognise a folder holding every marker file as a project of that type and runs a build command the manifest declares; it imports the module a kinds.project 2 manifest may name only for an iOS run, plan, build or doctor in such a folder, and never in a folder a bundled integration recognises as an app',
@@ -943,6 +949,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: false,
     env: 'STIM_MAINTENANCE_AUTO_DISCOVER',
+    gate: true,
     description:
       'Also let Maintenance and stim gc find checkouts no stim command ran in outside maintenance.managedFolders: linked worktrees of repositories Stim knows and direct children of folders holding a known project. Off, they act only on registered workspaces and maintenance.managedFolders. Either way the home folder scan only reports',
   },
@@ -952,6 +959,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: false,
     env: 'STIM_MAINTENANCE_CLEAN_AUTO_DISCOVERED_DEPENDENCIES',
+    gate: true,
     description:
       'Auto discovery only: also let Maintenance and stim gc delete the node_modules and Pods of checkouts that only maintenance.autoDiscover found. It does not affect checkouts where a stim command ran or those maintenance.managedFolders reaches (a direct child of one of those folders, or a linked worktree inside one whose main checkout is such a child), whose dependencies are cleaned either way. Off, the auto-found ones stay while the checkout does; their build outputs and finished worktrees are cleaned either way',
   },
@@ -960,6 +968,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: { kind: 'strings', absolutePaths: true },
     scopes: MACHINE,
     default: [],
+    gate: true,
     // compat C35 permanent
     formerly: 'maintenance.discoverRoots',
     // compat end
@@ -1101,6 +1110,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'hosting.agentDriver',
     type: { kind: 'plugin-ref', plugin: 'agent-driver', choices: HOSTED_AGENT_DRIVERS },
     scopes: MACHINE,
+    gate: true,
     default: 'none',
     description:
       "Tool this Mac starts so a client's coding agent can drive the macOS apps, iOS simulators and Android emulators it hosts for that client; none starts nothing",
@@ -1125,6 +1135,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'server.acceptClientBuilds',
     type: { kind: 'boolean' },
     scopes: MACHINE,
+    gate: true,
     default: false,
     description:
       "Whether a machine approved for builds or device hosting here may update this machine's stim-server service to that machine's own stim-server build; releases from npm need no setting",
@@ -1141,6 +1152,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'share.exposure',
     type: { kind: 'choice', choices: SHARE_EXPOSURES },
     scopes: MACHINE,
+    gate: true,
     default: 'auto',
     description:
       'How stim share is reached from the internet: tailscale through a Tailscale Funnel route, proxy through your own reverse proxy that forwards to a loopback port, auto tailscale when the tailscale command is installed and logged in, else proxy. proxy never runs tailscale serve or tailscale funnel',
@@ -1153,6 +1165,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
       patternHelp: 'an https origin, optionally with a path prefix, such as https://demo.example.com',
     },
     scopes: MACHINE,
+    gate: true,
     description:
       'The https address your reverse proxy serves shares under in proxy mode, optionally with a path prefix that the proxy leaves on the path, such as https://demo.example.com. Share links print under it and its origin is the only one the frame socket accepts. Without it proxy mode prints a loopback link and a warning',
   },
@@ -1160,6 +1173,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'share.port',
     type: { kind: 'number', integer: true, minimum: 1024, maximum: 65535 },
     scopes: MACHINE,
+    gate: true,
     default: SHARE_DEFAULT_PORT,
     description:
       'The loopback port the share listener binds in proxy mode, so your reverse proxy can name it. It is not used in tailscale mode, which picks a free port',
@@ -1168,6 +1182,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'server.lanAddresses',
     type: { kind: 'strings' },
     scopes: MACHINE,
+    gate: true,
     default: [],
     description:
       "IPv4 addresses or network interface names (such as en0) on which stim-server also accepts machines and phones on the local network, without Tailscale, on its own port. Empty listens on no local network address. Wildcard addresses are refused. Connections there run protocol 2's Noise authentication and encryption, without TLS",
@@ -1176,6 +1191,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'remote.machines',
     type: { kind: 'strings' },
     scopes: MACHINE,
+    gate: true,
     description:
       'The remote machines this machine may build on and host owned simulators, emulators and macOS apps on: a Tailscale name, optionally with :<port> of its tailscale serve route (default 7443), or local: and a host name or IPv4 address on the local network, optionally with :<port> of its stim-server (default 7787), whose server key stim remote add pins after a person confirms its fingerprint. The order is the placement priority: each workload goes to the first machine with room and a load under its own limit. What each is used for follows the build and device-host approvals it grants, which stim remote add asks for separately. Change the list with stim remote add and stim remote remove',
   },
@@ -1244,6 +1260,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     key: 'server.workerRoot',
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
+    gate: true,
     description:
       'Directory where stim-server keeps the checkouts, dependencies and build state of the machines that build here; default $STIM_HOME/build-worker',
   },
@@ -1260,6 +1277,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_BUILD_CACHE',
+    gate: true,
     description: 'Absolute path of the shared build cache',
   },
   {
@@ -1267,6 +1285,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_METRO_CACHE',
+    gate: true,
     description: 'Absolute parent path of the Metro transform caches',
   },
   {
@@ -1274,6 +1293,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     type: ABSOLUTE_PATH,
     scopes: MACHINE,
     env: 'STIM_TMPDIR',
+    gate: true,
     description: 'Absolute directory for large temporary copies',
   },
 ];

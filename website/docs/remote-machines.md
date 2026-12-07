@@ -219,9 +219,10 @@ Client and host each apply their own `maintenance.idleStopHours` (6 by default,
 | `read`        | Viewing workspaces, logs and device screens, including workspace text diffs.                             |
 | `control`     | Device input, clipboard reads and Reload/Stop for a paired viewer.                                       |
 | `test`        | A separate record that can authorize managed worker updates.                                             |
+| `settings`    | Writing the worker's machine settings, except gate and sensitive ones.                                   |
 
 Each approval is separate. Pairing a phone or a viewer never grants `build`,
-`device-host` or `test`.
+`device-host`, `test` or `settings`.
 
 For hosting, setup asks for macOS screen recording and device control
 permissions on the worker. Without screen recording you cannot view the device;
@@ -247,6 +248,30 @@ tracked and untracked files, never gitignored ones such as build output or
 one of its own test slots. Output and exit status come back as if the command
 ran here. Run a suite that reads build output or other ignored files with
 `--remote local`.
+
+### Settings approval
+
+`stim settings set --remote <worker> <key> <value>` and
+`stim settings unset --remote <worker> <key>` change the worker's machine
+settings, such as `concurrency.maxBuilds`, from this machine. The first run
+prints a `stim setup --settings` command; a person runs it in a terminal on the
+worker, then you run the write again. Stim Desktop's paired machine page edits
+the same settings when its pairing has control.
+
+The worker refuses gate settings, which decide what other machines may do there,
+or name code and folders Stim runs, writes or cleans there
+(`server.acceptClientBuilds`, `share.*`, `server.lanAddresses`,
+`server.workerRoot`, `remote.machines`, `plugins`, `hosting.agentDriver`,
+`caches.buildCache`, `caches.metroCache`, `tempDir`,
+`maintenance.managedFolders`, `maintenance.autoDiscover`,
+`maintenance.cleanAutoDiscoveredDependencies` and
+`optimizations.android.casToolchain`),
+sensitive settings and settings that are not machine settings. A settings
+approval, like a pairing with control, is full trust in the other machine: it
+can change cleanup, retention, recording and disk thresholds there, including
+values that make Stim delete archives, recordings or worktrees sooner. It records each
+write and refusal in its action log, without the value. A worker whose Stim
+predates settings approval refuses; update it with `stim remote update <worker>`.
 
 ## Requirements
 

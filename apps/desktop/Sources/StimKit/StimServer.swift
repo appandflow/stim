@@ -125,7 +125,7 @@ public struct PairedDevice: Decodable, Equatable, Identifiable, Sendable {
   public var lastSeenAt: Date?
   public var capabilities: [String]
   /// `phone` for a pairing from `stim pair`, `desktop` for Stim Desktop on another machine, `build-client`,
-  /// `device-host-client` or `test-client`; absent from an older stim-server.
+  /// `device-host-client`, `test-client` or `settings-client`; absent from an older stim-server.
   public var kind: String?
 
   /// Whether the device may run actions and drive devices, not only read.
@@ -140,8 +140,11 @@ public struct PairedDevice: Decodable, Equatable, Identifiable, Sendable {
   /// A machine that may run any command it sends here, approved by `stim setup --test`.
   public var isTestClient: Bool { capabilities.contains("test") }
 
+  /// A machine that may write this machine's settings, approved by `stim setup --settings`.
+  public var isSettingsClient: Bool { capabilities.contains("settings") }
+
   /// A pairing from `stim pair` that reads and may control: a phone, or Stim Desktop on another machine.
-  public var isPhone: Bool { !isBuildClient && !isDeviceHostClient && !isTestClient }
+  public var isPhone: Bool { !isBuildClient && !isDeviceHostClient && !isTestClient && !isSettingsClient }
 }
 
 public struct UnreadablePairing: Decodable, Hashable, Sendable {

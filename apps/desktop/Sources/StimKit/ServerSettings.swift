@@ -65,3 +65,49 @@ public struct ServerSettingWrite: Sendable {
   try Task.checkCancellation()
   return try SettingsSchema.fields(from: JSONEncoder().encode(schema))
 }
+
+/// A paired machine's settings: the fields its own schema defines, so they match its Stim version, and its values.
+public struct PairedSettings: Sendable {
+  public let fields: [SettingField]
+  public let payload: SettingsPayload
+}
+
+/// Reads a paired machine's settings over its connection. A machine whose Stim predates `settings.schema` throws
+/// `outdated`, which says to update Stim there.
+@MainActor public func readPairedSettings(_ client: ServerClient, machine: String) async throws -> PairedSettings {
+  do {
+    let schema = try await client.read("settings.schema", [:])
+    let payload = try await client.read("settings.get", [:])
+    try Task.checkCancellation()
+    return PairedSettings(
+      fields: try SettingsSchema.fields(from: JSONEncoder().encode(schema)),
+      payload: try decodeReporting(SettingsPayload.self, from: payload, source: .server))
+  } catch let error as ServerError where error.code == "unknown-method" {
+    throw pairedSettingsOutdated(machine)
+  }
+}
+
+/// Writes one machine-layer setting on a paired machine with `settings.write`, or removes it for a nil value. The
+/// machine refuses a gate, sensitive or non-machine setting, and a pairing without control.
+@MainActor public func writePairedSetting(
+  _ client: ServerClient, machine: String, key: String, value: String?
+) async throws -> SettingsWriteResult {
+  var params: [String: JSONValue] = ["key": .string(key), "action": .string(value == nil ? "unset" : "set")]
+  if let value { params["value"] = .string(value) }
+  let payload: JSONValue
+  do {
+    payload = try await client.request("settings.write", params)
+  } catch let error as ServerError where error.code == "unknown-method" {
+    throw pairedSettingsOutdated(machine)
+  }
+  if case .object(let fields) = payload, fields["code"] != nil {
+    return .refused(try decodeReporting(SettingsRefusal.self, from: payload, source: .server))
+  }
+  return .written(try decodeReporting(SettingsWritePayload.self, from: payload, source: .server).setting)
+}
+
+func pairedSettingsOutdated(_ machine: String) -> ServerError {
+  ServerError(
+    code: "outdated",
+    message: "\(machine) runs a Stim that does not take settings from another machine. Update Stim on \(machine) first.")
+}

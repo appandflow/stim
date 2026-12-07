@@ -522,11 +522,16 @@ stim settings
 stim settings get ios.deviceType
 stim settings set ios.deviceType "iPhone 17 Pro" --scope workspace
 stim settings unset ios.deviceType --scope workspace
+stim settings set concurrency.maxBuilds 2 --remote my-mac
+stim settings unset concurrency.maxBuilds --remote my-mac
 ```
 
 Lists every setting with its effective value and the layer it comes from, or
 changes one layer: `machine`, `workspace`, `repo` or `committed` (the app's
-`.stim.json`). See the [settings reference](./settings.md).
+`.stim.json`). `--remote <machine>` writes the machine layer of a
+`remote.machines` entry that approved this machine with `stim setup --settings`;
+see [settings approval](./remote-machines.md#settings-approval). See the
+[settings reference](./settings.md).
 
 ### `remote`
 

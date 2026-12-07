@@ -174,6 +174,15 @@ export function buildMachinesLock(): string {
   return join(configDir(), 'build-machines.lock');
 }
 
+/** The remote machines this machine asked for settings access, separate from build and device-host credentials. */
+export function settingsMachinesFile(): string {
+  return join(configDir(), 'settings-machines.json');
+}
+
+export function settingsMachinesLock(): string {
+  return join(configDir(), 'settings-machines.lock');
+}
+
 /** The remote machines this machine asked for access, separate from build credentials. */
 export function deviceHostMachinesFile(): string {
   return join(configDir(), 'device-host-machines.json');

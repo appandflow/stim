@@ -191,6 +191,7 @@ describe('registries', () => {
       build: before.build.map((record) => ({ ...record, name: 'Studio build box' })),
       deviceHost: before.deviceHost,
       test: before.test,
+      settings: before.settings,
     });
   });
 
@@ -272,7 +273,7 @@ describe('the client app a hello names', () => {
 describe('a Stim home that does not answer', () => {
   it('reads a server directory without registry files as no clients', () => {
     mkdirSync(join(home, 'server'));
-    expect(readRegistries()).toEqual({ devices: [], build: [], deviceHost: [], test: [] });
+    expect(readRegistries()).toEqual({ devices: [], build: [], deviceHost: [], test: [], settings: [] });
   });
 
   it('refuses to read the registries or a secret through a home symlink whose target moved away', () => {

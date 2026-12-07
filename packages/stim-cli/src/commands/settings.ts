@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import type { SettingsWriteParams } from '@stim-cli/core/protocol';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import {
   layerFile,
@@ -99,14 +100,24 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
     description: 'Write a setting to one layer',
     options: {
       scope: { flags: '--scope <scope>', description: `the layer to write: ${SETTING_SCOPES.join(', ')}` },
+      remote: { flags: '--remote <machine>', description: "write the machine layer of that machine's settings" },
       json: { flags: '--json', description: 'print the written setting as JSON' },
     },
-    run: ({ args: [key, raw], options: opts, parent }) =>
+    run: ({ args: [key, raw], options: opts, parent, version }) =>
       run(wantsJson(opts.json, parent), io, async () => {
-        const result = await mutateSetting(
-          { action: 'set', key, value: raw, scope: opts.scope },
-          { cwd: process.cwd(), env, note: io.note },
-        );
+        const result =
+          opts.remote === undefined
+            ? await mutateSetting(
+                { action: 'set', key, value: raw, scope: opts.scope },
+                { cwd: process.cwd(), env, note: io.note },
+              )
+            : await remoteWrite(
+                opts.remote,
+                opts.scope,
+                { action: 'set', key, value: raw },
+                version,
+                wantsJson(opts.json, parent),
+              );
         report(io, wantsJson(opts.json, parent), result, 'set');
       }),
   });
@@ -117,10 +128,20 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
     description: 'Remove a setting from one layer',
     options: {
       scope: { flags: '--scope <scope>', description: `the layer to clear: ${SETTING_SCOPES.join(', ')}` },
+      remote: { flags: '--remote <machine>', description: "clear the machine layer of that machine's settings" },
       json: { flags: '--json', description: 'print the setting after removal as JSON' },
     },
-    run: ({ args: [key], options: opts, parent }) =>
+    run: ({ args: [key], options: opts, parent, version }) =>
       run(wantsJson(opts.json, parent), io, async () => {
+        if (opts.remote !== undefined) {
+          report(
+            io,
+            wantsJson(opts.json, parent),
+            await remoteWrite(opts.remote, opts.scope, { action: 'unset', key }, version, wantsJson(opts.json, parent)),
+            'unset',
+          );
+          return;
+        }
         if (RETIRED_SETTING_KEYS.has(key)) {
           const removal = await unsetReplacedSetting(
             { key, scope: opts.scope },
@@ -161,6 +182,34 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
         }
       }),
   });
+}
+
+async function remoteWrite(
+  machine: string,
+  scope: string | undefined,
+  params: SettingsWriteParams,
+  version: string,
+  json: boolean,
+): Promise<SettingWriteResult> {
+  if (scope !== undefined && scope !== 'machine')
+    throw new SettingsRefusal(
+      'STIM_BAD_ARG',
+      `--remote writes only the machine layer, not ${JSON.stringify(scope)}.`,
+      'Drop --scope, or pass --scope machine.',
+    );
+  const [{ writeRemoteSetting, remoteSettingsIo }, { keyConfirmer }, { confirmInTerminal }] = await Promise.all([
+    import('../workspace/remote-settings.ts'),
+    import('../offload/tailnet.ts'),
+    import('./device-provision.ts'),
+  ]);
+  const interactive = !json && process.stdin.isTTY === true && process.stderr.isTTY === true;
+  return writeRemoteSetting(
+    machine,
+    params,
+    version,
+    remoteSettingsIo,
+    keyConfirmer(interactive ? confirmInTerminal : null),
+  );
 }
 
 function reportRemoval(io: Output, json: boolean, removal: ReplacedSettingRemoval, scope?: string): void {

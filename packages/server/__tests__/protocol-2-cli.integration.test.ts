@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateNoiseKeyPair } from '@stim-cli/core/noise';
 import { decodeSecret, initiateNoise, newSecret } from '@stim-cli/core/noise-session';
-import { clientIdentity, isJsonObject, stimBuildId } from '@stim-cli/core/state';
+import { clientIdentity, isJsonObject, loadConfig, readSettingsMachines, stimBuildId } from '@stim-cli/core/state';
 import { WebSocket } from 'ws';
 import type { Endpoint, MachineCredential } from '@stim-cli/core/state';
 import { startServer, type RunningServer } from '../src/server.ts';
 import { readBuildClients, revokeDevice, serverIdentity, storeSetupSecret } from '../src/registry.ts';
 import { BuildConnection } from '../../stim-cli/src/offload/client.ts';
 import { reachMachine, realIo, type AccessInput } from '../../stim-cli/src/offload/tailnet.ts';
+import { writeRemoteSetting, remoteSettingsIo } from '../../stim-cli/src/workspace/remote-settings.ts';
 
 let home: string;
 let server: RunningServer | null = null;
@@ -121,6 +122,31 @@ test('the CLI pairs with a real stim-server through its setup ticket, pins its k
   revokeDevice(record!.id);
   await vi.waitFor(() => expect(connection.failure).toContain('unauthorized'), { timeout: 3000 });
   expect(await reachMachine(input(endpoint, paired.credential))).toMatchObject({ state: 'revoked' });
+});
+
+test('stim settings set --remote asks for settings approval, then writes and unsets over the real connection', async () => {
+  const endpoint = await start();
+  const machine = `local:${endpoint.host}`;
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ remote: { machines: [machine] } }));
+  const set = { action: 'set', key: 'concurrency.maxBuilds', value: '3' } as const;
+  await expect(writeRemoteSetting(machine, set, '1.2.3', remoteSettingsIo)).rejects.toMatchObject({
+    message: `${machine} has not approved this machine for settings yet.`,
+  });
+  const ticket = decodeSecret(readSettingsMachines()[0]?.ticket ?? '');
+  if (!ticket) throw new Error('no settings ticket was saved');
+  storeSetupSecret(ticket, ['settings'], new Date(Date.now() + 60_000).toISOString());
+  const trust = () => Promise.resolve(true);
+  expect(await writeRemoteSetting(machine, set, '1.2.3', remoteSettingsIo, trust)).toMatchObject({
+    key: 'concurrency.maxBuilds',
+    scope: 'machine',
+    setting: { value: 3, origin: 'machine', layers: { machine: 3 } },
+  });
+  expect(loadConfig()).toMatchObject({ concurrency: { maxBuilds: 3 }, remote: { machines: [machine] } });
+  expect(
+    await writeRemoteSetting(machine, { action: 'unset', key: 'concurrency.maxBuilds' }, '1.2.3', remoteSettingsIo),
+  ).toMatchObject({ changed: true, setting: { value: null, origin: null, layers: {} } });
+  expect(loadConfig()?.concurrency?.maxBuilds).toBeUndefined();
+  expect(readSettingsMachines()).toEqual([expect.objectContaining({ machine, state: 'approved' })]);
 });
 
 test('authenticated Gradle artifact queries reuse completed bytes and refuse changed private inputs without another compile', async () => {

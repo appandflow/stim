@@ -6,6 +6,7 @@ import {
   deviceHostMachinesFile,
   readBuildMachines,
   readDeviceHostMachines,
+  readSettingsMachines,
   type MachineCredential,
 } from '@stim-cli/core/state';
 import type { Finding } from '../diagnostics/doctor.ts';
@@ -27,6 +28,7 @@ import {
   type TailnetMachineIo,
 } from '../offload/tailnet.ts';
 import { updateRemoteMachinesAsync } from '../workspace/config.ts';
+import { forgetSettingsMachine } from '../workspace/remote-settings.ts';
 import { confirmInTerminal } from './device-provision.ts';
 
 export type BuildReport = Awaited<ReturnType<typeof inspectBuildMachines>>['machines'][number];
@@ -121,7 +123,7 @@ function readableCredentials(): MachineCredential[] {
   try {
     hosting = readDeviceHostMachines();
   } catch {}
-  return [...readBuildMachines(), ...hosting];
+  return [...readBuildMachines(), ...hosting, ...readSettingsMachines()];
 }
 
 function revokeCommands(credentials: MachineCredential[]): string[] {
@@ -297,7 +299,9 @@ export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
             'Use a Stim version that supports the file, restore read access, or restore the file from a trusted backup. Then retry `stim remote remove`.',
           );
         }
-        const credentials = [...readBuildMachines(), ...hosting].filter((each) => each.machine === machine);
+        const credentials = [...readBuildMachines(), ...hosting, ...readSettingsMachines()].filter(
+          (each) => each.machine === machine,
+        );
         const revoke = revokeCommands(credentials);
         const pending = credentials.some((each) => !each.deviceId);
         const { before, after } = await updateRemoteMachinesAsync(
@@ -314,6 +318,7 @@ export function remoteOp(io: TailnetMachineIo = doctorIo()): Op {
             `Run \`stim remote remove ${machine}\` again after it finishes.`,
           );
         await forgetBuildMachine(machine);
+        forgetSettingsMachine(machine);
         if (opts.json) {
           console.log(
             JSON.stringify({ machine, removed, forgot: credentials.length > 0, machines: after, revoke, pending }),
