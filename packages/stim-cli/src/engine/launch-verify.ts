@@ -27,8 +27,6 @@ export type VerifyLaunchResult = {
 };
 
 export const RELEASE_VERIFY_WAIT_MS = 1000;
-const ANDROID_START_DEADLINE_MS = 3000;
-const ANDROID_START_POLL_MS = 250;
 
 export type ReleaseVerifyResult = {
   verified: boolean;
@@ -74,12 +72,7 @@ export async function verifyAndroidReleaseLaunch({
   const e = exec || getExecutor();
   const startedAt = now();
   await sleep(Math.max(0, waitMs));
-  let running = await androidAppProcess(serial, packageName, { exec: e });
-  // `am start` without -W returns before Android forks the app process, so a missing pid can still be a cold start.
-  while (running.state === 'stopped' && now() - startedAt < ANDROID_START_DEADLINE_MS) {
-    await sleep(ANDROID_START_POLL_MS);
-    running = await androidAppProcess(serial, packageName, { exec: e });
-  }
+  const running = await androidAppProcess(serial, packageName, { exec: e });
   const waitedMs = now() - startedAt;
   if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
   return running.state === 'running'

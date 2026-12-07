@@ -161,9 +161,6 @@ A release app has no Metro to supply new JS. Native reuse is only valid if Stim 
 
 A Release launch, a plugin launch and a hosted device launch with no bundle to
 observe wait one second after the launch, then require a live app process.
-On Android, where `am start` returns before the process exists, a missing
-process is probed again until three seconds after the launch before the run
-reports an exit.
 
 Reason: the wait is what keeps an exit code for an app that crashes at start,
 but the app keeps starting during it, so every second is added to the

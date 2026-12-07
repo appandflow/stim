@@ -1180,36 +1180,6 @@ describe('the android release process proof', () => {
     expect(result.pid).toBe(4242);
   });
 
-  test('a process that appears after the first probe is a cold start, not an exit', async () => {
-    let clock = 0;
-    const exec = recordingExec({ outputs: { pidof: ['', '', '', '', '4242'] } });
-    const result = await verifyAndroidReleaseLaunch({
-      serial: 'emulator-5584',
-      packageName: 'com.example.app',
-      exec,
-      now: () => clock,
-      sleep: async (ms) => {
-        clock += Number(ms);
-      },
-    });
-    expect(result).toMatchObject({ verified: true, pid: 4242, waitedMs: 2000 });
-  });
-
-  test('a process that never appears is reported as exited at the start deadline', async () => {
-    let clock = 0;
-    const exec = recordingExec();
-    const result = await verifyAndroidReleaseLaunch({
-      serial: 'emulator-5584',
-      packageName: 'com.example.app',
-      exec,
-      now: () => clock,
-      sleep: async (ms) => {
-        clock += Number(ms);
-      },
-    });
-    expect(result).toMatchObject({ verified: false, reason: 'exited', waitedMs: 3000 });
-  });
-
   test('a failed process probe is unverified without claiming the app exited', async () => {
     const exec = recordingExec({ fail: 'adb' });
     expect(await androidAppProcess('emulator-5584', 'com.example.app', { exec })).toEqual({ state: 'unknown' });
