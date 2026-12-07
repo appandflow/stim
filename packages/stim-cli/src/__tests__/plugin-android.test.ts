@@ -1,4 +1,5 @@
 import { withAmbientContext } from '@stim-cli/core';
+import { defaultAndroidSdkRoot } from '@stim-cli/core/toolchain';
 import { workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import {
@@ -8,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -279,16 +281,10 @@ export const createProjectPlugin = () => ({
     });
   });
 
-  test('an installed module with a cache plan stores its debug APK, and an unchanged rebuild runs no build', async () => {
+  function useCachePlan(plan: string) {
     const source = join(directory, 'stim-plugin-game');
     const module = readFileSync(join(source, 'plugin.mjs'), 'utf8');
-    write(
-      join(source, 'plugin.mjs'),
-      module.replace(
-        'buildTool:',
-        "cache: () => ({ inputs: [{ name: 'game.project', path: 'game.project' }], relocatable: true }),\n    buildTool:",
-      ),
-    );
+    write(join(source, 'plugin.mjs'), module.replace('buildTool:', `cache: () => (${plan}),\n    buildTool:`));
     write(
       join(directory, 'state', 'config.json'),
       JSON.stringify({ plugins: [installPlugin(join(directory, 'state'), source)] }),
@@ -304,6 +300,10 @@ export const createProjectPlugin = () => ({
       runFileAsync: (file, args, options) =>
         (/apksigner|aapt2/.test(file) ? fake : real).runFileAsync(file, args, options),
     });
+  }
+
+  test('an installed module with a cache plan stores its debug APK, and an unchanged rebuild runs no build', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], relocatable: true }");
     const first = await build();
     expect(first).toMatchObject({
       cacheHit: false,
@@ -313,6 +313,18 @@ export const createProjectPlugin = () => ({
     const second = await build();
     expect(second).toMatchObject({ cacheHit: 'local', cacheKey: first.cacheKey, androidPackage: 'dev.example.game' });
     expect(readFileSync(join(root, 'ran'), 'utf8')).toBe(`${root} assemble\n`);
+  });
+
+  test('a declared environment variable keys the value the build receives, including the SDK Stim found', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], environment: ['ANDROID_HOME'] }");
+    vi.stubEnv('ANDROID_HOME', undefined);
+    vi.stubEnv('ANDROID_SDK_ROOT', undefined);
+    mkdirSync(dirname(defaultAndroidSdkRoot(process.env)), { recursive: true });
+    renameSync(join(directory, 'sdk'), defaultAndroidSdkRoot(process.env));
+    const found = await build();
+    vi.stubEnv('ANDROID_HOME', defaultAndroidSdkRoot(process.env));
+    const named = await build();
+    expect(named).toMatchObject({ cacheHit: 'local', cacheKey: found.cacheKey });
   });
 
   test('a variant the module refuses fails before anything runs', async () => {

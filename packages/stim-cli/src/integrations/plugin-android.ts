@@ -400,7 +400,7 @@ export function pluginAndroidModuleProject(
             );
             return { machine: (await fingerprintNativeInputs(machine.inputs, { parameters: java, signal })).hash };
           },
-          env,
+          env: buildEnv,
           signal,
         });
       const keyed = ({ snapshot }: PluginCacheIdentity) => ({
