@@ -2318,6 +2318,7 @@ test('doctor --discovered lists the checkouts Stim does not manage, plain doctor
   console.log = (msg) => logs.push(String(msg));
   process.chdir(project);
   let plain: string[] = [];
+  let unreadable: string[] = [];
   try {
     await runCli(doctor, ['--json'], { version: '1.2.3' });
     const plainFrom = logs.length;
@@ -2326,6 +2327,10 @@ test('doctor --discovered lists the checkouts Stim does not manage, plain doctor
     await runCli(doctor, ['--discovered'], { version: '1.2.3' });
     process.env.STIM_MAINTENANCE_AUTO_DISCOVER = '0';
     await runCli(doctor, ['--json'], { version: '1.2.3' });
+    writeFileSync(join(home, 'maintenance', 'discovery-census.json'), '{');
+    const unreadableFrom = logs.length;
+    await runCli(doctor, [], { version: '1.2.3' });
+    unreadable = logs.splice(unreadableFrom);
   } finally {
     process.chdir(cwd);
     console.log = originalLog;
@@ -2371,7 +2376,12 @@ test('doctor --discovered lists the checkouts Stim does not manage, plain doctor
   expect(plainText).not.toContain('Checkouts Stim does not manage hold a lot of build output');
   expect(plainText).not.toContain('maintenance.managedFolders');
   expect(text).toContain('Checkouts Stim does not manage hold a lot of build output');
-  expect(plainText).toContain('2 checkouts Stim does not fully manage; `stim doctor --discovered` lists them');
+  expect(plainText).toContain(
+    'the last census lists 2 checkouts Stim does not fully manage; `stim doctor --discovered` lists them',
+  );
+  expect(unreadable.join('\n')).toContain(
+    'Stim cannot read what the home folder scan found; `stim doctor --discovered` says why',
+  );
 });
 
 describe('doctor on a stimd whose last tick is late', () => {

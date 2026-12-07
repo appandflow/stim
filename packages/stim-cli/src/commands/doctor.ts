@@ -266,13 +266,15 @@ function discoverySection(report: DiscoveryReport, env: NodeJS.ProcessEnv): stri
 
 function discoveredPointer(report: DiscoveryReport): string[] {
   const checkouts = report.groups.reduce((sum, group) => sum + group.checkouts, 0);
-  return checkouts
-    ? [
-        phaseLine(
-          'discovered',
-          `${plural(checkouts, 'checkout')} Stim does not fully manage; \`stim doctor --discovered\` lists them`,
-        ),
-      ]
+  if (checkouts)
+    return [
+      phaseLine(
+        'discovered',
+        `the last census lists ${plural(checkouts, 'checkout')} Stim does not fully manage${report.rootsChangedSinceCensus ? ', from before a settings change' : ''}; \`stim doctor --discovered\` lists them`,
+      ),
+    ];
+  return [report.scan.status, report.census].some((status) => status === 'unreadable' || status === 'unusable')
+    ? [phaseLine('discovered', 'Stim cannot read what the home folder scan found; `stim doctor --discovered` says why')]
     : [];
 }
 
