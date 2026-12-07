@@ -58,8 +58,8 @@ person on the machine approves it with `stim setup --settings` and the
 requesting machine's setup ticket; Stim Desktop's in-app approval does not
 offer it. The approved key connects with `access: 'settings'` and may send
 only `settings.write`, which `stim settings set --remote` and `unset --remote`
-use. A paired device with control may send it too, pending the maintainer's
-confirmation on the issue. Build, device-host and test
+use. A paired device with control may send it too, with no separate grant.
+Build, device-host and test
 approvals of the same key do not cover it. A settings approval reads nothing:
 its reply carries only the machine layer it wrote.
 
@@ -81,6 +81,8 @@ that runs there stay with a person on that machine, so a stolen settings key
 cannot widen its own access.
 
 > Maintainer decision, Dec 6: "What if we make it a new permission instead"
+
+> Maintainer decision, 2026-12-06, on whether Desktop and phone pairings that hold control also write the allowed settings keys with no separate grant: "Ok for control"
 
 [Issue 6246](https://github.com/appandflow/stim/issues/6246).
 
