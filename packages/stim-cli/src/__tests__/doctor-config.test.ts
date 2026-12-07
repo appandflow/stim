@@ -207,7 +207,7 @@ test.each([
     { metro: { idleStopMinutes: 0 } },
     'Run `stim settings set idle.minutes 0 --scope committed`, then `stim settings unset metro.idleStopMinutes --scope committed`.',
   ],
-])('%s costs: the commands that act refuse while it is there', (_, scope, settings, fix) => {
+])('%s costs and names the commands that migrate it', (_, scope, settings, fix) => {
   const findings = checkMachineSettings({
     settings,
     layers: [{ scope, file: MACHINE, settings }],

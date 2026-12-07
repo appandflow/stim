@@ -132,17 +132,22 @@ and they are now ignored like any unknown name.
 C5 stays, smaller, as a permanent row, because the rest of the map does more than print a name. The
 maintainer has not ruled on these, and the code keeps them:
 
-- Environment variables of removed settings marked `refuses` (for example
-  `STIM_MAINTENANCE`, `STIM_BUDGET_MIN_FREE_DISK_GB`): `start`, `ios`,
-  `android`, `web`, `macos`, `revive` and `gc` refuse while one is set. Without
-  the refusal `STIM_MAINTENANCE=off` would be ignored and `daemon.mode` would
-  apply at its default.
+- `STIM_MAINTENANCE`, the one removed variable still marked `refuses`: `start`,
+  `ios`, `android`, `web`, `macos`, `revive` and `gc` refuse while it is set.
+  Without the refusal `STIM_MAINTENANCE=off` would be ignored and `daemon.mode`
+  would apply at its default.
 - Old config values that turned a mechanism off (`maintenance.mode` `off` or
-  `report`, `metro.idleStopMinutes` or `devices.idleShutdownMinutes` `0`) refuse
-  the same commands and `stim doctor` rates them a cost, so they do not become
-  the new defaults without notice. While `daemon.mode` is unset, a leftover
-  `maintenance.mode` `off` or `report` also caps the daemon at `report` (it observes and acts on nothing), so a
-  stimd that Desktop or `stim serve` starts does not act before the refusal shows.
+  `report`, `metro.idleStopMinutes` or `devices.idleShutdownMinutes` `0`):
+  `stim doctor` rates them a cost, and `stim guide agent` STATUS and the
+  migration guide list them. While `daemon.mode` is unset, a leftover
+  `maintenance.mode` `off` or `report` caps the daemon at `report` (it observes
+  and acts on nothing).
+
+The other variables of removed settings (`STIM_BUDGET_*`,
+`STIM_MAINTENANCE_DEVICE_IDLE_DAYS`, `STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB`)
+and the idle settings above no longer refuse commands (#5908); doctor and
+STATUS name them and the migration guide migrates them.
+
 - `maintenance.idleStopHours`, which is still a live setting for hosted
   sessions.
 - `stim settings unset <removed key>`, which edits config files and is the only
@@ -177,7 +182,7 @@ refusals, and to add no version marker beyond `doctorRuns`.
 
 ## Links
 
-- Issues: #5552, #5620, #5650, #5895, #5906, #6593.
+- Issues: #5552, #5620, #5650, #5895, #5906, #5908, #6593.
 - Code: `packages/stim-cli/src/daemon/legacy-daemon.ts` (the holder check and the takeover),
   `packages/stim-cli/src/stimd/main.ts` (`daemonClaimRefusal`),
   `packages/server/src/cli.ts`, `.github/actions/stim-ci/src/action.ts`,

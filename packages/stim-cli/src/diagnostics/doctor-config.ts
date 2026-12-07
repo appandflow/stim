@@ -141,9 +141,7 @@ export function checkMachineSettings({
     findings.push({
       level: 'cost',
       title: leftover.title,
-      detail: leftover.refuses
-        ? `${leftover.message} start, ios, android, web, macos, revive and gc refuse to run while it is there.`
-        : leftover.message,
+      detail: leftover.message,
       fix: `${leftover.remedy} The other migration steps are at ${UPGRADE_GUIDE_URL}.`,
     });
 
