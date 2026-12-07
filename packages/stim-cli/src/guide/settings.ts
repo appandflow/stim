@@ -1610,7 +1610,10 @@ build leaves this machine only when it is busy:
 A reusable dependency installation saves the install on the machine that gets
 the build. The worker checks the requested project, lockfile, install arguments
 and the major of the Node the app pins, and verifies that its modules and install
-marker remain present.
+marker remain present. When the package.json and .patch files under the install
+folder differ from those of its last completed install, or it has no record of
+them, the worker removes node_modules there and next to each package.json before
+it installs.
 
 The worker installs dependencies with the lockfile nearest the app: the first
 pnpm-lock.yaml, yarn.lock or package-lock.json in its directory or above it in
