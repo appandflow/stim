@@ -61,7 +61,7 @@ final class BuildMachinesModel {
   private let machineAccess: @MainActor (String, Bool, Bool) async throws -> DoctorReport
   private let androidDoctor: @MainActor (String) async throws -> DoctorReport
   private let serverVersion: @MainActor (String, Int) async -> String?
-  private let remoteListing: @MainActor (Bool) async throws -> RemoteMachineListing
+  private let remoteListing: @MainActor () async throws -> RemoteMachineListing
   private let pollInterval: Duration
   private let unreachableLimit: Duration
 
@@ -74,14 +74,13 @@ final class BuildMachinesModel {
     serverVersion: @escaping @MainActor (String, Int) async -> String? = { await Tailnet.health(dnsName: $0, port: $1)?.version },
     localStim: @escaping @MainActor () async -> LocalStim? = BuildMachinesModel.currentLocalStim,
     request: @escaping @MainActor (String, [String: JSONValue]) async throws -> JSONValue = BuildMachinesModel.localRequest,
-    remoteListing: (@MainActor (Bool) async throws -> RemoteMachineListing)? = nil
+    remoteListing: (@MainActor () async throws -> RemoteMachineListing)? = nil
   ) {
     self.environment = environment
     self.remoteListing =
-      remoteListing ?? { fresh in
+      remoteListing ?? {
         try await readRemoteMachines(
-          stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection,
-          fresh: fresh)
+          stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection)
       }
     self.settings = settings
     self.statsReader = statsReader
@@ -337,20 +336,21 @@ final class BuildMachinesModel {
   }
 
   /// The listing runs after doctor, never beside it: both take the device-host inspection claim, and the one that
-  /// loses it reports every hosting machine as busy. `fresh` asks the server to read both again, for a retry or after
-  /// an action; without it the server answers with reports under a minute old.
+  /// loses it reports every hosting machine as busy. `fresh` asks the server to run doctor again, for a retry or after
+  /// an action; without it the server answers with a report under a minute old. The listing, read only here, is always
+  /// read again, since a Remove acts on the pairing it names.
   func load(checkout: String?, fresh: Bool) async {
     async let settingsRead: Void = settings.refresh()
     await checkTailscale()
     await settingsRead
     await refreshStatuses(checkout: checkout, ask: false, fresh: fresh)
-    await refreshListing(fresh: fresh)
+    await refreshListing()
   }
 
-  private func refreshListing(fresh: Bool) async {
+  private func refreshListing() async {
     runs += 1
     defer { runs -= 1 }
-    guard let listed = try? await remoteListing(fresh), !Task.isCancelled else { return }
+    guard let listed = try? await remoteListing(), !Task.isCancelled else { return }
     listing = listed
   }
 
@@ -369,9 +369,10 @@ final class BuildMachinesModel {
       if ask || fresh || started != entries { await refreshStatuses(checkout: checkout, ask: ask, fresh: fresh) }
       return
     }
+    let changed = refreshedEntries[checkout].map { $0 != entries } ?? false
     refreshedEntries[checkout] = entries
     let task = Task {
-      await fetchStatuses(checkout: checkout, ask: ask, fresh: fresh)
+      await fetchStatuses(checkout: checkout, ask: ask, fresh: fresh || changed)
       hostingCheckedAt[checkout] = now()
       statusRefreshes[checkout] = nil
     }

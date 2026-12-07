@@ -173,10 +173,9 @@ public enum Connections {
   }
 }
 
-/// Reads `stim remote list --json` from the matching local server, without a CLI fallback. With `fresh` the server
-/// reads again; without it the server answers with a listing under a minute old or joins a read under way.
+/// Reads `stim remote list --json` from the matching local server, without a CLI fallback.
 @MainActor public func readRemoteMachines(
-  stimHome: String, diagnostics: Diagnostics = .shared, connection: (client: ServerClient, home: String)?, fresh: Bool
+  stimHome: String, diagnostics: Diagnostics = .shared, connection: (client: ServerClient, home: String)?
 ) async throws -> RemoteMachineListing {
   try Task.checkCancellation()
   guard let client = readCapableServer(connection, stimHome: stimHome) else {
@@ -185,8 +184,7 @@ public enum Connections {
   guard case .open(let hello) = client.state, hello.desktopApi == ServerProtocol.desktopApi else {
     throw ServerError(code: "unsupported", message: "Update the local stim-server to list remote machines.")
   }
-  let target: [String: JSONValue] = ["report": .string("remote")]
-  let result = try await fresh ? client.report(target) : client.read("desktop.reports.get", target)
+  let result = try await client.report(["report": .string("remote")])
   guard case .object(let snapshot) = result, snapshot["pending"] == .bool(false), let value = snapshot["value"] else {
     throw ServerError(code: "bad-response", message: "The local stim-server did not return the remote machines.")
   }

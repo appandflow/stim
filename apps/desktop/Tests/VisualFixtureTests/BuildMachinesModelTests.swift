@@ -16,7 +16,6 @@ final class BuildMachinesModelTests: XCTestCase {
     var remoteMachines = "[]"
     var requests: [String] = []
     var androidCalls: [String] = []
-    var listings: [Bool] = []
     var androidMachines = "[]"
     var androidFails = false
     var remoteServer = ""
@@ -71,10 +70,6 @@ final class BuildMachinesModelTests: XCTestCase {
             method == "machines.update.start"
             ? #"{"startedAt":"2026-10-22T10:00:00.000Z"}"# : self.remoteServer
           return try JSONDecoder().decode(JSONValue.self, from: Data(reply.utf8))
-        },
-        remoteListing: { fresh in
-          self.listings.append(fresh)
-          return try JSONDecoder().decode(RemoteMachineListing.self, from: Data(#"{"machines":[]}"#.utf8))
         })
     }
 
@@ -231,14 +226,18 @@ final class BuildMachinesModelTests: XCTestCase {
     harness.now = harness.now.addingTimeInterval(301)
     await model.refreshHostingMachines(checkout: "/w")
     XCTAssertEqual(harness.calls.map { $0.2 }, [false, false, false, false, false])
-    XCTAssertEqual(harness.listings, [false])
+
+    harness.calls = []
+    harness.machines = "[\"mini\"]"
+    await model.refresh(checkout: "/w")
+    await model.refresh(checkout: "/w")
+    XCTAssertEqual(harness.calls.map { $0.2 }, [true, false])
 
     harness.calls = []
     await model.load(checkout: "/w", fresh: true)
     await model.ask("mini", checkout: "/w")
     await model.remove("studio", checkout: "/w")
     XCTAssertEqual(harness.calls.map { [$0.1, $0.2] }, [[false, true], [true, true], [false, true], [false, true]])
-    XCTAssertEqual(harness.listings, [false, true])
   }
 
   @MainActor func testAFreshReadWaitingOnABackgroundPollReadsAgain() async {
@@ -248,7 +247,8 @@ final class BuildMachinesModelTests: XCTestCase {
     let poll = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: false) }
     await waitUntil { harness.waiting != nil }
     let retry = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: true) }
-    await Task.yield()
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(harness.calls.count, 1)
     harness.block = false
     harness.waiting?.resume()
     await poll.value

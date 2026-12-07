@@ -1602,11 +1602,12 @@ this Mac pinned at approval, so Stim does not connect to it),
 **Not on the tailnet**, **Tailscale is off** or **Not a tailnet name**. The
 states come from the local server's fresh doctor report (`remoteMachines` and `deviceHosts`).
 The Machines page and Add Machine wizard require a read-capable session serving the same Stim
-home and never fall back to a CLI process. The Machines page's background polls, its Android detail and
-the remote machine listing read without invalidating, so the server answers with a report under a minute
-old or joins the read under way; a retry, the end of an Add Machine sheet, an **Ask**, a removal and a
-finished machine update invalidate first. The Add Machine wizard always invalidates, since it waits
-for an approval on the other Mac that the local server cannot see. A cancelled
+home and never fall back to a CLI process. The Machines page's background polls and its Android detail
+read doctor without invalidating, so the server answers with a report under a minute old or joins the
+read under way; a retry, the end of an Add Machine sheet, an **Ask**, a removal, a finished machine
+update and a changed `remote.machines` list invalidate first. The remote machine listing, read once
+when the page opens, and the Add Machine wizard always invalidate: a Remove acts on the pairing the
+listing names, and the wizard waits for an approval on the other Mac that the local server cannot see. A cancelled
 check leaves the shared connection open; the report follows the server's existing execution and
 cleanup limit (up to 150 seconds). Explicit **Ask** actions keep their CLI setup-ticket flow.
 

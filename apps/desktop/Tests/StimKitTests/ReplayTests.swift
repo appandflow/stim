@@ -1534,7 +1534,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
   }
 
-  @Test func backgroundDoctorAndRemoteReadsTakeTheServersReportWithoutInvalidating() async throws {
+  @Test func backgroundDoctorReadsTakeTheServersReportWithoutInvalidating() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
     let environment = try statsEnvironment(in: directory)
@@ -1548,15 +1548,6 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
       "desktop.reports.get",
       .object(["pending": .bool(false), "value": .object(["project": .string("/workspace"), "findings": .array([])])]))
     _ = try await access.value
-
-    let listing = Task {
-      try await readRemoteMachines(
-        stimHome: StimHome.path(environment: environment), connection: (client, directory.path), fresh: false)
-    }
-    await settle()
-    #expect(socket.sent.last?["params"] == .object(["report": .string("remote")]))
-    socket.answer("desktop.reports.get", .object(["pending": .bool(false), "value": .object(["machines": .array([])])]))
-    #expect(try await listing.value.machines.isEmpty)
     #expect(!socket.sent.contains { $0["method"] == .string("desktop.reports.invalidate") })
   }
 

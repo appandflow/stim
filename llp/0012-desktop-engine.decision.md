@@ -203,21 +203,25 @@ intervals, and stim-server taking a newer file on reads rather than watching it.
 
 A doctor report takes over a minute on a loaded Mac, and an invalidation
 aborts the read under way, so a poll that invalidated restarted a read another
-poll had started. The Machines page's polls, its page load, its Android
-detail, the hosting check and the automatic build-machine check send a plain
-`desktop.reports.get`: stim-server answers with a doctor or remote report under
-a minute old, or joins the read under way. A retry, closing the Add Machine
-sheet, an Ask, a removal and a finished machine update invalidate first, as
-does the Add Machine wizard, which waits for an approval on another Mac that
-the local server cannot observe. The sidebar's setup check and the debug log
-export still invalidate: the sidebar reads only when setup inputs changed or
-a command made doctor due, and the export is a person's explicit request.
+poll had started. The Machines page's doctor reads on its polls, its page
+load, its Android detail, the hosting check and the automatic build-machine
+check send a plain `desktop.reports.get`: stim-server answers with a report
+under a minute old, or joins the read under way. A retry, closing the Add
+Machine sheet, an Ask, a removal, a finished machine update and a changed
+`remote.machines` list invalidate first, so an automatic update never acts on
+a report that predates the list. The Add Machine wizard also invalidates,
+since it waits for an approval on another Mac that the local server cannot
+observe. The remote listing, read once when the page opens, invalidates
+because a Remove acts on the pairing it names. The sidebar's setup check and
+the debug log export still invalidate: the sidebar reads only when setup
+inputs changed or a command made doctor due, and the export is a person's
+explicit request.
 
 Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on [#5900](https://github.com/appandflow/stim/issues/5900), choosing that doctor and remote reports do a plain get on background polls and invalidate only on Refresh or after an action, as gc does.
 
 Chosen by the implementing agent, not the maintainer: which reads count as
-polls and which as actions, and keeping the wizard, the sidebar setup check
-and the debug log export on fresh reads.
+polls and which as actions, and keeping the wizard, the sidebar setup check,
+the remote listing and the debug log export on fresh reads.
 
 ## Engine updates are opt-in
 
