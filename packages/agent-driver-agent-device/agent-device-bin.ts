@@ -1,6 +1,7 @@
-import { accessSync, constants, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { AGENT_DRIVER_UNAVAILABLE } from '@stim-cli/agent-driver';
 
 const AGENT_DEVICE_BIN_ENV = 'STIM_AGENT_DEVICE_BIN';
@@ -23,14 +24,29 @@ export interface AgentDeviceInvocation {
   args: string[];
 }
 
+function projectAgentDevice(projectDir: string): string | null {
+  const manifest = (createRequire(join(projectDir, 'package.json')).resolve.paths('agent-device') ?? [])
+    .map((dir) => join(dir, 'agent-device', 'package.json'))
+    .find((candidate) => existsSync(candidate));
+  if (!manifest) return null;
+  try {
+    const { bin } = JSON.parse(readFileSync(manifest, 'utf8'));
+    const relative = typeof bin === 'string' ? bin : bin?.['agent-device'];
+    return typeof relative === 'string' ? join(dirname(manifest), relative) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Finds agent-device at a fixed path: the stim-server LaunchAgent's PATH holds only system directories, and
  * agent-device's `#!/usr/bin/env node` script cannot find Node there, so a JavaScript entry runs under the
- * server's own Node.
+ * server's own Node. With `projectDir`, the agent-device that folder's dependencies resolve to comes first.
  */
-export function resolveAgentDevice(env: NodeJS.ProcessEnv): AgentDeviceInvocation {
+export function resolveAgentDevice(env: NodeJS.ProcessEnv, projectDir?: string): AgentDeviceInvocation {
   const explicit = env[AGENT_DEVICE_BIN_ENV]?.trim();
-  const candidates = explicit ? [explicit] : CANDIDATES(env.HOME || homedir());
+  const local = !explicit && projectDir ? projectAgentDevice(projectDir) : null;
+  const candidates = explicit ? [explicit] : [...(local ? [local] : []), ...CANDIDATES(env.HOME || homedir())];
   for (const candidate of candidates) {
     try {
       const real = realpathSync(candidate);
@@ -42,7 +58,7 @@ export function resolveAgentDevice(env: NodeJS.ProcessEnv): AgentDeviceInvocatio
     new Error(
       explicit
         ? `${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is not a readable agent-device on the hosting Mac.`
-        : `agent-device is not installed on the hosting Mac (looked in ${candidates.join(', ')}). Install it with: npm install --global --prefix "$HOME/.local" agent-device`,
+        : `agent-device is not installed on the hosting Mac (looked in ${[...(projectDir ? [`the dependencies of ${projectDir}`] : []), ...candidates].join(', ')}). Install it with: npm install --global --prefix "$HOME/.local" agent-device`,
     ),
     { code: UNAVAILABLE },
   );

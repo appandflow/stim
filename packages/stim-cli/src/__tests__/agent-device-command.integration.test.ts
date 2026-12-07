@@ -129,6 +129,29 @@ test('refuses boot and a foreign device with one JSON payload, without running a
   expect(existsSync(join(workspaceAgentDeviceDir(app), 'sessions'))).toBe(false);
 });
 
+test("runs the agent-device the project's dependencies resolve to when STIM_AGENT_DEVICE_BIN is unset", () => {
+  const dependency = join(home, 'node_modules', 'agent-device');
+  mkdirSync(join(dependency, 'bin'), { recursive: true });
+  writeFileSync(
+    join(dependency, 'package.json'),
+    JSON.stringify({ version: '0.21.35', bin: { 'agent-device': 'bin/agent-device.mjs' } }),
+  );
+  writeFileSync(join(dependency, 'bin', 'agent-device.mjs'), FAKE_AGENT_DEVICE);
+  const result = run(['press', '@e2', '--json'], app, { STIM_AGENT_DEVICE_BIN: '' });
+  expect(result.status).toBe(3);
+  expect(JSON.parse(result.stdout).argv).toEqual([
+    'press',
+    '@e2',
+    '--json',
+    '--platform',
+    'ios',
+    '--udid',
+    'SIM-1',
+    '--session',
+    'stim-default-ios',
+  ]);
+});
+
 test('agent-device --help needs no workspace', () => {
   const result = run(['--help'], home);
   expect(result.status).toBe(3);

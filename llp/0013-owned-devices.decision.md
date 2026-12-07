@@ -189,6 +189,26 @@ files.
 
 A lease serializes Stim use of a device that belongs to a person. Scoped reverse-port cleanup leaves other apps and other tools’ device state alone. [Lease design](../docs/specs/2026-09-02-device-lease-design.md).
 
+## Find agent-device
+
+`stim agent-device` runs the agent-device named by `STIM_AGENT_DEVICE_BIN`
+when it is set. Otherwise it runs the one the current folder's dependencies
+resolve to, following Node's module lookup from that folder, then
+`~/.local/bin/agent-device`, `/opt/homebrew/bin/agent-device` and
+`/usr/local/bin/agent-device`. stim-server and the hosted devices it runs keep
+the environment variable and the fixed paths only.
+
+Reason: a team that lists agent-device as a dependency of its repository had
+to set `STIM_AGENT_DEVICE_BIN` on every command. The project is already
+trusted when its own CLI runs, so its dependency can come first there. The
+stim-server LaunchAgent's PATH holds only system directories, and a server
+serves several clients' projects, so hosted runs keep paths that do not depend
+on a project. There is no setting for the path. Maintainer decision: "use ur
+recs for all of them", 2026-12-07
+([comment](https://github.com/appandflow/stim/issues/6910#issuecomment-7489373813)),
+which chose the project's dependencies before the fixed paths for CLI runs,
+fixed paths for hosted runs, and no new setting.
+
 ## Code
 
 - [Ownership checks](../packages/stim-cli/src/devices/device-ownership.ts), [centralized teardown](../packages/stim-cli/src/devices/teardown.ts), and [pool](../packages/stim-cli/src/devices/sim-pool.ts).

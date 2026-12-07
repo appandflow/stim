@@ -592,7 +592,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   const json = argv.includes('--json');
   let invocation: { command: string; args: string[] };
   try {
-    invocation = resolveAgentDevice(process.env);
+    invocation = resolveAgentDevice(process.env, process.cwd());
   } catch (error) {
     return refuse(
       {
