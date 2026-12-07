@@ -618,24 +618,28 @@ test('an ignored native input keeps placement here instead of failing during the
   expect(await recipe.offload!.context()).toEqual({ runtime: 'iOS-26-0', unsupported: null });
 });
 
-test('native validate reuses the toolchain identity the lookup probed in the same operation', async () => {
+test('native validate reprobes only xcode-select while the selected Xcode is unchanged, and all of it after a switch', async () => {
   writeNativeXcodeProject(root);
   const recipe = nativeXcodeIosProject(root).artifact(nativeXcodeIdentityContext(root, testContext({ cwd: root })));
   const probes: string[] = [];
+  let developer = '/Applications/Xcode.app/Contents/Developer';
   setExecutor(
     makeExecutor({
       runFileAsync: async (file, args) => {
         if (file === 'git') throw new Error('Fixture is not a Git checkout.');
-        probes.push([file, ...args].join(' '));
-        return 'Tool identity';
+        probes.push(file);
+        return file === 'xcode-select' ? developer : 'Tool identity';
       },
     }),
   );
   expect(await recipe.identity()).not.toHaveProperty('cacheIneligible');
-  const lookup = probes.length;
-  expect(lookup).toBeGreaterThan(0);
+  probes.length = 0;
   expect(await recipe.validate()).not.toBeNull();
-  expect(probes).toHaveLength(lookup);
+  expect(probes).toEqual(['xcode-select']);
+  probes.length = 0;
+  developer = '/Applications/Xcode-beta.app/Contents/Developer';
+  expect(await recipe.validate()).toBeNull();
+  expect(probes).toHaveLength(5);
 });
 
 test.each(['identity', 'api-plan'] as const)(

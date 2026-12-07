@@ -55,22 +55,11 @@ import type { IosCommandOptions } from '../commands/ios/types.ts';
 
 const toolchains = new WeakMap<StimContext, Map<string, Promise<Record<string, string>>>>();
 
-/** The Xcode toolchain identity for `sdk`, probed once per operation; a failed probe is not kept. */
-export function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
-  if (!context) return probeXcodeToolchain(sdk);
-  let known = toolchains.get(context);
-  if (!known) toolchains.set(context, (known = new Map()));
-  const cached = known.get(sdk);
-  if (cached) return cached;
-  const pending = probeXcodeToolchain(sdk, context);
-  known.set(sdk, pending);
-  pending.catch(() => {
-    if (known.get(sdk) === pending) known.delete(sdk);
-  });
-  return pending;
-}
-
-async function probeXcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
+/**
+ * The Xcode toolchain identity for `sdk`. Within one operation, only `xcode-select -p` runs again while the selected
+ * developer directory is unchanged; a failed probe is not kept.
+ */
+export async function xcodeToolchain(sdk: string, context?: StimContext): Promise<Record<string, string>> {
   const executor = getExecutor();
   const env = context?.env ?? process.env;
   const signal = context?.signal;
@@ -101,24 +90,36 @@ async function probeXcodeToolchain(sdk: string, context?: StimContext): Promise<
       signal?.throwIfAborted();
     }
   };
-  const identity = {
-    xcode: await probe('xcodebuild', ['-version']),
-    sdk: await probe('xcodebuild', ['-version', '-sdk', sdk]),
-    swift: await probe('xcrun', ['swift', '--version']),
-    clang: await probe('xcrun', ['clang', '--version']),
-    developer: await probe('xcode-select', ['-p']),
+  const developer = await probe('xcode-select', ['-p']);
+  if (!developer.trim()) throw new Error('An Xcode toolchain probe returned no identity.');
+  let known = context && toolchains.get(context);
+  if (context && !known) toolchains.set(context, (known = new Map()));
+  const key = `${sdk}\0${developer}`;
+  let tools = known?.get(key);
+  if (!tools) {
+    const pending = (async () => {
+      const found = {
+        xcode: await probe('xcodebuild', ['-version']),
+        sdk: await probe('xcodebuild', ['-version', '-sdk', sdk]),
+        swift: await probe('xcrun', ['swift', '--version']),
+        clang: await probe('xcrun', ['clang', '--version']),
+      };
+      if (Object.values(found).some((value) => !value.trim()))
+        throw new Error('An Xcode toolchain probe returned no identity.');
+      return found;
+    })();
+    known?.set(key, pending);
+    pending.catch(() => {
+      if (known?.get(key) === pending) known.delete(key);
+    });
+    tools = pending;
+  }
+  return {
+    ...(await tools),
+    developer,
     developerOverride: env.DEVELOPER_DIR ?? '',
     toolchains: env.TOOLCHAINS ?? '',
   };
-  if (
-    !identity.xcode.trim() ||
-    !identity.sdk.trim() ||
-    !identity.swift.trim() ||
-    !identity.clang.trim() ||
-    !identity.developer.trim()
-  )
-    throw new Error('An Xcode toolchain probe returned no identity.');
-  return identity;
 }
 
 function refusal(error: unknown) {
