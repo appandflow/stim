@@ -65,7 +65,6 @@ import { STIM_VERSION } from '../stim-version.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { isReleaseConfiguration } from '../commands/ios/support.ts';
 import { reactNativeBuildQuery } from './react-native-artifact.ts';
-import type { SyncPlan } from './signing-files.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
@@ -1544,8 +1543,6 @@ function unsupportedBuild(connection: BuildConnection, request: BuildRequest): s
     : null;
 }
 
-type SyncPlanner = (repoRoot: string, paths: readonly string[]) => Promise<SyncPlan>;
-
 /** Mirrors the checkout on the machine: the manifest in pages, then every blob it lacks. */
 export async function syncSource(
   connection: BuildConnection,
@@ -1554,7 +1551,6 @@ export async function syncSource(
   native?: NativeInputSnapshot | GradleTransfer,
   signal?: AbortSignal,
   ignored: readonly string[] = [],
-  syncPlan?: SyncPlanner,
 ): Promise<
   | { files: number; uploaded: number; uploadedBytes: number; syncMs: number; digest: string }
   | { failure: string; refusalReason?: BuildRefusalReason }
@@ -1567,7 +1563,7 @@ export async function syncSource(
     if (inRepo && !isAbsolute(inRepo) && inRepo !== '..' && !inRepo.startsWith(`..${sep}`))
       ignoredPaths.push(inRepo.split(sep).join('/'));
   }
-  const listed =
+  const manifest =
     native && 'declaration' in native
       ? (await nativeGradleTransfer(join(identity.repoRoot, identity.project), native.declaration, signal)).files
       : native
@@ -1578,12 +1574,6 @@ export async function syncSource(
             signal,
           )
         : await sourceManifest(identity.repoRoot, false, signal, ignoredPaths);
-  const plan = await syncPlan?.(
-    identity.repoRoot,
-    listed.map((file) => file.path),
-  );
-  if (plan?.refusal) return { failure: plan.refusal };
-  const manifest = plan ? listed.filter((file) => !plan.omit.has(file.path)) : listed;
   if (native && 'declaration' in native && manifestDigest(manifest) !== native.digest)
     return { failure: 'The native Gradle source changed before upload.' };
   const bySha = new Map(manifest.map((file) => [file.sha256, file]));
@@ -1913,8 +1903,6 @@ export async function offloadBuild(
     note: (line: string) => void;
     /** The fingerprint sources behind `expectedFingerprint` and the gitignored files they read, as absolute paths. */
     fingerprintInputs?: () => Promise<FingerprintInputs | Uncertain>;
-    /** Which of these repository-relative paths stay here, or why none may go, decided before any is uploaded. */
-    syncPlan?: SyncPlanner;
     restarts?: number;
   } & (
     | { request: Extract<BuildRequest, { platform: 'macos' }>; expectedFingerprint?: never }
@@ -2149,7 +2137,6 @@ export async function offloadBuild(
         nativeTransferInput(native),
         signal,
         inputs?.ignored,
-        input.syncPlan,
       );
       checkCancelled();
       if ('failure' in synced) {

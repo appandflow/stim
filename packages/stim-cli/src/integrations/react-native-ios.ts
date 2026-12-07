@@ -30,7 +30,6 @@ import { copyAppAside, writeIpTxt } from '../engine/ios-lan.ts';
 import { prebuildPlanRefusal, planUnfingerprintedPrebuild, recordPrebuildAsync } from '../engine/prebuild.ts';
 import { bundlerPin } from '../engine/bundler.ts';
 import { buildsOnlyOnWorker, iosToolchainAsync } from '../engine/toolchain.ts';
-import { iosSyncPlan } from '../offload/signing-files.ts';
 import {
   fingerprintInputsSetting,
   resolveIosProjectDir,
@@ -623,7 +622,6 @@ function reactNativeIosArtifact(
           return { uncertain: 'the native inputs changed before offload' };
         return fingerprintOffloadInputs(root, fpTarget, full, operation?.env ?? processContext(root).env);
       },
-      syncPlan: iosSyncPlan,
       unchanged: async () => {
         if (fingerprintInstallWarning(root)) return false;
         const after = await computeFresh();

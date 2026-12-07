@@ -195,10 +195,10 @@ describe('fingerprint walk', () => {
     expect(names(walked(root))).toEqual([
       'android/app/build.gradle',
       'android/app/debug.keystore',
+      'android/app/release.keystore',
       'android/app/src/main/java/com/x/build/Config.kt',
       'ios/Podfile',
     ]);
-    expect(names(walked(root, { keepSigningFiles: true }))).toContain('android/app/release.keystore');
   });
 
   test('a workspace, the bundle output and other tracked-only paths count only while git tracks them', () => {

@@ -28,28 +28,18 @@ function fingerprint(platform: Platform): string {
   return preimageHash(preimage(platform, result.native, result.layout, result.inputs));
 }
 
-test('adding a signing file does not move the Android fingerprint, so a worker agrees either way', async () => {
-  write('package.json', '{"name":"app","version":"1.0.0"}');
-  write('android/build.gradle', 'x');
-  const before = fingerprint('android');
-  write('android/keystore.properties', 'x');
-  expect(fingerprint('android')).toBe(before);
-});
-
 test.each([
-  { path: 'android/app/release.keystore', platform: 'android' as const, moves: false },
-  { path: 'android/keystore.properties', platform: 'android' as const, moves: false },
-  { path: 'android/app/debug.keystore', platform: 'android' as const, moves: true },
-  { path: 'android/app/src/main/res/raw/truststore.jks', platform: 'android' as const, moves: true },
-  { path: 'android/app/src/main/assets/client.p12', platform: 'android' as const, moves: true },
-  { path: 'ios/client.p12', platform: 'ios' as const, moves: false },
-])('editing $path moves the $platform fingerprint: $moves', async ({ path, platform, moves }) => {
+  { path: 'android/app/release.keystore', platform: 'android' as const },
+  { path: 'android/keystore.properties', platform: 'android' as const },
+  { path: 'android/app/debug.keystore', platform: 'android' as const },
+  { path: 'ios/client.p12', platform: 'ios' as const },
+  { path: 'ios/App.mobileprovision', platform: 'ios' as const },
+])('editing $path moves the $platform fingerprint', async ({ path, platform }) => {
   write('package.json', '{"name":"app","version":"1.0.0"}');
   write('android/build.gradle', 'x');
   write('ios/Podfile', 'x');
   write(path, 'one');
   const before = fingerprint(platform);
   write(path, 'two');
-  const after = fingerprint(platform);
-  expect(after !== before).toBe(moves);
+  expect(fingerprint(platform)).not.toBe(before);
 });

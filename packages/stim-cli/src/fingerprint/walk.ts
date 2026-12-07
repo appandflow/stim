@@ -76,24 +76,6 @@ const BUILT_IN = compileIgnore(
   ].join('\n'),
 );
 
-// @ref LLP 0009#signing-stays-with-the-client -- extensions match in any case, as the offload sync filters do
-const SIGNING = [
-  ...compileIgnore(
-    [
-      '*.p8',
-      '*.p12',
-      '*.mobileprovision',
-      '*.provisionprofile',
-      '*.keystore',
-      '*.jks',
-      '*.pfx',
-      'keystore.properties',
-    ].join('\n'),
-    { ignoreCase: true },
-  ),
-  ...compileIgnore(['!debug.keystore', '!**/src/*/assets/**', '!**/src/*/res/**'].join('\n')),
-];
-
 function globSource(glob: string): string {
   let out = '';
   for (let i = 0; i < glob.length; i++) {
@@ -138,7 +120,7 @@ function globSource(glob: string): string {
  * directories only, any other `/` anchors the pattern to the list's base, `**` crosses directories, and the last
  * matching pattern wins.
  */
-export function compileIgnore(text: string, { ignoreCase = false }: { ignoreCase?: boolean } = {}): Pattern[] {
+export function compileIgnore(text: string): Pattern[] {
   const patterns: Pattern[] = [];
   for (const raw of text.split(/\r?\n/)) {
     let line = raw.replace(/(?<!\\)\s+$/, '');
@@ -155,7 +137,7 @@ export function compileIgnore(text: string, { ignoreCase = false }: { ignoreCase
       patterns.push({
         negate,
         dirOnly,
-        regex: new RegExp(`^${anchored ? '' : '(?:.*/)?'}${globSource(line)}$`, ignoreCase ? 'i' : ''),
+        regex: new RegExp(`^${anchored ? '' : '(?:.*/)?'}${globSource(line)}$`),
       });
     } catch {}
   }
@@ -291,7 +273,6 @@ export interface WalkOptions {
   /** Paths that are inputs only while git tracks them or a file under them. */
   trackedOnly?: readonly string[];
   workspaceInputs?: ReadonlySet<string>;
-  keepSigningFiles?: boolean;
   /** Files hashed after a transform of their bytes, by real path. */
   transforms?: ReadonlyMap<string, (bytes: Buffer) => Buffer | string>;
   limits?: { files: number; bytes: number };
@@ -318,7 +299,6 @@ type Sink = (path: string, hash: string, outside: boolean) => void;
 export function walk(options: WalkOptions): WalkResult | Uncertain {
   const { roots, tracked } = options;
   const limits = options.limits ?? LIMITS;
-  const builtIn = options.keepSigningFiles ? BUILT_IN : [...SIGNING, ...BUILT_IN];
   const trackedOnly = new Set(options.trackedOnly ?? []);
   const skipped = new Set(options.skip ?? []);
   const trackedDirs = new Set<string>();
@@ -359,7 +339,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
     const own = within(path, roots.project)
       ? matchIgnore(options.ignore ?? [], toPosix(relative(roots.project, path)), isDir)
       : undefined;
-    return own ?? (generated || (matchIgnore(builtIn, inTree, isDir) ?? false));
+    return own ?? (generated || (matchIgnore(BUILT_IN, inTree, isDir) ?? false));
   };
 
   const ignoredAncestor = (path: string): boolean => {

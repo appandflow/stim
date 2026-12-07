@@ -103,18 +103,30 @@ session for #5960, not by the maintainer.
 [Placement rules](https://github.com/appandflow/stim/pull/4331),
 [Remote artifact reuse](https://github.com/appandflow/stim/pull/3594).
 
-## Signing stays with the client
+## Signing files sync like any other file
 
-An Android offload leaves keystores other than
-`debug.keystore`, and `keystore.properties`, out of the fingerprint and, unless a
-debug build's Gradle script names one, out of the sync
-(`packages/stim-cli/src/offload/signing-files.ts`); an iOS offload does the same for
-`*.p8`, `*.p12`, `*.mobileprovision` and `*.provisionprofile` that no Xcode build file names. Both match these extensions, and `keystore.properties`, in any letter case, so the fingerprint and the sync agree on `upload.JKS` or `Dist.P12`. A release variant's worker
-builds any other signing config unsigned
-(`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs it
-with its `zipalign` then `apksigner` path, or refuses.
+An offload sends signing files the way it sends every other file: a keystore,
+`keystore.properties`, `*.p8`, `*.p12`, `*.mobileprovision` or
+`*.provisionprofile` goes when git tracks it or a fingerprint source reads it,
+and the fingerprint hashes it on both machines, so the client and the worker
+compute the same key. No offload is refused over a file that holds a signing
+key or password. A release variant's worker still builds any signing config
+other than `debug.keystore` unsigned
+(`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs
+it with its `zipalign` then `apksigner` path, because a release key or its
+password often lives outside the repository, at an absolute keystore path, in
+`~/.gradle/gradle.properties` or in an environment variable, which the sync
+never sends.
 
-A simulator build does not need store signing credentials. Syncing every ignored fingerprint input once included an App Store Connect key. The platform filters avoid transferring credentials and keep the client and worker fingerprint inputs consistent. [Android signing exclusions](https://github.com/appandflow/stim/pull/5211), [iOS signing exclusions](https://github.com/appandflow/stim/pull/5224).
+Paired build machines are trusted. The filters this replaces left signing files
+out of the sync and the fingerprint and refused a release offload over a
+password file ([Android signing exclusions](https://github.com/appandflow/stim/pull/5211),
+[iOS signing exclusions](https://github.com/appandflow/stim/pull/5224)); their
+edge cases, [#6954](https://github.com/appandflow/stim/issues/6954),
+[#6955](https://github.com/appandflow/stim/issues/6955) and
+[#6956](https://github.com/appandflow/stim/issues/6956), went away with them.
+
+Maintainer decision: "I kinda wonder if its really useful since all machines are considered trusted", then "Can we remove it from builds too? Basically everywhere we sync to remote machine", 2026-12-06.
 
 ## Exact builds
 
@@ -556,6 +568,6 @@ remains: admission racing an already committed takeback can still be cancelled.
 
 - [Worker approval](../packages/server/src/setup.ts), [job launch](../packages/server/src/offload-jobs.ts), and [engine update authorization](../packages/server/src/handlers/engine.ts).
 - [Worker entry trust in the client cache](../packages/stim-cli/src/cache/build-cache.ts).
-- [Build placement](../packages/stim-cli/src/offload/client.ts), [signing input selection](../packages/stim-cli/src/offload/signing-files.ts), and [compatibility version](../packages/stim-cli/src/engine/toolchain.ts).
+- [Build placement](../packages/stim-cli/src/offload/client.ts) and [compatibility version](../packages/stim-cli/src/engine/toolchain.ts).
 - [Offload job host](../packages/stim-cli/src/job/offload/host.ts) and [worker service](../packages/server/src/service.ts).
 - [Area drops a removal requests](../packages/stim-cli/src/offload/build-areas.ts) and [the worker root that serves them](../packages/server/src/build.ts).

@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setExecutor, resetExecutor } from '../exec.ts';
-import { androidSyncPlan, iosSyncPlan } from '../offload/signing-files.ts';
 import * as buildMachines from '../offload/build-machines.ts';
 import {
   buildPlacementSettings,
@@ -713,7 +712,7 @@ describe('strict client routing', () => {
     ]);
   });
 
-  it('an Android sync leaves signing keys out and keeps debug.keystore', async () => {
+  it('an Android sync sends signing keys, tracked and gitignored', async () => {
     mkdirSync(join(root, 'android', 'app'), { recursive: true });
     const names = ['android/app/debug.keystore', 'android/app/release.keystore', 'android/keystore.properties'];
     for (const name of names) writeFileSync(join(root, name), 'bytes');
@@ -750,18 +749,16 @@ describe('strict client routing', () => {
         android: { variant: null, abi: null, gradleBuildCache: true, pch: 'auto', compilerCache: 'ccache' },
       },
       fingerprintInputs: async () => replayInputs([join(root, 'android', 'app', 'ignored.jks')]),
-      syncPlan: (repoRoot, paths) =>
-        androidSyncPlan(repoRoot, paths, { release: true, configured: [], projectScripts: [] }),
       stagingDir: join(root, 'staging'),
       onPhase: () => {},
       onEnter: () => {},
       onRecord: () => {},
       note: () => {},
     });
-    expect(synced).toEqual(['android/app/debug.keystore']);
+    expect(synced.toSorted()).toEqual([...names, 'android/app/ignored.jks'].toSorted());
   });
 
-  it('an iOS sync leaves an App Store Connect key and signing files out and keeps the rest', async () => {
+  it('an iOS sync sends an App Store Connect key and signing files the fingerprint reads', async () => {
     mkdirSync(join(root, 'apps', 'app', 'ios', 'fastlane'), { recursive: true });
     const names = ['apps/app/ios/App.xcodeproj/project.pbxproj', 'apps/app/ios/GoogleService-Info.plist'];
     mkdirSync(join(root, 'apps', 'app', 'ios', 'App.xcodeproj'), { recursive: true });
@@ -809,14 +806,13 @@ describe('strict client routing', () => {
         optimizations: {},
       },
       fingerprintInputs: async () => replayInputs(ignored.map((name) => join(root, name))),
-      syncPlan: iosSyncPlan,
       stagingDir: join(root, 'staging'),
       onPhase: () => {},
       onEnter: () => {},
       onRecord: () => {},
       note: () => {},
     });
-    expect(synced.toSorted()).toEqual([...names, 'apps/app/ios/.env'].toSorted());
+    expect(synced.toSorted()).toEqual([...names, ...ignored].toSorted());
   });
 
   it('an Exact build asks for its pins in the offer and starts on the synced digest with the declared settings', async () => {
@@ -876,50 +872,6 @@ describe('strict client routing', () => {
     expect(outcome).toMatchObject({ ok: false, reason: 'start: busy: stop here' });
     expect(offered).toEqual([expect.objectContaining({ plugin: named })]);
     expect(started).toMatchObject({ platform: 'ios', plugin, fingerprint: expect.stringMatching(/^[0-9a-f]{64}$/) });
-  });
-
-  it('a sync plan refusal stops the build before any file list or byte reaches the worker', async () => {
-    const request = vi.fn<BuildConnection['request']>().mockImplementation(async (method) => {
-      if (method === 'job.start') return { result: { job: 'job-1' } };
-      if (method === 'build.offer') return { result: offer({ capacity: capacity({ loadPerCore: 1.5 }) }) };
-      return { result: {} };
-    });
-    const connection = Object.assign(Object.create(BuildConnection.prototype), {
-      host: [],
-      request,
-      close: vi.fn<() => void>(),
-      onProgress: () => {},
-    }) as BuildConnection;
-    vi.spyOn(BuildConnection, 'open').mockResolvedValue(connection);
-    const choice = await choose();
-    assert(typeof choice !== 'string');
-    const syncPlan = vi.fn<NonNullable<Parameters<typeof offloadBuild>[0]['syncPlan']>>(async () => ({
-      omit: new Set<string>(),
-      refusal: 'release.jks holds a signing key',
-    }));
-    const outcome = await offloadBuild({
-      choice,
-      expectedFingerprint: 'fingerprint',
-      fingerprintInputs: async () => replayInputs([]),
-      request: {
-        platform: 'ios',
-        runtime: RUNTIME,
-        configuration: null,
-        scheme: null,
-        iosProjectPath: 'ios',
-        isExpo: false,
-        optimizations: {},
-      },
-      syncPlan,
-      stagingDir: join(root, 'staging'),
-      onPhase: () => {},
-      onEnter: () => {},
-      onRecord: () => {},
-      note: () => {},
-    });
-    expect(outcome).toEqual({ ok: false, machine: 'mini', reason: 'release.jks holds a signing key' });
-    expect(syncPlan).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls.map(([method]) => method)).toEqual(['job.start', 'build.offer']);
   });
 });
 

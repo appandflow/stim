@@ -218,7 +218,7 @@ test('compareSourceLists is empty when nothing moved, and ignores unnamed source
   expect(compareSourceLists(sources, sources)).toEqual([]);
 });
 
-test('native tree fingerprints exclude signing files while keeping other ignored files', () => {
+test('native tree fingerprints hash signing files like other ignored files', () => {
   const project = realpathSync(root);
   writeFileSync(join(project, '.gitignore'), 'ios/*.plist\nios/fastlane/\ncreds/\n');
   for (const path of [
@@ -233,18 +233,17 @@ test('native tree fingerprints exclude signing files while keeping other ignored
     writeFileSync(join(project, path), path);
   }
   const trees = [join(project, 'ios'), join(project, 'creds')];
-  const collect = (keepSigningFiles: boolean) => {
-    const result = walk({ roots: { project, install: project }, trees, tracked: null, keepSigningFiles });
-    if (isUncertain(result)) throw new Error(result.uncertain);
-    return result.inputs.map((input) => input.name);
-  };
-  expect(collect(false)).toEqual(
-    expect.arrayContaining(['ios/Podfile', 'ios/GoogleService-Info.plist', 'ios/fastlane/Appfile']),
-  );
-  for (const path of ['ios/fastlane/AuthKey_ABC.p8', 'ios/dist.p12', 'creds/App.mobileprovision'])
-    expect(collect(false)).not.toContain(path);
-  expect(collect(true)).toEqual(
-    expect.arrayContaining(['ios/fastlane/AuthKey_ABC.p8', 'ios/dist.p12', 'creds/App.mobileprovision']),
+  const result = walk({ roots: { project, install: project }, trees, tracked: null });
+  if (isUncertain(result)) throw new Error(result.uncertain);
+  expect(result.inputs.map((input) => input.name)).toEqual(
+    expect.arrayContaining([
+      'ios/Podfile',
+      'ios/GoogleService-Info.plist',
+      'ios/fastlane/Appfile',
+      'ios/fastlane/AuthKey_ABC.p8',
+      'ios/dist.p12',
+      'creds/App.mobileprovision',
+    ]),
   );
 });
 

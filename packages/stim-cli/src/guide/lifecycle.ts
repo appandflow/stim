@@ -1805,11 +1805,9 @@ WHAT .FINGERPRINTIGNORE IS FOR
   changes without changing the BUILD breaks that silently: a cache that never
   hits looks exactly like a cache that is not there.
 
-  Stim already excludes generated build directories, local tool state and
-  signing files from native tree walks, for example DerivedData, xcuserdata,
-  .gradle, .idea, local.properties, .expo, .git, *.keystore, *.p12 and
-  *.mobileprovision. debug.keystore and files under src/*/assets and src/*/res
-  stay inputs. Registry packages count by identity rather than by walking
+  Stim already excludes generated build directories and local tool state from
+  native tree walks, for example DerivedData, xcuserdata, .gradle, .idea,
+  local.properties, .expo and .git. Registry packages count by identity rather than by walking
   node_modules. ios/main.jsbundle and ios/assets count only when Git tracks
   them. A project does not repeat these exclusions.
 
@@ -3537,8 +3535,8 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
 
   A release APK built on a remote machine (\`stim guide settings\`, remote.build)
   carries the JS of the checkout this machine synced, including gitignored
-  .env.production files. A real release key stays on this machine: that machine
-  builds it unsigned and this one zipaligns and signs it as above. It has no asset
+  .env.production files. That machine builds a real release signing config
+  unsigned and this one zipaligns and signs it as above. It has no asset
   list, so a later cache hit does not swap it and builds again on that machine.
 
   Native Release bundling on Expo SDK 54-57 replaces ALL transform stores with

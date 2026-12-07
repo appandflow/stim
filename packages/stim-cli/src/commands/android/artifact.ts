@@ -658,7 +658,6 @@ export async function acquireAndroidArtifact(
       expectedFingerprint: uncached ? null : storeHash,
       request: recipe.offload!.request,
       fingerprintInputs: preflightInputs ? () => preflightInputs! : recipe.offload!.fingerprintInputs,
-      syncPlan: recipe.offload?.syncPlan,
       stagingDir,
       onPhase: (name, msg) => phase(name, remotePhaseText(name, msg, choice.machine)),
       onEnter: (name) => {
@@ -691,7 +690,7 @@ export async function acquireAndroidArtifact(
         } else {
           artifactPath = signed.apkPath;
           signedHere = true;
-          phase('build', `signed the ${variant} APK here, because a signing key never leaves this machine`);
+          phase('build', `signed the ${variant} APK here, because the remote machine builds it unsigned`);
         }
       }
       if (!unchanged) {
