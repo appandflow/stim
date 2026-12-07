@@ -2260,22 +2260,25 @@ describe('the pressure ladder', () => {
       pressure('critical'),
     );
 
+    const endsWith = (suffix: string) => new RegExp(`${suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
     expect(pass.actions.filter((action) => action.kind === 'report-tool-cache')).toEqual([
       expect.objectContaining({
         rung: 9,
         target: `Exact's shared cache (${exact})`,
         outcome: 'kept',
         bytes: 0,
-        detail: expect.stringContaining(
-          `; Stim only reports it: rm -rf ${shellQuoted(exact)} (when no Exact build runs)`,
+        detail: expect.stringMatching(
+          endsWith(`; Stim only reports it; clear it (when no Exact build runs) with: rm -rf ${shellQuoted(exact)}`),
         ),
       }),
       expect.objectContaining({
         rung: 9,
         target: `Fixture's shared cache (${fixture})`,
         outcome: 'kept',
-        detail: expect.stringContaining(
-          `; Stim only reports it: rm -rf ${shellQuoted(fixture)} (when no Fixture build runs)`,
+        detail: expect.stringMatching(
+          endsWith(
+            `; Stim only reports it; clear it (when no Fixture build runs) with: rm -rf ${shellQuoted(fixture)}`,
+          ),
         ),
       }),
     ]);

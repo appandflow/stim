@@ -105,24 +105,26 @@ struct WebSocketFramingTests {
 
 /// A WebSocket server on loopback that completes the upgrade, then either answers every frame with a pong or stays
 /// silent, as a peer behind a dropped route does.
-@MainActor private final class PingPeer {
+/// It runs on its own queue so a busy main queue in the parallel suite delays only the client, not the pong.
+private final class PingPeer: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "PingPeer")
   private let listener: NWListener
   private var connections: [NWConnection] = []
   private let answers: Bool
-  private(set) var framesAfterUpgrade = 0
+  private var frames = 0
+
+  var framesAfterUpgrade: Int { queue.sync { frames } }
 
   init(answers: Bool) throws {
     self.answers = answers
     listener = try NWListener(using: .tcp, on: .any)
     listener.newConnectionHandler = { [weak self] connection in
-      MainActor.assumeIsolated {
-        guard let self else { return }
-        self.connections.append(connection)
-        connection.start(queue: .main)
-        self.read(connection, head: Data())
-      }
+      guard let self else { return }
+      self.connections.append(connection)
+      connection.start(queue: self.queue)
+      self.read(connection, head: Data())
     }
-    listener.start(queue: .main)
+    listener.start(queue: queue)
   }
 
   func port() async -> UInt16? {
@@ -134,31 +136,31 @@ struct WebSocketFramingTests {
   }
 
   func stop() {
-    listener.cancel()
-    for connection in connections { connection.cancel() }
+    queue.sync {
+      listener.cancel()
+      for connection in connections { connection.cancel() }
+    }
   }
 
   private func read(_ connection: NWConnection, head: Data?) {
     connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
-      MainActor.assumeIsolated {
-        guard let self, let data, error == nil, !done else { return }
-        guard var head else {
-          self.framesAfterUpgrade += 1
-          if self.answers { connection.send(content: Data([0x8A, 0x00]), completion: .idempotent) }
-          return self.read(connection, head: nil)
-        }
-        head.append(data)
-        let text = String(decoding: head, as: UTF8.self)
-        guard text.contains("\r\n\r\n") else { return self.read(connection, head: head) }
-        let key =
-          text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("sec-websocket-key:") }
-          .map { $0.dropFirst("sec-websocket-key:".count).trimmingCharacters(in: .whitespaces) } ?? ""
-        let answer =
-          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-          + "Sec-WebSocket-Accept: \(WebSocketFraming.accept(for: key))\r\n\r\n"
-        connection.send(content: Data(answer.utf8), completion: .idempotent)
-        self.read(connection, head: nil)
+      guard let self, let data, error == nil, !done else { return }
+      guard var head else {
+        self.frames += 1
+        if self.answers { connection.send(content: Data([0x8A, 0x00]), completion: .idempotent) }
+        return self.read(connection, head: nil)
       }
+      head.append(data)
+      let text = String(decoding: head, as: UTF8.self)
+      guard text.contains("\r\n\r\n") else { return self.read(connection, head: head) }
+      let key =
+        text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("sec-websocket-key:") }
+        .map { $0.dropFirst("sec-websocket-key:".count).trimmingCharacters(in: .whitespaces) } ?? ""
+      let answer =
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        + "Sec-WebSocket-Accept: \(WebSocketFraming.accept(for: key))\r\n\r\n"
+      connection.send(content: Data(answer.utf8), completion: .idempotent)
+      self.read(connection, head: nil)
     }
   }
 }

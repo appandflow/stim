@@ -13,6 +13,7 @@ function value(config: Record<string, unknown>, rows: Fingerprint['inputs']): Fi
     configModules: ['plugin.js'],
     config,
     portable: true,
+    outsideLinks: [],
     opaque: [],
     from: 'evaluated',
     fingerprintConfigKeys: [],

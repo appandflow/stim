@@ -84,13 +84,13 @@ token in the CLI, also when the operation is cancelled.
 
 An engine switch waits while admitted commands pin stimd, so it does not cut
 one. A stimd that decided to exit idle exits only if, after it checked the
-engine, no command is admitted, no net thread runs and no client contacted it
-within the last tick interval. A `stim ci` hold of a persistent stimd that is
-ending when it asks waits for it to go and pins the stimd that replaces it,
-starting one when none did; a stimd of another build, or one an attached
-command hosts, is refused at once. A stimd that stops while the hold holds it
-is not replaced: the hold prints one stderr line, and the job's next command
-admits itself.
+engine, no command is admitted, no net thread runs, no tick request waits for
+its answer and no client contacted it within the last tick interval. A `stim ci`
+hold of a persistent stimd that is ending when it asks waits for it to go and
+pins the stimd that replaces it, starting one when none did; a stimd of another
+build, or one an attached command hosts, is refused at once. A stimd that stops
+while the hold holds it is not replaced: the hold prints one stderr line, and
+the job's next command admits itself.
 
 Maintainer decision: "And yes i think the resumeability thing was maybe a bad idea? If we can avoid by having clear errors if we interrup commants or have stuff wait automatically it would be better", 2026-11-20 (quoted on [#6025](https://github.com/appandflow/stim/issues/6025#issuecomment-7031965051)).
 It replaces the CLI re-admission that followed from the decision of
@@ -256,6 +256,19 @@ loads the server bundle, a cost `stim guide`, which agents run often, should
 not pay. A phone that speaks a newer phone API
 keeps its existing update card; stimd checks for a newer engine on its hello
 only under `on` or `auto`.
+
+stimd's own check runs every `engine.updateCheckMinutes` (default 1440, a
+day; at least 15), which it reads at each tick, so a machine that follows
+`next` can pick up builds soon after they publish without a script that pins
+each version. Every stimd of an engine shares the check time in
+`update-check.json`, so the floor holds an engine to about four `npm view`
+calls an hour. The checks that Stim Desktop, a phone or a crash hold ask for
+keep their one-hour gap.
+
+Maintainer decision: "Can we allow updating check time so we can make it every 30 min then it should work like the script?", 2026-12-07, quoted on [#7033](https://github.com/appandflow/stim/issues/7033).
+
+Chosen by the implementing agent, not the maintainer: the name
+`engine.updateCheckMinutes`, the default 1440 and the minimum 15.
 
 An automatic update stays within the engine's major. stimd reads the channel's
 tag and published versions in one `npm view` and moves to the tag when it is in
