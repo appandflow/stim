@@ -24,9 +24,22 @@ afterEach(() => {
 });
 
 test.each([
-  ['a schema refusal in this build prints no self-test line', BUILD, false],
-  ['a hand-over to another build prints the line here, since the hand-over captures its stderr', 'ffffffffffff', true],
-])('%s', async (_, own, printed) => {
+  ['a schema refusal in this build prints no self-test line', BUILD, 1001, /migrated to schema 1001/, false],
+  [
+    'a schema refusal before a hand-over prints no self-test line',
+    'ffffffffffff',
+    1001,
+    /migrated to schema 1001/,
+    false,
+  ],
+  [
+    'a hand-over prints the line here, since the hand-over captures its stderr',
+    'ffffffffffff',
+    999,
+    /other build/,
+    true,
+  ],
+])('%s', async (_, own, homeSchema, refused, printed) => {
   ids.own = own;
   const root = join(tmp, 'engine');
   const home = join(tmp, 'home');
@@ -37,7 +50,7 @@ test.each([
     JSON.stringify({ format: 1, build: BUILD, version: '9.0.0', engines: '>=22.12.0', schema: 1000 }),
   );
   writeFileSync(join(root, BUILD, 'dist', 'engine-select.mjs'), '');
-  writeFileSync(join(home, 'schema.json'), JSON.stringify({ schema: 1001, by: '9.1.0' }));
+  writeFileSync(join(home, 'schema.json'), JSON.stringify({ schema: homeSchema, by: '9.1.0' }));
   setExecutor({ ...getExecutor(), runFileAsync: async () => JSON.stringify({ refused: 'by the other build' }) });
   const stderr: string[] = [];
 
@@ -50,6 +63,6 @@ test.each([
     ctx: testContext({ home, output: (_stream, text) => void stderr.push(text) }),
   });
 
-  expect(result).toEqual({ refused: expect.stringMatching(printed ? /other build/ : /migrated to schema 1001/) });
+  expect(result).toEqual({ refused: expect.stringMatching(refused) });
   expect(stderr.join('').includes('checking and self-testing stim 9.0.0')).toBe(printed);
 });
