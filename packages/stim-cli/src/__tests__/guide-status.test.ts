@@ -274,9 +274,7 @@ test('an engine pinned to a checkout by stim engine use gets one pin line instea
     JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa', pinned: true, pinReason }),
   );
   const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
-  expect(status).toContain(
-    `The engine is pinned at 2.4.0 (${pinReason}); stim engine update returns it to the latest channel.`,
-  );
+  expect(status).toContain(`The engine is pinned at 2.4.0 (${pinReason}); stim engine update resumes latest updates.`);
   expect(status).not.toContain('is available');
 
   const quiet = await guideStatus({

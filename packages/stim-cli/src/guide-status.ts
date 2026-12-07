@@ -219,7 +219,7 @@ export async function updateSuggestions(
   const lines: string[] = [];
   if (pin && engine && pinnedToCheckout(engine))
     lines.push(
-      `The engine is pinned at ${engine.version} (${engine.pinReason})${pin === 'remedy' ? `; stim engine update returns it to the ${engine.channel ?? 'latest'} channel` : ''}.`,
+      `The engine is pinned at ${engine.version} (${engine.pinReason})${pin === 'remedy' ? `; stim engine update resumes ${engine.channel ?? 'latest'} updates` : ''}.`,
     );
   else if (release) {
     const { version: latest, channel } = release;
