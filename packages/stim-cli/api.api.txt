@@ -1722,7 +1722,7 @@
 [*] type LogLevel = (typeof LOG_LEVELS)[number];
 [*] type LogSource = (typeof LOG_SOURCES)[number];
 [*] type MachineAuth = {
-[*] type MachineAuth = { @@1 access: Access;
+[*] type MachineAuth = { @@1 access: Access | "test";
 [*] type MachineAuth = { @@1 serverKey: string;
 [*] type MachineAuth = { @branch1 @@0 } | {
 [*] type MachineAuth = { @branch1 @@1 access: Access;
