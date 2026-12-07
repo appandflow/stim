@@ -313,7 +313,7 @@ test('finds the nearest lockfile, package.json and runner config above the worki
   expect(configuredWorkers(join(pkg, 'src'))).toEqual({ jest: true, vitest: true });
 });
 
-test('a worker installs nothing only when the nearest lockfiles inside the repository are all Bun', () => {
+test('a worker installs nothing only when every lockfile from the package up to the repository is Bun', () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-test-run-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const repo = join(root, 'repo');
@@ -324,6 +324,10 @@ test('a worker installs nothing only when the nearest lockfiles inside the repos
   expect(bunLockfileOnly(repo)).toBe(true);
   writeFileSync(join(repo, 'package-lock.json'), '{}');
   expect(bunLockfileOnly(repo)).toBe(false);
+  const pkg = join(repo, 'packages', 'app');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, 'bun.lock'), '');
+  expect(bunLockfileOnly(pkg)).toBe(false);
 });
 
 test('reads the Vitest version from the nearest node_modules above the package', () => {

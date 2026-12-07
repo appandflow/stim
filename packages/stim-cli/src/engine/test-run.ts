@@ -22,14 +22,18 @@ export function packageManagerFor(cwd: string): PackageManager {
 }
 
 /**
- * Whether the lockfiles nearest to `cwd`, walking up no higher than the folder that holds `.git`, are only Bun's, so a
- * worker, which installs from pnpm, Yarn and npm lockfiles, would install nothing.
+ * Whether the lockfiles from `cwd` up to the folder that holds `.git` are only Bun's, so a worker, which installs from
+ * the nearest pnpm, Yarn or npm lockfile in that range, would install nothing.
  */
 export function bunLockfileOnly(cwd: string): boolean {
+  let bun = false;
   for (let dir = cwd; ; dir = dirname(dir)) {
-    const found = LOCKFILES.filter(([file]) => existsSync(join(dir, file)));
-    if (found.length) return found.every(([, manager]) => manager === 'bun');
-    if (dirname(dir) === dir || existsSync(join(dir, '.git'))) return false;
+    for (const [file, manager] of LOCKFILES) {
+      if (!existsSync(join(dir, file))) continue;
+      if (manager !== 'bun') return false;
+      bun = true;
+    }
+    if (dirname(dir) === dir || existsSync(join(dir, '.git'))) return bun;
   }
 }
 
