@@ -1454,7 +1454,8 @@ async function runStimdInner(
     const offloaded = listBuildSlots()
       .filter((slot) => slot.alive && slot.client !== null)
       .map((slot) => `an offloaded build for ${slot.client}`);
-    return offloaded.length > 0 ? offloaded : ['hosted native work'];
+    if (offloaded.length > 0) return offloaded;
+    return net.running() !== null && readHostedSessions().some(hostedNativeWork) ? ['hosted native work'] : [];
   };
   const failBackground = (error: unknown, why: string) => {
     backgroundFailure = error;
