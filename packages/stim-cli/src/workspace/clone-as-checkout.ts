@@ -240,14 +240,23 @@ async function asCheckout(target: string, operation: StimContext): Promise<void>
     }
     kept.push(path);
   });
+  await clearCloneMetadata(target, kept, operation);
+}
+
+/** Removes the extended attributes, and a `uchg` flag that refuses that, which clonefile(2) copied onto `entries` of `target`. */
+export async function clearCloneMetadata(
+  target: string,
+  entries: readonly string[],
+  operation: StimContext,
+): Promise<void> {
   // xattr(1): -c removes every extended attribute and -s acts on a link instead of the file it names. clonefile(2)
   // copies extended attributes, which a file a checkout creates does not have. chflags(1): a file with the uchg
   // flag, which clonefile(2) copies too, refuses the change until the flag is cleared; -h acts on a link itself.
   // cow-clone on Linux copies no extended attribute, and xattr(1) and chflags(1) are macOS tools.
   if (process.platform !== 'darwin') return;
   const batches: string[][] = [];
-  for (let at = 0; at < kept.length; at += XATTR_PATHS_PER_CALL)
-    batches.push(kept.slice(at, at + XATTR_PATHS_PER_CALL).map((path) => `./${path}`));
+  for (let at = 0; at < entries.length; at += XATTR_PATHS_PER_CALL)
+    batches.push(entries.slice(at, at + XATTR_PATHS_PER_CALL).map((path) => `./${path}`));
   const run = (file: string, args: string[]) =>
     runOperationFile(operation, getExecutor(), file, args, { timeoutMs: 'unbounded', cwd: target });
   await fenced(operation, () =>

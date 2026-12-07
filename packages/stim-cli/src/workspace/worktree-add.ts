@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { clonePairs, describeCloneFailure } from '../clone.ts';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { getExecutor } from '../exec.ts';
-import { cloneAsCheckout } from './clone-as-checkout.ts';
+import { clearCloneMetadata, cloneAsCheckout } from './clone-as-checkout.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { removeTemporaryEntryAsync } from '../temporary.ts';
 import { childEnvironment } from './git-read.ts';
@@ -158,7 +158,7 @@ export async function cloneCheckout({
 /**
  * Replaces each Git LFS file the reset wrote in `target` with a clone of its object, as `git lfs dedup` does, when
  * every LFS pointer of `HEAD` is a `filter=lfs` path whose file holds its object. A file the dedup removed or cut
- * short is written again by a second reset.
+ * short is checked out again.
  * @ref LLP 0029#git-lfs-files-share-their-objects -- dedup reads no attribute, so a pointer a checkout wrote stays
  */
 async function shareLfsObjects(target: string, asACheckout: string[], operation: StimContext): Promise<void> {
@@ -189,10 +189,18 @@ async function shareLfsObjects(target: string, asACheckout: string[], operation:
   await gitAsync(target, ['lfs', 'dedup'], write).catch((error: unknown) => {
     if (endsOperation(error, operation)) throw error;
   });
-  // A clone is a new inode with the object's times, so the refresh reads each LFS file and the reset writes only
-  // what no longer cleans to its blob.
+  // A clone is a new inode with the object's times, so the refresh reads each LFS file again.
   await gitAsync(target, [...asACheckout, 'update-index', '-q', '--refresh'], write);
-  await gitAsync(target, [...asACheckout, '-c', 'submodule.recurse=false', 'reset', '-q', '--hard'], write);
+  const lost = (await gitAsync(target, [...asACheckout, 'ls-files', '-z', '--modified', ':(attr:filter=lfs)'], read))
+    .split('\0')
+    .filter(Boolean);
+  if (lost.length)
+    await gitAsync(
+      target,
+      [...asACheckout, '--literal-pathspecs', 'checkout', '-q', '--pathspec-from-file=-', '--pathspec-file-nul'],
+      { ...write, input: lost.map((path) => `${path}\0`).join('') },
+    );
+  await clearCloneMetadata(target, [...filtered], operation);
 }
 
 /** Passes what a git child prints on to the operation's stderr as it comes, as git shows a hook's output. */

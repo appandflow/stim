@@ -336,13 +336,16 @@ so the reset writes it in full through the smudge filter. After the reset and
 `git clean`, the command runs `git lfs dedup`, which replaces each such file
 with a clone of its object in `lfs/objects` of the common git directory and
 gives it back the mode the reset wrote. Then it refreshes the index again
-under the same options as the first refresh and runs the same reset again. A
-clone is a new inode with the object's times, and without the refresh the next
-`git status` would run the clean filter over every LFS file. The second reset
-writes only what no longer cleans to its blob: `git lfs dedup` removes the
-file (macOS) or truncates it (Linux) before it clones, and when the clone then
-fails, for example with `lfs.storage` on another volume, it reports the file
-as skipped and still exits 0.
+under the same options as the first refresh. A clone is a new inode with the
+object's times, and without the refresh the next `git status` would run the
+clean filter over every LFS file. `git lfs dedup` removes the file (macOS) or
+truncates it (Linux) before it clones, and when the clone then fails, for
+example with `lfs.storage` on another volume, it reports the file as skipped
+and still exits 0. So every `filter=lfs` path git then lists as modified is
+checked out again, and no other path: a tracked file edited while the command
+runs keeps the edit. On macOS `clonefile(2)` also copies the object's extended
+attributes and flags, so the LFS paths get the same `xattr -c -s` pass, with
+`uchg` cleared where it refuses, as the files the clone kept.
 
 Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on
 [#6598](https://github.com/appandflow/stim/issues/6598), choosing: after the
@@ -362,7 +365,7 @@ absent too, because a fetch in another worktree can bring the object before
 the dedup reads the store. Otherwise every file stays as the reset wrote it.
 `git lfs dedup` refuses on its own while an LFS extension is configured,
 because the object is then not the file. A refusal or any other failure of
-the two `git lfs` commands leaves the worktree as the resets wrote it and the
+the two `git lfs` commands leaves the worktree as the reset wrote it and the
 command goes on. An interruption still ends it.
 
 Costs: the smudge still writes every LFS file once, so the reset needs the

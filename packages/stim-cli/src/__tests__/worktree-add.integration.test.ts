@@ -1390,12 +1390,33 @@ test.skipIf(!gitLfs || !clones)(
   60_000,
 );
 
+test.skipIf(!gitLfs || !clones)(
+  'an edit made while the dedup runs stays in the new worktree',
+  async () => {
+    commitLfsFile();
+    const calls = interceptDedup(() => {
+      write(base, 'added/src/kept.txt', 'an edit\n');
+      return null;
+    });
+
+    const added = await run(addOp, root, ['-b', 'added', '../added']);
+    resetExecutor();
+
+    expect(added.code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(readFileSync(join(base, 'added/src/kept.txt'), 'utf-8')).toBe('an edit\n');
+    expect(git(join(base, 'added'), 'status', '--porcelain')).toBe('M src/kept.txt');
+  },
+  60_000,
+);
+
 test.skipIf(!gitLfs)(
   'a Git LFS file of the new worktree is a clone of its object and the worktree is what git worktree add writes',
   async () => {
     const object = commitLfsFile();
     const longAgo = new Date('2020-01-01');
     utimesSync(object, longAgo, longAgo);
+    if (process.platform === 'darwin') execFileSync('/usr/bin/xattr', ['-w', 'com.example.tag', 'cache', object]);
 
     const added = await run(addOp, root, ['-b', 'added', '../added']);
 
