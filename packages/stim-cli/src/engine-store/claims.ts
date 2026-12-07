@@ -17,6 +17,31 @@ export const buildClaimRoot = (root: string, build: string): string => join(root
 export const allDrained = ({ live, unresolved }: Survey): boolean =>
   unresolved.length === 0 && live.every((claim) => claim.details.drained === true);
 
+/**
+ * What keeps a staged build from replacing `build`: each live claim under its claim root that has not drained, with the
+ * work a stimd recorded as pinning it, and each claim that cannot be resolved.
+ */
+export function drainWaits(root: string, build: string): string[] {
+  const { live, unresolved } = readClaimSet(buildClaimRoot(root, build));
+  return [
+    ...live
+      .filter((claim) => claim.details.drained !== true)
+      .map((claim) => {
+        const by = Array.isArray(claim.details.pinnedBy)
+          ? claim.details.pinnedBy.filter((why): why is string => typeof why === 'string')
+          : [];
+        const what =
+          claim.details.retained === true
+            ? 'it keeps this build while it runs'
+            : by.length > 0
+              ? by.join('; ')
+              : 'pinned work';
+        return `${typeof claim.details.home === 'string' ? 'stimd ' : ''}pid ${claim.owner.pid}: ${what}`;
+      }),
+    ...unresolved.map((problem) => `a claim that cannot be resolved at ${problem.path}: ${problem.reason}`),
+  ];
+}
+
 /** Every build's stimd claims under `root`; a claim root that cannot be read counts as one unresolved claim. */
 export function readBuildClaims(root: string): BuildClaims[] {
   let builds: string[];

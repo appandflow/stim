@@ -1431,21 +1431,28 @@ async function runStimdInner(
   const hasActiveCommands = () => ops.size > 0 || gcRequests.size > 0;
   const contactedOrBusy = () =>
     hasActiveCommands() || net.running() !== null || tickReplies.length > 0 || Date.now() - lastContact < tickMs;
-  const pinned = (): boolean =>
-    Boolean(backgroundFailure) ||
-    cleanups.pending() ||
-    metroCleanupPending() ||
-    metroRootsEndingWithStimd().length > 0 ||
-    [...ops.values()].includes('pinned') ||
-    gcRequests.size > 0 ||
-    listBuildSlots().some((slot) => slot.alive && slot.client !== null) ||
-    (net.running() !== null && readHostedSessions().some(hostedNativeWork));
+  const pinnedBy = (): string[] => {
+    const devServers = metroRootsEndingWithStimd();
+    return [
+      ...(backgroundFailure ? ['a background failure'] : []),
+      ...(cleanups.pending() ? ['a pending cleanup'] : []),
+      ...(metroCleanupPending() ? ['a pending dev server cleanup'] : []),
+      ...(devServers.length > 0 ? [`dev servers in ${devServers.join(', ')}`] : []),
+      ...[...ops].filter(([, state]) => state === 'pinned').map(([socket]) => opCommands.get(socket) ?? 'a command'),
+      ...(gcRequests.size > 0 ? [gcRequests.size === 1 ? 'a gc request' : `${gcRequests.size} gc requests`] : []),
+      ...listBuildSlots()
+        .filter((slot) => slot.alive && slot.client !== null)
+        .map((slot) => `an offloaded build for ${slot.client}`),
+      ...(net.running() !== null && readHostedSessions().some(hostedNativeWork) ? ['hosted native work'] : []),
+    ];
+  };
+  const pinned = (): boolean => pinnedBy().length > 0;
   const failBackground = (error: unknown, why: string) => {
     backgroundFailure = error;
     if (attached === undefined) recordBoot(why, error);
     keepClaim();
     keepDaemon = true;
-    (retention ?? follower)?.record(true, [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()]);
+    (retention ?? follower)?.record(true, [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()], pinnedBy());
     if (attached) requestEnd(why, 'error');
     else shutdown(why, 'error');
   };
@@ -1502,7 +1509,8 @@ async function runStimdInner(
     if (!follower || switchedTo || closing) return;
     let next: Awaited<ReturnType<typeof follower.check>>;
     try {
-      follower.record(pinned(), [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()]);
+      const why = pinnedBy();
+      follower.record(why.length > 0, [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()], why);
       next = await follower.check(pinned);
     } catch (error) {
       log('warn', 'engine_check_failed', error instanceof Error ? error.message : String(error));
@@ -1957,7 +1965,7 @@ async function runStimdInner(
           ops.set(socket, 'pinned');
           opControllers.set(socket, new AbortController());
           opCommands.set(socket, typeof message.command === 'string' ? message.command : 'a command');
-          void (follower?.admit() ?? Promise.resolve(null))
+          void (follower?.admit(pinnedBy()) ?? Promise.resolve(null))
             .catch((error: unknown) => {
               log('warn', 'engine_admit_failed', error instanceof Error ? error.message : String(error));
               return null;

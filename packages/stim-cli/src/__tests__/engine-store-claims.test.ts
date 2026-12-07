@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { allDrained, buildClaimRoot, keptEntries, readBuildClaims } from '../engine-store/claims.ts';
+import { allDrained, buildClaimRoot, drainWaits, keptEntries, readBuildClaims } from '../engine-store/claims.ts';
 import { collectStore } from '../engine-store/gc.ts';
 import { keptJobUses, readJobUses, recordJobUse } from '../engine-store/jobs.ts';
 import { readClaimSet, releaseClaim, tryAcquireClaim, updateClaimDetails } from '../ownership-claim.ts';
@@ -59,6 +59,54 @@ describe('the drain decision', () => {
     expect(allDrained(survey(A))).toBe(true);
     expect(releaseClaim(updated)).toBe(true);
     expect(survey(A).live).toEqual([]);
+  });
+});
+
+describe('what holds a staged build', () => {
+  test('names each undrained claim with the work it recorded, and each claim that cannot be resolved', () => {
+    const live = liveClaimOwner();
+    plant(A, live, { home: '/h', drained: true }, 'drained');
+    plant(A, live, { home: '/h', drained: false, pinnedBy: ['stim ios', 'a pending cleanup'] }, 'pinned');
+    plant(A, live, { home: '/h', drained: false, retained: true }, 'retained');
+    plant(A, live, { drained: false }, 'offload');
+    plant(A, goneClaimOwner(), { home: '/h', drained: false, pinnedBy: ['stim ci'] }, 'gone');
+    plant(A, { pid: 4242, processToken: 'nonsense' }, { drained: true }, 'unknown');
+    const waits = drainWaits(root, A);
+    expect(waits.slice(0, 3).toSorted()).toEqual(
+      [
+        `stimd pid ${live.pid}: stim ios; a pending cleanup`,
+        `stimd pid ${live.pid}: it keeps this build while it runs`,
+        `pid ${live.pid}: pinned work`,
+      ].toSorted(),
+    );
+    expect(waits).toHaveLength(4);
+    expect(waits[3]).toMatch(/^a claim that cannot be resolved at .*unknown/);
+    expect(drainWaits(root, B)).toEqual([]);
+  });
+
+  test('stimd records and logs what pins it, and drops it once drained', () => {
+    const engine = vi.spyOn(engineSwitch, 'ownStoreEngine').mockReturnValue({ root, build: A });
+    const events: { event: string; msg: string }[] = [];
+    const follower = followEngine((_level, event, msg) => events.push({ event, msg }));
+    assert(follower);
+    try {
+      const details = () => survey(A).live.map((claim) => claim.details.pinnedBy);
+      follower.record(true, [], ['stim ios']);
+      expect(details()).toEqual([['stim ios']]);
+      follower.record(true, [], ['stim ios']);
+      follower.record(true, [], ['stim ios', 'stim gc']);
+      expect(details()).toEqual([['stim ios', 'stim gc']]);
+      follower.record(false, [], []);
+      expect(details()).toEqual([undefined]);
+      expect(events).toEqual([
+        { event: 'engine_pinned', msg: 'drained: false; pinned by stim ios' },
+        { event: 'engine_pinned', msg: 'drained: false; pinned by stim ios; stim gc' },
+        { event: 'engine_drained', msg: 'drained: true' },
+      ]);
+    } finally {
+      follower.release();
+      engine.mockRestore();
+    }
   });
 });
 

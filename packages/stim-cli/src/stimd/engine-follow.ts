@@ -29,13 +29,16 @@ type Log = (
 /** What stimd owes the engine store: its claim at the root, the drain, the switch, and noticing the pointer move. */
 export interface EngineFollower {
   engine: StoreEngine;
-  /** Records whether this stimd has pinned work and which builds its home's supervisors and collectors run. */
-  record(pinned: boolean, engineDirs: string[]): void;
+  /**
+   * Records whether this stimd has pinned work, what pins it, and which builds its home's supervisors and collectors
+   * run.
+   */
+  record(pinned: boolean, engineDirs: string[], pinnedBy?: string[]): void;
   /**
    * Admits an `op.begin`: records the work as pinned, then waits out a switch under way. Returns the build the engine
    * switched to meanwhile, which the op must not run on, or null.
    */
-  admit(): Promise<{ build: string; version: string } | null>;
+  admit(pinnedBy?: string[]): Promise<{ build: string; version: string } | null>;
   /** The build the engine points at once it is not this one, else flips a staged build when every claim drained. */
   check(pinned: () => boolean): Promise<{ build: string; version: string } | null>;
   /**
@@ -75,25 +78,36 @@ export function followEngine(log: Log, retained = false): EngineFollower | null 
   if (!claim) return null;
   let flipping: Promise<void> | null = null;
   let dirs: string[] = [];
-  const record = (pinned: boolean, engineDirs: string[]) => {
+  const record = (pinned: boolean, engineDirs: string[], pinnedBy: string[] = []) => {
     dirs = [...new Set(engineDirs)].toSorted();
     const details = {
       home: getConfigDir(),
       drained: !pinned,
       engineDirs: dirs,
+      ...(pinned && pinnedBy.length > 0 ? { pinnedBy } : {}),
       ...(retained ? { retained: true } : {}),
     };
     if (retained && claim && !readClaimSet(root).live.some((holder) => holder.claimId === claim?.claimId))
       throw new ClaimUnavailableError('the retained engine claim is missing or unreadable', { claimPath: claim.path });
     if (!claim || JSON.stringify(details) === JSON.stringify(claim.details)) return;
     const was = claim.details.drained;
+    const wasBy = JSON.stringify(claim.details.pinnedBy ?? []);
     const path = claim.path;
     claim = updateClaimDetails(claim, details);
     if (!claim) {
       if (retained) throw new ClaimUnavailableError('could not update the retained engine claim', { claimPath: path });
       log('warn', 'engine_claim_lost', `the claim under ${root} is gone; the engine no longer waits for this stimd`);
     }
-    if (was !== details.drained) log('debug', pinned ? 'engine_pinned' : 'engine_drained', `drained: ${!pinned}`);
+    if (pinned && (was !== details.drained || wasBy !== JSON.stringify(pinnedBy)))
+      log(
+        'debug',
+        'engine_pinned',
+        `drained: false${pinnedBy.length > 0 ? `; pinned by ${pinnedBy.join('; ')}` : ''}`,
+        {
+          pinnedBy,
+        },
+      );
+    else if (!pinned && was !== details.drained) log('debug', 'engine_drained', 'drained: true');
   };
   const flip = async (pinned: () => boolean) => {
     const staged = stagedDir(engine.root);
@@ -127,8 +141,8 @@ export function followEngine(log: Log, retained = false): EngineFollower | null 
   return {
     engine,
     record,
-    async admit() {
-      record(true, dirs);
+    async admit(pinnedBy) {
+      record(true, dirs, pinnedBy);
       for (const deadline = Date.now() + ADMIT_WAIT_MS; Date.now() < deadline;) {
         const probe = await takeLock(engine.root, '.flip.sock');
         if (probe) {
