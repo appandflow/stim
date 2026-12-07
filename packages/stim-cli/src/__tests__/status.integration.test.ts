@@ -4,6 +4,7 @@ import { writeHostedNative } from '../workspace/placement-state.ts';
 import type { HostedIosPlacement, HostedAndroidPlacement } from '@stim-cli/core/state';
 import * as hostedClient from '../device-host/hosted-client.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
+import { writeWorkspaceLaunchAsync } from '../stimd/metro/state.ts';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { execFileSync } from 'child_process';
 import { availableParallelism, loadavg, tmpdir } from 'os';
@@ -1698,6 +1699,35 @@ test('plain status explains how to enable a hosted agent when no driver is avail
   expect(plain).toContain('Agent control is unavailable on mini');
   expect(plain).toContain('hosting.agentDriver');
   expect(plain).toContain('agent-device');
+});
+
+test.each([
+  ['the launch on this hosted session', '12345678-1234-1234-1234-123456789abc', 'app: com.example.hosted (bare)'],
+  ['a launch on an earlier session', '87654321-1234-1234-1234-123456789abc', 'app: ? (bare)'],
+])('a project with no recorded bundle id names the app from %s', async (_, deviceId, appLine) => {
+  const root = join(tmpHome, 'app');
+  mkdirSync(root);
+  writeFileSync(join(root, 'package.json'), '{}');
+  saveConfig(makeConfig({ projects: { [root]: { platforms: {} } } }));
+  vi.spyOn(hostedClient, 'probeHostedSession').mockResolvedValue({ state: 'ready' });
+  writeHostedIos(root, 'default', {
+    machine: 'mini',
+    selected: 'mini',
+    session: '12345678-1234-1234-1234-123456789abc',
+    appAttempt: 'attempt',
+    device: null,
+    agent: { driver: 'none', setting: 'hosting.agentDriver' },
+  });
+  await writeWorkspaceLaunchAsync(root, 'ios', {
+    appId: 'com.example.hosted',
+    deviceId,
+    metroPort: null,
+    release: false,
+    launchedAt: new Date().toISOString(),
+  });
+  expect((await runStatus()).join('\n')).toContain(appLine);
+  const environment = (await runStatusJson()).environments[0];
+  expect(isRpcEvent({ event: 'workspace', subscription: 'fixture', seq: 0, environment })).toBe(true);
 });
 
 test.each([
