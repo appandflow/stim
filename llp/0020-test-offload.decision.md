@@ -237,6 +237,10 @@ In review of [#6960](https://github.com/appandflow/stim/pull/6960) the
 maintainer asked for the flag to be `--remote`, spelled like the other
 commands' placement flag and setting, so it is `--remote` and `test.remote`.
 
+Maintainer decision: "setting name is ok", 2026-12-06, confirming the
+`test.remote` setting key in review of
+[#6960](https://github.com/appandflow/stim/pull/6960).
+
 [#5941](https://github.com/appandflow/stim/issues/5941) scopes the first
 version to one whole command on one worker, with output streamed back and the
 exit status returned; sharding and result caching come later. The meaning of
