@@ -221,6 +221,15 @@ arguments are agent-device's own. After `--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
+Stim runs the agent-device that `STIM_AGENT_DEVICE_BIN` names, or else the
+first one in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It does
+not search `PATH` or your project's dependencies. When agent-device is a
+dependency of your project, point the variable at it from the project root:
+
+```bash
+export STIM_AGENT_DEVICE_BIN="$PWD/node_modules/.bin/agent-device"
+```
+
 ## Logs and status
 
 ### `logs`

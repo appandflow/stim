@@ -525,7 +525,9 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   From \`stim agent-device\`, the workspace has no device in the selected slot
   and platform, its owned emulator is not running, its hosted session's host
   offers no agent control, or agent-device is missing or older than 0.21.30.
-  The remedy names the run command or the install command. A UDID, serial,
+  The remedy names the run command or the install command. For a project-local
+  agent-device, set STIM_AGENT_DEVICE_BIN to its node_modules/.bin/agent-device
+  (guide agent). A UDID, serial,
   device or remote config that is not the workspace's, \`boot\` and
   \`shutdown\` refuse with STIM_BAD_ARG instead.
   If Android creation says an AVD already exists on disk but is not listed,
