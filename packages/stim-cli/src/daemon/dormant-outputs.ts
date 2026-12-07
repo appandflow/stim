@@ -336,7 +336,7 @@ async function eligible(
     const target = targets.includes(output);
     const recent = target
       ? ((await recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs, input.operation?.signal)) ??
-        (await ownerKeep(output)) ??
+        (input.act ? null : await ownerKeep(output)) ??
         (await nothingRemovable(output, plan)))
       : null;
     if (recent) {

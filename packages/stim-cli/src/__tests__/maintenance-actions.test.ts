@@ -237,7 +237,9 @@ test('a pass records why it kept each action, and status counts them with the mo
     ['/b', 'a build uses it'],
     ['/c', 'it is pinned'],
   ]);
-  expect(maintenanceLine(maintenanceStatus())).toContain('1 actions, 0.0 GB freed; 3 held: a build uses it');
+  expect(maintenanceLine(maintenanceStatus())).toContain(
+    '1 actions, 0.0 GB freed; 3 planned actions held: a build uses it',
+  );
 });
 
 test('a maintenance pass retains a zero-byte partial total in state, log and status', async () => {

@@ -917,6 +917,7 @@ describe.skipIf(process.platform === 'win32')(
 
       expect(await gc(false)).toEqual([kept]);
       expect(await gc()).toEqual([kept]);
+      expect(await hourlyStep(true)).toEqual([kept]);
       expect(existsSync(join(root, 'target', 'debug'))).toBe(true);
     });
 

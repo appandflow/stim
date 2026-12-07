@@ -96,7 +96,7 @@ export function maintenanceLine(status: MaintenanceStatus, includeLabel = true):
 }
 
 function heldNote(status: MaintenanceStatus): string {
-  if (status.lastPass?.mode !== 'on') return '';
+  if (status.mode !== 'on' || status.lastPass?.mode !== 'on') return '';
   const counts = new Map<string, number>();
   for (const { held } of status.plan) if (held) counts.set(held, (counts.get(held) ?? 0) + 1);
   let total = 0;
@@ -105,7 +105,7 @@ function heldNote(status: MaintenanceStatus): string {
     total += count;
     if (count > top.count) top = { reason, count };
   }
-  return total ? `; ${total} held: ${top.reason}` : '';
+  return total ? `; ${total} planned actions held: ${top.reason}` : '';
 }
 
 function deferredNote(status: MaintenanceStatus): string {
