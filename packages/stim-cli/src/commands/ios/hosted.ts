@@ -70,6 +70,7 @@ export async function finishHostedIosRun({
 }): Promise<IosRunCompletion | null> {
   const bundleId = artifact.bundleId ?? ((await d.readBundleId(artifact.path)) || (await projectBundleId()));
   if (!bundleId) return fail({ code: 'STIM_INSTALL_FAILED', message: 'The built app has no bundle identifier.' });
+  await d.upsertProject(root, { bundleId });
   const devClientScheme =
     appMode === 'development' && isExpo ? (d.devClientScheme(root, artifact.path) ?? undefined) : undefined;
   const launchedAt = d.now();

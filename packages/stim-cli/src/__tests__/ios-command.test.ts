@@ -3319,6 +3319,16 @@ describe('failure output', () => {
     expect(logs).toEqual([]);
   });
 
+  test('a failed rebuild keeps the bundle id an earlier run recorded when the project cannot name it', async () => {
+    upsertProject(root, { metroPort: 8082, bundleId: 'com.example.app' });
+    const { exitCode } = await run(
+      { json: true },
+      { detectBundleId: () => null, buildIos: async () => makeIosBuildFailure({ code: 'STIM_BUILD_FAILED' }) },
+    );
+    expect(exitCode).toBe(1);
+    expect(getProject(root)?.bundleId).toBe('com.example.app');
+  });
+
   test('a build with no recognizable diagnostic falls back to the transcript tail', async () => {
     reserve();
     const { errs } = await run(
@@ -9907,6 +9917,28 @@ describe('iOS placement on a hosting Mac', () => {
     );
     for (const slot of [undefined, 'default'])
       expect(queryLogs({ dir: logsDir, slot, errorsOnly: true }).map((r) => r.msg)).toEqual(['after']);
+  });
+
+  test('a hosted run records the built app bundle id when the project cannot name it', async () => {
+    reserve();
+    const { exitCode } = await run(
+      { remote: 'mini', json: true },
+      {
+        detectBundleId: () => null,
+        prepareHostedIos: async () => ({
+          host: { machine: 'mini', connection: { close() {} } },
+          choice: hostedDevice,
+          session: null,
+        }),
+        buildIos: async () => makeIosBuildSuccess({ appPath: join(root, 'Fixture.app'), bundleId: 'com.example.app' }),
+        placeHostedIos: async (_target, args) => {
+          args.reserved(placement);
+          return { placement, launched: 'unverified' };
+        },
+      },
+    );
+    expect(exitCode).toBe(null);
+    expect(getProject(root)?.bundleId).toBe('com.example.app');
   });
 
   test('a hosted placement that fails after the device is ready still leaves the launch marker', async () => {
