@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { machineSettingValue, settingDefinition } from '@stim-cli/core/state';
 import { compareVersions } from '../../bin/route.mjs';
 import { npmEnv, PUBLIC_NPM_REGISTRY } from '../engine-store/npm.ts';
 import { badInMajor, majorOf, newestBad } from '../engine-store/select.ts';
@@ -8,8 +9,11 @@ import type { StoreEngine } from '../daemon/engine-switch.ts';
 import { getExecutor } from '../exec.ts';
 import { parsePackument, type Packument } from '../offload/update-version.ts';
 
-/** How often stimd checks for a newer engine on its own. */
-export const DAILY_MS: number = 24 * 60 * 60_000;
+/** How often stimd checks for a newer engine on its own: `engine.updateCheckMinutes`, or its default while it is invalid. */
+export function updateCheckMs(config: unknown): number {
+  const { value, error } = machineSettingValue('engine.updateCheckMinutes', { config, env: {} });
+  return Number(error ? settingDefinition('engine.updateCheckMinutes')?.default : value) * 60_000;
+}
 /** The shortest gap between checks that something asked for: Stim Desktop's launch, a newer phone, a crash hold. */
 export const ASKED_MS: number = 60 * 60_000;
 const NPM_TIMEOUT_MS = 60_000;
