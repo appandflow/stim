@@ -2089,6 +2089,49 @@ test('gc records the agent-device stop failure and recovery command in the faile
   }
 });
 
+test("removal stops the daemon with the project's agent-device when none is on PATH", async () => {
+  const deadPath = join(fakeHome, 'no-longer-here');
+  upsertProject(deadPath, {});
+  ensureWorkspaceStorage(deadPath);
+  const stateDir = workspaceAgentDeviceDir(deadPath);
+  mkdirSync(stateDir);
+  writeFileSync(join(stateDir, 'daemon.json'), JSON.stringify({ pid: process.pid, processStartTime: 'unknown' }));
+  const dependency = join(fakeHome, 'node_modules', 'agent-device');
+  mkdirSync(join(dependency, 'bin'), { recursive: true });
+  writeFileSync(join(dependency, 'package.json'), JSON.stringify({ bin: { 'agent-device': 'bin/agent-device.mjs' } }));
+  writeFileSync(join(dependency, 'bin', 'agent-device.mjs'), '');
+  installExecutor();
+  const base = getExecutor();
+  const stops: string[][] = [];
+  setExecutor({
+    ...base,
+    findExecutable: (name, options) => (name === 'agent-device' ? null : base.findExecutable(name, options)),
+    runFileAsync: async (file, args, options) => {
+      if (args?.includes('daemon')) {
+        stops.push([file, ...args]);
+        return '';
+      }
+      return base.runFileAsync(file, args, options);
+    },
+  });
+  try {
+    await gcJson({ pressure: 'normal' });
+    expect(stops).toEqual([
+      [
+        process.execPath,
+        realpathSync(join(dependency, 'bin', 'agent-device.mjs')),
+        'daemon',
+        'stop',
+        '--state-dir',
+        stateDir,
+        '--clean',
+      ],
+    ]);
+  } finally {
+    process.exitCode = undefined;
+  }
+});
+
 describe('a registry key that is not an absolute path', () => {
   const relativeKey = '.claude/stim-worktrees/nestrel';
 

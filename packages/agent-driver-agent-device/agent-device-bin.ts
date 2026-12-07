@@ -22,6 +22,8 @@ export const AGENT_DEVICE_RETIRE_MS: number = 75_000 + 2000 + 1000 + 1000;
 export interface AgentDeviceInvocation {
   command: string;
   args: string[];
+  /** The agent-device came from the project's dependencies, so a global install does not replace it. */
+  fromProject?: true;
 }
 
 function projectAgentDevice(projectDir: string): string | null {
@@ -51,7 +53,10 @@ export function resolveAgentDevice(env: NodeJS.ProcessEnv, projectDir?: string):
     try {
       const real = realpathSync(candidate);
       accessSync(real, constants.R_OK);
-      return /\.(mjs|cjs|js)$/.test(real) ? { command: process.execPath, args: [real] } : { command: real, args: [] };
+      const invocation = /\.(mjs|cjs|js)$/.test(real)
+        ? { command: process.execPath, args: [real] }
+        : { command: real, args: [] };
+      return candidate === local ? { ...invocation, fromProject: true } : invocation;
     } catch {}
   }
   throw Object.assign(

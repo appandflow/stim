@@ -590,7 +590,7 @@ const COMMAND_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 async function runAgentDevice(argv: string[]): Promise<void> {
   const json = argv.includes('--json');
-  let invocation: { command: string; args: string[] };
+  let invocation: ReturnType<typeof resolveAgentDevice>;
   try {
     invocation = resolveAgentDevice(process.env, process.cwd());
   } catch (error) {
@@ -609,7 +609,9 @@ async function runAgentDevice(argv: string[]): Promise<void> {
       {
         code: 'STIM_NO_DEVICE',
         message: `stim agent-device needs agent-device ${MIN_VERSION.join('.')} or later; found ${found?.trim() || 'no readable version'}.`,
-        remedy: 'npm install --global --prefix "$HOME/.local" agent-device@latest',
+        remedy: invocation.fromProject
+          ? `Update agent-device in the project's dependencies to ${MIN_VERSION.join('.')} or later, or set STIM_AGENT_DEVICE_BIN to a newer agent-device.`
+          : 'npm install --global --prefix "$HOME/.local" agent-device@latest',
       },
       json,
     );

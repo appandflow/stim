@@ -221,8 +221,9 @@ arguments are agent-device's own. After `--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
-Stim runs the agent-device your project's dependencies resolve to, so a
-repository can list it as a dev dependency. Without one, it looks in
+Stim runs the agent-device your project's `node_modules` resolve to, so a
+repository can list it as a dev dependency (Yarn Plug'n'Play has no
+`node_modules` to find it in). Without one, it looks in
 `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
 `STIM_AGENT_DEVICE_BIN` names a binary to use instead.
 

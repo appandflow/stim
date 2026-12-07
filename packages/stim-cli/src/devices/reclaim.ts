@@ -489,14 +489,23 @@ async function removeWorkspaceOutput(
     if (agentDeviceDaemon(stateDir) === 'none') continue;
     const exec = getExecutor();
     try {
-      if (!exec.findExecutable('agent-device')) throw new Error('agent-device is not on PATH');
-      const { AGENT_DEVICE_RETIRE_MS } = await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
-      await runOperationFile(operation, exec, 'agent-device', ['daemon', 'stop', '--state-dir', stateDir, '--clean'], {
-        cwd: operation?.cwd,
-        timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
-        killSignal: 'SIGKILL',
-        env: { AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' },
-      });
+      const { AGENT_DEVICE_RETIRE_MS, resolveAgentDevice } =
+        await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
+      const { command, args } = exec.findExecutable('agent-device')
+        ? { command: 'agent-device', args: [] }
+        : resolveAgentDevice(process.env, path);
+      await runOperationFile(
+        operation,
+        exec,
+        command,
+        [...args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'],
+        {
+          cwd: operation?.cwd,
+          timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
+          killSignal: 'SIGKILL',
+          env: { AGENT_DEVICE_NO_UPDATE_NOTIFIER: '1' },
+        },
+      );
     } catch (error) {
       throwIfCleanupInterrupted(error, operation);
       const message = `daemon could not be stopped: ${(error as Error).message}; run agent-device daemon stop --state-dir "${stateDir}" --clean`;

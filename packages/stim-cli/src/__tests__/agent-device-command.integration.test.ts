@@ -152,6 +152,19 @@ test("runs the agent-device the project's dependencies resolve to when STIM_AGEN
   ]);
 });
 
+test("an outdated agent-device in the project's dependencies names the dependency in the remedy", () => {
+  const dependency = join(home, 'node_modules', 'agent-device');
+  mkdirSync(join(dependency, 'bin'), { recursive: true });
+  writeFileSync(join(dependency, 'package.json'), JSON.stringify({ version: '0.21.20', bin: 'bin/agent-device.mjs' }));
+  writeFileSync(join(dependency, 'bin', 'agent-device.mjs'), FAKE_AGENT_DEVICE);
+  const result = run(['press', '@e2', '--json'], app, { STIM_AGENT_DEVICE_BIN: '' });
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    code: 'STIM_NO_DEVICE',
+    remedy: expect.stringContaining("agent-device in the project's dependencies"),
+  });
+});
+
 test('agent-device --help needs no workspace', () => {
   const result = run(['--help'], home);
   expect(result.status).toBe(3);
