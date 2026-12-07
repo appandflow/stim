@@ -10420,15 +10420,17 @@ describe('strict remote machine selection', () => {
     expect(choose).not.toHaveBeenCalled();
   });
 
+  const miniChoice = () =>
+    ({
+      machine: 'mini',
+      offer: { capacity: {}, warm: { checkout: false, dependencies: false, build: false } },
+    }) as offloadClient.OffloadChoice;
+
   test('a pod install that fails on the worker builds here in remote and stops a named machine with the install command', async () => {
     reserve();
     configureMini();
     vi.spyOn(offloadClient, 'offloadCheck').mockReturnValue(async () => ({ capacity: null, problems: [] }));
-    const choice = {
-      machine: 'mini',
-      offer: { capacity: {}, warm: { checkout: false, dependencies: false, build: false } },
-    } as offloadClient.OffloadChoice;
-    vi.spyOn(offloadClient, 'chooseBuildMachine').mockResolvedValue(choice);
+    vi.spyOn(offloadClient, 'chooseBuildMachine').mockResolvedValue(miniChoice());
     vi.spyOn(offloadClient, 'offloadBuild').mockResolvedValue({
       ok: false,
       machine: 'mini',
@@ -10444,6 +10446,24 @@ describe('strict remote machine selection', () => {
     expect(failure.code).toBe('STIM_OFFLOAD_REFUSED');
     expect(failure.remedy).toContain('On mini, install CocoaPods');
     expect(failure.remedy).toContain('brew install cocoapods');
+  });
+
+  test('a build that fails on the worker points at its relayed build log, for a named machine and under remote-only', async () => {
+    reserve();
+    configureMini();
+    vi.spyOn(offloadClient, 'offloadCheck').mockReturnValue(async () => ({ capacity: null, problems: [] }));
+    vi.spyOn(offloadClient, 'chooseBuildMachine').mockResolvedValue(miniChoice());
+    vi.spyOn(offloadClient, 'offloadBuild').mockResolvedValue({
+      ok: false,
+      machine: 'mini',
+      reason: workerFailureReason('STIM_BUILD_FAILED', "Cannot find 'Foo' in scope"),
+    });
+    const remedy =
+      'Fix what the message reports, or what `stim logs --source build` shows from mini when the build wrote output there, then run the same command again, or rerun with --remote-build local.';
+    for (const remoteBuild of ['mini', 'remote-only']) {
+      const failure = parseFirst((await run({ remoteBuild, json: true })).logs);
+      expect(failure).toMatchObject({ code: 'STIM_OFFLOAD_REFUSED', remedy });
+    }
   });
 
   function offloadedRelease(cacheHit: boolean, builtFingerprint?: string) {
