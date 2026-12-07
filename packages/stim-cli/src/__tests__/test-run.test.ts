@@ -302,6 +302,9 @@ test('finds the nearest lockfile, package.json and runner config above the worki
   writeFileSync(join(root, 'yarn.lock'), '');
   writeFileSync(join(pkg, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
   expect(packageManagerFor(join(pkg, 'src'))).toBe('yarn');
+  mkdirSync(join(pkg, '.git'));
+  expect(packageManagerFor(join(pkg, 'src'), { inRepo: true })).toBe('npm');
+  rmSync(join(pkg, '.git'), { recursive: true });
   expect(testScriptFor(join(pkg, 'src'))).toBe('jest');
   expect(configuredWorkers(pkg)).toEqual({ jest: false, vitest: false });
   writeFileSync(join(root, 'vitest.config.ts'), 'export default { test: { fileParallelism: false } };');

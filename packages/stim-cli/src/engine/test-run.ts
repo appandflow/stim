@@ -12,12 +12,15 @@ const LOCKFILES: readonly [string, PackageManager][] = [
   ['package-lock.json', 'npm'],
 ];
 
-/** The package manager whose lockfile is nearest to `cwd`, walking up; npm when none is found. */
-export function packageManagerFor(cwd: string): PackageManager {
+/**
+ * The package manager whose lockfile is nearest to `cwd`, walking up, and with `inRepo` no higher than the folder that
+ * holds `.git`; npm when none is found.
+ */
+export function packageManagerFor(cwd: string, { inRepo = false }: { inRepo?: boolean } = {}): PackageManager {
   for (let dir = cwd; ; dir = dirname(dir)) {
     const found = LOCKFILES.find(([file]) => existsSync(join(dir, file)));
     if (found) return found[1];
-    if (dirname(dir) === dir) return 'npm';
+    if (dirname(dir) === dir || (inRepo && existsSync(join(dir, '.git')))) return 'npm';
   }
 }
 

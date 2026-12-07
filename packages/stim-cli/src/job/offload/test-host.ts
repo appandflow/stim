@@ -120,10 +120,8 @@ export class TestRuns {
     const clientDir = host.clientDir(client);
     const area = join(clientDir, 'repos', repo);
     const id = randomUUID();
-    let slots: number;
     let fixed: number;
     try {
-      slots = testSlotLimit().max;
       fixed = testWorkersSetting();
     } catch (error) {
       return refusal('build-refused', errorMessage(error));
@@ -144,6 +142,7 @@ export class TestRuns {
     } catch (error) {
       return refusal('build-refused', errorMessage(error));
     }
+    const slots = testSlotLimit().max;
     let slot: ClaimHandle | null = null;
     try {
       const taken =

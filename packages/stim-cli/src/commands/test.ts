@@ -363,7 +363,7 @@ async function runTest(
     source,
     nested,
     services: root !== null && Object.keys(serviceRecords(root)).length > 0,
-    bun: manager === 'bun' || packageManagerFor(dir) === 'bun',
+    bun: manager === 'bun' || packageManagerFor(dir, { inRepo: true }) === 'bun',
     saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
   });
   if (placement.where === 'refused')
