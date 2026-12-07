@@ -1843,8 +1843,8 @@ WORKSPACE BUILD OUTPUTS
   install recreates. \`gc --dry-run\` reports them as one
   detected cache, "Workspace build outputs", with a per-workspace size, last
   use and verdict. An acting \`gc\` clears them while the outputs of all
-  workspaces together pass maintenance.workspaceOutputsMaxGb, for a workspace
-  unused for maintenance.olderThanDays,
+  workspaces together pass maintenance.workspaceOutputsMaxGb, or for a
+  workspace unused for maintenance.olderThanDays,
   for a workspace idle for idle.dormantDays (1) at every level (the
   stim-daemon too, hourly), and through the
   pressure ladder at high or critical: for a workspace with

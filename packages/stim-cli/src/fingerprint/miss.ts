@@ -148,6 +148,16 @@ function describeChange({ name, kind, change }: InputChange): { category: BuildM
   }
 }
 
+/**
+ * The `.fingerprintignore` hint for a lone changed file under ios/ or android/. Rows the config evaluation records,
+ * such as `.env.local`, share the file name form but never pass through `.fingerprintignore`, and `ios/Podfile.lock`
+ * is a real native input the guide says never to list.
+ */
+const ignoreHint = (name: string) =>
+  /^(?:ios|android)\//.test(name) && name !== 'ios/Podfile.lock'
+    ? ' -- list it in .fingerprintignore if it is build-irrelevant'
+    : '';
+
 function missReasonFromChanges({
   changes,
   baseline,
@@ -188,8 +198,8 @@ function missReasonFromChanges({
   const more = labels.length > 1 ? ` (+${labels.length - 1} more)` : '';
   const [only] = changes;
   const summary =
-    changes.length === 1 && only?.kind === 'file'
-      ? `${only.name} ${only.change} -- list it in .fingerprintignore if it is build-irrelevant`
+    changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)/.test(only.name)
+      ? `${only.name} ${only.change}${ignoreHint(only.name)}`
       : `${labels[0]}${more}`;
   return {
     ...base,

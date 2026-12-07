@@ -49,9 +49,18 @@ describe('the miss explanation of the own key', () => {
       'ios/App/Info.plist changed -- list it in .fingerprintignore if it is build-irrelevant',
     ],
     ['two changed files by their directory', ['ios/App/Info.plist', 'ios/App/AppDelegate.swift'], 'ios/ changed'],
+    ['ios/Podfile.lock by name, without the hint', ['ios/Podfile.lock'], 'ios/Podfile.lock changed'],
+    ['a config-read file by name, without the hint', ['.env.local'], '.env.local changed'],
+    ['a package file by its package', ['npm:expo-camera/ios/Camera.swift'], 'npm:expo-camera/ changed'],
   ])('names %s', (_case, changed, summary) => {
-    const after = before.map((input) => (changed.includes(input.name) ? { ...input, hash: 'b' } : input));
-    expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs: before }, after).summary).toBe(summary);
+    const inputs = [
+      ...before,
+      row('ios/Podfile.lock', 'file', 'a'),
+      row('.env.local', 'file', 'a'),
+      row('npm:expo-camera/ios/Camera.swift', 'file', 'a'),
+    ];
+    const after = inputs.map((input) => (changed.includes(input.name) ? row(input.name, input.kind, 'b') : input));
+    expect(explain({ schema: FINGERPRINT_SCHEMA, hash: 'old', inputs }, after).summary).toBe(summary);
   });
 
   test('an added install scripts row reads as a package.json scripts change', () => {

@@ -53,8 +53,8 @@ Leave a share running until the user wants it ended:
 A refusal prints its remedy. STIM_SHARE_REFUSED and STIM_SERVER_NOT_RUNNING
 name a missing requirement: macOS or Linux, a stim-server, and Tailscale Funnel
 or your own reverse proxy (stim guide share needs). STIM_DAEMON_UNAVAILABLE
-means a stimd from another Stim build holds this Stim home; its remedy says
-what to stop. Without Tailscale, the machine settings share.exposure proxy,
+means a stimd of another Stim build, or one another command started, holds
+this Stim home; its remedy says what to do. Without Tailscale, the machine settings share.exposure proxy,
 share.publicUrl and share.port serve shares through a proxy to
 127.0.0.1:7790 (stim guide share proxy).`,
   sections: {

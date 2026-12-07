@@ -381,6 +381,7 @@ test('the settings section a remedy names for each setting documents that settin
     return !section || !renderSection('settings', section)?.includes(setting.key);
   });
   expect(missing.map((setting) => setting.key)).toEqual([]);
+  expect(settingsGuide('remote.build')).toBe('stim guide settings builds');
 });
 
 test('the share topic documents every share setting and the default proxy port', () => {

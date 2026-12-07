@@ -4962,13 +4962,11 @@ test('a miss against a stored entry says what changed, logs fingerprint_diff and
     },
   );
 
-  expect(errs).toContain(
-    phaseLine('cache', 'miss: ios/Podfile.lock changed -- list it in .fingerprintignore if it is build-irrelevant'),
-  );
+  expect(errs).toContain(phaseLine('cache', 'miss: ios/Podfile.lock changed'));
   const state = readWorkspaceState(root) as { lastIosBuild?: { missReason?: unknown } } | null;
   expect(state?.lastIosBuild?.missReason).toEqual({
     kind: 'changed',
-    summary: 'ios/Podfile.lock changed -- list it in .fingerprintignore if it is build-irrelevant',
+    summary: 'ios/Podfile.lock changed',
     changes: [{ source: 'ios/Podfile.lock', change: 'changed', category: 'native-dir' }],
     changeCount: 1,
     baseline: { fingerprint: 'oldhash', cacheKey: 'old-key', from: 'workspace' },

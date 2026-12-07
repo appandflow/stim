@@ -127,6 +127,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   pool: 'pool',
   recording: 'machine',
   remote: 'remote',
+  'remote.build': 'builds',
   'remote.easFallback': 'eas',
   'remote.easMaxDurationMinutes': 'eas',
   server: 'worker',

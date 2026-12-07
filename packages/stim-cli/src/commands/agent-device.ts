@@ -837,7 +837,7 @@ async function execute(
     console.error(
       phaseLine(
         'agent-device',
-        `the host no longer holds this agent-device session; opening ${reopen[1]} again and retrying on the reopened app; take a fresh snapshot before more gestures`,
+        `the host no longer holds this agent-device session; opening ${reopen[1]} again to retry the command; take a fresh snapshot before more gestures`,
       ),
     );
     const opened = await spawnAgentDevice(invocation, reopen, env, { capture: true });

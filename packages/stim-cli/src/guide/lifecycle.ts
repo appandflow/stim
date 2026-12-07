@@ -1766,7 +1766,8 @@ result as proof instead of requiring an unrelated screenshot.`,
         'cache misses, .fingerprintignore, --plan, cache levels, the key, generated native dirs, install, restart',
       body: () => `WHY A BUILD MISSED THE CACHE
   The cache line of \`stim ios\` or \`stim android\` names what changed. One
-  changed file is named, with the hint below; several group by top directory:
+  changed file is named, with the hint below when it sits under ios/ or
+  android/; several group by top directory:
 
     cache       miss: ios/reports/last-run.json changed -- list it in .fingerprintignore if it is build-irrelevant
     cache       miss: ios/ changed
@@ -1823,10 +1824,12 @@ WHAT .FINGERPRINTIGNORE IS FOR
   sha1 of the pod's file in ios/Pods/Local Podspecs, so any other change to
   the podspec, or to the lock, still changes the key.
 
-  Gitignored signing files count too. When upload keystores,
-  keystore.properties, fastlane-made provisioning profiles or .p8 keys differ
-  per machine, list them here so developers and CI share keys; a listed
-  gitignored file is then no longer sent to build machines.
+  Gitignored signing files under ios/ or android/ count too. When upload
+  keystores, fastlane-made provisioning profiles or .p8 keys there differ per
+  machine, list them here so developers and CI get one cache key. A listed
+  gitignored file is then no longer sent to build machines, so never list one
+  the build reads there, such as a keystore.properties Gradle loads while it
+  configures. A file app config reads stays an input either way.
 
   \`stim doctor\` recomputes the current fingerprint and reports inputs it
   cannot safely evaluate or offload. Its determinism and worktree parity checks
