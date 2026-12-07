@@ -62,6 +62,16 @@ export function prebuildFailedRemedy(machine: string, reason: string): string | 
   return `\`stim logs --source build\` shows the \`expo prebuild\` output from ${machine}. Fix what it reports, then run the same command again, or rerun with --remote-build local.`;
 }
 
+const WORKER_BUILD_FAILED = /^(?:STIM_BUILD_FAILED|[a-z0-9-]+-build-failed|swift-failed): /;
+
+/** The remedy for a build that ran on `machine` and failed there, or whose native directory it refused; undefined for any other reason. */
+export function workerBuildFailedRemedy(machine: string, reason: string): string | undefined {
+  if (reason.startsWith('prebuild-refused: '))
+    return `Make the change the message from ${machine} names, then run the same command again, or rerun with --remote-build local.`;
+  if (!WORKER_BUILD_FAILED.test(reason)) return undefined;
+  return `\`stim logs --source build\` shows the build output from ${machine}. Fix what it reports, then run the same command again, or rerun with --remote-build local.`;
+}
+
 export function busyBuildMachineRemedy(
   machine: string,
   candidates: PlacementCandidate[],
@@ -112,14 +122,16 @@ export function automaticBuild(selected: string): boolean {
   return word !== null && word !== 'local';
 }
 
-export function requireLocalBuild(selected: string, reason?: string): void {
+export function requireLocalBuild(selected: string, reason?: string, remedy?: string): void {
   const word = placementWord(selected);
   const lead = reason ? `${reason}; ` : '';
-  if (word === 'remote-only') throw new OffloadRefusal(selected, `${lead}remote-only never builds on this machine`);
+  if (word === 'remote-only')
+    throw new OffloadRefusal(selected, `${lead}remote-only never builds on this machine`, remedy);
   if ((word === 'auto' || word === 'remote') && !automaticMachineEnabled('build', 'local'))
     throw new OffloadRefusal(
       selected,
       `${lead}local is disabled in remote.buildPoolDisabled; enable it or select a machine explicitly`,
+      remedy,
     );
 }
 

@@ -25,6 +25,7 @@ import {
 } from '../offload/client.ts';
 import {
   busyBuildMachineRemedy,
+  workerBuildFailedRemedy,
   automaticBuild,
   namedBuildMachine,
   OffloadRefusal,
@@ -86,6 +87,7 @@ export async function buildMacosBundle({
     let asked: PlacementCandidate[] = [];
     let failedMachine: string | undefined;
     let refusalReason: BuildRefusalReason | undefined;
+    let workerReason: string | undefined;
     const fallBack = (reason: string) => {
       writer.write(
         buildPlacementRecord({
@@ -100,13 +102,14 @@ export async function buildMacosBundle({
           },
         }),
       );
+      const failed = failedMachine && workerReason ? workerBuildFailedRemedy(failedMachine, workerReason) : undefined;
       if (namedBuildMachine(buildMachine))
         throw new OffloadRefusal(
           buildMachine,
           reason,
-          busyBuildMachineRemedy(buildMachine, failedMachine ? [] : asked, refusalReason),
+          failed ?? busyBuildMachineRemedy(buildMachine, failedMachine ? [] : asked, refusalReason),
         );
-      requireLocalBuild(buildMachine, reason);
+      requireLocalBuild(buildMachine, reason, failed);
       offloadFallback = reason;
       if (record) record.offloadFallback = reason;
       writer.write({ src: 'build', platform: 'macos', level: 'warn', event: 'offload_failed', msg: reason });
@@ -259,6 +262,7 @@ export async function buildMacosBundle({
             progress.place(null);
             if (!outcome.ok) {
               refusalReason = outcome.refusalReason;
+              workerReason = outcome.reason;
               throw new Error(`${outcome.machine}: ${outcome.reason}`);
             }
             progress.step('install');
