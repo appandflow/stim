@@ -609,6 +609,15 @@ export const SETTINGS: readonly SettingDefinition[] = [
     description: 'Viewport of the owned Chrome page: desktop, or phone for a 390x844 touch screen',
   },
   {
+    key: 'updateCheck.disabled',
+    type: BOOLEAN,
+    scopes: PROJECT,
+    default: false,
+    env: 'STIM_NO_UPDATE_CHECK',
+    description:
+      'Turn off the daily check for a newer Stim release and the update line `stim guide` prints, for a project that pins its stim version',
+  },
+  {
     key: 'recording.enabled',
     type: BOOLEAN,
     scopes: RECORDING,

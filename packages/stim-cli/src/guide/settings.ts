@@ -668,6 +668,10 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         only to Stim's own profile, never to your browser.
   web.viewport          desktop (default, 1280x800) or phone (390x844 at 3x
                         with touch events) for the owned Chrome page.
+  updateCheck.disabled  STIM_NO_UPDATE_CHECK. true turns off stim guide's daily
+                        check for a newer Stim release and its update line
+                        (default false). Commit it for a project that pins
+                        its stim version.
   worktree.exclude      ignored-path skip list for worktree warm. Settings
                         come from the source checkout's repository-root
                         .stim.json. A nonempty .worktreeexclude in the source
