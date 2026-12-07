@@ -669,8 +669,8 @@ const nounList = (capabilities: SetupCapability[]) => capabilities.map(capabilit
 function approvalQuestion(concise: boolean, capability: SetupCapability, here: string): string {
   if (capability === 'settings')
     return concise
-      ? `Approve the machine holding this ticket to change the Stim settings of ${here}, except the gate and sensitive ones? [Y/n] `
-      : `Let the machine holding this setup ticket change the Stim settings of ${here}, except the gate and sensitive ones? [Y/n] `;
+      ? `Approve the machine holding this ticket to change the Stim settings of ${here}, cleanup and retention included, so Stim may delete recordings, archives or worktrees sooner? [Y/n] `
+      : `Let the machine holding this setup ticket change the Stim settings of ${here}, cleanup and retention included? [Y/n] `;
   if (capability === 'test')
     return concise
       ? `Approve the machine holding this ticket to run any command it sends on ${here}, as this user, with no sandbox? [Y/n] `
