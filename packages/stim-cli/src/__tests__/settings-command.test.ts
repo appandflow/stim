@@ -7,7 +7,13 @@ import { type ExecOptions, getExecutor, resetExecutor, setExecutor } from '../ex
 import { loadConfig, saveConfig } from '../workspace/config.ts';
 import { recordWorkspaceUse } from '../workspace/workspace-state.ts';
 import { installKnownPlugin } from './_plugin-fixture.ts';
+import { writeRemoteSetting } from '../workspace/remote-settings.ts';
 import { workspaceRecordingsDir, buildMachinesFile, deviceHostMachinesFile } from '@stim-cli/core/state';
+
+vi.mock(import('../workspace/remote-settings.ts'), async (original) => ({
+  ...(await original()),
+  writeRemoteSetting: vi.fn<typeof writeRemoteSetting>(),
+}));
 
 let base: string;
 let home: string;
@@ -70,6 +76,36 @@ async function settings(args: string[], env: NodeJS.ProcessEnv = {}) {
 function entry(payload: { settings: Array<{ key: string }> }, key: string) {
   return payload.settings.find((setting) => setting.key === key);
 }
+
+test('a remote write prints what changed in that machine layer, with no effective value', async () => {
+  const file = '/Users/worker/.stim/config.json';
+  const machineEntry = (layer: number | undefined) => ({
+    key: 'concurrency.maxBuilds',
+    value: layer ?? null,
+    origin: layer === undefined ? null : ('machine' as const),
+    layers: layer === undefined ? {} : { machine: layer },
+  });
+  const result = (changed: boolean, layer?: number) => ({
+    key: 'concurrency.maxBuilds',
+    scope: 'machine' as const,
+    file,
+    changed,
+    setting: machineEntry(layer),
+  });
+  vi.mocked(writeRemoteSetting)
+    .mockResolvedValueOnce(result(true, 2))
+    .mockResolvedValueOnce(result(false))
+    .mockResolvedValueOnce(result(true));
+  expect((await settings(['set', 'concurrency.maxBuilds', '2', '--remote', 'mini'])).out).toEqual([
+    `set concurrency.maxBuilds = 2 in ${file} on mini`,
+  ]);
+  expect((await settings(['unset', 'concurrency.maxBuilds', '--remote', 'mini'])).out).toEqual([
+    `concurrency.maxBuilds was not set in ${file} on mini`,
+  ]);
+  expect((await settings(['unset', 'concurrency.maxBuilds', '--remote', 'mini'])).out).toEqual([
+    `unset concurrency.maxBuilds in ${file} on mini`,
+  ]);
+});
 
 test('--json reports each layer, the winning one, environment overrides, and defaults', async () => {
   writeFileSync(
