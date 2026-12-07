@@ -1933,9 +1933,9 @@ const REMOVED = `REMOVED SETTINGS
 The keys and environment variables below are no longer read. Get and set refuse
 them as unknown settings; unset removes them from every layer, or just --scope.
 start, ios, android, web, macos, revive and gc refuse an old environment
-variable marked "refused". doctor reports the others and removed config values
-that turned a mechanism off, naming the set and unset commands that preserve
-that behavior. Any other
+variable marked "refused" and a leftover maintenance.mode off or report. doctor
+reports every leftover, including old config values that turned a mechanism
+off, naming the set and unset commands that preserve that behavior. Any other
 removed name is an unknown one: Stim ignores it and does not name a replacement.
 ${UPGRADE_GUIDE_URL} lists how to migrate each one.
 maintenance.idleStopHours remains read for hosted sessions; doctor reports 0 until idle.dormantDays is set.

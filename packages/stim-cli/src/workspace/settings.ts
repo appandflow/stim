@@ -989,6 +989,7 @@ export function removedSettingFindings(
 ): Array<{
   key: string;
   file: string;
+  refuses: boolean;
   set: string | null;
   unset: string;
   title: string;
@@ -1019,6 +1020,7 @@ export function removedSettingFindings(
         {
           key,
           file: layer.file,
+          refuses: rule.refuses === true,
           set,
           unset,
           title: rule.kept ? `${key} ${rule.kept}` : `${key} in the config turned off what Stim now does by default`,

@@ -141,7 +141,9 @@ export function checkMachineSettings({
     findings.push({
       level: 'cost',
       title: leftover.title,
-      detail: leftover.message,
+      detail: leftover.refuses
+        ? `${leftover.message} start, ios, android, web, macos, revive and gc refuse to run while it is there.`
+        : leftover.message,
       fix: `${leftover.remedy} The other migration steps are at ${UPGRADE_GUIDE_URL}.`,
     });
 
@@ -213,7 +215,7 @@ export function checkMachineSettings({
         ? `${name} is not read by Stim, so ${replaced.key} applies, at its default until you set it.${refusal}`
         : `${name} sets ${key}, which is no longer read by Stim: ${replaced.replacement}.${refusal}`,
       fix: replaced.key
-        ? `${advice?.command ? `Run \`${advice.command}\`` : `Set ${replaced.key}`}${replaced.refuses && instead ? ` or set ${instead}` : ''}, then unset ${name}.`
+        ? `${advice?.command ? `Run \`${advice.command}\`` : `Set ${replaced.key}`}${instead ? ` or set ${instead}` : ''}, then unset ${name}.`
         : `Unset ${name}.`,
     });
   }

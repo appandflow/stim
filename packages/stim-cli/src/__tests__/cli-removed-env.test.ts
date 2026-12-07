@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,27 @@ test('a command the daemon does not govern still runs with a removed variable se
   expect(read.status).toBe(0);
   expect(read.stdout.trim()).toBe('report');
 });
+
+test.each([
+  ['maintenance.mode off', { maintenance: { mode: 'off' } }, 'stim settings set daemon.mode off', 'maintenance.mode'],
+  [
+    'maintenance.mode report',
+    { maintenance: { mode: 'report' } },
+    'stim settings set daemon.mode report',
+    'maintenance.mode',
+  ],
+])(
+  'a governed command refuses while the machine config holds %s, naming the commands that migrate it',
+  (_, machine, set, unset) => {
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ version: 2, projects: {}, repos: {}, ...machine }));
+    const refused = run(['gc', '--json'], { STIM_DAEMON: '' });
+    expect(refused.status).toBe(1);
+    const payload = JSON.parse(refused.stdout);
+    expect(payload.code).toBe('STIM_BAD_ARG');
+    expect(payload.remedy).toContain(`\`${set}\``);
+    expect(payload.remedy).toContain(`stim settings unset ${unset} --scope machine`);
+  },
+);
 
 test.skipIf(process.platform === 'win32')(
   'a command run from a removed directory says so instead of reporting a crash',

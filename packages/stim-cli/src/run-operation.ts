@@ -1,8 +1,11 @@
 import type { EngineClient, StimOptions } from './api/types.ts';
 import { GOVERNED_COMMANDS, removedEnvironmentRefusal } from './daemon/mode.ts';
+import { removedSettingFindings, settingsLayers, projectSettingsContext } from './workspace/settings.ts';
+import { loadConfig } from './workspace/config.ts';
 import { findProjectRoot, projectProblem } from './workspace/project.ts';
 import { readRecords, engineRoot } from './engine-store/store.ts';
 import { STIM_VERSION } from './stim-version.ts';
+import { UPGRADE_GUIDE_URL } from '@stim-cli/core/state';
 
 export type Admission = NonNullable<StimOptions['admission']>;
 
@@ -40,7 +43,7 @@ const endCli = async () => (await import('./daemon/client.ts')).attachedHostEnd(
 
 /**
  * The one entry every CLI command and API operation passes before it runs. A command the daemon governs is refused
- * while the environment sets a removed setting's variable or a leftover setting turns a mechanism off; otherwise the
+ * while the environment sets a refusing removed setting's variable or a leftover `maintenance.mode` turns it off; otherwise the
  * operation takes the daemon's admission (`beforeCommand`) under the CLI command it shares a policy with. A CLI
  * subcommand, `--plan`, an API operation that creates no running state and an API caller inside a Stim resident
  * (`admission: 'none'`) take no admission. A resident native run still registers a scoped op for its device logs,
@@ -66,7 +69,11 @@ export async function runOperation(
     (entry.platform === 'ios' || entry.platform === 'android');
   const operationCommand = command ?? (residentNativeRun ? entry.platform : null);
   if (!operationCommand) return entry.caller === 'cli' ? { admitted: null, end: endCli } : { admitted: null };
-  const refusal = command && (fallbackRefusal(command, entry.env) ?? removedEnvironmentRefusal(command, entry.env));
+  const refusal =
+    command &&
+    (fallbackRefusal(command, entry.env) ??
+      removedEnvironmentRefusal(command, entry.env) ??
+      removedConfigRefusal(command, entry.cwd, entry.env));
   if (refusal) return { refusal };
   if (entry.caller === 'cli' && entry.plan) return { admitted: null, end: endCli };
   const creates = ['start', 'ios', 'android', 'web', 'macos', 'revive'].includes(operationCommand);
@@ -151,5 +158,27 @@ function fallbackRefusal(command: string, env: NodeJS.ProcessEnv): OperationRefu
     code: 'STIM_ENGINE_UNAVAILABLE',
     message: `${engine} cannot load (the line above says why), so ${command} does not run.`,
     remedy: `Run npx stim@${STIM_VERSION} engine rollback or npx stim@${STIM_VERSION} engine use ${STIM_VERSION}.`,
+  };
+}
+
+function removedConfigRefusal(command: string, cwd: string, env: NodeJS.ProcessEnv): OperationRefusal | null {
+  if (!GOVERNED_COMMANDS.has(command)) return null;
+  let found: ReturnType<typeof removedSettingFindings>;
+  try {
+    const root = findProjectRoot(cwd);
+    found = removedSettingFindings(settingsLayers(root ? projectSettingsContext(root) : {}), loadConfig(), env).filter(
+      (entry) => entry.refuses,
+    );
+  } catch {
+    return null;
+  }
+  if (!found.length) return null;
+  const steps = [
+    ...new Set([...found.flatMap((entry) => (entry.set ? [entry.set] : [])), ...found.map((entry) => entry.unset)]),
+  ];
+  return {
+    code: 'STIM_BAD_ARG',
+    message: found.map((entry) => entry.message).join(' '),
+    remedy: `Run, in order: ${steps.map((step) => `\`${step}\``).join(', ')}. Then run the command again. The other migration steps are at ${UPGRADE_GUIDE_URL}.`,
   };
 }

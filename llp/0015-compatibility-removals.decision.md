@@ -132,22 +132,23 @@ and they are now ignored like any unknown name.
 C5 stays, smaller, as a permanent row, because the rest of the map does more than print a name. The
 maintainer has not ruled on these, and the code keeps them:
 
-- `STIM_MAINTENANCE`, the one removed variable still marked `refuses`: `start`,
-  `ios`, `android`, `web`, `macos`, `revive` and `gc` refuse while it is set.
-  Without the refusal `STIM_MAINTENANCE=off` would be ignored and `daemon.mode`
-  would apply at its default.
-- Old config values that turned a mechanism off (`maintenance.mode` `off` or
-  `report`, `metro.idleStopMinutes` or `devices.idleShutdownMinutes` `0`):
-  `stim doctor` rates them a cost, and `stim guide agent` STATUS and the
-  migration guide list them. While `daemon.mode` is unset, a leftover
-  `maintenance.mode` `off` or `report` caps the daemon at `report` (it observes
-  and acts on nothing).
-
-The other variables of removed settings (`STIM_BUDGET_*`,
-`STIM_MAINTENANCE_DEVICE_IDLE_DAYS`, `STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB`)
-and the idle settings above no longer refuse commands (#5908); doctor and
-STATUS name them and the migration guide migrates them.
-
+- Environment variables of removed settings marked `refuses`
+  (`STIM_MAINTENANCE`, `STIM_MAINTENANCE_DEVICE_IDLE_DAYS`,
+  `STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB`): `start`, `ios`, `android`, `web`,
+  `macos`, `revive` and `gc` refuse while one is set. Each could lead to
+  deletion before the user migrates: `STIM_MAINTENANCE=off` would be ignored and
+  `daemon.mode` would apply at its default, and the other two fall back to a
+  sooner `idle.dormantDays` or a higher `disk.criticalFreeGb`.
+- A leftover `maintenance.mode` `off` or `report` in the machine config refuses
+  the same commands, since an explicit `gc` acts whatever the daemon mode. While
+  `daemon.mode` is unset it also caps the daemon at `report` (it observes and
+  acts on nothing), so a stimd that Desktop or `stim serve` starts does not act
+  before the refusal shows.
+- `stim doctor` rates as a cost every leftover config value that turned a
+  mechanism off, and STATUS and the migration guide name them. The idle
+  timeouts at `0` (`metro.idleStopMinutes`, `devices.idleShutdownMinutes`) and
+  the `STIM_BUDGET_*` exports no longer refuse, the cases #5908 names as
+  non-destructive.
 - `maintenance.idleStopHours`, which is still a live setting for hosted
   sessions.
 - `stim settings unset <removed key>`, which edits config files and is the only
