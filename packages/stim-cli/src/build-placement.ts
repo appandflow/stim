@@ -6,6 +6,7 @@ import type { PlacementCandidate, PlacementSetting, SettingSource } from './plac
 import { loadConfig } from './workspace/config.ts';
 import { POD_MISSING_REASON } from './engine/deps.ts';
 import { cocoapodsInstall } from './engine/toolchain.ts';
+import { OUTSIDE_LINKS_REASON } from './fingerprint/key.ts';
 
 const FINGERPRINT_MISMATCH_REMEDY =
   "The build Mac fingerprints the synced checkout differently; the message names the sources that differ. Stim sends tracked and untracked files and the gitignored files the fingerprint reads, except under node_modules. A source still differs when the build Mac's dependency install or pod install writes it differently, or when the app config reads an environment variable or file that differs. Make that input agree on both Macs, for example by committing the lockfile pod install rewrote there, or rerun with --remote-build auto or --remote-build local.";
@@ -32,7 +33,7 @@ const SIGNING_FAILURE = /\bsign(?:ing|ed)?\b|keystore|store_?file/i;
 
 /** The remedy for an offloaded release build stopped by its signing; undefined for any other reason. */
 export function androidReleaseRemedy(reason: string): string | undefined {
-  return SIGNING_FAILURE.test(reason)
+  return SIGNING_FAILURE.test(reason) && !reason.endsWith(OUTSIDE_LINKS_REASON)
     ? "A remote machine builds a project's real release signing as an unsigned APK and this machine signs it. If the build failed there, the project's Gradle scripts read the key or password while configuring: guard those reads with hasProperty or a file check, or build here with --remote-build local. If the APK could not be signed here, install the Android SDK build-tools, and set android.keystore or keep android/app/debug.keystore."
     : undefined;
 }

@@ -309,7 +309,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
       trackedDirs.add(dir);
   const inputs: Input[] = [];
   let portable = true;
-  const outsideLinks: string[] = [];
+  const outsideLinks = new Set<string>();
   let files = 0;
   let bytes = 0;
   const walked = new Set<string>();
@@ -396,7 +396,7 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
 
   const row: Sink = (path, hash, outside) => {
     const name = pathForm(path, roots);
-    if (outside) outsideLinks.push(name);
+    if (outside) outsideLinks.add(name);
     if (outside || name.startsWith('outside:')) portable = false;
     if (name.startsWith('npm:') && !projectPackagePath(roots.project, realOrNull(path) ?? path)) portable = false;
     const input: Input = { name: outside ? `outside:${sha256(name)}` : name, kind: 'file', hash };
@@ -430,5 +430,5 @@ export function walk(options: WalkOptions): WalkResult | Uncertain {
       return { uncertain: `${error.message} links to the app directory or a directory that contains it` };
     throw error;
   }
-  return { inputs, portable, outsideLinks };
+  return { inputs, portable, outsideLinks: [...outsideLinks] };
 }

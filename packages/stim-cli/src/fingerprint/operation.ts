@@ -9,7 +9,7 @@ import { runCancellationSignal } from '../engine/native-run.ts';
 import { fingerprint, fingerprintRuntime, type Fingerprint, type FingerprintRuntime } from './evaluate.ts';
 import { fingerprintJobEnv } from './env.ts';
 import { installRoot, targetLayout, type StaticTarget } from './inputs.ts';
-import { isUncertain, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
+import { isUncertain, OUTSIDE_LINKS_REASON, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
 import { fingerprintSyncFiles } from './replay.ts';
 import { newerThanInstall } from './index-store.ts';
 import { pathForm } from './walk.ts';
@@ -83,7 +83,7 @@ export function fingerprintOffloadInputs(
     const named = [first, ...rest.slice(0, 2)].join(', ');
     const more = rest.length > 2 ? ` and ${rest.length - 2} more` : '';
     return {
-      uncertain: `${named}${more} link${rest.length ? '' : 's'} outside the project, so the fingerprint cannot be mapped to this worker`,
+      uncertain: `${named}${more} link${rest.length ? '' : 's'} ${OUTSIDE_LINKS_REASON}`,
     };
   }
   const project = realpathSync.native(root);

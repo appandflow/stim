@@ -46,6 +46,9 @@ export interface InputChange {
   change: 'added' | 'removed' | 'changed';
 }
 
+/** How an offload reason ends when it names the project links whose targets lie outside the project. */
+export const OUTSIDE_LINKS_REASON = 'outside the project, so the fingerprint cannot be mapped to this worker';
+
 export const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 
 /** Code-unit order, which does not depend on the ICU data `localeCompare` reads. */

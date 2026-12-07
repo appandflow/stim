@@ -305,11 +305,15 @@ describe.skipIf(process.platform === 'win32')('fingerprint walk through symlinks
     const outside = tree({ 'Common/A.swift': 'v1' });
     const root = tree({ 'ios/Podfile': '' });
     symlinkSync(join(outside, 'Common'), join(root, 'ios/Common'));
+    mkdirSync(join(root, 'ios/Shared'));
+    mkdirSync(join(root, 'ios/App'));
+    symlinkSync(join(outside, 'Common/A.swift'), join(root, 'ios/Shared/A.swift'));
+    symlinkSync('../Shared', join(root, 'ios/App/Shared'));
     const run = () => walk({ roots: { project: root, install: root }, trees: [root], tracked: null });
     const before = run();
     if (isUncertain(before)) throw new Error(before.uncertain);
     expect(before.portable).toBe(false);
-    expect(before.outsideLinks).toEqual(['ios/Common']);
+    expect(before.outsideLinks).toEqual(['ios/Common', 'ios/Shared/A.swift']);
     const row = before.inputs.find((input) => input.name.startsWith('outside:'));
     expect(row).toBeDefined();
     write(outside, { 'Common/A.swift': 'v2' });
