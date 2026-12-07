@@ -494,14 +494,14 @@ export function buildClientsReadable(): boolean {
 /**
  * The ids the `kind` registry names with `kind`, counting by its id an entry this version cannot read or
  * whose capabilities are not a list of names, or null when the file is unreadable, of another version or holds an entry
- * whose id is not a record id, so that an id it leaves out is one the worker positively does not approve. A missing
- * build registry is null too; a missing test registry names none, since most workers never approved a test run.
+ * whose id is not a record id, so that an id it leaves out is one the worker positively does not approve, or
+ * `missing` when the file is not there.
  */
-function listedClients(kind: 'build' | 'test'): ReadonlySet<string> | null {
+function listedClients(kind: 'build' | 'test'): ReadonlySet<string> | null | 'missing' {
   const file = clientsFile(kind);
   try {
     const text = readRegistryText(file);
-    if (text === null) return kind === 'test' ? new Set() : null;
+    if (text === null) return 'missing';
     const registry = parseRegistry(file, text);
     if (registry.version !== REGISTRY_VERSION) return null;
     const ids = new Set<string>();
@@ -553,11 +553,15 @@ function recordRemovedBuildClients(ids: readonly string[]): void {
   writeJson(removedBuildClientsFile(), { version: REMOVED_VERSION, clients });
 }
 
-/** The ids the build and test registries name, or null when either cannot be read whole. */
+/**
+ * The ids the build and test registries name, or null when either cannot be read whole. A missing registry names none
+ * while the other is there, since a worker may approve only builds or only test runs; both missing is null.
+ */
 function listedWorkerClients(): ReadonlySet<string> | null {
   const build = listedClients('build');
   const test = listedClients('test');
-  return build && test ? new Set([...build, ...test]) : null;
+  if (build === null || test === null || (build === 'missing' && test === 'missing')) return null;
+  return new Set([...(build === 'missing' ? [] : build), ...(test === 'missing' ? [] : test)]);
 }
 
 /** Whether the build or test registry may still name `id`: one does, or one cannot be read whole. */

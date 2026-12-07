@@ -1717,6 +1717,17 @@ describe('a build client whose approval was removed', () => {
     expect(existsSync(kept)).toBe(true);
   });
 
+  test('a worker that never approved builds still removes a revoked test record folder', async () => {
+    const kept = area(approveBuild(newKey(), 'test'), 'subject', 0);
+    const id = approveBuild(newKey(), 'test');
+    area(id, 'subject', 0);
+    expect(revokeDevice(id)).toBe(true);
+    await start({}, removals).evictAreas();
+
+    expect(existsSync(join(root, id))).toBe(false);
+    expect(existsSync(kept)).toBe(true);
+  });
+
   test("a fresh setup of the same key removes the replaced record's folder and keeps the new one", async () => {
     const publicKey = newKey();
     const old = approveBuild(publicKey);
