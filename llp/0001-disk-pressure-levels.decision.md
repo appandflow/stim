@@ -1166,8 +1166,8 @@ Maintainer decision: "Need to be more aggressive in our resources reclaim, i
 dont want to have computers in this situation again", 2026-11-11.
 
 Wherever the stages and the ladder read discovered checkouts (the dormant
-stage's output and dependency steps, and the `stim gc --dry-run` previews of
-rungs 1, 5 and 8), they also read every root a Stim command recorded a
+stage's output and dependency steps, and the `stim gc --dry-run` preview of
+rung 1), they also read every root a Stim command recorded a
 workspace for (`workspaces/<id>/workspace.json`) that has no registry entry,
 still exists, and holds no registered project. Such a root is
 judged idle by the full evidence, as a discovered checkout is, since most
