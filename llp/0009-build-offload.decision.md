@@ -111,8 +111,8 @@ An offload sends signing files the way it sends every other file: a keystore,
 fingerprint source reads, and one under a native tree the fingerprint walks is
 hashed on both machines, so the client and the worker compute the same key. No
 offload is refused over a file that holds a signing key or password. A signing
-file that links outside the repository makes the fingerprint non-portable, as
-any such link does, so that project builds here. A release variant's worker
+file that links outside the project and its install root makes the fingerprint
+non-portable, as any such link does, so that project builds here. A release variant's worker
 still builds any signing config other than `debug.keystore` unsigned
 (`packages/stim-cli/shim/android-worker-release.gradle`) and the client signs
 it with its `zipalign` then `apksigner` path, because a release key or its
