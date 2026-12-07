@@ -225,7 +225,7 @@ final class BuildMachinesModelTests: XCTestCase {
     await model.checkMachinesIfDue(checkout: "/w", enabled: true, identity: "build-a")
     harness.now = harness.now.addingTimeInterval(301)
     await model.refreshHostingMachines(checkout: "/w")
-    XCTAssertEqual(harness.calls.map { $0.2 }, [false, false, false, false, false])
+    XCTAssertEqual(harness.calls.map { $0.2 }, [false, false, false, true, false])
 
     harness.calls = []
     harness.machines = "[\"mini\"]"
@@ -398,13 +398,34 @@ final class BuildMachinesModelTests: XCTestCase {
     harness.machines = "[\"studio\"]"
     let model = harness.make()
     await model.settings.refresh()
-    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: true)
     for _ in 0..<20 { await Task.yield() }
     XCTAssertFalse(harness.requests.contains("machines.update.start"))
 
     harness.machines = "[\"mini\"]"
     await model.settings.refresh()
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: true)
+    await waitUntil { harness.requests.contains("machines.update.start") }
+    XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
+  }
+
+  @MainActor func testOnlyAFreshReadStartsAnAutomaticUpdate() async {
+    UserDefaults.standard.set(true, forKey: AppPreferences.Key.updatesBuildMachines)
+    defer { UserDefaults.standard.removeObject(forKey: AppPreferences.Key.updatesBuildMachines) }
+    let harness = Harness()
+    harness.local = LocalStim(version: "1.25.0", isRelease: true)
+    harness.remoteMachines = Harness.needsUpdate
+    harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)
+    harness.machines = "[\"mini\"]"
+    let model = harness.make()
+    await model.settings.refresh()
+    await model.load(checkout: "/w", fresh: false)
     await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await model.refresh(checkout: "/w")
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertFalse(harness.requests.contains("machines.update.start"))
+
+    await model.checkMachinesIfDue(checkout: "/w", enabled: true, identity: "build-a")
     await waitUntil { harness.requests.contains("machines.update.start") }
     XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
   }

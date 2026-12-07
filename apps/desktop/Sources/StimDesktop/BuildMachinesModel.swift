@@ -250,7 +250,7 @@ final class BuildMachinesModel {
         entries: entries, checkout: checkout, last: lastMachineCheck, identity: identity, now: now()))
     guard due else { return }
     lastMachineCheck = BuildMachineCheck(at: now(), identity: identity, entries: entries ?? [])
-    await refreshStatuses(checkout: checkout, ask: false, fresh: false)
+    await refreshStatuses(checkout: checkout, ask: false, fresh: true)
     if localMissing { lastMachineCheck = nil }
   }
 
@@ -396,7 +396,7 @@ final class BuildMachinesModel {
         problem: report.remoteMachines == nil ? .unsupported : nil, findings: report.findings)
       await readRemoteServers(report.remoteMachines ?? [])
       guard !Task.isCancelled else { return }
-      updateAutomatically(report.remoteMachines ?? [], checkout: checkout)
+      if fresh { updateAutomatically(report.remoteMachines ?? [], checkout: checkout) }
     case .failure(let error):
       checks[checkout] = Check(
         statuses: check(in: checkout)?.statuses ?? [], hosts: check(in: checkout)?.hosts,

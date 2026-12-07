@@ -204,12 +204,14 @@ intervals, and stim-server taking a newer file on reads rather than watching it.
 A doctor report takes over a minute on a loaded Mac, and an invalidation
 aborts the read under way, so a poll that invalidated restarted a read another
 poll had started. The Machines page's doctor reads on its polls, its page
-load, its Android detail, the hosting check and the automatic build-machine
-check send a plain `desktop.reports.get`: stim-server answers with a report
-under a minute old, or joins the read under way. A retry, closing the Add
-Machine sheet, an Ask, a removal, a finished machine update and a changed
-`remote.machines` list invalidate first, and an automatic update starts only
-on a machine the current list still names. While a machine waits for approval
+load, its Android detail and the hosting check send a plain
+`desktop.reports.get`: stim-server answers with a report under a minute old,
+or joins the read under way. A retry, closing the Add Machine sheet, an Ask, a
+removal, a finished machine update, a changed `remote.machines` list and the
+automatic build-machine check invalidate first. An automatic update starts
+only from a fresh read, and only on a machine the current list still names, so
+a report cached before a machine updated or before a machine was added cannot
+start an update or delay the next automatic check. While a machine waits for approval
 after an Ask, the page's 15 s poll can show the approval up to a minute late.
 The Add Machine wizard invalidates,
 since it waits for an approval on another Mac that the local server cannot
