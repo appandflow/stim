@@ -321,14 +321,16 @@ set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
 
 WITH ARGENT
 
-Only if the user chose Argent. Pass the device on every call that takes one:
-ios.udid or android.serial of this environment (or its slots[]) in stim status
---json. ARGENT_UDID fills only required device arguments of argent run. Stop
-if the id is absent or the device has a host: Argent cannot reach it. If it is
-shut down, run stim revive; never boot through Argent. Each MCP connection is
-its own Argent session; ARGENT_SESSION names one for argent run. A session's
-claim refuses other sessions only until 60 s after its last call. Only MCP
-calls on iOS simulators reach stim logs --source agent.`,
+Only if the user chose Argent, with its tool-server on this machine (no
+ARGENT_TOOLS_URL or argent link). If this environment's device is stopped, run
+stim revive, then read stim status --json again. Pass ios.udid or
+android.serial (or its slots[]) on every call that takes a device, and
+metro.port as port on Metro tools; stop if the id is absent or the device has
+a host. ARGENT_UDID fills only required device arguments of argent run. Never
+boot through Argent or call its stop-metro. Each MCP connection is its own
+session; ARGENT_SESSION names one for argent run. A claim is per device and
+lapses 60 s after its calls and captures end; calls without a session ignore
+it. Only MCP calls on iOS simulators reach stim logs --source agent.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',

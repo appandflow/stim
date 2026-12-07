@@ -7,7 +7,17 @@ import { reportSignal, reportTimeRemainingMs, trackReportResource } from '../rep
 import { sizeScanDeferred } from '../stimd/passes/measure.ts';
 import { workspaceName, type StimContext } from '@stim-cli/core';
 import { resolveOptimizations, type Optimizations } from '../optimizations.ts';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'fs';
 import { rm, rmdir } from 'fs/promises';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
@@ -22,6 +32,7 @@ import {
   LAST_BUILD_KEYS,
   readBuildHistory,
   readStats,
+  mayRunHere,
   type StatsPlacement,
   type SettingsObject,
   type WorkspaceState,
@@ -1533,7 +1544,7 @@ function agentDeviceIsOnPath(): boolean {
 }
 
 function localSimulatorPossible(remote: ReturnType<typeof remoteIosSetting>): boolean {
-  return remote === null || (remote.kind === 'machine' && remote.machine === 'auto');
+  return remote === null || (remote.kind === 'machine' && remote.machine === 'auto' && mayRunHere(remote.placement));
 }
 
 function argentIsOnPath(): boolean {
@@ -1548,7 +1559,9 @@ function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env:
   const home = env.HOME || homedir();
   const callLog = argentCallLogPath(env, home);
   const argentHome = env.ARGENT_HOME_DIR?.trim() ? resolve(env.ARGENT_HOME_DIR.trim()) : join(home, '.argent');
-  if (existsSync(callLog)) return null;
+  try {
+    if (statSync(callLog).isFile()) return null;
+  } catch {}
   if (
     !existsSync(argentHome) &&
     !(lookup ?? argentIsOnPath)() &&
@@ -1560,8 +1573,8 @@ function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env:
     ...finding(
       'note',
       'Stim finds no Argent MCP call log',
-      `Argent is set up on this machine or in this project, but ${callLog} does not exist. Argent's MCP server writes it on its first call, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
-      "If Argent's MCP server has made calls and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same value in the environment Stim runs in.",
+      `Argent is set up on this machine or in this project, but ${callLog} is not a file. Argent's MCP server writes it once an editor connects, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
+      "If an editor has connected Argent's MCP server and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same value in the environment Stim runs in.",
     ),
   };
 }

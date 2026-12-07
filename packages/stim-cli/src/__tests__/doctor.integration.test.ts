@@ -1164,8 +1164,12 @@ test('runDoctor notes a missing Argent call log only when Argent is set up and a
     writeFileSync(log, '');
     expect(await argentNotes(() => false, { ARGENT_MCP_LOG: log })).toEqual([]);
 
-    writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote: 'studio-mac' } }));
-    expect(await argentNotes(() => true, {})).toEqual([]);
+    expect(await argentNotes(() => false, { ARGENT_MCP_LOG: home })).toHaveLength(1);
+
+    for (const remote of ['studio-mac', 'remote-only']) {
+      writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote } }));
+      expect(await argentNotes(() => true, {})).toEqual([]);
+    }
   } finally {
     rmSync(project, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
