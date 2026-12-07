@@ -244,7 +244,8 @@ refusal stopped builds that succeed on `main`. Two further exceptions are the
 implementing agent's choice. A pin older than Stim's own Node floor gets no
 warning, because Stim cannot run on that Node, and `website/docs/requirements.md`
 tells those projects to run Stim on a newer one. A `PATH` Node that Stim cannot
-read gets no warning, since nothing shows that it differs.
+read, or a pin Stim fails to read, gets no warning, since nothing shows that
+it differs.
 
 ## Code
 

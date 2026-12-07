@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildAndroidOperation } from '../commands/android/build.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
 import { skippedMissReason } from '../cache/miss-reason.ts';
@@ -146,6 +146,7 @@ test('a local Android build that runs project Node warns before preparing when P
   mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
   writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
   vi.stubEnv('NVM_DIR', nvm);
+  vi.stubEnv('PATH', dirname(process.execPath));
   runsProjectNode = true;
   const stderr: string[] = [];
   const output = (_stream: unknown, text: string) => {

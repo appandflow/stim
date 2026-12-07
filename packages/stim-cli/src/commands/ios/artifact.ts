@@ -888,7 +888,10 @@ export async function acquireIosArtifact(
     if (warning)
       note(
         chalk.yellow(
-          phaseLine('build', `${warning}, and point NODE_BINARY in .xcode.env.local beside the Podfile at it if set`),
+          phaseLine(
+            'build',
+            `${warning}, and if .xcode.env.local beside the Podfile sets NODE_BINARY, set it to the node in that directory`,
+          ),
         ),
       );
   };

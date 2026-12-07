@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
@@ -213,6 +213,7 @@ test('a local iOS build that runs project Node warns before preparing when PATH 
   mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
   writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
   vi.stubEnv('NVM_DIR', nvm);
+  vi.stubEnv('PATH', dirname(process.execPath));
   runsProjectNode = true;
   const stderr: string[] = [];
   const output = (_stream: unknown, text: string) => {

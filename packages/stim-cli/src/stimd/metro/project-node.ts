@@ -96,7 +96,7 @@ export function devServerNodeLine(server: string, pinned: ProjectNodePin, runWit
  * The warning for a native build that runs the project's Node code here when the `node` on `PATH`, run in `root`
  * without `NODE_OPTIONS`, does not fit the installed Node that exactly matches the pin in `root`, or the nearest
  * directory above it up to `top`, as `withProjectNode` finds it; null otherwise, and for a pin older than the Node Stim
- * needs, which cannot run Stim.
+ * needs, which cannot run Stim, and when the pin cannot be read.
  */
 export function nodePinBuildWarning(
   root: string,
@@ -107,14 +107,19 @@ export function nodePinBuildWarning(
   }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
 ): string | null {
   const probe: { current: string | null } = { current: null };
-  const { pinned } = withProjectNode(root, env, {
-    top,
-    nodeVersion: (probed) => (probe.current = nodeVersion(probed)),
-  });
+  let pinned: ReturnType<typeof withProjectNode>['pinned'];
+  try {
+    ({ pinned } = withProjectNode(root, env, {
+      top,
+      nodeVersion: (probed) => (probe.current = nodeVersion(probed)),
+    }));
+  } catch {
+    return null;
+  }
   const { current } = probe;
   if (!pinned || pinned.match !== 'exact' || !current || encodeNode(pinned.version) < encodeNode(STIM_NODE_FLOOR))
     return null;
-  return `Node ${current} on PATH is not Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, and this build runs the project's Node code with it; if it fails, put ${pinned.bin} first on PATH (for example \`nvm use ${pinned.version}\`) and run the command again`;
+  return `Node ${current} on PATH is not Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, and this build's project Node steps may run it; if it fails, put ${pinned.bin} first on PATH (for example \`nvm use ${pinned.version}\`) and run the command again`;
 }
 
 function encodeNode(version: string): number {
