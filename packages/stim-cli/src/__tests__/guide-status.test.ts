@@ -266,6 +266,20 @@ test.each<[string, string, unknown, RegExp, boolean]>([
   },
 );
 
+test('an engine pinned by stim engine use gets one pin line instead of the npm update hint', async () => {
+  mkdirSync(join(home, 'engine'));
+  const pinReason = 'set by stim engine use /src/stim/packages/stim-cli';
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa', pinned: true, pinReason }),
+  );
+  const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
+  expect(status).toContain(
+    `The engine is pinned at 2.4.0 (${pinReason}); stim engine update returns it to the latest channel.`,
+  );
+  expect(status).not.toContain('is available');
+});
+
 test('a next engine discovers and caches a same-major release for offline engine status', async () => {
   const running = '2.2.0-rc.1';
   const next = '2.2.0-rc.2';

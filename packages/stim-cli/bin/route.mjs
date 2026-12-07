@@ -76,6 +76,7 @@ export function route({ args, copy, current, staged, node, failed = null, now = 
           note: `no recorded Node satisfies ${current.engines}; this command runs this copy`,
         };
   const order = copy.kind === 'store' ? 0 : (compareVersions(copy.version, current.version) ?? 0);
+  if (current.pinned && current.pinReason?.startsWith('set by stim engine use ')) return target;
   if (current.pinned) {
     const resume = `run stim engine update to resume updates${order > 0 ? ` or stim engine use ${copy.version}` : ''}`;
     return { ...target, note: `the engine is pinned at ${current.version} (${current.pinReason}); ${resume}` };

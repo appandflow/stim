@@ -91,6 +91,11 @@ describe('route', () => {
     ).toEqual({ run: 'own', note: null });
   });
 
+  it('runs the engine a person pinned with stim engine use without a note or a promotion', () => {
+    const pinReason = 'set by stim engine use /src/stim/packages/stim-cli';
+    expect(route(input({ version: '1.51.0' }, { pinned: true, pinReason }))).toEqual({ run: 'engine' });
+  });
+
   it('lets a pin beat a newer copy and names both remedies', () => {
     const decision = route(input({ version: '1.51.0' }, { pinned: true, pinReason: 'rolled back from 1.51.0' }));
     expect(decision.promote).toBeUndefined();

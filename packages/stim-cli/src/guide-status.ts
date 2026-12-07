@@ -216,7 +216,11 @@ export async function updateSuggestions(
     setting = loadConfig()?.engine?.autoUpdate;
   } catch {}
   const lines: string[] = [];
-  if (release) {
+  if (engine?.pinned && engine.pinReason?.startsWith('set by stim engine use '))
+    lines.push(
+      `The engine is pinned at ${engine.version} (${engine.pinReason}); stim engine update returns it to the ${engine.channel ?? 'latest'} channel.`,
+    );
+  else if (release) {
     const { version: latest, channel } = release;
     if (!engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@${channel}`);
     else {
