@@ -171,3 +171,29 @@ test.skipIf(process.platform === 'win32')(
     expect(installs().at(-1)).toMatch(/ fresh$/);
   },
 );
+
+test.skipIf(process.platform === 'win32')(
+  'an install marker another Stim version wrote since the record reinstalls from an empty tree',
+  async () => {
+    await testJob(app('patch 1'));
+    writeFileSync(join(root, 'area', 'dependencies'), 'another version');
+    await testJob(app('patch 1'));
+    expect(installs()).toHaveLength(2);
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a clean install keeps the node_modules files the checkout syncs',
+  async () => {
+    const files = (patch: string) => ({
+      ...app(patch),
+      'fixture/package.json': JSON.stringify({ name: 'fixture' }),
+      'fixture/node_modules/dep/index.js': 'module.exports = 1;\n',
+    });
+    await testJob(files('patch 1'));
+    await testJob(files('patch 2'));
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    expect(existsSync(join(root, 'area', 'src', 'fixture', 'node_modules', 'dep', 'index.js'))).toBe(true);
+  },
+);

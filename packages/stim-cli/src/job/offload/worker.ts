@@ -798,7 +798,10 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
   const prefix = install.dir === '.' ? '' : `${install.dir.split(sep).join('/')}/`;
   const manifests = job.manifest.filter(
-    ({ path }) => path.startsWith(prefix) && (path.endsWith('.patch') || path.split('/').at(-1) === 'package.json'),
+    ({ path }) =>
+      path.startsWith(prefix) &&
+      !`/${path}`.includes('/node_modules/') &&
+      (path.endsWith('.patch') || path.split('/').at(-1) === 'package.json'),
   );
   const inputs = createHash('sha256')
     .update(
@@ -808,24 +811,31 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
         .join('\n'),
     )
     .digest('hex');
-  let recorded: string | null = null;
+  let current = false;
   try {
-    recorded = readFileSync(record, 'utf8');
+    current = readFileSync(record, 'utf8') === `${inputs} ${readFileSync(marker, 'utf8')}`;
   } catch {}
-  const clean = existsSync(join(src, install.dir, 'node_modules')) && recorded !== inputs;
+  const clean = existsSync(join(src, install.dir, 'node_modules')) && !current;
   if (clean) {
     rmSync(record, { force: true });
-    rmSync(marker, { force: true });
+    const synced = new Set(
+      job.manifest.flatMap(({ path }) => {
+        const at = `/${path}`.indexOf('/node_modules/');
+        return at < 0 ? [] : [`/${path}`.slice(0, at)];
+      }),
+    );
     for (const dir of [
-      install.dir,
+      install.dir.split(sep).join('/'),
       ...manifests.filter(({ path }) => path.endsWith('package.json')).map(({ path }) => dirname(path)),
     ])
-      rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
+      if (!synced.has(dir === '.' ? '' : `/${dir}`))
+        rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
   } else if (reusableDependencies(job.area, job.project, lockfile)) return installed();
   note(
     'deps',
     `${clean ? 'clean ' : ''}${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`,
   );
+  rmSync(marker, { force: true });
   const child = getExecutor().spawn(command, args, {
     cwd: join(src, install.dir),
     env: { ...process.env, CI: '1' },
@@ -843,7 +853,7 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     child.on('exit', resolve);
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(record, inputs);
+  writeFileSync(record, `${inputs} ${digest}`);
   writeFileSync(marker, digest);
   installed();
 }
