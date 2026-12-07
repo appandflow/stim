@@ -92,18 +92,19 @@ export function devServerNodeLine(server: string, pinned: ProjectNodePin, runWit
 }
 
 /**
- * The refusal for a native build that runs the project's Node code here when the `node` on `PATH`, run in `root`, does
- * not fit the installed Node that exactly matches the pin in `root`, or the nearest directory above it up to `top`, as
- * `withProjectNode` finds it; null otherwise, and for a pin older than the Node Stim needs, which cannot run Stim.
+ * The warning for a native build that runs the project's Node code here when the `node` on `PATH`, run in `root`
+ * without `NODE_OPTIONS`, does not fit the installed Node that exactly matches the pin in `root`, or the nearest
+ * directory above it up to `top`, as `withProjectNode` finds it; null otherwise, and for a pin older than the Node Stim
+ * needs, which cannot run Stim.
  */
-export function nodePinBuildRefusal(
+export function nodePinBuildWarning(
   root: string,
   env: NodeJS.ProcessEnv,
   {
-    nodeVersion = (probed) => pathNodeVersion(probed, root),
+    nodeVersion = (probed) => pathNodeVersion({ ...probed, NODE_OPTIONS: undefined }, root),
     top = root,
   }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
-): { code: 'STIM_BUILD_FAILED'; message: string; remedy: string } | null {
+): string | null {
   const probe: { current: string | null } = { current: null };
   const { pinned } = withProjectNode(root, env, {
     top,
@@ -112,11 +113,7 @@ export function nodePinBuildRefusal(
   const { current } = probe;
   if (!pinned || pinned.match !== 'exact' || !current || encodeNode(pinned.version) < encodeNode(STIM_NODE_FLOOR))
     return null;
-  return {
-    code: 'STIM_BUILD_FAILED',
-    message: `Node ${current} on PATH is not Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, and the build runs the project's Node code.`,
-    remedy: `Put ${pinned.bin} first on PATH in this shell, for example with \`nvm use ${pinned.version}\`, and run the command again, through \`npx stim\` if that Node has no global Stim.`,
-  };
+  return `Node ${current} on PATH is not Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, and this build runs the project's Node code with it; if it fails, put ${pinned.bin} first on PATH (for example \`nvm use ${pinned.version}\`) and run the command again`;
 }
 
 function encodeNode(version: string): number {

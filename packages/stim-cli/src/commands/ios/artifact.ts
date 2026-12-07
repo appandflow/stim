@@ -77,7 +77,7 @@ import {
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { BuildFailureFields, FailArgs, RemoteUploadLike, WaitedForBuild } from './types.ts';
 import type { StimContext } from '@stim-cli/core';
-import { nodePinBuildRefusal } from '../../stimd/metro/project-node.ts';
+import { nodePinBuildWarning } from '../../stimd/metro/project-node.ts';
 import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const PROVIDER_SKIPPED_ON_DEVICE =
@@ -880,14 +880,24 @@ export async function acquireIosArtifact(
     return true;
   }
 
+  let nodePinChecked = false;
+  const warnNodePin = () => {
+    if (nodePinChecked || !recipe.runsProjectNode) return;
+    nodePinChecked = true;
+    const warning = nodePinBuildWarning(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (warning)
+      note(
+        chalk.yellow(
+          phaseLine('build', `${warning}, and point NODE_BINARY in .xcode.env.local beside the Podfile at it if set`),
+        ),
+      );
+  };
+
   async function prepareSource(): Promise<IosSourcePreparation> {
-    const nodeRefusal =
-      recipe.runsProjectNode && nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
-    if (nodeRefusal) {
-      const remedy = `${nodeRefusal.remedy} If .xcode.env.local beside the Podfile exports NODE_BINARY, point it at that Node too.`;
-      fail({ ...nodeRefusal, remedy, build: buildFailure });
-    }
-    await recipe.prepare(() => miss(reasonForMiss([]).reason, true));
+    await recipe.prepare(() => {
+      warnNodePin();
+      miss(reasonForMiss([]).reason, true);
+    });
     return recipe.reconcile();
   }
 
@@ -943,6 +953,7 @@ export async function acquireIosArtifact(
   }
 
   async function compileHere(offload: Candidate | null, { rekeyedBy }: IosSourcePreparation): Promise<string> {
+    warnNodePin();
     if (!offload) explainMiss(rekeyedBy);
     step('compile');
     if (offload && !offload.cacheOnly) {

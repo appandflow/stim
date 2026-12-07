@@ -42,9 +42,9 @@ again under a supported one. The tools Stim starts inherit the override.
 A React Native or Expo build runs the project's Node code with the Node on
 your shell's `PATH`. When the project pins a Node of 22.12.0 or later that is
 installed, and the `PATH` Node does not satisfy the pin, `stim ios` and
-`stim android` refuse before building. Switch that shell first, for example
-with `nvm use <version>`, and run the command again. An older pin, as above,
-is not checked.
+`stim android` print a warning before building here and continue. If the build
+then fails, switch that shell first, for example with `nvm use <version>`, and
+run the command again. An older pin, as above, is not checked.
 
 ## iOS
 

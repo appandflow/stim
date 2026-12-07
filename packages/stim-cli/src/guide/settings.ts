@@ -1627,7 +1627,8 @@ and a deps-failed or prebuild-failed reason names the pin and that Node's
 version. A change of the pinned Node's major reinstalls the dependencies.
 A React Native or Expo build keeps the Node on this shell's PATH for its local
 steps. When an installed Node matches the app's pin, found the same way, and
-the PATH Node does not, it refuses before prebuild; the remedy names that Node.
+the PATH Node does not, it prints a build warning naming that Node before
+preparing or compiling here, and continues.
 
 Load per core is the 5-minute load average divided by the CPU count; a machine's
 native builds are its Stim runs in prebuild, pods or compile on that machine, not

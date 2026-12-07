@@ -203,21 +203,21 @@ test.each([
   expect(offloadRuntime?.()).toBe(expected);
 });
 
-test('a local iOS build that runs project Node refuses before preparing when PATH has another Node than the installed pin', async () => {
+test('a local iOS build that runs project Node warns before compiling when PATH has another Node than the installed pin', async () => {
   writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
   const nvm = join(scratch, 'nvm');
   mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
   writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
   vi.stubEnv('NVM_DIR', nvm);
   runsProjectNode = true;
-  await expect(buildIosOperation(buildContext(), root, { remoteBuild: 'local' })).rejects.toMatchObject({
-    code: 'STIM_BUILD_FAILED',
-    message: expect.stringContaining('is not Node 999.0.0, which .nvmrc 999.0.0 selects'),
-  });
-  expect([preparations, compilations]).toEqual([0, 0]);
-  runsProjectNode = false;
-  await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
+  const stderr: string[] = [];
+  await buildIosOperation(
+    testContext({ signal: controller.signal, output: (_stream, text) => void stderr.push(text) }),
+    root,
+    { remoteBuild: 'local' },
+  );
   expect([preparations, compilations]).toEqual([1, 1]);
+  expect(stderr.filter((line) => line.includes('is not Node 999.0.0, which .nvmrc 999.0.0 selects'))).toHaveLength(1);
 });
 
 test('build-only preserves built-in local placement on a non-Mac host', async () => {

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { toolchainReport } from '../commands/doctor.ts';
-import { nodePinBuildRefusal, unmetNodePin, withProjectNode } from '../stimd/metro/project-node.ts';
+import { nodePinBuildWarning, unmetNodePin, withProjectNode } from '../stimd/metro/project-node.ts';
 
 describe('project Node pins', () => {
   let dir: string;
@@ -53,24 +53,27 @@ describe('project Node pins', () => {
     expect(unmetNodePin(app, {}, { top: top(), nodeVersion: () => '1.5.0' })).toBeNull();
   });
 
-  it('refuses a native build when PATH has another Node than the installed exact pin that can run Stim', () => {
+  it('warns a native build when PATH has another Node than the installed exact pin that can run Stim', () => {
     const env = { PATH: '/usr/bin' };
-    const refuse = (current: string | null) =>
-      nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => current });
+    const warn = (current: string | null) => nodePinBuildWarning(app, env, { top: top(), nodeVersion: () => current });
     writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
     nvm('v30.3.0');
-    expect(refuse('29.0.0')).toBeNull();
+    expect(warn('29.0.0')).toBeNull();
     const bin = nvm('v30.2.0');
-    expect(refuse('30.2.0')).toBeNull();
-    expect(refuse(null)).toBeNull();
-    expect(refuse('31.0.0')?.message).toContain('Node 31.0.0 on PATH is not Node 30.2.0, which .nvmrc 30.2.0 selects');
-    const refusal = refuse('29.0.0');
-    expect(refusal?.code).toBe('STIM_BUILD_FAILED');
-    expect(refusal?.remedy).toContain(`Put ${bin} first on PATH`);
-    expect(refusal?.remedy).toContain('nvm use 30.2.0');
+    expect(warn('30.2.0')).toBeNull();
+    expect(warn(null)).toBeNull();
+    expect(warn('31.0.0')).toContain('Node 31.0.0 on PATH is not Node 30.2.0, which .nvmrc 30.2.0 selects');
+    expect(warn('29.0.0')).toContain(`put ${bin} first on PATH (for example \`nvm use 30.2.0\`)`);
     writeFileSync(join(dir, 'repo', '.nvmrc'), '1.2.0\n');
     nvm('v1.2.0');
-    expect(refuse('29.0.0')).toBeNull();
+    expect(warn('29.0.0')).toBeNull();
+  });
+
+  it('reads the PATH Node without a NODE_OPTIONS preload that would break the probe', () => {
+    writeFileSync(join(dir, 'repo', '.nvmrc'), '30.2.0\n');
+    nvm('v30.2.0');
+    const env = { PATH: process.env.PATH, NODE_OPTIONS: `--require ${join(dir, 'missing-preload.cjs')}` };
+    expect(nodePinBuildWarning(app, env, { top: top() })).toContain('on PATH is not Node 30.2.0');
   });
 
   it("doctor reports the pin in a monorepo's repository root that Metro and the fingerprint use", () => {

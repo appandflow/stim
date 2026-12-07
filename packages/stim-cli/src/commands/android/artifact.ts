@@ -76,7 +76,7 @@ import {
 } from '../../integrations/android-project.ts';
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { StimContext } from '@stim-cli/core';
-import { nodePinBuildRefusal } from '../../stimd/metro/project-node.ts';
+import { nodePinBuildWarning } from '../../stimd/metro/project-node.ts';
 import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const FALLBACK_LINES = 5;
@@ -780,15 +780,19 @@ export async function acquireAndroidArtifact(
     return true;
   }
 
+  let nodePinChecked = false;
+  const warnNodePin = () => {
+    if (nodePinChecked || !recipe.runsProjectNode) return;
+    nodePinChecked = true;
+    const warning = nodePinBuildWarning(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (warning) phase('build', chalk.yellow(`${warning}, after \`./gradlew --stop\` in the Android project`));
+  };
+
   async function prepareSource(): Promise<AndroidSourcePreparation> {
-    const nodeRefusal =
-      recipe.runsProjectNode && nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
-    if (nodeRefusal) {
-      const remedy = `${nodeRefusal.remedy} If Gradle ran under the other Node, run \`./gradlew --stop\` in the Android project first.`;
-      phaseFailure = fail(nodeRefusal.code, nodeRefusal.message, remedy, { lastBuildStatus: true });
-      throw new ArtifactRefusal(phaseFailure);
-    }
-    await recipe.prepare(() => miss(reasonForMiss([]).reason, true));
+    await recipe.prepare(() => {
+      warnNodePin();
+      miss(reasonForMiss([]).reason, true);
+    });
     return recipe.reconcile();
   }
 
@@ -851,6 +855,7 @@ export async function acquireAndroidArtifact(
   }
 
   async function compileHere(offload: Candidate | null, { rekeyedBy }: AndroidSourcePreparation): Promise<string> {
+    warnNodePin();
     if (!offload) {
       explainMiss(rekeyedBy);
       step('compile');
