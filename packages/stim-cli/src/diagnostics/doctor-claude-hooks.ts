@@ -53,9 +53,10 @@ function withGroups(settings: Json, event: HookEvent, groups: unknown[]): Json {
 
 function readSettings(path: string): Json {
   if (!existsSync(path)) return {};
+  const text = readFileSync(path, 'utf-8');
   let value: unknown;
   try {
-    value = JSON.parse(readFileSync(path, 'utf-8'));
+    value = JSON.parse(text);
   } catch (error) {
     throw new Error(`${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
