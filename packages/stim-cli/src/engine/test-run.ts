@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import { basename, dirname, join } from 'node:path';
+import { gitQuiet } from '../workspace/git.ts';
 
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
 
@@ -23,13 +24,14 @@ export function packageManagerFor(cwd: string): PackageManager {
 
 /**
  * Whether the lockfiles from `cwd` up to the folder that holds `.git` are only Bun's, so a worker, which installs from
- * the nearest pnpm, Yarn or npm lockfile in that range, would install nothing.
+ * the nearest pnpm, Yarn or npm lockfile in that range, would install nothing. Gitignored lockfiles do not count: the
+ * sync to a worker leaves them out.
  */
 export function bunLockfileOnly(cwd: string): boolean {
   let bun = false;
   for (let dir = cwd; ; dir = dirname(dir)) {
     for (const [file, manager] of LOCKFILES) {
-      if (!existsSync(join(dir, file))) continue;
+      if (!existsSync(join(dir, file)) || gitQuiet(dir, ['check-ignore', '-q', '--', file]) !== null) continue;
       if (manager !== 'bun') return false;
       bun = true;
     }

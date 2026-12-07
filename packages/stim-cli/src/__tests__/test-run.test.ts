@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -328,6 +329,17 @@ test('a worker installs nothing only when every lockfile from the package up to 
   mkdirSync(pkg, { recursive: true });
   writeFileSync(join(pkg, 'bun.lock'), '');
   expect(bunLockfileOnly(pkg)).toBe(false);
+});
+
+test('a gitignored lockfile does not count, since the sync to a worker leaves it out', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'stim-test-run-'));
+  onTestFinished(() => rmSync(repo, { recursive: true, force: true }));
+  execFileSync('git', ['init', '-q', repo]);
+  writeFileSync(join(repo, '.gitignore'), 'bun.lock\n');
+  writeFileSync(join(repo, 'bun.lock'), '');
+  expect(bunLockfileOnly(repo)).toBe(false);
+  rmSync(join(repo, '.gitignore'));
+  expect(bunLockfileOnly(repo)).toBe(true);
 });
 
 test('reads the Vitest version from the nearest node_modules above the package', () => {
