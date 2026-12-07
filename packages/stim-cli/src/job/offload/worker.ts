@@ -813,20 +813,24 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     .digest('hex');
   let current = false;
   try {
-    current = readFileSync(record, 'utf8') === `${inputs} ${readFileSync(marker, 'utf8')}`;
+    current = readFileSync(record, 'utf8') === `${inputs} ${statSync(marker).mtimeMs}`;
   } catch {}
   const clean = existsSync(join(src, install.dir, 'node_modules')) && !current;
   if (clean) {
     rmSync(record, { force: true });
     const synced = new Set(
       job.manifest.flatMap(({ path }) => {
-        const at = `/${path}`.indexOf('/node_modules/');
+        const at = `/${path}/`.indexOf('/node_modules/');
         return at < 0 ? [] : [`/${path}`.slice(0, at)];
       }),
     );
+    const root = install.dir.split(sep).join('/');
     for (const dir of [
-      install.dir.split(sep).join('/'),
-      ...manifests.filter(({ path }) => path.endsWith('package.json')).map(({ path }) => dirname(path)),
+      ...manifests
+        .filter(({ path }) => path.endsWith('package.json'))
+        .map(({ path }) => dirname(path))
+        .filter((member) => member !== root),
+      root,
     ])
       if (!synced.has(dir === '.' ? '' : `/${dir}`))
         rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
@@ -853,8 +857,8 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project' | 'man
     child.on('exit', resolve);
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
-  writeFileSync(record, `${inputs} ${digest}`);
   writeFileSync(marker, digest);
+  writeFileSync(record, `${inputs} ${statSync(marker).mtimeMs}`);
   installed();
 }
 

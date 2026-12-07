@@ -1,5 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -26,17 +37,26 @@ function git(dir: string, ...args: string[]): void {
 const installs = () =>
   existsSync(join(root, 'installs.log')) ? readFileSync(join(root, 'installs.log'), 'utf8').trim().split('\n') : [];
 
-/** Runs a worker test job for `project` on `files`, as stim-server hands the worker a synced manifest. */
-async function testJob(files: Record<string, string>, project = '.', ok = true): Promise<void> {
+/** Runs a worker test job for `project` on `files` and `links`, as stim-server hands the worker a synced manifest. */
+async function testJob(
+  files: Record<string, string>,
+  project = '.',
+  ok = true,
+  links: Record<string, string> = {},
+): Promise<void> {
   const client = join(root, 'client');
   rmSync(client, { recursive: true, force: true });
   for (const [path, text] of Object.entries(files)) write(join(client, path), text);
+  for (const [path, target] of Object.entries(links)) symlinkSync(target, join(client, path));
   git(client, 'init', '-q');
   git(client, 'add', '.');
   const blobs = join(root, 'blobs');
   const manifest = await sourceManifest(client);
-  for (const { path, sha256 } of manifest)
-    write(join(blobs, sha256.slice(0, 2), sha256), readFileSync(join(client, path), 'utf8'));
+  for (const { path, sha256, kind } of manifest)
+    write(
+      join(blobs, sha256.slice(0, 2), sha256),
+      kind === 'link' ? readlinkSync(join(client, path)) : readFileSync(join(client, path), 'utf8'),
+    );
   const job = {
     area: join(root, 'area'),
     blobs,
@@ -176,7 +196,8 @@ test.skipIf(process.platform === 'win32')(
   'an install marker another Stim version wrote since the record reinstalls from an empty tree',
   async () => {
     await testJob(app('patch 1'));
-    writeFileSync(join(root, 'area', 'dependencies'), 'another version');
+    const marker = join(root, 'area', 'dependencies');
+    writeFileSync(marker, readFileSync(marker));
     await testJob(app('patch 1'));
     expect(installs()).toHaveLength(2);
     expect(installs().at(-1)).toMatch(/ fresh$/);
@@ -190,10 +211,13 @@ test.skipIf(process.platform === 'win32')(
       ...app(patch),
       'fixture/package.json': JSON.stringify({ name: 'fixture' }),
       'fixture/node_modules/dep/index.js': 'module.exports = 1;\n',
+      'linked/package.json': JSON.stringify({ name: 'linked' }),
     });
-    await testJob(files('patch 1'));
-    await testJob(files('patch 2'));
+    const links = { 'linked/node_modules': '../fixture/node_modules' };
+    await testJob(files('patch 1'), '.', true, links);
+    await testJob(files('patch 2'), '.', true, links);
     expect(installs().at(-1)).toMatch(/ fresh$/);
     expect(existsSync(join(root, 'area', 'src', 'fixture', 'node_modules', 'dep', 'index.js'))).toBe(true);
+    expect(lstatSync(join(root, 'area', 'src', 'linked', 'node_modules')).isSymbolicLink()).toBe(true);
   },
 );
