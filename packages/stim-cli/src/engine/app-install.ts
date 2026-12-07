@@ -533,7 +533,13 @@ export async function installAndroidApp(
     apkPath,
     packageName = null,
     allowUninstall = false,
-  }: { serial: string; apkPath: string; packageName?: string | null; allowUninstall?: boolean },
+  }: {
+    serial: string;
+    apkPath: string;
+    packageName?: string | null;
+    /** Uninstall and retry on a signer or versionCode conflict; `downgrade` allows it only for a versionCode one. */
+    allowUninstall?: boolean | 'downgrade';
+  },
   { exec = null }: ExecOpt = {},
 ): Promise<AndroidInstallResult> {
   const e = exec || getExecutor();
@@ -548,7 +554,7 @@ export async function installAndroidApp(
     return { ok: true, apkPath };
   } catch (err) {
     const conflict = installConflictKind(describe(err));
-    if (!conflict || !allowUninstall || !packageName) {
+    if (!conflict || !allowUninstall || (allowUninstall === 'downgrade' && conflict !== 'downgrade') || !packageName) {
       return { failed: true, code: INSTALL_ERROR, reason: `adb install failed for ${apkPath}: ${describe(err)}` };
     }
     try {

@@ -709,12 +709,18 @@ export async function acquireAndroidArtifact(
         reason = (error as Error).message;
       }
       if (unchanged && UNSIGNED_APK.test(artifactPath) && recipe.offload?.signUnsigned) {
-        const signed = await recipe.offload.signUnsigned(artifactPath);
-        if ('refusal' in signed) {
+        const dropStaging = () => {
           disownStaging?.();
           try {
             rmSync(stagingDir, { recursive: true, force: true });
           } catch {}
+        };
+        const signed = await recipe.offload.signUnsigned(artifactPath).catch((error: unknown) => {
+          if (!(error instanceof Error && 'reportCleanup' in error)) dropStaging();
+          throw error;
+        });
+        if ('refusal' in signed) {
+          dropStaging();
           throw new OffloadRefusal(
             choice.machine,
             `${signed.refusal}, which signed the ${variant} APK this machine built unsigned`,

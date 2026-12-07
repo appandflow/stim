@@ -220,7 +220,8 @@ export async function apkSigners(
       }),
     );
     return signers.length ? signers : null;
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && 'reportCleanup' in error) throw error;
     return null;
   }
 }
@@ -254,7 +255,8 @@ export async function installedApkSigners(
     const local = join(dir, 'installed.apk');
     await e.runFileAsync('adb', ['-s', serial, 'pull', path, local], { timeoutMs: DEVICE_HASH_TIMEOUT_MS, ...options });
     return await apkSigners(local, { exec: e, context, signal });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && 'reportCleanup' in error) throw error;
     return null;
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });

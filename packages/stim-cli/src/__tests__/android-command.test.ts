@@ -249,7 +249,7 @@ interface BuildArgs {
 interface InstallArgs {
   apkPath?: string | null;
   packageName?: string | null;
-  allowUninstall?: boolean;
+  allowUninstall?: boolean | 'downgrade';
   serial?: string;
 }
 interface SwapArgs {
@@ -5651,7 +5651,7 @@ describe('installing a re-signed release APK', () => {
     expect(h.calls.swapApk.length).toBe(1);
     expect(h.calls.build.length).toBe(1);
     expect(h.calls.install[0]?.apkPath).not.toContain('apk-swap');
-    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+    expect(h.calls.install[0]?.allowUninstall).toBe('downgrade');
     expect(h.stderr.join('\n')).toMatch(
       /signed with another key than .*builds the productionRelease APK with Gradle here/,
     );
@@ -5668,7 +5668,7 @@ describe('installing a re-signed release APK', () => {
     await h.run();
     expect(h.calls.build.length).toBe(0);
     expect(h.calls.install[0]?.apkPath).toContain('apk-swap');
-    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+    expect(h.calls.install[0]?.allowUninstall).toBe('downgrade');
   });
 
   test('a swapped APK whose signer conflict Stim could not see refuses at install instead of uninstalling', async () => {
@@ -5687,7 +5687,7 @@ describe('installing a re-signed release APK', () => {
     });
     const result = await h.run();
     expect(result.ok).toBe(false);
-    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+    expect(h.calls.install[0]?.allowUninstall).toBe('downgrade');
     expect(result.error?.remedy).toMatch(/Sign release builds with that key \(android\.keystore/);
   });
 
@@ -5720,7 +5720,7 @@ describe('installing a re-signed release APK', () => {
     const h = harness({ variant: 'productionRelease', recordedBuild: true, build: never('the build') });
     await h.run();
     expect(h.calls.install[0]?.apkPath).toBe(recorded);
-    expect(h.calls.install[0]?.allowUninstall).toBe(false);
+    expect(h.calls.install[0]?.allowUninstall).toBe('downgrade');
   });
 
   test('the uninstall note reaches stderr and the build log, so the lost data is never silent', async () => {

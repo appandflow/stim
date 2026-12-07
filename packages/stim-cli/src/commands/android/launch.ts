@@ -1050,7 +1050,7 @@ export async function finishAndroidRun({
         serial: target,
         apkPath: apkPath!,
         packageName: androidPackage,
-        allowUninstall: (release && !keepInstalledApp) || adopting,
+        allowUninstall: adopting || (release && (keepInstalledApp ? 'downgrade' : true)),
       });
     };
     let installed: InstallResultLike;
@@ -1399,7 +1399,7 @@ function localInstallRemedy({
   const conflict = installConflictKind(reason);
   if (!conflict) return `Check that ${serial} is still connected (\`adb devices\`) and has room for the APK.`;
   if (conflict === 'signature' && keepInstalledApp)
-    return `${packageName} on ${serial} is signed with another key than this APK. Sign release builds with that key (android.keystore and android.keystorePassword for APKs Stim re-signs, the Gradle signingConfig for APKs Gradle builds), or uninstall it first (\`adb -s ${serial} uninstall ${packageName}\`; its data goes with it), then run this command again.`;
+    return `${packageName} on ${serial} is signed with another key than this APK. Sign release builds with that key (android.keystore and android.keystorePassword for APKs Stim re-signs, the Gradle signingConfig for APKs Gradle builds; build a recorded APK again after changing it), or uninstall it first (\`adb -s ${serial} uninstall ${packageName}\`; its data goes with it), then run this command again.`;
   const rerun = useBuildCache
     ? ' Then run this command again; it installs the APK from cache without building it again.'
     : ' Then run this command again.';

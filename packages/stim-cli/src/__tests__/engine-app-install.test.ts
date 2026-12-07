@@ -13,6 +13,7 @@ import {
   androidDevClientUrl,
   debugHttpHostScript,
   deviceShellArg,
+  installAndroidApp,
   installIosApp,
   launchAndroidReleaseApp,
   launchAndroidApp,
@@ -1516,3 +1517,34 @@ describe('verifyLaunch: bundle deliveries in a workspace with device slots', () 
     expect(result.unattributed).toBeUndefined();
   });
 });
+
+test.each([
+  { conflict: 'INSTALL_FAILED_VERSION_DOWNGRADE', uninstalls: true },
+  { conflict: 'INSTALL_FAILED_UPDATE_INCOMPATIBLE', uninstalls: false },
+])(
+  'an install that may only uninstall on a downgrade keeps the app on a signer conflict: $conflict',
+  async ({ conflict, uninstalls }) => {
+    const calls: string[][] = [];
+    let installs = 0;
+    const exec = asyncMock({
+      runFile: (_file: string, args: string[]) => {
+        calls.push(args);
+        if (args.includes('install') && installs++ === 0)
+          throw new Error(`adb: failed to install: Failure [${conflict}]`);
+        if (args.includes('install') || args.includes('uninstall')) return 'Success';
+        throw new Error('fixture has no answer');
+      },
+    });
+    const result = await installAndroidApp(
+      {
+        serial: 'emulator-5554',
+        apkPath: '/missing/app.apk',
+        packageName: 'com.example.app',
+        allowUninstall: 'downgrade',
+      },
+      { exec },
+    );
+    expect(result.ok === true).toBe(uninstalls);
+    expect(calls.some((args) => args.includes('uninstall'))).toBe(uninstalls);
+  },
+);

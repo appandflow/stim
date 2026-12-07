@@ -1505,7 +1505,7 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
               root,
               buildLog,
               writer,
-              ...(release && !hostedTarget && !remoteDevice
+              ...(release && !hostedTarget && !remoteDevice && !device.adoptionPending
                 ? {
                     installedSigners: async (packageName: string, operation: StimContext | undefined) => {
                       const { serial } = await bootPromise;

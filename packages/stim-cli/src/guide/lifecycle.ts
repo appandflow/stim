@@ -3605,12 +3605,12 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   --print-certs). When they differ, the run builds the release APK with
   Gradle here instead, so the project's own signing config keeps the app and
   its data; set android.keystore to that key to reuse cached release APKs.
-  Neither a re-signed APK nor that Gradle build is installed by uninstalling:
-  a conflict that remains refuses with STIM_INSTALL_FAILED. Any other
-  Gradle-built release APK still
-  meets INSTALL_FAILED_UPDATE_INCOMPATIBLE (or a version downgrade) by
-  uninstalling the package once and retrying, printing a note -- the app's
-  data goes with it, which is why only release runs do this.
+  Neither a re-signed APK nor that Gradle build uninstalls the app on a
+  signer conflict: one that remains refuses with STIM_INSTALL_FAILED. Any
+  other Gradle-built release APK still meets INSTALL_FAILED_UPDATE_INCOMPATIBLE,
+  and any release APK a version downgrade, by uninstalling the package once
+  and retrying, printing a note -- the app's data goes with it, which is why
+  only release runs do this.
 
   Local installs only, onto an owned emulator or, with
   \`android --device\`, a connected physical device. Store signing and
