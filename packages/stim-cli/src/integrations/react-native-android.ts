@@ -297,6 +297,7 @@ function reactNativeAndroidArtifact(
   };
 
   return {
+    runsProjectNode: true,
     embedsJs: release,
     fingerprintCheck: () => fingerprintCheck,
     async identity() {

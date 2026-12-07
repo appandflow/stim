@@ -37,6 +37,8 @@ let failBuild: boolean;
 let cancelCompile: boolean;
 let cancelMaterialize: boolean;
 let temporaryCopies: string[];
+let preparations: number;
+let runsProjectNode: boolean;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'stim-android-build-'));
@@ -46,6 +48,8 @@ beforeEach(() => {
   vi.stubEnv('STIM_BUILD_CACHE', join(scratch, 'cache'));
   writeFileSync(join(root, 'Main.kt'), 'initial source');
   compilations = 0;
+  preparations = 0;
+  runsProjectNode = false;
   failBuild = false;
   cancelCompile = false;
   cancelMaterialize = false;
@@ -75,7 +79,10 @@ beforeEach(() => {
       return {
         identity: async () => identity,
         cache: () => filesystemBuildCapability(),
-        prepare: async () => {},
+        ...(runsProjectNode ? { runsProjectNode: true as const } : {}),
+        prepare: async () => {
+          preparations++;
+        },
         reconcile: async () => ({ identity, rekeyedBy: [], cacheRefusal: null }),
         validate: async () => identity,
         materialize: async (_key, cached) => {
@@ -127,6 +134,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(scratch, { recursive: true, force: true });
+});
+
+test('a local Android build that runs project Node refuses before preparing when PATH has an older Node than the installed pin', async () => {
+  writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
+  const nvm = join(scratch, 'nvm');
+  mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
+  writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
+  vi.stubEnv('NVM_DIR', nvm);
+  runsProjectNode = true;
+  await expect(buildAndroidOperation(buildContext(), root, { remoteBuild: 'local' })).rejects.toMatchObject({
+    code: 'STIM_BUILD_FAILED',
+    message: expect.stringContaining('is older than Node 999.0.0, which .nvmrc 999.0.0 selects'),
+  });
+  expect([preparations, compilations]).toEqual([0, 0]);
+  runsProjectNode = false;
+  await buildAndroidOperation(buildContext(), root, { remoteBuild: 'local' });
+  expect([preparations, compilations]).toEqual([1, 1]);
 });
 
 test('a failed compiler releases the build claim so recovery works without stopping the existing runtime', async () => {

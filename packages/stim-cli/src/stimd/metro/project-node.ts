@@ -87,9 +87,8 @@ export function devServerNodeLine(server: string, pinned: ProjectNodePin, runWit
 }
 
 /**
- * The refusal for a local native build whose `PATH` Node does not fit the installed Node that `root`, or the nearest
- * directory above it up to `top`, pins, as `withProjectNode` decides; null when the pin is missing, not installed, or
- * already met.
+ * The refusal for a local native build whose `PATH` Node is older than the installed Node that exactly matches the pin
+ * in `root`, or the nearest directory above it up to `top`, as `withProjectNode` finds it; null otherwise.
  */
 export function nodePinBuildRefusal(
   root: string,
@@ -99,15 +98,20 @@ export function nodePinBuildRefusal(
     top = root,
   }: { nodeVersion?: (env: NodeJS.ProcessEnv) => string | null; top?: string } = {},
 ): { code: 'STIM_BUILD_FAILED'; message: string; remedy: string } | null {
-  let current: string | null = null;
+  const probe: { current: string | null } = { current: null };
   const { pinned } = withProjectNode(root, env, {
     top,
-    nodeVersion: (probed) => (current = nodeVersion(probed)),
+    nodeVersion: (probed) => (probe.current = nodeVersion(probed)),
   });
-  if (!pinned) return null;
+  const { current } = probe;
+  if (!pinned || pinned.match !== 'exact' || !current || encodeNode(current) >= encodeNode(pinned.version)) return null;
   return {
     code: 'STIM_BUILD_FAILED',
-    message: `Node ${current ?? 'unknown'} on PATH does not satisfy ${pinned.pin} ${pinned.spec}, so the native build would run the project's Node code on it.`,
-    remedy: `Put the pinned Node first on PATH and run the command again in that same shell, for example \`nvm use ${pinned.version} && <command>\` (Node ${pinned.version} is installed for ${pinned.pin} ${pinned.spec}).`,
+    message: `Node ${current} on PATH is older than Node ${pinned.version}, which ${pinned.pin} ${pinned.spec} selects, so the native build would run the project's Node code on it.`,
+    remedy: `Put ${pinned.bin} first on PATH in this shell, for example with \`nvm use ${pinned.version}\`, and run the command again.`,
   };
+}
+
+function encodeNode(version: string): number {
+  return version.split('.', 3).reduce((sum, part) => sum * 1000 + parseInt(part, 10), 0);
 }

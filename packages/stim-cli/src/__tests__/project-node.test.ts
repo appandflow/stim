@@ -53,14 +53,20 @@ describe('project Node pins', () => {
     expect(unmetNodePin(app, {}, { top: top(), nodeVersion: () => '1.5.0' })).toBeNull();
   });
 
-  it('refuses a native build only when the pinned Node is installed and the PATH Node does not fit it', () => {
+  it('refuses a native build only when PATH has an older Node than the installed exact pin', () => {
     const env = { PATH: '/usr/bin' };
-    expect(nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '2.0.0' })).toBeNull();
-    nvm('v1.2.0');
-    expect(nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '1.2.0' })).toBeNull();
-    const refusal = nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => '2.0.0' });
+    const refuse = (current: string | null) =>
+      nodePinBuildRefusal(app, env, { top: top(), nodeVersion: () => current });
+    nvm('v1.3.0');
+    expect(refuse('1.0.0')).toBeNull();
+    const bin = nvm('v1.2.0');
+    expect(refuse('1.2.0')).toBeNull();
+    expect(refuse('2.0.0')).toBeNull();
+    expect(refuse(null)).toBeNull();
+    const refusal = refuse('1.1.9');
     expect(refusal?.code).toBe('STIM_BUILD_FAILED');
-    expect(refusal?.message).toContain('Node 2.0.0 on PATH does not satisfy .nvmrc 1.2.0');
+    expect(refusal?.message).toContain('Node 1.1.9 on PATH is older than Node 1.2.0, which .nvmrc 1.2.0 selects');
+    expect(refusal?.remedy).toContain(`Put ${bin} first on PATH`);
     expect(refusal?.remedy).toContain('nvm use 1.2.0');
   });
 

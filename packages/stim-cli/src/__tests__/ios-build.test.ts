@@ -41,6 +41,8 @@ let copies: string[];
 let projectBundleId: string | null;
 let linkedApp: boolean;
 let offloadRuntime: (() => string | null) | undefined;
+let preparations: number;
+let runsProjectNode: boolean;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'stim-ios-build-'));
@@ -51,6 +53,8 @@ beforeEach(() => {
   writeFileSync(join(root, 'Main.swift'), 'original');
   writeFileSync(join(root, '.stim.json'), JSON.stringify({ optimizations: { releaseBundleSwap: false } }));
   compilations = 0;
+  preparations = 0;
+  runsProjectNode = false;
   failBuild = false;
   cancelBuild = false;
   copies = [];
@@ -91,7 +95,10 @@ beforeEach(() => {
       return {
         identity: async () => identity,
         cache: () => filesystemBuildCapability(),
-        prepare: async () => {},
+        ...(runsProjectNode ? { runsProjectNode: true as const } : {}),
+        prepare: async () => {
+          preparations++;
+        },
         reconcile: async () => ({ identity, rekeyedBy: [], mutationLabel: '' }),
         validate: async () => identity,
         validateExternal: () => {},
@@ -194,6 +201,23 @@ test.each([
   });
   await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
   expect(offloadRuntime?.()).toBe(expected);
+});
+
+test('a local iOS build that runs project Node refuses before preparing when PATH has an older Node than the installed pin', async () => {
+  writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
+  const nvm = join(scratch, 'nvm');
+  mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
+  writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
+  vi.stubEnv('NVM_DIR', nvm);
+  runsProjectNode = true;
+  await expect(buildIosOperation(buildContext(), root, { remoteBuild: 'local' })).rejects.toMatchObject({
+    code: 'STIM_BUILD_FAILED',
+    message: expect.stringContaining('is older than Node 999.0.0, which .nvmrc 999.0.0 selects'),
+  });
+  expect([preparations, compilations]).toEqual([0, 0]);
+  runsProjectNode = false;
+  await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
+  expect([preparations, compilations]).toEqual([1, 1]);
 });
 
 test('build-only preserves built-in local placement on a non-Mac host', async () => {

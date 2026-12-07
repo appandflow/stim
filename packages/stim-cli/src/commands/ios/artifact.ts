@@ -484,6 +484,12 @@ export async function acquireIosArtifact(
   async function takeBuildSlot(): Promise<void> {
     requireLocalBuild(buildMachine);
     if (hostRefusal) fail({ ...hostRefusal, build: buildFailure });
+    const nodeRefusal =
+      recipe.runsProjectNode && nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (nodeRefusal) {
+      const remedy = `${nodeRefusal.remedy} If ios/.xcode.env.local exports NODE_BINARY, point it at that Node too.`;
+      fail({ ...nodeRefusal, remedy, build: buildFailure });
+    }
     await recipe.beforeLocalBuild?.();
     if (!maxBuilds) return;
     try {
@@ -956,8 +962,6 @@ export async function acquireIosArtifact(
       });
     }
     requireLocalBuild(buildMachine);
-    const nodeRefusal = nodePinBuildRefusal(root, context.env, { top: repositoryRoot(root) ?? root });
-    if (nodeRefusal) fail({ ...nodeRefusal, build: buildFailure });
     builtOn = 'here';
     buildFailure = { ...buildFailure, builtOn };
     const tool = recipe.buildTool ?? 'xcodebuild';

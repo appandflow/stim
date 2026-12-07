@@ -34,6 +34,8 @@ export interface AndroidSourcePreparation {
 export interface AndroidArtifactRecipe {
   /** The APK carries its builder's JS bundle, so a copy built elsewhere is never installed as-is. */
   embedsJs?: boolean;
+  /** The local build runs the project's own Node code on the `node` first on `PATH`. */
+  runsProjectNode?: true;
   /** What compiles the APK, as the build phase names it. Gradle when absent. */
   compiler?: string;
   providerCache?(provider: CacheProvider): BuildCacheCapability | undefined;

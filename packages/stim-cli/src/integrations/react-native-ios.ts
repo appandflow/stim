@@ -325,6 +325,7 @@ function reactNativeIosArtifact(
     return installableCachedApp(artifactPath);
   };
   return {
+    runsProjectNode: true,
     async identity() {
       try {
         const computed = await d.fingerprintForBuild(root, fpTarget, {
