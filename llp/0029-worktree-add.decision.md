@@ -329,6 +329,41 @@ four calls at a time. On a checkout of 19,021 tracked files the step adds about
 0.74 s for them alone. On this repository, 3,811 tracked files, it adds about
 0.2 s.
 
+## Git LFS files share their objects
+
+A file with `filter=lfs` is removed before the refresh like any filtered file,
+so the reset writes it in full through the smudge filter. After the reset and
+`git clean`, the command runs `git lfs dedup`, which replaces each such file
+with a clone of its object in `lfs/objects` of the common git directory and
+gives it back the mode the reset wrote. Then it refreshes the index again
+under the same options as the first refresh. A clone is a new inode with the
+object's times, and without the refresh the next `git status` would run the
+clean filter over every LFS file.
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on
+[#6598](https://github.com/appandflow/stim/issues/6598), choosing: after the
+reset, replace each LFS file with a clone of its object, like `git lfs dedup`,
+limited to `filter=lfs` with no LFS extensions.
+
+The object is what the smudge filter writes from, so the file stays what a
+checkout writes, with one exception: `git lfs dedup` reads no attribute and
+not the file. It clones over every pointer of `HEAD` whose object is present,
+including a pointer committed at a path without `filter=lfs`, and a path whose
+smudge wrote the pointer because smudging is skipped or the path is excluded
+from fetching. So it runs only when `git lfs ls-files --json` shows, for
+every pointer whose object is present, a path with `filter=lfs` (read with
+`--attr-source=HEAD`) whose file has the object's size, and, under 1,024
+bytes, a file that is not a pointer. Otherwise every file stays as the reset
+wrote it. `git lfs dedup` refuses on its own while an LFS extension is
+configured, because the object is then not the file. A refusal or any other
+failure of the two `git lfs` commands leaves the worktree as the reset wrote
+it and the command goes on. An interruption still ends it.
+
+Costs: the smudge still writes every LFS file once, so the reset needs the
+free space for a moment, and the second refresh reads each LFS file through
+the clean filter. A repository with no `filter=lfs` path runs no `git lfs`
+command. Other filters, such as git-crypt, keep the plain behaviour.
+
 ## A doctor run counts for the repository
 
 A linked worktree takes `stim doctor`'s record from the same folder of the

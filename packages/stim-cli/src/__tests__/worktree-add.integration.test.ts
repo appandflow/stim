@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -1327,3 +1328,79 @@ test('addWorktree creates the warmed worktree and returns its path', async () =>
   expect(readFileSync(join(result.path, 'node_modules/pkg/index.js'), 'utf-8')).toBe('package\n');
   await expect(stim.addWorktree({ path: '' })).rejects.toMatchObject({ code: 'STIM_BAD_ARG' });
 }, 60_000);
+
+const gitLfs = (() => {
+  try {
+    execFileSync('git', ['lfs', 'version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+/** Commits `assets.bin` as a Git LFS file of the source checkout and returns the path of its object. */
+function commitLfsFile(): string {
+  git(root, 'lfs', 'install', '--local');
+  write(root, '.gitattributes', '*.bin filter=lfs diff=lfs merge=lfs -text\n');
+  const bytes = randomBytes(200_000);
+  writeFileSync(join(root, 'assets.bin'), bytes);
+  git(root, 'add', '.gitattributes', 'assets.bin');
+  git(root, 'commit', '-qm', 'lfs');
+  const oid = createHash('sha256').update(bytes).digest('hex');
+  return join(root, '.git/lfs/objects', oid.slice(0, 2), oid.slice(2, 4), oid);
+}
+
+test.skipIf(!gitLfs)(
+  'a Git LFS file of the new worktree is a clone of its object and the worktree is what git worktree add writes',
+  async () => {
+    const object = commitLfsFile();
+    const longAgo = new Date('2020-01-01');
+    utimesSync(object, longAgo, longAgo);
+
+    const added = await run(addOp, root, ['-b', 'added', '../added']);
+
+    expect(added.code).toBe(0);
+    expect(added.stderr).toContain(clones ? cloned : checkedOut);
+    expect(readFileSync(join(base, 'added/assets.bin'))).toEqual(readFileSync(object));
+    // clonefile(2) keeps the source's modification time; FICLONE on Linux writes into a new file, which does not.
+    if (clones && process.platform === 'darwin')
+      expect(lstatSync(join(base, 'added/assets.bin')).mtimeMs).toBe(longAgo.getTime());
+    expect(git(join(base, 'added'), 'status', '--porcelain')).toBe('');
+    expect(tree(join(base, 'added'))).toEqual(tree(await plain('plain')));
+  },
+  60_000,
+);
+
+describe.skipIf(!gitLfs)('a pointer a checkout writes stays a pointer', () => {
+  test.each([
+    [
+      'a skipped smudge',
+      () => {
+        git(root, 'config', 'filter.lfs.smudge', 'git-lfs smudge --skip -- %f');
+        git(root, 'config', 'filter.lfs.process', 'git-lfs filter-process --skip');
+      },
+    ],
+    [
+      'an LFS pointer committed where no filter=lfs applies',
+      () => {
+        write(root, 'pointer.txt', git(root, 'lfs', 'pointer', '--file=assets.bin'));
+        git(root, 'add', 'pointer.txt');
+        git(root, 'commit', '-qm', 'pointer');
+      },
+    ],
+  ])(
+    '%s',
+    async (_name, prepare) => {
+      commitLfsFile();
+      prepare();
+
+      const added = await run(addOp, root, ['-b', 'added', '../added']);
+
+      expect(added.code).toBe(0);
+      expect(added.stderr).toContain(clones ? cloned : checkedOut);
+      expect(git(join(base, 'added'), 'status', '--porcelain')).toBe('');
+      expect(tree(join(base, 'added'))).toEqual(tree(await plain('plain')));
+    },
+    60_000,
+  );
+});
