@@ -58,10 +58,10 @@ final class BuildMachinesModel {
   private let request: @MainActor (String, [String: JSONValue]) async throws -> JSONValue
   private let readLocalStim: @MainActor () async -> LocalStim?
   private let now: () -> Date
-  private let machineAccess: @MainActor (String, Bool) async throws -> DoctorReport
+  private let machineAccess: @MainActor (String, Bool, Bool) async throws -> DoctorReport
   private let androidDoctor: @MainActor (String) async throws -> DoctorReport
   private let serverVersion: @MainActor (String, Int) async -> String?
-  private let remoteListing: @MainActor () async throws -> RemoteMachineListing
+  private let remoteListing: @MainActor (Bool) async throws -> RemoteMachineListing
   private let pollInterval: Duration
   private let unreachableLimit: Duration
 
@@ -69,18 +69,19 @@ final class BuildMachinesModel {
     environment: Task<[String: String], Never>, settings: MachineSettingsStore, statsReader: StatsReader,
     pollInterval: Duration = .seconds(2), unreachableLimit: Duration = .seconds(300),
     now: @escaping () -> Date = Date.init,
-    machineAccess: (@MainActor (String, Bool) async throws -> DoctorReport)? = nil,
+    machineAccess: (@MainActor (String, Bool, Bool) async throws -> DoctorReport)? = nil,
     androidDoctor: (@MainActor (String) async throws -> DoctorReport)? = nil,
     serverVersion: @escaping @MainActor (String, Int) async -> String? = { await Tailnet.health(dnsName: $0, port: $1)?.version },
     localStim: @escaping @MainActor () async -> LocalStim? = BuildMachinesModel.currentLocalStim,
     request: @escaping @MainActor (String, [String: JSONValue]) async throws -> JSONValue = BuildMachinesModel.localRequest,
-    remoteListing: (@MainActor () async throws -> RemoteMachineListing)? = nil
+    remoteListing: (@MainActor (Bool) async throws -> RemoteMachineListing)? = nil
   ) {
     self.environment = environment
     self.remoteListing =
-      remoteListing ?? {
+      remoteListing ?? { fresh in
         try await readRemoteMachines(
-          stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection)
+          stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection,
+          fresh: fresh)
       }
     self.settings = settings
     self.statsReader = statsReader
@@ -90,13 +91,13 @@ final class BuildMachinesModel {
     self.readLocalStim = localStim
     self.now = now
     let reader = MachineAccessReader(environment: environment) { ServerSession.shared.statsConnection }
-    self.machineAccess = machineAccess ?? { try await reader.report(cwd: $0, ask: $1) }
+    self.machineAccess = machineAccess ?? { try await reader.report(cwd: $0, ask: $1, fresh: $2) }
     self.serverVersion = serverVersion
     self.androidDoctor =
       androidDoctor ?? { cwd in
         try await readPlatformDoctor(
           stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection,
-          cwd: cwd, platform: "android")
+          cwd: cwd, platform: "android", fresh: false)
       }
   }
 
@@ -194,7 +195,7 @@ final class BuildMachinesModel {
         break
       }
     }
-    await refreshStatuses(checkout: checkout, ask: false)
+    await refreshStatuses(checkout: checkout, ask: false, fresh: true)
   }
 
   private func updateAutomatically(_ statuses: [BuildMachineStatus], checkout: String?) {
@@ -250,7 +251,7 @@ final class BuildMachinesModel {
         entries: entries, checkout: checkout, last: lastMachineCheck, identity: identity, now: now()))
     guard due else { return }
     lastMachineCheck = BuildMachineCheck(at: now(), identity: identity, entries: entries ?? [])
-    await refreshStatuses(checkout: checkout, ask: false)
+    await refreshStatuses(checkout: checkout, ask: false, fresh: false)
     if localMissing { lastMachineCheck = nil }
   }
 
@@ -298,7 +299,7 @@ final class BuildMachinesModel {
   func refreshHostingMachines(checkout: String) async {
     guard statusRefreshes[checkout] == nil else { return }
     if let checkedAt = hostingCheckedAt[checkout], now().timeIntervalSince(checkedAt) <= 300 { return }
-    await refreshStatuses(checkout: checkout, ask: false)
+    await refreshStatuses(checkout: checkout, ask: false, fresh: false)
   }
 
   func refreshHostingMachinesWaiting(checkout: String) async {
@@ -315,7 +316,7 @@ final class BuildMachinesModel {
   func refresh(checkout: String?) async {
     await settings.refresh()
     async let placements: Void = (entries ?? []).isEmpty ? () : refreshPlacements()
-    await refreshStatuses(checkout: checkout, ask: false)
+    await refreshStatuses(checkout: checkout, ask: false, fresh: false)
     await placements
   }
 
@@ -336,19 +337,20 @@ final class BuildMachinesModel {
   }
 
   /// The listing runs after doctor, never beside it: both take the device-host inspection claim, and the one that
-  /// loses it reports every hosting machine as busy.
-  func load(checkout: String?) async {
+  /// loses it reports every hosting machine as busy. `fresh` asks the server to read both again, for a retry or after
+  /// an action; without it the server answers with reports under a minute old.
+  func load(checkout: String?, fresh: Bool) async {
     async let settingsRead: Void = settings.refresh()
     await checkTailscale()
     await settingsRead
-    await refreshStatuses(checkout: checkout, ask: false)
-    await refreshListing()
+    await refreshStatuses(checkout: checkout, ask: false, fresh: fresh)
+    await refreshListing(fresh: fresh)
   }
 
-  private func refreshListing() async {
+  private func refreshListing(fresh: Bool) async {
     runs += 1
     defer { runs -= 1 }
-    guard let listed = try? await remoteListing(), !Task.isCancelled else { return }
+    guard let listed = try? await remoteListing(fresh), !Task.isCancelled else { return }
     listing = listed
   }
 
@@ -359,17 +361,17 @@ final class BuildMachinesModel {
     tailscaleRunning = reachability != .tailscaleMissing && reachability != .tailscaleStopped
   }
 
-  func refreshStatuses(checkout: String?, ask: Bool) async {
+  func refreshStatuses(checkout: String?, ask: Bool, fresh: Bool) async {
     guard let checkout else { return }
     if let pending = statusRefreshes[checkout] {
       let started = refreshedEntries[checkout]
       await pending.value
-      if ask || started != entries { await refreshStatuses(checkout: checkout, ask: ask) }
+      if ask || fresh || started != entries { await refreshStatuses(checkout: checkout, ask: ask, fresh: fresh) }
       return
     }
     refreshedEntries[checkout] = entries
     let task = Task {
-      await fetchStatuses(checkout: checkout, ask: ask)
+      await fetchStatuses(checkout: checkout, ask: ask, fresh: fresh)
       hostingCheckedAt[checkout] = now()
       statusRefreshes[checkout] = nil
     }
@@ -377,12 +379,12 @@ final class BuildMachinesModel {
     await task.value
   }
 
-  private func fetchStatuses(checkout: String, ask: Bool) async {
+  private func fetchStatuses(checkout: String, ask: Bool, fresh: Bool) async {
     runs += 1
     defer { runs -= 1 }
     localMissing = false
-    var result = await Result.awaiting { try await machineAccess(checkout, ask) }
-    if ask, case .success(let asked) = result, let refreshed = try? await machineAccess(checkout, false) {
+    var result = await Result.awaiting { try await machineAccess(checkout, ask, fresh) }
+    if ask, case .success(let asked) = result, let refreshed = try? await machineAccess(checkout, false, true) {
       result = .success(asked.refreshingApproved(from: refreshed))
     }
     guard !Task.isCancelled else { return }
@@ -472,7 +474,7 @@ final class BuildMachinesModel {
   func ask(_ entry: String, checkout: String?) async {
     working = entry
     progress = "Asking \(entry)\u{2026}"
-    await refreshStatuses(checkout: checkout, ask: true)
+    await refreshStatuses(checkout: checkout, ask: true, fresh: true)
     working = nil
     progress = nil
   }
@@ -503,8 +505,8 @@ final class BuildMachinesModel {
     case .success(.written):
       writeFailure = nil
       let others = checks.keys.filter { $0 != checkout }
-      await refreshStatuses(checkout: checkout, ask: ask)
-      for other in others { await refreshStatuses(checkout: other, ask: false) }
+      await refreshStatuses(checkout: checkout, ask: ask, fresh: true)
+      for other in others { await refreshStatuses(checkout: other, ask: false, fresh: true) }
     case .success(.refused(let refusal)):
       writeFailure = [refusal.message, refusal.remedy].compactMap { $0 }.joined(separator: " ")
     case .failure(let error): writeFailure = error.localizedDescription
