@@ -2268,7 +2268,7 @@ describe('the pressure ladder', () => {
         outcome: 'kept',
         bytes: 0,
         detail: expect.stringMatching(
-          endsWith(`; Stim only reports it (when no Exact build runs): rm -rf ${shellQuoted(exact)}`),
+          endsWith(`; Stim only reports it; clear it (when no Exact build runs) with: rm -rf ${shellQuoted(exact)}`),
         ),
       }),
       expect.objectContaining({
@@ -2276,7 +2276,9 @@ describe('the pressure ladder', () => {
         target: `Fixture's shared cache (${fixture})`,
         outcome: 'kept',
         detail: expect.stringMatching(
-          endsWith(`; Stim only reports it (when no Fixture build runs): rm -rf ${shellQuoted(fixture)}`),
+          endsWith(
+            `; Stim only reports it; clear it (when no Fixture build runs) with: rm -rf ${shellQuoted(fixture)}`,
+          ),
         ),
       }),
     ]);
