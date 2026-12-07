@@ -120,7 +120,6 @@ export async function finishHostedIosRun({
     });
   }
   await d.writeHostedIos(root, slot, run.placement);
-  await d.upsertProject(root, { bundleId });
   await d.writeWorkspaceLaunch(
     root,
     'ios',
@@ -134,6 +133,7 @@ export async function finishHostedIosRun({
     },
     slot,
   );
+  await d.upsertProject(root, (existing) => (existing.bundleId ? {} : { bundleId }));
   let launched: true | 'unverified' | 'bundling' = run.launched;
   let launchWarning: string | undefined;
   let unattributed = false;

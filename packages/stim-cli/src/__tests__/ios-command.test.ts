@@ -9919,8 +9919,11 @@ describe('iOS placement on a hosting Mac', () => {
       expect(queryLogs({ dir: logsDir, slot, errorsOnly: true }).map((r) => r.msg)).toEqual(['after']);
   });
 
-  test('a hosted run records the built app bundle id when the project cannot name it', async () => {
-    reserve();
+  test.each([
+    ['records the built app bundle id when none is recorded', undefined, 'com.example.app'],
+    ['keeps the bundle id a local run recorded', 'com.example.local', 'com.example.local'],
+  ])('a hosted run of a project that cannot name its id %s', async (_, recorded, expected) => {
+    upsertProject(root, { metroPort: 8082, ...(recorded ? { bundleId: recorded } : {}) });
     const { exitCode } = await run(
       { remote: 'mini', json: true },
       {
@@ -9938,7 +9941,7 @@ describe('iOS placement on a hosting Mac', () => {
       },
     );
     expect(exitCode).toBe(null);
-    expect(getProject(root)?.bundleId).toBe('com.example.app');
+    expect(getProject(root)?.bundleId).toBe(expected);
   });
 
   test('a hosted placement that fails after the device is ready still leaves the launch marker', async () => {
