@@ -61,6 +61,7 @@ struct PairedSettingsSection: View {
         if value != nil, access?.canControl == true {
           Button("Reset") { write(field, nil) }
             .buttonStyle(.stim())
+            .disabled(model.writing.contains(field.key))
             .help("stim settings unset \(field.key) --remote \(name)")
         }
       }
