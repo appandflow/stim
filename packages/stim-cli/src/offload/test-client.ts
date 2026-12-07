@@ -26,8 +26,9 @@ import {
 import { testSyncPlan } from './signing-files.ts';
 
 /**
- * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested` and `services` are why a run must
- * stay here: it runs inside another stim test run, or its workspace runs services whose env only this machine has.
+ * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested`, `services`
+ * and `bun` are why a run must stay here: it runs inside another stim test run, its workspace runs services whose env
+ * only this machine has, or its Bun dependencies would not be installed on the worker.
  * `saturation` is why this machine counts as loaded, or null; only `auto` reads it.
  */
 export function testPlacement({
@@ -35,12 +36,14 @@ export function testPlacement({
   source,
   nested,
   services,
+  bun,
   saturation,
 }: {
   selected: string;
   source: string;
   nested: boolean;
   services: boolean;
+  bun: boolean;
   saturation: string | null;
 }):
   | { where: 'local'; note: string | null }
@@ -53,7 +56,9 @@ export function testPlacement({
     ? 'it runs inside another stim test run'
     : services
       ? "this workspace's services give it env only this machine has"
-      : null;
+      : bun
+        ? "a worker installs npm, pnpm and Yarn dependencies, not Bun's"
+        : null;
   if (here)
     return forced
       ? { where: 'refused', message: `${source} ${selected} cannot run this test elsewhere: ${here}` }
@@ -226,7 +231,15 @@ async function runOn(
   const signal = reportSignal(context);
   let synced: Awaited<ReturnType<typeof syncSource>>;
   try {
-    synced = await syncSource(connection, identity, () => {}, undefined, signal, [], testSyncPlan);
+    synced = await syncSource(
+      connection,
+      identity,
+      () => note(`syncing the checkout to ${machine}`),
+      undefined,
+      signal,
+      [],
+      testSyncPlan,
+    );
   } catch (error) {
     return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}` };
   }

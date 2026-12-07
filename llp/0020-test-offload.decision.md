@@ -201,7 +201,10 @@ only when its client loses the approval of that job's kind. The job answers
 `build.sync` and `test.offer`, `test.start` and `test.cancel`. It syncs the
 checkout the way a build does, tracked and untracked files without gitignored
 ones and without signing files, into an area under the test record's own
-folder in `server.workerRoot`. It takes one of the worker's own test slots and
+folder in `server.workerRoot`. A synced file that holds an Android signing
+password, which no filename rule leaves out, refuses the sync as a release
+build's does, so the run comes back here. A Bun project stays here, since the
+worker's install reads only npm, pnpm and Yarn lockfiles. It takes one of the worker's own test slots and
 the area's exclusive claim, installs dependencies with the build's
 frozen-lockfile install, sizes the runner to the worker the way a local run
 is sized, and runs the whole command in the worker's process group. Its
@@ -210,7 +213,9 @@ stdout and stderr stream back as `test.output` events and its exit status as
 released only once that group is empty. `busy.tests` in `/health` counts these
 runs. The areas of an approved test record age out with build areas, and
 revoking or replacing the record removes its folder the way a build
-revocation does: the registry records its id with the dropped build ids.
+revocation does: the registry records its id with the dropped build ids. A
+worker that never approved builds has no `build-clients.json`; a registry
+that is missing counts as naming no client when the other one is there.
 
 A run the worker refused before the command started falls back here as
 above; once the command started, the client never runs it again here. A lost

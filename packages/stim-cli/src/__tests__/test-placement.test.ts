@@ -28,6 +28,11 @@ test.each([
     { where: 'local', note: expect.stringContaining('services') },
   ],
   [
+    'a Bun project stays here under remote',
+    { selected: 'remote', bun: true },
+    { where: 'local', note: expect.stringContaining('Bun') },
+  ],
+  [
     'a nested run under remote-only is refused',
     { selected: 'remote-only', nested: true },
     { where: 'refused', message: expect.stringContaining('another stim test run') },
@@ -38,7 +43,7 @@ test.each([
     { where: 'refused', message: expect.stringContaining('test.remote mini') },
   ],
 ] as const)('%s', (_name, input, expected) => {
-  expect(testPlacement({ source: '--remote', nested: false, services: false, saturation: null, ...input })).toEqual(
-    expected,
-  );
+  expect(
+    testPlacement({ source: '--remote', nested: false, services: false, bun: false, saturation: null, ...input }),
+  ).toEqual(expected);
 });
