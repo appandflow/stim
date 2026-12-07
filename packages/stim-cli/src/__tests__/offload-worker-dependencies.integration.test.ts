@@ -1,0 +1,125 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { Readable } from 'node:stream';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { runOffloadWorker } from '../job/offload/worker.ts';
+import { sourceManifest } from '../offload/native-source.ts';
+
+let root: string;
+const saved = { ...process.env };
+const stdin = Object.getOwnPropertyDescriptor(process, 'stdin');
+
+function write(path: string, text: string, mode = 0o644): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, text);
+  chmodSync(path, mode);
+}
+
+function git(dir: string, ...args: string[]): void {
+  execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+}
+
+/** The installs the fake yarn ran, each as `<install folder> <whether node_modules was there>`. */
+const installs = () =>
+  existsSync(join(root, 'installs.log')) ? readFileSync(join(root, 'installs.log'), 'utf8').trim().split('\n') : [];
+
+/** Runs a worker test job for `project` on `files`, as stim-server hands the worker a synced manifest. */
+async function testJob(files: Record<string, string>, project = '.'): Promise<void> {
+  const client = join(root, 'client');
+  rmSync(client, { recursive: true, force: true });
+  for (const [path, text] of Object.entries(files)) write(join(client, path), text);
+  git(client, 'init', '-q');
+  git(client, 'add', '.');
+  const blobs = join(root, 'blobs');
+  const manifest = await sourceManifest(client);
+  for (const { path, sha256 } of manifest)
+    write(join(blobs, sha256.slice(0, 2), sha256), readFileSync(join(client, path), 'utf8'));
+  const job = {
+    area: join(root, 'area'),
+    blobs,
+    manifest,
+    dir: project,
+    argv: [process.execPath, '-e', ''],
+    script: null,
+    manager: 'yarn',
+    extra: [],
+    cores: 1,
+    slots: 1,
+    fixed: 1,
+  };
+  mkdirSync(job.area, { recursive: true });
+  Object.defineProperty(process, 'stdin', {
+    value: Readable.from([Buffer.from(JSON.stringify(job))]),
+    configurable: true,
+  });
+  const lines: string[] = [];
+  const spy = vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+    lines.push(String(chunk));
+    return true;
+  });
+  await runOffloadWorker('test');
+  spy.mockRestore();
+  const result = lines.map((line) => JSON.parse(line)).find((each) => each.type === 'result');
+  expect(result).toMatchObject({ ok: true });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'stim-worker-deps-'));
+  write(
+    join(root, 'bin', 'yarn'),
+    `#!/bin/sh\n[ -d node_modules ] && had=kept || had=fresh\necho "$PWD $had" >> ${JSON.stringify(join(root, 'installs.log'))}\nmkdir -p node_modules\n`,
+    0o755,
+  );
+  process.env.PATH = `${join(root, 'bin')}${delimiter}${process.env.PATH}`;
+  process.env.STIM_HOME = join(root, 'stim-home');
+});
+
+afterEach(() => {
+  for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+  Object.assign(process.env, saved);
+  if (stdin) Object.defineProperty(process, 'stdin', stdin);
+  vi.restoreAllMocks();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const app = (patch: string | null, lock = 'lock 1') => ({
+  'yarn.lock': lock,
+  'package.json': JSON.stringify({ name: 'app', scripts: { postinstall: 'patch-package' } }),
+  ...(patch === null ? {} : { 'patches/dep+1.0.0.patch': patch }),
+});
+
+test.skipIf(process.platform === 'win32')(
+  'an edited or removed patch reinstalls from an empty tree, and a lockfile change alone installs over the tree',
+  async () => {
+    await testJob(app('patch 1'));
+    await testJob(app('patch 1'));
+    expect(installs()).toEqual([expect.stringMatching(/ fresh$/)]);
+    await testJob(app('patch 2'));
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(app(null));
+    expect(installs().at(-1)).toMatch(/ fresh$/);
+    await testJob(app(null, 'lock 2'));
+    expect(installs()).toHaveLength(4);
+    expect(installs().at(-1)).toMatch(/ kept$/);
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'two apps with different install scripts on one install do not reinstall when builds switch between them',
+  async () => {
+    const files = {
+      'yarn.lock': 'lock',
+      'package.json': JSON.stringify({ private: true, workspaces: ['apps/*'] }),
+      'apps/a/package.json': JSON.stringify({ name: 'a', scripts: { postinstall: 'echo a' } }),
+      'apps/b/package.json': JSON.stringify({ name: 'b', scripts: { postinstall: 'echo b' } }),
+    };
+    await testJob(files, 'apps/a');
+    await testJob(files, 'apps/b');
+    await testJob(files, 'apps/a');
+    await testJob(files, 'apps/b');
+    expect(installs()).toHaveLength(2);
+  },
+);

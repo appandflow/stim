@@ -54,7 +54,7 @@ import {
   type Fingerprint,
 } from '../../fingerprint/evaluate.ts';
 import { jobEnv, materializeFingerprintEnv } from '../../fingerprint/env.ts';
-import { installRoot, targetLayout } from '../../fingerprint/inputs.ts';
+import { installRoot, installRows, targetLayout } from '../../fingerprint/inputs.ts';
 import { diffInputs, isUncertain, type Input } from '../../fingerprint/key.ts';
 import { resolveReplayEnvPath } from '../../fingerprint/replay.ts';
 import { git, gitQuiet } from '../../workspace/git.ts';
@@ -787,15 +787,44 @@ function useXcodeNode(iosDir: string): void {
   if (next !== text) writeFileSync(file, next);
 }
 
-/** Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. */
+/**
+ * Installs JavaScript dependencies when the lockfile, or the install command, changed since the last install. When the
+ * patches or install scripts of this app differ from those the last completed install ran, or the install has no
+ * record of this app, the `node_modules` of the install folder and of each recorded app are removed first: an install
+ * over the old tree neither undoes a removed patch nor always reruns an edited script.
+ */
 async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src: string): Promise<void> {
-  const install = dependencyInstall(src, relative(src, realpathSync(join(src, job.project))));
+  const app = relative(src, realpathSync(join(src, job.project)));
+  const install = dependencyInstall(src, app);
   if (!install) return;
   const { command, args, digest, lockfile } = install;
   const marker = join(job.area, install.marker);
+  const record = `${marker}.rows.json`;
   const installed = () => writeFileSync(join(job.area, 'lockfile'), lockfile);
-  if (reusableDependencies(job.area, job.project, lockfile)) return installed();
-  note('deps', `${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`);
+  const rowsOf = (project: string) => {
+    const rows = installRows({
+      project: realpathSync(join(src, project)),
+      install: realpathSync(join(src, install.dir)),
+    });
+    return isUncertain(rows) ? null : rows;
+  };
+  let recorded: Record<string, string> = {};
+  try {
+    recorded = JSON.parse(readFileSync(record, 'utf8'));
+  } catch {}
+  const rows = rowsOf(app);
+  const tree = existsSync(join(src, install.dir, 'node_modules'));
+  const clean = tree && rows !== null && recorded[app] !== rows;
+  if (!clean && reusableDependencies(job.area, job.project, lockfile)) return installed();
+  rmSync(marker, { force: true });
+  rmSync(record, { force: true });
+  if (clean)
+    for (const dir of new Set([install.dir, app, ...Object.keys(recorded)]))
+      rmSync(join(src, dir, 'node_modules'), { recursive: true, force: true });
+  note(
+    'deps',
+    `${clean ? 'clean ' : ''}${command} ${args.join(' ')}${install.dir === '.' ? '' : ` in ${install.dir}`}`,
+  );
   const child = getExecutor().spawn(command, args, {
     cwd: join(src, install.dir),
     env: { ...process.env, CI: '1' },
@@ -814,6 +843,14 @@ async function ensureDependencies(job: Pick<WorkerJob, 'area' | 'project'>, src:
   });
   if (code !== 0) throw new Error(`${command} ${args.join(' ')} exited with ${code}: ${tail.join(' | ')}`);
   writeFileSync(marker, digest);
+  const apps = clean || !tree ? [...new Set([...Object.keys(recorded), app])] : [app];
+  const next = clean || !tree ? {} : recorded;
+  for (const each of apps) {
+    const value = existsSync(join(src, each)) ? rowsOf(each) : null;
+    if (value === null) delete next[each];
+    else next[each] = value;
+  }
+  writeFileSync(record, JSON.stringify(next));
   installed();
 }
 

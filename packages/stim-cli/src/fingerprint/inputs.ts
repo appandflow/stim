@@ -8,6 +8,7 @@ import {
   type AndroidLayout,
 } from '../workspace/settings.ts';
 import {
+  byCodeUnit,
   canonicalJson,
   fingerprintInputsRow,
   isUncertain,
@@ -323,6 +324,39 @@ function installScriptsRow(roots: Roots): Input | null {
   return manifests.length
     ? { name: 'package.json#install-scripts', kind: 'manifest', hash: sha256(canonicalJson(manifests)) }
     : null;
+}
+
+/**
+ * A digest of what an install at `roots.install` runs for the app at `roots.project` beyond its lockfile: the patch
+ * files `patches` finds and those in the patch folders, with their contents, and the text of the install scripts. A
+ * build worker installs from scratch when it moves.
+ */
+export function installRows(roots: Roots): string | Uncertain {
+  const discovered = patches(roots);
+  if (isUncertain(discovered)) return discovered;
+  const dirs = [...new Set([roots.project, roots.install])];
+  const files = new Set<string>();
+  const seen = new Set<string>();
+  const add = (path: string): void => {
+    const info = statSync(path, { throwIfNoEntry: false });
+    if (info?.isFile()) files.add(path);
+    if (!info?.isDirectory()) return;
+    const real = realpathSync.native(path);
+    if (seen.has(real)) return;
+    seen.add(real);
+    for (const name of readdirSync(path)) add(join(path, name));
+  };
+  for (const path of [
+    ...discovered.files,
+    ...discovered.dirs,
+    ...dirs.flatMap((dir) => PATCH_DIRS.map((name) => join(dir, name))),
+  ])
+    add(path);
+  const patched = [...files]
+    .map((path) => [pathForm(path, roots), sha256(readFileSync(path))] as const)
+    .toSorted(([a], [b]) => byCodeUnit(a, b));
+  const scripts = dirs.map((dir) => [pathForm(dir, roots), installScripts(dir)]);
+  return sha256(canonicalJson({ patched, scripts }));
 }
 
 /** The native subset of each native package directly under a directory of local modules. */
