@@ -6,7 +6,6 @@ import { phaseLine, quotedPath } from '../command-output.ts';
 import { LOG_ROTATE_BYTES, ambientEnv, type StimContext } from '@stim-cli/core';
 import { processContext, runProcessOperation } from '../cli-operation.ts';
 import {
-  automaticMachineEnabled,
   placementWord,
   validHostedAppArguments,
   validRunId,
@@ -98,32 +97,9 @@ export async function runMacos(
   if (selected.failure) throw Object.assign(new Error(selected.failure.message), selected.failure);
   const buildMachine = selected.selected;
   const configured = settingValueAt(settings, 'macos.remote');
-  let requested = remoteFlag ?? (typeof configured === 'string' ? configured : undefined);
+  const requested = remoteFlag ?? (typeof configured === 'string' ? configured : undefined);
   refuseDeviceBackend(requested);
   const macos = await (await operation.load()).prepare(context, settings);
-  if ('unsupported' in macos.offload && requested !== undefined) {
-    const word = placementWord(requested);
-    if (word === 'remote-only' || word === null)
-      throw Object.assign(
-        new Error(
-          `${remoteFlag === undefined ? 'macos.remote' : '--remote'} ${requested} cannot place this app: ${macos.offload.unsupported}, and its app runs only on this Mac.`,
-        ),
-        { code: 'STIM_BAD_ARG', remedy: 'Run stim macos without --remote, and unset macos.remote or set it to local.' },
-      );
-    if (word !== 'local' && !automaticMachineEnabled('device', 'local'))
-      throw Object.assign(
-        new Error(
-          `${remoteFlag === undefined ? 'macos.remote' : '--remote'} ${requested} cannot place this app: local is disabled in remote.devicePoolDisabled, and ${macos.offload.unsupported}, so its app runs only on this Mac.`,
-        ),
-        {
-          code: 'STIM_HOSTING_REFUSED',
-          remedy:
-            'Run stim macos --remote local to launch it here anyway, or enable local in remote.devicePoolDisabled.',
-        },
-      );
-    if (word !== 'local') note(phaseLine('placement:', `here (${macos.offload.unsupported})`));
-    requested = undefined;
-  }
   await ensureWorkspaceStorageAsync(root, context.signal);
   return withNativeBuildRun(
     context,

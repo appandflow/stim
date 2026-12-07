@@ -732,6 +732,54 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
     expect(host.methods).not.toContain('device-host.reserve');
   });
 
+  test('a project plugin app is exported here, then delivered to and launched on the named Mac', async () => {
+    const plugin = join(dir, 'plugin');
+    mkdirSync(plugin);
+    writeFileSync(
+      join(plugin, 'export.mjs'),
+      `import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const app = process.argv[2];
+mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
+writeFileSync(join(app, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Game</string><key>CFBundleIdentifier</key><string>dev.fixture.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n');
+writeFileSync(join(app, 'Contents', 'MacOS', 'Game'), '#!/bin/sh\\nexit 0\\n');
+chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
+`,
+    );
+    writeFileSync(
+      join(plugin, 'package.json'),
+      JSON.stringify({
+        name: 'stim-plugin-fixture-game',
+        stimPlugin: {
+          kinds: { project: 2 },
+          project: {
+            id: 'fixture-game',
+            name: 'Fixture Game',
+            markers: ['game.project'],
+            targets: {
+              macos: { build: { debug: [process.execPath, join(plugin, 'export.mjs'), '{output}'], output: 'app' } },
+            },
+          },
+        },
+      }),
+    );
+    rmSync(join(root, 'Package.swift'));
+    rmSync(join(root, '.stim.json'));
+    writeFileSync(join(root, 'game.project'), '');
+    writeFileSync(getConfigPath(), JSON.stringify({ remote: { machines: ['mini'] }, plugins: [plugin] }));
+    resetExecutor();
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      findExecutable: (name, options) => (name === 'agent-device' ? null : real.findExecutable(name, options)),
+    });
+    const record = await runMacos(testContext(), root, () => {}, 'mini', 'local');
+    expect(record).toMatchObject({ product: 'Game', bundleId: 'dev.fixture.app', host: { machine: 'mini' } });
+    expect(record.app).toBeUndefined();
+    expect(host.methods).toContain('device-host.app.launch');
+    expect([...host.blobs.values()].map(String)).toContain('#!/bin/sh\nexit 0\n');
+  });
+
   test.each([undefined, ['-notify.enabled', 'false']])(
     'records the applied arguments %j and warns when the host ignores or changes them',
     async (applied) => {
