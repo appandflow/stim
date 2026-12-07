@@ -750,6 +750,8 @@ export interface EnvironmentState {
   logs?: { dir: string; errorsSinceMarker: number } | null;
   /** `installed` is whether the agent-device executable is on the PATH of the process that ran status. */
   agentDevice?: { stateDir: string; installed?: boolean };
+  /** `installed` is whether the argent executable is on the PATH of the process that ran status; an Argent the project runs through npx or its node_modules is not. */
+  argent?: { installed: boolean };
   /** The verified canonical Git checkout root, including primary checkouts; null outside Git or when unreadable. This does not imply removable worktree ownership. */
   checkout?: string | null;
   worktree?: WorktreeFacts | null;
