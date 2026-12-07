@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { getConfigDir, loadConfig, upsertProject, withConfigLockAsync } from './workspace/config.ts';
-import { mainCheckoutCounterpart } from './workspace/worktree.ts';
+import { mainCheckoutCounterpart, repoRoot } from './workspace/worktree.ts';
+import { readCommittedSettings } from './workspace/settings.ts';
 import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
 import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
@@ -12,11 +13,18 @@ import type { DoctorPlatform } from './diagnostics/doctor.ts';
 import { compareStimVersions } from './diagnostics/stim-installations.ts';
 import { observedUpdate } from './stimd/auto-update.ts';
 import { legacyDaemonHolder } from './daemon/legacy-daemon.ts';
-import { readSettingsContext, unknownEntries } from './workspace/settings-payload.ts';
+import {
+  readSettingsContext,
+  settingEntry,
+  unknownEntries,
+  type SettingsContext,
+} from './workspace/settings-payload.ts';
 import {
   isJsonObject,
   parseUnit,
   RETIRED_SETTING_KEYS,
+  settingDefinition,
+  settingValueAt,
   UPGRADE_GUIDE_URL,
   type DoctorRunRecord,
   type ProjectRecord,
@@ -130,7 +138,6 @@ export async function checkForUpdate(
     channel = 'latest',
   }: { now?: Date; fetch?: typeof fetch; channel?: UpdateChannel } = {},
 ): Promise<string | null> {
-  if (process.env.STIM_NO_UPDATE_CHECK) return null;
   const cached = readUpdateCache(channel);
   const checkedAt = cached ? Date.parse(cached.checkedAt) : NaN;
   let version = cached && cached.observation?.observedAt === cached.checkedAt ? cached.observation.version : null;
@@ -380,22 +387,22 @@ function earlierServices(): string[] {
 /** What an earlier Stim left that this one does not read or replaced, each as one short phrase. */
 async function upgradeLeftovers(
   projectRoot: string | null,
-  cwd: string,
+  settings: SettingsContext | null,
   env: NodeJS.ProcessEnv,
   runs: DoctorRunRecord[],
   running: string,
 ): Promise<string[]> {
   const found: string[] = [];
-  try {
+  if (settings) {
     const keys = [
       ...new Set(
-        unknownEntries(await readSettingsContext(cwd, env))
+        unknownEntries(settings)
           .map((entry) => entry.key)
           .filter((key) => RETIRED_SETTING_KEYS.has(key)),
       ),
     ];
     if (keys.length) found.push(`retired settings (${listed(keys)})`);
-  } catch {}
+  }
   const variables = RETIRED_EXPORTS.filter((name) => env[name]?.trim());
   if (variables.length) found.push(`retired environment variables (${listed(variables)})`);
   // compat C32 until 2.1.0
@@ -415,6 +422,20 @@ async function upgradeLeftovers(
   });
   if (checked) found.push(`doctor last ran with stim ${checked.version}`);
   return found;
+}
+
+function updateCheckDisabled(
+  settings: SettingsContext | null,
+  projectRoot: string | null,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (!settings) {
+    if (env.STIM_NO_UPDATE_CHECK) return true;
+    const committed = readCommittedSettings(projectRoot && (repoRoot(projectRoot) ?? projectRoot));
+    return settingValueAt(committed, 'updateCheck.disabled') === true;
+  }
+  const setting = settingDefinition('updateCheck.disabled');
+  return setting !== null && settingEntry(settings, setting).value === true;
 }
 
 function renderGuideStatus({ leftovers, doctor, updates }: GuideStatusFacts): string | null {
@@ -482,17 +503,24 @@ export async function guideStatus({
       }
     }
   }
-  const leftovers = await upgradeLeftovers(projectRoot, cwd, env, recorded, running);
+  let settings: SettingsContext | null = null;
+  try {
+    settings = await readSettingsContext(cwd, env);
+  } catch {}
+  const leftovers = await upgradeLeftovers(projectRoot, settings, env, recorded, running);
+  const checkOff = updateCheckDisabled(settings, projectRoot, env);
   const root = engineRoot(env);
   let engine: Current | null = null;
   try {
     engine = readRecords(root).current;
   } catch {}
-  const [latest] = await Promise.all([
-    checkForUpdate(running, { now, fetch: fetchImpl }),
-    engine?.channel === 'next' ? checkForUpdate(running, { now, fetch: fetchImpl, channel: 'next' }) : null,
-  ]);
-  const release = process.env.STIM_NO_UPDATE_CHECK
+  const [latest] = checkOff
+    ? [null]
+    : await Promise.all([
+        checkForUpdate(running, { now, fetch: fetchImpl }),
+        engine?.channel === 'next' ? checkForUpdate(running, { now, fetch: fetchImpl, channel: 'next' }) : null,
+      ]);
+  const release = checkOff
     ? null
     : engine
       ? observedEngineRelease(root, engine)

@@ -52,7 +52,7 @@ interface ProjectCache {
   inHome: readonly string[];
   /** What the report calls it. */
   label: string;
-  /** What the report adds after the command that clears it. */
+  /** What the report adds before the command that clears it. */
   note: string;
 }
 
