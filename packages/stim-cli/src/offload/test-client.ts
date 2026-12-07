@@ -23,7 +23,6 @@ import {
   syncSource,
   type RepoIdentity,
 } from './client.ts';
-import { testSyncPlan } from './signing-files.ts';
 
 /**
  * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested`, `services`
@@ -237,8 +236,6 @@ async function runOn(
       () => note(`syncing the checkout to ${machine}`),
       undefined,
       signal,
-      [],
-      testSyncPlan,
     );
   } catch (error) {
     return { failure: `${machine}: ${error instanceof Error ? error.message : String(error)}` };

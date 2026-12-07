@@ -200,10 +200,10 @@ start an `offload-build` or `offload-probe` job. stimd stops a running job
 only when its client loses the approval of that job's kind. The job answers
 `build.sync` and `test.offer`, `test.start` and `test.cancel`. It syncs the
 checkout the way a build does, tracked and untracked files without gitignored
-ones and without signing files, into an area under the test record's own
-folder in `server.workerRoot`. A synced file that holds an Android signing
-password, which no filename rule leaves out, refuses the sync as a release
-build's does, so the run comes back here. A Bun project stays here, since the
+ones, into an area under the test record's own folder in
+`server.workerRoot`. Signing files go too: in review of
+[#6960](https://github.com/appandflow/stim/pull/6960) the maintainer asked
+for no signing filter on syncs to paired machines, which are trusted. A Bun project stays here, since the
 worker's install reads only npm, pnpm and Yarn lockfiles. It takes one of the worker's own test slots and
 the area's exclusive claim, installs dependencies with the build's
 frozen-lockfile install, sizes the runner to the worker the way a local run
