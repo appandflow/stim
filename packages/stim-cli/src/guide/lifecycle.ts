@@ -410,7 +410,7 @@ offered simulator architecture,
 report metroPort: null, and close any previous session Metro bridge. Logs,
 view/control, agent access and scoped stop use the existing hosted-ios services.
 The host checks the current installed app attempt's process when Debug verifies
-its bundle. Release and native process launches wait three seconds before
+its bundle. Release and native process launches wait one second before
 requiring a live process. A failed process query
 is unknown; it does not establish a crash. Verify UI and interaction separately
 from the host's live process evidence.
