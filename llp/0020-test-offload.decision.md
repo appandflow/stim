@@ -174,8 +174,10 @@ request, not quoted decisions.
 
 ## Test runs on a worker
 
-`stim test --remote-test <local|auto|remote|remote-only|machine>` decides
-where a run goes; the default is `auto`. With `auto` a run stays on this
+`stim test --remote <local|auto|remote|remote-only|machine>`, or the
+`test.remote` setting below it, decides where a run goes; the default is
+`auto`. A refusal names whichever of the two chose the placement, and both
+refuse `eas` and `proxy`. With `auto` a run stays on this
 machine unless the machine is loaded: every `concurrency.maxTests` slot is
 taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`.
 An unloaded `auto` run makes no network call. A loaded run, and every
@@ -216,7 +218,7 @@ connection reports and exits 1, and the worker stops the run at once, since a
 test client never reattaches. Ctrl-C sends `test.cancel` and waits for the
 exit, so the worker's slot and claim settle first. Every remote run prints
 that gitignored files, such as build output and `.env`, stay on this machine,
-and names `--remote-test local`; Stim cannot tell whether a suite reads them.
+and names `--remote local`; Stim cannot tell whether a suite reads them.
 
 Maintainer decision: "Auto when loaded (Recommended)", 2026-11-12, in answer
 to where `stim test` should run by default
@@ -226,6 +228,9 @@ Maintainer decision: "Use ur recs for test", 2026-11-12, accepting the
 coordinator's recommendations of the flag name `--remote-test`, separate
 worker folders for tests and no environment forwarding
 ([#5529](https://github.com/appandflow/stim/issues/5529#issuecomment-6834426069)).
+In review of [#6960](https://github.com/appandflow/stim/pull/6960) the
+maintainer asked for the flag to be `--remote`, spelled like the other
+commands' placement flag and setting, so it is `--remote` and `test.remote`.
 
 [#5941](https://github.com/appandflow/stim/issues/5941) scopes the first
 version to one whole command on one worker, with output streamed back and the
@@ -240,7 +245,7 @@ These gaps are deliberate in the first version; each call site points here.
 
 - Gitignored files, build output among them, never reach the worker. Stim
   cannot tell whether a suite reads them, so every remote run says so and
-  names `--remote-test local`.
+  names `--remote local`.
 - The job sends output without waiting for the client to read it, so a suite
   that prints faster than the network carries it is buffered in memory on the
   worker.

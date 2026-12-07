@@ -26,17 +26,19 @@ import {
 import { testSyncPlan } from './signing-files.ts';
 
 /**
- * Where `stim test` runs. `selected` is a placement word or a machine name. `nested` and `services` are why a run must
+ * Where `stim test` runs. `selected` is a placement word or a machine name, which `source` gave. `nested` and `services` are why a run must
  * stay here: it runs inside another stim test run, or its workspace runs services whose env only this machine has.
  * `saturation` is why this machine counts as loaded, or null; only `auto` reads it.
  */
 export function testPlacement({
   selected,
+  source,
   nested,
   services,
   saturation,
 }: {
   selected: string;
+  source: string;
   nested: boolean;
   services: boolean;
   saturation: string | null;
@@ -54,7 +56,7 @@ export function testPlacement({
       : null;
   if (here)
     return forced
-      ? { where: 'refused', message: `--remote-test ${selected} cannot run this test elsewhere: ${here}` }
+      ? { where: 'refused', message: `${source} ${selected} cannot run this test elsewhere: ${here}` }
       : { where: 'local', note: `running here: ${here}` };
   return {
     where: 'remote',
@@ -190,7 +192,7 @@ async function runOn(
   if (lead) note(lead);
   note(`running on ${machine}`);
   note(
-    'gitignored files, such as build output and .env, stay on this machine; run with --remote-test local when the tests need them',
+    'gitignored files, such as build output and .env, stay on this machine; run with --remote local when the tests need them',
   );
   const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
   let settle!: (exit: TestExit) => void;

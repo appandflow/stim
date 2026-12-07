@@ -771,6 +771,18 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'Workers stim test passes to Jest, Vitest or node --test in each run, with no load-based reduction; 0 derives floor((CPU cores - 1) / concurrency.maxTests), reduced when the load is past the core count',
   },
   {
+    key: 'test.remote',
+    type: {
+      kind: 'string',
+      pattern: `^(?![Ee][Aa][Ss]$|[Pp][Rr][Oo][Xx][Yy]$)${TAILNET_MACHINE_PATTERN.slice(1)}`,
+      patternHelp: 'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas or proxy backend)',
+    },
+    scopes: EVERY,
+    default: 'auto',
+    description:
+      'Where stim test runs a command: local here; auto here unless every concurrency.maxTests slot is taken or the load per core is at or above server.maxLoadPerCore, then a remote.machines entry that approved test runs; remote on a remote.machines entry in order, here only when none takes it; remote-only the same but never here; a machine name exactly that machine. The --remote flag overrides it',
+  },
+  {
     key: 'concurrency.maxDevices',
     type: CAPACITY,
     scopes: MACHINE,

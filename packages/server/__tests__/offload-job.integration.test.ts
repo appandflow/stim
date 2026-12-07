@@ -145,8 +145,10 @@ function checkout(files: Record<string, unknown> = {}): string {
   return app;
 }
 
-function stimTest(app: string, machine: string, script: string, onStdout?: (text: string) => void) {
-  const child = spawn(process.execPath, [stimCli, 'test', '--remote-test', machine, '--', 'node', '-e', script], {
+/** `stim test` of `script` in `app`, with `--remote machine`, or with no flag when `machine` is null. */
+function stimTest(app: string, machine: string | null, script: string, onStdout?: (text: string) => void) {
+  const flag = machine === null ? [] : ['--remote', machine];
+  const child = spawn(process.execPath, [stimCli, 'test', ...flag, '--', 'node', '-e', script], {
     cwd: app,
     env: process.env,
   });
@@ -371,12 +373,14 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(listTestSlots().filter((slot) => slot.alive)).toEqual([]);
   }, 180_000);
 
-  test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run', async () => {
+  test('a local network worker that approved only test runs gets its key pinned once confirmed, and takes the run test.remote sends', async () => {
     const endpoint = await startWorker();
     const machine = `local:127.0.0.1:${port}`;
     const ticket = newSecret();
     const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    storeSetupSecret(decodeSecret(ticket)!, ['test'], expiresAt);
+    const secret = decodeSecret(ticket);
+    if (!secret) throw new Error('newSecret made a ticket decodeSecret cannot read');
+    storeSetupSecret(secret, ['test'], expiresAt);
     const asked: string[] = [];
     const reach = (credential: MachineCredential) =>
       reachMachine({
@@ -418,14 +422,14 @@ describe.skipIf(process.platform === 'win32')('stim test on a worker', () => {
     expect(listed.state === 'not-asked' ? undefined : listed.credential?.serverKey).toBe(serverKey);
     expect(asked).toHaveLength(1);
 
-    writeFileSync(join(home, 'config.json'), JSON.stringify(IDLE_CONFIG));
+    writeFileSync(join(home, 'config.json'), JSON.stringify({ ...IDLE_CONFIG, test: { remote: machine } }));
     writeFileSync(
       join(home, 'build-machines.json'),
       JSON.stringify({ version: 2, machines: [{ ...requested, serverKey }] }),
     );
     const { code, stdout } = await stimTest(
       checkout(),
-      machine,
+      null,
       "console.log('ran', require('node:path').basename(process.cwd()))",
     ).exited;
     expect({ code, stdout }).toEqual({ code: 0, stdout: 'ran src\n' });

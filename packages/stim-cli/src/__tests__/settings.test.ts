@@ -184,6 +184,11 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
     invalid: 'bad name',
     expected: 'local, auto, remote, remote-only, or a tailnet machine name (macOS has no eas or proxy backend)',
   },
+  'test.remote': {
+    valid: 'auto',
+    invalid: 'proxy',
+    expected: 'local, auto, remote, remote-only, or a tailnet machine name (tests have no eas or proxy backend)',
+  },
   'ios.projectPath': { valid: '.', invalid: {}, expected: 'a string path' },
   'ios.simslim': { valid: 'on', invalid: true, expected: 'one of: on, off' },
   'ios.simslimProfile': { valid: '.simslim/dev.json', invalid: {}, expected: 'a string path' },

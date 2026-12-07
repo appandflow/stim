@@ -33,10 +33,12 @@ test.each([
     { where: 'refused', message: expect.stringContaining('another stim test run') },
   ],
   [
-    'a run with services on a named machine is refused',
-    { selected: 'mini', services: true },
-    { where: 'refused', message: expect.stringContaining('--remote-test mini') },
+    'a run with services on a machine test.remote names is refused, naming the setting',
+    { selected: 'mini', services: true, source: 'test.remote' },
+    { where: 'refused', message: expect.stringContaining('test.remote mini') },
   ],
 ] as const)('%s', (_name, input, expected) => {
-  expect(testPlacement({ nested: false, services: false, saturation: null, ...input })).toEqual(expected);
+  expect(testPlacement({ source: '--remote', nested: false, services: false, saturation: null, ...input })).toEqual(
+    expected,
+  );
 });

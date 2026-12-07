@@ -2410,10 +2410,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   under env -i it loses the claim and queues behind its outer run. Windows
   refuses stim test.
 
-  --remote-test <local|auto|remote|remote-only|machine> places the run. auto,
-  the default, sends it to a paired machine that approved test runs (stim
-  setup --test) only while every slot here is taken or load per core is at or
-  above server.maxLoadPerCore. The worker syncs the files git does not ignore
+  --remote <local|auto|remote|remote-only|machine>, or test.remote, places
+  the run. auto, the default, sends it to a paired machine that approved test
+  runs (stim setup --test) only while every slot here is taken or load per
+  core is at or above server.maxLoadPerCore. The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here.
 

@@ -240,13 +240,13 @@ Windows workers refuse it.
 
 With it, `stim test` sends a run to the worker when the approved machine is
 loaded: every test slot is taken, or its load per core is at or above
-`server.maxLoadPerCore`. `--remote-test` picks the placement: `local`, `auto`
-(the default), `remote`, `remote-only` or a machine name. The worker syncs
+`server.maxLoadPerCore`. `--remote`, or the `test.remote` setting, picks the
+placement: `local`, `auto` (the default), `remote`, `remote-only` or a machine name. The worker syncs
 tracked and untracked files, never gitignored ones such as build output or
 `.env`, installs the lockfile's dependencies, and runs the whole command under
 one of its own test slots. Output and exit status come back as if the command
 ran here. Run a suite that reads build output or other ignored files with
-`--remote-test local`.
+`--remote local`.
 
 ## Requirements
 

@@ -492,15 +492,15 @@ model.
 stim test
 stim test js -- src/cart.test.ts
 stim test --list
-stim test --remote-test local
+stim test --remote local
 ```
 
 Runs the project's tests under a machine-wide test slot, so parallel agents
 queue instead of each starting one worker per core. This version runs the
 `js` kind: the project's `test` script through its package manager. The output
 and exit status are the test command's own. When this machine is loaded, a run
-goes to a paired worker that approved test runs; `--remote-test` picks the
-placement, as described in [remote machines](./remote-machines.md#test-approval).
+goes to a paired worker that approved test runs; `--remote`, or the
+`test.remote` setting, picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
 
 ### `ci`
 
