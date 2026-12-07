@@ -279,7 +279,8 @@ entitlements and hardened runtime the export signed it with, and launches it.
   the user's temporary folder, which `TMPDIR` does not move.
 - The build is not cached, since only a module's cache plan keys a plugin
   build, and never runs on a build machine. `--remote` or `macos.remote` places the app like a Swift package's: on
-  another Mac, Stim sends the `.app` built here and launches it there. A folder that also holds `Package.swift` keeps its Swift package
+  another Mac, Stim sends the `.app` built here and launches it there. The remote Mac re-signs it without entitlements,
+  so an export signed with entitlements refuses a hosted launch. A folder that also holds `Package.swift` keeps its Swift package
   build.
 - For Godot, the project needs an export preset named `macOS` with
   `application/bundle_identifier` set, the macOS export template, and

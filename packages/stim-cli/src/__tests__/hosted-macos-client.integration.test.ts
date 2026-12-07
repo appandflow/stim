@@ -732,18 +732,26 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
     expect(host.methods).not.toContain('device-host.reserve');
   });
 
-  test('a project plugin app is exported here, then delivered to and launched on the named Mac', async () => {
+  function pluginProject(mode: 'plain' | 'sandboxed'): void {
     const plugin = join(dir, 'plugin');
     mkdirSync(plugin);
     writeFileSync(
       join(plugin, 'export.mjs'),
-      `import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+      `import { execFileSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-const app = process.argv[2];
+const [mode, app] = process.argv.slice(2);
 mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
 writeFileSync(join(app, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Game</string><key>CFBundleIdentifier</key><string>dev.fixture.app</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>\\n');
-writeFileSync(join(app, 'Contents', 'MacOS', 'Game'), '#!/bin/sh\\nexit 0\\n');
-chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
+const game = join(app, 'Contents', 'MacOS', 'Game');
+if (mode === 'sandboxed') copyFileSync('/usr/bin/true', game);
+else writeFileSync(game, '#!/bin/sh\\nexit 0\\n');
+chmodSync(game, 0o755);
+if (mode === 'sandboxed') {
+  const entitlements = join(app, '..', 'entitlements.plist');
+  writeFileSync(entitlements, '<?xml version="1.0" encoding="UTF-8"?>\\n<plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>\\n');
+  execFileSync('codesign', ['--force', '--sign', '-', '--entitlements', entitlements, app]);
+}
 `,
     );
     writeFileSync(
@@ -757,7 +765,9 @@ chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
             name: 'Fixture Game',
             markers: ['game.project'],
             targets: {
-              macos: { build: { debug: [process.execPath, join(plugin, 'export.mjs'), '{output}'], output: 'app' } },
+              macos: {
+                build: { debug: [process.execPath, join(plugin, 'export.mjs'), mode, '{output}'], output: 'app' },
+              },
             },
           },
         },
@@ -773,11 +783,25 @@ chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
       ...real,
       findExecutable: (name, options) => (name === 'agent-device' ? null : real.findExecutable(name, options)),
     });
+  }
+
+  test('a project plugin app is exported here, then delivered to and launched on the named Mac', async () => {
+    pluginProject('plain');
     const record = await runMacos(testContext(), root, () => {}, 'mini', 'local');
     expect(record).toMatchObject({ product: 'Game', bundleId: 'dev.fixture.app', host: { machine: 'mini' } });
     expect(record.app).toBeUndefined();
     expect(host.methods).toContain('device-host.app.launch');
     expect([...host.blobs.values()].map(String)).toContain('#!/bin/sh\nexit 0\n');
+  });
+
+  test('a plugin app signed with entitlements refuses a hosted launch before the host reserves a session', async () => {
+    pluginProject('sandboxed');
+    await expect(runMacos(testContext(), root, () => {}, 'mini', 'local')).rejects.toMatchObject({
+      code: 'STIM_HOSTING_REFUSED',
+      remedy: expect.stringContaining('stim macos --remote local'),
+    });
+    expect(host.methods).not.toContain('device-host.reserve');
+    expect(readMacosRecord(root)?.supervisor).toBeUndefined();
   });
 
   test.each([undefined, ['-notify.enabled', 'false']])(
