@@ -72,8 +72,8 @@ and `server.workerRoot`, or names code or folders Stim runs, writes or cleans,
 such as `plugins`, `caches.buildCache`, `maintenance.managedFolders`,
 `maintenance.autoDiscover` and `optimizations.android.casToolchain`. Each write and each
 refusal is written to the action log with the key and the requester, never the
-value. A stim-server that predates settings approval refuses the access or the
-method, and the requester asks for a Stim update there instead of falling back
+value. A stim-server that predates settings approval refuses the access at
+hello, and the requester asks for a Stim update there instead of falling back
 to ssh.
 
 A settings approval, and a paired device with control, is full trust in

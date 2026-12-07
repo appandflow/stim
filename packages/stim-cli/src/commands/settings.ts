@@ -118,7 +118,7 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
                 version,
                 wantsJson(opts.json, parent),
               );
-        report(io, wantsJson(opts.json, parent), result, 'set');
+        report(io, wantsJson(opts.json, parent), result, 'set', opts.remote);
       }),
   });
 
@@ -139,6 +139,7 @@ export function settingsOp(io: Output = CONSOLE, env: NodeJS.ProcessEnv = proces
             wantsJson(opts.json, parent),
             await remoteWrite(opts.remote, opts.scope, { action: 'unset', key }, version, wantsJson(opts.json, parent)),
             'unset',
+            opts.remote,
           );
           return;
         }
@@ -222,20 +223,24 @@ function reportRemoval(io: Output, json: boolean, removal: ReplacedSettingRemova
     io.out(`${removal.key} was not set in ${scope ? `the ${scope} layer` : 'any layer'}.`);
 }
 
-function report(io: Output, json: boolean, result: SettingWriteResult, verb: 'set' | 'unset'): void {
+function report(io: Output, json: boolean, result: SettingWriteResult, verb: 'set' | 'unset', remote?: string): void {
   const { setting: entry, recordingsDeleted, ...write } = result;
   if (json) {
     io.out(JSON.stringify(result));
     return;
   }
   for (const workspace of recordingsDeleted ?? []) io.note(`Deleted the device recordings of ${workspace}.`);
-  const effective = entry.origin === null ? 'unset' : `${formatValue(entry.value)} (${formatOrigin(entry)})`;
+  const where = remote === undefined ? write.file : `${write.file} on ${remote}`;
+  const effective =
+    remote !== undefined
+      ? ''
+      : `; effective value: ${entry.origin === null ? 'unset' : `${formatValue(entry.value)} (${formatOrigin(entry)})`}`;
   if (!write.changed) {
-    io.out(`${write.key} was not set in ${write.file}; effective value: ${effective}`);
+    io.out(`${write.key} was not set in ${where}${effective}`);
     return;
   }
   const shown = verb === 'set' ? ` = ${formatValue(entry.layers[write.scope])}` : '';
-  io.out(`${verb} ${write.key}${shown} in ${write.file}; effective value: ${effective}`);
+  io.out(`${verb} ${write.key}${shown} in ${where}${effective}`);
 }
 
 const settings: Op = settingsOp();

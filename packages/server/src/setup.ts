@@ -688,7 +688,7 @@ function approvalExplanation(capability: SetupCapability, here: string): string 
   if (capability === 'build') return `This runs its project code on ${here} to build.`;
   if (capability === 'device-host') return 'This runs its native app code in session-owned simulators on this Mac.';
   if (capability === 'settings')
-    return `This lets it write the machine settings of ${here}, such as disk and concurrency limits. It never changes approvals, the worker root, network exposure, plugins or sensitive settings.`;
+    return `This is full trust in that machine: it can change the machine settings of ${here}, including cleanup, retention, recording and disk thresholds, so Stim may delete archives, recordings or worktrees sooner. Approvals, pairing, network exposure, the code Stim runs and the folders it writes or cleans stay with a person here.`;
   return `This runs any command that machine sends, such as its tests, on ${here} as this user, with no sandbox: it can read and change this user's files.`;
 }
 

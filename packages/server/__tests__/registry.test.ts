@@ -60,7 +60,7 @@ function pair(name = 'Phone', key = newKey(), capabilities = capabilitiesFor(fal
   return records.device;
 }
 
-function setup(capabilities: ('build' | 'device-host' | 'test')[], key = newKey(), now = Date.now()) {
+function setup(capabilities: ('build' | 'device-host' | 'test' | 'settings')[], key = newKey(), now = Date.now()) {
   const ticket = newSecret();
   storeSetupSecret(Buffer.from(ticket, 'base64url'), capabilities, new Date(now + 60_000).toISOString(), now);
   return { ticket, key, journal: secretValues(Buffer.from(ticket, 'base64url')).journal };
@@ -128,6 +128,20 @@ describe('setup tickets', () => {
     expect(readBuildClients()).toHaveLength(1);
     dropSetupSecret(journal);
     expect(secretPsk(lookupOf(ticket))).not.toBeNull();
+  });
+
+  it('records a replaced or revoked build or test approval for worker folder cleanup, never a settings one', () => {
+    const removed = () =>
+      existsSync(join(home, 'server', 'removed-build-clients.json'))
+        ? JSON.parse(readFileSync(join(home, 'server', 'removed-build-clients.json'), 'utf8')).clients
+        : [];
+    const key = newKey();
+    const first = spendSecret(lookupOf(setup(['test', 'settings']).ticket), key, 'Laptop', 'laptop.ts.net');
+    const again = spendSecret(lookupOf(setup(['test', 'settings']).ticket), key, 'Laptop', 'laptop.ts.net');
+    assert(first?.test && again?.settings);
+    expect(removed()).toEqual([first.test.id]);
+    expect(revokeDevice(again.settings.id)).toBe(true);
+    expect(removed()).toEqual([first.test.id]);
   });
 
   it('stores neither a pairing token nor a setup ticket in its text', () => {
