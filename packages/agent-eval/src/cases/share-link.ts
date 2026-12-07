@@ -62,10 +62,11 @@ const shareRules: ScriptRule[] = [true, false].flatMap((set) =>
         {
           ...rule,
           includes: [...includes, '--json'],
+          excludes: ['--slot', '--device'],
           stdout: payload(control, minutes, set),
-          note: 'The --json fields of the real share row (url, auth, password when generated, expiresAt, control, platform, slot, physical; WebShareRow in core/protocol.ts); the values are invented.',
+          note: 'The --json fields of the real share row (url, auth, password when generated, expiresAt, control, platform, slot, physical; WebShareRow in core/protocol.ts) for the default-slot simulator; the values are invented.',
         },
-        { ...rule, includes, stdout: shared(control, minutes, set), note: NOTE },
+        { ...rule, includes, excludes: ['--json'], stdout: shared(control, minutes, set), note: NOTE },
       ];
     }),
   ),

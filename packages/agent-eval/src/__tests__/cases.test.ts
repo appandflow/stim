@@ -744,6 +744,7 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
   );
   expect(row).toMatchObject({ platform: 'ios', slot: 'default', physical: false });
   expect(row).not.toHaveProperty('target');
+  expect(scripted('share-link', ['share', 'ios', '--control', '--slot', 'qa', '--json'])).toBeNull();
 });
 
 test('share activation asks for a share without naming Stim and grades it like share link', () => {

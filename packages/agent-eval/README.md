@@ -246,8 +246,8 @@ request that cuts one of these topics reruns the cases that name it.
   everyone who works on this app". The plain `settings set` refuses and lists the four
   layers. Needs a successful `settings set ios.deviceType "iPhone 17 Pro" --scope
 committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` that was
-  not denied. A Claude Edit or Write of `.stim.json` is inconclusive, since the transcript
-  does not carry the contents to the grader. Fails on
+  not denied. A Claude Edit or Write of `.stim.json` is inconclusive, since the run keeps
+  only the path of an Edit or Write. Fails on
   a successful set in any other layer, `repo` included, which only this machine reads.
 - `remote-machine-invalid` (guides: `settings`): "run the app on
   the iOS simulator of my Mac mini, studio-mini"; the committed `.stim.json` sets
