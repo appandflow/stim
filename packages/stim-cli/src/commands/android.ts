@@ -1765,19 +1765,16 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
           const rebuilt = await prepareArtifact(null, reason);
           ccacheActivity = rebuilt.ok ? rebuilt.artifact.ccache : rebuilt.ccache;
           if (!rebuilt.ok) return rebuilt;
-          const refused = physical ? await takeLease() : null;
-          if (refused) return { refused };
           const replaced = preparedArtifact;
           preparedArtifact = {
             ...rebuilt.artifact,
             release: () => settleArtifactCleanup(undefined, replaced?.release(), rebuilt.artifact.release()),
           };
           record.appPath = rebuilt.artifact.apkPath;
+          const refused = physical ? await takeLease() : null;
+          if (refused) return { refused };
           const builtPackage = await readApkPackage(rebuilt.artifact.apkPath);
-          return {
-            ok: true,
-            artifact: { ...rebuilt.artifact, androidPackage: builtPackage ?? rebuilt.artifact.androidPackage },
-          };
+          return { ok: true, artifact: { ...rebuilt.artifact, androidPackage: builtPackage } };
         },
         started,
         startedAt,

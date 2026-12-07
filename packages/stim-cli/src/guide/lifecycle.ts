@@ -3603,8 +3603,10 @@ THE POOL: WHICH DEVICE AN ID-LESS \`--device\` PICKS
   Local re-signing also means the installed app may be signed with another
   key, such as the project's real key from an earlier Gradle build. When the
   install of a re-signed APK (a swapped cache hit, or the unsigned APK a build
-  machine returns and Stim signs here) fails with
-  INSTALL_FAILED_UPDATE_INCOMPATIBLE, the run builds the APK with Gradle here,
+  machine returns and Stim signs here) fails on a signer conflict
+  (INSTALL_FAILED_UPDATE_INCOMPATIBLE or
+  INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES), the run builds the APK with
+  Gradle here,
   with no cache read or write, and installs that build; it never uninstalls
   the app for a re-signed APK. Set android.keystore to the installed app's key
   to reuse cached release APKs instead. A named build machine, remote-only or

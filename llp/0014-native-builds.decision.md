@@ -166,9 +166,9 @@ builds the APK once more with Gradle on this machine, with no cache read,
 cache write, remote cache or offload, and installs that build. A named build
 machine, `remote-only` or a disabled local build refuses the rebuild, and the
 run fails with the app still installed. A physical device's run lease is
-handed back while Gradle runs and taken again before the second install,
-which also checks the device serial again and refuses a build whose package
-is not the installed one. A recorded build keeps the mark, so installing it
+handed back while Gradle runs and taken again before the second install.
+That install re-resolves an owned emulator's serial and refuses a build whose
+package Stim cannot read or is not the installed one. A recorded build keeps the mark, so installing it
 later rebuilds the same way. The Gradle build is not re-signed: a signer conflict
 it meets, and a versionCode downgrade on any release APK, keep the uninstall
 and retry of #57 phase 2. On Android 15 a downgrade is reported before the

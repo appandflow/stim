@@ -1107,12 +1107,14 @@ export async function finishAndroidRun({
       if (built.artifact.androidPackage !== androidPackage)
         return fail(
           INSTALL_FAILED,
-          `The Gradle build is ${built.artifact.androidPackage}, not ${androidPackage}, so Stim did not install it in place of the app on ${serial}.`,
+          `${built.artifact.androidPackage ? `The Gradle build is ${built.artifact.androidPackage}` : 'Stim could not read the package of the Gradle build'}, not ${androidPackage}, so Stim did not install it in place of the app on ${serial}.`,
           `Check the applicationId of the ${variant} variant, then run \`${runCommand}\` again; the installed app was left as it is.`,
         );
       const rebuiltSerial = await verifiedSerial(serial);
       if (typeof rebuiltSerial !== 'string') return rebuiltSerial;
       serial = rebuiltSerial;
+      const lostAfterBuild = physical ? raiseLeaseFor(ADB_INSTALL_TIMEOUT_MS, true) : null;
+      if (lostAfterBuild) return lostAfterBuild;
       enterPhase('install');
       installed = await installApk(serial);
     }

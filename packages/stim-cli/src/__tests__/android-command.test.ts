@@ -5156,6 +5156,7 @@ describe('a recorded build', () => {
     const h = harness({
       variant: 'productionRelease',
       recordedBuild: true,
+      readApkPackage: () => 'dev.fixture',
       install: (args: InstallArgs = {}) => {
         installs.push(args);
         return installs.length === 1
@@ -5704,6 +5705,7 @@ describe('installing a re-signed release APK', () => {
       variant: 'productionRelease',
       install: signerConflictOnce(installs),
       resolveCached: () => cachedRelease,
+      readApkPackage: () => 'com.example.app',
       storeCached: never('storeBuild'),
     });
     const result = await h.run();
@@ -6813,6 +6815,7 @@ describe('--device: the lease on the device', () => {
     const h = leased(lease, {
       variant: 'productionRelease',
       resolveCached: () => '/cache/android/entry/app-production-release.apk',
+      readApkPackage: () => 'com.example.app',
       acquireLease: async () => {
         events.push('acquire');
         return { status: 'leased', kind: 'run', expiresAt: lease.expiresAt };
@@ -6846,6 +6849,23 @@ describe('--device: the lease on the device', () => {
     });
     const result = await h.run();
     expect(result.error?.message).toMatch(/The Gradle build is com\.example\.renamed, not /);
+    expect(installs).toHaveLength(1);
+  });
+
+  test('a rebuilt APK whose package Stim cannot read is not installed', async () => {
+    const installs: InstallArgs[] = [];
+    const { lease } = fakeLease();
+    const h = leased(lease, {
+      variant: 'productionRelease',
+      resolveCached: () => '/cache/android/entry/app-production-release.apk',
+      readApkPackage: () => null,
+      install: (args: InstallArgs = {}) => {
+        installs.push(args);
+        return { failed: true, code: 'STIM_INSTALL_FAILED', reason: 'Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE]' };
+      },
+    });
+    const result = await h.run();
+    expect(result.error?.message).toMatch(/could not read the package of the Gradle build/);
     expect(installs).toHaveLength(1);
   });
 
