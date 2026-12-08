@@ -23,6 +23,10 @@ export interface OperationState {
   takesSignals: boolean;
   /** Aborts the operation's own context; set by whoever created the context. */
   abortOperation: ((reason: unknown) => void) | undefined;
+  /** Open fingerprint spawn fences; while any is open, the process's first signal waits for them to close. */
+  fingerprintFences: number;
+  /** Ends the process as a signal that waited for the fingerprint fences asked; false when nothing waited. */
+  resumeExit: (() => boolean) | undefined;
 }
 
 const states = new WeakMap<StimContext, OperationState>();
@@ -42,6 +46,8 @@ function fresh(): OperationState {
     buildMachineFlag: undefined,
     takesSignals: false,
     abortOperation: undefined,
+    fingerprintFences: 0,
+    resumeExit: undefined,
   };
 }
 

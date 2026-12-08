@@ -93,6 +93,16 @@ export function processOperation(
   state.abortOperation = (reason) => {
     if (!controller.signal.aborted) controller.abort(reason);
   };
+  const end = (interrupt: Interrupt) => {
+    if (state.handled) return exitNow(EXIT_CODES[interrupt]);
+    operation.dispose();
+    process.kill(process.pid, interrupt);
+  };
+  state.resumeExit = () => {
+    if (!received || state.draining) return false;
+    end(received);
+    return true;
+  };
   const operation: ProcessOperation = {
     context,
     cancel(interrupt) {
@@ -103,10 +113,8 @@ export function processOperation(
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());
-      if (state.draining) return;
-      if (state.handled) return exitNow(EXIT_CODES[interrupt]);
-      operation.dispose();
-      process.kill(process.pid, interrupt);
+      if (state.draining || state.fingerprintFences > 0) return;
+      end(interrupt);
     },
     interrupted: () => (received ? EXIT_CODES[received] : null),
     listen() {
