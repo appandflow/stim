@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -459,7 +460,11 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     writeFileSync(join(app, 'ios', 'nitro-ui.json'), JSON.stringify({ version: 2, sdkVersion: '0.3.0' }));
     writeFileSync(join(root, 'svgs-ios'), 'nitro_image_b.svg\nnitro_image_a.svg\n');
     writeFileSync(join(root, 'svgs-android'), 'nitro_image_c.svg\n');
+    execFileSync('git', ['init', '-q', app]);
   });
+
+  const iosPlan = () =>
+    ios().cache?.({ root: app, scheme: undefined, configuration: null, simulator: null, arch: 'arm64', env: env() });
 
   test('a Debug build keys the native project, the manifests, each package the build compiles, the module folders and the SVGs its bundle packages', async () => {
     const modules = join(app, 'node_modules');
@@ -493,17 +498,25 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       ],
       excluded: [
         '.nitro',
+        'ios/NitroUI.xcodeproj/project.xcworkspace',
         ...['.gradle', '.kotlin', 'build'].map((dir) => join(modules, 'nitro-ui-cli', 'android', 'gradle-plugin', dir)),
         join(modules, 'nitro-ui-glass', 'node_modules'),
       ],
-      parameters: { bun: '1.3.13', sdkVersion: '0.3.0', svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] },
+      parameters: {
+        bun: '1.3.13',
+        sdkVersion: '0.3.0',
+        svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'],
+        swiftPins: null,
+        swiftConfiguration: {},
+      },
       environment: [],
       relocatable: true,
     });
   });
 
-  test('an Android debug build keys the Android project and its local.properties, and the SVGs of an Android bundle', async () => {
+  test('an Android debug build keys the Android project with its gitignored local.properties, and the SVGs of an Android bundle', async () => {
     mkdirSync(join(app, 'android'));
+    writeFileSync(join(app, '.gitignore'), 'android/local.properties\n');
     writeFileSync(join(app, 'android', 'local.properties'), 'sdk.dir=/sdk\\:here\n');
     const plan = await android().cache?.({
       root: app,
@@ -515,11 +528,189 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     expect(plan).toMatchObject({
       inputs: expect.arrayContaining([
         { name: 'android', path: 'android', gitVisible: true },
-        { name: 'local.properties', path: 'android/local.properties', optional: true },
-        { name: 'debug.keystore', path: 'android/app/debug.keystore', optional: true },
+        { name: 'ignored/android/local.properties', path: 'android/local.properties' },
       ]),
       parameters: { svgs: ['nitro_image_c.svg'] },
       environment: ['ORG_GRADLE_PROJECT_nitroUIAbis'],
+    });
+  });
+
+  test('a gitignored file or folder the build reads is keyed, and the outputs builds, Finder and editors write are not', async () => {
+    for (const dir of [
+      'ios/Config',
+      'ios/NitroUI.xcodeproj/project.xcworkspace',
+      'android/app/build/outputs',
+      'android/.gradle',
+      'Modules/Secret',
+      'Modules/Camera/nitrogen/generated',
+      'Modules/Camera/.build',
+    ])
+      mkdirSync(join(app, dir), { recursive: true });
+    writeFileSync(
+      join(app, '.gitignore'),
+      [
+        '.DS_Store',
+        '*~',
+        '.*.swp',
+        'android/.gradle/',
+        'android/**/build/',
+        'android/app/google-services.json',
+        'ios/Config/Secrets.xcconfig',
+        'Modules/Secret/',
+        'ios/NitroUI.xcodeproj/project.xcworkspace/',
+      ].join('\n'),
+    );
+    writeFileSync(join(app, 'Modules', 'Camera', '.gitignore'), 'nitrogen/generated/\n.build/\n.swiftpm/\n');
+    for (const file of [
+      'ios/Config/Secrets.xcconfig',
+      'ios/Config/Base.xcconfig~',
+      'ios/Config/.Base.xcconfig.swp',
+      'ios/.DS_Store',
+      'ios/NitroUI.xcodeproj/project.xcworkspace/contents.xcworkspacedata',
+      'android/app/google-services.json',
+      'android/app/build/outputs/app.apk',
+      'android/.gradle/state',
+      'Modules/Secret/Secret.swift',
+      'Modules/Camera/nitrogen/generated/Camera.hpp',
+      'Modules/Camera/.build/index',
+    ])
+      writeFileSync(join(app, file), 'x');
+    const ignored = (plan: Awaited<ReturnType<typeof iosPlan>>) =>
+      plan && 'inputs' in plan ? plan.inputs.filter((input) => input.name.startsWith('ignored/')) : plan;
+
+    expect(ignored(await iosPlan())).toEqual([
+      { name: 'ignored/Modules/Secret', path: 'Modules/Secret' },
+      { name: 'ignored/ios/Config/Secrets.xcconfig', path: 'ios/Config/Secrets.xcconfig' },
+    ]);
+    expect(
+      ignored(await android().cache?.({ root: app, variant: null, release: false, abi: null, env: env() })),
+    ).toEqual([
+      { name: 'ignored/Modules/Secret', path: 'Modules/Secret' },
+      { name: 'ignored/android/app/google-services.json', path: 'android/app/google-services.json' },
+    ]);
+  });
+
+  test('a module folder git ignores whole is keyed as one input without the outputs builds write in it', async () => {
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', modules: ['Modules/*'] }));
+    for (const dir of ['Modules/Camera/nitrogen/generated', 'Modules/Camera/.build', 'Modules/Camera/ios'])
+      mkdirSync(join(app, dir), { recursive: true });
+    writeFileSync(join(app, '.gitignore'), 'Modules/\n');
+    writeFileSync(join(app, 'Modules', 'Camera', 'ios', 'Camera.swift'), 'x');
+    const plan = await iosPlan();
+    expect(plan && 'inputs' in plan && plan.inputs.filter((input) => input.path.startsWith('Modules'))).toEqual([
+      { name: 'ignored/Modules', path: 'Modules' },
+    ]);
+    expect(plan).toMatchObject({
+      excluded: expect.arrayContaining(['Modules/Camera/.build', 'Modules/Camera/nitrogen/generated']),
+    });
+  });
+
+  test('a native project outside the app folder builds uncached', async () => {
+    writeFileSync(
+      join(app, 'app.json'),
+      JSON.stringify({ name: 'Shop', modules: [], android: { project: '../android' } }),
+    );
+    mkdirSync(join(root, 'android'));
+    expect(await android().cache?.({ root: app, variant: null, release: false, abi: null, env: env() })).toEqual({
+      ineligible: '../android is outside the app folder, so the plan cannot list its gitignored files',
+    });
+  });
+
+  test('a git that another repository is pointed at builds uncached', async () => {
+    expect(
+      await ios().cache?.({
+        root: app,
+        scheme: undefined,
+        configuration: null,
+        simulator: null,
+        arch: 'arm64',
+        env: { ...env(), GIT_DIR: join(app, '.git') },
+      }),
+    ).toEqual({ ineligible: 'GIT_DIR is set, so git cannot list the gitignored files of this checkout' });
+  });
+
+  test('a gitignored file whose name the cache plan cannot key builds uncached', async () => {
+    writeFileSync(join(app, '.gitignore'), 'ios/Secret Config.xcconfig\n');
+    writeFileSync(join(app, 'ios', 'Secret Config.xcconfig'), 'x');
+    expect(await iosPlan()).toEqual({
+      ineligible: 'the gitignored ios/Secret Config.xcconfig has a name the cache plan cannot key',
+    });
+  });
+
+  test('an app outside a git repository is not cached', async () => {
+    rmSync(join(app, '.git'), { recursive: true });
+    expect(await iosPlan()).toEqual({ ineligible: 'git could not list the gitignored files of the native project' });
+  });
+
+  describe('Package.resolved', () => {
+    const resolved = (contents: string | { originHash: string; version: string }) => {
+      const dir = join(app, 'ios', 'NitroUI.xcodeproj', 'project.xcworkspace', 'xcshareddata', 'swiftpm');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'Package.resolved'),
+        typeof contents === 'string'
+          ? contents
+          : JSON.stringify({
+              originHash: contents.originHash,
+              pins: [
+                {
+                  identity: 'simdutf-swift',
+                  kind: 'remoteSourceControl',
+                  location: 'https://github.com/margelo/simdutf-swift.git',
+                  state: { revision: `r${contents.version}`, version: contents.version },
+                },
+              ],
+              version: 3,
+            }),
+      );
+    };
+
+    test('keys its pins, so a worktree whose SwiftPM origin hash differs shares the key', async () => {
+      resolved({ originHash: 'checkout-a', version: '1.1.0' });
+      const first = await iosPlan();
+      expect(first).toMatchObject({
+        parameters: { swiftPins: [{ identity: 'simdutf-swift', state: { revision: 'r1.1.0', version: '1.1.0' } }] },
+      });
+      resolved({ originHash: 'checkout-b', version: '1.1.0' });
+      expect(await iosPlan()).toEqual(first);
+      resolved({ originHash: 'checkout-b', version: '1.2.0' });
+      expect(await iosPlan()).not.toEqual(first);
+    });
+
+    test('keys the SwiftPM configuration a pin resolves from, not the files Xcode writes', async () => {
+      resolved({ originHash: 'checkout-a', version: '1.1.0' });
+      const first = await iosPlan();
+      const configuration = join(
+        app,
+        'ios',
+        'NitroUI.xcodeproj',
+        'project.xcworkspace',
+        'xcshareddata',
+        'swiftpm',
+        'configuration',
+      );
+      mkdirSync(configuration);
+      expect(await iosPlan()).toEqual(first);
+      writeFileSync(join(configuration, 'registries.json'), '{"registries":{"[default]":{"url":"https://a"}}}');
+      const second = await iosPlan();
+      expect(second).not.toEqual(first);
+      writeFileSync(join(configuration, 'registries.json'), '{"registries":{"[default]":{"url":"https://b"}}}');
+      const third = await iosPlan();
+      expect(third).not.toEqual(second);
+      writeFileSync(join(configuration, '.DS_Store'), 'finder');
+      writeFileSync(join(configuration, '..', '..', 'IDEWorkspaceChecks.plist'), 'xcode');
+      expect(await iosPlan()).toEqual(third);
+      writeFileSync(join(root, 'mirrors.json'), '{"object":[]}');
+      symlinkSync(join(root, 'mirrors.json'), join(configuration, 'mirrors.json'));
+      const linked = await iosPlan();
+      expect(linked).not.toEqual(third);
+      writeFileSync(join(root, 'mirrors.json'), '{"object":[{"mirror":"https://m"}]}');
+      expect(await iosPlan()).not.toEqual(linked);
+    });
+
+    test('one Stim cannot read builds uncached', async () => {
+      resolved('{');
+      expect(await iosPlan()).toEqual({ ineligible: 'Package.resolved holds no pins Stim can read' });
     });
   });
 

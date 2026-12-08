@@ -874,19 +874,20 @@ What the app and the machine need:
 
 Limits:
 
-- The build cache key holds only the files git lists in `ios/` and
-  `android/`, plus `android/local.properties` and the debug keystore. A
-  gitignored file the Debug build reads, such as an `xcconfig` with secrets or
-  `google-services.json`, is not in the key, and neither is a gitignored
-  folder that `app.json` `modules` names. After changing one, build with
-  `stim ios --no-build-cache` or `stim android --no-build-cache`, which also
-  replaces the entry the other worktrees of the app read. When worktrees need
-  different values of such a file, turn the cache off in each of them with
-  `stim settings set optimizations.buildCache false --scope workspace`
-  ([#6933](https://github.com/appandflow/stim/issues/6933)).
-- A new app's first iOS build writes `Package.resolved` under
-  `ios/NitroUI.xcodeproj` and prints `not stored:`. Commit that file, or each
-  new worktree builds once more.
+- The build cache key holds the files of `ios/`, `android/` and the folders
+  `app.json` `modules` names, gitignored files such as an `xcconfig` with
+  secrets or `google-services.json` included, but not the outputs builds write
+  there: `build`, `.build`, `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`,
+  `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`, `node_modules`
+  and `.DS_Store`, and editor backup and swap files. Of
+  `ios/NitroUI.xcodeproj/project.xcworkspace` it keys the Swift package pins
+  of `Package.resolved`, not the whole file, and the SwiftPM registry and
+  mirror configuration, so a worktree whose SwiftPM `originHash` differs reuses the app.
+  A build run with `GIT_DIR` set, or with a native project outside the app
+  folder, is not cached.
+- A new app's first iOS build writes `Package.resolved` and prints
+  `not stored:`. Commit that file, or the first build of each new worktree
+  builds again.
 - A hosted simulator does not run a Debug build, because it cannot reach the
   dev server on this Mac. `stim reload` and `stim start --reset-cache`
   refuse.

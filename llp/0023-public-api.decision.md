@@ -887,6 +887,47 @@ those the design listed (the build's selectors and, on Android, the Gradle
 user files, debug keystores and JVM option variables), the `--plan` reason,
 and building with no cache when the toolchain identity cannot be read.
 
+NitroUI's plan keys its native folder and `app.json` `modules` folders with
+their gitignored entries, less the outputs builds write there, and keys
+`Package.resolved` by its pins alone, with the SwiftPM configuration files of
+`project.xcworkspace` keyed by digest and the rest of it left out:
+
+- SwiftPM's `originHash` covers the package references, which hold each
+  checkout's local package paths, so the whole file differs between
+  worktrees and the key never matched across them. The pins, each package's
+  identity and resolved state, are the same. The SwiftPM registry and
+  mirror configuration can change what a pin resolves to, so their digests
+  stay in the key. The workspace files Xcode writes when the project is opened
+  do not change the build, and would keep a fresh worktree from matching.
+- A gitignored file the Debug build reads, such as a secrets `xcconfig` or
+  `google-services.json`, changes the app, so it is keyed. The plugin lists
+  ignored entries with `git status --ignored=matching`, which names an ignored
+  folder once, and drops those under an output name (`build`, `.build`,
+  `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `DerivedData`,
+  `.idea`, `node_modules`, `.DS_Store`) or `nitrogen/generated`, since builds
+  and `nitro-ui prepare` rewrite them, and editor backup and swap files. Inside an ignored folder those outputs
+  are excluded, and a module folder git ignores whole is keyed by its ignored
+  entry alone. A git that `GIT_DIR` or a related variable points elsewhere
+  builds uncached, since the plugin cannot unset it for its own `git`.
+- An absent `Package.resolved` keys as no pins, distinct from a file with
+  pins, so a fresh resolution is never served an app built with other
+  versions. An app that does not commit the file builds once in each new
+  worktree.
+
+Maintainer decision: "Ok", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/6933#issuecomment-7520042365)),
+choosing to key the NitroUI build on the resolved Swift package pins
+(package and version) only, not the whole `Package.resolved` file, and to fix
+the listed gaps where the key misses real inputs in the same pass. Choices of
+the pull request that implemented it, not the maintainer's words: the list of
+output names, one input for each gitignored entry, keying an absent file as no
+pins, keying the pin's whole resolved state, keying the SwiftPM configuration
+files by digest and leaving the rest of `project.xcworkspace` out, skipping
+editor backup and swap files, and building uncached when a gitignored path has a name the plan
+cannot carry, when there are more ignored entries or outputs in them than the
+plan holds, when the native project is outside the app folder, or when git is
+redirected.
+
 ## Project plugin output members
 
 The object `createProjectPlugin(host)` returns may also give two members for
