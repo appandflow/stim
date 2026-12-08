@@ -3,11 +3,12 @@ import { parentPort } from 'node:worker_threads';
 import { join } from 'node:path';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import { isJsonObject } from '@stim-cli/core/state';
-import { createNdjsonWriter, type NdjsonWriter } from '../../ndjson.ts';
+import { createNdjsonWriter, type NdjsonRecord, type NdjsonWriter } from '../../ndjson.ts';
 import { workspaceLogsDir } from '../../workspace/paths.ts';
 import { parseLogcatLine } from './android.ts';
 import { parseLogStreamLine } from './ios.ts';
 import { createOwnedStreams } from './owned.ts';
+import type { ProjectPluginDeviceLogErrors } from '../../project-plugin.ts';
 
 if (!parentPort) throw new Error('the logs worker requires a parent port');
 const port = parentPort;
@@ -20,6 +21,7 @@ type Entry = {
   recentEvictedAt: number;
   pendingHistory: Map<string, number>;
   backfill: { since: number; live: Map<string, number>; warned: boolean; failed: boolean } | null;
+  appErrors: { patterns: RegExp[]; level: 'error' | 'fatal' } | null;
 };
 const streams = new Map<string, Entry>();
 const owned = createOwnedStreams(
@@ -47,6 +49,7 @@ type Message =
       runId?: string;
       slotKey: string;
       attribution: Record<string, unknown>;
+      deviceLogErrors?: ProjectPluginDeviceLogErrors | null;
     }
   | { op: 'add-alias'; requestId: number; streamId: string; slotKey: string; attribution: Record<string, unknown> }
   | { op: 'remove-alias'; requestId: number; streamId: string; slotKey: string }
@@ -82,6 +85,16 @@ const add = (map: Map<string, number>, key: string): boolean => {
   map.set(key, (map.get(key) ?? 0) + 1);
   return true;
 };
+
+const APP_ERROR_SCAN_CHARS = 1024;
+
+// @ref LLP 0023#project-plugin-device-log-errors -- a line the serving plugin declares an app error is recorded as one
+function appError(stream: Entry, record: NdjsonRecord): NdjsonRecord {
+  const msg = String(record.msg ?? '').slice(0, APP_ERROR_SCAN_CHARS);
+  return stream.appErrors?.patterns.some((pattern) => pattern.test(msg))
+    ? { ...record, level: record.level === 'fatal' ? 'fatal' : stream.appErrors.level, event: 'app_error' }
+    : record;
+}
 
 type OwnedRequest = Extract<Message, { op: 'owned-sync' | 'owned-drain' | 'owned-observe-web' }>;
 
@@ -134,6 +147,12 @@ port.on('message', (message: Message) => {
         recentEvictedAt: 0,
         pendingHistory: new Map(),
         backfill: null,
+        appErrors: message.deviceLogErrors
+          ? {
+              patterns: message.deviceLogErrors.patterns.map((pattern) => new RegExp(pattern)),
+              level: message.deviceLogErrors.level ?? 'error',
+            }
+          : null,
       });
       port.postMessage({ requestId: message.requestId });
       return;
@@ -228,7 +247,7 @@ port.on('message', (message: Message) => {
         }
         let persisted = duplicate;
         if (!duplicate) {
-          if (write({ ...record, platform: stream.platform }))
+          if (write({ ...appError(stream, record), platform: stream.platform }))
             port.postMessage({ event: 'changed', streamId: message.streamId });
           persisted = complete;
           if (!complete) {

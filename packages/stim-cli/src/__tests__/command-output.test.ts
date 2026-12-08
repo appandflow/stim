@@ -16,3 +16,12 @@ test('device JavaScript failures remain visible without a client or Metro copy',
   expect(launchErrorReport([{ ...android, platform: 'android' }]).lines).toEqual(['startup failed']);
   expect(launchErrorReport([{ ...ios, platform: 'ios' }]).lines).toEqual(['startup failed']);
 });
+
+test('a device line the serving plugin declares an app error prints instead of joining the device count', () => {
+  const report = launchErrorReport([
+    { src: 'device', platform: 'ios', level: 'error', event: 'app_error', msg: 'NitroUI Renderer Error: boom' },
+    { src: 'device', platform: 'ios', level: 'error', msg: 'system noise' },
+  ]);
+  expect(report.lines).toEqual(['NitroUI Renderer Error: boom']);
+  expect(report.summary).toMatch(/^1 general device error-level record/);
+});
