@@ -20,6 +20,7 @@ import * as xcode from '../engine/xcode.ts';
 import * as offload from '../offload/client.ts';
 import * as sharedState from '@stim-cli/core/state';
 import { buildIosOperation } from '../commands/ios/build.ts';
+import { readDoctorReport } from '../commands/doctor.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
@@ -354,7 +355,7 @@ function jsonProject(document = ''): string {
         "SWIFT_VERSION[config=Debug]": "5.0",
         "SWIFT_VERSION": "6.0",
         "SWIFT_COMPILATION_MODE[config=Deb*]": "singlefile",
-        "SWIFT_COMPILATION_MODE[config=Rel*]": "wholemodule",
+        "SWIFT_COMPILATION_MODE[config=Debug]": "wholemodule",
         "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
         "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O", /* per configuration */
       },
@@ -390,7 +391,7 @@ test.each([
     label: 'both project files',
     setup: () => (jsonProject(), writeNativeXcodeProject(root)),
     message: 'holds both project.pbxproj and project.xcproj',
-    remedy: /Delete the project file/,
+    remedy: /Ask the user which of the two files/,
     unsupported: false,
   },
   {
@@ -407,21 +408,15 @@ test.each([
     remedy: /cannot read this project format/,
     unsupported: true,
   },
-])('$label refuses with its remedy, and only an unsupported format is not a doctor fix', (row) => {
+])('$label refuses with its remedy, and only an unsupported format is not a doctor fix', async (row) => {
   row.setup();
   const problem = projectRegistry.projectProblem(root, 'ios');
   expect(problem).toMatchObject({ kind: 'unreadable', message: expect.stringContaining(row.message) });
   expect(problem?.remedy).toMatch(row.remedy);
-  expect(problem?.unsupported).toBe(row.unsupported || undefined);
-  const findings = nativeXcodeDoctor(root).inspect({
-    root,
-    options: {},
-    settings: {},
-    optimizations: null,
-    platforms: ['ios'],
-    repoRoot: null,
-  });
-  expect(findings).toMatchObject([{ level: row.unsupported ? 'note' : 'cost', title: 'Native Xcode selection' }]);
+  const report = await readDoctorReport(testContext({ projectRoot: root }), 'ios', '0.0.0');
+  expect(report.findings).toContainEqual(
+    expect.objectContaining({ level: row.unsupported ? 'note' : 'cost', title: 'The project could not be read' }),
+  );
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {

@@ -87,9 +87,9 @@ const PATH_BASES: Record<string, string> = {
 };
 
 function filePath(value: string): { sourceTree: string; path: string } {
-  const [user, variable = '', userPath = ''] = /^<USER:((?:\\.|[^>\\])*)>\/(.*)$/s.exec(value) ?? [];
+  const [user, variable = '', userPath = ''] = /^<USER:((?:\\.|[^>\\])*)>(?:\/(.*))?$/s.exec(value) ?? [];
   if (user) return { sourceTree: variable.replace(/\\(.)/g, '$1'), path: userPath };
-  const [base, name = '', basePath = ''] = /^<([A-Z]+)>\/(.*)$/s.exec(value) ?? [];
+  const [base, name = '', basePath = ''] = /^<([A-Z]+)>(?:\/(.*))?$/s.exec(value) ?? [];
   if (base) return { sourceTree: PATH_BASES[name] ?? `<${name}>`, path: basePath };
   const path = value.replace(/\\([<\\])/g, '$1');
   return { sourceTree: path.startsWith('/') || path.startsWith('~') ? '<absolute>' : '<group>', path };
@@ -102,6 +102,11 @@ const REFERENCE_KINDS: Record<string, string> = {
   'variant-group': 'PBXVariantGroup',
   'version-group': 'XCVersionGroup',
 };
+
+function wildcard(char: string): string {
+  if (char === '*') return '.*';
+  return char === '?' ? '.' : char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+}
 
 function specific(key: string): string | undefined {
   return /\[config=([^\]]*)\]/.exec(key)?.[1];
@@ -121,7 +126,9 @@ const TARGET_KINDS: Record<string, string> = {
 export function readXcproj(source: string, bundle: string): { root: PbxObject; objects: Map<string, PbxObject> } {
   let document: Node;
   try {
-    document = record(parse(source));
+    const parsed = parse(source);
+    if (!isNode(parsed)) throw new SyntaxError('The document is not an object');
+    document = parsed;
   } catch (error) {
     throw new XcprojError(
       `Cannot parse ${bundle}/project.xcproj: ${error instanceof Error ? error.message : String(error)}`,
@@ -193,7 +200,7 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
     return at === mainGroupId ? null : at;
   };
   const configurationFile = (value: unknown): string | undefined => {
-    if (value === undefined) return undefined;
+    if (value === undefined || value === null) return undefined;
     const anchored = record(value);
     if (!('anchor' in anchored)) return namePath(value) ?? 'xcproj:unresolved';
     const anchor = namePath(anchored.anchor);
@@ -215,26 +222,21 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
   const names = new Set(configurations.map(({ name }) => name));
   const configurationList = (settings: unknown, files: Map<string, unknown>): string => {
     const byName = new Map([...names].map((name): [string, PbxObject] => [name, {}]));
-    const entries = Object.entries(record(settings));
-    // xcodebuild 27.1 resolves a key without a [config=...] condition over the same key with one.
-    for (const [key, value] of entries.toSorted(
-      ([a], [b]) => Number(specific(b) !== undefined) - Number(specific(a) !== undefined),
-    )) {
+    const assignments = Object.entries(record(settings)).map(([key, value]) => {
       const pattern = specific(key);
-      const matches =
-        pattern === undefined
-          ? null
-          : new RegExp(
-              `^${pattern
-                .split('*')
-                .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-                .join('.*')}$`,
-            );
-      for (const [name, resolved] of byName) {
-        if (!matches) resolved[key] = setting(value);
-        else if (matches.test(name)) resolved[key.replace(`[config=${pattern}]`, '')] = setting(value);
-      }
-    }
+      const matches = pattern === undefined ? null : new RegExp(`^${[...pattern].map(wildcard).join('')}$`);
+      const scope = [...byName].filter(([name]) => !matches || matches.test(name)).map(([, resolved]) => resolved);
+      return {
+        name: pattern === undefined ? key : key.replace(`[config=${pattern}]`, ''),
+        value: setting(value),
+        scope,
+        rank: pattern === undefined ? 2 : Number(/[*?]/.test(pattern)),
+      };
+    });
+    // xcodebuild 27.1 resolves a setting to a key without a [config=...] condition first, then to a wildcard
+    // condition, then to a configuration's name.
+    for (const { name, value, scope } of assignments.toSorted((a, b) => a.rank - b.rank))
+      for (const resolved of scope) resolved[name] = value;
     return add({
       isa: 'XCConfigurationList',
       buildConfigurations: [...byName].map(([name, buildSettings]) => {

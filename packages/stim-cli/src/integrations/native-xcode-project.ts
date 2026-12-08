@@ -95,7 +95,7 @@ function readNativeXcodeModel(path: string): NativeXcodeModel {
     if (existsSync(file))
       throw new NativeXcodeError(
         `${basename(path)} holds both project.pbxproj and project.xcproj, which Xcode refuses to open.`,
-        'Delete the project file the project no longer uses, keeping the one its Xcode version writes, then retry.',
+        'Ask the user which of the two files the project uses and to delete the other, then retry.',
       );
     try {
       const { root, objects } = readXcproj(readFileSync(json, 'utf8'), basename(path));
