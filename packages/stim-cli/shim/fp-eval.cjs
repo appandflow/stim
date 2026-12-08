@@ -8,6 +8,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 
 const resultFile = globalThis[Symbol.for('stim.fingerprint.outputs')]?.result;
+const spawnEnv = { ...process.env };
 const [kind, root, platform, embedMode, constantsDir] = process.argv.slice(2);
 const fromRoot = createRequire(path.join(root, 'package.json'));
 const requireFrom = (dir, id) => require(createRequire(path.join(dir, 'package.json')).resolve(id));
@@ -109,6 +110,23 @@ async function rn() {
   return { config, fingerprintConfig: fingerprintConfig() };
 }
 
+// The parent masks the env it spawned this child with (redactedEnvValues in evaluate.ts); values .env files loaded
+// here follow the same rule: any value of a secret-looking name (SECRET_WORDS in core/state/trace.ts), others from 8
+// characters.
+const SECRET_NAME =
+  /token|secret|ticket|pass|pwd|otp|credential|cookie|api[-_]?key|access[-_]?key|private[-_]?key|auth/i;
+function redactLoadedEnv(text) {
+  const loaded = Object.entries(process.env).filter(
+    ([name, value]) =>
+      value &&
+      spawnEnv[name] !== value &&
+      name !== 'NODE_ENV' &&
+      name !== 'BABEL_ENV' &&
+      (value.length >= 8 || SECRET_NAME.test(name)),
+  );
+  return loaded.reduce((acc, [, value]) => acc.split(value).join('***'), text);
+}
+
 const modes = { expo, embed, rn };
 Promise.resolve()
   .then(() => {
@@ -121,7 +139,7 @@ Promise.resolve()
       process.exit(0);
     },
     (error) => {
-      process.stderr.write(`${error && error.stack ? error.stack : String(error)}\n`);
+      process.stderr.write(`${redactLoadedEnv(error && error.stack ? error.stack : String(error))}\n`);
       process.exit(1);
     },
   );

@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { projectNodeBin } from '@stim-cli/core/toolchain';
 import type { StimContext } from '@stim-cli/core';
+import { isSecretName } from '@stim-cli/core/state';
 import type { BuildFingerprintSource } from '@stim-cli/core/protocol';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { makeTemporaryDirectory, removeTemporaryEntry } from '../temporary.ts';
@@ -205,7 +206,7 @@ async function run(
       context: operation,
       declareFor: operation,
       untrimmed: true,
-      redact: Object.values(env).filter((value) => value.length > 0),
+      redact: redactedEnvValues(env),
     });
     let trace: unknown;
     try {
@@ -238,6 +239,14 @@ async function run(
   } finally {
     if (!retain) removeTemporaryEntry(directory);
   }
+}
+
+// @ref LLP 0033#evaluator-output-masks-secret-names-and-long-values -- the child masks the values .env files load
+/** The env values masked in evaluator output: any value of a secret-looking name, and other values of 8 characters or more. */
+function redactedEnvValues(env: Record<string, string | undefined>): string[] {
+  return Object.entries(env).flatMap(([name, value]) =>
+    value && (value.length >= 8 || isSecretName(name)) ? [value] : [],
+  );
 }
 
 function parse(part: PartName, text: string): unknown {
