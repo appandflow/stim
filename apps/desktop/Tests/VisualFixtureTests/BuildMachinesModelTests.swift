@@ -7,7 +7,7 @@ import XCTest
 final class BuildMachinesModelTests: XCTestCase {
   @MainActor private final class Harness {
     var now = Date(timeIntervalSince1970: 1000)
-    var calls: [(String, Bool)] = []
+    var calls: [(String, Bool, Bool)] = []
     var hosts: [String]? = ["mini"]
     var fails = false
     var waiting: CheckedContinuation<Void, Never>?
@@ -20,6 +20,7 @@ final class BuildMachinesModelTests: XCTestCase {
     var androidFails = false
     var remoteServer = ""
     var local: LocalStim? = LocalStim(version: "1.25.0", isRelease: true)
+    var onRead: ((Bool) -> Void)?
 
     nonisolated static func payload(_ machines: String) -> SettingsPayload {
       let entry = "{ \"key\": \"remote.machines\", \"value\": \(machines), \"origin\": \"machine\", \"layers\": {} }"
@@ -42,8 +43,9 @@ final class BuildMachinesModelTests: XCTestCase {
       return BuildMachinesModel(
         environment: environment, settings: settings, statsReader: StatsReader(environment: environment, server: { nil }),
         pollInterval: .milliseconds(1), now: { self.now },
-        machineAccess: { checkout, ask in
-          self.calls.append((checkout, ask))
+        machineAccess: { checkout, ask, fresh in
+          self.calls.append((checkout, ask, fresh))
+          self.onRead?(fresh)
           if self.block { await withCheckedContinuation { self.waiting = $0 } }
           if self.fails { throw CommandFailure.exited(1, stderr: "Doctor failed") }
           var object: [String: Any] = [
@@ -90,8 +92,8 @@ final class BuildMachinesModelTests: XCTestCase {
     harness.androidMachines =
       #"[{"machine":"mini","state":"approved","offloadable":false,"problems":[{"code":"jdk","reason":"JDK 25 there, 17 here"}]}]"#
     let model = harness.make()
-    await model.refreshStatuses(checkout: "/w", ask: false)
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     XCTAssertEqual(harness.androidCalls, [])
     XCTAssertEqual(model.detail(for: "mini", checkout: "/w").androidMessage, "Checking the Android tools\u{2026}")
 
@@ -115,7 +117,7 @@ final class BuildMachinesModelTests: XCTestCase {
       #"[{"machine":"mini","state":"approved","offloadable":false,"problems":[{"code":"ndk","reason":"Android: no NDK 27.1.12297006 there"}]}]"#
     harness.androidFails = true
     let model = harness.make()
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     await model.loadDetails("mini", checkout: "/w")
     let detail = model.detail(for: "mini", checkout: "/w")
     XCTAssertEqual(detail.androidMessage, "Could not check the Android tools: Update the local stim-server.")
@@ -130,18 +132,18 @@ final class BuildMachinesModelTests: XCTestCase {
     await model.refreshHostingMachines(checkout: "/w")
     XCTAssertNil(model.approvedHostingMachines(in: "/w"))
     harness.fails = false
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     XCTAssertEqual(model.approvedHostingMachines(in: "/w"), ["mini"])
     harness.fails = true
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     XCTAssertEqual(model.approvedHostingMachines(in: "/w"), ["mini"])
     XCTAssertNotNil(model.check(in: "/w")?.problem)
     harness.fails = false
     harness.hosts = []
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     XCTAssertEqual(model.approvedHostingMachines(in: "/w"), [])
     harness.hosts = nil
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     XCTAssertNil(model.approvedHostingMachines(in: "/w"))
   }
 
@@ -214,13 +216,55 @@ final class BuildMachinesModelTests: XCTestCase {
     XCTAssertEqual(harness.calls.count, 5)
   }
 
+  @MainActor func testBackgroundReadsTakeTheServersReportAndActionsAskForAFreshOne() async {
+    let harness = Harness()
+    harness.machines = "[\"mini\", \"studio\"]"
+    let model = harness.make()
+    await model.settings.refresh()
+    await model.load(checkout: "/w", fresh: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await model.refresh(checkout: "/w")
+    await model.checkMachinesIfDue(checkout: "/w", enabled: true, identity: "build-a")
+    harness.now = harness.now.addingTimeInterval(301)
+    await model.refreshHostingMachines(checkout: "/w")
+    XCTAssertEqual(harness.calls.map { $0.2 }, [false, false, false, true, false])
+
+    harness.calls = []
+    harness.machines = "[\"mini\"]"
+    await model.refresh(checkout: "/w")
+    await model.refresh(checkout: "/w")
+    XCTAssertEqual(harness.calls.map { $0.2 }, [true, false])
+
+    harness.calls = []
+    await model.load(checkout: "/w", fresh: true)
+    await model.ask("mini", checkout: "/w")
+    await model.remove("studio", checkout: "/w")
+    XCTAssertEqual(harness.calls.map { [$0.1, $0.2] }, [[false, true], [true, true], [false, true], [false, true]])
+  }
+
+  @MainActor func testAFreshReadWaitingOnABackgroundPollReadsAgain() async {
+    let harness = Harness()
+    let model = harness.make()
+    harness.block = true
+    let poll = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: false) }
+    await waitUntil { harness.waiting != nil }
+    let retry = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: true) }
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(harness.calls.count, 1)
+    harness.block = false
+    harness.waiting?.resume()
+    await poll.value
+    await retry.value
+    XCTAssertEqual(harness.calls.map { $0.2 }, [false, true])
+  }
+
   @MainActor func testAutomaticCheckWaitsWhileAnotherRefreshIsRunning() async {
     let harness = Harness()
     harness.machines = "[\"mini\"]"
     let model = harness.make()
     await model.settings.refresh()
     harness.block = true
-    let running = Task { await model.refreshStatuses(checkout: "/w", ask: false) }
+    let running = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: false) }
     await waitUntil { harness.waiting != nil }
     await model.checkMachinesIfDue(checkout: "/w", enabled: true, identity: "build-a")
     XCTAssertEqual(harness.calls.count, 1)
@@ -299,7 +343,7 @@ final class BuildMachinesModelTests: XCTestCase {
     let model = harness.make()
     await model.settings.refresh()
     harness.block = true
-    let first = Task { await model.refreshStatuses(checkout: "/w", ask: false) }
+    let first = Task { await model.refreshStatuses(checkout: "/w", ask: false, fresh: false) }
     await waitUntil { harness.waiting != nil }
     let removal = Task { await model.remove("b", checkout: "/w") }
     await waitUntil { model.entries == ["a"] }
@@ -319,7 +363,7 @@ final class BuildMachinesModelTests: XCTestCase {
     harness.remoteMachines = Harness.needsUpdate
     harness.remoteServer = Harness.remote(version: "1.25.0", acceptsClientBuilds: true)
     let model = harness.make()
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     await model.update("mini", checkout: "/w")
     XCTAssertEqual(harness.requests, ["machines.update.status"])
     XCTAssertNil(model.updates["mini"])
@@ -333,16 +377,63 @@ final class BuildMachinesModelTests: XCTestCase {
     harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)
     let model = harness.make()
     harness.local = nil
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     await model.update("mini", checkout: "/w")
     XCTAssertFalse(harness.requests.contains("machines.update.start"))
     harness.local = LocalStim(version: "1.25.0", isRelease: false)
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     await model.update("mini", checkout: "/w")
     XCTAssertFalse(harness.requests.contains("machines.update.start"))
     harness.local = LocalStim(version: "1.25.0", isRelease: true)
-    await model.refreshStatuses(checkout: "/w", ask: false)
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
     await model.update("mini", checkout: "/w")
+    XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
+  }
+
+  @MainActor func testAutomaticUpdatesSkipAMachineNoLongerInTheList() async {
+    UserDefaults.standard.set(true, forKey: AppPreferences.Key.updatesBuildMachines)
+    defer { UserDefaults.standard.removeObject(forKey: AppPreferences.Key.updatesBuildMachines) }
+    let harness = Harness()
+    harness.local = LocalStim(version: "1.25.0", isRelease: true)
+    harness.remoteMachines = Harness.needsUpdate
+    harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)
+    harness.machines = "[\"studio\"]"
+    let model = harness.make()
+    await model.settings.refresh()
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: true)
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertFalse(harness.requests.contains("machines.update.start"))
+
+    harness.machines = "[\"mini\"]"
+    await model.settings.refresh()
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: true)
+    await waitUntil { harness.requests.contains("machines.update.start") }
+    XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
+  }
+
+  @MainActor func testAPollShowingAnOutdatedMachineReadsFreshBeforeUpdatingIt() async {
+    UserDefaults.standard.set(true, forKey: AppPreferences.Key.updatesBuildMachines)
+    defer { UserDefaults.standard.removeObject(forKey: AppPreferences.Key.updatesBuildMachines) }
+    let harness = Harness()
+    harness.local = LocalStim(version: "1.25.0", isRelease: true)
+    harness.remoteMachines = Harness.needsUpdate
+    harness.remoteServer = Harness.remote(version: "1.24.0", finished: true)
+    harness.machines = "[\"mini\"]"
+    let model = harness.make()
+    await model.settings.refresh()
+    harness.onRead = { fresh in if fresh { harness.remoteMachines = "[]" } }
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await waitUntil { harness.calls.count == 2 }
+    for _ in 0..<20 { await Task.yield() }
+    XCTAssertEqual(harness.calls.map { $0.2 }, [false, true])
+    XCTAssertFalse(harness.requests.contains("machines.update.start"))
+
+    harness.calls = []
+    harness.remoteMachines = Harness.needsUpdate
+    harness.onRead = nil
+    await model.refreshStatuses(checkout: "/w", ask: false, fresh: false)
+    await waitUntil { harness.requests.contains("machines.update.start") }
+    XCTAssertEqual(Array(harness.calls.map { $0.2 }.prefix(2)), [false, true])
     XCTAssertEqual(harness.requests.filter { $0 == "machines.update.start" }.count, 1)
   }
 

@@ -199,6 +199,35 @@ Chosen by the implementing agent, not the maintainer: the 15 minute sweep
 budget, the 5 minute retry after a failed first sweep, Desktop's poll
 intervals, and stim-server taking a newer file on reads rather than watching it.
 
+## Doctor and remote reports are read fresh only after a change
+
+A doctor report takes over a minute on a loaded Mac, and an invalidation
+aborts the read under way, so a poll that invalidated restarted a read another
+poll had started. The Machines page's doctor reads on its polls, its page
+load, its Android detail and the hosting check send a plain
+`desktop.reports.get`: stim-server answers with a report under a minute old,
+or joins the read under way. A retry, closing the Add Machine sheet, an Ask, a
+removal, a finished machine update, a changed `remote.machines` list and the
+automatic build-machine check invalidate first. An automatic update starts
+only from a fresh read, and only on a machine the current list still names. A
+poll that shows an outdated machine asks for one fresh read to confirm it, so
+a report cached before a machine updated or before a machine was added cannot
+start an update or delay the next automatic check. While a machine waits for approval
+after an Ask, the page's 15 s poll can show the approval up to a minute late.
+The Add Machine wizard invalidates,
+since it waits for an approval on another Mac that the local server cannot
+observe. The remote listing, read once when the page opens, invalidates
+because a Remove acts on the pairing it names. The sidebar's setup check and
+the debug log export still invalidate: the sidebar reads only when setup
+inputs changed or a command made doctor due, and the export is a person's
+explicit request.
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on [#5900](https://github.com/appandflow/stim/issues/5900), choosing that doctor and remote reports do a plain get on background polls and invalidate only on Refresh or after an action, as gc does.
+
+Chosen by the implementing agent, not the maintainer: which reads count as
+polls and which as actions, and keeping the wizard, the sidebar setup check,
+the remote listing and the debug log export on fresh reads.
+
 ## Engine updates are opt-in
 
 stimd moves the machine engine and replaces an older Stim Host in
@@ -302,4 +331,5 @@ build-machine updates staying behind their own preference.
 - [Failing a command whose stimd went away](../packages/stim-cli/src/daemon/client.ts).
 - [stimd socket](../packages/stim-cli/src/stimd/main.ts) and [Desktop bootstrap proof](../packages/server/src/desktop-bootstrap.ts).
 - [The cached gc report](../packages/server/src/desktop-reports.ts) and [Desktop's polls](../apps/desktop/Sources/StimStores/GcReportStore.swift).
+- [The Machines page's doctor and remote reads](../apps/desktop/Sources/StimDesktop/BuildMachinesModel.swift).
 - [Desktop's engine move](../apps/desktop/Sources/StimKit/EngineInstall.swift), [automatic engine updates](../packages/stim-cli/src/stimd/auto-update.ts), [Stim Host updates](../packages/stim-cli/src/stimd/host-update.ts) and [the update suggestions](../packages/stim-cli/src/guide-status.ts).
