@@ -78,6 +78,7 @@ import {
   metroTick,
   openMetroChildren,
   stopManagedMetro,
+  stopManagedTunnel,
 } from '../stimd/metro/children.ts';
 import { getExecutor } from '../exec.ts';
 import { makeChildProcess } from './_factories.ts';
@@ -227,6 +228,7 @@ test.skipIf(process.platform === 'win32')('managed stop still stops Metro after 
   await expect(stopping).resolves.toMatchObject({ op: 'metro.stopped', state: 'stopped' });
   expect(fixtures.kills).toEqual(['SIGTERM']);
   expect(claims().live).toEqual([]);
+  expect(await stopManagedTunnel({ root }, log)).toMatchObject({ op: 'tunnel.stopped', state: 'missing' });
 });
 
 test.skipIf(process.platform !== 'win32')(

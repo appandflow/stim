@@ -1222,17 +1222,19 @@ export function ensureMetro(
   return serialize(root, () => ensure(root, port, fields.launch === true, log, operationEnv, signal, options));
 }
 
+function stopRoot(requested: string): string | null {
+  try {
+    return realpathSync(requested);
+  } catch {
+    return isAbsolute(requested) && isAbsentPath(requested) ? requested : null;
+  }
+}
+
 export function stopManagedMetro(params: unknown, log: Log): Promise<Answer> {
   const fields = isJsonObject(params) ? params : {};
-  const requested = String(fields.root);
-  let root: string;
-  try {
-    root = realpathSync(requested);
-  } catch {
-    if (!isAbsolute(requested) || !isAbsentPath(requested))
-      return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
-    root = requested;
-  }
+  const root = stopRoot(String(fields.root));
+  if (root === null)
+    return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
   children.get(root)?.readiness?.abort();
   return serialize(root, async () => {
     const pending = pendingRefusal(root);
@@ -1817,12 +1819,9 @@ async function startTunnelChild(
  */
 export function stopManagedTunnel(params: unknown, log: Log): Promise<Answer> {
   const fields = isJsonObject(params) ? params : {};
-  let root: string;
-  try {
-    root = realpathSync(String(fields.root));
-  } catch {
+  const root = stopRoot(String(fields.root));
+  if (root === null)
     return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
-  }
   return serialize(`tunnel:${root}`, () => stopTunnelFor(root, log, fields.pid, fields.processToken));
 }
 
