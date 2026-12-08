@@ -284,6 +284,26 @@ test.each([
   expect(selectNativeXcodeProject(root, 'Native Dev').scheme).toBe('Native Dev');
 });
 
+test('a target automatic scheme named after the project does not win over shared schemes', () => {
+  const project = writeNativeXcodeProject(root);
+  const pbxproj = join(project, 'project.pbxproj');
+  write(
+    pbxproj,
+    readFileSync(pbxproj, 'utf8')
+      .replace('targets = ( APP, );', 'targets = ( APP, OTHER, );')
+      .replace(
+        'CONFIGURATIONS = {',
+        'OTHER = { isa = PBXNativeTarget; name = Other; productType = "com.apple.product-type.application"; buildConfigurationList = CONFIGURATIONS; };\nCONFIGURATIONS = {',
+      ),
+  );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8').replace('"APP"', '"OTHER"');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Other', 'Other Dev']) write(join(shared, `${name}.xcscheme`), scheme);
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
+  expect(selectNativeXcodeProject(root, 'Native').schemePath).toBeNull();
+});
+
 test('macOS applications and libraries do not become runnable iOS projects', () => {
   writeNativeXcodeProject(root, 'Desktop', 'macosx');
   writeNativeXcodeProject(root, 'Library', 'iphoneos', 'framework');

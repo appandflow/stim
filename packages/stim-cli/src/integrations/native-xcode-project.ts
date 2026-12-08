@@ -342,8 +342,8 @@ function namedAfterOnlyProject<T extends { candidate: NativeScheme }>(root: stri
   if (!project || more.length) return choices;
   const name = basename(project, '.xcodeproj');
   for (const same of [(s: string) => s === name, (s: string) => s.toLowerCase() === name.toLowerCase()]) {
-    const named = choices.filter(({ candidate }) => candidate.path !== null && same(candidate.name));
-    if (named.length) return named.length === 1 ? named : choices;
+    const named = choices.filter(({ candidate }) => same(candidate.name));
+    if (named.length) return named.length === 1 && named[0]?.candidate.path !== null ? named : choices;
   }
   return choices;
 }
