@@ -26,10 +26,6 @@ type Config = Record<string, unknown>;
 const isRecord = (value: unknown): value is Config =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/**
- * `fingerprint.config.js` `sourceSkips` as a bitmask, read like @expo/fingerprint's `normalizeSourceSkips`: a number,
- * or an array whose unknown names and non-string entries are ignored.
- */
 function sourceSkips(value: unknown): number | Uncertain {
   if (value === undefined || value === null) return 0;
   if (typeof value === 'number') return value;

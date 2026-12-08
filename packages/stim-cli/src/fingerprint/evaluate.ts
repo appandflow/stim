@@ -332,7 +332,6 @@ function realForm(path: string, roots: Roots): string {
 const configRows = (name: string, config: unknown, roots: Roots): Input[] =>
   config === null ? [] : [{ name, kind: 'config', hash: sha256(keyedConfig(config, roots)) }];
 
-/** The resolved runtime version that expo-updates writes into the native project, unless `skips` leaves it out. */
 function runtimeVersionRows(
   output: Record<string, unknown>,
   platform: Platform,
