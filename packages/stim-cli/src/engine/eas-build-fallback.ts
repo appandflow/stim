@@ -55,9 +55,7 @@ export async function admitOrBuildOnEas({
   const built = await buildOnEas({ context, root, platform, profile, note, isExpo: true, env: context.env, signal });
   if (!built.ok) {
     note(
-      chalk.yellow(
-        phaseLine('build', `EAS Build fallback stopped: ${built.message} -> waiting for a build slot here`),
-      ),
+      chalk.yellow(phaseLine('build', `EAS Build fallback stopped: ${built.message} -> waiting for a build slot here`)),
     );
     return { kind: 'wait' };
   }

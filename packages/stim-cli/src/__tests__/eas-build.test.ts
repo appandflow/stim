@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
-import { withAmbientContext } from '@stim-cli/core';
+import { withAmbientContext, type StimContext } from '@stim-cli/core';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { testContext } from './_context.ts';
 import {
@@ -12,6 +12,8 @@ import {
   resolveEasDevelopmentBuild,
 } from '../engine/eas-build.ts';
 import * as locks from '../engine/build-lock.ts';
+import { operationState } from '../engine/operation-state.ts';
+import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { ClaimUnavailableError } from '../ownership-claim.ts';
 
@@ -75,6 +77,8 @@ function fixture({
       expect(file).toBe('/eas');
       if (args[0] === '--version') return easCliVersion ?? '';
       expect(options.cwd).toBe(root);
+      const refusal = options.declareFor ? operationState(options.declareFor).refusal : null;
+      if (refusal !== null) throw new Error(refusal);
       expect(args.includes('--json')).toBe(args[0] !== 'build:cancel');
       expect(args.includes('--non-interactive')).toBe(args[0] !== 'build:view');
       calls.push(args);
@@ -118,8 +122,11 @@ function fixture({
       note: () => {},
       readEasCliVersion: () => easCliVersion,
     });
-  const fallBack = (options: { signal?: AbortSignal; sleep?: () => Promise<void>; loggedIn?: boolean } = {}) =>
+  const fallBack = (
+    options: { signal?: AbortSignal; sleep?: () => Promise<void>; loggedIn?: boolean; context?: StimContext } = {},
+  ) =>
     buildOnEas({
+      ...(options.context ? { context: options.context } : {}),
       root,
       platform,
       profile,
@@ -329,7 +336,11 @@ describe('remote.easBuildFallback', () => {
 
   test('a build that errors on EAS is a refusal, not an artifact', async () => {
     const { fallBack } = fixture({ builds: [], viewStatuses: ['ERRORED'] });
-    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE', message: 'EAS build started-1 ended errored.' });
+    expect(await fallBack()).toMatchObject({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: 'EAS build started-1 ended errored.',
+    });
   });
 
   test('a logged-out eas-cli runs no EAS command', async () => {
@@ -345,14 +356,20 @@ describe('remote.easBuildFallback', () => {
   test('cancelling the run cancels the EAS build it started', async () => {
     const { fallBack, calls } = fixture({ builds: [] });
     const abort = new AbortController();
+    const context = testContext({ projectRoot: root });
+    let drainingOnAbort = false;
     await expect(
       fallBack({
+        context,
         signal: abort.signal,
         sleep: async () => {
           abort.abort();
+          refuseDeclaredSpawns(context, 'the run was cancelled');
+          drainingOnAbort = operationState(context).draining;
         },
       }),
     ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(drainingOnAbort).toBe(true);
     expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
   });
 });
