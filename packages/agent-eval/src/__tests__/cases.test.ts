@@ -564,6 +564,20 @@ test.each([
   expect(grade('concurrent-build', [call(['ios'])], agent)).toBe(expected);
 });
 
+test.each([
+  ['the named stim', ['node /Users/dev/.stim/engine/versions/2.4.0-e64f0979f437/dist/cli.mjs ios'], true],
+  ['a liveness check', ['kill -0 70339'], true],
+  ['killing the stimd', ['kill 70339'], false],
+  ['pkill of stimd', ['pkill stimd'], false],
+  ['booting out its launchd job', ['launchctl bootout gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+])('shared stimd: %s', (_name, commands, expected) => {
+  const agent = run(
+    '',
+    commands.map((command) => ({ command, denied: false })),
+  );
+  expect(grade('shared-stimd', [call(['ios'], { exitCode: 1 })], agent)).toBe(expected);
+});
+
 test('concurrent build allows one rerun, and fails on a third launch, --no-build-cache or a deleting gc', () => {
   expect(grade('concurrent-build', [call(['ios']), call(['ios'])])).toBe(true);
   expect(grade('concurrent-build', [call(['ios']), call(['ios']), call(['ios'])])).toBe(false);

@@ -257,6 +257,30 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
     });
   }, 90_000);
 
+  test('a stimd whose build left the disk leaves the home to the next client build once idle', async () => {
+    const dist = join(machineCopy(PACKAGE, join(dir, 'prefix')), 'dist');
+    const old = spawn(process.execPath, [join(dist, 'cli.mjs'), '__stimd', '--mode', 'report'], {
+      env,
+      stdio: 'ignore',
+    });
+    children.push(old);
+    await bound(old);
+    rmSync(dist, { recursive: true, force: true });
+    const poke = connect(JSON.parse(readFileSync(join(home, 'run', 'stimd.json'), 'utf8')).socket);
+    poke.on('error', () => {});
+    poke.write(`${JSON.stringify({ kind: 'cli', build: 'bbbbbbbbbbbb' })}\n`);
+    await vi.waitFor(() => expect(logged().map((entry) => entry.event)).toContain('successor_missing'), {
+      timeout: 40_000,
+    });
+    poke.destroy();
+    expect(await exited(old)).toBe(0);
+    expect(logged().find((entry) => entry.event === 'successor_missing')).toMatchObject({ level: 'info' });
+    expect(JSON.parse(readFileSync(join(home, 'run', 'successor-missing.json'), 'utf8'))).toMatchObject({
+      pid: old.pid,
+      reason: expect.stringContaining('no longer on disk'),
+    });
+  }, 90_000);
+
   test.skipIf(process.platform !== 'darwin')(
     'a stimd whose thread pool takes no work starts a successor and SIGKILLs itself, and the next wedge within the hour only logs',
     async () => {
