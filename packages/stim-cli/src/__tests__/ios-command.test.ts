@@ -5963,13 +5963,9 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
   );
 
   test.each([
-    [
-      'generated from another fingerprint is updated in place',
-      true,
-      /not generated from this fingerprint -> updated in place/,
-    ],
-    ['with no Stim prebuild record is regenerated clean', false, /has no Stim prebuild record -> regenerated clean/],
-  ])('a gitignored CNG ios/ %s and pod installed before the build is stored', async (_name, recorded, prebuildLine) => {
+    ['a gitignored CNG ios/ generated from another fingerprint is regenerated clean', true, /regenerated clean/],
+    ['an untracked CNG ios/ git does not ignore is updated in place', false, /updated in place/],
+  ])('%s and pod installed before the build is stored', async (_name, ignored, prebuildLine) => {
     reserve();
     resetExecutor();
     const realExecutor = getExecutor();
@@ -5981,9 +5977,9 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
       }),
     );
     execFileSync('git', ['init', '-q', root]);
-    writeFileSync(join(root, '.gitignore'), '/ios\n');
+    if (ignored) writeFileSync(join(root, '.gitignore'), '/ios\n');
     mkdirSync(join(root, 'ios'), { recursive: true });
-    if (recorded) recordPrebuild(root, 'ios', 'older-fingerprint');
+    recordPrebuild(root, 'ios', 'older-fingerprint');
     let planned: unknown[] = [];
     let prebuildArgs: unknown[] = [];
     let recordDuringPrebuild: unknown = 'unread';
@@ -6009,9 +6005,11 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
     expect(exitCode).toBe(null);
     expect(calls.order.includes('runPodInstall')).toBe(true);
     expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
-    expect(prebuildArgs[3]).toEqual({ clean: !recorded, keepLocal: true });
-    expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
-    expect(errs.join('\n')).toMatch(new RegExp(`prebuild +ios/ ${prebuildLine.source}`));
+    expect(prebuildArgs[3]).toEqual({ clean: ignored, keepLocal: true });
+    expect(recordDuringPrebuild).toEqual(null);
+    expect(errs.join('\n')).toMatch(
+      new RegExp(`prebuild +ios/ not generated from this fingerprint -> ${prebuildLine.source}`),
+    );
     expect(errs.join('\n')).toMatch(/pods +prebuild updated ios\/ -> installed/);
     expect(readWorkspaceState(root)?.prebuild).toEqual({
       ios: { schema: FINGERPRINT_SCHEMA, hash: WARM },

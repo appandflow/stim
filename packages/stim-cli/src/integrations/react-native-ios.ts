@@ -436,7 +436,7 @@ function reactNativeIosArtifact(
         beforeProjectNode?.();
         step('prebuild');
         const clean = prebuild === 'regenerate' && regeneratesClean(root, PLATFORM);
-        if (!clean) await recordPrebuildAsync(root, PLATFORM, null);
+        await recordPrebuildAsync(root, PLATFORM, null);
         const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepLocal: true });
         if (result?.failed) {
           phase('prebuild', 'FAILED');
@@ -452,7 +452,7 @@ function reactNativeIosArtifact(
           prebuild === 'generate'
             ? 'ios/ absent -> generated'
             : clean
-              ? 'ios/ has no Stim prebuild record -> regenerated clean'
+              ? 'ios/ not generated from this fingerprint -> regenerated clean'
               : 'ios/ not generated from this fingerprint -> updated in place';
         phase('prebuild', `${outcome} (${formatDuration(result?.durationMs ?? 0)})`);
         if (result?.keepNote) phase('pods', chalk.dim(result.keepNote));

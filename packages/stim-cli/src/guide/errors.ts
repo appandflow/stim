@@ -916,9 +916,8 @@ emulator process <pid> is still running"
   copy it, so the first \`stim <platform>\` in this worktree generates it
   fresh. For ios that includes a fresh \`pod install\`, so the worktree's
   Pods are a private copy rather than a clone. Nothing to fix. To let later
-  warms copy it, delete <platform>/ in
-  the source checkout and run \`stim <platform>\` there, so Stim generates it
-  fresh and records that.
+  warms copy it, run \`stim <platform>\` in the source checkout, so Stim
+  regenerates it clean and records that.
 
 "carry       left out <app>/target: <reason>"
   The app is an Exact app (exact.mjs sits beside target/). Exact refuses a
