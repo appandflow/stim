@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { getExecutor, type Executor, type ExecOptions } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { workspaceDerivedData } from '../workspace/paths.ts';
+import { shellQuoted } from '../workspace/git.ts';
 import { formatElapsed, phaseLine } from '../command-output.ts';
 import { createLineReader } from '../process-output.ts';
 import { declareSpawnsOn, spawnDeclared, stopDeclaringSpawnsOn } from './spawn-claims.ts';
@@ -202,7 +203,7 @@ function describeSchemes(project: XcodeProject, schemes: string[]): { listed: st
   if (hidden === 0) return { listed: found, fullList: '' };
   return {
     listed: `${found}; ${hidden} CocoaPods ${hidden === 1 ? 'scheme' : 'schemes'} not shown`,
-    fullList: ` Run \`xcodebuild ${project.flag} ${project.path} -list\` for the full list.`,
+    fullList: ` Run \`xcodebuild ${project.flag} ${shellQuoted(project.path as string)} -list\` for the full list.`,
   };
 }
 
