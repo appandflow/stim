@@ -47,8 +47,9 @@ path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
 
 So a native run (`stim ios`, `android` or `macos`) drains on its first SIGTERM
-or SIGINT, settling its build tool and open spawn fences before it exits, and a
-second signal exits at once
+or SIGINT, settling its build tool and open spawn fences before it exits with
+the signal's exit code; a second signal skips the compiler's grace period, or
+exits at once outside a compile
 ([#7065](https://github.com/appandflow/stim/issues/7065)).
 
 A reboot ends every process, so such a claim reads as free when its owner is
