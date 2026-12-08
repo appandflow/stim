@@ -178,7 +178,7 @@ does not change the workspace's defaults.
 
 When a React Native or Expo app's scheme cannot be selected, the STIM_NO_SCHEME
 refusal leaves out the schemes CocoaPods generated under `Pods/Pods.xcodeproj`,
-keeps any name an app project shares, and says how many it left out. Its
+keeps any name the workspace or an app project shares, and says how many it left out. Its
 remedy then names the `xcodebuild -list` command that prints the full list,
 since the filter can miss a layout such as a nested app project.
 

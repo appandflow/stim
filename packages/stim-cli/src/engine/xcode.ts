@@ -200,10 +200,10 @@ function describeSchemes(project: XcodeProject, schemes: string[]): { listed: st
   const shown = candidates.length ? candidates : schemes;
   const hidden = schemes.length - shown.length;
   const found = shown.length ? shown.join(', ') : 'none';
-  if (hidden === 0) return { listed: found, fullList: '' };
+  if (hidden === 0 || !project.path) return { listed: found, fullList: '' };
   return {
     listed: `${found}; ${hidden} CocoaPods ${hidden === 1 ? 'scheme' : 'schemes'} not shown`,
-    fullList: ` Run \`xcodebuild ${project.flag} ${shellQuoted(project.path as string)} -list\` for the full list.`,
+    fullList: ` Run \`xcodebuild ${project.flag} ${shellQuoted(project.path)} -list\` for the full list.`,
   };
 }
 
