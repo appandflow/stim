@@ -32,13 +32,7 @@ import {
   type ClaimHolder,
 } from '@stim-cli/core/ownership-claim';
 import { getExecutor, windowsSystemExecutable } from '../../exec.ts';
-import {
-  pidExists,
-  recordForeignMetro,
-  resolveProjectMetro,
-  signalProcessTree,
-  signalProcessTreeAsync,
-} from '../../metro.ts';
+import { recordForeignMetro, resolveProjectMetro, signalProcessTree, signalProcessTreeAsync } from '../../metro.ts';
 import { createNdjsonWriter, type NdjsonWriter } from '../../ndjson.ts';
 import { devServerAnswers, devServerProbeOf, type DevServerProbe } from '../../ports.ts';
 import type { PluginDevServerSource } from '../../integrations/project-registry.ts';
@@ -1657,47 +1651,6 @@ const unreachable = (message: string, remedy: string): Answer => ({
   remedy,
 });
 
-// compat C29 until 2.1.0
-const refuseTunnel = (message: string, remedy: string) => ({
-  refusal: { op: 'error', code: 'STIM_REMOTE_START_REQUIRED', message, remedy },
-});
-
-/** Takes over a tunnel an earlier CLI recorded in the workspace state without a claim, by its verified identity. */
-function adoptRecordedTunnel(root: string): { tunnel: TunnelChild } | { refusal: Answer } | null {
-  const recorded = readMetroTunnel(root);
-  if (recorded?.kind !== 'managed' || !pidExists(recorded.pid)) return null;
-  if (!recorded.processToken)
-    return refuseTunnel(
-      'The recorded managed Metro tunnel has no process identity token.',
-      'Inspect the process, stop it with the provider tooling, remove the stale metroTunnel state, and retry.',
-    );
-  const identity = { pid: recorded.pid, processToken: recorded.processToken };
-  if (inspectProcessIdentity(identity) !== 'same')
-    return refuseTunnel(
-      `The recorded ${recorded.provider} tunnel pid ${recorded.pid} no longer has its recorded process identity.`,
-      'Run `stim stop`, resolve any ownership refusal, then retry `stim start --remote`.',
-    );
-  const attempt = tryAcquireClaim({
-    root: claimRoot(root, 'tunnel'),
-    mode: 'exclusive',
-    label: 'tunnel',
-    details: {
-      provider: recorded.provider,
-      port: recorded.port,
-      url: recorded.url,
-      logFile: recorded.logFile,
-      startedAt: recorded.startedAt,
-    },
-  });
-  if (attempt.pending) releaseClaim(attempt.pending);
-  if (!attempt.acquired) return null;
-  setClaimChild(attempt.acquired, identity);
-  const tunnel = { claim: attempt.acquired, ...identity, url: recorded.url, startedAt: recorded.startedAt };
-  tunnels.set(root, tunnel);
-  return { tunnel };
-}
-// compat end
-
 function recordTunnel(root: string, tunnel: TunnelChild): void {
   const recorded = recordOf(tunnel);
   withWorkspaceStateLock(root, () => writeWorkspaceState(root, { metroTunnel: { ...recorded } }));
@@ -1751,12 +1704,7 @@ export function ensureTunnel(
   const requireReachable = fields.requireReachable !== false;
   return serialize(`tunnel:${root}`, async () => {
     adoptAt(root, log);
-    const owned = tunnels.get(root);
-    // compat C29 until 2.1.0
-    const adopted = owned ? { tunnel: owned } : adoptRecordedTunnel(root);
-    // compat end
-    if (adopted && 'refusal' in adopted) return adopted.refusal;
-    let known = adopted?.tunnel;
+    let known = tunnels.get(root);
     if (known && !known.url) {
       await stopTunnel(root, known);
       known = undefined;
@@ -1859,8 +1807,7 @@ async function startTunnelChild(
 /**
  * `tunnel.stop {root, pid?, processToken?}`: stops the workspace's managed tunnel by its claim, one this stimd runs or
  * one an earlier stimd left, whether or not the workspace records it, and clears its record. With `pid` and
- * `processToken` it stops only that tunnel. A tunnel an earlier CLI recorded without a claim is stopped by the
- * record's verified identity. Answers `{op: 'tunnel.stopped', state}` with `state` `stopped`, `missing` (nothing
+ * `processToken` it stops only that tunnel. A record with no claim is cleared: no tunnel of it runs. Answers `{op: 'tunnel.stopped', state}` with `state` `stopped`, `missing` (nothing
  * runs) or `failed` and a `reason`.
  * @ref LLP 0016#stimd-runs-the-managed-tunnel -- the claim, not the record, says what runs
  */
@@ -1903,16 +1850,10 @@ async function stopTunnelFor(root: string, log: Log, pid?: unknown, processToken
   if (recorded?.kind !== 'managed') return { op: 'tunnel.stopped', state: 'missing' };
   if (pid !== undefined && (recorded.pid !== pid || (recorded.processToken ?? undefined) !== processToken))
     return changed;
-  // compat C29 until 2.1.0
-  const { stopTunnel: stopRecorded } = await import('../../engine/tunnel.ts');
-  const result = await stopRecorded(recorded);
-  if (result.status !== 'failed') withWorkspaceStateLock(root, () => clearManagedMetroTunnel(root, recorded));
-  return {
-    op: 'tunnel.stopped',
-    state: result.status,
-    ...(result.reason ? { reason: result.reason } : {}),
-  };
-  // compat end
+  const { removeRecordedTunnelLogFile } = await import('../../engine/tunnel.ts');
+  removeRecordedTunnelLogFile(recorded.logFile);
+  withWorkspaceStateLock(root, () => clearManagedMetroTunnel(root, recorded));
+  return { op: 'tunnel.stopped', state: 'missing' };
 }
 
 async function stopTunnel(root: string, tunnel: TunnelChild): Promise<void> {

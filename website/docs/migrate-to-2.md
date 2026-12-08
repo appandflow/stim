@@ -18,9 +18,9 @@ Upgrading from 1.40 takes three steps. Then hand the leftovers to your agent.
 
 ## Upgrade
 
-1. With 1.40 still installed, run `stim status` to find your running
-   workspaces, and run `stim stop` in each one. Repeat for each Stim home you
-   use.
+1. With 1.40 still installed, run `stim stop` in each workspace you used with
+   it, not only the ones `stim status` lists as running. Repeat for each Stim
+   home you use.
 2. Upgrade the [CLI](./getting-started.md) and any project pins or
    CI inputs that still select 1.x. Keep the same `STIM_HOME` so 2.0 reads your
    settings, workspaces and device ownership. Before you open Desktop or run
@@ -300,7 +300,7 @@ Do this after steps 1 to 3: `stim start` refuses while a refusing setting or exp
 
 **Migrate (ask first):** a shared home can hold other people's or other agents' active work. List the live workspaces, and any process `stimd` does not stop, to the user, and wait for an answer before you stop anything.
 
-- With the user's go, run `stim stop` in each workspace they name that a 1.x Stim started before the upgrade.
+- With the user's go, run `npx stim@1.40.0 stop` in each workspace they name that a 1.x Stim started before the upgrade, whether or not `stim status` lists it as live: 2.x does not stop a tunnel 1.40 started.
 - Only for a process `stimd` does not stop, and with the user's go, run the stop command the daemon line prints (`kill <pid>`, or `taskkill /PID <pid> /F` on Windows).
 
 ### 5. Project files and scripts

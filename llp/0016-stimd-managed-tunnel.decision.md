@@ -48,15 +48,13 @@ origin is fixed when it starts.
 
 ## Tunnels an older CLI recorded
 
-A tunnel with a record in workspace state and no claim, which the CLI of an
-earlier Stim started, is adopted or stopped by its recorded process identity
-(pid and process token), never by name or pid alone. `tunnel.ensure` adopts a
-verified one that it may reuse; a record without a token, or one whose identity
-cannot be verified, is refused with the reason, and the record stays. When no
-claim and no process remains, the CLI clears the dead record and its log file
-itself, so `stop` does not start a stimd for it. This path is compatibility row
-C29 and ends in 2.1.0: the population is a tunnel an earlier CLI left running
-across the upgrade.
+A tunnel record in workspace state with no claim is not a running tunnel.
+The CLI clears such a record and its log file itself, without signalling the
+recorded process, so `stop` does not start a stimd for it; `tunnel.stop` does
+the same, and `tunnel.ensure` starts a new tunnel. A tunnel the 1.40
+CLI left running is stopped with `npx stim@1.40.0 stop` before the upgrade, as
+the migration guide says. Compatibility row C29, which adopted or stopped such a
+tunnel by its verified process identity, ended with #5907.
 
 ## Known limit
 
@@ -70,10 +68,8 @@ The maintainer decided on 2026-11-12 to move the tunnel into stimd, as relayed
 by the coordinating session; the words are not on the issue. The rules above
 that the maintainer did not state were chosen by the coordinating session and
 the implementing agent: that the provider order moves into stimd, that the CLI
-keeps no tunnel stop of its own and no compatibility branch beyond adoption by
-verified identity (it still clears the record and log of a dead tunnel that has
-no claim, compat C29), and that a different running tunnel refuses instead of
-being replaced. A review of the first version added the rule that the claim,
+keeps no tunnel stop of its own, and that a different running tunnel refuses
+instead of being replaced. A review of the first version added the rule that the claim,
 not the record, says what runs.
 
 Related: #5421, #5384, #5426.
@@ -82,4 +78,4 @@ Related: #5421, #5384, #5426.
 
 - `packages/stim-cli/src/stimd/metro/children.ts`: `ensureTunnel`, `stopManagedTunnel`, adoption.
 - `packages/stim-cli/src/daemon/client.ts`: `ensureTunnelThroughStimd`, `stopTunnelThroughStimd`, `workspaceManagedTunnel`.
-- `packages/stim-cli/src/engine/tunnel.ts`: the provider processes and `stopTunnel` for a recorded tunnel.
+- `packages/stim-cli/src/engine/tunnel.ts`: the provider processes.
