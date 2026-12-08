@@ -51,6 +51,15 @@ older than 2.41, when two tracked paths differ only in
 letter case, or when a tracked folder is spelled another way on disk than in
 Git. The command prints which way it took and why.
 
+Git LFS files are among the files Git writes, so each worktree holds a full
+copy of them. `git lfs dedup`, run at the worktree root, replaces them with clones
+of the objects in the LFS store, but it removes each file (macOS) or empties
+it (Linux) before cloning. When a clone then fails, for example because the
+worktree and the LFS store are on different volumes, it reports the file as
+skipped and still exits 0. Run `git status` afterwards: such a file shows as
+deleted or modified. `git checkout -- <path>` writes it again from the LFS
+store; `git lfs checkout` restores only the deleted ones.
+
 For a worktree something else created, such as an agent harness, warm it
 yourself:
 

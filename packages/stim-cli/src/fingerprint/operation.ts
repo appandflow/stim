@@ -9,7 +9,7 @@ import { runCancellationSignal } from '../engine/native-run.ts';
 import { fingerprint, fingerprintRuntime, type Fingerprint, type FingerprintRuntime } from './evaluate.ts';
 import { fingerprintJobEnv } from './env.ts';
 import { installRoot, targetLayout, type StaticTarget } from './inputs.ts';
-import { isUncertain, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
+import { isUncertain, OUTSIDE_LINKS_REASON, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
 import { fingerprintSyncFiles } from './replay.ts';
 import { newerThanInstall } from './index-store.ts';
 import { pathForm } from './walk.ts';
@@ -76,7 +76,13 @@ export function fingerprintOffloadInputs(
   key: Fingerprint,
   env: NodeJS.ProcessEnv,
 ): FingerprintInputs | Uncertain {
-  if (!key.portable) return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
+  if (!key.portable) {
+    const links = key.outsideLinks;
+    if (links.length === 0)
+      return { uncertain: 'the fingerprint has inputs that cannot be safely mapped to this worker' };
+    const more = links.length > 3 ? ` and ${links.length - 3} more` : '';
+    return { uncertain: `${OUTSIDE_LINKS_REASON}: ${links.slice(0, 3).join(', ')}${more}` };
+  }
   const project = realpathSync.native(root);
   const roots = { project, install: installRoot(project) };
   const files = fingerprintSyncFiles(project, key.inputs);

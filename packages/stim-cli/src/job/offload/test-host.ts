@@ -120,6 +120,12 @@ export class TestRuns {
     const clientDir = host.clientDir(client);
     const area = join(clientDir, 'repos', repo);
     const id = randomUUID();
+    let fixed: number;
+    try {
+      fixed = testWorkersSetting();
+    } catch (error) {
+      return refusal('build-refused', errorMessage(error));
+    }
     let claim: ClaimHandle;
     try {
       const attempt = tryAcquireClaim({
@@ -182,7 +188,7 @@ export class TestRuns {
         extra: params.extra,
         cores: availableParallelism(),
         slots,
-        fixed: testWorkersSetting(),
+        fixed,
       }),
     );
     this.run = this.watch(id, repo, child, releaseClaims);
