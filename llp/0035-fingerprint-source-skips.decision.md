@@ -1,0 +1,52 @@
+# LLP 0035: `sourceSkips` in the fingerprint
+
+**Type:** Decision
+**Status:** Active
+**Systems:** Fingerprint, Builds
+**Author:** Claude
+**Date:** 2026-12-08
+**Related:** LLP 0031
+
+[#7150](https://github.com/appandflow/stim/issues/7150) records the
+maintainer's choice to honour `sourceSkips` from `fingerprint.config.js`:
+Maintainer decision: "lets do it", 2026-12-08.
+
+## sourceSkips apply to the config rows
+
+Stim reads `sourceSkips` from `fingerprint.config.js` the way
+`@expo/fingerprint` does: a bitmask number, or an array of `SourceSkips` names
+in which unknown names and non-string entries are ignored. Any other value
+leaves the project without a key. The `ExpoConfig*` flags remove the same parts
+of the evaluated app config that `@expo/fingerprint`'s `normalizeExpoConfig`
+removes, before Stim hashes it into the `config` and `config@embed` rows:
+`ExpoConfigExtraSection` drops `extra`, `ExpoConfigNames` blanks `name`, and so
+on. Files named only by a skipped section stop being inputs too. Under
+`ExpoConfigRuntimeVersionIfString`, a string `runtimeVersion` for the platform
+also drops the `runtimeVersion` row, and `ExpoConfigAll` drops both config rows
+and that row.
+
+An app config that writes a build time or commit into `extra` gave a new key on
+every evaluation, so the app never hit the cache, and the project's
+`sourceSkips` already says the section does not change the native build.
+Expo's own fingerprint and EAS honour it, so the project states this once for
+every tool.
+
+The other flags name sources Stim has no row for (`eas.json`, `.easignore`,
+`.gitignore`, the `package.json` scripts section, autolinking paths, which
+Stim already writes in a form independent of the checkout path), so they change
+nothing. Two rows stay whatever the flags say: the version fields, which Stim
+leaves out of every key, and the `package.json#install-scripts` row of
+[LLP 0031](./0031-fingerprint-install-scripts.decision.md), which
+`PackageJsonScriptsAll` does not remove. The files and environment the config
+evaluation reads stay in the key; a skip removes values from the evaluated
+config, not the code that computes them.
+
+A skipped section can still reach the app: `expo-constants` embeds the config,
+`extra` included, so a cached build carries the `extra` of the build that
+filled the cache. A project that skips a section accepts that, as it does with
+`@expo/fingerprint`.
+
+## Code
+
+- [Reading and applying `sourceSkips`](../packages/stim-cli/src/fingerprint/source-skips.ts).
+- [The config rows](../packages/stim-cli/src/fingerprint/evaluate.ts).

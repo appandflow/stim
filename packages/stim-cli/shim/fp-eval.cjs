@@ -59,7 +59,12 @@ function fingerprintConfig() {
   const loaded = require(file);
   const exported = (loaded && loaded.default ? loaded.default : loaded) ?? {};
   const keys = Object.keys(exported);
-  return exported.extraSources === undefined ? { keys } : { extraSources: exported.extraSources, keys };
+  const { extraSources, sourceSkips } = exported;
+  return Object.assign(
+    { keys },
+    extraSources === undefined ? {} : { extraSources },
+    sourceSkips === undefined ? {} : { sourceSkips },
+  );
 }
 
 async function runtimeVersion(expoDir, config) {
