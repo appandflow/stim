@@ -22,6 +22,11 @@ export function workspaceAgentDeviceDir(projectRoot: string): string {
   return noindexDir(join(workspaceDir(projectRoot), AGENT_DEVICE_DIR));
 }
 
+/** The agent-device state directory of the workspace's web commands, whose daemon reaches only the owned Chrome. */
+export function workspaceAgentDeviceWebDir(projectRoot: string): string {
+  return join(workspaceAgentDeviceDir(projectRoot), 'web');
+}
+
 /**
  * Both agent-device state directories a workspace directory can hold, `agent-device.noindex` first: an agent that kept
  * the path Stim printed before the rename can still start a daemon under the old name.
