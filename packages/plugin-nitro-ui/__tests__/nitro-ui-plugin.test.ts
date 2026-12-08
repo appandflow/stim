@@ -535,7 +535,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     });
   });
 
-  test('a gitignored file or folder the build reads is keyed, and the outputs builds and Finder write are not', async () => {
+  test('a gitignored file or folder the build reads is keyed, and the outputs builds, Finder and editors write are not', async () => {
     for (const dir of [
       'ios/Config',
       'ios/NitroUI.xcodeproj/project.xcworkspace',
@@ -550,6 +550,8 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       join(app, '.gitignore'),
       [
         '.DS_Store',
+        '*~',
+        '.*.swp',
         'android/.gradle/',
         'android/**/build/',
         'android/app/google-services.json',
@@ -561,6 +563,8 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     writeFileSync(join(app, 'Modules', 'Camera', '.gitignore'), 'nitrogen/generated/\n.build/\n.swiftpm/\n');
     for (const file of [
       'ios/Config/Secrets.xcconfig',
+      'ios/Config/Base.xcconfig~',
+      'ios/Config/.Base.xcconfig.swp',
       'ios/.DS_Store',
       'ios/NitroUI.xcodeproj/project.xcworkspace/contents.xcworkspacedata',
       'android/app/google-services.json',

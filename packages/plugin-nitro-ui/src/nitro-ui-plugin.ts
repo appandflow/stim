@@ -69,6 +69,7 @@ const IGNORED_OUTPUTS = new Set([
 ]);
 const GENERATED = 'nitrogen/generated';
 const NAME_SEGMENT = /^[A-Za-z0-9._+@-]+$/;
+const EDITOR_FILE = /~$|^#.*#$|^\..*\.sw[a-p]$/;
 const MAX_INPUTS = 256;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -372,6 +373,7 @@ async function ignoredInputs(
     if (
       !path ||
       segments.some((segment) => IGNORED_OUTPUTS.has(segment)) ||
+      EDITOR_FILE.test(segments.at(-1)!) ||
       `/${path}/`.includes(`/${GENERATED}/`) ||
       skipped.some((output) => absolute === output || absolute.startsWith(`${output}${sep}`))
     )

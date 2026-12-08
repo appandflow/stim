@@ -857,7 +857,7 @@ Limits:
   secrets or `google-services.json` included, but not the outputs builds write
   there: `build`, `.build`, `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`,
   `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`, `node_modules`
-  and `.DS_Store`. Of
+  and `.DS_Store`, and editor backup and swap files. Of
   `ios/NitroUI.xcodeproj/project.xcworkspace` it keys the Swift package pins
   of `Package.resolved`, not the whole file, and the SwiftPM registry and
   mirror configuration, so a worktree whose SwiftPM `originHash` differs reuses the app.
