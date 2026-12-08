@@ -761,7 +761,7 @@ cache, through the same lifecycle: lookup, build, the check after the build,
 store, and the miss explanation.
 
 - A plugin's own declared inputs are never the whole key. Stim adds a schema
-  tag for plugin keys (`stim-plugin-cache-v1`), the plugin's package, version
+  tag for plugin keys (`stim-plugin-cache-v1` on iOS, `stim-plugin-cache-v2` on Android), the plugin's package, version
   and lockfile integrity from its install record, the project type id, the
   build's own selectors, the toolchain rows (on iOS the Xcode, SDK, Swift,
   clang and developer folder identity of the native Xcode build; on Android

@@ -782,6 +782,11 @@ function readDeviceProcesses(
         const appId = device.ios.owned ? appIdOn('ios', device.slot, id) : undefined;
         if (appId) device.ios.app = readAppProcess({ platform: 'ios', id, appId });
       }
+      const hosted = device.ios;
+      const hostedLaunch =
+        hosted?.host && !hosted.udid && apps?.launchesByState[i]?.[deviceSlotKey('ios', device.slot)];
+      if (hostedLaunch && hostedLaunch.deviceId === hosted.host?.session)
+        hosted.app = { id: hostedLaunch.appId, state: 'unknown' };
       if (device.android && !device.android.physical && device.android.serial) {
         const id = device.android.serial;
         device.android.activity = statusActivity(readActivity({ ...base, platform: 'android', id }));

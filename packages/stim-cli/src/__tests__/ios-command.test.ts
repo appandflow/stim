@@ -3320,6 +3320,16 @@ describe('failure output', () => {
     expect(logs).toEqual([]);
   });
 
+  test('a failed rebuild keeps the bundle id an earlier run recorded when the project cannot name it', async () => {
+    upsertProject(root, { metroPort: 8082, bundleId: 'com.example.app' });
+    const { exitCode } = await run(
+      { json: true },
+      { detectBundleId: () => null, buildIos: async () => makeIosBuildFailure({ code: 'STIM_BUILD_FAILED' }) },
+    );
+    expect(exitCode).toBe(1);
+    expect(getProject(root)?.bundleId).toBe('com.example.app');
+  });
+
   test('a build with no recognizable diagnostic falls back to the transcript tail', async () => {
     reserve();
     const { errs } = await run(

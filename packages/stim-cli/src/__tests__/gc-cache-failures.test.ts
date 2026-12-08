@@ -156,3 +156,39 @@ test('cache cap dry runs agree with acting runs for recent and old entries', asy
     vi.unstubAllEnvs();
   }
 });
+
+test('an age sweep the acting run keeps is kept in the dry run too', async () => {
+  setExecutor({
+    run: () => '',
+    runFile: () => '',
+    runQuiet: () => null,
+    runFileQuiet: () => null,
+    runFileAsync: async (file, args) => (file === 'du' ? `9766\t${args.at(-1)}\n` : ''),
+  });
+  const store = join(metroCacheRoot(), 'project');
+  const dir = join(store, 'bucket');
+  mkdirSync(dir, { recursive: true });
+  register({ dir: store, name: 'Fixture Metro store', prune: 'entries', entriesDepth: 2 });
+  const entries = Array.from({ length: 5 }, (_, i) => join(dir, `entry-${i}`));
+  for (const entry of entries) writeFileSync(entry, Buffer.alloc(2_000_000));
+  const target = `Fixture Metro store ${store}`;
+  const sweep = (payload: {
+    actions: { kind: string; target: string; outcome: string; bytes: number; detail: string }[];
+  }) => payload.actions.find((action) => action.kind === 'trim-cache' && action.target === target);
+
+  const recentDry = sweep(await gcJson({ dryRun: true, pressure: 'normal' }));
+  expect(recentDry).toMatchObject({ outcome: 'kept', bytes: 0, detail: 'no unprotected entry was old enough' });
+  vi.restoreAllMocks();
+  expect(sweep(await gcJson({ pressure: 'normal' }))).toMatchObject({ outcome: 'kept', detail: recentDry?.detail });
+  expect(entries.every((entry) => existsSync(entry))).toBe(true);
+
+  const old = new Date(Date.now() - 400 * 86_400_000);
+  for (const entry of entries) utimesSync(entry, old, old);
+  vi.restoreAllMocks();
+  const oldDry = sweep(await gcJson({ dryRun: true, pressure: 'normal' }));
+  expect(oldDry).toMatchObject({ outcome: 'would', bytes: 0, detail: 'stim gc would do this' });
+  expect(entries.every((entry) => existsSync(entry))).toBe(true);
+  vi.restoreAllMocks();
+  expect(sweep(await gcJson({ pressure: 'normal' }))).toMatchObject({ outcome: 'done', bytes: 10_000_000 });
+  expect(entries.every((entry) => !existsSync(entry))).toBe(true);
+});
