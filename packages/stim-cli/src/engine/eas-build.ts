@@ -7,7 +7,7 @@ import { claimFailure } from '../ownership-claim.ts';
 import { acquireBuildLock, releaseBuildLock } from './build-lock.ts';
 import { checkEasAuth, resolveEasCliBin, type EasAuthResult } from './remote-cache.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
-import { withDrainingCancellation } from './operation-state.ts';
+import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
 import { placementWord } from '@stim-cli/core/state';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
@@ -579,6 +579,8 @@ export async function buildOnEas(
         return easFailure(error, 'the same Stim command');
       } finally {
         releaseBuildLock(lock);
+        if (args.context && isTermination(args.context.signal.reason))
+          operationState(args.context).cancelled ??= 'terminated by SIGTERM';
       }
     },
     { drainTermination: true },

@@ -391,6 +391,7 @@ describe('remote.easBuildFallback', () => {
       }),
     ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
     expect(drainingOnAbort).toBe(true);
+    expect(operationState(context).cancelled).toBe('terminated by SIGTERM');
     expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
   });
 
