@@ -229,16 +229,23 @@ export async function runPluginIosBuild(
     exitCode: run.code,
     error: run.error ? String(run.error) : null,
   });
+  let rejected: string | null = null;
   if (app && (!checkExit || (run.code === 0 && !run.signal && !run.error))) {
     const appPath = isAbsolute(app) ? app : resolve(root, app);
-    const bundleId = existsSync(appPath) ? await readBundleId(appPath) : null;
+    const exists = existsSync(appPath);
+    const bundleId = exists ? await readBundleId(appPath) : null;
     if (bundleId) return { ...common, ok: true, appPath, bundleId };
+    rejected = `named the app ${appPath}, which ${exists ? 'has no readable bundle id' : 'does not exist'}`;
   }
-  const how = run.error
-    ? `could not start, ${String(run.error)}`
-    : run.signal
-      ? `ended on ${run.signal}`
-      : `exited ${run.code}`;
+  const how =
+    rejected ??
+    (run.error
+      ? `could not start, ${String(run.error)}`
+      : run.signal
+        ? `ended on ${run.signal}`
+        : run.code === 0
+          ? 'exited 0 without naming an app'
+          : `exited ${run.code}`);
   const fallback = `The ${id} build failed with no diagnostic: it ${how}. stim logs --source build shows its output.`;
   for (const msg of errors.length ? errors : [fallback])
     logWriter.write({ src: 'build', level: 'error', event: 'build_diagnostic', msg });

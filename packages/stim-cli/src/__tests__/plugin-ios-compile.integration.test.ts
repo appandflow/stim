@@ -55,20 +55,32 @@ test.each(['relative', 'absolute'])('uses the project bundle with the %s compile
   expect(built).toMatchObject({ ok: true, appPath, bundleId: 'dev.stim.fixture' });
 });
 
+const fallback = (how: string) =>
+  `The fixture build failed with no diagnostic: it ${how}. stim logs --source build shows its output.`;
+
 test.each([
-  [
-    'each diagnostic, past the ten the result keeps',
-    Array.from({ length: 11 }, (_, i) => `a.swift:${i + 1}:1: error: e${i}`),
-  ],
-  ['a fallback when there is none', []],
-])('a failed build logs %s at error, so logs --errors reports it', async (_case, diagnostics) => {
+  {
+    name: 'each diagnostic, past the ten the result keeps',
+    code: 1,
+    diagnostics: Array.from({ length: 11 }, (_, i) => `a.swift:${i + 1}:1: error: e${i}`),
+    expected: Array.from({ length: 11 }, (_, i) => `a.swift:${i + 1}:1: error: e${i}`),
+  },
+  { name: 'the exit code when there is no diagnostic', code: 1, diagnostics: [], expected: [fallback('exited 1')] },
+  {
+    name: 'the missing app a build that exits 0 names',
+    code: 0,
+    app: 'build/Missing.app',
+    diagnostics: [],
+    expected: [fallback('named the app <root>/build/Missing.app, which does not exist')],
+  },
+])('a failed build logs $name at error, so logs --errors reports it', async ({ code, app, diagnostics, expected }) => {
   const log = createNdjsonWriter(join(root, 'build.ndjson'));
   const built = await runPluginIosBuild(
     {
       id: 'fixture',
       ios: {
-        build: () => ({ argv: [process.execPath, '-e', 'process.exit(1)'], env: process.env }),
-        result: () => ({ app: null, diagnostics }),
+        build: () => ({ argv: [process.execPath, '-e', `process.exit(${code})`], env: process.env }),
+        result: () => ({ app: app ?? null, diagnostics }),
       },
     },
     {
@@ -83,11 +95,8 @@ test.each([
   );
   log.close();
   expect(built).toMatchObject({ ok: false, code: 'STIM_BUILD_FAILED' });
-  const expected = diagnostics.length
-    ? diagnostics
-    : ['The fixture build failed with no diagnostic: it exited 1. stim logs --source build shows its output.'];
   expect(queryLogs({ dir: root, errorsOnly: true }).map((record) => [record.event, record.msg])).toEqual(
-    expected.map((msg) => ['build_diagnostic', msg]),
+    expected.map((msg) => ['build_diagnostic', msg.replace('<root>', root)]),
   );
 });
 
