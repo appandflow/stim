@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import {
   applyClaudeAllowance,
   claudeLocalSettingsPath,
@@ -361,3 +361,37 @@ test.skipIf(process.platform === 'win32')(
     }
   },
 );
+
+test("a simulator failure inside Codex's sandbox names the sandbox instead of the toolchain", async () => {
+  const { ownedSimFailure } = await import('../commands/ios/support.ts');
+  const failure = () => ownedSimFailure(new Error('CoreSimulatorService connection became invalid.'));
+  vi.stubEnv('CODEX_SANDBOX', 'seatbelt');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(failure()).toMatchObject({ code: 'STIM_NO_DEVICE', remedy: expect.stringContaining("Codex's sandbox") });
+  expect(ownedSimFailure(new Error('Unable to boot device in current state: Booted')).remedy).toContain('stim doctor');
+  vi.stubEnv('CODEX_SANDBOX', undefined);
+  expect(failure().remedy).toContain('stim doctor');
+});
+
+test("a sandboxed stimd's unverified cleanup does not offer stopping that stimd", async () => {
+  const { ClaimUnavailableError } = await import('@stim-cli/core/ownership-claim');
+  const { createCleanupWatch } = await import('../stimd/cleanup-watch.ts');
+  const remedy = () => {
+    const watch = createCleanupWatch(() => {});
+    const error = Object.assign(new ClaimUnavailableError('child still runs', { remedy: 'Check the child.' }), {
+      reportCleanup: true,
+      reportChild: { pid: 4242, processToken: 'token' },
+      cleanupSettled: () => false,
+    });
+    expect(watch.contain(error, false)).toBe(true);
+    return watch.entries()[0]?.remedy;
+  };
+  expect(remedy()).toContain('Stopping this stimd is also safe');
+  vi.stubEnv('CODEX_SANDBOX', 'seatbelt');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(remedy()).not.toMatch(/kill|Stopping this stimd/);
+});

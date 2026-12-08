@@ -52,6 +52,7 @@ import { STIM_VERSION } from '../stim-version.ts';
 import { daemonMode, spawnsDaemon } from './mode.ts';
 import { systemdDaemonArgs } from './systemd-launch.ts';
 import { STIMD_LAUNCHD_ROOT } from './launchd-jobs.ts';
+import { sandboxedStimdRemedy } from '../diagnostics/sandbox.ts';
 import { shellQuoted } from '../workspace/git.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { withWorkspaceStateLock } from '../workspace/workspace-state.ts';
@@ -200,6 +201,7 @@ let refusalSeq = 0;
 let beginMismatched = false;
 let successorMissed = false;
 let holdAnnounced = false;
+let sandboxNoted = false;
 
 /** The crash loop that holds this build's stimd, null when none applies; a store engine is judged by its own rollback. */
 const currentCrashHold = () =>
@@ -833,6 +835,7 @@ export const STIMD_ENV: ReadonlySet<string> = new Set<string>([
   'STIM_BUILD_CACHE',
   'STIM_METRO_CACHE',
   'STIM_TMPDIR',
+  'CODEX_SANDBOX',
   'SYSTEMROOT',
   'LOCALAPPDATA',
   'APPDATA',
@@ -1054,6 +1057,7 @@ export async function ensureStimd(
     if (stimdLive()) {
       if (!pin) await askStimd('hello', CONTACT_TIMEOUT_MS);
       else await admitExisting(held, command, false, invocation, operation);
+      noteSandboxedStimd();
       return true;
     }
     // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- a command that lost its stimd starts none
@@ -1123,6 +1127,7 @@ export async function ensureStimd(
         remedy: 'Retry the command; if the daemon still cannot start, run stim doctor.',
       });
     if (taken && pin) await admitExisting(held, command, attachedAttempt, invocation, operation);
+    if (taken) noteSandboxedStimd();
     return taken;
   } catch (error) {
     if (
@@ -1140,6 +1145,16 @@ export async function ensureStimd(
     admitting = false;
     delete process.env.STIM_REEXEC;
   }
+}
+
+/** Prints, once per process, that the home's stimd runs inside Codex's sandbox, which every workspace then inherits. */
+function noteSandboxedStimd(): void {
+  if (sandboxNoted) return;
+  sandboxNoted = true;
+  try {
+    const holder = readClaimSet(stimdClaimRoot()).live.find((entry) => entry.details.sandbox === 'codex');
+    if (holder) console.error(`Stim: ${sandboxedStimdRemedy(holder.owner.pid)}`);
+  } catch {}
 }
 
 /** Waits for this build's stimd to acknowledge a socket request or a sandbox to deny it. */

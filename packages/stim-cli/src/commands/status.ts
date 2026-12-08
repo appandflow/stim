@@ -7,6 +7,7 @@ import {
   daemonStatus,
   lastActionLine,
   unverifiedLines,
+  sandboxLines,
   waitingLines,
 } from '../daemon/status.ts';
 import {
@@ -365,6 +366,7 @@ export function renderStatus(
   out.push(chalk.dim(daemonLine(daemon, now)));
   const remedy = stuckStimdRemedy(daemon, now);
   if (remedy) out.push(chalk.yellow(remedy));
+  out.push(...sandboxLines(daemon).map((line) => chalk.yellow(line)));
   const lastAction = lastActionLine(daemon, now);
   if (lastAction) out.push(chalk.dim(lastAction));
   out.push(...waitingLines(daemon, now));

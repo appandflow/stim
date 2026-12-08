@@ -16,6 +16,7 @@ interface ArchitectureReport {
 }
 
 const INSPECTION_TTL_MS = 10 * 60_000;
+const INSPECTION_BUDGET_MS = 20_000;
 const inspections = new Map<string, { inputs: string; at: number; findings: Promise<Finding[]> }>();
 
 function inspectionInputs(iosRoot: string): string {
@@ -140,10 +141,10 @@ async function inspect(projectRoot: string, iosRoot: string): Promise<Finding[]>
   const pods = join(iosRoot, 'Pods', 'Pods.xcodeproj');
   if (existsSync(pods)) projects.push(pods);
   else if (existsSync(join(iosRoot, 'Podfile'))) unknown.push('Pods project (not generated)');
-  const deadline = Date.now() + 60_000;
+  const deadline = Date.now() + INSPECTION_BUDGET_MS;
   for (const project of projects) {
     const label = relative(projectRoot, project);
-    const timeoutMs = Math.min(30_000, deadline - Date.now());
+    const timeoutMs = deadline - Date.now();
     if (timeoutMs <= 0) {
       unknown.push(label);
       continue;
@@ -193,7 +194,7 @@ async function inspect(projectRoot: string, iosRoot: string): Promise<Finding[]>
       code: 'ios-debug-architectures-unknown',
       level: 'note',
       title: 'iOS Debug architecture settings could not be fully inspected',
-      detail: `Effective Debug simulator settings are unavailable for ${unknown.join(', ')}. Architecture policy is not verified for those targets. Metadata inspection has a 60-second total budget.`,
+      detail: `Effective Debug simulator settings are unavailable for ${unknown.join(', ')}. Architecture policy is not verified for those targets. Metadata inspection has a ${INSPECTION_BUDGET_MS / 1000}-second total budget.`,
       fix: 'Ensure Xcode can read the generated app and Pods projects, then rerun stim doctor --platform ios. Doctor does not evaluate Podfiles or install Pods to inspect architecture settings.',
     });
   return findings;

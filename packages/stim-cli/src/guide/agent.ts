@@ -59,6 +59,8 @@ Then choose the guide for the app or task. Read only the matching route.
 | Native Android Gradle app | stim guide lifecycle native-android |
 | Swift Package macOS app | stim guide macos |
 | Exact iOS app (exact.mjs next to app.json) | stim guide lifecycle exact-ios |
+| NitroUI app (nitro-ui-core in package.json) | stim guide lifecycle nitro-ui |
+| Godot game (project.godot) | stim guide lifecycle godot |
 | Web app in owned Chrome, or drive its page | stim guide web |
 | Drive a mobile app, choose a slot, or resume a session | stim guide agent device |
 | Hosted iOS simulator | stim guide lifecycle hosted-ios |
