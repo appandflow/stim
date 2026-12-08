@@ -92,7 +92,7 @@ const APP_ERROR_SCAN_CHARS = 1024;
 function appError(stream: Entry, record: NdjsonRecord): NdjsonRecord {
   const msg = String(record.msg ?? '').slice(0, APP_ERROR_SCAN_CHARS);
   return stream.appErrors?.patterns.some((pattern) => pattern.test(msg))
-    ? { ...record, level: stream.appErrors.level, event: 'app_error' }
+    ? { ...record, level: record.level === 'fatal' ? 'fatal' : stream.appErrors.level, event: 'app_error' }
     : record;
 }
 

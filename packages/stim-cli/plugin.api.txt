@@ -280,6 +280,7 @@
 [project] export type ProjectPluginCachePlan
 [project] export type ProjectPluginCommand
 [project] export type ProjectPluginDevServer
+[project] export type ProjectPluginDeviceLogErrors
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
 [project] export type ProjectPluginIos
