@@ -5,7 +5,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -96,18 +95,21 @@ describe('the decision', () => {
 });
 
 test.each([
-  ['a generated ios/ Stim has no record of', null, 'generated', 'regenerate', true],
-  ['a generated ios/ Stim recorded from another fingerprint', 'older-fingerprint', 'generated', 'regenerate', false],
+  ['a gitignored ios/ Stim has no record of', null, 'ignored', 'regenerate', true],
+  ['a gitignored ios/ Stim recorded from another fingerprint', 'older-fingerprint', 'ignored', 'regenerate', false],
+  ['an untracked ios/ git does not ignore', null, 'untracked', 'regenerate', false],
   ['an ios/ git tracks', null, 'tracked', 'none', false],
-  ['an ios/ git tracks but the fingerprint leaves out', null, 'generated', 'refuse', false],
-] as const)('%s plans %s, clean %s', async (_name, recorded, native, action, clean) => {
+  ['an ios/ git tracks but the fingerprint leaves out', null, 'tracked', 'refuse', false],
+] as const)('%s plans %s, clean %s', async (_name, recorded, git, action, clean) => {
   process.env.STIM_HOME = join(root, 'stim-home');
   try {
     execFileSync('git', ['init', '-q', root]);
     mkdirSync(join(root, 'ios'));
     writeFileSync(join(root, 'ios', 'Podfile'), '');
-    if (action !== 'regenerate') execFileSync('git', ['-C', root, 'add', 'ios/Podfile']);
+    if (git === 'ignored') writeFileSync(join(root, '.gitignore'), '/ios\n');
+    if (git === 'tracked') execFileSync('git', ['-C', root, 'add', 'ios/Podfile']);
     if (recorded) recordPrebuild(root, 'ios', recorded);
+    const native = action === 'none' ? 'tracked' : 'generated';
     expect(await planPrebuildAsync(root, 'ios', { isExpo: true, fingerprint: 'current-fingerprint', native })).toBe(
       action,
     );
@@ -377,10 +379,16 @@ describe('runPrebuild', () => {
   });
 
   test.each([
-    ['succeeds', 0, false],
-    ['fails', 1, false],
-    ['writes its own Podfile.lock', 0, true],
-  ])('a clean prebuild that %s keeps ios/Pods and Podfile.lock where it can', async (_name, code, writesLock) => {
+    ['succeeds', 0, null, null],
+    ['fails', 1, null, null],
+    [
+      'writes its own Podfile.lock',
+      0,
+      'Podfile.lock',
+      expect.stringMatching(/ios\/Podfile.lock .* resolves pod versions/),
+    ],
+    ['leaves no ios/', 1, 'ios', expect.stringMatching(/ios\/Pods .* installs every pod/)],
+  ])('a clean prebuild that %s keeps ios/Pods and Podfile.lock where it can', async (_name, code, writes, note) => {
     installFakeExpoBin();
     mkdirSync(join(root, 'ios', 'Pods'), { recursive: true });
     writeFileSync(join(root, 'ios', 'Pods', 'Manifest.lock'), 'installed');
@@ -396,18 +404,34 @@ describe('runPrebuild', () => {
           onExitSideEffect: () => {
             expect(existsSync(join(root, 'ios', 'Pods'))).toBe(false);
             rmSync(join(root, 'ios'), { recursive: true });
+            if (writes === 'ios') return;
             mkdirSync(join(root, 'ios'));
             writeFileSync(join(root, 'ios', 'Podfile'), '');
-            if (writesLock) writeFileSync(join(root, 'ios', 'Podfile.lock'), 'generated');
+            if (writes) writeFileSync(join(root, 'ios', writes), 'generated');
           },
         }),
     });
     expect(result.failed ?? false).toBe(code !== 0);
     expect(existsSync(join(root, 'ios', 'Old.swift'))).toBe(false);
+    expect(existsSync(join(root, 'ios', 'Pods', 'Manifest.lock'))).toBe(writes !== 'ios');
+    expect(existsSync(join(root, 'ios', 'Podfile.lock'))).toBe(writes !== 'ios');
+    expect(result.podsNote ?? null).toEqual(note);
+    expect(existsSync(join(root, '.stim-pods-aside'))).toBe(false);
+  });
+
+  test('a clean prebuild puts back Pods that a killed run left aside', async () => {
+    installFakeExpoBin();
+    mkdirSync(join(root, '.stim-pods-aside', 'Pods'), { recursive: true });
+    writeFileSync(join(root, '.stim-pods-aside', 'Pods', 'Manifest.lock'), 'installed');
+    mkdirSync(join(root, 'ios'));
+    await runPrebuild(root, 'ios', collectingWriter(), {
+      isExpo: true,
+      clean: true,
+      keepPods: true,
+      spawnFn: () => fakeExpoChild({ code: 0 }),
+    });
     expect(readFileSync(join(root, 'ios', 'Pods', 'Manifest.lock'), 'utf8')).toBe('installed');
-    expect(readFileSync(join(root, 'ios', 'Podfile.lock'), 'utf8')).toBe(writesLock ? 'generated' : 'pinned');
-    expect(/could not keep ios\/Pods and ios\/Podfile.lock/.test(result.podsNote ?? '')).toBe(writesLock);
-    expect(readdirSync(root).filter((name) => name.startsWith('.stim-pods-aside-'))).toEqual([]);
+    expect(existsSync(join(root, '.stim-pods-aside'))).toBe(false);
   });
 
   test.each([0, 1])('a fresh prebuild exiting %s without a native directory fails with a remedy', async (code) => {

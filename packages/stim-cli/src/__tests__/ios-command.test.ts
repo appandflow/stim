@@ -45,7 +45,7 @@ import { captureProcessToken } from '../process-identity.ts';
 import { ACTIVE_BUILD_KEY, buildReport, parseActiveBuild } from '../engine/build-progress.ts';
 import { ClaimUnavailableError, readClaimSet } from '../ownership-claim.ts';
 import { EventEmitter, once } from 'node:events';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -5800,50 +5800,59 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
   );
 
   test.each([
-    {
-      name: 'generated from another fingerprint is updated in place',
-      recorded: true,
-      lockText: 'A',
-      prebuildLine: /ios\/ not generated from this fingerprint -> updated in place/,
-      podsLine: /prebuild updated ios\/ in place -> installed/,
-    },
-    {
-      name: 'with no Stim prebuild record is regenerated clean',
-      recorded: false,
-      lockText: null,
-      prebuildLine: /ios\/ has no Stim prebuild record -> regenerated clean/,
-      podsLine: /ios\/Podfile exists but no pods are installed -> installed/,
-    },
-  ])(
-    'a CNG ios/ $name and pod installed before the build is stored',
-    async ({ recorded, lockText, prebuildLine, podsLine }) => {
-      reserve();
-      if (recorded) recordPrebuild(root, 'ios', 'older-fingerprint');
-      let planned: unknown[] = [];
-      const { exitCode, errs, calls } = await run(
-        {},
-        {
-          detectIsExpo: () => true,
-          planPrebuild: (...args) => {
-            planned = args;
-            return 'regenerate';
-          },
-          readPodState: () => ({ hasPodfile: true, lockText, manifestText: lockText }),
-          fingerprint: shifting(),
+    [
+      'generated from another fingerprint is updated in place',
+      true,
+      /not generated from this fingerprint -> updated in place/,
+    ],
+    ['with no Stim prebuild record is regenerated clean', false, /has no Stim prebuild record -> regenerated clean/],
+  ])('a gitignored CNG ios/ %s and pod installed before the build is stored', async (_name, recorded, prebuildLine) => {
+    reserve();
+    resetExecutor();
+    const realExecutor = getExecutor();
+    setExecutor(
+      makeExecutor({
+        runFile: (file, args, options) => (file === 'cp' ? realExecutor.runFile(file, args, options) : ''),
+        runFileQuiet: (file, args, options) =>
+          file === 'git' && args.includes('check-ignore') ? realExecutor.runFileQuiet(file, args, options) : null,
+      }),
+    );
+    execFileSync('git', ['init', '-q', root]);
+    writeFileSync(join(root, '.gitignore'), '/ios\n');
+    mkdirSync(join(root, 'ios'), { recursive: true });
+    if (recorded) recordPrebuild(root, 'ios', 'older-fingerprint');
+    let planned: unknown[] = [];
+    let prebuildArgs: unknown[] = [];
+    let recordDuringPrebuild: unknown = 'unread';
+    const { exitCode, errs, calls } = await run(
+      {},
+      {
+        detectIsExpo: () => true,
+        planPrebuild: (...args) => {
+          planned = args;
+          return 'regenerate';
         },
-      );
-      expect(exitCode).toBe(null);
-      expect(calls.order.includes('runPodInstall')).toBe(true);
-      expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
-      expect((calls.args.runPrebuild as unknown[])[3]).toEqual({ clean: !recorded, keepPods: true });
-      expect(errs.join('\n')).toMatch(new RegExp(`prebuild +${prebuildLine.source}`));
-      expect(errs.join('\n')).toMatch(new RegExp(`pods +${podsLine.source}`));
-      expect(readWorkspaceState(root)?.prebuild).toEqual({
-        ios: { schema: FINGERPRINT_SCHEMA, hash: WARM },
-      });
-      expect(String(calls.args.storeBuild.key)).toMatch(new RegExp(`^${WARM}`));
-    },
-  );
+        runPrebuild: async (...args) => {
+          prebuildArgs = args;
+          recordDuringPrebuild = (readWorkspaceState(root)?.prebuild as Record<string, unknown> | undefined)?.ios;
+          return { ok: true, durationMs: 42000 };
+        },
+        readPodState: () => ({ hasPodfile: true, lockText: 'A', manifestText: 'A' }),
+        fingerprint: shifting(),
+      },
+    );
+    expect(exitCode).toBe(null);
+    expect(calls.order.includes('runPodInstall')).toBe(true);
+    expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
+    expect(prebuildArgs[3]).toEqual({ clean: !recorded, keepPods: true });
+    expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
+    expect(errs.join('\n')).toMatch(new RegExp(`prebuild +ios/ ${prebuildLine.source}`));
+    expect(errs.join('\n')).toMatch(/pods +prebuild updated ios\/ -> installed/);
+    expect(readWorkspaceState(root)?.prebuild).toEqual({
+      ios: { schema: FINGERPRINT_SCHEMA, hash: WARM },
+    });
+    expect(String(calls.args.storeBuild.key)).toMatch(new RegExp(`^${WARM}`));
+  });
 
   test('a native dir the fingerprint leaves out but git tracks is refused before anything compiles or stores', async () => {
     reserve();

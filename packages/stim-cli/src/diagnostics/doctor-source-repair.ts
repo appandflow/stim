@@ -186,12 +186,14 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
   if (!clean) await recordPrebuildAsync(root, platform, null);
   const generated = await fenced(context, async () => {
     const prebuilt = await runPrebuild(root, platform, null, { clean, keepPods: true });
-    if (prebuilt.failed)
+    if (prebuilt.failed) {
+      if (prebuilt.podsNote) note(phaseLine('pods', prebuilt.podsNote));
       return fail(
         prebuilt.reason ?? 'expo prebuild failed.',
         prebuilt.diagnosticLines?.length ? prebuilt.diagnosticLines : (prebuilt.lastLines ?? []).slice(-5),
         prebuilt.remedy ?? null,
       );
+    }
     note(
       phaseLine(
         'prebuild',

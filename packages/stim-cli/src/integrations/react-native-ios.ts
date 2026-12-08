@@ -420,6 +420,7 @@ function reactNativeIosArtifact(
         const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepPods: true });
         if (result?.failed) {
           phase('prebuild', 'FAILED');
+          if (result.podsNote) phase('pods', chalk.dim(result.podsNote));
           fail({
             code: result.code || 'STIM_PREBUILD_FAILED',
             message: result.reason || 'expo prebuild failed.',

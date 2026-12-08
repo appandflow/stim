@@ -307,7 +307,7 @@ export function podAction(
     return { install: true, reason: 'ios/Podfile exists but no pods are installed' };
   }
   if (prebuildRan && podState?.hasPodfile) {
-    return { install: true, reason: 'prebuild updated ios/ in place' };
+    return { install: true, reason: 'prebuild updated ios/' };
   }
   return { install: false };
 }
