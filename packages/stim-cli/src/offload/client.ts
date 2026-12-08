@@ -1801,7 +1801,10 @@ function fingerprintChunks(
     page(inputs.env.absent, (rows) => ({ repo, fingerprintEnv: { set: {}, absent: rows } })) ??
     (inputs.fingerprintInputs === undefined
       ? null
-      : page(inputs.fingerprintInputs, (rows) => ({ repo, fingerprintInputs: rows })));
+      : page(inputs.fingerprintInputs, (rows) => ({ repo, fingerprintInputs: rows }))) ??
+    (inputs.podspecs === undefined
+      ? null
+      : page(Object.entries(inputs.podspecs), (rows) => ({ repo, fingerprintPodspecs: Object.fromEntries(rows) })));
   return failure ?? chunks;
 }
 
