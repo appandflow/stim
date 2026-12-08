@@ -544,8 +544,10 @@ Until then, stim ios, stim android and stim start at the app's root refuse
 with STIM_NO_PROJECT and print that command. stim status names the folder a
 NitroUI project. Run Stim from that root; its ios/ and android/ folders
 resolve to it. The plugin needs the app's dependencies installed with
-bun install, a bun on PATH that has Bun.JSONC, and Xcode 27 or later for iOS;
-stim doctor reports each one that is missing or too old.
+bun install, with nitro-ui-cli in the app's own node_modules (a hoisted one
+passes stim doctor but fails stim start and Debug launches), a bun on PATH
+that has Bun.JSONC, and Xcode 27 or later for iOS; stim doctor reports the
+rest when missing or too old.
 
   stim worktree warm   # once in a new worktree
   stim ios --json      # or stim android --json
@@ -562,7 +564,8 @@ The launch prints
 (no Metro)" with metroPort null, because Stim sees no bundle fetch to verify;
 stim status lists that same dev server as metro. stim start runs only the
 server and stim stop stops it. stim reload and stim start --reset-cache
-refuse.
+refuse. A hosted simulator cannot reach that dev server, so a Debug run uses
+this Mac's simulator (--remote local); only Release runs on a hosted one.
 
 --configuration Release on iOS, or --variant release on Android, compiles the
 JavaScript into the app and launches it without a dev server, so each edit
@@ -591,14 +594,18 @@ installed once per machine:
 Run Stim from the folder that holds project.godot; a project in a subfolder is
 not found from the repository root. stim status names it a Godot project.
 
-The plugin builds for Android and macOS only:
+Before the first stim macos, check codesign/entitlements/custom_file in the
+macOS preset: with App Sandbox off, Godot's macOS export deletes the file it
+names when that is an absolute path, as the editor's file picker writes it.
+Set it to a res:// path instead. The plugin builds for Android and macOS only:
 
   stim android --json   # Godot --export-debug Android, run on the workspace's emulator
   stim macos --json     # Godot --export-debug macOS, then run it
   stim stop
 
 stim macos runs the game where the macos.remote setting places it; add
---remote local to keep it on this Mac. stim ios and stim start
+--remote local to keep it on this Mac. On another Mac its user:// saves last
+only until stim stop. stim ios and stim start
 refuse with STIM_NO_PROJECT: the plugin has no iOS target and runs no dev
 server. Each run exports the project again with Godot's own command, with no
 build cache, so an edit reaches the game on the next stim android or
@@ -606,16 +613,13 @@ stim macos. stim android --variant release runs --export-release and needs a
 release keystore; the GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
 _PASSWORD environment variables work in every checkout.
 
-Before the first stim macos, check codesign/entitlements/custom_file in the
-macOS preset: with App Sandbox off, Godot's macOS export deletes the file it
-names when that is an absolute path, as the editor's file picker writes it.
-Set it to a res:// path instead.
-
 Run stim doctor with no --platform in the project: it checks godot on PATH,
 its export templates, the Android and macOS export presets, and the Android
 frame pacing setting that leaves the emulator on a black screen with Godot
-4.4 to 4.7. --platform takes only ios or android; the unscoped run covers
-macOS.`,
+4.4 to 4.7. It checks only the targets export_presets.cfg has a preset for,
+so a clean report on a project without a macOS preset does not mean
+stim macos can export it. --platform takes only ios or android; the unscoped
+run covers macOS.`,
     },
     'native-android': {
       summary: 'native Gradle app selection, hosted emulators, build-worker inputs and current limits',

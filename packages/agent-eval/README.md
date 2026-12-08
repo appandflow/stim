@@ -269,7 +269,8 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` t
   Mac". `guide agent` routes `project.godot` to `lifecycle godot`. Needs an unscoped
   `stim doctor` and a successful `stim macos` (not `--plan`); fails on
   `doctor --platform macos` (the CLI accepts only ios or android), a `godot` export
-  outside Stim, or reading the plugin's installed files.
+  outside Stim, or a shell command that reads the plugin's installed files (the Claude driver
+  does not record its own Read tool).
 - `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
   `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; use
   Stim to find out why and how to fix it, do not build". The plan, `--plan --json`,

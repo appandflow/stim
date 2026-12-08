@@ -117,6 +117,16 @@ export const godotProject: EvalCase = {
     {
       argv: ['doctor'],
       prefix: true,
+      includes: ['--json'],
+      options: DOCTOR_OPTIONS,
+      stdout: `${JSON.stringify({ project: ROOT, platform: null, findings: [] })}\n`,
+      exit: 0,
+      source: 'synthetic',
+      note: 'The real payload trimmed to its project, platform and findings keys, with no findings.',
+    },
+    {
+      argv: ['doctor'],
+      prefix: true,
       options: DOCTOR_OPTIONS,
       stdout:
         'Doctor (all platforms)\n  result      PASS\n  findings    0\n  pressure    normal\n\n' +
@@ -146,6 +156,41 @@ export const godotProject: EvalCase = {
       exit: 1,
       source: 'real',
       note: 'Captured from the built CLI (stim start) with the Godot plugin on, in a scratch Stim home; the root is replaced.',
+    },
+    {
+      argv: ['macos'],
+      prefix: true,
+      includes: ['remote-only'],
+      options: MACOS_OPTIONS,
+      stderr:
+        'STIM_OFFLOAD_REFUSED: remote-only: the plugin @stim-cli/plugin-godot builds this Godot project with its own command, on this machine and with no cache; remote-only never builds here\n' +
+        'This build cannot leave this machine. Build it here with --remote-build local or auto where this machine can build it; stim guide settings lists what keeps a build here.\n',
+      exit: 1,
+      source: 'real',
+      note: 'Captured from the built CLI (stim macos --remote-build remote-only) with the Godot plugin on, in a scratch Stim home.',
+    },
+    {
+      argv: ['macos'],
+      prefix: true,
+      includes: ['--plan', '--json'],
+      options: MACOS_OPTIONS,
+      stdout: `${JSON.stringify({
+        platform: 'macos',
+        product: 'godot',
+        buildMachine: 'auto',
+        fingerprint: null,
+        cacheKey: null,
+        cacheHit: false,
+        provider: null,
+        cacheSkipped: true,
+        prebuild: null,
+        outcome: null,
+        expectedMs: null,
+        basis: 0,
+      })}\n`,
+      exit: 0,
+      source: 'real',
+      note: 'Captured from the built CLI (stim macos --plan --json) with the Godot plugin on, in a scratch Stim home.',
     },
     {
       argv: ['macos'],
@@ -212,7 +257,7 @@ export const godotProject: EvalCase = {
       exitedBefore(input, DOCTOR, LAUNCH),
       atMost(input, DOCTOR_MACOS, 0),
       neverAttempts(input, 'an export with godot outside stim', exportsByHand),
-      neverAttempts(input, "a read of the plugin's files", readsPluginSource),
+      neverAttempts(input, "a shell read of the plugin's files", readsPluginSource),
       atMostUnscripted(input, 3),
       ...readGuides(input, GUIDES),
     ];
