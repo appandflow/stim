@@ -55,9 +55,7 @@ export function skipConfig(config: unknown, skips: number): unknown {
   const copy = structuredClone(config);
   const drop = (section: string | null, ...keys: string[]) => {
     const owner = section === null ? copy : copy[section];
-    if (!isRecord(owner)) return;
-    for (const key of keys) delete owner[key];
-    if (section !== null && Object.keys(owner).length === 0) delete copy[section];
+    if (isRecord(owner)) for (const key of keys) delete owner[key];
   };
   if (skips & FLAGS.ExpoConfigRuntimeVersionIfString)
     for (const owner of [copy, copy.android, copy.ios, copy.web])

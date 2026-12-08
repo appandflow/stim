@@ -99,9 +99,8 @@ export interface Fingerprint {
   inputs: Input[];
   nativePackages: string[];
   configModules: string[];
-  /** The evaluated app config, before `sourceSkips` removes the sections it names. */
   config: Record<string, unknown> | null;
-  /** The `sourceSkips` bitmask that shaped the `config` rows. */
+  /** The `sourceSkips` bitmask applied to the bytes of the `config`, `config@embed` and `runtimeVersion` rows. */
   sourceSkips: number;
   portable: boolean;
   /** The project links whose target lies outside the project and install root, which make the key non-portable. */
@@ -329,19 +328,19 @@ function realForm(path: string, roots: Roots): string {
   }
 }
 
-const configRows = (name: string, config: unknown, roots: Roots): Input[] =>
-  config === null ? [] : [{ name, kind: 'config', hash: sha256(keyedConfig(config, roots)) }];
+const configRow = (name: string, config: unknown, roots: Roots): Input => ({
+  name,
+  kind: 'config',
+  hash: sha256(keyedConfig(config, roots)),
+});
 
-function runtimeVersionRows(
-  output: Record<string, unknown>,
-  platform: Platform,
-  skips: number,
-  linksUpdates: boolean,
-): Input[] {
-  return linksUpdates && !skipsRuntimeVersion(output.config, platform, skips)
-    ? [{ name: 'runtimeVersion', kind: 'config', hash: sha256(canonicalJson(output.runtimeVersion ?? null)) }]
-    : [];
-}
+const runtimeVersionRow = (output: Record<string, unknown>, platform: Platform, skips: number): Input => ({
+  name: 'runtimeVersion',
+  kind: 'config',
+  hash: sha256(
+    canonicalJson((skipsRuntimeVersion(output.config, platform, skips) ? null : output.runtimeVersion) ?? null),
+  ),
+});
 
 function fileRow(path: string, roots: Roots, session?: IndexSession | null): Input {
   let real = path;
@@ -994,10 +993,10 @@ async function evaluate(
   if (config) {
     const mode = String(output.mode);
     rows.push(
-      ...configRows('config', keyed, roots),
+      configRow('config', keyed, roots),
       ...envCandidates(root, mode).map((path) => fileRow(path, roots, session)),
-      ...runtimeVersionRows(output, platform, skips, nativePackages.has('expo-updates')),
     );
+    if (nativePackages.has('expo-updates')) rows.push(runtimeVersionRow(output, platform, skips));
     if (nativePackages.has('expo-constants')) {
       const embeddedName: PartName = 'configEmbedded';
       const linkedModules = record(resolved?.output).modules;
@@ -1039,7 +1038,7 @@ async function evaluate(
           ? envCandidates(root, embedded.NODE_ENV)
           : ['.env.local', '.env'].map((name) => join(root, name));
       rows.push(...envFiles.map((path) => fileRow(path, roots, session)));
-      rows.push(...configRows('config@embed', skipConfig(record(part.output).config, skips), roots));
+      rows.push(configRow('config@embed', skipConfig(record(part.output).config, skips), roots));
     }
   }
 
@@ -1053,7 +1052,7 @@ async function evaluate(
     buildEnv = buildEnvRows(buildNames, opts.env, platform, form);
     owned = buildEnv.paths.map(installedPackage);
   }
-  const { _internal: _, ...configValues } = record(keyed);
+  const { _internal: _, ...configValues } = record(output.config);
   const configFiles = strings(configValues).flatMap((value) => {
     if (!value || value.length >= 1024 || /[\0\n]/.test(value)) return [];
     try {
@@ -1097,11 +1096,10 @@ async function evaluate(
     ...packageRows([...closureIdentities, ...identities], closure.missing),
   );
   const { home, username } = { home: homedir(), username: userInfo().username };
-  const configText = keyedConfig(keyed, roots);
+  const configText = keyedConfig(output.config, roots);
   return {
     rows,
-    config: keyed ? record(keyed) : null,
-    appConfig: isRecord(output.config) ? output.config : null,
+    config: output.config ? record(output.config) : null,
     sourceSkips: skips,
     fingerprintConfig: output.fingerprintConfig,
     contentPackages: [...contentPackages],
@@ -1273,7 +1271,7 @@ async function fingerprintOwned(
     inputs,
     nativePackages: evaluated.nativePackages,
     configModules: evaluated.configModules,
-    config: evaluated.appConfig,
+    config: evaluated.config,
     sourceSkips: evaluated.sourceSkips,
     portable,
     outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],

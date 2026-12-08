@@ -47,6 +47,17 @@ describe('native fingerprint changes', () => {
     expect(configInputsChanged(value(before.config ?? {}, before.inputs), generated, { prebuildRan: true })).toEqual([
       'config',
     ]);
+    const skipsId = (config: Record<string, unknown>, hash: string) => ({
+      ...value(config, [row('config', hash)]),
+      sourceSkips: 16,
+    });
+    expect(
+      configInputsChanged(
+        skipsId({ name: 'app' }, 'a'),
+        skipsId({ name: 'app', ios: { bundleIdentifier: 'dev.app' } }, 'b'),
+        { prebuildRan: true },
+      ),
+    ).toEqual([]);
   });
 
   test('reports a native input changed during compilation', () => {

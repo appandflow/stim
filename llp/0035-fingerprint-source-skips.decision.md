@@ -16,16 +16,25 @@ Maintainer decision: "lets do it", 2026-12-08.
 Stim reads `sourceSkips` from `fingerprint.config.js` the way
 `@expo/fingerprint` does: a bitmask number, or an array of `SourceSkips` names
 in which unknown names and non-string entries are ignored. Any other value
-leaves the project without a key. The `ExpoConfig*` flags remove the same parts
-of the evaluated app config that `@expo/fingerprint`'s `normalizeExpoConfig`
-removes, before Stim hashes it into the `config` and `config@embed` rows:
+leaves the project without a key. The flags change only the bytes of the
+`config`, `config@embed` and `runtimeVersion` rows; they never change which rows
+exist, which files are inputs or sent to a build machine, or the config any
+other part of Stim reads. The `ExpoConfig*` flags remove the same parts of the
+evaluated app config that `@expo/fingerprint`'s `normalizeExpoConfig` removes
+before Stim hashes it into the `config` and `config@embed` rows:
 `ExpoConfigExtraSection` drops `extra`, `ExpoConfigNames` blanks `name`, and so
-on. A section the skip leaves empty is dropped too, so `expo prebuild` writing a
-skipped `ios.bundleIdentifier` into a config without an `ios` section leaves
-the key as it was. Files named only by a skipped section stop being inputs too. Under
-`ExpoConfigRuntimeVersionIfString`, a string `runtimeVersion` for the platform
-also drops the `runtimeVersion` row, and `ExpoConfigAll` drops both config rows
-and that row.
+on. `ExpoConfigAll` hashes both rows as an empty config. Under
+`ExpoConfigRuntimeVersionIfString`, a string `runtimeVersion` for the platform,
+and under `ExpoConfigAll` any runtime version, hashes into the
+`runtimeVersion` row as no runtime version does. After `expo prebuild` adds a
+bundle identifier or package, Stim removes the added value from the new config,
+applies the skips to both configs, and accepts the change when they match.
+
+Files the config names stay inputs, and are still sent to a build machine,
+whatever the flags say. That is stricter than `@expo/fingerprint`, which drops
+the files of a skipped section (`ExpoConfigAssets` icons, everything under
+`ExpoConfigAll`): an edit to such a file still misses the cache, and a build
+machine still gets a gitignored file such as `google-services.json`.
 
 An app config that writes a build time or commit into `extra` gave a new key on
 every evaluation, so the app never hit the cache, and the project's
