@@ -15,7 +15,9 @@ import Foundation
     self.server = server
   }
 
-  public func report(cwd: String, ask: Bool, ticket: String? = nil) async throws -> DoctorReport {
+  /// With `ask`, asks the remote machines for access. Otherwise reads doctor: with `fresh` the server reads again, and
+  /// without it the server answers with a report under a minute old or joins a read under way.
+  public func report(cwd: String, ask: Bool, ticket: String? = nil, fresh: Bool) async throws -> DoctorReport {
     let environment = await environment.value
     try Task.checkCancellation()
     if ask { return try await request(cwd: cwd, ticket: ticket, stimHome: StimHome.path(environment: environment)) }
@@ -26,7 +28,8 @@ import Foundation
     guard case .open(let hello) = client.state, hello.desktopApi == ServerProtocol.desktopApi else {
       throw ServerError(code: "unsupported", message: "Update the local stim-server to read setup reports.")
     }
-    let result = try await client.report(["report": .string("doctor"), "cwd": .string(cwd)])
+    let target: [String: JSONValue] = ["report": .string("doctor"), "cwd": .string(cwd)]
+    let result = try await fresh ? client.report(target) : client.read("desktop.reports.get", target)
     guard case .object(let snapshot) = result, snapshot["pending"] == .bool(false), let value = snapshot["value"] else {
       throw ServerError(code: "bad-response", message: "The local stim-server did not return a completed setup report.")
     }
