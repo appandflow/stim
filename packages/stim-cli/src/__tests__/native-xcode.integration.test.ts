@@ -239,11 +239,11 @@ SOURCES = { isa = PBXSourcesBuildPhase; files = ( SHADER_BUILD, ); };`,
   });
 });
 
-test('a workspace owns its referenced project instead of competing with it', () => {
+test('a workspace owns its referenced project instead of competing with it, beside its other file references', () => {
   const project = writeNativeXcodeProject(root);
   write(
     join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
-    '<Workspace><FileRef location="group:Native.xcodeproj" /></Workspace>',
+    '<Workspace><FileRef location="group:Native.xcodeproj/" /><FileRef location="group:Tests/Native.xctestplan" /><FileRef location="group:Modules" /><FileRef location="developer:Library/Notes.md" /></Workspace>',
   );
   const shared = join(project, 'xcshareddata', 'xcschemes');
   write(join(shared, 'Native Dev.xcscheme'), readFileSync(join(shared, 'Native.xcscheme'), 'utf8'));
@@ -423,6 +423,18 @@ test('local Swift packages do not get a partial key that omits their transitive 
       'objects = {',
       'objects = {\nPACKAGE = { isa = XCLocalSwiftPackageReference; relativePath = Packages/Local; };',
     ),
+  );
+  write(join(root, 'Packages', 'Local', 'Package.swift'), 'import PackageDescription\n');
+  expect(await fingerprint()).toMatchObject({
+    cacheIneligible: expect.stringContaining('transitive local dependencies'),
+  });
+});
+
+test('a local Swift package referenced only by the workspace also keeps the build out of the artifact cache', async () => {
+  writeNativeXcodeProject(root);
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Native.xcodeproj" /><FileRef location="group:Packages/Local" /></Workspace>',
   );
   write(join(root, 'Packages', 'Local', 'Package.swift'), 'import PackageDescription\n');
   expect(await fingerprint()).toMatchObject({
