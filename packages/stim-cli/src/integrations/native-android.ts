@@ -27,7 +27,7 @@ import type { ProjectDoctor } from './project-doctor.ts';
 
 const CACHE_LIMIT = `${NATIVE_GRADLE_CACHE_LIMIT} Offload requires a separate complete android.offloadInputs declaration.`;
 const MODEL_LIMIT =
-  'Native Android requires AGP with androidComponents, one application module and configuration-on-demand disabled. Gradle resolves the exact variant and APK outputs during the build.';
+  'Native Android requires AGP with androidComponents, one application module, and configuration-on-demand and Isolated Projects disabled. Gradle resolves the exact variant and APK outputs during the build.';
 
 interface NativeApkModel {
   schema: 1;
