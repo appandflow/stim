@@ -176,6 +176,14 @@ configurations and Android variants ending in `Release` skip Metro.
 Target overrides apply to one invocation so a build or simulator selection
 does not change the workspace's defaults.
 
+Without `--scheme` or `ios.scheme`, a native Xcode app whose directory has one
+`.xcodeproj` and several runnable schemes uses the scheme named after that
+project, matched exactly and then ignoring case, as a React Native app does.
+When no scheme or more than one has that name, or the directory has more than
+one `.xcodeproj`, Stim refuses and lists the candidates instead of guessing.
+
+Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
+
 ## Release cache hits use current JavaScript
 
 A release

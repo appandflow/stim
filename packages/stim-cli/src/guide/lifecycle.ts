@@ -359,6 +359,9 @@ Use the project's actual scheme and configuration names. Shared Run schemes
 select application targets; a unique application target can also use its
 automatic scheme. A workspace owns its referenced projects. --scheme selects
 an exact name; duplicate container/scheme matches refuse instead of guessing.
+Without --scheme or ios.scheme, several runnable schemes select the one named
+after the directory's only .xcodeproj, as for React Native; otherwise Stim
+refuses and lists the candidates.
 --configuration overrides ios.configuration in .stim.json, then defaults to
 Debug. Custom configurations such as Staging use the same path.
 

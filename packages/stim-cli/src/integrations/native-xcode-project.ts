@@ -335,6 +335,18 @@ function containers(root: string): NativeContainer[] {
   return result;
 }
 
+// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one candidate named after the only .xcodeproj wins
+function namedAfterOnlyProject<T extends { candidate: NativeScheme }>(root: string, choices: T[]): T[] {
+  const [project, ...more] = readdirSync(root).filter((name) => name.endsWith('.xcodeproj'));
+  if (choices.length < 2 || !project || more.length) return choices;
+  const name = basename(project, '.xcodeproj');
+  for (const same of [(s: string) => s === name, (s: string) => s.toLowerCase() === name.toLowerCase()]) {
+    const named = choices.filter(({ candidate }) => same(candidate.name));
+    if (named.length) return named.length === 1 ? named : choices;
+  }
+  return choices;
+}
+
 export function selectNativeXcodeProject(root: string, scheme?: string, configuration = 'Debug'): NativeXcodeSelection {
   let available: NativeContainer[];
   try {
@@ -347,7 +359,10 @@ export function selectNativeXcodeProject(root: string, scheme?: string, configur
     );
   }
   const choices = available.flatMap((container) => container.schemes.map((candidate) => ({ container, candidate })));
-  const matching = scheme === undefined ? choices : choices.filter(({ candidate }) => candidate.name === scheme);
+  const matching =
+    scheme === undefined
+      ? namedAfterOnlyProject(root, choices)
+      : choices.filter(({ candidate }) => candidate.name === scheme);
   if (matching.length !== 1)
     throw new NativeXcodeError(
       matching.length

@@ -259,6 +259,31 @@ test('several application containers require an exact scheme and a missing schem
   expect(() => selectNativeXcodeProject(root, 'Missing')).toThrow('No runnable');
 });
 
+test.each([
+  ['a scheme named after the only project', ['Native', 'Native Dev', 'Native Staging'], 'Native'],
+  ['the same name in another case', ['native', 'Native Dev'], 'native'],
+  [
+    'no scheme named after the project',
+    ['Native Dev', 'Native Staging'],
+    'Native Xcode application selection is ambiguous.',
+  ],
+])('several shared schemes of one project select %s', (_label, schemes, selected) => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of schemes) write(join(shared, `${name}.xcscheme`), scheme);
+  const selection = () => {
+    try {
+      return selectNativeXcodeProject(root).scheme;
+    } catch (error) {
+      return error instanceof Error ? error.message : error;
+    }
+  };
+  expect(selection()).toBe(selected);
+  expect(selectNativeXcodeProject(root, 'Native Dev').scheme).toBe('Native Dev');
+});
+
 test('macOS applications and libraries do not become runnable iOS projects', () => {
   writeNativeXcodeProject(root, 'Desktop', 'macosx');
   writeNativeXcodeProject(root, 'Library', 'iphoneos', 'framework');
