@@ -234,11 +234,14 @@ export async function runPluginIosBuild(
     const bundleId = existsSync(appPath) ? await readBundleId(appPath) : null;
     if (bundleId) return { ...common, ok: true, appPath, bundleId };
   }
+  const shown = errors.slice(0, 10);
+  for (const msg of shown.length ? shown : [`The ${id} build failed with no diagnostic; see its output above.`])
+    logWriter.write({ src: 'build', level: 'error', event: 'build_diagnostic', msg });
   return {
     ...common,
     ok: false,
     code: 'STIM_BUILD_FAILED',
-    diagnostics: errors.slice(0, 10).map((message) => ({ message })),
+    diagnostics: shown.map((message) => ({ message })),
     truncated: Math.max(0, errors.length - 10),
     exitCode: run.code,
     tail: run.transcript.slice(-20),

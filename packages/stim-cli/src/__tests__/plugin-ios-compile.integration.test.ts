@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { workspaceNativeRunClaim } from '@stim-cli/core/state';
+import { queryLogs, workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { requestNativeRunCancel } from '../engine/native-run.ts';
 import { readClaimSet } from '../ownership-claim.ts';
 import { runPluginIosBuild } from '../integrations/plugin-ios.ts';
@@ -53,6 +53,39 @@ test.each(['relative', 'absolute'])('uses the project bundle with the %s compile
     },
   );
   expect(built).toMatchObject({ ok: true, appPath, bundleId: 'dev.stim.fixture' });
+});
+
+test.each([
+  ['each diagnostic', ['a.swift:1:2: error: one', 'b.swift:3:4: error: two']],
+  ['a fallback when there is none', []],
+])('a failed build logs %s at error, so logs --errors reports it', async (_case, diagnostics) => {
+  const log = createNdjsonWriter(join(root, 'build.ndjson'));
+  const built = await runPluginIosBuild(
+    {
+      id: 'fixture',
+      ios: {
+        build: () => ({ argv: [process.execPath, '-e', 'process.exit(1)'], env: process.env }),
+        result: () => ({ app: null, diagnostics }),
+      },
+    },
+    {
+      root,
+      configuration: null,
+      simulator: null,
+      env: process.env,
+      logWriter: log,
+      onHeartbeat() {},
+      estimateMs: null,
+    },
+  );
+  log.close();
+  expect(built).toMatchObject({ ok: false, code: 'STIM_BUILD_FAILED' });
+  const expected = diagnostics.length
+    ? diagnostics
+    : ['The fixture build failed with no diagnostic; see its output above.'];
+  expect(queryLogs({ dir: root, errorsOnly: true }).map((record) => [record.event, record.msg])).toEqual(
+    expected.map((msg) => ['build_diagnostic', msg]),
+  );
 });
 
 describe.skipIf(process.platform === 'win32')('compiler process group', () => {
@@ -123,7 +156,7 @@ describe.skipIf(process.platform === 'win32')('compiler process group', () => {
               scope.own(async () => {});
               return runPluginIosBuild(source, {
                 root, configuration: null, simulator: null, env: process.env,
-                logWriter: {}, onHeartbeat() {}, estimateMs: null, scope,
+                logWriter: { write() {} }, onHeartbeat() {}, estimateMs: null, scope,
               });
             });
           } catch (error) {
