@@ -99,7 +99,7 @@ export const VERIFY_TIMEOUT_MS = 20000;
 export const MANIFEST_GRACE_MS = 15000;
 export const MANIFEST_VERIFY_TIMEOUT_MS = 60000;
 const STABILITY_WINDOW_MS = 3000;
-const COVERAGE_GRACE_MS = 3000;
+export const COVERAGE_BUDGET_MS = 16_000;
 const VERIFY_POLL_MS = 500;
 const DEVICE_LOG_LAG_LIMIT_MS = 10_000;
 
@@ -563,12 +563,11 @@ export async function verifyLaunch({
         const appErrors = actionableErrors.some(isAppLaunchError);
         if ((!runtimeWaiting && pendingAt === null) || appErrors || ready || deviceNow() >= readinessDeadline) {
           coverWindow(windowEnd, `${pendingAt}:${ready}:${appErrors}:${runtimeWaiting}`);
+          const pathDeadline = pendingAt !== null ? readinessDeadline : bundleDeadline;
           const coverageDeadline =
-            pendingAt !== null
-              ? readinessDeadline
-              : jsRunningAt !== null
-                ? Math.max(bundleDeadline, coveredHorizon) + COVERAGE_GRACE_MS
-                : bundleDeadline;
+            pendingAt !== null || jsRunningAt !== null
+              ? Math.max(pathDeadline, coveredHorizon + COVERAGE_BUDGET_MS)
+              : pathDeadline;
           const coverage = readCoverage(coveredWhenRead, coverageDeadline);
           if (coverage === 'reread') continue;
           if (
