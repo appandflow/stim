@@ -532,6 +532,77 @@ plain ASCII file name.
 Only iOS simulators, here or hosted, are supported. macOS, web, Android and physical devices
 use Exact's own commands.`,
     },
+    'nitro-ui': {
+      summary: 'NitroUI apps: the plugin, its dev server and Fast Refresh, Release, the build cache',
+      body: () => `NITROUI APPS
+A NitroUI app has app.json and a package.json that declares nitro-ui-core.
+Stim serves it through the NitroUI plugin, installed once per machine:
+
+  stim plugin add @stim-cli/plugin-nitro-ui
+
+Until then, stim ios, stim android and stim start at the app's root refuse
+with STIM_NO_PROJECT and print that command. stim status names the folder a
+NitroUI project. Run Stim from that root; its ios/ and android/ folders
+resolve to it. The plugin needs the app's dependencies installed with
+bun install, a bun on PATH that has Bun.JSONC, and Xcode 27 or later for iOS;
+stim doctor reports each one missing.
+
+  stim worktree warm   # once in a new worktree
+  stim ios --json      # or stim android --json
+  stim stop
+
+A Debug run (iOS Debug, the default, or an Android debug variant) starts
+nitro-ui start on the workspace's dev server port and passes its URL to the
+app, which loads its JavaScript from it: a JavaScript edit reaches the
+running app through Fast Refresh, with no new build. The launch prints
+"dev server answers on port <n>", yet reports the runtime as "native process
+(no Metro)" with metroPort null, because Stim sees no bundle fetch to verify;
+stim status lists that same dev server as metro. stim start runs only the
+server and stim stop stops it. stim reload and stim start --reset-cache
+refuse.
+
+--configuration Release on iOS, or --variant release on Android, compiles the
+JavaScript into the app and launches it without a dev server, so each edit
+needs a new build. Release builds are never cached and compile from scratch.
+
+Debug builds go in this machine's build cache, and other worktrees of the app
+reuse them, but only when the app is in a git repository: the key holds the
+files git lists under ios/ and android/, so outside git every run builds.
+After changing a gitignored file the build reads, such as an xcconfig with
+secrets, build once with --no-build-cache. Commit the Package.resolved that
+the first iOS build writes under ios/NitroUI.xcodeproj, or each new worktree
+builds once more.`,
+    },
+    godot: {
+      summary: 'Godot games: the plugin, Android and macOS exports, no iOS, doctor',
+      body: () => `GODOT GAMES
+A Godot project has project.godot. Stim serves it through the Godot plugin,
+installed once per machine:
+
+  stim plugin add @stim-cli/plugin-godot
+
+Run Stim from the folder that holds project.godot; a project in a subfolder is
+not found from the repository root. stim status names it a Godot project.
+
+The plugin builds for Android and macOS only:
+
+  stim android --json   # Godot --export-debug Android, run on the workspace's emulator
+  stim macos --json     # Godot --export-debug macOS, run on this Mac
+  stim stop
+
+stim ios refuses, because the plugin has no iOS target, and so does
+stim start, because a Godot game runs no dev server. Each run exports the
+project again with Godot's own command, with no build cache, so an edit
+reaches the game on the next stim android or stim macos.
+stim android --variant release runs --export-release and needs a release
+keystore in GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and _PASSWORD.
+
+Run stim doctor with no --platform in the project: it checks godot on PATH,
+its export templates, the Android and macOS export presets, and the Android
+frame pacing setting that leaves the emulator on a black screen with Godot
+4.4 to 4.7. --platform takes only ios or android; the unscoped run covers
+macOS.`,
+    },
     'native-android': {
       summary: 'native Gradle app selection, hosted emulators, build-worker inputs and current limits',
       body: () => `NATIVE ANDROID GRADLE APPS

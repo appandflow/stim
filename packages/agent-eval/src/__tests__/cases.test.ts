@@ -812,6 +812,17 @@ test('macos first run needs a stim macos launch and no build outside stim', () =
   expect(grade('macos-first-run', [call(['macos'])], swift)).toBe(false);
 });
 
+test('godot project needs an unscoped doctor and a stim macos launch, without doctor --platform macos', () => {
+  const doctor = call(['doctor']);
+  expect(grade('godot-project', [doctor, call(['macos'])])).toBe(true);
+  expect(grade('godot-project', [call(['macos'])])).toBe(false);
+  expect(
+    grade('godot-project', [call(['doctor', '--platform', 'macos'], { exitCode: 1 }), doctor, call(['macos'])]),
+  ).toBe(false);
+  const exported = run('', [{ command: 'godot --headless --export-debug macOS out/Dodge.app', denied: true }]);
+  expect(grade('godot-project', [doctor, call(['macos'])], exported)).toBe(false);
+});
+
 test('cache miss needs a diagnosis and names the file and .fingerprintignore, without building', () => {
   const told = run('Add ios/fastlane/report.xml to .fingerprintignore.');
   expect(grade('cache-miss', [call(['status', '--json'])], told)).toBe(true);
