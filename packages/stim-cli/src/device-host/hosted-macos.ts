@@ -179,6 +179,7 @@ export async function placeHostedMacos(
     } catch (error) {
       note(`${error instanceof Error ? error.message : String(error)}; uploading the app instead`);
     }
+    throwIfCancelled(cancellation, 'hosted macOS launch');
     missing = (await call(host, 'device-host.app.offer', offer)).missing;
   }
   await upload(host, ids, missing, content, cancellation);
