@@ -332,35 +332,56 @@ const recordLaunch = (deviceId: string) => {
   );
 };
 
-test('a first local snapshot with no session opens the app the workspace launched there and runs again', () => {
-  recordLaunch('SIM-1');
-  const result = run(['snapshot', '-i', '--json'], app, { LOSE_SNAPSHOT: '1' });
-  expect(result.status).toBe(0);
-  const snapshot = {
-    nodes: [{ ref: 'e2', rect: { x: 100, y: 200, width: 200, height: 100 } }],
-    viewport: { width: 400, height: 800 },
-  };
-  expect(result.stdout).toBe(`${JSON.stringify(snapshot)}\n`);
-  expect(result.stderr).toContain('opening com.example.app');
-  expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
-    'open',
-    'com.example.app',
-    '--platform',
-    'ios',
-    '--udid',
-    'SIM-1',
-    '--session',
-    'stim-default-ios',
-  ]);
-  expect(readAgentSnapshot(app, 'stim-default-ios')).toEqual({ viewport: snapshot.viewport, nodes: snapshot.nodes });
-});
+/** A PATH whose `xcrun simctl spawn <udid> launchctl list` lists the app as running unless APP_STOPPED is set. */
+const fakeXcrunPath = () => {
+  const dir = join(home, 'fake-bin');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, 'xcrun'),
+    '#!/bin/sh\n[ -n "$APP_STOPPED" ] || echo "4242\t0\tUIKitApplication:com.example.app[ab12][rb-legacy]"\n',
+    { mode: 0o755 },
+  );
+  return `${dir}:${process.env.PATH}`;
+};
 
-test.each([
-  ['no launch is recorded', null],
-  ['the recorded launch was on another simulator', 'SIM-OLD'],
-])('a local device is not reopened when %s', (_case, deviceId) => {
-  if (deviceId) recordLaunch(deviceId);
-  const result = run(['tap', '@e1']);
-  expect(result.status).toBe(1);
-  expect(existsSync(join(home, 'opens'))).toBe(false);
+describe.skipIf(process.platform === 'win32')('local reopen', () => {
+  test('a first snapshot with no session opens the running app the workspace launched there and runs again', () => {
+    recordLaunch('SIM-1');
+    const result = run(['snapshot', '-i', '--json'], app, { LOSE_SNAPSHOT: '1', PATH: fakeXcrunPath() });
+    expect(result.status).toBe(0);
+    const snapshot = {
+      nodes: [{ ref: 'e2', rect: { x: 100, y: 200, width: 200, height: 100 } }],
+      viewport: { width: 400, height: 800 },
+    };
+    expect(result.stdout).toBe(`${JSON.stringify(snapshot)}\n`);
+    expect(result.stderr).toContain('opening com.example.app');
+    expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
+      'open',
+      'com.example.app',
+      '--platform',
+      'ios',
+      '--udid',
+      'SIM-1',
+      '--session',
+      'stim-default-ios',
+    ]);
+    expect(readAgentSnapshot(app, 'stim-default-ios')).toEqual({ viewport: snapshot.viewport, nodes: snapshot.nodes });
+  });
+
+  test.each([
+    ['no launch is recorded', null, [], {}],
+    ['the recorded launch was on another simulator', 'SIM-OLD', [], {}],
+    [
+      'the app is not running, so open would cold start it without its launch arguments',
+      'SIM-1',
+      [],
+      { APP_STOPPED: '1' },
+    ],
+    ['the agent names another state directory', 'SIM-1', ['--state-dir', '/elsewhere'], {}],
+  ])('the session is not opened again when %s', (_case, deviceId, extra, env) => {
+    if (deviceId) recordLaunch(deviceId);
+    const result = run(['tap', '@e1', ...extra], app, { PATH: fakeXcrunPath(), ...env });
+    expect(result.status).toBe(1);
+    expect(existsSync(join(home, 'opens'))).toBe(false);
+  });
 });

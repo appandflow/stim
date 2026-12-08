@@ -39,6 +39,7 @@ import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../device
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
 import { publishPresence } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
+import { androidAppProcess, iosAppProcess } from '../engine/app-install.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
 import { daemonEnv, remoteProfilePath } from '../engine/agent-device.ts';
 import { getSessionArgs, inspectSessionForTeardown, remoteDaemonFrom } from '../engine/eas-simulator.ts';
@@ -701,28 +702,49 @@ const REOPENABLE_COMMANDS = new Set(
 /**
  * The `open` that starts the session again with the app the workspace last launched on this device: for a hosted
  * session, and for an owned simulator or emulator, where `stim ios|android` launches the app without opening an
- * agent-device session. Null when the command is not reopenable or no launch on this device is recorded.
+ * agent-device session. Null when the command is not reopenable, no launch on this device is recorded, or the agent
+ * points agent-device at another state directory or daemon.
  */
-function sessionReopen(root: string, plan: AgentDevicePlan, args: readonly string[]): string[] | null {
+function sessionReopen(
+  root: string,
+  plan: AgentDevicePlan,
+  args: readonly string[],
+): { appId: string; args: string[] } | null {
   const { device } = plan;
   if (!plan.command || !REOPENABLE_COMMANDS.has(plan.command) || args.includes('--text-stdin')) return null;
   const launch = readWorkspaceLaunches(root)[deviceSlotKey(device.platform, device.slot)];
   if (!launch?.appId) return null;
   const session = plan.session ?? defaultSessionName(root, device);
+  const { appId } = launch;
   if (device.kind === 'hosted' && device.remoteConfig)
-    return ['open', launch.appId, '--session', session, '--remote-config', device.remoteConfig];
-  if (device.kind === 'owned' && device.id !== null && launch.deviceId === device.id)
-    return [
-      'open',
-      launch.appId,
-      '--platform',
-      device.platform,
-      device.platform === 'ios' ? '--udid' : '--serial',
-      device.id,
-      '--session',
-      session,
-    ];
+    return { appId, args: ['open', appId, '--session', session, '--remote-config', device.remoteConfig] };
+  const otherDaemon = args.some((arg) => /^--(state-dir|daemon-base-url)(=|$)/.test(arg));
+  if (device.kind === 'owned' && device.id !== null && launch.deviceId === device.id && !otherDaemon)
+    return {
+      appId,
+      args: [
+        'open',
+        appId,
+        '--platform',
+        device.platform,
+        device.platform === 'ios' ? '--udid' : '--serial',
+        device.id,
+        '--session',
+        session,
+      ],
+    };
   return null;
+}
+
+/**
+ * Whether the app runs on the owned device. `open` would boot a simulator that is shut down and cold start a stopped
+ * app without its recorded launch arguments, so a local session is opened again only for a running app.
+ */
+async function launchedAppRunning(device: WorkspaceDevice, appId: string): Promise<boolean> {
+  if (device.id === null) return false;
+  const probe =
+    device.platform === 'ios' ? await iosAppProcess(device.id, appId) : await androidAppProcess(device.id, appId);
+  return probe.state === 'running';
 }
 
 interface AgentDeviceExit {
@@ -850,16 +872,16 @@ async function execute(
     if (bytes <= MAX_SNAPSHOT_BYTES) chunks.push(chunk);
   };
   let exit = await spawnAgentDevice(invocation, args, env, { tee: tee && !reopen, capture: reopen !== null }, onStdout);
-  if (reopen && lostSession(exit)) {
+  if (reopen && run && lostSession(exit) && (hosted || (await launchedAppRunning(run.plan.device, reopen.appId)))) {
     console.error(
       phaseLine(
         'agent-device',
         hosted
-          ? `the host no longer holds this agent-device session; opening ${reopen[1]} again to retry the command; take a fresh snapshot before more gestures`
-          : `no agent-device session is open on this device; opening ${reopen[1]}, which this workspace launched, and running the command again`,
+          ? `the host no longer holds this agent-device session; opening ${reopen.appId} again to retry the command; take a fresh snapshot before more gestures`
+          : `no agent-device session is open on this device; opening ${reopen.appId}, which this workspace launched, and running the command again`,
       ),
     );
-    const opened = await spawnAgentDevice(invocation, reopen, env, { capture: true });
+    const opened = await spawnAgentDevice(invocation, reopen.args, env, { capture: true });
     if (opened.code === 0) exit = await spawnAgentDevice(invocation, args, env, { capture: true });
     else exit = opened.signal === null ? { ...exit, stderr: Buffer.concat([exit.stderr, opened.stderr]) } : opened;
   }
