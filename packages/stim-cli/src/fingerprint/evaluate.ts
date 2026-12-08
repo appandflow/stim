@@ -66,6 +66,7 @@ import {
   type Uncertain,
 } from './key.ts';
 import { nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
+import { appliedSourceSkips, skipConfig, skipsRuntimeVersion } from './source-skips.ts';
 import { replayFiles } from './replay.ts';
 import type { NeutralPodspec } from './podfile-lock.ts';
 
@@ -99,6 +100,8 @@ export interface Fingerprint {
   nativePackages: string[];
   configModules: string[];
   config: Record<string, unknown> | null;
+  /** The `sourceSkips` bitmask applied to the bytes of the `config`, `config@embed` and `runtimeVersion` rows. */
+  sourceSkips: number;
   portable: boolean;
   /** The project links whose target lies outside the project and install root, which make the key non-portable. */
   outsideLinks: string[];
@@ -106,7 +109,7 @@ export interface Fingerprint {
   opaque: string[];
   /** `index` when any evaluator part came from the validation index instead of a child. */
   from: 'evaluated' | 'index';
-  /** The keys the project's `fingerprint.config.js` exports; Stim applies only `extraSources`. */
+  /** The keys the project's `fingerprint.config.js` exports; Stim applies only `extraSources` and `sourceSkips`. */
   fingerprintConfigKeys: string[];
 }
 interface Trace {
@@ -329,6 +332,14 @@ const configRow = (name: string, config: unknown, roots: Roots): Input => ({
   name,
   kind: 'config',
   hash: sha256(keyedConfig(config, roots)),
+});
+
+const runtimeVersionRow = (output: Record<string, unknown>, platform: Platform, skips: number): Input => ({
+  name: 'runtimeVersion',
+  kind: 'config',
+  hash: sha256(
+    canonicalJson((skipsRuntimeVersion(output.config, platform, skips) ? null : output.runtimeVersion) ?? null),
+  ),
 });
 
 function fileRow(path: string, roots: Roots, session?: IndexSession | null): Input {
@@ -966,6 +977,9 @@ async function evaluate(
 
   const config = byName.get('config');
   const output = record(config?.output ?? (rn?.wrapped ? rn.output : null));
+  const applied = appliedSourceSkips(output, config !== undefined);
+  if (isUncertain(applied)) return applied;
+  const { skips, config: keyed } = applied;
   const configModules: string[] = [];
   const opaque: string[] = [];
   const collect = (part: Part, prefix: string, pin: boolean) => {
@@ -979,11 +993,10 @@ async function evaluate(
   if (config) {
     const mode = String(output.mode);
     rows.push(
-      configRow('config', output.config, roots),
+      configRow('config', keyed, roots),
       ...envCandidates(root, mode).map((path) => fileRow(path, roots, session)),
     );
-    if (nativePackages.has('expo-updates'))
-      rows.push({ name: 'runtimeVersion', kind: 'config', hash: sha256(canonicalJson(output.runtimeVersion ?? null)) });
+    if (nativePackages.has('expo-updates')) rows.push(runtimeVersionRow(output, platform, skips));
     if (nativePackages.has('expo-constants')) {
       const embeddedName: PartName = 'configEmbedded';
       const linkedModules = record(resolved?.output).modules;
@@ -1025,7 +1038,7 @@ async function evaluate(
           ? envCandidates(root, embedded.NODE_ENV)
           : ['.env.local', '.env'].map((name) => join(root, name));
       rows.push(...envFiles.map((path) => fileRow(path, roots, session)));
-      rows.push(configRow('config@embed', record(part.output).config, roots));
+      rows.push(configRow('config@embed', skipConfig(record(part.output).config, skips), roots));
     }
   }
 
@@ -1087,6 +1100,7 @@ async function evaluate(
   return {
     rows,
     config: output.config ? record(output.config) : null,
+    sourceSkips: skips,
     fingerprintConfig: output.fingerprintConfig,
     contentPackages: [...contentPackages],
     namedNativePaths,
@@ -1258,6 +1272,7 @@ async function fingerprintOwned(
     nativePackages: evaluated.nativePackages,
     configModules: evaluated.configModules,
     config: evaluated.config,
+    sourceSkips: evaluated.sourceSkips,
     portable,
     outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],
     opaque: evaluated.opaque,

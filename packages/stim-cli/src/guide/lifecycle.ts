@@ -2026,6 +2026,8 @@ WHAT THE KEY COUNTS
   configuration and Metro-bundled JavaScript are excluded.
   fingerprint.config.js extraSources applies unless cache.fingerprintInputs
   is set to an array of app-relative paths; even an empty array overrides it.
+  The ExpoConfig flags of its sourceSkips remove config parts as
+  @expo/fingerprint does (ExpoConfigExtraSection for a build time in extra).
   Other fingerprint.config.js options do not apply; stim doctor reports them.
 
   CALLBACK-ONLY INPUTS. Expo's getConfig does not run the callbacks a config

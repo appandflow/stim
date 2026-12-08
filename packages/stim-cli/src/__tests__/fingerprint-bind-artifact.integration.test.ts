@@ -98,6 +98,7 @@ test.skipIf(process.platform === 'win32')(
       outsideLinks: [],
       opaque: [],
       from: 'index',
+      sourceSkips: 0,
       fingerprintConfigKeys: [],
     };
     const check = verifyHit({ root, target: { platform: 'ios' }, embedMode: 'development' }, hit, {

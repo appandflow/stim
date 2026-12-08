@@ -154,6 +154,7 @@ const androidFingerprint = (hash: string, fields: Partial<Fingerprint> = {}): Fi
   outsideLinks: [],
   opaque: [],
   from: 'evaluated',
+  sourceSkips: 0,
   fingerprintConfigKeys: [],
   ...fields,
 });

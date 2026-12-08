@@ -176,6 +176,7 @@ describe('planAndroid', () => {
                             outsideLinks: [],
                             opaque: [],
                             from: 'evaluated',
+                            sourceSkips: 0,
                             fingerprintConfigKeys: [],
                           }),
                           listSystemImages: () => [ARM, X86],
