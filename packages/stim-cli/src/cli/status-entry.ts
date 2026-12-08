@@ -5,7 +5,9 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import type { StatusPayload } from '@stim-cli/core/state';
 import type { MainContext } from '../../bin/cli.ts';
+import { currentOnly } from '../status-current.ts';
 
 const ANSWER_MS = 5000;
 const FRESH_ANSWER_MS = 30_000;
@@ -83,24 +85,38 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
   });
 }
 
+function isStatusPayload(value: unknown): value is StatusPayload {
+  return typeof value === 'object' && value !== null && 'environments' in value && Array.isArray(value.environments);
+}
+
 /**
  * Runs `stim status` for `argv`, in `process.argv`'s shape. With `--json` (and without `--watch`) it prints the home's
- * stimd's last status snapshot with its `ageMs`; `--fresh` makes stimd read the state first. Without a snapshot
- * or a stimd of this build, and for every other form, it runs the `status` command of the CLI.
+ * stimd's last status snapshot with its `ageMs`; `--fresh` makes stimd read the state first, and `--current` narrows
+ * it to the current workspace. Without a snapshot or a stimd of this build, with `--current` when the snapshot marks
+ * no workspace current, and for every other form, it runs the `status` command of the CLI.
  */
 export async function main(argv: string[], ctx: MainContext = {}): Promise<void> {
-  let values: { json?: boolean; watch?: boolean; fresh?: boolean } = {};
+  let values: { json?: boolean; watch?: boolean; fresh?: boolean; current?: boolean } = {};
   try {
     ({ values } = parseArgs({
       args: argv.slice(3),
-      options: { json: { type: 'boolean' }, watch: { type: 'boolean' }, fresh: { type: 'boolean' } },
+      options: {
+        json: { type: 'boolean' },
+        watch: { type: 'boolean' },
+        fresh: { type: 'boolean' },
+        current: { type: 'boolean' },
+      },
     }));
   } catch {}
   const answer = values.json && !values.watch ? await askStimd(values.fresh === true) : null;
   if (answer && !answer.booting) {
     const { status, ageMs } = answer;
-    process.stdout.write(`${JSON.stringify({ ...(typeof status === 'object' ? status : {}), ageMs })}\n`);
-    return;
+    const shown = typeof status === 'object' ? status : {};
+    const narrowed = values.current && isStatusPayload(shown) ? currentOnly(shown) : null;
+    if (!values.current || narrowed?.environments.length) {
+      process.stdout.write(`${JSON.stringify({ ...(narrowed ?? shown), ageMs })}\n`);
+      return;
+    }
   }
   Reflect.set(globalThis, Symbol.for('stim.main'), true);
   let cli: typeof import('../../bin/node-check.ts');

@@ -166,6 +166,56 @@ test('status says nothing extra for a project that has only a Metro port', async
   expect(logs.some((l) => /!/.test(l))).toBe(false);
 });
 
+test('status --json marks the workspace it runs in as current, and --current shows only that workspace', async () => {
+  const here = realpathSync(process.cwd());
+  writeFileSync(join(here, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.80.0' } }));
+  const other = join(tmpHome, 'proj-other');
+  mkdirSync(other);
+  saveConfig(
+    makeConfig({
+      version: 2,
+      projects: {
+        [other]: { label: 'other', metroPort: 8084, platforms: {} },
+        [here]: { label: 'here', metroPort: 8083, platforms: {} },
+      },
+    }),
+  );
+
+  const all = await runStatusJson();
+  expect(all.environments.map((env: { path: string; current?: true }) => [env.path, env.current])).toEqual([
+    [other, undefined],
+    [here, true],
+  ]);
+
+  const [line] = await runStatus('darwin', ['--json', '--current']);
+  assert(line);
+  const narrowed = JSON.parse(line);
+  expect(narrowed.environments.map((env: { path: string }) => env.path)).toEqual([here]);
+  expect(narrowed).not.toHaveProperty('archived');
+  expect(narrowed.unprovisionedWorktrees).toEqual([]);
+  expect(narrowed.capacity).toEqual(all.capacity);
+
+  const text = (await runStatus('darwin', ['--current'])).join('\n');
+  expect(text).toContain(`(${here})`);
+  expect(text).not.toContain(`(${other})`);
+});
+
+test('status --current refuses with STIM_NO_PROJECT outside any registered workspace', async () => {
+  const other = join(tmpHome, 'proj-other');
+  mkdirSync(other);
+  saveConfig(makeConfig({ version: 2, projects: { [other]: { label: 'other', metroPort: 8084, platforms: {} } } }));
+  const errors: string[] = [];
+  vi.spyOn(console, 'error').mockImplementation((msg) => void errors.push(String(msg)));
+
+  const logs = await runStatus('darwin', ['--json', '--current']);
+
+  expect(logs.map((line) => JSON.parse(line))).toEqual([
+    expect.objectContaining({ code: 'STIM_NO_PROJECT', remedy: expect.stringContaining('drop --current') }),
+  ]);
+  expect(process.exitCode).toBe(1);
+  process.exitCode = undefined;
+});
+
 test('each workspace says its stage and how long it has been in it, and the idle stage names stim revive only after an idle stop', async () => {
   const project = join(tmpHome, 'proj-idle');
   const revivable = join(tmpHome, 'proj-revivable');

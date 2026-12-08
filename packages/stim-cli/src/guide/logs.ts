@@ -15,7 +15,7 @@ to the workspace's state directory reported as agentDevice.stateDir in the
 stim ios, android and macos output and in status. Read it once from status,
 run from the app root:
 
-  STATE_DIR="$(stim status --json | jq -r '.environments[] | select(.path=="'"$(pwd -P)"'") | .agentDevice.stateDir')"
+  STATE_DIR="$(stim status --json --current | jq -r '.environments[0].agentDevice.stateDir')"
 
 Then prefix each agent-device command, so the choice survives shells that do
 not keep exports:
