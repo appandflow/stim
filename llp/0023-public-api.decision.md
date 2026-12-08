@@ -853,7 +853,7 @@ their gitignored entries, less the outputs builds write there, and keys
   folder once, and drops those under an output name (`build`, `.build`,
   `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `DerivedData`,
   `.idea`, `node_modules`, `.DS_Store`) or `nitrogen/generated`, since builds
-  and `nitro-ui prepare` rewrite them. Inside an ignored folder those outputs
+  and `nitro-ui prepare` rewrite them, and editor backup and swap files. Inside an ignored folder those outputs
   are excluded, and a module folder git ignores whole is keyed by its ignored
   entry alone. A git that `GIT_DIR` or a related variable points elsewhere
   builds uncached, since the plugin cannot unset it for its own `git`.
@@ -870,7 +870,8 @@ the listed gaps where the key misses real inputs in the same pass. Choices of
 the pull request that implemented it, not the maintainer's words: the list of
 output names, one input for each gitignored entry, keying an absent file as no
 pins, keying the pin's whole resolved state, keying the SwiftPM configuration
-files by digest, and building uncached when a gitignored path has a name the plan
+files by digest and leaving the rest of `project.xcworkspace` out, skipping
+editor backup and swap files, and building uncached when a gitignored path has a name the plan
 cannot carry, when there are more ignored entries or outputs in them than the
 plan holds, when the native project is outside the app folder, or when git is
 redirected.
