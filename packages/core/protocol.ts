@@ -1288,7 +1288,7 @@ export interface BuildSyncParams {
 /** A chunk of replay inputs for this connection's synced build, consumed by its next build.start. */
 export type BuildFingerprintParams = Pick<
   BuildStartParams,
-  'repo' | 'fingerprintSources' | 'fingerprintEnv' | 'fingerprintInputs'
+  'repo' | 'fingerprintSources' | 'fingerprintEnv' | 'fingerprintInputs' | 'fingerprintPodspecs'
 >;
 
 /** The digests of this page the machine lacks; the client sends each as binary frames before `build.start`. */
@@ -1344,6 +1344,11 @@ export interface BuildStartParams {
   fingerprintRuntime?: { node: string; evaluator: string; packages: Record<string, string | null> };
   /** The client's `cache.fingerprintInputs`, relative to `project`; required when `fingerprintSources` holds their row. */
   fingerprintInputs?: string[];
+  /**
+   * Per pod, the podspec whose `Podfile.lock` checksum the client's fingerprint neutralized, with each checkout path
+   * replaced by `<stim-checkout>`, and the paths those placeholders replaced, in order.
+   */
+  fingerprintPodspecs?: Record<string, { neutral: string; paths: string[] }>;
   native?:
     | {
         provider: 'xcode';

@@ -84,6 +84,27 @@ const fingerprintChunkProperties = {
     maxItems: 20000,
     items: { type: 'string', minLength: 1, maxLength: 1024 },
   },
+  fingerprintPodspecs: {
+    type: 'object',
+    maxProperties: 1000,
+    description:
+      'Per pod, the podspec whose Podfile.lock checksum the fingerprint neutralized, with each checkout path as <stim-checkout>, and the replaced paths in order.',
+    propertyNames: { pattern: '^[\\w.+-]{1,256}$' },
+    additionalProperties: {
+      type: 'object',
+      required: ['neutral', 'paths'],
+      additionalProperties: false,
+      properties: {
+        neutral: { type: 'string' },
+        paths: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 1000,
+          items: { type: 'string', minLength: 1, maxLength: 1024 },
+        },
+      },
+    },
+  },
 };
 
 const requestId: JsonSchema = { type: ['integer', 'string'] };
