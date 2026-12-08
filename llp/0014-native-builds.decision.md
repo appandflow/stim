@@ -252,6 +252,31 @@ maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
 
+## Pods follow the Podfile and autolinking
+
+Before a React Native or Expo iOS build, here or on a build worker, Stim runs
+`pod install` when Pods is absent, when `Podfile.lock` and `Pods/Manifest.lock`
+differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
+`pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
+rows differ from the ones recorded for the checkout's Pods. Stim records those
+rows in workspace state after each `pod install` it runs. A checkout with
+installed Pods that pass the other checks and no record adopts the rows of its
+first iOS fingerprint, on a cache hit too, without running `pod install`. A
+build worker adopts nothing: Pods it finds with no record get one `pod install`.
+Native Xcode builds, `stim worktree warm --refresh` and `stim doctor --fix`
+compute no fingerprint, so they compare only the Podfile checksum.
+
+Reason: adding a native package or editing the Podfile changes neither lock, so
+builds compiled against the old Pods and reported OK while the new module was
+missing at runtime ([#7076](https://github.com/appandflow/stim/issues/7076)).
+Both signals cost one file read and a hash, and the fingerprint already holds
+the autolinking rows, so a build with no native change runs no `pod install`.
+Adoption keeps a warmed worktree, whose carried Pods have no record, from
+reinstalling them and rewriting the path-dependent checksums of its tracked
+`Podfile.lock`. It leaves one case uncovered: a native package added before a
+checkout's first iOS fingerprint, over Pods Stim did not install. Only the
+worker's own runs install its Pods, so a worker has no such case to protect.
+
 ## A React Native build warns when the PATH Node misses the installed pin
 
 A React Native or Expo build that runs the project's Node code on this machine

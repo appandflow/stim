@@ -3209,6 +3209,29 @@ describe('pods', () => {
     expect(calls.order.includes('runPodInstall')).toBeTruthy();
   });
 
+  test('autolinked native modules that changed since the last pod install are installed, and only then (#7076)', async () => {
+    reserve();
+    const autolinked = (rn: string): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [
+            { name: 'autolinking:expo', kind: 'autolinking', hash: 'e'.repeat(64) },
+            { name: 'autolinking:rn', kind: 'autolinking', hash: rn.repeat(64) },
+          ],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+    });
+    expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    const added = await run({}, autolinked('b'));
+    expect(added.calls.order.indexOf('runPodInstall')).toBeGreaterThan(-1);
+    expect(added.calls.order.indexOf('runPodInstall')).toBeLessThan(added.calls.order.indexOf('buildIos'));
+    expect(added.stderr).toMatch(
+      /^ {2}pods +autolinked native modules changed since the last pod install -> installed/m,
+    );
+    expect((await run({}, autolinked('b'))).calls.order).not.toContain('runPodInstall');
+  });
+
   test('a machine without Xcode leaves pod install to the Mac that builds', async () => {
     reserve();
     const { calls, errs } = await run(

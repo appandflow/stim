@@ -1,8 +1,10 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { clearTimeout as clearDrainTimeout, setTimeout as setDrainTimeout } from 'node:timers';
+import { isDeepStrictEqual } from 'node:util';
 import { getExecutor, spawnManagedCapture } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { createLineReader, stripAnsi, waitForChild } from '../process-output.ts';
@@ -10,7 +12,10 @@ import { spawnDeclared } from './spawn-claims.ts';
 import { bundlerPin } from './bundler.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
 import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
+import { FINGERPRINT_SCHEMA } from '@stim-cli/core/state';
+import type { Input } from '../fingerprint/key.ts';
 import { killOnAbort } from '../workspace/git-read.ts';
+import { readWorkspaceState, updateWorkspaceStateAsync } from '../workspace/workspace-state.ts';
 
 type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildProcess;
 
@@ -115,10 +120,17 @@ function extractRubyHead(lines: string[]): PodDiagnostics | null {
   return null;
 }
 
+const PODFILE_CHECKSUM = /^PODFILE CHECKSUM: ([0-9a-f]{40})[ \t]*$/m;
+
+/**
+ * `podfileChecksums` are the sha1s `readPodState` read from the Podfile. Without them the Podfile is not compared with
+ * the `PODFILE CHECKSUM` that `pod install` wrote into Podfile.lock.
+ */
 export function podsAreStale(
   lockText: unknown,
   manifestText: unknown,
   dir = 'ios/',
+  podfileChecksums?: readonly string[] | null,
 ): { noPods?: boolean; stale: boolean; reason?: string } {
   const lock = normalize(lockText);
   const manifest = normalize(manifestText);
@@ -132,7 +144,70 @@ export function podsAreStale(
   if (lock !== manifest) {
     return { stale: true, reason: `${dir}Podfile.lock and ${dir}Pods/Manifest.lock differ` };
   }
+  const recorded = PODFILE_CHECKSUM.exec(lock)?.[1];
+  if (recorded && podfileChecksums && !podfileChecksums.includes(recorded)) {
+    return { stale: true, reason: `${dir}Podfile changed since pod install wrote ${dir}Podfile.lock` };
+  }
   return { stale: false };
+}
+
+function sha1Hex(bytes: Buffer): string {
+  return createHash('sha1').update(bytes).digest('hex');
+}
+
+function readPodfileChecksums(file: string): string[] | null {
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(file);
+  } catch {
+    return null;
+  }
+  // CocoaPods records the sha1 of the Podfile bytes it read, and a Windows checkout can turn the LF it hashed into CRLF
+  if (!bytes.includes(13)) return [sha1Hex(bytes)];
+  return [sha1Hex(bytes), sha1Hex(Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'))];
+}
+
+const PODS_RECORD = 'pods';
+
+function autolinkingRows(inputs: readonly Input[]): Record<string, string> | null {
+  const rows = inputs.filter((input) => input.kind === 'autolinking');
+  return rows.length ? Object.fromEntries(rows.map((row) => [row.name, row.hash])) : null;
+}
+
+function podsRecord(rows: Record<string, string>) {
+  return { schema: FINGERPRINT_SCHEMA, autolinking: rows };
+}
+
+function hasPodsRecord(state: Record<string, unknown> | null): boolean {
+  const recorded = state?.[PODS_RECORD];
+  return (
+    typeof recorded === 'object' && recorded !== null && 'schema' in recorded && recorded.schema === FINGERPRINT_SCHEMA
+  );
+}
+
+/**
+ * Whether the fingerprint's autolinking rows differ from the ones recorded for this checkout's Pods, or none are
+ * recorded. False for a fingerprint with no autolinking rows.
+ */
+export function podsAutolinkingChanged(root: string, inputs: readonly Input[]): boolean {
+  const rows = autolinkingRows(inputs);
+  return rows !== null && !isDeepStrictEqual(readWorkspaceState(root)?.[PODS_RECORD], podsRecord(rows));
+}
+
+/**
+ * Records the fingerprint's autolinking rows as the ones this checkout's Pods were installed with. `adopt` keeps a
+ * record this Stim's fingerprint schema wrote.
+ */
+export async function recordPodsAutolinking(
+  root: string,
+  inputs: readonly Input[],
+  { adopt = false }: { adopt?: boolean } = {},
+): Promise<void> {
+  const rows = autolinkingRows(inputs);
+  if (!rows || (adopt && hasPodsRecord(readWorkspaceState(root)))) return;
+  await updateWorkspaceStateAsync(root, (state) =>
+    adopt && hasPodsRecord(state) ? state : { ...state, [PODS_RECORD]: podsRecord(rows) },
+  );
 }
 
 function normalize(text: unknown) {
@@ -147,11 +222,13 @@ export function readPodState(
   hasPodfile: boolean;
   lockText: string | null;
   manifestText: string | null;
+  podfileChecksums: string[] | null;
   dir: string;
 } {
   const rel = relative(root, directory);
   return {
     hasPodfile: existsSync(join(directory, 'Podfile')),
+    podfileChecksums: readPodfileChecksums(join(directory, 'Podfile')),
     lockText: readOrNull(join(directory, 'Podfile.lock')),
     manifestText: readOrNull(join(directory, 'Pods', 'Manifest.lock')),
     dir: rel ? `${rel}/` : '',

@@ -38,7 +38,7 @@
     "lifecycle concurrency": 15728,
     "lifecycle budget": 18103,
     "lifecycle options": 11032,
-    "lifecycle worktrees": 15259,
+    "lifecycle worktrees": 15287,
     "lifecycle devices": 10932,
     "cleanup gc": 70850,
     "cleanup disk": 15740

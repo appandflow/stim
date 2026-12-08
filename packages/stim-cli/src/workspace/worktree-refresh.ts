@@ -793,7 +793,7 @@ export async function refreshMainCheckout({
     hasIos: existsSync(ios.dir),
     hasPodfile: podState.hasPodfile,
     podfileLockChanged: pathChangedBetween(root, before, head, gitPath(app, ios.relative, 'Podfile.lock')),
-    stale: podsAreStale(podState.lockText, podState.manifestText, podState.dir),
+    stale: podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksums),
     dir: podState.dir,
     platform: process.platform,
   });
