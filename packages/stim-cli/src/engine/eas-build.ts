@@ -679,7 +679,9 @@ export async function buildOnEas(
           if (native)
             throw new EasFailure(
               'STIM_BAD_ARG',
-              `expo-updates is installed and ${native.file} is not ignored by ${native.rules}, so eas build could rewrite native files in this checkout.`,
+              native.rules === '.easignore'
+                ? `expo-updates is installed and the project has a .easignore, which Stim does not evaluate, so eas build could rewrite ${native.file} and other native files in this checkout.`
+                : `expo-updates is installed and ${native.file} is not ignored by Git, so eas build could rewrite native files in this checkout.`,
               'Build here, or start the EAS build yourself with eas build.',
             );
           throwIfCancelled(signal, 'EAS build');

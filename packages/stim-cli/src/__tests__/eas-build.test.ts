@@ -488,7 +488,7 @@ describe('remote.easBuildFallback', () => {
       expected: {
         ok: false,
         code: 'STIM_BAD_ARG',
-        message: expect.stringContaining('android/app/build.gradle is not ignored by .easignore'),
+        message: expect.stringContaining('the project has a .easignore, which Stim does not evaluate'),
       },
     },
   ])('an expo-updates native project $case', async ({ gitignore, easignore, expected }) => {
