@@ -236,8 +236,11 @@ In a workspace whose package manager hoists dependencies, use the path where it
 installed the binary, often the repository root. Yarn Plug'n'Play has no
 `node_modules/.bin`, so use a linker that creates it. A pnpm `.bin` entry is a
 shell script that runs agent-device with the `node` on `PATH`, which must be a
-Node version agent-device supports. `stim gc` also reads the variable when it
-checks for leftover agent-device daemons. `--remote eas`, `stim status`,
+Node version agent-device supports. On Windows, a `.bin` entry can be a `.cmd`
+file, and Stim refuses to pass an argument that contains a double quote or a
+line break to one. Point the variable at the package's JavaScript entry instead,
+`node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
+Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
 `stim doctor` and workspace removal still look for agent-device on `PATH`.
 
 ## Logs and status
