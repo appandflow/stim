@@ -2044,6 +2044,13 @@ describe('an app that iOS 27 stops for not adopting UIScene', () => {
     ],
   };
 
+  const IOS_27 = {
+    identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+    name: 'iOS 27.0',
+    version: '27.0',
+    supportedDeviceTypes: [],
+  };
+
   async function launchWithCrash(crash: NdjsonRecord, overrides: LooseDeps = {}) {
     reserve();
     const read = vi.spyOn(crashDiagnostics, 'captureNativeCrashes').mockResolvedValue([crash]);
@@ -2068,7 +2075,7 @@ describe('an app that iOS 27 stops for not adopting UIScene', () => {
 
   test('names the cause and an older installed runtime instead of fixing the crash', async () => {
     const { logs, errs, exitCode } = await launchWithCrash(sceneTrap, {
-      listIosRuntimes: () => [...RUNTIMES, { ...RUNTIMES[0]!, version: '27.0', name: 'iOS 27.0' }],
+      listIosRuntimes: () => [...RUNTIMES, IOS_27],
     });
     expect(exitCode).toBe(1);
     const failure = parseFirst(logs);
@@ -2081,7 +2088,7 @@ describe('an app that iOS 27 stops for not adopting UIScene', () => {
 
   test('without an older runtime it names the runtime install', async () => {
     const { logs } = await launchWithCrash(sceneTrap, {
-      listIosRuntimes: () => [{ ...RUNTIMES[0]!, version: '27.0', name: 'iOS 27.0' }],
+      listIosRuntimes: () => [IOS_27],
     });
     expect(parseFirst(logs).remedy).toContain('--install-runtime');
   });
