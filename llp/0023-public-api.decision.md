@@ -828,6 +828,36 @@ answering Q7, "Keys scoped to the project root unless the plugin declares
 `relocatable: true`?" The same comment adds: "NitroUI declares
 `relocatable: true` from the first pass."
 
+NitroUI's plan keys its native folder and `app.json` `modules` folders with
+their gitignored entries, less the outputs builds write there, and keys
+`Package.resolved` by its pins alone, with the rest of `project.xcworkspace`
+excluded:
+
+- SwiftPM's `originHash` covers the package references, which hold each
+  checkout's local package paths, so the whole file differs between
+  worktrees and the key never matched across them. The pins, each package's
+  identity and resolved state, are the same.
+- A gitignored file the Debug build reads, such as a secrets `xcconfig` or
+  `google-services.json`, changes the app, so it is keyed. The plugin lists
+  ignored entries with `git status --ignored=matching`, which names an ignored
+  folder once, and drops those under an output name (`build`, `.build`,
+  `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `node_modules`,
+  `.DS_Store`) or `nitrogen/generated`, since builds and `nitro-ui prepare`
+  rewrite them.
+- An absent `Package.resolved` keys as no pins, distinct from a file with
+  pins, so a fresh resolution is never served an app built with other
+  versions. An app that does not commit the file builds once in each new
+  worktree.
+
+Maintainer decision: "Ok", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/6933#issuecomment-7520042365)),
+choosing to key the NitroUI build on the resolved Swift package pins
+(package and version) only, not the whole `Package.resolved` file, and to fix
+the listed gaps where the key misses real inputs in the same pass. Choices of
+the pull request that implemented it, not the maintainer's words: the list of
+output names, one input for each gitignored entry, and keying an absent file
+as no pins.
+
 Choices of the pull request that added the member, not the maintainer's
 words: the limits on the plan, the name rule, the worker of its own for each
 `cache` call, the Stim parameters beyond

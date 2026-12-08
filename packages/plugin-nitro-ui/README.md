@@ -26,11 +26,18 @@ and passes its URL in the `NitroUIDevServerURL` extra.
 
 Stim caches a Debug build on iOS and a debug variant (`debug` or one ending
 in `Debug`) on Android in this machine's build cache, and another worktree of
-the app reuses it. The key holds the native project's files that git lists,
-`app.json`, `package.json`, `bun.lock`, the Android `local.properties` and
-`app/debug.keystore`, each NitroUI package the build compiles, the folders of
-`app.json` `modules`, the Bun version, the SDK version,
-`ORG_GRADLE_PROJECT_nitroUIAbis`, and the SVGs the build packages. A Debug app
+the app reuses it. The key holds the native project's files and the folders
+of `app.json` `modules`, gitignored files included, such as a secrets
+`xcconfig`, `google-services.json` or `local.properties`, but not the outputs
+builds write there (`build`, `.build`, `.cxx`, `.gradle`, `.kotlin`,
+`.swiftpm`, `xcuserdata`, `nitrogen/generated`, `node_modules` and
+`.DS_Store`). It also holds `app.json`, `package.json`, `bun.lock`, each
+NitroUI package the build compiles, the Bun version, the SDK version,
+`ORG_GRADLE_PROJECT_nitroUIAbis`, the SVGs the build packages and, on iOS,
+the Swift package pins of
+`ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`:
+each package and the version or revision it resolved to, not the rest of the
+file, whose `originHash` differs in each checkout. A Debug app
 reads SVGs only from its own resources, and the bundler packages only the
 ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
 into a temporary folder to find them. A JavaScript change that renders no new
@@ -38,10 +45,9 @@ SVG keeps the cached app, since the app loads its JavaScript, bitmaps and
 fonts from the dev server. Release builds and other Android variants are not
 cached, because they compile the app's JavaScript into the app, and neither
 is an Android build whose `local.properties` names another SDK than
-`ANDROID_HOME`. Xcode writes
-`ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`
-on the first build of a new app, so that build prints `not stored:` with
-that file. Commit it, or each new worktree builds once more.
+`ANDROID_HOME`. Xcode writes `Package.resolved` on the first build of a new
+app, so that build prints `not stored:` with its pins. Commit it, or the first
+build of each new worktree builds again instead of reusing the app.
 
 `stim start` runs `nitro-ui start` with `NITRO_DEV_SERVER_URL` set to the
 workspace's port, and `stim stop` stops it. A hosted simulator does not run a
@@ -67,13 +73,7 @@ not installed globally, replace `stim` with `npx stim`.
 stim plugin add @stim-cli/plugin-nitro-ui
 ```
 
-The build cache key holds only the files git lists under `ios/` and
-`android/`, plus `local.properties` and the debug keystore. After changing a
-gitignored file the Debug build reads, such as a secrets `xcconfig` or
-`google-services.json`, build with `--no-build-cache`; when worktrees need
-different values of such a file, set `optimizations.buildCache` to `false` in
-each workspace ([#6933](https://github.com/appandflow/stim/issues/6933)). What the app and
-the machine need, and the other known limits
+What the app and the machine need, and the known limits
 ([#6927](https://github.com/appandflow/stim/issues/6927),
 [#6929](https://github.com/appandflow/stim/issues/6929),
 [#6931](https://github.com/appandflow/stim/issues/6931)), are in
