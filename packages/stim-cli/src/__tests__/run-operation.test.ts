@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runOperation, type ApiOperation } from '../run-operation.ts';
 import { processOperation } from '../cli-operation.ts';
-import { withDrainingCancellation } from '../engine/operation-state.ts';
+import { operationState, withDrainingCancellation } from '../engine/operation-state.ts';
 import { asProcessExit } from './_factories.ts';
 
 let dir: string;
@@ -63,6 +63,22 @@ it.each([false, true])('SIGTERM drains pending work only with the start opt-in %
     await pending;
     operation.dispose();
     exit.mockRestore();
+  }
+});
+
+it.runIf(process.platform !== 'win32')('a hangup runs the exit cleanups, then ends the process with SIGHUP', () => {
+  const operation = processOperation(dir);
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => true);
+  const cleanup = vi.fn<() => void>();
+  operation.listen();
+  try {
+    operationState(operation.context).exitCleanups.add(cleanup);
+    process.emit('SIGHUP', 'SIGHUP');
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGHUP');
+  } finally {
+    operation.dispose();
+    kill.mockRestore();
   }
 });
 

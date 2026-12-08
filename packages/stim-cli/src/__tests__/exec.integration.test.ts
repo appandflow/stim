@@ -186,6 +186,28 @@ test('file commands isolate child environment and preserve stdin and raw stdout'
   }
 });
 
+test.skipIf(process.platform === 'win32')(
+  'an ownProcessGroup child leads its own process group, out of reach of a Ctrl-C sent to the caller group',
+  async () => {
+    resetExecutor();
+    const groups = async (ownProcessGroup: boolean) => {
+      const [pid, pgid] = (
+        await getExecutor().runFileAsync('/bin/sh', ['-c', 'echo $$; ps -o pgid= -p $$'], {
+          timeoutMs: 60_000,
+          ownProcessGroup,
+        })
+      )
+        .split('\n')
+        .map((line) => line.trim());
+      return { pid, pgid };
+    };
+    const own = await groups(true);
+    expect(own.pgid).toBe(own.pid);
+    const shared = await groups(false);
+    expect(shared.pgid).not.toBe(shared.pid);
+  },
+);
+
 test('file commands can reject stderr on a successful exit without changing the default', async () => {
   resetExecutor();
   const args = [fileURLToPath(new URL('./fixtures/stderr-success.mts', import.meta.url))];

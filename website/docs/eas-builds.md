@@ -107,12 +107,13 @@ build, waits for it and installs it. `stim status` shows the build as built on
 
 If EAS CLI is missing or logged out, or the profile is not an internal
 development profile for the target or sets `autoIncrement`, or the project
-uses `expo-updates` with an `ios` or `android` native project that Git does not
-ignore, the run says
+uses `expo-updates` with an `ios` or `android` native project that Git does
+not ignore, or with a `.easignore`, the run says
 why and waits as before; `eas build` would otherwise edit files in your
 checkout. On Android, EAS creates a keystore for an app that has none, as a
 manual `eas build` does. Interrupting or terminating the run cancels an EAS build
-it started.
+it started. On macOS and Linux, a Ctrl-C while `eas build` uploads waits for the build ID first, and a
+second Ctrl-C stops at once and prints how to find and cancel the build.
 
 <PromptBox
 title="Turn on the EAS Build fallback"
