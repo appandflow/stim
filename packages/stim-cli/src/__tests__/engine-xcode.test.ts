@@ -205,6 +205,11 @@ describe('listSchemes and resolveScheme', () => {
       });
       expect(error?.code).toBe('STIM_NO_SCHEME');
       expect(error?.message).toContain(`(schemes: ${listed})`);
+      const miss = await resolveScheme(
+        { flag: '-workspace', path: join(ios, 'Shop.xcworkspace'), name: 'Shop', dir: ios },
+        { scheme: 'Shop' },
+      );
+      expect(miss.error?.message).toContain(`Available schemes: ${listed}.`);
     },
   );
 
