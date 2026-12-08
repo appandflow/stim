@@ -93,7 +93,7 @@ import {
 } from '../../offload/swiftpm-artifact.ts';
 import type { SwiftpmArtifactReceipt } from '../../offload/swiftpm-artifact.ts';
 import { isJsonObject, windowsShortDir, windowsShortDirKey } from '@stim-cli/core/state';
-import { offloadWorkerRegistry } from '../../integrations/projects.ts';
+import { projectRegistry } from '../../integrations/projects.ts';
 import { withIosOperationScope } from '../../integrations/ios-operation-scope.ts';
 import { unresolvedCleanup } from '../../engine/acquire-artifact.ts';
 import { loadJobPluginIos, workerJobPlugin } from '../../integrations/plugin-module.ts';
@@ -1093,7 +1093,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
         'unsupported-provider',
         'Native Gradle needs an Android request with no reusable artifact identity.',
       );
-    const selected = offloadWorkerRegistry.selectAndroid(root);
+    const selected = projectRegistry.selectAndroid(root);
     if ('problem' in selected || selected.id !== 'native-android')
       return failed('provider-mismatch', 'The transferred project did not select the native Android integration.');
     if (!(await verifyGradleTransfer(src, job.project, job.native.inputs, job.manifest, job.native.sourceDigest)))
@@ -1112,7 +1112,7 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
   } else if (job.native) {
     if (job.platform !== 'ios' || job.native.provider !== 'xcode')
       return failed('unsupported-provider', 'The worker does not implement this native provider.');
-    const selected = offloadWorkerRegistry.selectIos(root);
+    const selected = projectRegistry.selectIos(root);
     if ('problem' in selected || selected.id !== 'native-xcode')
       return failed('provider-mismatch', 'The transferred project did not select the native Xcode integration.');
     let metadataDirectories: string[];

@@ -593,8 +593,7 @@ its build path before Exact moves.
   serves the project. Its own problem, such as no runnable target, comes
   first. A plugin that owns no folders, such as Godot or Exact, leaves a
   native project inside its folder, such as an iOS export, a plain native
-  project. The refusal is the client's: an offload worker, whose job home
-  names no plugins, checks a transferred native project without it.
+  project.
 - No plugin code runs for any of this. A plugin's declared output beside its
   project is listed as build output. For a plugin `plugins` does not name, or
   one whose manifest names no module, that output is kept whole by the whole

@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { createProjectRegistry, type ProjectIntegration } from '../integrations/project-registry.ts';
 import {
   configuredProjectPlugins,
-  offloadWorkerRegistry,
   projectIntegrations,
   projectPluginAt,
   projectRegistry,
@@ -839,9 +838,6 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
   expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
-  setPlugins();
-  expect(offloadWorkerRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
-  expect(offloadWorkerRegistry.projectProblem(join(app, 'ios'), 'ios')).toBeNull();
   setPlugins();
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
   expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
