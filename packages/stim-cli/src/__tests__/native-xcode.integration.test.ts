@@ -240,11 +240,13 @@ SOURCES = { isa = PBXSourcesBuildPhase; files = ( SHADER_BUILD, ); };`,
 });
 
 test('a workspace owns its referenced project instead of competing with it', () => {
-  writeNativeXcodeProject(root);
+  const project = writeNativeXcodeProject(root);
   write(
     join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
     '<Workspace><FileRef location="group:Native.xcodeproj" /></Workspace>',
   );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  write(join(shared, 'Native Dev.xcscheme'), readFileSync(join(shared, 'Native.xcscheme'), 'utf8'));
   expect(selectNativeXcodeProject(root)).toMatchObject({
     container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
     scheme: 'Native',
