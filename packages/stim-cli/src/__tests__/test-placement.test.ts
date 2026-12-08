@@ -29,7 +29,7 @@ test.each([
   ],
   [
     'a Bun project stays here under remote',
-    { selected: 'remote', bun: true },
+    { selected: 'remote', bun: () => true },
     { where: 'local', note: expect.stringContaining('Bun') },
   ],
   [
@@ -44,6 +44,6 @@ test.each([
   ],
 ] as const)('%s', (_name, input, expected) => {
   expect(
-    testPlacement({ source: '--remote', nested: false, services: false, bun: false, saturation: null, ...input }),
+    testPlacement({ source: '--remote', nested: false, services: false, bun: () => false, saturation: null, ...input }),
   ).toEqual(expected);
 });

@@ -342,10 +342,9 @@ leased until <time>" for each one.`,
                     true         Metro finished the bundle response, or an app
                                  without Metro (a release build, or a native
                                  Xcode or Gradle app) has a live process; then
-                                 the app stayed alive until its JavaScript
-                                 reported \`Running "<name>"\` (plus half a
-                                 second), or through a three-second stability
-                                 window when it did not.
+                                 the app stayed alive for three seconds after
+                                 its JavaScript reported \`Running "<name>"\`,
+                                 or after the bundle response when it did not.
                                  The command checks process liveness when the
                                  platform exposes it. Errors from that window
                                  are printed even when the app stays alive,
@@ -1327,6 +1326,7 @@ RULES
               path on every environment, shared by its slots, and whether
               the agent-device executable is on PATH. Reporting it creates
               no directory; agent-device creates it when used.
+  argent      { installed }: whether argent is on PATH, not project-local
 
   Each environment carries phase, where the workspace is in its lifecycle:
 
@@ -1523,7 +1523,11 @@ RULES
   driver           { tool, pid, since } for "driven": agent-device, stim device
                    lock, argent, xcodebuild, idb, maestro, appium, simctl,
                    uiautomator or instrumentation; pid and since are null when
-                   the claim does not record them
+                   the claim does not record them. Argent's helpers end with
+                   its tool-server, which a connected Argent MCP client keeps
+                   up (its 30 s health check counts); without one it exits
+                   30 minutes after the last request when Argent started it,
+                   never for argent server start without --idle-timeout
   lastActivityAt   the newest of this platform's Metro bundle requests, the
                    workspace's last Stim run, while agent-device drives it
                    the agent's last recorded action, and the last input a
@@ -1612,7 +1616,8 @@ RULES
                     read; never "stopped"
 
   app is absent when the device is not owned or no app id is known: the
-  process was not checked.
+  process was not checked. A hosted iOS record carries the app its session
+  launched, always "unknown".
 
   Each ios and android device record, in every slot, also carries
   appPresence, whether the device lacks the app:
@@ -2098,7 +2103,8 @@ RULES
                 lastPass, running, queued?, deferred?, recent, plan, invalid?, history?, diskPacer? }
     mode is off, report or on. Plan actions start with would-; the records
     of actions taken drop the prefix (clear-outputs, trim-cache, empty-cache,
-    remove-worktree, remove-orphan, unregister-cache).
+    remove-worktree, remove-orphan, unregister-cache). held: why an acting
+    pass kept that action.
     deferred lists the checks host load is holding back, each with the epoch
     milliseconds it was first deferred; it is absent when none is.
     diskPacer: fillMbPerSecond, firstFreeMs (null if unknown), predictive target/times.

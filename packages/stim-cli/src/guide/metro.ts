@@ -29,8 +29,8 @@ The managed tunnel (ngrok, cloudflared or tailscale) is a child of this home's
 stimd, started and supervised there, not by the command that asked for it: it
 keeps running after \`start\` returns and a stimd restart takes it over. stimd
 chooses the provider, "auto" trying ngrok and then cloudflared. \`stop\` and
-\`worktree remove\` end it through stimd. A tunnel an older Stim recorded in
-workspace state is reused or stopped by its recorded process identity.
+\`worktree remove\` end it through stimd. A tunnel a 1.x Stim started is not
+stopped: run \`npx stim@1.40.0 stop\` for it.
 
 HOSTED IOS METRO
   ios --remote <machine> keeps Metro local and needs no start --remote.

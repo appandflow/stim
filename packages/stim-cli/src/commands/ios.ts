@@ -948,8 +948,10 @@ async function runIos(
         throw error;
       });
     if (isEasBuildFailure(easBuild)) return fail(easBuild);
-    const registerProject = async () =>
-      d.upsertProject(root, { bundleId: (await integration.bundleId()) ?? undefined, isExpo });
+    const registerProject = async () => {
+      const bundleId = await integration.bundleId();
+      return d.upsertProject(root, { ...(bundleId ? { bundleId } : {}), isExpo });
+    };
     if (remoteBackend !== 'eas') await registerProject();
     const proj = d.getProject(root);
 

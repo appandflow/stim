@@ -297,6 +297,7 @@ function reactNativeAndroidArtifact(
   };
 
   return {
+    runsProjectNode: true,
     embedsJs: release,
     fingerprintCheck: () => fingerprintCheck,
     async identity() {
@@ -332,7 +333,7 @@ function reactNativeAndroidArtifact(
         readAppId: async (path) => apkPackage(await dumpApkManifest(path, { context: operation })),
         ...(compiled ? { assetManifest: release ? captureAssets(root, { variant, layout }) : null } : {}),
       }),
-    async prepare(beforePrepare) {
+    async prepare(beforePrepare, beforeProjectNode) {
       const plan = storeFingerprint
         ? planPrebuildFor(root, 'android', { isExpo, fingerprint: hash, native: storeFingerprint.native })
         : await planUnfingerprintedPrebuild(root, 'android', isExpo, operation?.signal);
@@ -350,6 +351,7 @@ function reactNativeAndroidArtifact(
       }
       if (!prebuildRan) return;
       beforePrepare();
+      beforeProjectNode?.();
       step('prebuild');
       await recordPrebuildAsync(root, 'android', null);
       const pre = await prebuild(root, 'android', writer, { isExpo });

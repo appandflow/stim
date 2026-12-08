@@ -1,4 +1,3 @@
-import type { StimContext } from '@stim-cli/core';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import type { ChildProcess } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, rmdirSync, unlinkSync, watch, type FSWatcher } from 'node:fs';
@@ -22,7 +21,6 @@ import {
 } from '../ownership-claim.ts';
 import {
   withWorkspaceProcessLock,
-  WorkspaceProcessCleanupError,
   workspaceProcessLockPath,
   type WorkspaceProcessLockOptions,
 } from './workspace-process-lock.ts';
@@ -797,100 +795,6 @@ function describe(err: unknown): string {
   return (err as Error)?.message || String(err);
 }
 
-export interface StopTunnelOptions {
-  operation?: StimContext;
-  isAlive?: (pid: number) => boolean;
-  inspectIdentity?: typeof inspectProcessIdentity;
-  kill?: (pid: number) => unknown;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  timeoutMs?: number;
-  platform?: NodeJS.Platform;
-}
-
-export interface StopTunnelResult {
-  status: 'stopped' | 'missing' | 'failed';
-  reason?: string;
-}
-
-const STOP_TIMEOUT_MS = 5_000;
-const STOP_POLL_MS = 100;
-
 function isEsrch(err: unknown): boolean {
   return (err as NodeJS.ErrnoException)?.code === 'ESRCH';
-}
-
-/** What a recorded tunnel's process is: `same` as recorded, gone (`missing`), or one that cannot be verified (`failed`). */
-export function checkRecordedTunnel(
-  record: Pick<TunnelRecord, 'pid' | 'processToken'> | null | undefined,
-  {
-    isAlive = pidExists,
-    inspectIdentity = inspectProcessIdentity,
-  }: { isAlive?: (pid: number) => boolean; inspectIdentity?: typeof inspectProcessIdentity } = {},
-): 'same' | { status: 'missing' } | { status: 'failed'; reason: string } {
-  const pid = record?.pid;
-  if (!record || !pid || !isAlive(pid)) return { status: 'missing' };
-  if (!record.processToken) {
-    return {
-      status: 'failed',
-      reason:
-        `tunnel pid ${pid} has no process identity token, so Stim cannot verify ownership. ` +
-        'Keep the record. Inspect the process, stop it with the provider tooling, remove the stale metroTunnel state, and retry.',
-    };
-  }
-  const identity = inspectIdentity({ pid, processToken: record.processToken });
-  if (identity === 'gone' || identity === 'different') return { status: 'missing' };
-  if (identity !== 'same')
-    return {
-      status: 'failed',
-      reason: `could not verify the process identity for tunnel pid ${pid}; refusing to signal it.`,
-    };
-  return 'same';
-}
-
-export async function stopTunnel(
-  record: TunnelRecord | null | undefined,
-  {
-    isAlive = pidExists,
-    inspectIdentity = inspectProcessIdentity,
-    platform = process.platform,
-    operation,
-    kill = (pid: number) => signalProcessTreeAsync(pid, 'SIGTERM', { platform, operation }),
-    now = Date.now,
-    sleep = operation
-      ? (ms: number) => cancellableSleep(ms, { signal: operation.signal, what: 'tunnel stop' })
-      : defaultSleep,
-    timeoutMs = STOP_TIMEOUT_MS,
-  }: StopTunnelOptions = {},
-): Promise<StopTunnelResult> {
-  operation?.signal.throwIfAborted();
-  const missing = (): StopTunnelResult => {
-    removeRecordedTunnelLogFile(record?.logFile);
-    return { status: 'missing' };
-  };
-  const checked = checkRecordedTunnel(record, { isAlive, inspectIdentity });
-  if (checked !== 'same' || !record) return checked !== 'same' && checked.status === 'failed' ? checked : missing();
-  const pid = record.pid;
-  try {
-    await kill(pid);
-  } catch (err) {
-    if (err instanceof WorkspaceProcessCleanupError) throw err;
-    operation?.signal.throwIfAborted();
-    return isEsrch(err) ? missing() : { status: 'failed', reason: describe(err) };
-  }
-
-  const deadline = now() + timeoutMs;
-  const exited = () => {
-    if (!isAlive(pid)) return true;
-    const current = inspectIdentity({ pid, processToken: record.processToken });
-    return current === 'gone' || current === 'different';
-  };
-  while (now() < deadline && !exited()) {
-    operation?.signal.throwIfAborted();
-    await sleep(STOP_POLL_MS);
-  }
-  operation?.signal.throwIfAborted();
-  if (!exited()) return { status: 'failed', reason: `pid ${pid} did not exit within ${timeoutMs}ms.` };
-  removeRecordedTunnelLogFile(record.logFile);
-  return { status: 'stopped' };
 }

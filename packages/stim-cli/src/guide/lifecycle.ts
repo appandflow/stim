@@ -410,7 +410,7 @@ offered simulator architecture,
 report metroPort: null, and close any previous session Metro bridge. Logs,
 view/control, agent access and scoped stop use the existing hosted-ios services.
 The host checks the current installed app attempt's process when Debug verifies
-its bundle. Release and native process launches wait three seconds before
+its bundle. Release and native process launches wait one second before
 requiring a live process. A failed process query
 is unknown; it does not establish a crash. Verify UI and interaction separately
 from the host's live process evidence.
@@ -758,7 +758,7 @@ bundling requires a bundle request and unverified has no launch evidence.
 Native Gradle apps use process mode for every variant. Native runs close any previous Metro bridge, launch the signed APK and require
 a live app process for launched=true. --no-metro-check is allowed, and reload
 refuses because there is no Metro runtime. Re-run stim android after an edit.
-Hosted Android uses the same hosted-app-state liveness check and three-second
+Hosted Android uses the same hosted-app-state liveness check and one-second
 release/process wait as hosted iOS. Update older hosts to verify process state;
 an unknown query does not establish a crash.
 Native EAS/proxy targets remain unsupported. Build offload requires the complete
@@ -1296,20 +1296,21 @@ Metro verification enabled, not release builds or --no-metro-check.
    phase and inspect the UI on the reported device. Exercise a slow success,
    a missing ready message, and a startup error. Retain the relevant output.
 
-Without an observed pending, Stim keeps its default 3-second stability window
-after bundle delivery. The window ends early, half a second after the app's
-React Native runtime logs \`Running "<name>"\` for this launch on either
-platform. A fatal record or an exited process before the window ends still
-fails the launch. An error after it, such as a first render that takes longer
-than that half second to throw, appears in \`stim logs --errors\`.
+Without an observed pending, Stim keeps a 3-second stability window. It
+starts when the app's React Native runtime logs \`Running "<name>"\` for this
+launch on either platform, or at bundle delivery when no such line arrives.
+A fatal record or an exited process inside the window fails the launch, and
+an app error inside it, such as a first render that throws, is reported with
+the launch.
 Managed Metro servers report the native bundle response
 finishing; build-complete output alone does not close an observed request.
 Without response capture, Stim falls back to the build-complete marker.
 When Android reports queued JavaScript loading, Stim waits for a device
 JavaScript log before starting stability, bounded by the bundle timeout.
-Pending must be observed before the stability window closes, early end
-included, so log it before the root component renders. It opts into
-waiting for ready until 30 seconds after the same completion signal.
+Pending must be observed before the stability window closes, so log it
+before the root component renders. It opts into
+waiting for ready until 30 seconds after bundle delivery, or after the
+Android JavaScript log when Stim waited for one.
 Repeated pending messages never extend the deadline. Ready can end the wait
 early; an app error or process exit interrupts it. No ready means readiness
 not confirmed, not a crash or successful readiness.
@@ -1445,7 +1446,7 @@ result as proof instead of requiring an unrelated screenshot.`,
   \`lock        acquired shared (seed current)\`; a refresh needing changes
   reports \`acquired exclusive\` with the reason from its initial check:
 
-    lock        acquired exclusive (fast-forward 2 commits) (waited 12s for stim worktree warm --refresh pid 41233) -- stim guide lifecycle options
+    lock        acquired exclusive (fast-forward 2 commits) (waited 12s for stim worktree warm --refresh pid 41233) -- stim guide lifecycle worktrees
     checkout    janic/wip 2 commits behind origin/janic/wip -> fast-forwarded to 4b81e0c
                 not the default branch (main); worktrees seeded from this copy
                 carry janic/wip's dependencies
@@ -1453,7 +1454,7 @@ result as proof instead of requiring an unrelated screenshot.`,
     pods        source /w/main/apps/mobile: ios/Podfile.lock changed -> pod install (1m12s)
 
   A wait reports how long this caller has waited and names the holder:
-  \`lock        waiting 40s for stim worktree warm --refresh (pid 41233) -- stim guide lifecycle options\`.
+  \`lock        waiting 40s for stim worktree warm --refresh (pid 41233) -- stim guide lifecycle worktrees\`.
 
   \`start\` names the port and the dev server mode on one line
   (\`metro       starting on port 8083 (expo-child, supervisor pid 34856)\`),
@@ -1765,11 +1766,14 @@ result as proof instead of requiring an unrelated screenshot.`,
       summary:
         'cache misses, .fingerprintignore, --plan, cache levels, the key, generated native dirs, install, restart',
       body: () => `WHY A BUILD MISSED THE CACHE
-  The cache line of \`stim ios\` or \`stim android\` names what changed:
+  The cache line of \`stim ios\` or \`stim android\` names what changed. In a
+  React Native app one changed file is named, with the hint below when it
+  sits under ios/ or android/; several group by top directory:
 
+    cache       miss: ios/reports/last-run.json changed -- list it in .fingerprintignore if it is build-irrelevant
     cache       miss: ios/ changed
 
-  Find the changed file without building:
+  Find the changed files without building:
 
     stim ios --plan --json       missReason.changes[].source
     stim status --json           lastBuilds.<platform>.missReason, and the last
@@ -1820,6 +1824,14 @@ WHAT .FINGERPRINTIGNORE IS FOR
   \`pod install\` get one key. It does so only for a checksum that equals the
   sha1 of the pod's file in ios/Pods/Local Podspecs, so any other change to
   the podspec, or to the lock, still changes the key.
+
+  Gitignored signing files under ios/ or android/ count too, so one that
+  differs per machine splits the cache key between developers and CI. List
+  one here only when no build Stim caches reads it, such as a fastlane .p8 App
+  Store Connect key, or an upload keystore when only Debug builds go through
+  Stim. A listed file no longer changes the key, so a cached app would keep an
+  old signature, and a listed gitignored file is no longer sent to build
+  machines. A file app config reads stays an input either way.
 
   \`stim doctor\` recomputes the current fingerprint and reports inputs it
   cannot safely evaluate or offload. Its determinism and worktree parity checks
@@ -2413,7 +2425,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   runs (stim setup --test) only while every slot here is taken or load per
   core is at or above server.maxLoadPerCore. The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
-  status; a refusal before the command starts runs it here.
+  status; a refusal before the command starts runs it here, except under
+  remote-only or a machine name.
 
   Beyond the caps, at most 2 boots run at once in a Stim home, and no boot
   starts while the stim-daemon's last tick measured macOS memory pressure
@@ -2736,8 +2749,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   for idle.minutes, the stim-daemon shuts its owned simulators and emulators
   down together with its dev server, in the idle stage (\`guide metro\`, IDLE
   STOP), whether or not a dev server runs. Its build outputs stay unless disk
-  is short on their volume, and go at idle.dormantDays or when all
-  workspaces' outputs together pass maintenance.workspaceOutputsMaxGb. A device stays booted while it is
+  is short on their volume, and go at idle.dormantDays, in the age sweep once
+  unused for maintenance.olderThanDays, or when all workspaces' outputs
+  together pass maintenance.workspaceOutputsMaxGb. A device stays booted while it is
   driven, locked or leased, while a build runs in its workspace, while a web
   share of its workspace is live (\`guide share\`), and while its activity is
   unknown. Activity is the workspace's Stim commands and native

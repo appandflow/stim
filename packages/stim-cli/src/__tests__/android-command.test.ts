@@ -29,7 +29,7 @@ import * as installedArtifact from '../engine/installed-artifact.ts';
 import { hashFile } from '../engine/installed-artifact.ts';
 import { onTestFinished, vi } from 'vitest';
 import * as crashDiagnostics from '../diagnostics/native-crash.ts';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { recordCreatedDevice } from '../devices/created-devices.ts';
 import assert from 'node:assert';
 import { captureProcessToken } from '../process-identity.ts';
@@ -150,6 +150,7 @@ const androidFingerprint = (hash: string, fields: Partial<Fingerprint> = {}): Fi
   configModules: [],
   config: null,
   portable: true,
+  outsideLinks: [],
   opaque: [],
   from: 'evaluated',
   fingerprintConfigKeys: [],
@@ -173,6 +174,13 @@ let androidHome: string | undefined;
 let androidSdkRoot: string | undefined;
 
 beforeEach(() => {
+  const real = getExecutor();
+  setExecutor({
+    ...real,
+    runFileQuietAsync: (file, args, opts) =>
+      file === 'adb' ? Promise.resolve(null) : real.runFileQuietAsync(file, args, opts),
+  });
+  onTestFinished(() => resetExecutor());
   home = mkdtempSync(join(tmpdir(), 'stim-home-'));
   process.env.STIM_HOME = home;
   for (const name of ['stim-adopted', 'stim-app-412', 'stim-replacement']) recordCreatedDevice('android', name);
@@ -2611,6 +2619,12 @@ describe('the applicationId comes from the built APK', () => {
     expect(h.calls.readApkPackage).toEqual([]);
     expect(h.calls.install[0]?.packageName).toBe('io.tlon.groups');
     expect(h.calls.launch[0]?.packageName).toBe('io.tlon.groups');
+  });
+
+  test('a project with no iOS bundle id keeps the one an iOS run recorded', async () => {
+    upsertProject(root, { bundleId: 'com.example.ios' });
+    expect((await harness().run()).ok).toBe(true);
+    expect(getProject(root)?.bundleId).toBe('com.example.ios');
   });
 
   test('an unreadable APK falls back to project detection', async () => {
@@ -8418,12 +8432,22 @@ describe('strict remote machine selection', () => {
 
   test('a worker build stopped by a missing keystore carries the signing remedy', async () => {
     configureMini();
-    const reason = 'gradle-failed: Keystore file not set for signing config release';
+    const reason = 'STIM_BUILD_FAILED: Keystore file not set for signing config release';
     const { offload } = offloadedRelease();
     offload.mockResolvedValue({ ok: false, machine: 'mini', reason });
     const result = await harness({ buildMachine: 'mini', variant: 'release', build: vi.fn<() => never>() }).run();
     expect(result.error?.message).toContain(reason);
-    expect(result.error?.remedy).toContain('--remote-build local');
+    expect(result.error?.remedy).toContain('guard those reads with hasProperty');
+  });
+
+  test('a Gradle build that fails on the worker points at its relayed build log', async () => {
+    configureMini();
+    const { offload } = offloadedRelease();
+    offload.mockResolvedValue({ ok: false, machine: 'mini', reason: 'STIM_BUILD_FAILED: Unresolved reference: foo' });
+    const result = await harness({ buildMachine: 'mini', build: vi.fn<() => never>() }).run();
+    expect(result.error?.remedy).toBe(
+      'Fix what the message reports, or what `stim logs --source build` shows from mini when the build wrote output there, then run the same command again, or rerun with --remote-build local.',
+    );
   });
 
   test('a listed paired named cache hit contacts no worker and records no compilation', async () => {
