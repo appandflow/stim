@@ -139,11 +139,13 @@ function moveMetroCache(workspaces: readonly string[]): NoindexRename | null {
 function moveAgentDeviceDir(directory: string): NoindexRename | null {
   const [to, from] = agentDeviceStateDirsIn(directory);
   if (!realDirectory(directory) || !pending(from, to)) return null;
-  const daemon = agentDeviceDaemon(from);
-  if (daemon === 'live' || daemon === 'unknown')
-    return { from, to, moved: false, kept: 'its agent-device daemon may be running' };
-  if (present(join(from, 'daemon.lock')))
-    return { from, to, moved: false, kept: 'its agent-device daemon may be starting' };
+  for (const stateDir of [from, join(from, 'web')]) {
+    const daemon = agentDeviceDaemon(stateDir);
+    if (daemon === 'live' || daemon === 'unknown')
+      return { from, to, moved: false, kept: 'its agent-device daemon may be running' };
+    if (present(join(stateDir, 'daemon.lock')))
+      return { from, to, moved: false, kept: 'its agent-device daemon may be starting' };
+  }
   return rename(from, to);
 }
 

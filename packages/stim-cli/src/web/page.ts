@@ -1,14 +1,6 @@
-import { inspectProcessIdentity } from '../process-identity.ts';
 import { connectOwnedBrowser } from './cdp.ts';
 import type { WebRecord } from './state.ts';
 import { throwIfCancelled } from '../cancellation.ts';
-
-/** The record of a verified live browser: its supervisor and Chrome are the processes the record names. */
-export function liveWebRecord(record: WebRecord | null): (WebRecord & { targetId: string }) | null {
-  if (!record?.targetId || !record.chromeProcess) return null;
-  if (inspectProcessIdentity(record) !== 'same' || inspectProcessIdentity(record.chromeProcess) !== 'same') return null;
-  return record as WebRecord & { targetId: string };
-}
 
 // Chrome answers Page.navigate only once the response arrives, and a cold dev server can take longer than any
 // sensible wait; the owned supervisor observes the load either way.

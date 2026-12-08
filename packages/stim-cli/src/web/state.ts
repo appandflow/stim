@@ -221,3 +221,10 @@ export function readWebPage(root: string): WebPageState | null {
   const lines = pageLines(webLogFile(root));
   return lines ? latestPageLoad(lines) : null;
 }
+
+/** The record of a verified live browser: its supervisor and Chrome are the processes the record names. */
+export function liveWebRecord(record: WebRecord | null): (WebRecord & { targetId: string }) | null {
+  if (!record?.targetId || !record.chromeProcess) return null;
+  if (inspectProcessIdentity(record) !== 'same' || inspectProcessIdentity(record.chromeProcess) !== 'same') return null;
+  return record as WebRecord & { targetId: string };
+}
