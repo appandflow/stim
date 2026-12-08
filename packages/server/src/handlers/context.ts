@@ -276,8 +276,7 @@ function absent(path: string): boolean {
     lstatSync(path);
     return false;
   } catch (cause) {
-    const code = (cause as NodeJS.ErrnoException).code;
-    return code === 'ENOENT' || code === 'ENOTDIR';
+    return cause instanceof Error && 'code' in cause && (cause.code === 'ENOENT' || cause.code === 'ENOTDIR');
   }
 }
 
