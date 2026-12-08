@@ -111,3 +111,24 @@ test('stops sending and reports the first refused chunk', async () => {
   });
   expect(fake.sent()).toBeLessThan(150);
 });
+
+test('a cancelled delivery stops sending and settles the chunks in flight', async () => {
+  const fake = fakeHost();
+  const big = bytesOf(HOSTED_APP_CHUNK_BYTES * 300, 5);
+  const controller = new AbortController();
+  const cancelled = upload(
+    fake.host,
+    ids,
+    [{ sha256: 'big', offset: 0 }],
+    new Map([['big', () => big]]),
+    controller.signal,
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  await vi.advanceTimersByTimeAsync(20);
+  controller.abort();
+  await vi.runAllTimersAsync();
+  expect(await cancelled).toMatchObject({ code: 'STIM_CANCELLED' });
+  expect(fake.sent()).toBeLessThan(150);
+});

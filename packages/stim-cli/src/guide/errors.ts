@@ -736,9 +736,9 @@ Inspect what remains with previewGarbage() before retrying a mutation.
   no further tool and stops before installing. A
   Ctrl-C while the run delivers the app to a hosting Mac, or waits for the app
   to load its bundle or report readiness, ends that work and reports
-  STIM_CANCELLED. For native runs, a second Ctrl-C exits at once, as does Ctrl-C with no
-  build tool, hosted app delivery or launch readiness wait to stop;
-  those exits print no payload. Run the same command again when you want the
+  STIM_CANCELLED. A native run treats SIGTERM like Ctrl-C and, on the first
+  one, waits for its build tool and claims to settle before it exits; a
+  second Ctrl-C exits at once and prints no payload. Run the same command again when you want the
   app on a device. A cancelled \`start\` also reports any dev server left
   running; run \`stim stop\` to stop it.`,
     },

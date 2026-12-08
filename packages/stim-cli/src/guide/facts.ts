@@ -744,11 +744,9 @@ ON FAILURE
   counters described above. This includes failed builds and later install
   or launch failures. The field is absent when no native build returned.
 
-  An \`ios\` or \`android\` run that \`stim stop\` or Ctrl-C interrupted
-  reports STIM_CANCELLED and exits 130. A
-  run that exits on the interrupt at once (a second Ctrl-C, or Ctrl-C with no
-  build tool, launch readiness wait or hosted app delivery to stop)
-  exits 130 with no payload.
+  An \`ios\` or \`android\` run that \`stim stop\`, Ctrl-C or SIGTERM
+  interrupted reports STIM_CANCELLED and exits 130, or 143 on SIGTERM. A
+  second Ctrl-C ends the run at once and exits 130 with no payload.
 
   \`stop --json\` prints { root, ok, supervisor, collectors, metro, device,
   port, metroTunnel, releasedLeases, macos? }. device.ios is { status:

@@ -12,7 +12,7 @@ import {
   readDeviceHostMachines,
   type DeviceHostMachineCredential,
 } from '@stim-cli/core/state';
-import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
+import { cancellableSleep, cancelledError, throwIfCancelled } from '../cancellation.ts';
 import { BuildConnection } from '../offload/client.ts';
 import {
   diagnoseConnectFailure,
@@ -371,6 +371,7 @@ export async function upload(
   ids: { session: string; attempt: string },
   missing: unknown,
   content: Map<string, () => Buffer>,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!Array.isArray(missing))
     throw new Error(`${host.machine} answered device-host.app.offer without missing content.`);
@@ -399,6 +400,7 @@ export async function upload(
     let offset = start;
     do {
       if (inFlight.size >= UPLOAD_WINDOW) await Promise.race(inFlight);
+      if (signal?.aborted) failure ??= cancelledError('hosted app delivery');
       if (failure) break;
       const end = Math.min(offset + HOSTED_APP_CHUNK_BYTES, bytes.length);
       const pending = send(digest, offset, end, bytes.subarray(offset, end).toString('base64')).finally(() =>
