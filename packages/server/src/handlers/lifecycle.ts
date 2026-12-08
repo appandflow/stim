@@ -8,7 +8,7 @@ import {
   type StimWorktreeWarmOptions,
   type StimWorktreeRemoveOptions,
 } from 'stim';
-import { createLocalStim, type EngineClient, type StimGcItem } from 'stim/internal/api-self';
+import { createLocalStim, stopMissingWorkspace, type EngineClient, type StimGcItem } from 'stim/internal/api-self';
 import { realpathSync, lstatSync } from 'node:fs';
 import {
   readFailure,
@@ -46,20 +46,21 @@ function stopAction(
   cwd: string,
   env: NodeJS.ProcessEnv,
   limits: CommandLimits,
-  options: Pick<StimStopOptions, 'slot' | 'beforeStop'> & { onProgress?: (progress: StimProgress) => void } = {},
+  options: Pick<StimStopOptions, 'slot' | 'beforeStop'> & {
+    onProgress?: (progress: StimProgress) => void;
+    missing?: boolean;
+  } = {},
 ) {
-  let root = realpathSync(cwd);
-  if (!lstatSync(root).isDirectory()) throw new Error('The workspace is not a directory.');
+  let root = options.missing ? cwd : realpathSync(cwd);
+  if (!options.missing && !lstatSync(root).isDirectory()) throw new Error('The workspace is not a directory.');
   let stderr = '';
-  const client = createLocalStim({
-    admission: 'none',
-    projectRoot: root,
-    env,
-    onProgress: ({ stream, message }) => {
-      if (stream === 'stderr') stderr = (stderr + message).slice(-STDERR_TAIL);
-      options.onProgress?.({ stream, message });
-    },
-  });
+  const onProgress = ({ stream, message }: StimProgress) => {
+    if (stream === 'stderr') stderr = (stderr + message).slice(-STDERR_TAIL);
+    options.onProgress?.({ stream, message });
+  };
+  const stop: EngineClient['stop'] = options.missing
+    ? (request) => stopMissingWorkspace(root, { ...request, env, onProgress })
+    : createLocalStim({ admission: 'none', projectRoot: root, env, onProgress }).stop;
   const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<StopOutcome>((resolve) => {
@@ -70,7 +71,7 @@ function stopAction(
   });
   const drained: Promise<StopOutcome> = Promise.resolve()
     .then(() =>
-      client.stop({
+      stop({
         slot: options.slot,
         signal: abort.signal,
         beforeStop: (workspace) => {
@@ -637,7 +638,7 @@ export function runAction(ctx: ConnectionContext, id: RequestId, params: unknown
   const parsed = parseAction(params);
   if ('code' in parsed) return refuseAction(parsed.code, parsed.message);
   const { action } = parsed;
-  const resolved = registeredWorkspace(action.workspace);
+  const resolved = registeredWorkspace(action.workspace, { missingFolder: action.action === 'stop' });
   if ('code' in resolved) return refuseAction(resolved.code, resolved.message);
   if (ctx.slotsFull()) return refuseAction('limit-exceeded', ctx.slotsMessage());
   if (ctx.busyWorkspaces.has(resolved.dir)) {
@@ -649,6 +650,7 @@ export function runAction(ctx: ConnectionContext, id: RequestId, params: unknown
     run =
       action.action === 'stop'
         ? stopAction(resolved.dir, ctx.options.env, ctx.actionLimits, {
+            missing: resolved.missing,
             beforeStop: (workspace) => {
               if (workspace === resolved.dir) return;
               if (ctx.busyWorkspaces.has(workspace))
@@ -733,11 +735,16 @@ export function subscribeStop(ctx: ConnectionContext, id: RequestId, params: unk
     return ctx.error(id, 'bad-request', 'Stop requires an absolute cwd and an optional device slot or web.');
   }
   let cwd: string;
+  let missing: true | undefined;
   try {
     cwd = realpathSync(params.cwd);
     if (!lstatSync(cwd).isDirectory()) throw new Error('The workspace is not a directory.');
   } catch (cause) {
-    return ctx.error(id, 'bad-request', `Cannot stop this workspace: ${readFailure(cause)}`);
+    const registered = registeredWorkspace(params.cwd, { missingFolder: true });
+    if (!('missing' in registered && registered.missing))
+      return ctx.error(id, 'bad-request', `Cannot stop this workspace: ${readFailure(cause)}`);
+    cwd = registered.dir;
+    missing = true;
   }
   if (ctx.busyWorkspaces.has(cwd)) return ctx.error(id, 'action-busy', `An action is already running in ${cwd}.`);
   const subscription = ctx.openSubscription(id);
@@ -765,6 +772,7 @@ export function subscribeStop(ctx: ConnectionContext, id: RequestId, params: unk
   try {
     run = stopAction(cwd, ctx.options.env, ctx.actionLimits, {
       slot,
+      missing,
       beforeStop: (workspace) => {
         if (workspace === cwd) return;
         if (ctx.busyWorkspaces.has(workspace))

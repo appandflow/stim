@@ -3037,6 +3037,70 @@ const timer = setInterval(() => {
     15_000,
   );
 
+  test.skipIf(process.platform === 'win32')(
+    'stops a registered workspace whose folder is gone, shutting its emulator down and keeping its records',
+    async () => {
+      const sdk = join(root, 'sdk');
+      const avds = join(root, 'avds');
+      const avd = 'stim-missing-fixture';
+      const killed = join(root, 'emulator-killed');
+      mkdirSync(join(sdk, 'emulator'), { recursive: true });
+      mkdirSync(join(sdk, 'platform-tools'));
+      mkdirSync(join(avds, `${avd}.avd`), { recursive: true });
+      writeFileSync(join(avds, `${avd}.ini`), `path=${join(avds, `${avd}.avd`)}\n`);
+      const qemu = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' });
+      onTestFinished(() => {
+        qemu.kill('SIGKILL');
+      });
+      writeFileSync(join(avds, `${avd}.avd`, 'hardware-qemu.ini.lock'), String(qemu.pid));
+      const emulator = join(sdk, 'emulator', 'emulator');
+      const adb = join(sdk, 'platform-tools', 'adb');
+      writeFileSync(emulator, `#!${process.execPath}\nconsole.log(${JSON.stringify(avd)});\n`);
+      writeFileSync(
+        adb,
+        `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2).join(' ');
+const running = !fs.existsSync(${JSON.stringify(killed)});
+if (args === 'devices') console.log('List of devices attached' + (running ? '\\nemulator-5554\\tdevice' : ''));
+else if (args === '-s emulator-5554 emu avd name') console.log(${JSON.stringify(avd)} + '\\nOK');
+else if (args === '-s emulator-5554 emu kill') {
+  fs.writeFileSync(${JSON.stringify(killed)}, '');
+  process.kill(${qemu.pid}, 'SIGTERM');
+  console.log('OK');
+}
+`,
+      );
+      for (const tool of [emulator, adb]) chmodSync(tool, 0o755);
+      const config = join(root, 'home', 'config.json');
+      const ledger = join(root, 'home', 'created-devices.json');
+      writeFileSync(
+        config,
+        JSON.stringify({ projects: { [workspace]: { platforms: { android: { avdName: avd, owned: true } } } } }),
+      );
+      writeFileSync(ledger, JSON.stringify({ version: 1, ios: [], android: [avd], web: [] }));
+      rmSync(workspace, { recursive: true });
+      const port = await start({ env: { ANDROID_HOME: sdk, ANDROID_AVD_HOME: avds } });
+      const client = await authed(port, true);
+      rmSync(join(root, 'fake-stim.mjs'));
+      expect(await client.request('action', { action: 'reload', workspace })).toMatchObject({
+        error: { code: 'unknown-workspace', message: expect.stringContaining('no longer exists') },
+      });
+      expect(await client.request('action', { action: 'stop', workspace })).toMatchObject({
+        result: { action: 'stop', workspace, output: { ok: true } },
+      });
+      expect(existsSync(killed)).toBe(true);
+      expect(existsSync(workspace)).toBe(false);
+      expect(JSON.parse(readFileSync(config, 'utf8')).projects[workspace].platforms.android).toEqual({
+        avdName: avd,
+        owned: true,
+      });
+      expect(JSON.parse(readFileSync(ledger, 'utf8')).android).toEqual([avd]);
+      expect(stimCalls()).toEqual([]);
+    },
+    15_000,
+  );
+
   it('retains an unverifiable supervisor and reports a failed stop without running a CLI', async () => {
     const config = join(root, 'home', 'config.json');
     writeFileSync(config, JSON.stringify({ projects: { [workspace]: { supervisor: { pid: process.pid } } } }));
