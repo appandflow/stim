@@ -10,7 +10,6 @@ Package.swift:
 
   stim worktree warm      # once in a new worktree
   stim macos              # SwiftPM Debug build, then launch
-  stim logs --errors
   stim stop               # stop this workspace's owned app
 
 Success prints "Started <product> (pid <n>)." and an agent-device line with

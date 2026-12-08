@@ -193,8 +193,8 @@ RULES DURING THE LOOP
 - Reload is not part of the normal workflow. Use stim reload when an error
   screen remains after the fix; it reloads JavaScript through this workspace's
   Metro and never restarts the app. A successful reload means the request was
-  sent, not that the screen recovered: verify the expected UI and stim logs
-  --errors before claiming it.
+  sent, not that the screen recovered: verify the expected UI before claiming
+  it.
 - If launch says FATAL because the app process exited, follow the printed
   remedy; Metro cannot restart the app.
 - ios and android install the app, stop a running copy, launch it fresh and

@@ -35,7 +35,6 @@ response={`Page loaded at http://localhost:8083/ in the owned Chrome. errors cle
 
 <StimTabs
 code={`stim web
-stim logs --errors
 stim reload web
 stim stop`}
 />

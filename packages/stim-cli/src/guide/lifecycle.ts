@@ -108,15 +108,11 @@ a seed belongs to this workflow.
     install     from cache (3s)
     launch      com.example.app (1s)
 
-  # 4. Reproduce the affected behavior and inspect the baseline errors.
-  #    A clean check needs exit 0 AND no records; STIM_NO_PROJECT means no
-  #    timeline was captured here (guide agent logs).
-  stim logs --errors
+  # 4. Reproduce the affected behavior.
 
   # 5. Edit the JS. Fast Refresh applies it; no Stim command is involved.
   #    For UI work, wait for the expected UI and repeat the affected interaction
   #    on the reported device, using the existing automation session if any.
-  stim logs --errors
   #    Retain proof: a screenshot, recording, or relevant runtime output.
   #    See: stim guide lifecycle verification
 
@@ -224,8 +220,8 @@ than sending the agent to the device.
 
 A successful reload confirms that the request was sent. It does not wait for
 new JavaScript or observe the resulting UI. Verify the expected screen or
-interaction on the reported device and inspect \`stim logs --errors\` before
-claiming recovery; exit 0 alone does not prove it.
+interaction on the reported device before claiming recovery; exit 0 alone
+does not prove it.
 
 An iOS simulator launch command has a 60-second deadline. This is separate
 from bundle delivery and readiness verification: it gives CoreSimulator time
@@ -1336,8 +1332,8 @@ is complete. A successful build, a live process, or an empty log query does
 not prove that result.
 
 1. On the device reported by ios or android, reproduce the affected behavior
-   before editing and capture the baseline with stim logs --errors. If the
-   issue does not reproduce, record what you tried instead of claiming it did.
+   before editing. If the issue does not reproduce, record what you tried
+   instead of claiming it did.
 2. Make the change. JavaScript and TypeScript normally use Fast Refresh;
    native input changes need another ios or android run. Follow the printed
    recovery remedy if an error screen remains or the native process exited.
@@ -1346,11 +1342,12 @@ not prove that result.
    content or control before inspecting the screen; launch evidence alone
    does not prove that the first screen has rendered. Bound the wait and report
    verification as incomplete if the expected state never appears.
-4. Repeat the affected interaction and check its expected outcome, then run
-   stim logs --errors. Read the records, not just the exit code. Earlier client
-   errors can remain after Fast Refresh; compare their timestamps with the
-   reproduction and check whether they recur. Do not relaunch just to clear
-   the log window. An empty query does not prove log capture succeeded.
+4. Repeat the affected interaction and check its expected outcome. When it
+   is wrong, read stim logs --errors: the records, not just the exit code.
+   Earlier client errors can remain after Fast Refresh; compare their
+   timestamps with the reproduction and check whether they recur. Do not
+   relaunch just to clear the log window. An empty query does not prove log
+   capture succeeded.
 5. Retain a screenshot for a visible result or a short recording for an
    interaction. Report what you exercised, what you observed, any unresolved
    errors, and the proof location before stopping the app or removing the
