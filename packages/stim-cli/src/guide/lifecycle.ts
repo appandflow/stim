@@ -2028,7 +2028,7 @@ WHAT THE KEY COUNTS
   is set to an array of app-relative paths; even an empty array overrides it.
   The ExpoConfig flags of its sourceSkips remove config parts as
   @expo/fingerprint does (ExpoConfigExtraSection for a build time in extra).
-  Other options do not apply; stim doctor reports them.
+  Other fingerprint.config.js options do not apply; stim doctor reports them.
 
   CALLBACK-ONLY INPUTS. Expo's getConfig does not run the callbacks a config
   plugin registers on mods (withDangerousMod, withXcodeProject and the like),
