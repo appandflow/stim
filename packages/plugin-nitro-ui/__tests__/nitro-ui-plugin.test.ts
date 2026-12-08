@@ -675,6 +675,14 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     expect(await key()).not.toBe(before);
   });
 
+  test('the bundle folder a cancelled call left in .nitro is cleared, so its SVGs are not keyed, and none is left after', async () => {
+    const leftover = join(app, '.nitro', 'stim-svgs-ios', 'assets', 'svg');
+    mkdirSync(leftover, { recursive: true });
+    writeFileSync(join(leftover, 'nitro_image_stale.svg'), '');
+    expect(await iosPlan()).toMatchObject({ parameters: { svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] } });
+    expect(existsSync(join(app, '.nitro', 'stim-svgs-ios'))).toBe(false);
+  });
+
   test('an app whose bundle fails is not cached, with the bundler line', async () => {
     rmSync(join(root, 'svgs-ios'));
     expect(

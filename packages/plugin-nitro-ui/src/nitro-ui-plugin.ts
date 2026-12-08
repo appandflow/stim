@@ -2,7 +2,7 @@ import {
   accessSync,
   constants,
   existsSync,
-  mkdtempSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -10,7 +10,7 @@ import {
   statSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   ProjectPluginAndroid,
@@ -390,7 +390,8 @@ function swiftPins(project: string): unknown[] | null | { ineligible: string } {
 /**
  * The SVGs a Debug build of the app packages, by name. nitro-ui-bundler 0.3.0 packages only the SVGs the bundle renders,
  * named by their contents, and a Debug app loads them only from there (nativeAssets.ts), so the plan bundles the app
- * the way the build does and keys the names. Bitmaps and fonts come from the dev server.
+ * the way the build does and keys the names. Bitmaps and fonts come from the dev server. The bundle goes to a fixed
+ * folder in `.nitro`, cleared first, since Stim ends a cancelled `cache` call's worker without running its `finally`.
  */
 async function packagedSvgs(
   host: ProjectPluginHost,
@@ -399,8 +400,10 @@ async function packagedSvgs(
   root: string,
   platform: 'ios' | 'android',
 ): Promise<string[] | { ineligible: string }> {
-  const out = mkdtempSync(join(tmpdir(), 'nitro-ui-svgs-'));
+  const out = join(root, '.nitro', `stim-svgs-${platform}`);
   try {
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
     const assets = join(out, 'assets');
     const args = ['bundle', '--root', root, '--output', join(out, 'main.js'), '--platform', platform];
     const ran = await host.exec(bun, [cli, ...args, '--android-assets-dir', assets], {
