@@ -823,6 +823,11 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
     ['android', 'android'],
   ] as const)
     expect(projectRegistry.projectProblem(join(app, folder), operation)).toEqual(off);
+  const resolved = { context: { projectPath: join(app, 'ios'), gitCommonDir: null, repoRoot: null }, settings: {} };
+  expect(projectRegistry.detectProject(join(app, 'ios'), resolved).platforms).toEqual([]);
+  write(join(app, 'ios', 'Vendor', '.git'));
+  writeNativeXcodeProject(join(app, 'ios', 'Vendor'), 'Vendor');
+  expect(projectRegistry.projectProblem(join(app, 'ios', 'Vendor'), 'ios')).toBeNull();
 
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));

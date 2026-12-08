@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -300,7 +300,7 @@ export function knownPluginOffRefusal(
 
 /**
  * `knownPluginOffRefusal` for a native project found at `root`: the walk up from it ends at the first folder a plugin
- * serves, so only a known plugin's folder that nothing serves refuses.
+ * serves and at the repository root, so only a known plugin's folder in the same repository that nothing serves refuses.
  */
 export function knownPluginOffAbove(
   root: string,
@@ -309,7 +309,7 @@ export function knownPluginOffAbove(
   for (const dir of projectRootDirectories(root)) {
     if (pluginProjectAt(dir, bundled)) return null;
     const refusal = knownPluginOffAt(dir, bundled);
-    if (refusal) return refusal;
+    if (refusal || existsSync(join(dir, '.git'))) return refusal;
   }
   return null;
 }

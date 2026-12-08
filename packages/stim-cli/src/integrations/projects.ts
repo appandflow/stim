@@ -149,20 +149,20 @@ const browserWeb: ProjectIntegration = {
 const pluginProjects = pluginProjectIntegration(() => bundledProjectIds());
 
 // @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
-/** `integration`, refusing ios, android and dev-server in a folder at or below a known plugin's project that nothing serves. */
+/** `integration`, with no platforms and refusing ios, android and dev-server below a known plugin's project nothing serves. */
 function refusedBelowKnownPluginOff(integration: ProjectIntegration): ProjectIntegration {
   return {
     ...integration,
     inspect(root, lexicalStart) {
       const match = integration.inspect(root, lexicalStart);
       if (!match) return null;
+      const off = () => knownPluginOffAbove(root, bundledProjectIds());
       return {
         ...match,
+        platforms: (resolved) => (off() ? [] : match.platforms(resolved)),
         validate: (operation) => {
-          const problem = match.validate?.(operation);
-          if (problem || (operation !== 'ios' && operation !== 'android' && operation !== 'dev-server')) return problem;
-          const off = knownPluginOffAbove(root, bundledProjectIds());
-          return off ? { kind: 'not-an-app', ...off } : problem;
+          const refusal = operation === 'ios' || operation === 'android' || operation === 'dev-server' ? off() : null;
+          return refusal ? { kind: 'not-an-app', ...refusal } : match.validate?.(operation);
         },
       };
     },
