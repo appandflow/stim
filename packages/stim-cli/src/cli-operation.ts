@@ -136,9 +136,22 @@ export async function runProcessOperation<T>(
   try {
     const value = await withAmbientContext(operation.context, () => fn(operation.context));
     return { value, interrupted: operation.interrupted() };
+  } catch (error) {
+    const interrupted = operation.interrupted();
+    if (interrupted === null) throw error;
+    if (error === operation.context.signal.reason) throw new CliExit(interrupted);
+    if (typeof error === 'object' && error !== null) interruptedFailures.set(error, interrupted);
+    throw error;
   } finally {
     operation.dispose();
   }
+}
+
+const interruptedFailures = new WeakMap<object, number>();
+
+/** The exit code of the signal that interrupted the operation `error` ended, or null. */
+export function interruptedExitCode(error: unknown): number | null {
+  return (typeof error === 'object' && error !== null && interruptedFailures.get(error)) || null;
 }
 
 export class CliExit extends Error {

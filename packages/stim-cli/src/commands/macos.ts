@@ -596,19 +596,13 @@ function macosOp(): Op {
         return;
       }
       if (!root) throw noMacosProject();
-      const { value: record, interrupted } = await runProcessOperation(root, async (context) => {
-        try {
-          return await runMacos(context, root, console.error, options.remote, options.remoteBuild);
-        } catch (error) {
-          if (!context.signal.aborted || error !== context.signal.reason) throw error;
-          return null;
-        }
-      }).catch((error) => {
+      const { value: record, interrupted } = await runProcessOperation(root, (context) =>
+        runMacos(context, root, console.error, options.remote, options.remoteBuild),
+      ).catch((error) => {
         const remedy = (error as { remedy?: unknown }).remedy;
         if (typeof remedy === 'string') console.error(`remedy: ${remedy}`);
         throw error;
       });
-      if (!record) exitCli(interrupted ?? 1);
       if (options.json) console.log(JSON.stringify(launchPayload(root, record)));
       else if (record.host)
         console.log(

@@ -33,7 +33,7 @@ import {
   type HostConnection,
   type HostedSession,
 } from './hosted-client.ts';
-import { cancellableSleep } from '../cancellation.ts';
+import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { ambientContext, ambientEnv, ambientWrite } from '@stim-cli/core';
 export {
@@ -180,6 +180,7 @@ export async function placeHostedMacos(
     missing = (await call(host, 'device-host.app.offer', offer)).missing;
   }
   await upload(host, ids, missing, content);
+  throwIfCancelled(runCancellationSignal(ambientContext()), 'hosted macOS launch');
   note(`Launching on ${host.machine}`);
   let delivery = await call(host, 'device-host.app.launch', ids);
   const deadline = Date.now() + INSTALL_TIMEOUT_MS;

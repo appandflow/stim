@@ -195,6 +195,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     });
     children.push(child);
     const exited = once(child, 'exit');
+    const closed = once(child, 'close');
     let out = '';
     let err = '';
     child.stdout?.on('data', (chunk) => (out += chunk));
@@ -209,7 +210,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       if (child.exitCode !== null) throw new Error(`holder exited early: ${err}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    return { child, exited, output: () => ({ out, err }) };
+    return { child, exited, closed, output: () => ({ out, err }) };
   }
 
   const stopped = async () => ({
@@ -286,7 +287,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     ] as const)('%s during %s drains the native run and leaves no claim', async (signal, _during, tool, result) => {
       const holder = await startHolder('ios', 'default', tool);
       holder.child.kill(signal);
-      const [code] = await holder.exited;
+      const [code] = await holder.closed;
       expect(code).toBe(0);
       expect(holder.output().out).toContain(result);
       const leftover = readdirSync(join(dir, 'home'), { recursive: true }).filter((entry) =>

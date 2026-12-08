@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { runId, trace } from '@stim-cli/core/state';
 import { debugLog } from '../src/debug-log.ts';
-import { CliExit } from '../src/cli-operation.ts';
+import { CliExit, interruptedExitCode } from '../src/cli-operation.ts';
 import { CliUsageError, defineOp, runCli, type Op } from '../src/cli/define-op.ts';
 import { refuseRelativeStimPaths } from '../src/workspace/config.ts';
 import { hungRead } from '../src/workspace/bounded-read.ts';
@@ -169,7 +169,7 @@ export async function main(argv: string[], ctx: MainContext = {}): Promise<void>
         if (remedy && !message.endsWith(remedy)) console.error(remedy);
         if (json && !stdoutWritten) console.log(JSON.stringify({ code, message, remedy: remedy ?? undefined }));
       } else console.error(`Unexpected error: ${message.replace(/\.$/, '')}. Report it at ${pkg.bugs.url}`);
-      exitCode = 1;
+      exitCode = interruptedExitCode(err) ?? 1;
     }
   } finally {
     if (json) process.stdout.write = originalWrite;
