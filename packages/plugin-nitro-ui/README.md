@@ -46,7 +46,7 @@ SVG keeps the cached app, since the app loads its JavaScript, bitmaps and
 fonts from the dev server. Release builds and other Android variants are not
 cached, because they compile the app's JavaScript into the app, and neither
 is an Android build whose `local.properties` names another SDK than
-`ANDROID_HOME`, or a build run with `GIT_DIR` set. Xcode writes `Package.resolved` on the first build of a new
+`ANDROID_HOME`, a build run with `GIT_DIR` set, or a native project outside the app folder. Xcode writes `Package.resolved` on the first build of a new
 app, so that build prints `not stored:` with its pins. Commit it, or the first
 build of each new worktree builds again instead of reusing the app.
 

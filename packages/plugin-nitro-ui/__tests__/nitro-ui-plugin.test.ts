@@ -7,6 +7,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -600,6 +601,17 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     });
   });
 
+  test('a native project outside the app folder builds uncached', async () => {
+    writeFileSync(
+      join(app, 'app.json'),
+      JSON.stringify({ name: 'Shop', modules: [], android: { project: '../android' } }),
+    );
+    mkdirSync(join(root, 'android'));
+    expect(await android().cache?.({ root: app, variant: null, release: false, abi: null, env: env() })).toEqual({
+      ineligible: '../android is outside the app folder, so the plan cannot list its gitignored files',
+    });
+  });
+
   test('a git that another repository is pointed at builds uncached', async () => {
     expect(
       await ios().cache?.({
@@ -679,7 +691,16 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       const second = await iosPlan();
       expect(second).not.toEqual(first);
       writeFileSync(join(configuration, 'registries.json'), '{"registries":{"[default]":{"url":"https://b"}}}');
-      expect(await iosPlan()).not.toEqual(second);
+      const third = await iosPlan();
+      expect(third).not.toEqual(second);
+      writeFileSync(join(configuration, '.DS_Store'), 'finder');
+      expect(await iosPlan()).toEqual(third);
+      writeFileSync(join(root, 'mirrors.json'), '{"object":[]}');
+      symlinkSync(join(root, 'mirrors.json'), join(configuration, 'mirrors.json'));
+      const linked = await iosPlan();
+      expect(linked).not.toEqual(third);
+      writeFileSync(join(root, 'mirrors.json'), '{"object":[{"mirror":"https://m"}]}');
+      expect(await iosPlan()).not.toEqual(linked);
     });
 
     test('one Stim cannot read builds uncached', async () => {
