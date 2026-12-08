@@ -662,10 +662,11 @@ export async function printNativeCrashReport(
   remote: boolean,
   signal?: AbortSignal,
   env?: NodeJS.ProcessEnv,
-): Promise<void> {
-  if (remote) return;
-  for (const line of launchErrorPreview(await captureNativeCrashes(target, logsDir, signal, env), target.root))
-    emit(line);
+): Promise<NdjsonRecord[]> {
+  if (remote) return [];
+  const crashes = await captureNativeCrashes(target, logsDir, signal, env);
+  for (const line of launchErrorPreview(crashes, target.root)) emit(line);
+  return crashes;
 }
 
 /**
