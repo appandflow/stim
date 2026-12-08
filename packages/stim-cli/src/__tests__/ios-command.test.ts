@@ -10742,6 +10742,44 @@ describe('strict remote machine selection', () => {
     expect(counts).toEqual([2, 2]);
   });
 
+  test.each([
+    ['failed the build', false],
+    ['declined the build', true],
+  ] as const)('a worker that %s with every slot here full falls back to EAS Build: %s', async (outcome, fallsBack) => {
+    reserve();
+    configureMini();
+    writeConfigSetting({ scope: 'machine' }, 'remote.easBuildFallback', 'development-simulator');
+    vi.spyOn(offloadClient, 'offloadPlacement').mockReturnValue({
+      offload: true,
+      code: 'this-mac-busy',
+      reason: 'fixture',
+    });
+    vi.spyOn(offloadClient, 'chooseBuildMachine').mockResolvedValue(
+      outcome === 'failed the build' ? strictChoice : 'mini: busy (no free build slots)',
+    );
+    vi.spyOn(offloadClient, 'offloadBuild').mockResolvedValue({ ok: false, machine: 'mini', reason: 'compile failed' });
+    const buildOnEas = vi.spyOn(easBuild, 'buildOnEas').mockResolvedValue({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: 'fixture',
+      remedy: 'fixture',
+    });
+    const result = await run(
+      { json: true },
+      {
+        detectIsExpo: () => true,
+        devClientScheme: () => 'exp+fixture',
+        getConcurrencyLimits: () => ({ maxBuilds: 1, maxDevices: 0 }),
+        acquireBuildSlot: async (args) => {
+          if (args.ceilingMs === 0) throw new BuildSlotCapacityError('all 1 build slots are taken', 'retry');
+          return { acquired: true, unlimited: true };
+        },
+      },
+    );
+    expect(buildOnEas).toHaveBeenCalledTimes(fallsBack ? 1 : 0);
+    expect(result.calls.order).toContain('buildIos');
+  });
+
   test('an unverified cache-only iOS candidate never queries a peer', async () => {
     reserve();
     configureMini();

@@ -126,14 +126,20 @@ function fixture({
       readEasCliVersion: () => easCliVersion,
     });
   const fallBack = (
-    options: { signal?: AbortSignal; sleep?: () => Promise<void>; loggedIn?: boolean; context?: StimContext } = {},
+    options: {
+      signal?: AbortSignal;
+      sleep?: () => Promise<void>;
+      loggedIn?: boolean;
+      context?: StimContext;
+      note?: (line: string) => void;
+    } = {},
   ) =>
     buildOnEas({
       ...(options.context ? { context: options.context } : {}),
       root,
       platform,
       profile,
-      note: () => {},
+      note: options.note ?? (() => {}),
       readEasCliVersion: () => easCliVersion,
       auth: async () =>
         options.loggedIn === false
@@ -406,6 +412,36 @@ describe('remote.easBuildFallback', () => {
     const { fallBack, calls } = fixture({ builds: [], failCommand: 'build:view' });
     expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE' });
     expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('a failed submit is a sanitized refusal that says a build may exist', async () => {
+    const { fallBack } = fixture({ builds: [], failCommand: 'build' });
+    const notes: string[] = [];
+    const result = await fallBack({ note: (line) => notes.push(line) });
+    expect(result).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE' });
+    expect(JSON.stringify(result)).not.toContain('private environment value');
+    expect(notes.at(-1)).toContain('EAS may have accepted the build');
+  });
+
+  test('an expo-updates project whose native project Git does not ignore never starts a build', async () => {
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
+    const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+    expect(await fallBack()).toMatchObject({
+      ok: false,
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('android/app/build.gradle'),
+    });
+    expect(calls.map(([command]) => command)).not.toContain('build');
+  });
+
+  test('a native project without expo-updates still starts a build', async () => {
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+    const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+    expect(await fallBack()).toMatchObject({ ok: true, started: true });
+    expect(calls.map(([command]) => command)).toContain('build');
   });
 
   test('a profile with autoIncrement never starts a build', async () => {

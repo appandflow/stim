@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { remoteCliInvocation } from './node-cli.ts';
@@ -10,6 +11,7 @@ import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
 import { placementWord } from '@stim-cli/core/state';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
+import { gitAsync } from '../workspace/git.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
 
 type Platform = 'ios' | 'android';
@@ -456,6 +458,37 @@ export type EasFallbackBuild =
   | ({ ok: false } & Refusal)
   | { ok: true; path: string; fingerprint: string; cacheKey: string; buildId: string; started: boolean };
 
+/**
+ * The native project file of a project whose native config eas build rewrites: eas-cli syncs expo-updates config into
+ * a native project Git does not ignore (eas-cli build/<platform>/syncProjectConfiguration).
+ */
+async function syncedNativeProject(root: string, platform: Platform): Promise<string | null> {
+  const dir = join(root, platform);
+  if (!existsSync(dir)) return null;
+  try {
+    if (!('expo-updates' in object(object(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))).dependencies)))
+      return null;
+  } catch {
+    return null;
+  }
+  const marker =
+    platform === 'android'
+      ? ['app/build.gradle', 'app/build.gradle.kts']
+          .map((file) => `android/${file}`)
+          .find((file) => existsSync(join(root, file)))
+      : readdirSync(dir)
+          .filter((name) => name.endsWith('.xcodeproj'))
+          .map((name) => `ios/${name}/project.pbxproj`)
+          .find((file) => existsSync(join(root, file)));
+  if (!marker) return null;
+  try {
+    await gitAsync(root, ['check-ignore', '-q', marker]);
+    return null;
+  } catch {
+    return marker;
+  }
+}
+
 const EAS_BUILD_POLL_MS = 30_000;
 const EAS_BUILD_VIEW_FAILURES = 3;
 const EAS_BUILD_START_TIMEOUT_MS = 15 * 60_000;
@@ -506,6 +539,7 @@ export async function buildOnEas(
   let lock: ReturnType<typeof acquireBuildLock> | null = null;
   let found: EasLookup | null = null;
   let pending: string | null = null;
+  let submitting = false;
   return withDrainingCancellation(
     args.context,
     signal,
@@ -527,26 +561,43 @@ export async function buildOnEas(
               `EAS profile ${profile} sets autoIncrement, so starting a build with it could edit project files.`,
               'Name a development profile without autoIncrement in remote.easBuildFallback.',
             );
+          const native = await syncedNativeProject(root, platform);
+          if (native)
+            throw new EasFailure(
+              'STIM_BAD_ARG',
+              `expo-updates is installed and ${native} is not ignored by Git, so eas build could rewrite native files in this checkout.`,
+              'Build here, or start the EAS build yourself with eas build.',
+            );
           throwIfCancelled(signal, 'EAS build');
           note(`eas   starting an EAS build with profile ${profile} for fingerprint ${found.fingerprint.slice(0, 8)}`);
-          const queued: unknown = JSON.parse(
-            await found.runDetached(
-              [
-                'build',
-                '--platform',
-                platform,
-                '--profile',
-                profile,
-                '--no-wait',
-                '--json',
-                '--message',
-                'Stim: no build slot was free',
-              ],
-              EAS_BUILD_START_TIMEOUT_MS,
-            ),
-          );
-          const id = object(Array.isArray(queued) ? queued[0] : queued).id;
-          if (typeof id !== 'string' || !id) throw new Error('EAS build printed no build ID.');
+          submitting = true;
+          let id: unknown = null;
+          try {
+            const queued: unknown = JSON.parse(
+              await found.runDetached(
+                [
+                  'build',
+                  '--platform',
+                  platform,
+                  '--profile',
+                  profile,
+                  '--no-wait',
+                  '--json',
+                  '--message',
+                  'Stim: no build slot was free',
+                ],
+                EAS_BUILD_START_TIMEOUT_MS,
+              ),
+            );
+            id = object(Array.isArray(queued) ? queued[0] : queued).id;
+          } catch {}
+          if (typeof id !== 'string' || !id)
+            throw new EasFailure(
+              'STIM_EAS_UNAVAILABLE',
+              `eas build with profile ${profile} failed or printed no build ID.`,
+              `Run npx eas-cli build --platform ${platform} --profile ${profile} to read the error.`,
+            );
+          submitting = false;
           pending = buildId = id;
           note(`eas   build ${id} queued`);
           const status = await waitForEasBuild(found, id, {
@@ -568,6 +619,10 @@ export async function buildOnEas(
         note(`eas   artifact ready ${found.fingerprint.slice(0, 8)}`);
         return { ok: true, path, fingerprint: found.fingerprint, cacheKey, buildId, started: found.buildId === null };
       } catch (error) {
+        if (submitting)
+          note(
+            `eas   EAS may have accepted the build before eas build ended; check npx eas-cli build:list --platform ${platform} and cancel it with npx eas-cli build:cancel <id>`,
+          );
         const started = pending;
         if (started) {
           note(`eas   cancelling EAS build ${started}`);

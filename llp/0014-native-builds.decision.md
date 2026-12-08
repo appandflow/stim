@@ -140,8 +140,11 @@ first looks for a finished EAS build of the same EAS fingerprint, which costs
 nothing; otherwise it starts one with `eas build --no-wait`, polls
 `build:view`, and downloads the result the way `--eas-profile` does. An
 interrupt, a SIGTERM or Stim giving up on polling cancels a build it started. A
-profile that sets `autoIncrement` never starts one, because `eas build` would
-edit project files. Release builds, physical devices, explicit
+profile that sets `autoIncrement` never starts one, and neither does an
+`expo-updates` project whose `ios` or `android` native project Git does not
+ignore, because `eas build` would edit version or native config files in the
+checkout. On Android, EAS
+creates a keystore for an app that has none, as a manual `eas build` does. Release builds, physical devices, explicit
 selectors, `--no-build-cache`, `--eas-profile` and any placement other than
 `auto` never fall back; when eas-cli cannot build it, the run says why and
 waits. The fallback never stores into Stim's build cache, and the disk hard

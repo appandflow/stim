@@ -197,6 +197,7 @@ export async function acquireAndroidArtifact(
   let fallbackMachine: string | null = null;
   let hereReason = 'no remote machine is paired';
   let remoteNotAsked = false;
+  let workerFailed = false;
   let slotWaitMs: number | undefined;
   const buildMachine = record.buildMachine ?? 'auto';
   const fallBack = (
@@ -215,6 +216,7 @@ export async function acquireAndroidArtifact(
     );
     if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, reason, info.remedy);
     requireLocalBuild(buildMachine, reason, info.remedy);
+    if (info.code === 'offload-failed') workerFailed = true;
     record.offloadFallback = reason;
     phase('build', `${line} -> building here`);
   };
@@ -476,7 +478,7 @@ export async function acquireAndroidArtifact(
   async function takeBuildSlot(): Promise<boolean | ReadyArtifact<string>> {
     requireLocalBuild(buildMachine);
     if (!maxBuilds) return true;
-    if (easFallbackProfile && !(remoteNotAsked && !record.offloadFallback)) {
+    if (easFallbackProfile && !workerFailed && !(remoteNotAsked && !record.offloadFallback)) {
       const admitted = await admitOrBuildOnEas({
         run,
         context,

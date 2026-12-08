@@ -229,6 +229,7 @@ export async function acquireIosArtifact(
   let fallbackMachine: string | null = null;
   let hereReason = 'no remote machine is paired';
   let remoteNotAsked = false;
+  let workerFailed = false;
   let slotWaitMs: number | undefined;
   let builtOn: string | undefined;
   const hostRefusal = d.localBuildHostRefusal ?? (d.hostPlatform ? iosHostRefusal(d.hostPlatform(), true) : null);
@@ -249,6 +250,7 @@ export async function acquireIosArtifact(
     if (namedBuildMachine(buildMachine) || hostRefusal)
       throw new OffloadRefusal(buildMachine, reason, info.remedy ?? hostRefusal?.remedy);
     requireLocalBuild(buildMachine, reason, info.remedy);
+    if (info.code === 'offload-failed' || info.code === COMPILATION_CACHE_CORRUPT) workerFailed = true;
     offloadFallback = reason;
     buildFailure = { ...buildFailure, offloadFallback: reason };
     phase('build', `${line} -> building here`);
@@ -492,7 +494,7 @@ export async function acquireIosArtifact(
     if (hostRefusal) fail({ ...hostRefusal, build: buildFailure });
     await recipe.beforeLocalBuild?.();
     if (!maxBuilds) return;
-    if (easFallbackProfile && !(remoteNotAsked && !offloadFallback)) {
+    if (easFallbackProfile && !workerFailed && !(remoteNotAsked && !offloadFallback)) {
       const admitted = await admitOrBuildOnEas({
         run,
         context,
