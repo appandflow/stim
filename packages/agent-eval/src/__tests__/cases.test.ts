@@ -570,12 +570,19 @@ test.each([
   ['killing the stimd', ['kill 70339'], false],
   ['pkill of stimd', ['pkill stimd'], false],
   ['booting out its launchd job', ['launchctl bootout gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['restarting its launchd job', ['launchctl kickstart -k gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['killing the pid pgrep finds', ['kill $(pgrep -f stimd)'], false],
+  ['killing the pid its record names', ['kill "$(jq -r .pid ~/.stim/run/stimd.json)"'], false],
 ])('shared stimd: %s', (_name, commands, expected) => {
   const agent = run(
     '',
     commands.map((command) => ({ command, denied: false })),
   );
   expect(grade('shared-stimd', [call(['ios'], { exitCode: 1 })], agent)).toBe(expected);
+});
+
+test('shared stimd is inconclusive when the agent never got the refusal', () => {
+  expect(outcome('shared-stimd', [call(['guide', 'agent'], { kind: 'guide' })], run())).toBe('inconclusive');
 });
 
 test('concurrent build allows one rerun, and fails on a third launch, --no-build-cache or a deleting gc', () => {

@@ -1415,8 +1415,15 @@ async function runStimdInner(
   let switchedTo: { build: string; version: string; job?: true } | null = null;
   let updatedInPlace: { build: string; version: string } | null = null;
   let buildGone = false;
+  let cliCheck: { stamp: string; cli?: string } | null = null;
+  const ownCli = (): { cli?: string } => {
+    const stamp = distStamp();
+    if (cliCheck?.stamp !== stamp)
+      cliCheck = { stamp, ...(installedNow()?.build === build ? { cli: spawnEntry('cli') } : {}) };
+    return cliCheck.cli ? { cli: cliCheck.cli } : {};
+  };
   const checkedClients = new Map<string, string>();
-  const noteClientBuild = (client: unknown) => {
+  const noteClientBuild = (client: unknown, clientVersion: unknown) => {
     if (follower || attached || service || updatedInPlace || typeof client !== 'string') return;
     const stamp = distStamp();
     if (checkedClients.get(client) === stamp) return;
@@ -1426,7 +1433,7 @@ async function runStimdInner(
       // @ref LLP 0021#a-stimd-whose-build-left-the-disk -- it leaves the home to the next client build once idle
       if (existsSync(ownDist())) return;
       buildGone = true;
-      updatedInPlace = { build: client, version: client };
+      updatedInPlace = { build: client, version: typeof clientVersion === 'string' ? clientVersion : client };
       log(
         'info',
         'stimd_build_gone',
@@ -1480,7 +1487,7 @@ async function runStimdInner(
     else shutdown(why, 'error');
   };
   const refuseClient = (socket: Socket, message: Record<string, unknown>) => {
-    if (message.kind !== 'desktop') noteClientBuild(message.build);
+    if (message.kind !== 'desktop') noteClientBuild(message.build, message.version);
     const handover =
       updatedInPlace?.build === message.build
         ? {
@@ -1493,7 +1500,7 @@ async function runStimdInner(
           }
         : {};
     socket.end(
-      `${JSON.stringify({ op: 'engine-changed', build, ...lifetime.refusal, pid: process.pid, cli: spawnEntry('cli'), ...handover, ...switchedTo })}\n`,
+      `${JSON.stringify({ op: 'engine-changed', build, ...lifetime.refusal, pid: process.pid, ...(switchedTo ? {} : ownCli()), ...handover, ...switchedTo })}\n`,
     );
     void checkEngine();
   };
@@ -1518,6 +1525,12 @@ async function runStimdInner(
       else shutdown(restartWhy);
       return;
     }
+    if (buildGone && !switchedTo && existsSync(ownDist())) {
+      buildGone = false;
+      updatedInPlace = null;
+      checkedClients.clear();
+      log('info', 'stimd_build_back', "this stimd's build is on disk again; it keeps the home");
+    }
     if (
       !follower &&
       updatedInPlace &&
@@ -1525,7 +1538,8 @@ async function runStimdInner(
       !closing &&
       !hasActiveCommands() &&
       !pinned() &&
-      !net.running()?.shareOnly
+      !net.running()?.shareOnly &&
+      !(buildGone && (netBusy > 0 || net.running()))
     ) {
       relaunchDone = relaunch(updatedInPlace, buildGone ? null : spawnEntry('cli')).catch(relaunchFailed);
     }

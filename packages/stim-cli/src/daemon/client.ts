@@ -393,7 +393,7 @@ function openStimd(
   socket.setEncoding('utf8');
   socket.once('connect', () => {
     // compat C26 permanent
-    const lines = [{ kind: 'cli', build: stimdBuildId() }, ...messages];
+    const lines = [{ kind: 'cli', build: stimdBuildId(), version: stimBuild().version }, ...messages];
     // compat end
     socket.write(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
   });
@@ -1998,7 +1998,7 @@ function openNet(timeoutMs: number): Promise<Socket | null> {
     socket.once('close', () => finish(false));
     socket.once('connect', () => {
       // compat C26 permanent
-      const first = { kind: 'cli', build: stimdBuildId(), net: true };
+      const first = { kind: 'cli', build: stimdBuildId(), version: stimBuild().version, net: true };
       // compat end
       socket.write(`${JSON.stringify(first)}\n${JSON.stringify({ op: 'net.connect' })}\n`);
     });

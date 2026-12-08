@@ -265,16 +265,33 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
     });
     children.push(old);
     await bound(old);
+    const socket = JSON.parse(readFileSync(join(home, 'run', 'stimd.json'), 'utf8')).socket;
+    const refusal = await new Promise<string>((done) => {
+      const ask = connect(socket);
+      let text = '';
+      ask.setEncoding('utf8');
+      ask.on('data', (chunk: string) => (text += chunk));
+      ask.on('close', () => done(text));
+      ask.on('error', () => done(text));
+      ask.write(`${JSON.stringify({ kind: 'cli', build: 'cccccccccccc', version: '9.9.9' })}\n`);
+    });
+    expect(JSON.parse(refusal.split('\n')[0] ?? '{}')).toMatchObject({
+      op: 'engine-changed',
+      cli: join(dist, 'cli.mjs'),
+    });
     rmSync(dist, { recursive: true, force: true });
     const poke = connect(JSON.parse(readFileSync(join(home, 'run', 'stimd.json'), 'utf8')).socket);
     poke.on('error', () => {});
-    poke.write(`${JSON.stringify({ kind: 'cli', build: 'bbbbbbbbbbbb' })}\n`);
+    poke.write(`${JSON.stringify({ kind: 'cli', build: 'bbbbbbbbbbbb', version: '9.9.8' })}\n`);
     await vi.waitFor(() => expect(logged().map((entry) => entry.event)).toContain('successor_missing'), {
       timeout: 40_000,
     });
     poke.destroy();
     expect(await exited(old)).toBe(0);
-    expect(logged().find((entry) => entry.event === 'successor_missing')).toMatchObject({ level: 'info' });
+    expect(logged().find((entry) => entry.event === 'successor_missing')).toMatchObject({
+      level: 'info',
+      msg: expect.stringContaining('no stimd of 9.9.8 (bbbbbbbbbbbb)'),
+    });
     expect(JSON.parse(readFileSync(join(home, 'run', 'successor-missing.json'), 'utf8'))).toMatchObject({
       pid: old.pid,
       reason: expect.stringContaining('no longer on disk'),
