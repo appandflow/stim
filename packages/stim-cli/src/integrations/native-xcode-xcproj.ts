@@ -11,7 +11,8 @@ export class XcprojError extends Error {
   }
 }
 
-const RESAVE = 'Open the project in Xcode and save it, which rewrites project.xcproj in its canonical form, then retry.';
+const RESAVE =
+  'Open the project in Xcode and save it, which rewrites project.xcproj in its canonical form, then retry.';
 
 // apple/xcode-project-format reads project.xcproj as JSON5; Xcode writes JSON strings, trailing commas and comments.
 function parse(source: string): unknown {
@@ -123,7 +124,10 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
   try {
     document = record(parse(source));
   } catch (error) {
-    throw new XcprojError(`Cannot parse ${bundle}/project.xcproj: ${error instanceof Error ? error.message : String(error)}`, RESAVE);
+    throw new XcprojError(
+      `Cannot parse ${bundle}/project.xcproj: ${error instanceof Error ? error.message : String(error)}`,
+      RESAVE,
+    );
   }
   const capabilities = list(document['required-capabilities']).map(String);
   if (capabilities.length)
