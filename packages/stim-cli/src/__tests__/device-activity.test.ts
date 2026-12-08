@@ -476,6 +476,17 @@ describe('readWebActivity', () => {
     });
   });
 
+  test.each([
+    [
+      '/Users/me/.stim/workspaces/app--1/agent-device.noindex/web/tools/agent-browser/0.39.0/package/node_modules/agent-browser/bin/agent-browser-darwin-arm64',
+      'agent-device',
+    ],
+    ['/opt/homebrew/lib/node_modules/agent-browser/bin/agent-browser-darwin-arm64 --cdp 9391', 'agent-browser'],
+  ])('the agent-browser that agent-device manages counts as agent-device: %s', (command, tool) => {
+    const activity = readWebActivity(target, tables(chromeSide + client(900, 49310), [row(900, command)]), NOW);
+    expect(activity.driver).toMatchObject({ tool, pid: 900 });
+  });
+
   test('agent input the supervisor recorded dates agent-action, and page-log keeps to page records', () => {
     const dir = workspaceLogsDir(workspace);
     mkdirSync(dir, { recursive: true });

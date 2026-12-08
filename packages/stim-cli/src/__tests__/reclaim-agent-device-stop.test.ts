@@ -6,7 +6,12 @@ import { delimiter, join } from 'node:path';
 import * as identity from '../process-identity.ts';
 import { reclaimProject } from '../devices/reclaim.ts';
 import { upsertProject } from '../workspace/config.ts';
-import { ensureWorkspaceStorage, workspaceAgentDeviceDir, workspaceDir } from '../workspace/paths.ts';
+import {
+  ensureWorkspaceStorage,
+  workspaceAgentDeviceDir,
+  workspaceAgentDeviceWebDir,
+  workspaceDir,
+} from '../workspace/paths.ts';
 
 let tmpHome: string;
 let bin: string;
@@ -21,14 +26,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   process.env.PATH = path;
   delete process.env.STIM_HOME;
   rmSync(tmpHome, { recursive: true, force: true });
 });
 
-test.skipIf(process.platform === 'win32')(
-  'reclaim waits for agent-device to force-stop a daemon that ignores SIGTERM',
-  async () => {
+describe.skipIf(process.platform === 'win32')('POSIX signals; skipped on win32', () => {
+  test.each([
+    { layout: 'the native state directory, agent-device on PATH', web: false },
+    { layout: 'the web state directory, agent-device named by STIM_AGENT_DEVICE_BIN', web: true },
+  ])('reclaim waits for agent-device to force-stop a daemon that ignores SIGTERM in $layout', async ({ web }) => {
     const release = join(bin, 'release');
     const fake = join(bin, 'agent-device');
     writeFileSync(
@@ -67,8 +75,12 @@ console.log('Daemon stopped (forced).');
       await heard('ready');
       upsertProject('/proj', { metroPort: 8082 });
       ensureWorkspaceStorage('/proj');
-      const stateDir = workspaceAgentDeviceDir('/proj');
-      mkdirSync(stateDir);
+      const stateDir = web ? workspaceAgentDeviceWebDir('/proj') : workspaceAgentDeviceDir('/proj');
+      mkdirSync(stateDir, { recursive: true });
+      if (web) {
+        process.env.PATH = path;
+        vi.stubEnv('STIM_AGENT_DEVICE_BIN', fake);
+      }
       writeFileSync(
         join(stateDir, 'daemon.json'),
         JSON.stringify({ pid: daemon.pid, processStartTime: '2026-11-01T05:50:03Z' }),
@@ -90,5 +102,5 @@ console.log('Daemon stopped (forced).');
     } finally {
       daemon.kill('SIGKILL');
     }
-  },
-);
+  });
+});
