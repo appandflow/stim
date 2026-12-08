@@ -59,8 +59,9 @@ bundle id and name, writes the files the manifest's `resources` declares into
 keeping the entitlements and hardened runtime the export signed it with, and
 runs it with the `stim macos` launch, logs and stop
 ([LLP 0017](./0017-macos-app-supervisor.decision.md)). The build is never
-cached and never goes to a build machine, and the app never runs on another
-Mac. Maintainer decision: "Yes, declared command", 2026-12-01
+cached and never goes to a build machine; `--remote` places the app like a
+Swift package's ([LLP 0023](./0023-public-api.decision.md),
+[#7040](https://github.com/appandflow/stim/issues/7040)). Maintainer decision: "Yes, declared command", 2026-12-01
 ([comment](https://github.com/appandflow/stim/issues/6599#issuecomment-7321661814)).
 The question was whether to add a macOS target to the plugin contract so
 `stim macos` can build and run Godot's macOS export, and the chosen option
@@ -72,9 +73,7 @@ and stop. Extends the LLP 0014 fixed-invocation passage to macOS." The
 that is a symbolic link or holds one resolving outside it or nowhere, running
 one plugin macOS export at a time on a Mac (Godot writes the entitlements it
 signs with to a fixed name in the user's temporary folder, which `TMPDIR` does
-not move, and deletes it when it ends), launching here for `--remote` or `macos.remote` `auto` and `remote` unless
-`remote.devicePoolDisabled` excludes `local`, refusing `remote-only` and a
-machine name, and building only `debug`, because `stim macos`
+not move, and deletes it when it ends), and building only `debug`, because `stim macos`
 has no configuration selector, are choices of the pull request for
 [#6784](https://github.com/appandflow/stim/issues/6784), not the maintainer's
 words. Which configuration selects `release` is an open product question.
@@ -157,6 +156,20 @@ require an emitted-asset manifest match, then `zipalign` before `apksigner`.
 
 A release app has no Metro to supply new JS. Native reuse is only valid if Stim can replace the bundle and assets in a copy and produce an installable artifact. [Android release cache](https://github.com/appandflow/stim/commit/69e8493e389b00e6c084b571cf881f55388fe172).
 
+## Release and plugin launches wait one second
+
+A Release launch, a plugin launch and a hosted device launch with no bundle to
+observe wait one second after the launch, then require a live app process.
+
+Reason: the wait is what keeps an exit code for an app that crashes at start,
+but the app keeps starting during it, so every second is added to the
+command's run time only. An app that crashes between one and three seconds
+after launch is reported as launched. Maintainer decision: "use ur recs for all
+of them", 2026-12-07
+([comment](https://github.com/appandflow/stim/issues/6946#issuecomment-7489369964)),
+which chose the one second wait now and a plugin readiness signal once the
+dev-server protocol exists.
+
 ## Provisioning is an explicit operation
 
 An iOS device build is always signed, Debug included. Before Stim installs or
@@ -209,6 +222,43 @@ coordinator chose this in the lane brief for #5623 on 2026-11-12, not the
 maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
+
+## A React Native build warns when the PATH Node misses the installed pin
+
+A React Native or Expo build that runs the project's Node code on this machine
+reads the Node pin that `withProjectNode` finds for the app (`.nvmrc`,
+`.node-version`, `.tool-versions` or `volta.node`, from the app directory up to
+the repository root). It does so once, just before prebuild or `pod install`
+runs here, or before a local compile. When an installed Node matches the pin
+exactly and the `node` on `PATH`, run in the app directory without
+`NODE_OPTIONS`, does not satisfy the pin, the run prints a build warning and
+continues. The warning names that Node's directory and `nvm use <version>`,
+plus `./gradlew --stop` on Android and the `NODE_BINARY` line of
+`.xcode.env.local` on iOS, because a warm Gradle daemon and that file keep the
+Node of an earlier build. Stim does not put the pinned Node on the build's
+`PATH`, edit project files, or stop Gradle daemons. Cache hits, offloaded
+builds with nothing to prepare here, EAS builds, the offload worker, and native
+Xcode, Gradle and plugin builds, which do not run the project's Node code,
+print nothing.
+
+Reason: Gradle, CocoaPods and the bundle phase run the project's Node code with
+the `node` the shell gives them, and a mismatch otherwise fails only after the
+full compile, with nothing pointing at Node
+([#4078](https://github.com/appandflow/stim/issues/4078)). Switching Node inside
+the build would not reach a Gradle daemon that is already running.
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07 ([comment](https://github.com/appandflow/stim/issues/4078#issuecomment-7489369014))
+
+That decision chose a refusal. [#7006](https://github.com/appandflow/stim/pull/7006)
+ships a warning instead, as the coordinating agent's choice after review, not
+the maintainer's: Stim Desktop and stim-server run builds with the login-shell
+environment they captured at launch, where the remedy cannot be applied, so a
+refusal stopped builds that succeed on `main`. Two further exceptions are the
+implementing agent's choice. A pin older than Stim's own Node floor gets no
+warning, because Stim cannot run on that Node, and `website/docs/requirements.md`
+tells those projects to run Stim on a newer one. A `PATH` Node that Stim cannot
+read, or a pin Stim fails to read, gets no warning, since nothing shows that
+it differs.
 
 ## Code
 

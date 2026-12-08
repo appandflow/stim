@@ -55,6 +55,8 @@ export interface MaintenanceAction {
   check?: 'worktree' | 'sweep' | 'disk' | 'idle';
   /** The disk level that planned a Cargo target trim, 2 for high and 3 for critical, which selects how much it removes. */
   level?: 2 | 3;
+  /** Why the last acting pass that ran this action kept its target. */
+  held?: string;
 }
 
 export interface MaintenanceSize {
@@ -281,7 +283,8 @@ export function parseMaintenanceState(value: unknown): MaintenanceState | null {
         (action.olderThanDays === undefined || finite(action.olderThanDays)) &&
         (action.overBytes === undefined || finite(action.overBytes)) &&
         (action.check === undefined || ['worktree', 'sweep', 'disk', 'idle'].includes(String(action.check))) &&
-        (action.level === undefined || action.level === 2 || action.level === 3),
+        (action.level === undefined || action.level === 2 || action.level === 3) &&
+        (action.held === undefined || typeof action.held === 'string'),
     )
   )
     return null;

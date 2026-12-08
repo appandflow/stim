@@ -1219,8 +1219,8 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
   const registerProject = () =>
     withConfigLockAsync(() =>
       upsertProject(root, {
-        bundleId: appIds.bundleId ?? undefined,
-        androidPackage: androidPackage ?? undefined,
+        ...(appIds.bundleId ? { bundleId: appIds.bundleId } : {}),
+        ...(androidPackage ? { androidPackage } : {}),
         isExpo,
       }),
     );

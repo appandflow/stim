@@ -235,6 +235,15 @@ const disabledParts = (settings: MaintenanceSettings): MaintenancePlanPart[] => 
 const partsBlocked = (parts: PlanParts) => PLAN_PARTS.flatMap((part) => parts[part]?.blocked ?? []);
 const partsSkipKeys = (parts: PlanParts) => [...new Set(PLAN_PARTS.flatMap((part) => parts[part]?.skipKeys ?? []))];
 
+/** The actions a pass did not finish, each it kept with `held` set to why. */
+function unfinished(outcomes: readonly { action: MaintenanceAction; outcome: ActionOutcome }[]): MaintenanceAction[] {
+  return outcomes.flatMap(({ action, outcome }) =>
+    outcome.status === 'done'
+      ? []
+      : [outcome.status === 'kept' ? Object.assign(action, { held: outcome.detail }) : action],
+  );
+}
+
 function uniqueActions(actions: readonly MaintenanceAction[]): MaintenanceAction[] {
   const keys = new Set<string>();
   return actions.filter((action) => {
@@ -676,10 +685,7 @@ export async function runMaintenance(
       const freed: DirectorySize = { bytes: 0 };
       done.forEach(({ outcome }) => addSize(freed, outcome));
       for (const { action, outcome } of done) shrinkSizes(state, action, outcome);
-      state.plan = uniqueActions([
-        ...outcomes.filter(({ outcome }) => outcome.status !== 'done').map(({ action }) => action),
-        ...retained,
-      ]);
+      state.plan = uniqueActions([...unfinished(outcomes), ...retained]);
       state.skipKeys = partsSkipKeys(state.byCheck);
       const previousBlocked = state.lastPass?.blocked;
       state.lastPass = {

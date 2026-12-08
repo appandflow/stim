@@ -42,9 +42,14 @@ export interface IosArtifactRecipe {
   /** The background check of a memoized fingerprint that identity() used, if any. */
   fingerprintCheck?(): FingerprintCheck | null;
   cache(): LocalBuildCache;
+  /**
+   * The local build runs the project's own Node code on the `node` first on `PATH`; `prepare` calls `beforeProjectNode`
+   * right before a step here runs it.
+   */
+  runsProjectNode?: true;
   /** Settles before a build on this machine takes its build slot; not awaited for a build placed elsewhere. */
   beforeLocalBuild?(): Promise<void>;
-  prepare(beforePrepare: () => void): Promise<void>;
+  prepare(beforePrepare: () => void, beforeProjectNode?: () => void): Promise<void>;
   reconcile(): Promise<IosSourcePreparation>;
   validate(): Promise<IosArtifactIdentity | null>;
   validateExternal(path: string): void | Promise<void>;

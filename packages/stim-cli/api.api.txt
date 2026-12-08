@@ -946,6 +946,7 @@
 [*] interface MaintenanceAction { @@1 bytes: number;
 [*] interface MaintenanceAction { @@1 check?: "worktree" | "sweep" | "disk" | "idle";
 [*] interface MaintenanceAction { @@1 dir?: string;
+[*] interface MaintenanceAction { @@1 held?: string;
 [*] interface MaintenanceAction { @@1 kind: MaintenanceActionKind;
 [*] interface MaintenanceAction { @@1 level?: 2 | 3;
 [*] interface MaintenanceAction { @@1 olderThanDays?: number;
