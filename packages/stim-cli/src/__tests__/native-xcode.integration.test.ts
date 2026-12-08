@@ -240,11 +240,13 @@ SOURCES = { isa = PBXSourcesBuildPhase; files = ( SHADER_BUILD, ); };`,
 });
 
 test('a workspace owns its referenced project instead of competing with it', () => {
-  writeNativeXcodeProject(root);
+  const project = writeNativeXcodeProject(root);
   write(
     join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
     '<Workspace><FileRef location="group:Native.xcodeproj" /></Workspace>',
   );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  write(join(shared, 'Native Dev.xcscheme'), readFileSync(join(shared, 'Native.xcscheme'), 'utf8'));
   expect(selectNativeXcodeProject(root)).toMatchObject({
     container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
     scheme: 'Native',
@@ -257,6 +259,68 @@ test('several application containers require an exact scheme and a missing schem
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
   expect(selectNativeXcodeProject(root, 'Another').targetName).toBe('Another');
   expect(() => selectNativeXcodeProject(root, 'Missing')).toThrow('No runnable');
+});
+
+test.each([
+  ['a scheme named after the only project', ['Native', 'Native Dev', 'Native Staging'], 'Native'],
+  ['only the same name in another case', ['native', 'Native Dev'], 'Native Xcode application selection is ambiguous.'],
+  [
+    'no scheme named after the project',
+    ['Native Dev', 'Native Staging'],
+    'Native Xcode application selection is ambiguous.',
+  ],
+])('several shared schemes of one project select %s', (_label, schemes, selected) => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of schemes) write(join(shared, `${name}.xcscheme`), scheme);
+  const selection = () => {
+    try {
+      return selectNativeXcodeProject(root).scheme;
+    } catch (error) {
+      return error instanceof Error ? error.message : error;
+    }
+  };
+  expect(selection()).toBe(selected);
+  expect(selectNativeXcodeProject(root, 'Native Dev').scheme).toBe('Native Dev');
+});
+
+test('a target automatic scheme named after the project does not win over shared schemes', () => {
+  const project = writeNativeXcodeProject(root);
+  const pbxproj = join(project, 'project.pbxproj');
+  write(
+    pbxproj,
+    readFileSync(pbxproj, 'utf8')
+      .replace('targets = ( APP, );', 'targets = ( APP, OTHER, );')
+      .replace(
+        'CONFIGURATIONS = {',
+        'OTHER = { isa = PBXNativeTarget; name = Other; productType = "com.apple.product-type.application"; buildConfigurationList = CONFIGURATIONS; };\nCONFIGURATIONS = {',
+      ),
+  );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8').replace('"APP"', '"OTHER"');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Other', 'Other Dev']) write(join(shared, `${name}.xcscheme`), scheme);
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
+  expect(selectNativeXcodeProject(root, 'Native').schemePath).toBeNull();
+});
+
+test('a scheme named after the project that runs another project does not win', () => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Native Dev', 'Native Staging']) write(join(shared, `${name}.xcscheme`), scheme);
+  const preview = writeNativeXcodeProject(join(root, 'Preview'), 'Preview');
+  const previewSchemes = join(preview, 'xcshareddata', 'xcschemes');
+  write(join(previewSchemes, 'Native.xcscheme'), readFileSync(join(previewSchemes, 'Preview.xcscheme'), 'utf8'));
+  rmSync(join(previewSchemes, 'Preview.xcscheme'));
+  write(
+    join(root, 'Preview.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Preview/Preview.xcodeproj" /></Workspace>',
+  );
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {
