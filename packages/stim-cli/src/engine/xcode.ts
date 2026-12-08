@@ -2,10 +2,11 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getExecutor, type Executor, type ExecOptions } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { workspaceDerivedData } from '../workspace/paths.ts';
+import { shellQuoted } from '../workspace/git.ts';
 import { formatElapsed, phaseLine } from '../command-output.ts';
 import { createLineReader } from '../process-output.ts';
 import { declareSpawnsOn, spawnDeclared, stopDeclaringSpawnsOn } from './spawn-claims.ts';
@@ -165,6 +166,47 @@ async function listSchemes(
   }
 }
 
+function schemeFiles(dirs: string[]): Set<string> {
+  const names = new Set<string>();
+  for (const dir of dirs) {
+    try {
+      for (const file of readdirSync(dir))
+        if (file.endsWith('.xcscheme')) names.add(file.slice(0, -'.xcscheme'.length));
+    } catch {}
+  }
+  return names;
+}
+
+function cocoaPodsSchemes(project: XcodeProject): Set<string> {
+  if (!project.path) return new Set();
+  const root = dirname(project.path);
+  const pods = join(root, 'Pods', 'Pods.xcodeproj');
+  const podDirs = [join(pods, 'xcshareddata', 'xcschemes')];
+  try {
+    for (const user of readdirSync(join(pods, 'xcuserdata'))) podDirs.push(join(pods, 'xcuserdata', user, 'xcschemes'));
+  } catch {}
+  const appDirs = [join(project.path, 'xcshareddata', 'xcschemes')];
+  try {
+    for (const entry of readdirSync(root))
+      if (entry.endsWith('.xcodeproj')) appDirs.push(join(root, entry, 'xcshareddata', 'xcschemes'));
+  } catch {}
+  const app = schemeFiles(appDirs);
+  return new Set([...schemeFiles(podDirs)].filter((name) => !app.has(name)));
+}
+
+function describeSchemes(project: XcodeProject, schemes: string[]): { listed: string; fullList: string } {
+  const pods = cocoaPodsSchemes(project);
+  const candidates = schemes.filter((name) => !pods.has(name));
+  const shown = candidates.length ? candidates : schemes;
+  const hidden = schemes.length - shown.length;
+  const found = shown.length ? shown.join(', ') : 'none';
+  if (hidden === 0 || !project.path) return { listed: found, fullList: '' };
+  return {
+    listed: `${found}; ${hidden} CocoaPods ${hidden === 1 ? 'scheme' : 'schemes'} not shown`,
+    fullList: ` Run \`xcodebuild ${project.flag} ${shellQuoted(project.path)} -list\` for the full list.`,
+  };
+}
+
 export async function resolveScheme(
   project: XcodeProject,
   {
@@ -185,12 +227,12 @@ export async function resolveScheme(
   }
   if (requested !== null) {
     if (listing.schemes.includes(requested)) return { scheme: requested, schemes: listing.schemes };
+    const { listed, fullList } = describeSchemes(project, listing.schemes);
     return {
       error: {
         code: 'STIM_NO_SCHEME',
-        message: `No shared Xcode scheme named ${JSON.stringify(requested)} in ${project.path}. Available schemes: ${listing.schemes.join(', ') || 'none'}.`,
-        remedy:
-          'Pass an exact available name with --scheme or set it in ios.scheme, or share the intended app scheme in Xcode.',
+        message: `No shared Xcode scheme named ${JSON.stringify(requested)} in ${project.path}. Available schemes: ${listed}.`,
+        remedy: `Pass an exact available name with --scheme or set it in ios.scheme, or share the intended app scheme in Xcode.${fullList}`,
       },
     };
   }
@@ -202,14 +244,14 @@ export async function resolveScheme(
     } catch {}
   }
   if (!scheme) {
-    const found = listing.schemes.length ? listing.schemes.join(', ') : 'none';
+    const { listed, fullList } = describeSchemes(project, listing.schemes);
     return {
       error: {
         code: 'STIM_NO_SCHEME',
-        message: `Could not select an app scheme in ${project.path} (schemes: ${found}).`,
+        message: `Could not select an app scheme in ${project.path} (schemes: ${listed}).`,
         remedy:
           listing.schemes.length > 0
-            ? 'Pass --scheme <name>, or set ios.scheme, to select the intended app scheme, and share it in Xcode if it is not listed. Stim does not guess between unmatched schemes.'
+            ? `Pass --scheme <name>, or set ios.scheme, to select the intended app scheme, and share it in Xcode if it is not listed. Stim does not guess between unmatched schemes.${fullList}`
             : 'Share the app scheme in Xcode (Product > Scheme > Manage Schemes, tick Shared) so xcodebuild can see it.',
       },
     };
