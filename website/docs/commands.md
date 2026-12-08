@@ -1,7 +1,7 @@
 ---
-title: 'Command reference'
+title: "Command reference"
 sidebar_position: 1
-description: 'What each Stim command does, in one place'
+description: "What each Stim command does, in one place"
 ---
 
 import StimTabs from '@site/src/components/StimTabs';
@@ -221,7 +221,12 @@ workspace's device, so your agent never passes device ids. Stim revives an idle
 workspace first and shows each action to Stim Desktop and phone viewers. The
 arguments are agent-device's own. It also drives the page in the owned Chrome
 of `stim web`: with `--platform web`, or without it when the workspace has no
-iOS or Android device. See [Web in an owned Chrome](./web.md#drive-the-page). After `--remote eas`, it drives the recorded
+iOS or Android device. See [Web in an owned Chrome](./web.md#drive-the-page).
+When a single-action command such as `snapshot` or `press` finds no
+agent-device session on the workspace's simulator, emulator or hosted session,
+Stim opens the app it last launched there and runs the command once more. On a
+simulator or emulator it does this only while that app is still running. After
+`--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
