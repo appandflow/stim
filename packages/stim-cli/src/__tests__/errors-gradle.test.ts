@@ -53,12 +53,12 @@ describe('what is recognized', () => {
     const diagnostics = extractGradleDiagnostics(
       'FAILURE: Build failed with an exception.\n\n' +
         '* What went wrong:\n' +
-        'Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Configuration cache remains supported.\n\n' +
+        'Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.unsafe.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Gradle 8.11 and later run Isolated Projects builds with Stim.\n\n' +
         '* Try:\n' +
         '> Run with --stacktrace option to get the stack trace.\n',
     );
     expect(diagnostics[0]?.remedy).toBe(
-      'Set org.gradle.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Then run stim android again.',
+      'Set org.gradle.unsafe.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Then run stim android again.',
     );
   });
 
