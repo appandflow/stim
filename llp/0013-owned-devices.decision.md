@@ -156,6 +156,21 @@ emulators are shut down by `stop`.
 
 Keeping an already booted simulator can save a restart when memory and device capacity permit. The temporary grace yields that capacity to active work before reclaiming an active workspace’s device. [Booted pool grace](https://github.com/appandflow/stim/pull/5159).
 
+## One Android boot wait
+
+A new AVD and an existing owned emulator get the same first boot wait: 240
+seconds, 20 minutes on Windows. When that wait expires under warning or
+critical macOS memory pressure and the emulator process this run started is
+still alive, Stim waits once more, up to 240 seconds, on the same serial.
+
+A new AVD cold boots without a snapshot, so it needs at least the time an
+existing one gets. Nothing retries a boot timeout, so a shorter wait only
+failed slow but healthy first boots: under CPU load with normal memory
+pressure, a new AVD that completed its boot in 141 seconds failed a 120 second wait.
+Maintainer decision: "Weird why we have longer time for existing one? The opposite makes more sense, lets just give both 240s", 2026-12-08.
+[Issue comment](https://github.com/appandflow/stim/issues/7102#issuecomment-7531688647),
+[boot wait](../packages/stim-cli/src/engine/device-android.ts).
+
 ## Chrome profile and process ownership
 
 `stim web` launches the installed Chrome only with a profile Stim created under

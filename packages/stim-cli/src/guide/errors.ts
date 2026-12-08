@@ -584,9 +584,9 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   warning or critical macOS host memory pressure. If the initial boot wait
   times out under that pressure and the process this run started is still
   alive, Stim retries the WAIT once for up to 240 seconds more on the same
-  serial; it never starts a second emulator. New-device preparation normally
-  waits 120 seconds first; the later boot check waits 240 seconds. There is
-  no extra wait for normal or unavailable pressure, a process that exited,
+  serial; it never starts a second emulator. The initial wait is 240
+  seconds, 20 minutes on Windows, for a new or an existing emulator. There
+  is no extra wait for normal or unavailable pressure, a process that exited,
   or a process whose liveness this run cannot check. adb probes are bounded;
   final diagnostic queries share a separate budget of up to five seconds.
   A timeout remedy reports observed pressure and the running owned-device

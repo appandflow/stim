@@ -68,8 +68,7 @@ export { AvdBootError, AvdRecoveryError } from './android-avd-setup.ts';
 
 // WHPX is the only Android accelerator on Windows and boots a cold system image far slower than
 // HVF or KVM: measured on a windows-latest host, a first emulator took 9m38s and a second one
-// beside it 9m37s, and a GitHub runner exceeded both. Both Android waits take 20 minutes there.
-const ANDROID_FRESH_BOOT_TIMEOUT_MS = process.platform === 'win32' ? 1200000 : 120000;
+// beside it 9m37s, and a GitHub runner exceeded both. The Android boot wait takes 20 minutes there.
 export const ANDROID_BOOT_TIMEOUT_MS: number = process.platform === 'win32' ? 1200000 : 240000;
 
 export async function ensureOwnedAndroidDevice({
@@ -461,7 +460,7 @@ async function bootAvdOnFreshPort({
     reportAndroidMemoryPressure(out);
     const pid = await bootAndroidEmulator(avdName, claim.consolePort, { logFile });
     out(chalk.dim(phaseLine('device', `waiting for ${serial} to finish booting`)));
-    const result = await waitForAndroidBoot({ serial, timeoutMs: ANDROID_FRESH_BOOT_TIMEOUT_MS, pid, alive, out });
+    const result = await waitForAndroidBoot({ serial, timeoutMs: ANDROID_BOOT_TIMEOUT_MS, pid, alive, out });
     if (result.failed) throw new AvdBootError(result.reason!, result.remedy!);
     const running = await getAvdNameForSerialAsync(serial);
     if (running && running !== avdName) {
