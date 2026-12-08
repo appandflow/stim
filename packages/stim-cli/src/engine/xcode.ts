@@ -165,12 +165,7 @@ async function listSchemes(
   }
 }
 
-function cocoaPodsSchemes(project: XcodeProject): Set<string> {
-  const pods = join(dirname(project.path as string), 'Pods', 'Pods.xcodeproj');
-  const dirs = [join(pods, 'xcshareddata', 'xcschemes')];
-  try {
-    for (const user of readdirSync(join(pods, 'xcuserdata'))) dirs.push(join(pods, 'xcuserdata', user, 'xcschemes'));
-  } catch {}
+function schemeFiles(dirs: string[]): Set<string> {
   const names = new Set<string>();
   for (const dir of dirs) {
     try {
@@ -179,6 +174,33 @@ function cocoaPodsSchemes(project: XcodeProject): Set<string> {
     } catch {}
   }
   return names;
+}
+
+function cocoaPodsSchemes(project: XcodeProject): Set<string> {
+  const root = dirname(project.path as string);
+  const pods = join(root, 'Pods', 'Pods.xcodeproj');
+  const podDirs = [join(pods, 'xcshareddata', 'xcschemes')];
+  try {
+    for (const user of readdirSync(join(pods, 'xcuserdata'))) podDirs.push(join(pods, 'xcuserdata', user, 'xcschemes'));
+  } catch {}
+  let appDirs: string[] = [];
+  try {
+    appDirs = readdirSync(root)
+      .filter((entry) => entry.endsWith('.xcodeproj'))
+      .map((entry) => join(root, entry, 'xcshareddata', 'xcschemes'));
+  } catch {}
+  const app = schemeFiles(appDirs);
+  return new Set([...schemeFiles(podDirs)].filter((name) => !app.has(name)));
+}
+
+function describeSchemes(project: XcodeProject, schemes: string[]): string {
+  const pods = cocoaPodsSchemes(project);
+  const candidates = schemes.filter((name) => !pods.has(name));
+  const shown = candidates.length ? candidates : schemes;
+  const hidden = schemes.length - shown.length;
+  const found = shown.length ? shown.join(', ') : 'none';
+  if (hidden === 0) return found;
+  return `${found}; ${hidden} CocoaPods ${hidden === 1 ? 'scheme' : 'schemes'} not shown`;
 }
 
 export async function resolveScheme(
@@ -204,7 +226,7 @@ export async function resolveScheme(
     return {
       error: {
         code: 'STIM_NO_SCHEME',
-        message: `No shared Xcode scheme named ${JSON.stringify(requested)} in ${project.path}. Available schemes: ${listing.schemes.join(', ') || 'none'}.`,
+        message: `No shared Xcode scheme named ${JSON.stringify(requested)} in ${project.path}. Available schemes: ${describeSchemes(project, listing.schemes)}.`,
         remedy:
           'Pass an exact available name with --scheme or set it in ios.scheme, or share the intended app scheme in Xcode.',
       },
@@ -218,16 +240,10 @@ export async function resolveScheme(
     } catch {}
   }
   if (!scheme) {
-    const pods = cocoaPodsSchemes(project);
-    const candidates = listing.schemes.filter((name) => !pods.has(name));
-    const shown = candidates.length ? candidates : listing.schemes;
-    const hidden = listing.schemes.length - shown.length;
-    const found = shown.length ? shown.join(', ') : 'none';
-    const omitted = hidden > 0 ? `; ${hidden} CocoaPods schemes not shown` : '';
     return {
       error: {
         code: 'STIM_NO_SCHEME',
-        message: `Could not select an app scheme in ${project.path} (schemes: ${found}${omitted}).`,
+        message: `Could not select an app scheme in ${project.path} (schemes: ${describeSchemes(project, listing.schemes)}).`,
         remedy:
           listing.schemes.length > 0
             ? 'Pass --scheme <name>, or set ios.scheme, to select the intended app scheme, and share it in Xcode if it is not listed. Stim does not guess between unmatched schemes.'
