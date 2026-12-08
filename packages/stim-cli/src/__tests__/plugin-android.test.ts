@@ -212,6 +212,7 @@ test.each([
 
 describe.skipIf(process.platform === 'win32')('a kinds.project 3 module that builds Android', () => {
   const log = () => join(directory, 'module-input.json');
+  let inspections = 0;
 
   beforeEach(() => {
     const dir = join(directory, 'stim-plugin-game');
@@ -295,7 +296,7 @@ export const createProjectPlugin = () => ({
     const fake = getExecutor();
     resetExecutor();
     const real = getExecutor();
-    let inspections = 0;
+    inspections = 0;
     setExecutor({
       ...fake,
       runFileAsync: (file, args, options) => {
