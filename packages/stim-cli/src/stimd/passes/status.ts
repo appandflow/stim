@@ -92,7 +92,20 @@ export function maintenanceLine(status: MaintenanceStatus, includeLabel = true):
         `${culprit.name} uses ${formatBytes(culprit.bytes)}${culprit.command ? ` (\`${culprit.command}\`)` : ''}`,
     )
     .join(', ');
-  return `${includeLabel ? 'Automatic maintenance: ' : ''}${at ? `${at}: ` : ''}${status.lastPass ? summary : 'no pass has run yet'}${disk ? `; ${disk}` : ''}${fill ? `; ${fill}` : ''}${deviceDisk ? `; ${deviceDisk}` : ''}${culprits ? `; memory: ${culprits}` : ''}${status.running ? '; running' : ''}${deferredNote(status)}${status.lastPass?.blocked.length ? `; ${status.lastPass.blocked.join('; ')}` : ''}${status.invalid ? `; invalid: ${status.invalid}` : ''}${status.queued ? `; ${status.queued} queued` : ''}`;
+  return `${includeLabel ? 'Automatic maintenance: ' : ''}${at ? `${at}: ` : ''}${status.lastPass ? summary : 'no pass has run yet'}${heldNote(status)}${disk ? `; ${disk}` : ''}${fill ? `; ${fill}` : ''}${deviceDisk ? `; ${deviceDisk}` : ''}${culprits ? `; memory: ${culprits}` : ''}${status.running ? '; running' : ''}${deferredNote(status)}${status.lastPass?.blocked.length ? `; ${status.lastPass.blocked.join('; ')}` : ''}${status.invalid ? `; invalid: ${status.invalid}` : ''}${status.queued ? `; ${status.queued} queued` : ''}`;
+}
+
+function heldNote(status: MaintenanceStatus): string {
+  if (status.mode !== 'on' || status.lastPass?.mode !== 'on') return '';
+  const counts = new Map<string, number>();
+  for (const { held } of status.plan) if (held) counts.set(held, (counts.get(held) ?? 0) + 1);
+  let total = 0;
+  let top = { reason: '', count: 0 };
+  for (const [reason, count] of counts) {
+    total += count;
+    if (count > top.count) top = { reason, count };
+  }
+  return total ? `; ${total} planned actions held: ${top.reason}` : '';
 }
 
 function deferredNote(status: MaintenanceStatus): string {
