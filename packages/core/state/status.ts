@@ -933,7 +933,8 @@ export interface StatusPayload {
   daemon?: DaemonStatus;
   archived?: ArchivedWorkspace[];
   archivedUsage?: ArchivedUsage;
-  environments: (EnvironmentState & { labelOnly?: true })[];
+  /** `current` marks the workspace status ran in, the one the human view marks with `*`. */
+  environments: (EnvironmentState & { labelOnly?: true; current?: true })[];
   capacity: StatusCapacity;
   deviceLeases: DeviceLeaseState[];
   unprovisionedWorktrees: WorktreeFacts[];

@@ -271,13 +271,17 @@ bundle. An empty result is a success. See `stim guide logs`.
 ```bash
 stim status
 stim status --watch
+stim status --current
 ```
 
 Shows every Stim environment on this machine: worktrees, ports, devices, dev
 servers, builds, leases, capacity and free disk. Each linked worktree shows its
-git state, such as `git: 2 changed, 1 untracked, ahead 3`. `--json` may come
-from stimd's snapshot, whose age is the `ageMs` field; `--fresh` makes stimd
-read the state first. See `stim guide facts status`.
+git state, such as `git: 2 changed, 1 untracked, ahead 3`. The workspace you
+run it from is marked with `*`, and with `current: true` in `--json`.
+`--current` shows only that workspace beside the machine-wide sections, and
+refuses outside a registered workspace. `--json` may come from stimd's
+snapshot, whose age is the `ageMs` field; `--fresh` makes stimd read the state
+first. See `stim guide facts status`.
 
 ### `stats`
 

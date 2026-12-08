@@ -695,7 +695,9 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   daemon.mode (\`guide settings removed\`).
   A working directory with no supported project above it gets the same
   STIM_NO_PROJECT refusal from \`start\`, \`ios\`, \`android\`, \`stop\`,
-  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`. With \`--json\` the { code, message, remedy } object
+  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`, and
+  \`status --current\` also refuses in a project no workspace is registered
+  for. With \`--json\` the { code, message, remedy } object
   is on stdout, except \`logs --json\`, whose stdout stays empty NDJSON; the
   refusal is on stderr. \`stop\` outside a project refuses rather than
   reporting that nothing was running.
