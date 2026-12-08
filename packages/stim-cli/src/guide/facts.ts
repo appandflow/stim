@@ -342,10 +342,9 @@ leased until <time>" for each one.`,
                     true         Metro finished the bundle response, or an app
                                  without Metro (a release build, or a native
                                  Xcode or Gradle app) has a live process; then
-                                 the app stayed alive until its JavaScript
-                                 reported \`Running "<name>"\` (plus half a
-                                 second), or through a three-second stability
-                                 window when it did not.
+                                 the app stayed alive for three seconds after
+                                 its JavaScript reported \`Running "<name>"\`,
+                                 or after the bundle response when it did not.
                                  The command checks process liveness when the
                                  platform exposes it. Errors from that window
                                  are printed even when the app stays alive,
@@ -1617,7 +1616,8 @@ RULES
                     read; never "stopped"
 
   app is absent when the device is not owned or no app id is known: the
-  process was not checked.
+  process was not checked. A hosted iOS record carries the app its session
+  launched, always "unknown".
 
   Each ios and android device record, in every slot, also carries
   appPresence, whether the device lacks the app:
@@ -2103,7 +2103,8 @@ RULES
                 lastPass, running, queued?, deferred?, recent, plan, invalid?, history?, diskPacer? }
     mode is off, report or on. Plan actions start with would-; the records
     of actions taken drop the prefix (clear-outputs, trim-cache, empty-cache,
-    remove-worktree, remove-orphan, unregister-cache).
+    remove-worktree, remove-orphan, unregister-cache). held: why an acting
+    pass kept that action.
     deferred lists the checks host load is holding back, each with the epoch
     milliseconds it was first deferred; it is absent when none is.
     diskPacer: fillMbPerSecond, firstFreeMs (null if unknown), predictive target/times.

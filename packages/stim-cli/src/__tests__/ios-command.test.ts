@@ -3320,6 +3320,16 @@ describe('failure output', () => {
     expect(logs).toEqual([]);
   });
 
+  test('a failed rebuild keeps the bundle id an earlier run recorded when the project cannot name it', async () => {
+    upsertProject(root, { metroPort: 8082, bundleId: 'com.example.app' });
+    const { exitCode } = await run(
+      { json: true },
+      { detectBundleId: () => null, buildIos: async () => makeIosBuildFailure({ code: 'STIM_BUILD_FAILED' }) },
+    );
+    expect(exitCode).toBe(1);
+    expect(getProject(root)?.bundleId).toBe('com.example.app');
+  });
+
   test('a build with no recognizable diagnostic falls back to the transcript tail', async () => {
     reserve();
     const { errs } = await run(
@@ -4963,11 +4973,11 @@ test('a miss against a stored entry says what changed, logs fingerprint_diff and
     },
   );
 
-  expect(errs).toContain(phaseLine('cache', 'miss: ios/ changed'));
+  expect(errs).toContain(phaseLine('cache', 'miss: ios/Podfile.lock changed'));
   const state = readWorkspaceState(root) as { lastIosBuild?: { missReason?: unknown } } | null;
   expect(state?.lastIosBuild?.missReason).toEqual({
     kind: 'changed',
-    summary: 'ios/ changed',
+    summary: 'ios/Podfile.lock changed',
     changes: [{ source: 'ios/Podfile.lock', change: 'changed', category: 'native-dir' }],
     changeCount: 1,
     baseline: { fingerprint: 'oldhash', cacheKey: 'old-key', from: 'workspace' },

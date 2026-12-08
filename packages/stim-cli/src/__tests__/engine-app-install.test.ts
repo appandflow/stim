@@ -668,7 +668,7 @@ describe('verifyLaunch', () => {
   });
 });
 
-describe('verifyLaunch: the stability window ends on evidence that the app JavaScript is running', () => {
+describe('verifyLaunch: the stability window runs 3 s from evidence that the app JavaScript is running', () => {
   const since = 1000;
   const metro = (platform: 'ios' | 'android'): NdjsonRecord[] => [
     { ts: 1500, src: 'metro', platform, event: 'bundle_response_started', requestId: 'a' },
@@ -806,7 +806,41 @@ describe('verifyLaunch: the stability window ends on evidence that the app JavaS
         { ...device('android', 4000, 'Running "main"'), proc: 'ReactNativeJS(1)' },
       ],
     });
-    expect(result).toMatchObject({ verified: true, jsRunning: true, waitedMs: 4000 + 500 - since });
+    expect(result).toMatchObject({ verified: true, jsRunning: true, waitedMs: 4000 + 3000 - since });
+  });
+
+  test('iOS: Running "<app>" ends the window 3 s after it', async () => {
+    const result = await run('ios', { device: [device('ios', 3000, 'Running "main" with {"rootTag":11}')] });
+    expect(result).toMatchObject({ verified: true, jsRunning: true, waitedMs: 3000 + 3000 - since });
+  });
+
+  test('a fatal record 1.5 s after Running fails the launch', async () => {
+    const result = await run('ios', {
+      metro: [...metro('ios'), { ts: 4500, src: 'metro', platform: 'ios', event: 'bundling_error' }],
+      device: [device('ios', 3000, 'Running "main" with {"rootTag":11}')],
+    });
+    expect(result).toMatchObject({ verified: false, fatal: true });
+  });
+
+  test('a first render that throws 1.5 s after Running is reported', async () => {
+    const result = await run('ios', {
+      device: [
+        device('ios', 3000, 'Running "main" with {"rootTag":11}'),
+        { ...device('ios', 4500, 'TypeError: undefined is not a function'), level: 'error' },
+      ],
+    });
+    expect(result.errors).toEqual([expect.objectContaining({ msg: 'TypeError: undefined is not a function' })]);
+  });
+
+  test('a readiness pending inside the window after Running waits for ready', async () => {
+    const result = await run('ios', {
+      device: [
+        device('ios', 3000, 'Running "main" with {"rootTag":11}'),
+        device('ios', 5500, '[stim:readiness] pending'),
+        device('ios', 8000, '[stim:readiness] ready'),
+      ],
+    });
+    expect(result).toMatchObject({ verified: true, readiness: 'ready', waitedMs: 8000 - since });
   });
 });
 

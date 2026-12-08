@@ -84,12 +84,23 @@ export async function xcodeToolchain(sdk: string, context?: StimContext): Promis
       signal?.throwIfAborted();
     }
   };
+  const probes = [
+    probe('xcodebuild', ['-version']),
+    probe('xcodebuild', ['-version', '-sdk', sdk]),
+    probe('xcrun', ['swift', '--version']),
+    probe('xcrun', ['clang', '--version']),
+    probe('xcode-select', ['-p']),
+  ] as const;
+  const settled = await Promise.allSettled(probes);
+  signal?.throwIfAborted();
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  const [xcode, sdkVersion, swift, clang, developer] = await Promise.all(probes);
   const identity = {
-    xcode: await probe('xcodebuild', ['-version']),
-    sdk: await probe('xcodebuild', ['-version', '-sdk', sdk]),
-    swift: await probe('xcrun', ['swift', '--version']),
-    clang: await probe('xcrun', ['clang', '--version']),
-    developer: await probe('xcode-select', ['-p']),
+    xcode,
+    sdk: sdkVersion,
+    swift,
+    clang,
+    developer,
     developerOverride: env.DEVELOPER_DIR ?? '',
     toolchains: env.TOOLCHAINS ?? '',
   };

@@ -1003,7 +1003,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     scopes: MACHINE,
     default: 20,
     env: 'STIM_MAINTENANCE_WORKSPACE_OUTPUTS_MAX_GB',
-    description: 'Workspace build-output cap in GiB; 0 means no cap',
+    description: 'Cap in GiB on the build outputs of all workspaces together; 0 means no cap',
   },
   {
     key: 'maintenance.cargoTargetMaxGb',

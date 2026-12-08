@@ -24,7 +24,7 @@ import { webLogFile } from '../web/state.ts';
 import { getProject } from '../workspace/config.ts';
 import { workspaceLogsDir } from '../workspace/paths.ts';
 import { detectIsExpo, isPackageResolvable } from '../workspace/project-files.ts';
-import { metroPortSetting, SETTING_SHAPE_REMEDY, webSettings } from '../workspace/settings.ts';
+import { metroPortSetting, settingsGuide, webSettings } from '../workspace/settings.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
 import type { WebFailure, WebProject } from './web-project.ts';
 
@@ -114,7 +114,8 @@ export function browserWebProject(root: string): WebProject {
         const web = webSettings(settings);
         const usesMetro = web.url === null || web.url.includes('{port:metro}');
         const pin = usesMetro ? metroPortSetting(settings, context?.env) : null;
-        if (pin?.error) return failure('STIM_BAD_ARG', pin.error, SETTING_SHAPE_REMEDY);
+        if (pin?.error)
+          return failure('STIM_BAD_ARG', pin.error, `Run \`${settingsGuide('metro.port')}\` for the shape it takes.`);
 
         const chrome = findChrome({ env: context?.env });
         if (!chrome)
@@ -161,7 +162,11 @@ export function browserWebProject(root: string): WebProject {
             namedPort: (label) => getNamedPort(root, label),
           });
         } catch (error) {
-          return failure('STIM_BAD_ARG', `web.url: ${(error as Error).message}`, SETTING_SHAPE_REMEDY);
+          return failure(
+            'STIM_BAD_ARG',
+            `web.url: ${(error as Error).message}`,
+            `Run \`${settingsGuide('web.url')}\` for the shape it takes.`,
+          );
         }
         return {
           ok: true,

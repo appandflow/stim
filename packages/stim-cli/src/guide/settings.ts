@@ -100,7 +100,8 @@ credentials are unreadable; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
 command it prints. Each takes --json. \`stim settings set remote.machines\`
 replaces the whole list. When remote.machines is not a list, \`stim remote\` and
-every placement on a remote machine refuse; tell the user to run \`stim settings
+every device placement on a remote machine refuse, and build placement treats
+it as empty; tell the user to run \`stim settings
 set remote.machines '["<machine>"]'\` with their machines, and do not change it
 yourself: \`stim remote add\` refuses the same way until it is a list. Each machine in \`stim remote list --json\` carries
 serverKeyFingerprint (the pinned stim-server key, or null before the first
@@ -148,9 +149,7 @@ they hold: this checkout's last build, then this checkout's dependency install
 or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
 device or app and --remote-build <machine> for the build. A project plugin's
-macOS app always builds and runs here: auto and remote launch it here (or
-refuse with STIM_HOSTING_REFUSED when remote.devicePoolDisabled excludes
-local), and remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
+macOS app always builds here, and --remote places the app like any other. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -790,8 +789,8 @@ a build the manifest declares. \`stim guide api\` has the manifest and the rules
   stim plugin add @stim-cli/plugin-godot
 
 WEB SHARE EXPOSURE
-Three machine settings choose how \`stim share\` is reached; \`guide share\` has the
-reverse proxy setup:
+Three machine settings choose how \`stim share\` is reached; \`guide share proxy\` has
+the reverse proxy setup:
   share.exposure   auto (default), tailscale or proxy. auto uses a Tailscale
                    Funnel route when the tailscale command is installed and
                    logged in, else proxy. proxy never runs tailscale serve or
@@ -1013,7 +1012,9 @@ stim engine use or rollback pins the engine and stops it until stim engine
 update, and it never moves to a build at or below one that crash-looped.
 Three abnormal stimd exits of a build within 10 minutes mark the build bad
 and point the engine back at its previous build (stim engine status shows
-"crash loop in <version>"); the next newer build resumes updates.
+"crash loop in <version>"); the next newer build resumes updates. A staged
+build waits for running work to end; stim engine status names each process
+that holds it and why.
 On and auto also update an installed Stim Host at each stimd start.
   stim settings set engine.autoUpdate on --scope machine
 engine.updateCheckMinutes  default 1440 (a day), at least 15. Minutes between
@@ -1551,8 +1552,6 @@ Android SDK build-tools and refuses without them. Gradle scripts that read a mis
 key or password while configuring fail there. The remote machine's stim-server must have this release's
 Android release support, and it always rebundles the JS of the synced checkout. Any of
 these falls back to a local build unless a machine was named.
-An offload sends tracked and untracked files and the gitignored files the fingerprint
-reads, signing files such as keystores, *.p8, *.p12 and provisioning profiles included.
 An APK built on a remote machine has no asset list, so its JS cannot be swapped: a
 later run with the same fingerprint builds again there.
 Invalid values, unlisted names and unpaired names refuse
@@ -1565,7 +1564,8 @@ and stim android check the machine's toolchain first. A refusal
 starts no local xcodebuild, Gradle or SwiftPM compile.
 A React Native offload sends the tracked and untracked files, and the gitignored
 files the native fingerprint hashes or the Expo config reads, such as .env.local
-and other Expo .env files, secrets included. It also sends the values of the
+and other Expo .env files, keystores, *.p8, *.p12 and provisioning profiles,
+secrets included. It also sends the values of the
 environment variables the build reads from this shell, and every variable when
 project code enumerates process.env, secrets included; only Stim's own secrets,
 toolchain and home paths, Stim settings overrides, and shell-session names stay
@@ -1637,6 +1637,10 @@ repository area. Native Gradle projects keep their existing home.
 When no installed Node fits the pin, the steps run on the worker's node
 and a deps-failed or prebuild-failed reason names the pin and that Node's
 version. A change of the pinned Node's major reinstalls the dependencies.
+A React Native or Expo build keeps the Node on this shell's PATH for its local
+steps. When an installed Node matches the app's pin, found the same way, and
+the PATH Node does not, it prints a build warning naming that Node before
+preparing or compiling here, and continues.
 
 Load per core is the 5-minute load average divided by the CPU count; a machine's
 native builds are its Stim runs in prebuild, pods or compile on that machine, not
@@ -2052,7 +2056,7 @@ config file that is not a valid JSON object. It skips the \`projects\`
 registry, where an entry for a deleted checkout is normal and \`gc\` owns the
 cleanup.
 
-${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET or approve requests; see stim guide settings setup.`,
+${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide settings setup.`,
   sections: {
     ios: {
       summary:

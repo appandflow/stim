@@ -53,7 +53,7 @@ struct BuildMachinesView: View {
         adding = wizard
       }
     }
-    .task { await model.load(checkout: checkout) }
+    .task { await model.load(checkout: checkout, fresh: false) }
     .task { await model.refreshTailnet() }
     .task(id: PollKey(waiting: waiting, checkout: checkout)) {
       while !Task.isCancelled {
@@ -61,7 +61,7 @@ struct BuildMachinesView: View {
         guard !model.isBusy, !Task.isCancelled, model.entries != nil else { continue }
         await model.checkTailscale()
         guard !(model.entries ?? []).isEmpty else { continue }
-        await model.refreshStatuses(checkout: checkout, ask: false)
+        await model.refreshStatuses(checkout: checkout, ask: false, fresh: false)
       }
     }
     .sheet(
@@ -74,7 +74,7 @@ struct BuildMachinesView: View {
           }
         }),
       onDismiss: {
-        Task { await model.load(checkout: checkout) }
+        Task { await model.load(checkout: checkout, fresh: true) }
       }
     ) {
       if let adding { AddMachineSheet(model: adding) }
@@ -149,7 +149,7 @@ struct BuildMachinesView: View {
       working: model.working, progress: model.progress, refreshing: model.isBusy, failure: failure,
       tailscaleRunning: model.tailscaleRunning,
       settingsReadFailure: model.settingsReadFailure,
-      retry: { Task { await model.load(checkout: checkout) } },
+      retry: { Task { await model.load(checkout: checkout, fresh: true) } },
       canAsk: checkout != nil,
       addDisabled: model.working != nil,
       pairingBusy: servers.isPairing,

@@ -254,7 +254,7 @@ export async function pluginCacheIdentity({
 
   const roots = [...new Set([realRoot, resolve(root)])].toSorted((a, b) => b.length - a.length);
   const stim: Record<string, unknown> = {
-    schema: 'stim-plugin-cache-v1',
+    schema: member === 'android.cache' ? 'stim-plugin-cache-v2' : 'stim-plugin-cache-v1',
     plugin: { package: source.package, version: source.version, integrity: source.integrity },
     projectType: source.id,
     build,

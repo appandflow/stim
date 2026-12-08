@@ -64,9 +64,9 @@ scripts are not run and extra executables are not built.
 A folder a project plugin builds for macOS (plugins setting; stim guide api),
 such as a Godot game with the godot plugin on, builds with the plugin's declared
 export instead: stim macos takes the .app it wrote, renames and signs it as
-above and launches it with the same logs and stop. That build and its app always
-run on this Mac with no cache: --remote auto and remote launch here unless
-remote.devicePoolDisabled excludes local; remote-only or a machine name refuses.
+above and launches it with the same logs and stop. It builds here, uncached
+(--remote-build remote-only or a machine refuses); --remote places the app (ON
+ANOTHER MAC), where it runs without its entitlements and hardened runtime.
 
 EACH RUN
 

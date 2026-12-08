@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildAndroidOperation } from '../commands/android/build.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
 import { skippedMissReason } from '../cache/miss-reason.ts';
@@ -37,6 +37,9 @@ let failBuild: boolean;
 let cancelCompile: boolean;
 let cancelMaterialize: boolean;
 let temporaryCopies: string[];
+let preparations: number;
+let events: string[];
+let runsProjectNode: boolean;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'stim-android-build-'));
@@ -46,6 +49,9 @@ beforeEach(() => {
   vi.stubEnv('STIM_BUILD_CACHE', join(scratch, 'cache'));
   writeFileSync(join(root, 'Main.kt'), 'initial source');
   compilations = 0;
+  preparations = 0;
+  events = [];
+  runsProjectNode = false;
   failBuild = false;
   cancelCompile = false;
   cancelMaterialize = false;
@@ -75,7 +81,12 @@ beforeEach(() => {
       return {
         identity: async () => identity,
         cache: () => filesystemBuildCapability(),
-        prepare: async () => {},
+        ...(runsProjectNode ? { runsProjectNode: true as const } : {}),
+        prepare: async (_beforePrepare, beforeProjectNode) => {
+          beforeProjectNode?.();
+          preparations++;
+          events.push('prepare');
+        },
         reconcile: async () => ({ identity, rekeyedBy: [], cacheRefusal: null }),
         validate: async () => identity,
         materialize: async (_key, cached) => {
@@ -127,6 +138,25 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(scratch, { recursive: true, force: true });
+});
+
+test('a local Android build that runs project Node warns before preparing when PATH has another Node than the installed pin', async () => {
+  writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
+  const nvm = join(scratch, 'nvm');
+  mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
+  writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
+  vi.stubEnv('NVM_DIR', nvm);
+  vi.stubEnv('PATH', dirname(process.execPath));
+  runsProjectNode = true;
+  const stderr: string[] = [];
+  const output = (_stream: unknown, text: string) => {
+    stderr.push(text);
+    if (text.includes('on PATH is not Node')) events.push('warning');
+  };
+  await buildAndroidOperation(testContext({ signal: controller.signal, output }), root, { remoteBuild: 'local' });
+  expect([preparations, compilations]).toEqual([1, 1]);
+  expect(stderr.filter((line) => line.includes('is not Node 999.0.0, which .nvmrc 999.0.0 selects'))).toHaveLength(1);
+  expect(events).toEqual(['warning', 'prepare']);
 });
 
 test('a failed compiler releases the build claim so recovery works without stopping the existing runtime', async () => {

@@ -11,7 +11,13 @@ import { withWorkspaceProcessLock, workspaceProcessLockError } from '../engine/w
 import { addSize, formatSize, measureDirectoryAsync, type DirectorySize } from '../fs-util.ts';
 import { projectOutputMembers } from '../integrations/project-outputs.ts';
 import { metroStoreRoot } from '../stimd/metro/metro-store.ts';
-import { deleteCargoTarget, recentTargetUse, removablePaths, type CargoTrimResult } from '../workspace/cargo-target.ts';
+import {
+  deleteCargoTarget,
+  ownerKeep,
+  recentTargetUse,
+  removablePaths,
+  type CargoTrimResult,
+} from '../workspace/cargo-target.ts';
 import { loadConfig, type Config } from '../workspace/config.ts';
 import { realpathAsync } from '../commands/gc/paths.ts';
 import { answered } from '../workspace/bounded-read.ts';
@@ -330,6 +336,7 @@ async function eligible(
     const target = targets.includes(output);
     const recent = target
       ? ((await recentTargetUse(output, await projectOutputMembers(), Date.now(), afterMs, input.operation?.signal)) ??
+        (input.act ? null : await ownerKeep(output)) ??
         (await nothingRemovable(output, plan)))
       : null;
     if (recent) {

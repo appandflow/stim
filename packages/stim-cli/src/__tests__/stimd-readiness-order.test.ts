@@ -159,7 +159,7 @@ test('a launch that stimd never answers ends unverified and closes its readiness
 
 test.each([
   ['no JavaScript start', false],
-  ['an earlier JavaScript start', true],
+  ['a JavaScript start at the bundle response', true],
 ])(
   'coverage proven during a probe that ends past the deadline verifies the launch, read again with %s',
   async (_, running) => {
@@ -172,7 +172,7 @@ test.each([
         running && proven
           ? [
               {
-                ts: since + 1000,
+                ts: since + 400,
                 src: 'device',
                 platform: 'ios',
                 level: 'info',
@@ -199,3 +199,168 @@ test.each([
     expect(result).toMatchObject({ verified: true, ...(running ? { jsRunning: true } : {}) });
   },
 );
+
+test('a window that closes past the bundle timeout still waits for device log coverage', async () => {
+  mock.onWrite = (_request, reply) =>
+    void setTimeout(() => reply({ op: 'readiness.changed', revision: 1, coverage: 'covered' }), 100);
+  const wait = await readinessWait();
+  const { verifyLaunch } = await import('../engine/launch-verify.ts');
+  const since = Date.now();
+  const delivery = { src: 'metro', platform: 'ios', requestId: 'r1' };
+  const metro = [
+    { ...delivery, ts: since + 15_800, event: 'bundle_response_started' },
+    { ...delivery, ts: since + 16_000, event: 'bundle_response_finished', statusCode: 200 },
+  ];
+  const device: NdjsonRecord[] = [
+    { ts: since + 17_500, src: 'device', platform: 'ios', level: 'info', streamId: 'stream', msg: 'Running "main"' },
+  ];
+  const verification = verifyLaunch({
+    since,
+    platform: 'ios',
+    metroPort: 8081,
+    requireBundleResponse: true,
+    readRecords: () => metro.filter((record) => record.ts <= Date.now()),
+    readDeviceRecords: () => device.filter((record) => Number(record.ts) <= Date.now()),
+    readClientRecords: () => [],
+    deviceStreamId: 'stream',
+    processAlive: async () => true,
+    sleep: wait,
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(await verification).toMatchObject({ verified: true, jsRunning: true });
+});
+
+test('device log coverage after a Running window gets at least the time it had before the longer window', async () => {
+  mock.onWrite = (_request, reply) =>
+    void setTimeout(() => reply({ op: 'readiness.changed', revision: 1, coverage: 'covered' }), 3500);
+  const wait = await readinessWait();
+  const { verifyLaunch } = await import('../engine/launch-verify.ts');
+  const since = Date.now();
+  const delivery = { src: 'metro', platform: 'ios', requestId: 'r1' };
+  const metro = [
+    { ...delivery, ts: since + 13_800, event: 'bundle_response_started' },
+    { ...delivery, ts: since + 14_000, event: 'bundle_response_finished', statusCode: 200 },
+  ];
+  const device: NdjsonRecord[] = [
+    { ts: since + 15_000, src: 'device', platform: 'ios', level: 'info', streamId: 'stream', msg: 'Running "main"' },
+  ];
+  const verification = verifyLaunch({
+    since,
+    platform: 'ios',
+    metroPort: 8081,
+    requireBundleResponse: true,
+    readRecords: () => metro.filter((record) => record.ts <= Date.now()),
+    readDeviceRecords: () => device.filter((record) => Number(record.ts) <= Date.now()),
+    readClientRecords: () => [],
+    deviceStreamId: 'stream',
+    processAlive: async () => true,
+    sleep: wait,
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(await verification).toMatchObject({ verified: true, jsRunning: true });
+});
+
+describe('device log coverage gets its own budget after a Running line or a pending', () => {
+  function stimdReplays(latency: number) {
+    const replays: Array<{ startedAt: number; doneAt: number }> = [];
+    mock.onWrite = (request, reply) => {
+      const { through, checkCoverage, timeoutMs } = request.params;
+      const now = Date.now();
+      let current = replays.at(-1);
+      if (!current || (current.doneAt <= now && current.startedAt < through)) {
+        current = { startedAt: now, doneAt: now + latency };
+        replays.push(current);
+      }
+      const replay = current;
+      const status = () => (Date.now() >= replay.doneAt && replay.startedAt >= through ? 'covered' : 'pending');
+      const answer = () =>
+        reply({
+          op: 'readiness.changed',
+          revision: replays.filter((entry) => entry.doneAt <= Date.now()).length,
+          coverage: status(),
+        });
+      if (checkCoverage && Date.now() >= replay.doneAt) return answer();
+      setTimeout(answer, checkCoverage ? Math.min(timeoutMs, replay.doneAt - now) : timeoutMs);
+    };
+    return (ts: number) => replays.some((entry) => entry.startedAt >= ts && entry.doneAt <= Date.now());
+  }
+
+  async function launch(options: {
+    bundleAt: number;
+    latency: number;
+    live?: Array<[number, string]>;
+    history?: Array<[number, string]>;
+  }) {
+    const replayed = stimdReplays(options.latency);
+    const wait = await readinessWait();
+    const { verifyLaunch } = await import('../engine/launch-verify.ts');
+    const since = Date.now();
+    const delivery = { src: 'metro', platform: 'ios', requestId: 'r1' };
+    const metro = [
+      { ...delivery, ts: since + options.bundleAt - 200, event: 'bundle_response_started' },
+      { ...delivery, ts: since + options.bundleAt, event: 'bundle_response_finished', statusCode: 200 },
+    ];
+    const record = ([at, msg]: [number, string]): NdjsonRecord => ({
+      ts: since + at,
+      src: 'device',
+      platform: 'ios',
+      level: 'info',
+      streamId: 'stream',
+      msg,
+    });
+    const live = (options.live ?? []).map(record);
+    const history = (options.history ?? []).map(record);
+    const verification = verifyLaunch({
+      since,
+      platform: 'ios',
+      metroPort: 8081,
+      requireBundleResponse: true,
+      readRecords: () => metro.filter((entry) => entry.ts <= Date.now()),
+      readDeviceRecords: () => [
+        ...live.filter((entry) => Number(entry.ts) <= Date.now()),
+        ...history.filter((entry) => replayed(Number(entry.ts))),
+      ],
+      readClientRecords: () => [],
+      deviceStreamId: 'stream',
+      processAlive: async () => true,
+      sleep: wait,
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    return await verification;
+  }
+
+  test('a Running line only a slow history replay finds still verifies after a second replay', async () => {
+    const result = await launch({ bundleAt: 10_000, latency: 6000, history: [[11_000, 'Running "main"']] });
+    expect(result).toMatchObject({ verified: true, jsRunning: true });
+  });
+
+  test('a pending after the old window end and a ready at 29.8 s verify as ready', async () => {
+    const result = await launch({
+      bundleAt: 400,
+      latency: 500,
+      live: [
+        [1400, 'Running "main"'],
+        [3900, '[stim:readiness] pending'],
+        [30_200, '[stim:readiness] ready'],
+      ],
+    });
+    expect(result).toMatchObject({ verified: true, readiness: 'ready' });
+  });
+
+  test('a pending with a ready near the 30 s cutoff verifies as ready', async () => {
+    const result = await launch({
+      bundleAt: 400,
+      latency: 500,
+      live: [
+        [1000, '[stim:readiness] pending'],
+        [30_200, '[stim:readiness] ready'],
+      ],
+    });
+    expect(result).toMatchObject({ verified: true, readiness: 'ready' });
+  });
+
+  test('a pending that never reports ready verifies with readiness timed out', async () => {
+    const result = await launch({ bundleAt: 400, latency: 100, live: [[1000, '[stim:readiness] pending']] });
+    expect(result).toMatchObject({ verified: true, readiness: 'timed-out' });
+  });
+});

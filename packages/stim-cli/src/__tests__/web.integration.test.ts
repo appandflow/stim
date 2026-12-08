@@ -12,7 +12,7 @@ import type { CdpEvent } from '../web/cdp.ts';
 import { getExecutor, resetExecutor, setExecutor, type Executor } from '../exec.ts';
 import { makeExecutor } from './_factories.ts';
 import { detachedHelper } from './_detached-helper.ts';
-import { SETTING_SHAPE_REMEDY } from '../workspace/settings.ts';
+import { settingsGuide } from '../workspace/settings.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -109,7 +109,10 @@ describe('web Metro pin', () => {
 
     const result = await runWeb({ root, headed: false, note: () => {} });
 
-    expect(result).toMatchObject({ ok: false, error: { code: 'STIM_BAD_ARG', remedy: SETTING_SHAPE_REMEDY } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'STIM_BAD_ARG', remedy: `Run \`${settingsGuide('metro.port')}\` for the shape it takes.` },
+    });
     expect(chrome).not.toHaveBeenCalled();
     expect(getProject(root)?.metroPort).toBe(null);
   });

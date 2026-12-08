@@ -389,7 +389,7 @@ an empty folder Stim owns, then re-identifies (<CFBundleIdentifier>.stim.<hash>)
 signs ad hoc with the export's entitlements and launches it. Optional
 resources ({ "<name>": "<text>" }, at most 4) go into Contents/Resources
 before signing, {bundleId} replaced. release is checked, not built. No
-cache or offload; --remote remote-only or a machine name refuses.
+cache or offload; --remote places the app like a Swift package's.
 Package.swift in the folder keeps its Swift build.
 
 kinds.project 2 adds an iOS target built by the plugin's module:
