@@ -582,8 +582,8 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   times out under that pressure and the process this run started is still
   alive, Stim retries the WAIT once for up to 240 seconds more on the same
   serial; it never starts a second emulator. The initial wait is 240
-  seconds for a new or an existing emulator. There is no extra wait for
-  normal or unavailable pressure, a process that exited,
+  seconds, 20 minutes on Windows, for a new or an existing emulator. There
+  is no extra wait for normal or unavailable pressure, a process that exited,
   or a process whose liveness this run cannot check. adb probes are bounded;
   final diagnostic queries share a separate budget of up to five seconds.
   A timeout remedy reports observed pressure and the running owned-device
