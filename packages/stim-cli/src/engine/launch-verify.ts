@@ -27,6 +27,7 @@ export type VerifyLaunchResult = {
 };
 
 export const RELEASE_VERIFY_WAIT_MS = 1000;
+export const ANDROID_PROCESS_APPEAR_MS = 10_000;
 
 export type ReleaseVerifyResult = {
   verified: boolean;
@@ -72,12 +73,19 @@ export async function verifyAndroidReleaseLaunch({
   const e = exec || getExecutor();
   const startedAt = now();
   await sleep(Math.max(0, waitMs));
-  const running = await androidAppProcess(serial, packageName, { exec: e });
-  const waitedMs = now() - startedAt;
-  if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
-  return running.state === 'running'
-    ? { verified: true, waitedMs, pid: running.pid }
-    : { verified: false, reason: 'exited', waitedMs, pid: null };
+  let seenLate = false;
+  for (let firstProbe = true; ; firstProbe = false) {
+    const running = await androidAppProcess(serial, packageName, { exec: e });
+    const waitedMs = now() - startedAt;
+    if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
+    if (running.state === 'running') {
+      if (firstProbe || seenLate) return { verified: true, waitedMs, pid: running.pid };
+      seenLate = true;
+    } else if (seenLate || waitedMs >= ANDROID_PROCESS_APPEAR_MS) {
+      return { verified: false, reason: 'exited', waitedMs, pid: null };
+    }
+    await sleep(VERIFY_POLL_MS);
+  }
 }
 
 function isProcessAlive(pid: number): boolean {

@@ -22,6 +22,7 @@ import {
   clearOtherUserApps,
 } from '../engine/app-install.ts';
 import {
+  ANDROID_PROCESS_APPEAR_MS,
   MANIFEST_GRACE_MS,
   VERIFY_TIMEOUT_MS,
   isBundleProof,
@@ -1249,6 +1250,36 @@ describe('the android release process proof', () => {
     });
     expect(result.verified).toBe(true);
     expect(result.pid).toBe(4242);
+  });
+
+  test.each([
+    {
+      name: 'a process that appears after the first probe and stays is alive',
+      pidof: ['', '', '2776'],
+      expected: { verified: true, pid: 2776, waitedMs: 2500 },
+    },
+    {
+      name: 'a process that appears after the first probe and then goes is exited',
+      pidof: ['', '2776', ''],
+      expected: { verified: false, reason: 'exited', waitedMs: 2000 },
+    },
+    {
+      name: 'no process by the deadline is exited',
+      pidof: [''],
+      expected: { verified: false, reason: 'exited', waitedMs: ANDROID_PROCESS_APPEAR_MS },
+    },
+  ])('$name', async ({ pidof, expected }) => {
+    let clock = 0;
+    const result = await verifyAndroidReleaseLaunch({
+      serial: 'emulator-5584',
+      packageName: 'com.example.app',
+      exec: recordingExec({ outputs: { pidof, 'ps -A': 'USER PID\n' } }),
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    expect(result).toMatchObject(expected);
   });
 
   test('a failed process probe is unverified without claiming the app exited', async () => {
