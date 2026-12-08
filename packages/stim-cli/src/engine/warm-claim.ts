@@ -116,7 +116,7 @@ function asHolder(holder: ClaimHolder): WarmClaimHolder {
 function waitingLine(holder: WarmClaimHolder, elapsedMs: number): string {
   return phaseLine(
     'lock',
-    `waiting ${formatElapsed(elapsedMs)} for ${holderName(holder)} (pid ${holder.pid}) -- stim guide lifecycle options`,
+    `waiting ${formatElapsed(elapsedMs)} for ${holderName(holder)} (pid ${holder.pid}) -- stim guide lifecycle worktrees`,
   );
 }
 
@@ -125,14 +125,14 @@ export function warmClaimAcquiredLine(wait: WarmClaimWait, detail = ''): string 
   if (!wait.holder || wait.waitedMs < 1000) return phaseLine('lock', acquired);
   return phaseLine(
     'lock',
-    `${acquired} (waited ${formatElapsed(wait.waitedMs)} for ${holderName(wait.holder)} pid ${wait.holder.pid}) -- stim guide lifecycle options`,
+    `${acquired} (waited ${formatElapsed(wait.waitedMs)} for ${holderName(wait.holder)} pid ${wait.holder.pid}) -- stim guide lifecycle worktrees`,
   );
 }
 
 function installerWaitingLine(pid: number, elapsedMs: number): string {
   return phaseLine(
     'lock',
-    `waiting on the install this refresh spawned (pid ${pid}, ${formatElapsed(elapsedMs)} elapsed) -- stim guide lifecycle options`,
+    `waiting on the install this refresh spawned (pid ${pid}, ${formatElapsed(elapsedMs)} elapsed) -- stim guide lifecycle worktrees`,
   );
 }
 

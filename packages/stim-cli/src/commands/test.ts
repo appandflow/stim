@@ -23,6 +23,7 @@ import {
 import {
   configuredWorkers,
   packageScripts,
+  bunLockfileOnly,
   packageManagerFor,
   planTestRun,
   testScriptFor,
@@ -75,7 +76,7 @@ async function remotePlacement(
       refused: refusal(
         context,
         'STIM_BAD_ARG',
-        `${source} ${value} is not a placement: it takes local, auto, remote, remote-only or a remote machine name from remote.machines; tests have no eas or proxy backend.`,
+        `${source} ${value} is not a placement: it takes local, auto, remote, remote-only or a paired machine's name; tests have no eas or proxy backend.`,
         source === '--remote' ? 'stim test --remote local' : 'stim settings unset test.remote',
       ),
     };
@@ -363,7 +364,7 @@ async function runTest(
     source,
     nested,
     services: root !== null && Object.keys(serviceRecords(root)).length > 0,
-    bun: manager === 'bun',
+    bun: () => manager === 'bun' || bunLockfileOnly(dir),
     saturation: placementWord(selected) === 'auto' ? testSaturation() : null,
   });
   if (placement.where === 'refused')
@@ -500,7 +501,7 @@ const test: Op = defineOp({
     remote: {
       flags: '--remote <placement>',
       description:
-        'run it here (local), on the machine a placement word chooses (auto, the default: a paired machine that approved test runs when this one is loaded; remote; remote-only), or on one approved remote machine from remote.machines; overrides test.remote. A remote run syncs the repository, installs its dependencies there, and relays the output and exit status.',
+        'run it here (local), on the machine a placement word chooses (auto, the default: a paired machine that approved test runs when this one is loaded; remote; remote-only), or on one paired machine that approved test runs, by name; overrides test.remote. A remote run syncs the repository, installs its dependencies there, and relays the output and exit status.',
     },
   },
   run: async ({ args, options, beforeDash }) => {

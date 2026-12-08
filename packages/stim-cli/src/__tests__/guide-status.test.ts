@@ -266,6 +266,45 @@ test.each<[string, string, unknown, RegExp, boolean]>([
   },
 );
 
+test('an engine pinned to a checkout by stim engine use gets one pin line instead of the npm update hint, without the update command when update checks are off', async () => {
+  mkdirSync(join(home, 'engine'));
+  const pinReason = 'set by stim engine use /src/stim/packages/stim-cli';
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa', pinned: true, pinReason }),
+  );
+  const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
+  expect(status).toContain(`The engine is pinned at 2.4.0 (${pinReason}); stim engine update resumes latest updates.`);
+  expect(status).not.toContain('is available');
+
+  const quiet = await guideStatus({
+    projectRoot: null,
+    running: '2.4.0',
+    now: NOW,
+    fetch: fakeFetch('2.5.0').fetch,
+    env: { ...process.env, STIM_NO_UPDATE_CHECK: '1' },
+  });
+  expect(quiet).toContain(`The engine is pinned at 2.4.0 (${pinReason}).`);
+  expect(quiet).not.toContain('stim engine update');
+});
+
+test('an engine pinned to a version by stim engine use keeps the npm update hint', async () => {
+  mkdirSync(join(home, 'engine'));
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({
+      format: 1,
+      version: '2.4.0',
+      dir: 'aaaaaaaaaaaa',
+      pinned: true,
+      pinReason: 'set by stim engine use 2.4.0',
+    }),
+  );
+  const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
+  expect(status).toContain('stim 2.5.0 is available on public npm');
+  expect(status).not.toContain('The engine is pinned');
+});
+
 test('a next engine discovers and caches a same-major release for offline engine status', async () => {
   const running = '2.2.0-rc.1';
   const next = '2.2.0-rc.2';

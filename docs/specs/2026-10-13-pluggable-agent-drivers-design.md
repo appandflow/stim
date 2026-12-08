@@ -132,57 +132,75 @@ for an unknown name before.
 
 ## Argent
 
-Argent (`@swmansion/argent`, software-mansion/argent, version 0.28.0 at the
-time of writing) fits the transport half of the contract: its tool-server is
-an HTTP daemon with bearer-token authentication, `ARGENT_PORT=0` picks a free
-port and prints it, and its clients reach a remote tool-server through
-`ARGENT_TOOLS_URL` and `ARGENT_AUTH_TOKEN`, keeping a path prefix. It does not
-fit the confinement half, and it is not shipped:
+Argent (`@swmansion/argent`, software-mansion/argent; written against 0.28.0,
+facts below rechecked against 0.37.2) fits the transport half of the contract:
+its tool-server is an HTTP daemon with bearer-token authentication,
+`ARGENT_PORT=0` picks a free port and prints it, and its clients reach a remote
+tool-server through `ARGENT_TOOLS_URL` and `ARGENT_AUTH_TOKEN`, keeping a path
+prefix. It does not fit the confinement half, and it is not shipped:
 
-- The tool-server has no daemon-side policy: no lease, device allowlist or
-  command allowlist. `list-devices`, `boot-device`, `stop-all-simulator-servers`,
-  `update-argent`, `stop-metro`, `/upload` and the debugger tools, which take a
-  loopback Metro port, reach the whole hosting Mac. Confinement would rest
-  entirely on Stim rewriting per-tool bodies.
-- On start and every 10 seconds after, the tool-server enumerates every booted
-  simulator in the default device set and sets `DYLD_INSERT_LIBRARIES` in each
-  simulator's launchd to its native devtools libraries
-  (`tool-server/src/utils/simulator-watcher.ts`, `utils/ios-host.ts`). Stim keeps
-  its simulators in the default set, so starting Argent for one hosted session
-  would modify every other booted simulator on the Mac, including other
-  clients' hosted simulators and the person's own. No setting turns the watcher
-  off, and it runs for an Android-only session too. The one exception is a
-  simulator that a device provider descriptor in `~/.argent/providers/` claims
-  without granting `native-devtools`; Argent may still inject before it reads a
-  new descriptor, and a descriptor cannot cover simulators Stim does not know
-  about.
-- It has no backend for native macOS apps.
+- The tool-server has no daemon-side policy Stim can grant: no lease, device
+  allowlist or command allowlist. `list-devices`, `boot-device`,
+  `stop-all-simulator-servers`, `update-argent`, `stop-metro`, `/upload` and the
+  debugger tools, which take a loopback Metro port, reach the whole hosting
+  Mac. Confinement would rest entirely on Stim rewriting per-tool bodies. Since
+  0.36.0 a call that sends a session (`ARGENT_SESSION`, or the MCP
+  connection's) claims, in the tool-server's memory, the devices it names or
+  picks, and another session's call on a claimed device is refused. A claim
+  lapses about 60 seconds after its session's last call, or sooner when the
+  session releases it (Argent's `docs/reference/tools.mdx` has the full
+  lifecycle). A call without a session is never refused.
+- Since 0.36.0 the tool-server sets `DYLD_INSERT_LIBRARIES` in a simulator's
+  launchd only once a tool call targets that simulator, and its 10-second poll
+  re-arms that simulator after a reboot or failure
+  (`tool-server/src/utils/simulator-watcher.ts`, `utils/ios-host.ts`).
+  `ARGENT_SIMULATOR_WATCH_UDIDS`, a comma-separated list, limits which
+  simulators the watcher arms; an empty value arms none. It filters only the
+  watcher: a tool that starts native devtools itself is not subject to it. A
+  hosted session's tool-server leaves other simulators alone until a call
+  reaches one, and a call can name any simulator, or let a tool such as
+  `e2e-execute` pick a booted one. The exception is a simulator that a device
+  provider descriptor in `<argent-home>/providers/` claims without granting
+  `native-devtools`: Argent then refuses tools that need it, though it may
+  still inject before it reads a new descriptor, and a descriptor cannot cover
+  simulators Stim does not know about.
+- Since 0.36.0 tool-servers are separate per Argent home, `ARGENT_HOME_DIR`
+  (default `~/.argent`), and per install within a home.
 
-Argent's only after-the-fact record of what its tools did is the tool-server
-event log (software-mansion/argent#367, unchanged through 0.28.0). Stim does
-not read it, for `stim logs --source agent` or for hosted archives:
+Since 0.33 Argent also drives native macOS apps, on by default.
+
+The tool-server event log (software-mansion/argent#367) keeps the same record
+shape through 0.37.2; its files moved into the Argent home. Stim does not read
+it, for `stim logs --source agent` or for hosted
+archives:
 
 - It is off by default. The `tool-server-event-log` flag turns it on only from
-  `~/.argent/flags.json` or the project's `.argent/flags.json`, read when the
+  `<argent-home>/flags.json` or the project's `.argent/flags.json`, read when the
   tool-server starts; no environment variable enables it, so Stim would have to
   write Argent's configuration. `ARGENT_EVENT_LOG` only moves the file from
-  `~/.argent/tool-server-events.jsonl`.
+  `<argent-home>/tool-server-events.jsonl`.
 - The tool-server truncates the file each time it starts, so earlier actions
   are gone after a restart.
 - Its `tool.invoked`, `tool.completed` and `tool.failed` records carry `time`,
   `toolId`, `toolInvocationId`, the tool's display message in `msg`, `durationMs`
   and, on failure, `failureSignal`, but no device, platform or caller. One
-  tool-server serves every device and workspace on the Mac, so a record cannot
-  be attributed to a workspace's device or slot.
+  tool-server serves every device and workspace that use its install and home,
+  so a record cannot be attributed to a workspace's device or slot. Tool-servers
+  that share a home also share the default file, and each truncates it when it
+  starts.
 - The record shape is not documented beyond "lifecycle events", and the file
   carries no schema version besides Bunyan's `v: 0`.
 
-With those, an agent action maps as `time` to `ts`, the matching
-`tool.invoked` time to `startedAt`, `toolId` to `command`, the completion or
-failure `msg` to `msg`, and `tool.failed` to a failed action. A reader needs
-Argent to record the device id and platform on each tool record, carry a schema
-version, keep earlier records across restarts or write one file per
-tool-server run, and accept the flag from the environment.
+Argent's MCP server keeps a second record, the call log: `mcp-calls.log` in
+the Argent home, or the file `ARGENT_MCP_LOG` names in the MCP server's
+environment. It is on by default, readable only by its owner, and moves to
+`mcp-calls.log.1` at 10 MiB. Each `tool_called` record carries `ts`, `name` and
+the call's `args`, whose `udid` or `device_id` names the device for most
+tools (a tool that picks a device itself names none); each
+`tool_result` carries `ts`, `name`, `durationMs`, `isError` and the result or
+error, but not the arguments. It records MCP calls only, not `argent run` or
+SDK calls, and no record carries a session, process or call id, so a result
+matches its call only heuristically, by tool name and start time.
 
 An Argent driver needs a tool-server mode that serves one device and leaves
 other simulators untouched, and preferably a daemon policy like
