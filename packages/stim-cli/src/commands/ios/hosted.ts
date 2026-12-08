@@ -6,7 +6,7 @@ import type { PreparedIosArtifact } from './artifact.ts';
 import { reportIosResult, type ReportIosResultArgs } from './result.ts';
 import type { FailArgs } from './types.ts';
 import type { BuildPhase, BuildProgress } from '../../engine/build-progress.ts';
-import { verifyIosMetroRun, type IosRunCompletion } from './launch.ts';
+import { launchFatalReason, verifyIosMetroRun, type IosRunCompletion } from './launch.ts';
 import { LAUNCH_BUNDLING, LAUNCH_FATAL } from '../../engine/launch-verify.ts';
 import { launchOutcomeRecord } from '../native-runtime.ts';
 import type { StimContext } from '@stim-cli/core';
@@ -172,8 +172,14 @@ export async function finishHostedIosRun({
     if (verification.state === LAUNCH_FATAL)
       return fail({
         code: 'STIM_LAUNCH_FAILED',
-        message: 'The app failed its launch readiness check.',
-        remedy: `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
+        ...(await launchFatalReason({
+          noSceneLifecycle: verification.noSceneLifecycle,
+          d,
+          physical: false,
+          remoteDevice: true,
+          operation,
+          logsDir,
+        })),
         logPath: logsDir,
       });
     launched = verification.state === true ? true : verification.state === LAUNCH_BUNDLING ? 'bundling' : 'unverified';

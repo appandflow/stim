@@ -2037,6 +2037,114 @@ describe('a cached app that cannot bind its own frameworks', () => {
   });
 });
 
+describe('an app that iOS 27 stops for not adopting UIScene', () => {
+  const sceneTrap = {
+    src: 'device',
+    level: 'fatal',
+    event: 'native_crash',
+    msg: 'Native crash: EXC_BREAKPOINT / SIGTRAP',
+    stack: [
+      { file: 'UIKitCore', fn: '___UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption_block_invoke + 712' },
+    ],
+  };
+
+  const IOS_27 = {
+    identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+    name: 'iOS 27.0',
+    version: '27.0',
+    supportedDeviceTypes: [],
+  };
+
+  async function launchWithCrash(crash: NdjsonRecord, overrides: LooseDeps = {}) {
+    reserve();
+    const read = vi.spyOn(crashDiagnostics, 'captureNativeCrashes').mockResolvedValue([crash]);
+    try {
+      return await run(
+        { json: true },
+        {
+          verifyLaunch: async () => ({
+            verified: false,
+            fatal: true,
+            processAlive: false,
+            waitedMs: 1000,
+            errors: [crash],
+          }),
+          ...overrides,
+        },
+      );
+    } finally {
+      read.mockRestore();
+    }
+  }
+
+  test('names the cause and an older installed runtime instead of fixing the crash', async () => {
+    const { logs, errs, exitCode } = await launchWithCrash(sceneTrap, {
+      listIosRuntimes: () => [...RUNTIMES, IOS_27],
+    });
+    expect(exitCode).toBe(1);
+    const failure = parseFirst(logs);
+    expect(failure.code).toBe('STIM_LAUNCH_FAILED');
+    expect(failure.message).toContain('UIScene');
+    expect(failure.remedy).toContain(
+      'stim ios --remote local --runtime 26.5 --device-type "iPhone 17 Pro" --slot ios26-5',
+    );
+    expect(failure.remedy).not.toContain('27.0');
+    expect(errs.join('\n')).not.toContain('Fix the crash');
+  });
+
+  test('without an older runtime it names the runtime install', async () => {
+    const { logs } = await launchWithCrash(sceneTrap, {
+      listIosRuntimes: () => [IOS_27],
+    });
+    expect(parseFirst(logs).remedy).toContain('--install-runtime');
+  });
+
+  test('a native app with no process probe or crash report is recognized by the error UIKit logs', async () => {
+    reserve();
+    const dir = workspaceLogsDir(root);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'device.ndjson'),
+      `${JSON.stringify({
+        ts: Date.now() + 60_000,
+        src: 'device',
+        level: 'error',
+        msg: 'failure in void _UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption(void)_block_invoke (UIApplication_RuntimeIssues.m:106) : Application failed to launch: UIScene life cycle is required for apps built with this SDK.',
+      })}\n`,
+    );
+    const { logs, errs, exitCode } = await run(
+      { configuration: 'Debug', json: true },
+      {
+        runtimePlan: iosProcessRuntime(async () => ({ ok: true, prepared: { metroPort: null } })),
+        verifyReleaseLaunch: async () => ({ verified: false, reason: 'no-pid', waitedMs: 0 }),
+      },
+    );
+    expect(exitCode).toBe(1);
+    expect(parseFirst(logs).message).toContain('UIScene');
+    expect(errs.join('\n')).not.toContain('readiness was not established');
+  });
+
+  test('a launch that simctl itself reports as rejected by UIKit gets the same remedy', async () => {
+    const { logs, exitCode } = await launchWithCrash(
+      { src: 'device', level: 'fatal', event: 'native_crash', msg: 'Native crash' },
+      {
+        launchIosApp: () => ({
+          failed: true,
+          reason: 'Application failed to launch: UIScene life cycle is required for apps built with this SDK.',
+        }),
+      },
+    );
+    expect(exitCode).toBe(1);
+    expect(parseFirst(logs).remedy).toContain('--runtime');
+  });
+
+  test('another native crash keeps the generic remedy', async () => {
+    const { logs, errs } = await launchWithCrash({ ...sceneTrap, stack: [{ file: 'App', fn: 'main' }] });
+    expect(parseFirst(logs).message).toBe('The app failed its launch readiness check.');
+    expect(errs.join('\n')).toContain('Fix the crash');
+  });
+});
+
 describe('the cache', () => {
   test('a hit skips prebuild, pods AND xcodebuild entirely', async () => {
     reserve();
@@ -3211,6 +3319,57 @@ describe('pods', () => {
       },
     );
     expect(calls.order.includes('runPodInstall')).toBeTruthy();
+  });
+
+  test('autolinked native modules that changed since a cache hit or the last pod install are installed, and only then (#7076)', async () => {
+    reserve();
+    const autolinked = (rn: string): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [
+            { name: 'autolinking:expo', kind: 'autolinking', hash: 'e'.repeat(64) },
+            { name: 'autolinking:rn', kind: 'autolinking', hash: rn.repeat(64) },
+          ],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+    });
+    const hit = async (rn: string) => {
+      const { calls } = await run(
+        {},
+        { ...autolinked(rn), resolveBuild: () => join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app') },
+      );
+      expect(calls.order).not.toContain('buildIos');
+      expect(calls.order).not.toContain('runPodInstall');
+    };
+    await hit('a');
+    expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    await hit('b');
+    const added = await run({}, autolinked('b'));
+    expect(added.calls.order.indexOf('runPodInstall')).toBeGreaterThan(-1);
+    expect(added.calls.order.indexOf('runPodInstall')).toBeLessThan(added.calls.order.indexOf('buildIos'));
+    expect(added.stderr).toMatch(
+      /^ {2}pods +autolinked native modules changed since the last pod install -> installed/m,
+    );
+    expect((await run({}, autolinked('b'))).calls.order).not.toContain('runPodInstall');
+  });
+
+  test('pods installed after a prebuild record the autolinking rows the prebuild left (#7076)', async () => {
+    reserve();
+    let rows = 'a';
+    const withPrebuild = (plan: 'regenerate' | 'none'): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [{ name: 'autolinking:rn', kind: 'autolinking', hash: rows.repeat(64) }],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+      planPrebuild: () => plan,
+      runPrebuild: async () => {
+        rows = 'b';
+        return { ok: true, durationMs: 1 };
+      },
+    });
+    expect((await run({}, withPrebuild('regenerate'))).calls.order).toContain('runPodInstall');
+    expect((await run({}, withPrebuild('none'))).calls.order).not.toContain('runPodInstall');
   });
 
   test('a machine without Xcode leaves pod install to the Mac that builds', async () => {
