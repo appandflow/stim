@@ -384,9 +384,9 @@ uses the shared compilation cache when the toolchain and settings support it.
 choosing a device.
 
 Inputs whose complete build closure cannot be established build locally with
-artifact caching skipped. This includes project.xcproj projects, shell build phases, custom build rules,
-C-family header graphs, Swift package graphs and unresolved external input
-paths or compiler overrides. The miss reason explains the exclusion. --plan
+artifact caching skipped. This includes project.xcproj projects, shell build
+phases, custom build rules, C-family header graphs, Swift package graphs and
+unresolved external input paths or compiler overrides. The miss reason explains the exclusion. --plan
 refuses such a prediction; omit --plan to prepare and build the app.
 
 A compatible approved remote Mac can compile a native Xcode app with

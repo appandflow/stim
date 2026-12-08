@@ -351,6 +351,8 @@ function jsonProject(document = ''): string {
       "product-type": "application",
       "build-settings": {
         "PRODUCT_BUNDLE_IDENTIFIER": "org.example.Native",
+        "SWIFT_VERSION[config=Debug]": "5.0",
+        "SWIFT_VERSION": "6.0",
         "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
         "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O", /* per configuration */
       },
@@ -370,7 +372,11 @@ test('a project.xcproj project selects its scheme, configurations, settings, xcc
   expect(projectRegistry.projectProblem(root, 'ios')).toBeNull();
   const selection = selectNativeXcodeProject(root);
   expect(selection).toMatchObject({ scheme: 'Native', targetId: 'APP', targetName: 'Native', platform: 'ios' });
-  expect(selection.settings).toMatchObject({ SDKROOT: 'iphoneos', SWIFT_OPTIMIZATION_LEVEL: '-Onone' });
+  expect(selection.settings).toMatchObject({
+    SDKROOT: 'iphoneos',
+    SWIFT_OPTIMIZATION_LEVEL: '-Onone',
+    SWIFT_VERSION: '6.0',
+  });
   expect(nativeXcodeHasPackages(selection)).toBe(true);
   expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
   expect(await fingerprint()).toMatchObject({ cacheIneligible: expect.stringContaining('project.xcproj') });
@@ -395,7 +401,7 @@ test.each([
     label: 'an unknown required capability',
     setup: () => jsonProject('{ "required-capabilities": ["glow in the dark files"], "files": [] }'),
     message: 'requires glow in the dark files',
-    remedy: /cannot build the project/,
+    remedy: /cannot read this project format/,
     unsupported: true,
   },
 ])('$label refuses with its remedy, and only an unsupported format is not a doctor fix', (row) => {

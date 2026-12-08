@@ -232,7 +232,8 @@ and cannot tell application schemes from package schemes. Its reader accepts
 what Xcode writes (JSON with trailing commas and comments) and translates the
 document into the same object graph as a `project.pbxproj`, so selection,
 platform, configurations and Swift package detection are shared. Per-configuration
-build settings are the flat settings split by their `[config=Name]` condition.
+build settings are the flat settings split by their `[config=Name]` condition;
+as in xcodebuild, a key without that condition wins over the same key with it.
 
 A bundle with both files refuses, as Xcode does. A `project.xcproj` that lists
 `required-capabilities` refuses as a format this Stim version does not read;

@@ -70,7 +70,6 @@ function text(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-/** A decoded string in the raw form the pbxproj reader keeps, which `pbxString` decodes again. */
 function raw(value: string): string {
   return value === '' || /^\s|\s$|^"/.test(value) ? JSON.stringify(value) : value;
 }
@@ -92,8 +91,8 @@ function filePath(value: string): { sourceTree: string; path: string } {
   if (user) return { sourceTree: variable.replace(/\\(.)/g, '$1'), path: userPath };
   const [base, name = '', basePath = ''] = /^<([A-Z]+)>\/(.*)$/s.exec(value) ?? [];
   if (base) return { sourceTree: PATH_BASES[name] ?? `<${name}>`, path: basePath };
-  if (value.startsWith('/') || value.startsWith('~')) return { sourceTree: '<absolute>', path: value };
-  return { sourceTree: '<group>', path: value.replace(/\\</g, '<') };
+  const path = value.replace(/\\([<\\])/g, '$1');
+  return { sourceTree: path.startsWith('/') || path.startsWith('~') ? '<absolute>' : '<group>', path };
 }
 
 const REFERENCE_KINDS: Record<string, string> = {
@@ -133,7 +132,7 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
   if (capabilities.length)
     throw new XcprojError(
       `${bundle}/project.xcproj requires ${capabilities.join(', ')}, which this Stim version does not read.`,
-      'Tell the user that this Stim version cannot build the project; Xcode and xcodebuild still can.',
+      'Tell the user that this Stim version cannot read this project format; a newer Stim version may.',
       true,
     );
   const objects = new Map<string, PbxObject>();
@@ -217,9 +216,9 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
   const configurationList = (settings: unknown, files: Map<string, unknown>): string => {
     const byName = new Map([...names].map((name): [string, PbxObject] => [name, {}]));
     const entries = Object.entries(record(settings));
-    // Xcode keeps one flat dictionary: a [config=Name] key overrides the unconditioned key in that configuration.
+    // xcodebuild 27.1 resolves a key without a [config=Name] condition over the same key with one.
     for (const [key, value] of entries.toSorted(
-      ([a], [b]) => Number(names.has(specific(a) ?? '\0')) - Number(names.has(specific(b) ?? '\0')),
+      ([a], [b]) => Number(names.has(specific(b) ?? '\0')) - Number(names.has(specific(a) ?? '\0')),
     )) {
       const configuration = specific(key);
       const only = configuration === undefined ? undefined : byName.get(configuration);

@@ -120,8 +120,8 @@ Flags: `stim ios --help` and `stim guide lifecycle options`.
 Run `stim ios` from the directory that holds the `.xcodeproj` or
 `.xcworkspace`. No `package.json` is needed. Stim reads both the
 `project.pbxproj` file and the JSON `project.xcproj` file that Xcode 27.2
-writes; a `project.xcproj` project builds with artifact caching skipped. With several runnable schemes,
-Stim picks the shared one with the exact name of the only `.xcodeproj`, when it
+writes; a `project.xcproj` project builds with artifact caching skipped.
+With several runnable schemes, Stim picks the shared one with the exact name of the only `.xcodeproj`, when it
 runs that project, and otherwise asks for
 `--scheme`. Use `--scheme` and `--configuration` when the automatic choice is
 wrong. See
