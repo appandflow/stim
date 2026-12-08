@@ -36,6 +36,8 @@ import { trackedPaths as gitTrackedPaths } from '../fingerprint/git-index.ts';
 import { staticInputs } from '../fingerprint/inputs.ts';
 import { walk } from '../fingerprint/walk.ts';
 import { replayFiles } from '../fingerprint/replay.ts';
+import { neutralizedPodspecs, type NeutralPodspec } from '../fingerprint/podfile-lock.ts';
+import { fingerprintOffloadInputs } from '../fingerprint/operation.ts';
 import { relocatePods } from '../workspace/pods-relocate.ts';
 import { isUncertain, preimage, preimageHash } from '../fingerprint/key.ts';
 import { writeSignedApk } from './_signed-apk.ts';
@@ -387,6 +389,8 @@ const ownFingerprint = async (dir: string, fingerprintConfig?: unknown) => {
 describe('Podfile.lock checksums of podspecs that embed the checkout path', () => {
   const hashOf = ownFingerprint;
   const sha1 = (text: string) => createHash('sha1').update(text).digest('hex');
+  const git = (dir: string, ...args: string[]) =>
+    getExecutor().runFile('git', ['-C', dir, ...args], { timeoutMs: 10_000 });
   let base: string;
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), 'stim-bc-podlock-')));
@@ -395,7 +399,7 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
     rmSync(base, { recursive: true, force: true });
   });
 
-  function checkout(name: string, { version = '58.0.3', hook = false, init = true } = {}): string {
+  function checkout(name: string, { version = '58.0.3', hook = false, init = true, pathRoot = '' } = {}): string {
     const dir = join(base, name);
     mkdirSync(join(dir, 'ios/Pods/Local Podspecs'), { recursive: true });
     writeFileSync(join(dir, 'package.json'), '{"name":"app"}');
@@ -406,7 +410,7 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
         'module.exports = { fileHookTransform: (_s, chunk) => chunk && chunk.toString() };',
       );
     }
-    const podspec = `{"name":"ExpoModulesCore","version":"${version}","source":{"http":"file://${dir}/node_modules/expo-modules-core/ExpoModulesCore.tar.gz"}}\n`;
+    const podspec = `{"name":"ExpoModulesCore","version":"${version}","source":{"http":"file://${pathRoot || dir}/node_modules/expo-modules-core/ExpoModulesCore.tar.gz"}}\n`;
     writeFileSync(join(dir, 'ios/Pods/Local Podspecs/ExpoModulesCore.podspec.json'), podspec);
     const filler = Array.from({ length: 80 }, (_, i) => `  Pod${i}: ${sha1(`pod ${i}`)}`).join('\n');
     writeFileSync(
@@ -445,40 +449,179 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
     expect(await hashOf(two)).not.toBe(first);
   }, 30_000);
 
+  function relocatedWorktree(layout: string): { source: string; worktree: string } {
+    let source: string;
+    if (layout === 'a main checkout') source = checkout('mattermost');
+    else {
+      const bare = join(base, 'mattermost');
+      mkdirSync(bare);
+      git(bare, 'init', '--quiet', '--bare', '-b', 'main', '.git');
+      git(bare, 'worktree', 'add', '--quiet', join(bare, 'main'));
+      source = checkout('mattermost/main', { init: false });
+    }
+    const worktree = join(base, 'mattermost-wt2');
+    git(source, 'add', 'package.json');
+    git(source, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'init');
+    git(source, 'worktree', 'add', '--quiet', '--detach', worktree, 'HEAD');
+    cpSync(join(source, 'ios/Podfile.lock'), join(source, 'ios/Pods/Manifest.lock'));
+    cpSync(join(source, 'ios/Pods'), join(worktree, 'ios/Pods'), { recursive: true });
+    expect(
+      relocatePods({
+        podsDir: join(worktree, 'ios/Pods'),
+        podfileLockPath: join(worktree, 'ios/Podfile.lock'),
+        sourceRoot: source,
+        targetRoot: worktree,
+      }),
+    ).toEqual({ ok: true, pods: [] });
+    return { source, worktree };
+  }
+
   test.each(['a main checkout', 'a bare repository named .git'])(
     'a linked worktree whose carried Pods were moved to its path fingerprints like its source checkout in %s',
     async (layout) => {
-      const run = (dir: string, ...args: string[]) =>
-        getExecutor().runFile('git', ['-C', dir, ...args], { timeoutMs: 10_000 });
-      let source: string;
-      if (layout === 'a main checkout') source = checkout('mattermost');
-      else {
-        const bare = join(base, 'mattermost');
-        mkdirSync(bare);
-        run(bare, 'init', '--quiet', '--bare', '-b', 'main', '.git');
-        run(bare, 'worktree', 'add', '--quiet', join(bare, 'main'));
-        source = checkout('mattermost/main', { init: false });
-      }
-      const worktree = join(base, 'mattermost-wt2');
-      run(source, 'add', 'package.json');
-      run(source, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'init');
-      run(source, 'worktree', 'add', '--quiet', '--detach', worktree, 'HEAD');
-      cpSync(join(source, 'ios/Podfile.lock'), join(source, 'ios/Pods/Manifest.lock'));
-      cpSync(join(source, 'ios/Pods'), join(worktree, 'ios/Pods'), { recursive: true });
-      expect(
-        relocatePods({
-          podsDir: join(worktree, 'ios/Pods'),
-          podfileLockPath: join(worktree, 'ios/Podfile.lock'),
-          sourceRoot: source,
-          targetRoot: worktree,
-        }),
-      ).toEqual({ ok: true, pods: [] });
+      const { source, worktree } = relocatedWorktree(layout);
       const first = await hashOf(source);
       expect(first).toBeTruthy();
       expect(await hashOf(worktree)).toBe(first);
     },
     30_000,
   );
+
+  const lockRow = async (dir: string) => {
+    const result = staticInputs(
+      { root: dir, tracked: await gitTrackedPaths(dir), expoResolves: false },
+      { platform: 'ios' },
+    );
+    if (isUncertain(result)) throw new Error(result.uncertain);
+    const row = result.inputs.find((input) => input.name === 'ios/Podfile.lock');
+    assert(row);
+    return row;
+  };
+  const replayedRow = (
+    mirror: string,
+    row: { name: string; hash: string },
+    podspecs?: Record<string, NeutralPodspec>,
+  ): string => {
+    const replayed = replayFiles(
+      [{ id: row.name, kind: 'file', hash: row.hash }],
+      { project: mirror, install: mirror },
+      { platform: 'ios' },
+      podspecs,
+    );
+    if (isUncertain(replayed)) throw new Error(replayed.uncertain);
+    return replayed[0]?.hash ?? '';
+  };
+  const workerMirror = (dir: string): string => {
+    const mirror = join(base, 'worker-mirror');
+    mkdirSync(join(mirror, 'ios'), { recursive: true });
+    for (const file of ['package.json', 'ios/Podfile', 'ios/Podfile.lock']) cpSync(join(dir, file), join(mirror, file));
+    return mirror;
+  };
+  const clientPodspecs = (dir: string) =>
+    neutralizedPodspecs(readFileSync(join(dir, 'ios/Podfile.lock'), 'utf8'), join(dir, 'ios/Pods'), dir);
+
+  test.each(['a checkout that ran pod install', 'a linked worktree whose carried Pods were moved to its path'])(
+    'a build worker without Pods replays the Podfile.lock row of %s from the podspecs the client sends',
+    async (layout) => {
+      const client =
+        layout === 'a checkout that ran pod install'
+          ? checkout('client')
+          : relocatedWorktree('a main checkout').worktree;
+      const row = await lockRow(client);
+      const podspecs = clientPodspecs(client);
+      expect(Object.keys(podspecs)).toEqual(['ExpoModulesCore']);
+      const mirror = workerMirror(client);
+      expect(replayedRow(mirror, row)).not.toBe(row.hash);
+      expect(replayedRow(mirror, row, podspecs)).toBe(row.hash);
+    },
+    30_000,
+  );
+
+  test.each([
+    [
+      'its Podfile.lock checksum',
+      (mirror: string, _podspec: NeutralPodspec) => {
+        const lock = join(mirror, 'ios/Podfile.lock');
+        writeFileSync(
+          lock,
+          readFileSync(lock, 'utf8').replace(/ExpoModulesCore: [0-9a-f]{40}/, `ExpoModulesCore: ${'1'.repeat(40)}`),
+        );
+      },
+    ],
+    [
+      'the neutral podspec it sends',
+      (_mirror: string, podspec: NeutralPodspec) => {
+        podspec.neutral = podspec.neutral.replace('58.0.3', '58.0.4');
+      },
+    ],
+    [
+      'a placeholder that stands for text other than a path',
+      (_mirror: string, podspec: NeutralPodspec) => {
+        podspec.neutral = podspec.neutral.replace('"version":"58.0.3"', '"version":"<stim-checkout>"');
+        podspec.paths.unshift('58.0.3');
+      },
+    ],
+  ])(
+    'a build worker counts the checksum as written when a client tampers with %s',
+    async (_case, tamper) => {
+      const client = checkout('client');
+      const row = await lockRow(client);
+      const podspecs = clientPodspecs(client);
+      const mirror = workerMirror(client);
+      const sent = podspecs.ExpoModulesCore;
+      assert(sent);
+      tamper(mirror, sent);
+      const asWritten = replayedRow(mirror, row);
+      expect(replayedRow(mirror, row, podspecs)).toBe(asWritten);
+      expect(asWritten).not.toBe(row.hash);
+    },
+    30_000,
+  );
+
+  test.each([true, false])(
+    'a client sends its neutralized podspecs only when Podfile.lock is a fingerprint input (input: %s)',
+    async (listed) => {
+      const client = checkout('client');
+      const statics = staticInputs(
+        { root: client, tracked: await gitTrackedPaths(client), expoResolves: false },
+        { platform: 'ios' },
+      );
+      if (isUncertain(statics)) throw new Error(statics.uncertain);
+      const offload = fingerprintOffloadInputs(
+        client,
+        { platform: 'ios' },
+        {
+          schema: 1,
+          hash: '',
+          platform: 'ios',
+          native: statics.native,
+          inputs: listed ? statics.inputs : statics.inputs.filter((input) => input.name !== 'ios/Podfile.lock'),
+          nativePackages: [],
+          configModules: [],
+          config: null,
+          portable: true,
+          outsideLinks: [],
+          opaque: [],
+          from: 'evaluated',
+          fingerprintConfigKeys: [],
+        },
+        process.env,
+      );
+      if (isUncertain(offload)) throw new Error(offload.uncertain);
+      expect(Object.keys(offload.podspecs ?? {})).toEqual(listed ? ['ExpoModulesCore'] : []);
+    },
+    30_000,
+  );
+
+  test('after its own pod install, a build worker replays the Podfile.lock row of an app below the repository top', async () => {
+    const top = (name: string) => {
+      mkdirSync(join(base, name));
+      git(join(base, name), 'init', '--quiet');
+      return checkout(`${name}/app`, { init: false, pathRoot: join(base, name) });
+    };
+    const row = await lockRow(top('client'));
+    expect(replayedRow(top('worker-mirror'), row)).toBe(row.hash);
+  }, 30_000);
 });
 
 describe('untracked native files on a first miss', () => {
