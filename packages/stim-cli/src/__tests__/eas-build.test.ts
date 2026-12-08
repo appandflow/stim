@@ -84,6 +84,7 @@ function fixture({
       if (refusal !== null) throw new Error(refusal);
       expect(args.includes('--json')).toBe(args[0] !== 'build:cancel');
       expect(args.includes('--non-interactive')).toBe(args[0] !== 'build:view');
+      expect(options.ownProcessGroup === true).toBe(args[0] === 'build' || args[0] === 'build:cancel');
       calls.push(args);
       if (args[0] === failCommand) throw new Error('private environment value');
       switch (args[0]) {
@@ -355,7 +356,7 @@ describe('remote.easBuildFallback', () => {
     expect(await fallBack()).toMatchObject({
       ok: false,
       code: 'STIM_EAS_UNAVAILABLE',
-      message: 'EAS build started-1 ended errored (EAS_BUILD_UNKNOWN_GRADLE_ERROR: Gradle build failed.).',
+      message: 'EAS build started-1 ended errored: EAS_BUILD_UNKNOWN_GRADLE_ERROR: Gradle build failed.',
     });
   });
 
@@ -449,48 +450,65 @@ describe('remote.easBuildFallback', () => {
       gitignore: 'android/\n',
       easignore: 'node_modules/\n',
       tracked: false,
-      outcome: 'refuses',
-      started: false,
+      expected: {
+        ok: false,
+        code: 'STIM_BAD_ARG',
+        message: expect.stringContaining('android/app/build.gradle is not ignored by .easignore'),
+      },
     },
     {
       case: 'tracked by Git but listed in .easignore',
       gitignore: '',
       easignore: 'android/\n',
       tracked: true,
-      outcome: 'starts',
-      started: true,
+      expected: { ok: true },
     },
-  ])(
-    'with a .easignore, an expo-updates native project $case $outcome a build',
-    async ({ gitignore, easignore, tracked, started }) => {
-      mkdirSync(join(root, 'android', 'app'), { recursive: true });
-      writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
-      writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
-      writeFileSync(join(root, '.gitignore'), gitignore);
-      writeFileSync(join(root, '.easignore'), easignore);
-      const git = (...args: string[]) =>
-        getExecutor().runFile('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
-          cwd: root,
-          timeoutMs: 30_000,
-        });
-      git('init', '-q');
-      git('add', '.gitignore', '.easignore', 'package.json', ...(tracked ? ['android'] : []));
-      git('commit', '-qm', 'fixture');
-      const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
-      const result = await fallBack();
-      expect(result.ok).toBe(started);
-      expect(calls.map(([command]) => command).includes('build')).toBe(started);
+    {
+      case: 'whose manifest .easignore leaves out',
+      gitignore: '',
+      easignore: 'android/app/build.gradle\n',
+      tracked: true,
+      expected: {
+        ok: false,
+        code: 'STIM_BAD_ARG',
+        message: expect.stringContaining('android/app/src/main/AndroidManifest.xml is not ignored by .easignore'),
+      },
     },
-  );
+    {
+      case: 'listed after a byte order mark eas-cli keeps',
+      gitignore: '',
+      easignore: '\uFEFFandroid/\n',
+      tracked: true,
+      expected: {
+        ok: false,
+        code: 'STIM_BAD_ARG',
+        message: expect.stringContaining('android/app/build.gradle is not ignored by .easignore'),
+      },
+    },
+  ])('with a .easignore, an expo-updates native project $case', async ({ gitignore, easignore, tracked, expected }) => {
+    mkdirSync(join(root, 'android', 'app', 'src', 'main'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+    writeFileSync(join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), '');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
+    writeFileSync(join(root, '.gitignore'), gitignore);
+    writeFileSync(join(root, '.easignore'), easignore);
+    const git = (...args: string[]) => getExecutor().runFile('git', args, { cwd: root, timeoutMs: 30_000 });
+    git('init', '-q');
+    git('add', '.gitignore', '.easignore', 'package.json', ...(tracked ? ['android'] : []));
+    const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+    expect(await fallBack()).toMatchObject(expected);
+    expect(calls.map(([command]) => command).includes('build')).toBe(expected.ok);
+  });
 
-  test('a run that finds another run downloading the same EAS build waits for it, then downloads', async () => {
+  test('a run that finds other runs downloading the same EAS build waits until it holds the download', async () => {
     vi.spyOn(locks, 'acquireBuildLock')
       .mockReturnValueOnce({ held: { pid: 1, projectRoot: null, startedAt: null, logFile: null } })
+      .mockReturnValueOnce({ held: { pid: 2, projectRoot: null, startedAt: null, logFile: null } })
       .mockReturnValue({ acquired: true });
     const wait = vi.spyOn(locks, 'waitForBuild').mockResolvedValue({ lockReleased: true });
     const { fallBack, calls } = fixture();
     expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1', started: false });
-    expect(wait).toHaveBeenCalledOnce();
+    expect(wait).toHaveBeenCalledTimes(2);
     expect(calls.at(-1)?.[0]).toBe('build:download');
   });
 

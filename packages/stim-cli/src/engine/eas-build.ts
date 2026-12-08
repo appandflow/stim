@@ -12,7 +12,7 @@ import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
 import { placementWord } from '@stim-cli/core/state';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
-import { gitAsync, gitQuietAsync } from '../workspace/git.ts';
+import { gitQuietAsync } from '../workspace/git.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
 
 type Platform = 'ios' | 'android';
@@ -467,9 +467,10 @@ export type EasFallbackBuild =
   | { ok: true; path: string; fingerprint: string; cacheKey: string; buildId: string; started: boolean };
 
 /**
- * The native project file of a project whose native config eas build rewrites: eas-cli syncs expo-updates config into
- * a native project Git does not ignore (eas-cli build/<platform>/syncProjectConfiguration), and when the repository root
- * has a .easignore it reads that file instead of .gitignore (eas-cli vcs/clients/git isFileIgnoredAsync).
+ * The first native project marker eas build would treat as a bare project and rewrite: eas-cli syncs expo-updates
+ * config into a native project when any marker of its platform is not ignored (eas-cli project/workflow
+ * resolveWorkflowAsync), and when the repository root has a .easignore it reads that file instead of .gitignore
+ * (eas-cli vcs/clients/git isFileIgnoredAsync).
  */
 async function syncedNativeProject(root: string, platform: Platform): Promise<{ file: string; rules: string } | null> {
   const dir = join(root, platform);
@@ -480,36 +481,38 @@ async function syncedNativeProject(root: string, platform: Platform): Promise<{ 
   } catch {
     return null;
   }
-  const marker =
+  const markers = (
     platform === 'android'
-      ? ['app/build.gradle', 'app/build.gradle.kts']
-          .map((file) => `android/${file}`)
-          .find((file) => existsSync(join(root, file)))
+      ? ['app/build.gradle', 'app/build.gradle.kts', 'app/src/main/AndroidManifest.xml'].map(
+          (file) => `android/${file}`,
+        )
       : readdirSync(dir)
           .filter((name) => name.endsWith('.xcodeproj'))
           .map((name) => `ios/${name}/project.pbxproj`)
-          .find((file) => existsSync(join(root, file)));
-  if (!marker) return null;
+  ).filter((file) => existsSync(join(root, file)));
   const top = (await gitQuietAsync(root, ['rev-parse', '--show-toplevel']))?.trim();
-  const easignore = top ? join(top, '.easignore') : null;
-  if (easignore && existsSync(easignore)) {
-    const listed = await gitQuietAsync(root, [
-      'ls-files',
-      '--cached',
-      '--others',
-      '--ignored',
-      `--exclude-from=${easignore}`,
-      '--',
-      marker,
-    ]);
-    return listed ? null : { file: marker, rules: '.easignore' };
+  const easignore = top && existsSync(join(top, '.easignore')) ? join(top, '.easignore') : null;
+  // eas-cli matches .easignore with the ignore package, which keeps a leading UTF-8 BOM in the first rule; Git drops it.
+  const bom = easignore !== null && readFileSync(easignore, 'utf8').startsWith('\uFEFF');
+  for (const file of markers) {
+    if (!easignore) {
+      if ((await gitQuietAsync(root, ['check-ignore', '-q', file])) === null) return { file, rules: 'Git' };
+      continue;
+    }
+    const listed = bom
+      ? null
+      : await gitQuietAsync(root, [
+          'ls-files',
+          '--cached',
+          '--others',
+          '--ignored',
+          `--exclude-from=${easignore}`,
+          '--',
+          file,
+        ]);
+    if (!listed?.trim()) return { file, rules: '.easignore' };
   }
-  try {
-    await gitAsync(root, ['check-ignore', '-q', marker]);
-    return null;
-  } catch {
-    return { file: marker, rules: 'Git' };
-  }
+  return null;
 }
 
 const EAS_BUILD_POLL_MS = 30_000;
@@ -538,7 +541,11 @@ async function waitForEasBuild(
     const status = view.status;
     if (status === 'FINISHED' || status === 'ERRORED' || status === 'CANCELED') {
       const error = object(view.error);
-      const detail = [error.errorCode, error.message].filter((part) => typeof part === 'string' && part).join(': ');
+      const detail = [error.errorCode, error.message]
+        .filter((part) => typeof part === 'string' && part)
+        .join(': ')
+        .replace(/\s+/g, ' ')
+        .trim();
       return { status, error: detail || null };
     }
     if (status !== last) note(`eas   build ${id} ${String(status).toLowerCase().replaceAll('_', ' ')}`);
@@ -603,10 +610,12 @@ export async function buildOnEas(
           submitting = true;
           let id: unknown = null;
           let submit: ChildProcess | null = null;
-          const waitForId = () =>
-            note(
-              'eas   waiting for eas build to print the build ID so Stim can cancel it; interrupt again to stop now',
-            );
+          const waitForId = () => {
+            if (signal?.reason === 'SIGINT')
+              note(
+                'eas   waiting for eas build to print the build ID so Stim can cancel it; interrupt again to stop now',
+              );
+          };
           const stopSubmit = () => {
             const child = submit;
             submit = null;
@@ -662,14 +671,14 @@ export async function buildOnEas(
           if (status !== 'FINISHED')
             throw new EasFailure(
               'STIM_EAS_UNAVAILABLE',
-              `EAS build ${id} ended ${status.toLowerCase()}${error ? ` (${error})` : ''}.`,
+              `EAS build ${id} ended ${status.toLowerCase()}${error ? `: ${error}` : '.'}`,
               `Run npx eas-cli build:view ${id} to read why.`,
             );
         }
         const cacheKey = easCacheKey(found.projectId, buildId, false);
         lock = acquireBuildLock({ platform, key: cacheKey, root });
-        if (!lock.acquired) {
-          note(`eas   waiting for another run that is downloading EAS build ${buildId}`);
+        if (!lock.acquired) note(`eas   waiting for another run that is downloading EAS build ${buildId}`);
+        while (!lock.acquired && lock.held) {
           await waitForBuild({
             platform,
             key: cacheKey,

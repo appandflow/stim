@@ -142,7 +142,7 @@ nothing; otherwise it starts one with `eas build --no-wait`, polls
 interrupt, a SIGTERM or Stim giving up on polling cancels a build it started.
 On POSIX, `eas build` and `eas build:cancel` run in their own process group, so
 a terminal Ctrl-C reaches only Stim, which lets the submit print its build ID and
-then cancels it; a second Ctrl-C interrupts the submit and exits. A
+then cancels it; a second Ctrl-C or a terminal hangup interrupts the submit and exits. A
 profile that sets `autoIncrement` never starts one, and neither does an
 `expo-updates` project whose `ios` or `android` native project eas-cli does not
 ignore (by `.easignore` when the repository root has one, else by Git), because `eas build` would edit version or native config files in the
