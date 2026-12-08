@@ -221,6 +221,28 @@ arguments are agent-device's own. After `--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
+`stim agent-device` runs only the agent-device that `STIM_AGENT_DEVICE_BIN`
+names when it is set. Otherwise it runs the first one in `~/.local/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin`. It does not search `PATH` or your
+project's dependencies. When agent-device is a dependency of your project, set
+the variable to the absolute path of its `node_modules/.bin/agent-device`, for
+example from the project root:
+
+```bash
+export STIM_AGENT_DEVICE_BIN="$PWD/node_modules/.bin/agent-device"
+```
+
+In a workspace whose package manager hoists dependencies, use the path where it
+installed the binary, often the repository root. Yarn Plug'n'Play has no
+`node_modules/.bin`, so use a linker that creates it. A pnpm `.bin` entry is a
+shell script that runs agent-device with the `node` on `PATH`, which must be a
+Node version agent-device supports. On Windows, a `.bin` entry can be a `.cmd`
+file, and Stim refuses to pass an argument that contains a double quote or a
+line break to one. Point the variable at the package's JavaScript entry instead,
+`node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
+Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
+`stim doctor` and workspace removal still look for agent-device on `PATH`.
+
 ## Logs and status
 
 ### `logs`
