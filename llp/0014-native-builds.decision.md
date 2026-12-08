@@ -254,8 +254,8 @@ already explains.
 
 ## Pods follow the Podfile and autolinking
 
-Before a React Native or Expo iOS build, Stim runs `pod install` when Pods is absent, when `Podfile.lock` and `Pods/Manifest.lock`
-differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
+Before a React Native or Expo iOS build, Stim runs `pod install` when Pods is
+absent, when `Podfile.lock` and `Pods/Manifest.lock` differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
 `pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
 rows differ from the ones recorded for the checkout's Pods. Stim records those
 rows in workspace state, per iOS directory, after each `pod install` it runs;
@@ -264,7 +264,12 @@ installed Pods that pass the other checks and no record adopts the rows of its
 first iOS fingerprint, on a cache hit too, without running `pod install`. A
 build worker applies the same rule, except that it compares the `autolinking`
 rows only for a client that leaves `pod install` to it, and it adopts nothing:
-for such a client, Pods it finds with no record get one `pod install`.
+for such a client, Pods it finds with no record get one `pod install`. When
+that install changes `Podfile.lock`, for instance by adding the pod of a new
+package, the next sync restores the client's lock, so each later build on that
+worker installs again until a Mac commits the new lock. Those builds stay
+correct; a client lock that the worker's `pod install` rewrites already repeats
+the install the same way without this rule.
 A `pod install` that runs outside a build, by hand, from `stim worktree warm
 --refresh` or from `stim doctor --fix`, leaves the record as it was, so the next
 build whose rows differ installs once more. A record that cannot be written
