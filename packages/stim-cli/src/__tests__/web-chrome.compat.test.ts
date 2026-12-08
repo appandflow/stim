@@ -10,8 +10,7 @@ import { inspectProcessIdentity } from '../process-identity.ts';
 import { connectOwnedBrowser } from '../web/cdp.ts';
 import { findChrome } from '../web/chrome.ts';
 import { runReload } from '../commands/reload.ts';
-import { liveWebRecord } from '../web/page.ts';
-import { readWebPage, readWebRecord, webLogFile } from '../web/state.ts';
+import { liveWebRecord, readWebPage, readWebRecord, webLogFile } from '../web/state.ts';
 import { upsertProject, writeConfigSetting } from '../workspace/config.ts';
 
 const PAGE = `<!doctype html><title>stim web compat</title><body>ok

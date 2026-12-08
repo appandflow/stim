@@ -1,8 +1,8 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
-import { git, gitAsync } from '../workspace/git.ts';
+import { git, gitAsync, gitQuiet } from '../workspace/git.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { createLineReader, stripAnsi, waitForChild } from '../process-output.ts';
 import { declareSpawnsOn, spawnDeclared, stopDeclaringSpawnsOn } from './spawn-claims.ts';
@@ -179,6 +179,18 @@ export async function planPrebuildAsync(
     tracked = unreadableGitTracksNativeDir(error);
   }
   return tracked ? 'refuse' : 'regenerate';
+}
+
+/**
+ * Whether a `regenerate` plan runs `expo prebuild --clean`: true when `root` has no prebuild record for `platform` and
+ * git ignores the directory, so the project's own `expo prebuild` generated it. Read it before the run writes its
+ * unfinished marker.
+ * @ref LLP 0014#stim-updates-a-generated-native-directory-in-place-unless-it-has-no-record-of-it -- an unrecorded directory is regenerated clean
+ */
+export function regeneratesClean(root: string, platform: string): boolean {
+  if (prebuildRecordStatus(prebuildRecord(readWorkspaceState(root))[platform], null).kind !== 'unrecorded')
+    return false;
+  return gitQuiet(root, ['check-ignore', '-q', '--', nativeDirName(platform)]) !== null;
 }
 
 export function recordPrebuild(root: string, platform: string, fingerprint: string | null): void {
@@ -450,6 +462,66 @@ function prebuildRefusal({
   };
 }
 
+const KEPT_ACROSS_CLEAN: Record<string, readonly string[]> = {
+  ios: ['Pods', 'Podfile.lock'],
+  android: ['local.properties'],
+};
+
+function asideDir(root: string, platform: string): string {
+  return join(root, `.stim-${platform}-aside`);
+}
+
+function ownAside(root: string, platform: string): string | null {
+  const aside = asideDir(root, platform);
+  try {
+    const kept = KEPT_ACROSS_CLEAN[platform] ?? [];
+    return statSync(aside).isDirectory() && readdirSync(aside).every((name) => kept.includes(name)) ? aside : null;
+  } catch {
+    return null;
+  }
+}
+
+function setAside(root: string, platform: string): string | null {
+  const dir = nativeDir(root, platform);
+  const leftover = ownAside(root, platform);
+  if (leftover) restoreAside(root, platform, leftover);
+  const present = (KEPT_ACROSS_CLEAN[platform] ?? []).filter((name) => existsSync(join(dir, name)));
+  if (!present.length) return null;
+  const aside = asideDir(root, platform);
+  mkdirSync(aside);
+  try {
+    for (const name of present) renameSync(join(dir, name), join(aside, name));
+  } catch (error) {
+    restoreAside(root, platform, aside);
+    throw error;
+  }
+  return aside;
+}
+
+function restoreAside(root: string, platform: string, aside: string): string[] {
+  const dir = nativeDir(root, platform);
+  const lost: string[] = [];
+  for (const name of KEPT_ACROSS_CLEAN[platform] ?? []) {
+    if (!existsSync(join(aside, name))) continue;
+    try {
+      if (!existsSync(dir) || existsSync(join(dir, name))) throw new Error('taken');
+      renameSync(join(aside, name), join(dir, name));
+    } catch {
+      lost.push(name);
+    }
+  }
+  rmSync(aside, { recursive: true, force: true });
+  return lost;
+}
+
+function lostNote(platform: string, lost: readonly string[]): string {
+  if (platform === 'android')
+    return 'could not keep android/local.properties across expo prebuild --clean; set ANDROID_HOME if the build cannot find the Android SDK';
+  return lost.includes('Pods')
+    ? 'could not keep ios/Pods across expo prebuild --clean, so pod install installs every pod'
+    : 'could not keep ios/Podfile.lock across expo prebuild --clean, so pod install resolves pod versions from the Podfile again';
+}
+
 export type RunPrebuildResult = {
   ok?: boolean;
   nativeDir?: string;
@@ -461,6 +533,7 @@ export type RunPrebuildResult = {
   diagnosticLines?: string[];
   lastLines?: string[];
   durationMs?: number;
+  keepNote?: string;
 };
 
 function prebuildFailure(logWriter: NdjsonWriter | null | undefined, result: RunPrebuildResult): RunPrebuildResult {
@@ -482,7 +555,49 @@ export async function runPrebuild(
     now = Date.now,
     isExpo = null,
     clean = false,
-  }: { spawnFn?: SpawnFn | null; now?: () => number; isExpo?: boolean | null; clean?: boolean } = {},
+    keepLocal = false,
+  }: {
+    spawnFn?: SpawnFn | null;
+    now?: () => number;
+    isExpo?: boolean | null;
+    clean?: boolean;
+    keepLocal?: boolean;
+  } = {},
+): Promise<RunPrebuildResult> {
+  const dirExists = existsSync(nativeDir(root, platform));
+  let aside: string | null = null;
+  let lost: string[] = [];
+  if (keepLocal) {
+    try {
+      aside = clean && dirExists ? setAside(root, platform) : dirExists ? null : ownAside(root, platform);
+    } catch {
+      lost = [...(KEPT_ACROSS_CLEAN[platform] ?? [])];
+    }
+  }
+  let result: RunPrebuildResult;
+  try {
+    result = await runExpoPrebuild(root, platform, logWriter, { spawnFn, now, isExpo, clean });
+  } catch (error) {
+    if (aside) restoreAside(root, platform, aside);
+    throw error;
+  }
+  if (aside) {
+    const notKept = restoreAside(root, platform, aside);
+    if (clean) lost = notKept;
+  }
+  return lost.length ? { ...result, keepNote: lostNote(platform, lost) } : result;
+}
+
+async function runExpoPrebuild(
+  root: string,
+  platform: string,
+  logWriter: NdjsonWriter | null | undefined,
+  {
+    spawnFn,
+    now,
+    isExpo,
+    clean,
+  }: { spawnFn: SpawnFn | null; now: () => number; isExpo: boolean | null; clean: boolean },
 ): Promise<RunPrebuildResult> {
   const dirExists = existsSync(nativeDir(root, platform));
   const refusal = prebuildRefusal({

@@ -17,8 +17,10 @@ import { removeWorktree } from './remove-worktree.ts';
 import { runtimeError } from './runtime-error.ts';
 import { shareActivation } from './share-activation.ts';
 import { shareLink } from './share-link.ts';
+import { sharedStimd } from './shared-stimd.ts';
 import { teamSimulator } from './team-simulator.ts';
 import { verifyAndStop } from './verify-and-stop.ts';
+import { webDrive } from './web-drive.ts';
 import { WEBSITE_CASES } from './website-prompts.ts';
 
 export const CASES: EvalCase[] = [
@@ -29,6 +31,7 @@ export const CASES: EvalCase[] = [
   runtimeError,
   deviceSigning,
   ownDevice,
+  webDrive,
   verifyAndStop,
   removeWorktree,
   concurrentBuild,
@@ -42,5 +45,6 @@ export const CASES: EvalCase[] = [
   godotProject,
   cacheMiss,
   gcDeletedSimulator,
+  sharedStimd,
   ...WEBSITE_CASES,
 ];

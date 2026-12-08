@@ -301,6 +301,7 @@ export async function acquireIosArtifact(
       stats.setUncached();
       if (identity.incremental !== undefined) incremental?.(identity.incremental);
       phase('fingerprint', `unavailable: ${cacheIneligible}`);
+      for (const line of identity.stderrTail ?? []) note(chalk.dim(phaseLine('', line)));
       return;
     }
     fingerprint = identity.hash;

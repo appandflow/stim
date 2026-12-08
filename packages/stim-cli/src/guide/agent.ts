@@ -61,7 +61,7 @@ Then choose the guide for the app or task. Read only the matching route.
 | Exact iOS app (exact.mjs next to app.json) | stim guide lifecycle exact-ios |
 | NitroUI app (nitro-ui-core in package.json) | stim guide lifecycle nitro-ui |
 | Godot game (project.godot) | stim guide lifecycle godot |
-| Web app in owned Chrome | stim guide web |
+| Web app in owned Chrome, or drive its page | stim guide web |
 | Drive a mobile app, choose a slot, or resume a session | stim guide agent device |
 | Hosted iOS simulator | stim guide lifecycle hosted-ios |
 | Hosted Android emulator | stim guide lifecycle hosted-android |
@@ -312,7 +312,7 @@ config that is not this workspace's, and boot and shutdown: Stim owns the
 device lifecycle. Its output and exit code are agent-device's, so --json stays
 parseable. Take snapshots with --json so viewers can outline the element each
 press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
-apps (guide macos). It never looks on PATH: for a project-local agent-device,
+apps (guide macos). --platform web drives the stim web page (guide web). It never looks on PATH: for a project-local agent-device,
 set STIM_AGENT_DEVICE_BIN to its absolute node_modules/.bin path. Without stim
 agent-device, set AGENT_DEVICE_STATE_DIR from
 agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
