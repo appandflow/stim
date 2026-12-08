@@ -22,7 +22,9 @@ import {
   clearOtherUserApps,
 } from '../engine/app-install.ts';
 import {
+  ANDROID_PROCESS_APPEAR_MS,
   MANIFEST_GRACE_MS,
+  RELEASE_VERIFY_WAIT_MS,
   VERIFY_TIMEOUT_MS,
   isBundleProof,
   isBundleRequestProof,
@@ -1249,6 +1251,71 @@ describe('the android release process proof', () => {
     });
     expect(result.verified).toBe(true);
     expect(result.pid).toBe(4242);
+  });
+
+  test.each([
+    {
+      name: 'a process that appears after the first probe and stays is alive',
+      pidof: ['', '', '2776'],
+      expected: { verified: true, pid: 2776, waitedMs: 2500 },
+    },
+    {
+      name: 'a process first seen by ps -A and confirmed by pidof is alive',
+      pidof: ['', '', '2776'],
+      ps: ['USER PID\n', 'USER PID\nu0_a1 2776 310 1 1 0 0 S com.example.app\n'],
+      expected: { verified: true, pid: 2776, waitedMs: 2000 },
+    },
+    {
+      name: 'a process that appears after the first probe and then goes is exited',
+      pidof: ['', '2776', ''],
+      expected: { verified: false, reason: 'exited', waitedMs: 2000 },
+    },
+    {
+      name: 'a process that appears after the first probe and is replaced by another pid is exited',
+      pidof: ['', '2776', '2801'],
+      expected: { verified: false, reason: 'exited', waitedMs: 2000 },
+    },
+    {
+      name: 'no process by the deadline is exited',
+      pidof: [''],
+      expected: { verified: false, reason: 'exited', waitedMs: ANDROID_PROCESS_APPEAR_MS },
+    },
+  ])('$name', async ({ pidof, ps = 'USER PID\n', expected }) => {
+    let clock = 0;
+    const result = await verifyAndroidReleaseLaunch({
+      serial: 'emulator-5584',
+      packageName: 'com.example.app',
+      exec: recordingExec({ outputs: { pidof, 'ps -A': ps } }),
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+    });
+    expect(result).toMatchObject(expected);
+  });
+
+  test('a cancelled run stops probing for a process that has not appeared', async () => {
+    const controller = new AbortController();
+    const exec = recordingExec({ outputs: { 'ps -A': 'USER PID\n' } });
+    const result = verifyAndroidReleaseLaunch({
+      serial: 'emulator-5584',
+      packageName: 'com.example.app',
+      exec: {
+        ...exec,
+        runFileAsync: async (file: string, args: string[], opts: ExecOptions) => {
+          controller.abort();
+          return exec.runFile(file, args, opts);
+        },
+      },
+      signal: controller.signal,
+    });
+    const outcome = result.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(RELEASE_VERIFY_WAIT_MS);
+    expect(await outcome).toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(exec.calls.filter((call) => call.includes('pidof'))).toHaveLength(1);
   });
 
   test('a failed process probe is unverified without claiming the app exited', async () => {
