@@ -1338,6 +1338,9 @@ describe('a web share', () => {
     expect((await http(`${base}/s/assets/gestures.js`)).status).toBe(200);
     expect((await http(`${base}/s/assets/secret.js`)).status).toBe(404);
     expect((await http(`${base}/s/assets/viewer.js`, { method: 'POST', body: 'x=1' })).status).toBe(404);
+    for (const name of ['constructor', '__proto__', 'toString'])
+      expect((await http(`${base}/s/assets/${name}`)).status).toBe(404);
+    expect((await http(`${base}/s/assets/viewer.css`)).status).toBe(200);
   });
 
   it('tells a viewer when the share expires and sends the device artwork as image data', async () => {
