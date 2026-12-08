@@ -1,7 +1,7 @@
 ---
-title: 'Command reference'
+title: "Command reference"
 sidebar_position: 1
-description: 'What each Stim command does, in one place'
+description: "What each Stim command does, in one place"
 ---
 
 import StimTabs from '@site/src/components/StimTabs';
