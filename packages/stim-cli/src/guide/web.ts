@@ -132,7 +132,8 @@ platform "web":
                route changes (history API or fragment) as web_route with
                url, at most four a second
   src agent    input a DevTools client other than Stim's sent to the page
-               while connected, as agent_action with driver (the tool),
+               while connected, such as stim agent-device, as agent_action
+               with driver (the tool, agent-device for stim agent-device),
                command click, type, press or scroll, msg (e.g. 'Clicked
                button "Save"', "Typed 12 characters into input#email"),
                deviceId (web.targetId) and details. Typed text is never
@@ -155,11 +156,34 @@ latest load only, the way Chrome DevTools clears its console when the page
 navigates. A page load does not hide the native app's errors, and an ios or
 android launch does not hide the page's.
 
+DRIVING THE PAGE
+
+Drive and read the owned page with stim agent-device, the same command set as
+on a simulator or emulator; never talk to the DevTools port by hand:
+
+  stim web
+  stim agent-device web setup         # once per workspace
+  stim agent-device snapshot -i
+  stim agent-device fill 'label="New todo"' "Buy milk"
+  stim agent-device click 'label="Add"' --settle
+  stim agent-device get text 'text="1 remaining"'
+
+Pass --platform web when the workspace also has an iOS or Android device;
+with neither, the page is the target. Stim attaches agent-device's web
+support to the owned Chrome's verified browser endpoint, in a state dir of
+its own (agent-device.noindex/web), so agent-device never starts a browser.
+Refs go stale after an action: act by label or text, or snapshot again.
+open <url> navigates the owned page; close ends the agent-device session and
+leaves Chrome running. A closed Chrome refuses with STIM_NO_DEVICE: run stim
+web. web setup installs agent-device's browser backend (about 500 MB) and
+needs Node 24 or later; on an older Node, Stim refuses and prints the command
+to run with Node 24.
+
 AGENTS AND OTHER TOOLS ON THE SAME BROWSER
 
 stim status --json shows environments[].web.cdpEndpoint, a reserved loopback
-DevTools endpoint on 127.0.0.1. Point browser tools at it instead of letting
-them start their own browser:
+DevTools endpoint on 127.0.0.1. Point other browser tools at it instead of
+letting them start their own browser:
   Playwright MCP    --cdp-endpoint http://127.0.0.1:<port>
   agent-browser     --cdp <port>
 The port reaches only the Stim profile: Chrome refuses remote debugging on
