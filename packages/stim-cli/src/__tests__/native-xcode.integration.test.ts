@@ -243,7 +243,7 @@ test('a workspace owns its referenced project instead of competing with it, besi
   const project = writeNativeXcodeProject(root);
   write(
     join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
-    '<Workspace><FileRef location="group:Native.xcodeproj" /><FileRef location="group:Tests/Native.xctestplan" /><FileRef location="group:Modules" /><FileRef location="developer:Library/Notes.md" /></Workspace>',
+    '<Workspace><FileRef location="group:Native.xcodeproj/" /><FileRef location="group:Tests/Native.xctestplan" /><FileRef location="group:Modules" /><FileRef location="developer:Library/Notes.md" /></Workspace>',
   );
   const shared = join(project, 'xcshareddata', 'xcschemes');
   write(join(shared, 'Native Dev.xcscheme'), readFileSync(join(shared, 'Native.xcscheme'), 'utf8'));

@@ -112,7 +112,7 @@ function workspaceProjects(path: string): string[] {
   const projects: string[] = [];
   const walk = (node: Element, base: string) => {
     const location = node.getAttribute('location');
-    if (node.tagName === 'FileRef' && !location?.endsWith('.xcodeproj')) return;
+    const fileRef = node.tagName === 'FileRef';
     let here = base;
     if (location) {
       const colon = location.indexOf(':');
@@ -120,10 +120,14 @@ function workspaceProjects(path: string): string[] {
       const value = location.slice(colon + 1);
       if (kind === 'group') here = resolve(base, value);
       else if (kind === 'container' || kind === 'self') here = resolve(dirname(path), value);
-      else if (kind === 'absolute' && isAbsolute(value)) here = value;
+      else if (kind === 'absolute' && isAbsolute(value)) here = resolve(value);
+      else if (fileRef && !resolve('/', value).endsWith('.xcodeproj')) return;
       else throw new Error(`Unsupported workspace reference ${location}.`);
     }
-    if (node.tagName === 'FileRef') projects.push(here);
+    if (fileRef) {
+      if (location && here.endsWith('.xcodeproj')) projects.push(here);
+      return;
+    }
     for (let i = 0; i < node.childNodes.length; i++) {
       const child = node.childNodes.item(i);
       if (child?.nodeType === 1) walk(child as Element, here);
