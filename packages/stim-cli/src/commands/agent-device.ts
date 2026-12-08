@@ -1015,6 +1015,27 @@ async function spawnAgentDevice(
   return { ...exit, stdout: Buffer.concat(out), stderr: Buffer.concat(err) };
 }
 
+function writeHostedAgentLog(
+  hosted: { root: string; device: WorkspaceDevice; command: string },
+  exit: AgentDeviceExit,
+  slot: string | undefined,
+): void {
+  const directory = workspaceLogsDir(hosted.root);
+  if (!AGENT_DEVICE_COMMANDS.has(hosted.command) || !existsSync(directory)) return;
+  const failed = exit.code !== 0 || exit.signal !== null;
+  const writer = createNdjsonWriter(join(directory, 'hosted-agent.ndjson'), { maxBytes: LOG_ROTATE_BYTES });
+  writer.write({
+    src: 'agent',
+    level: failed ? 'error' : 'info',
+    event: failed ? 'agent_failed' : 'agent_action',
+    msg: `${hosted.device.kind === 'eas' ? 'EAS' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
+    command: hosted.command,
+    platform: hosted.device.platform,
+    ...(slot === undefined ? {} : { slot }),
+  });
+  writer.close();
+}
+
 async function execute(
   invocation: { command: string; args: string[] },
   argv: string[],
@@ -1131,21 +1152,7 @@ async function execute(
   }
   process.exitCode = exit.signal ? 128 + (constants.signals[exit.signal] ?? 0) : (exit.code ?? 1);
   if (hosted && target) {
-    const directory = workspaceLogsDir(hosted.root);
-    if (AGENT_DEVICE_COMMANDS.has(hosted.command) && existsSync(directory)) {
-      const failed = exit.code !== 0 || exit.signal !== null;
-      const writer = createNdjsonWriter(join(directory, 'hosted-agent.ndjson'), { maxBytes: LOG_ROTATE_BYTES });
-      writer.write({
-        src: 'agent',
-        level: failed ? 'error' : 'info',
-        event: failed ? 'agent_failed' : 'agent_action',
-        msg: `${hosted.device.kind === 'eas' ? 'EAS' : 'Hosted'} agent-device ${hosted.command} ${failed ? 'failed' : 'finished'}`,
-        command: hosted.command,
-        platform: hosted.device.platform,
-        ...(target.slot === undefined ? {} : { slot: target.slot }),
-      });
-      writer.close();
-    }
+    writeHostedAgentLog(hosted, exit, target.slot);
     await started;
     return publish({ ...target, command: hosted.command, phase: 'end' });
   }
