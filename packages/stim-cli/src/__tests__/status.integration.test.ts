@@ -200,7 +200,8 @@ test('status --json marks the workspace it runs in as current, and --current sho
   expect(text).not.toContain(`(${other})`);
 });
 
-test('status --current refuses with STIM_NO_PROJECT outside any registered workspace', async () => {
+test('status --current refuses with STIM_NO_PROJECT in an app no workspace is registered for', async () => {
+  writeFileSync(join(process.cwd(), 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.80.0' } }));
   const other = join(tmpHome, 'proj-other');
   mkdirSync(other);
   saveConfig(makeConfig({ version: 2, projects: { [other]: { label: 'other', metroPort: 8084, platforms: {} } } }));

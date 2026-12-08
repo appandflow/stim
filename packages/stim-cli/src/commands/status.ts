@@ -201,7 +201,6 @@ const statusOp: Op = defineOp({
   },
 });
 
-/** The registered workspace `cwd` belongs to, the one status marks with `*`, or null. */
 function currentWorkspace(cwd: string): string | null {
   const root = findServerWorkspace(cwd)?.root ?? null;
   return root && loadConfig()?.projects?.[root] ? root : null;
@@ -287,29 +286,11 @@ function jsonEnvironments({
 }
 
 function humanScope(
-  {
-    projects,
-    cwdRoot,
-    archivedUsage,
-    orphanWorktrees,
-  }: Pick<StatusSnapshot, 'projects' | 'cwdRoot' | 'archivedUsage' | 'orphanWorktrees'>,
+  { projects, cwdRoot, orphanWorktrees }: Pick<StatusSnapshot, 'projects' | 'cwdRoot' | 'orphanWorktrees'>,
   current: boolean,
-): {
-  entries: [number, StatusSnapshot['projects'][number]][];
-  archived: StatusSnapshot['archivedUsage'] | null;
-  orphanWorktrees: WorktreeFacts[];
-} {
-  if (!current)
-    return {
-      entries: [...projects.entries()],
-      archived: archivedUsage.count ? archivedUsage : null,
-      orphanWorktrees,
-    };
-  return {
-    entries: [...projects.entries()].filter(([, [path]]) => path === cwdRoot),
-    archived: null,
-    orphanWorktrees: [],
-  };
+): { entries: [number, StatusSnapshot['projects'][number]][]; orphanWorktrees: WorktreeFacts[] } {
+  if (!current) return { entries: [...projects.entries()], orphanWorktrees };
+  return { entries: [...projects.entries()].filter(([, [path]]) => path === cwdRoot), orphanWorktrees: [] };
 }
 
 export function renderStatus(
@@ -377,7 +358,7 @@ export function renderStatus(
     out.push(JSON.stringify(settle(current ? currentOnly(full) : full)));
     return out;
   }
-  const shown = humanScope({ projects, cwdRoot, archivedUsage: usage, orphanWorktrees }, Boolean(current));
+  const shown = humanScope({ projects, cwdRoot, orphanWorktrees }, Boolean(current));
 
   const now = Date.now();
   const snapshot = daemon.running ? readDaemonSnapshot() : null;
@@ -391,8 +372,7 @@ export function renderStatus(
   out.push(...crashLines(daemon).map((line) => chalk.yellow(line)));
   out.push(...appleServicesLines(appleServices));
   out.push(...maintenanceLines(maintenance).map((line) => chalk.dim(line)));
-  if (shown.archived)
-    out.push(`Archived: ${plural(shown.archived.count, 'workspace')}, ${formatBytes(shown.archived.bytes)}`);
+  if (usage.count) out.push(`Archived: ${plural(usage.count, 'workspace')}, ${formatBytes(usage.bytes)}`);
 
   if (projects.length === 0 && orphanWorktrees.length === 0) {
     out.push(chalk.dim('No projects registered.'));

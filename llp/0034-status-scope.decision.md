@@ -24,17 +24,22 @@ view does not change for people and tools that read it.
 `--json` and in `--watch`. It keeps the machine-wide sections whole (the
 daemon, capacity, maintenance, machine usage, leases and Apple services),
 because an agent checking its own app still needs to know whether the machine
-is loaded. It leaves out the other per-workspace lists: `environments` holds
-the one entry, `archived` and the Archived line are left out, and
-`unprovisionedWorktrees` is empty. On a shared machine those lists made the
-payload 64 KB and more, most of it other agents' workspaces and archives.
+is loaded, and the archive totals (`archivedUsage`, the Archived line). It
+leaves out the other per-workspace lists: `environments` holds the one entry,
+`archived` is left out and `unprovisionedWorktrees` is empty. On a shared
+machine those lists made the payload 64 KB and more, most of it other agents'
+workspaces and archives.
 
 Outside a registered workspace, including an app no `stim start`, `ios` or
 `android` has run in yet, `--current` refuses with `STIM_NO_PROJECT` rather
 than printing an empty list, so an agent does not read "nothing is running"
 as a fact about its app. The `status --json` answer stimd serves from its
 snapshot is narrowed the same way; when it marks no workspace current, the CLI
-reads the state and refuses.
+reads the state and refuses. `--watch --current` checks once, at start; a
+workspace removed while it watches leaves an empty view.
+
+The maintainer decided the field and the flag. Which lists `--current` leaves
+out, and the refusal outside a workspace, are the implementer's choices.
 
 ## Code
 
