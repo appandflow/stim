@@ -2070,8 +2070,9 @@ WHAT THE KEY COUNTS
 
   On the first build after a fingerprint schema change, older entries miss.
   A generated Expo native directory with a prebuild record from an earlier
-  Stim (including Stim 1.40's) gets one expo prebuild over it, recorded,
-  deleting nothing. A record this Stim cannot read, written by a newer Stim or
+  Stim (including Stim 1.40's) is regenerated once and recorded: with
+  --clean when Git ignores it (Pods kept, hand edits lost), in place
+  otherwise. A record this Stim cannot read, written by a newer Stim or
   damaged, refuses with STIM_PREBUILD_FAILED: preserve any changes, move the
   directory aside to a name that does not exist yet (for example mv ios
   ios-2026-11-12) and retry. Builds in one Stim home share the workspace
@@ -2119,42 +2120,31 @@ THE KEY CAN MOVE MID-RUN
 A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   Stim hashes the app config instead, so the directory must come from that
   config, and it records the fingerprint each of its prebuilds produced. On a
-  miss, an existing CNG directory with a current-schema record whose inputs
-  changed is updated in place with \`expo prebuild --no-clean\` (plain
-  \`expo prebuild\` before Expo SDK 57; with an unreadable expo version no
-  flag is passed, and SDK 57+ then regenerates it) before pods and the
-  compile. On iOS, \`pod install\` then always runs and reuses the existing
-  ios/Pods, so only changed pods are reinstalled:
+  miss, an existing gitignored CNG directory whose record is not current (its
+  inputs changed, it has no Stim record, its last prebuild did not finish, or
+  an earlier Stim or another path wrote it) is regenerated with \`expo prebuild --clean\` before pods and the
+  compile, so config plugins never run over their own output. ios/Pods,
+  ios/Podfile.lock and android/local.properties are kept, so \`pod install\`
+  only reinstalls changed pods:
 
-    prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
+    prebuild    ios/ not generated from this fingerprint -> regenerated clean (9s)
     pods        prebuild updated ios/ -> installed with \`pod install\` (14s)
 
-  A gitignored directory with no Stim prebuild record (the project's own
-  \`expo prebuild\` made it) is regenerated with --clean instead, so config
-  plugins do not run over their own output. ios/Pods, ios/Podfile.lock and
-  android/local.properties are kept; hand edits there are lost:
-
-    prebuild    ios/ has no Stim prebuild record -> regenerated clean (9s)
-
-  An offloaded build still regenerates the other machine's copy with --clean
-  and a full \`pod install\`, because deleting your local directory does not
-  reach it.
-
-  An in-place prebuild does not undo what earlier config wrote. Delete the
-  gitignored directory (\`rm -rf ios\` or \`rm -rf android\` in the workspace)
-  before the next build after removing a config plugin or an app config entry
-  a plugin turned into native settings, upgrading the Expo SDK or React
+  Hand edits under a gitignored ios/ or android/ are lost on each
+  regeneration; put them in the app config (such as ios.appleTeamId) or a
+  config plugin. An untracked directory Git does not report as ignored (no
+  Git repository, or an \`ios/*\` ignore rule) is updated in place instead,
+  with \`expo prebuild --no-clean\` (plain \`expo prebuild\` before Expo SDK
+  57), which keeps what earlier config wrote: delete it before the next
+  build after removing a config plugin, upgrading the Expo SDK or React
   Native, renaming the app (expo.name), or when a config plugin fails or
-  duplicates its edit when run twice. The next build prints
-  \`ios/ absent -> generated\` and runs a full \`pod install\`. If you already
-  built after such a change, also pass --no-build-cache on that next build so
-  it stores over the stale artifact. A STIM_PREBUILD_FAILED over an existing
-  directory names this remedy. Hand edits under a gitignored ios/ or android/
-  survive an in-place prebuild unless a plugin rewrites them and are lost on
-  delete; put them in the app config (such as ios.appleTeamId) or a config
-  plugin. A committed native directory is hashed and never regenerated. After
-  a manual \`expo prebuild\` with a different config, delete the directory so
-  the next build generates it.
+  duplicates its edit when run twice, and pass --no-build-cache if you
+  already built after that change. A STIM_PREBUILD_FAILED over an existing
+  directory names this remedy. An offloaded build regenerates the other
+  machine's copy with --clean and a full \`pod install\`. A committed native
+  directory is hashed and never regenerated. After a manual \`expo
+  prebuild\` with a different config, delete the directory so the next build
+  generates it.
 
 IOS SCHEME SELECTION
   \`stim ios --scheme "App Staging"\` selects an exact shared Xcode app
@@ -3253,10 +3243,9 @@ ANDROID VARIANTS
   Otherwise it leaves the directory out and prints
   "carry       left out <app>/<platform>: <reason>"; the first
   \`stim <platform>\` there generates it fresh. A directory generated outside
-  Stim has no record and is left out. To make it eligible, delete it in the
-  source checkout and run \`stim <platform>\` there so Stim generates it
-  fresh; running Stim over the existing directory records it as current even
-  when it came from an older template.
+  Stim has no record and is left out. To make it eligible, run
+  \`stim <platform>\` in the source checkout, which regenerates it clean and
+  records it.
 
   Other generated state stays eligible: .gradle, .cxx, *.tsbuildinfo, build
   directories, and embedded JavaScript need project-specific decisions about
