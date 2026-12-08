@@ -25,6 +25,7 @@ import {
   pluginProjectIntegration,
   projectPlugins,
   readProjectPlugins,
+  knownPluginOffOwning,
   knownPluginOffAt,
   type ProjectPluginEntry,
   type ProjectPluginSource,
@@ -147,13 +148,36 @@ const browserWeb: ProjectIntegration = {
 
 const pluginProjects = pluginProjectIntegration(() => bundledProjectIds());
 
+// @ref LLP 0023#project-plugin-manifest-data -- a folder of a known plugin that is not installed refuses with the command that installs it
+/** `integration`, with no platforms and refusing ios, android and dev-server in a folder a known plugin that is off owns. */
+function refusedInKnownPluginOff(integration: ProjectIntegration): ProjectIntegration {
+  return {
+    ...integration,
+    inspect(root, lexicalStart) {
+      const match = integration.inspect(root, lexicalStart);
+      if (!match) return null;
+      const off = knownPluginOffOwning(root, bundledProjectIds());
+      if (!off) return match;
+      return {
+        ...match,
+        platforms: () => [],
+        validate: (operation) => {
+          const problem = match.validate?.(operation);
+          if (problem || (operation !== 'ios' && operation !== 'android' && operation !== 'dev-server')) return problem;
+          return { kind: 'not-an-app', ...off };
+        },
+      };
+    },
+  };
+}
+
 export const projectIntegrations: readonly ProjectIntegration[] = [
   reactNativeProject,
-  nativeAndroidIntegration,
+  refusedInKnownPluginOff(nativeAndroidIntegration),
   swiftPackage,
   pluginProjects,
   browserWeb,
-  nativeXcodeProjectIntegration,
+  refusedInKnownPluginOff(nativeXcodeProjectIntegration),
 ];
 
 let bundledIds: ReadonlyMap<string, string> | null = null;
