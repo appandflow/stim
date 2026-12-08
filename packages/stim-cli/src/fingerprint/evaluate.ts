@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { projectNodeBin } from '@stim-cli/core/toolchain';
 import type { StimContext } from '@stim-cli/core';
+import { SECRET_ENV_NAME } from '@stim-cli/core/state';
 import type { BuildFingerprintSource } from '@stim-cli/core/protocol';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { makeTemporaryDirectory, removeTemporaryEntry } from '../temporary.ts';
@@ -201,7 +202,12 @@ async function run(
       cwd: root,
       env: {
         ...env,
-        STIM_FP_CONTROL: JSON.stringify({ result: resultPath, trace: tracePath, original: env.STIM_FP_CONTROL }),
+        STIM_FP_CONTROL: JSON.stringify({
+          result: resultPath,
+          trace: tracePath,
+          original: env.STIM_FP_CONTROL,
+          secretName: SECRET_ENV_NAME.source,
+        }),
       },
       omitEnv: Object.keys(operation?.env ?? processContext(root).env).filter(
         (name) => !(name in env) && name !== 'STIM_FP_CONTROL',
@@ -211,7 +217,7 @@ async function run(
       context: operation,
       declareFor: operation,
       untrimmed: true,
-      redact: Object.values(env).filter((value) => value.length > 0),
+      redact: redactedEnvValues(env),
     });
     let trace: unknown;
     try {
@@ -244,6 +250,13 @@ async function run(
   } finally {
     if (!retain) removeTemporaryEntry(directory);
   }
+}
+
+// @ref LLP 0033#evaluator-output-masks-secret-names-and-long-values -- fp-eval.cjs applies the same rule in the child
+function redactedEnvValues(env: Record<string, string | undefined>): string[] {
+  return Object.entries(env)
+    .flatMap(([name, value]) => (value && (value.length >= 8 || SECRET_ENV_NAME.test(name)) ? [value] : []))
+    .toSorted((a, b) => b.length - a.length);
 }
 
 function parse(part: PartName, text: string): unknown {

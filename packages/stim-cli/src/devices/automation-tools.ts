@@ -18,6 +18,8 @@ export interface AutomationTool {
 }
 
 export const AUTOMATION_TOOLS: readonly AutomationTool[] = [
+  // agent-device runs its managed agent-browser from <state dir>/tools/agent-browser/<version>/package.
+  { tool: 'agent-device', platforms: ['web'], cdp: /[/\\]tools[/\\]agent-browser[/\\][^/\\\s]+[/\\]package[/\\]/ },
   { tool: 'agent-browser', platforms: ['web'], cdp: /agent-browser/i },
   {
     tool: 'agent-device',
