@@ -286,19 +286,20 @@ directories, which Gradle rebuilds from its shared build cache; Stim keeps
 `android/local.properties` the same way, in `.stim-android-aside`, because it
 can name the Android SDK that Android Studio found.
 
-A clean run does not write the unfinished marker, so one that fails before its
-record is written keeps the record it had and cleans again on the next run
-instead of updating a half-built directory in place.
+Before every local prebuild Stim replaces the record with the unfinished
+marker, so a run that fails or is killed before its record is written cleans
+again on the next run, even when the app config was reverted to the fingerprint
+the old record named.
 
 Hand edits under a gitignored `ios/` or `android/` are lost on every
 regeneration, so on every fingerprint change and once after a fingerprint schema
 bump or a checkout move. The lifecycle guide tells users to keep such changes in
-the app config or a config plugin, or to commit the directory.
+the app config or a config plugin.
 
 An untracked directory that Git does not report as ignored, in a project with no
 Git repository or one whose ignore rule is `ios/*` rather than `ios`, keeps the
 in-place update: `expo prebuild --no-clean` on Expo SDK 57 and later, plain
-`expo prebuild` before it, with the unfinished marker written first. Stim cannot
+`expo prebuild` before it. Stim cannot
 tell such a directory from one the user keeps by hand, so it does not delete it.
 
 ## A prebuild record of an earlier Stim does not block a build
@@ -419,4 +420,4 @@ it differs.
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
-- [Prebuild planning and the clean regeneration of an unrecorded directory](../packages/stim-cli/src/engine/prebuild.ts).
+- [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).

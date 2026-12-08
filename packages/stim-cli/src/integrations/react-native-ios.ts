@@ -436,7 +436,7 @@ function reactNativeIosArtifact(
         beforeProjectNode?.();
         step('prebuild');
         const clean = prebuild === 'regenerate' && regeneratesClean(root, PLATFORM);
-        if (!clean) await recordPrebuildAsync(root, PLATFORM, null);
+        await recordPrebuildAsync(root, PLATFORM, null);
         const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepLocal: true });
         if (result?.failed) {
           phase('prebuild', 'FAILED');

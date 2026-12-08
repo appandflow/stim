@@ -183,7 +183,7 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
   }
 
   const clean = plan === 'regenerate' && regeneratesClean(root, platform);
-  if (!clean) await recordPrebuildAsync(root, platform, null);
+  await recordPrebuildAsync(root, platform, null);
   const generated = await fenced(context, async () => {
     const prebuilt = await runPrebuild(root, platform, null, { clean, keepLocal: true });
     if (prebuilt.failed) {

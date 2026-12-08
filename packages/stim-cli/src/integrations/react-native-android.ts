@@ -359,7 +359,7 @@ function reactNativeAndroidArtifact(
       beforeProjectNode?.();
       step('prebuild');
       const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
-      if (!clean) await recordPrebuildAsync(root, 'android', null);
+      await recordPrebuildAsync(root, 'android', null);
       const pre = await prebuild(root, 'android', writer, { isExpo, clean, keepLocal: true });
       if (pre.failed && pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
       if (pre.failed)

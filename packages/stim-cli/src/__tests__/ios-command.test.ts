@@ -6006,7 +6006,7 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
     expect(calls.order.includes('runPodInstall')).toBe(true);
     expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
     expect(prebuildArgs[3]).toEqual({ clean: ignored, keepLocal: true });
-    expect(recordDuringPrebuild).toEqual(ignored ? { schema: FINGERPRINT_SCHEMA, hash: 'older-fingerprint' } : null);
+    expect(recordDuringPrebuild).toEqual(null);
     expect(errs.join('\n')).toMatch(
       new RegExp(`prebuild +ios/ not generated from this fingerprint -> ${prebuildLine.source}`),
     );

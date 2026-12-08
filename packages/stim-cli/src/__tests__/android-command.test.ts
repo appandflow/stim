@@ -3190,7 +3190,7 @@ describe('the other refusals', () => {
     });
     await h.run();
     expect(options).toMatchObject({ clean: ignored, keepLocal: true });
-    expect(recordDuringPrebuild).toEqual(ignored ? { schema: FINGERPRINT_SCHEMA, hash: 'older-fingerprint' } : null);
+    expect(recordDuringPrebuild).toEqual(null);
     expect(h.stderr.join('\n')).toMatch(line);
   });
 
