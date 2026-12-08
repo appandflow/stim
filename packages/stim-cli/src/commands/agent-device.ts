@@ -39,9 +39,7 @@ import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
-import { openOwnedBrowser } from '../web/cdp.ts';
-import { liveWebRecord } from '../web/page.ts';
-import { readWebRecord } from '../web/state.ts';
+import { liveWebRecord, readWebRecord } from '../web/state.ts';
 import { publishPresence } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
@@ -821,6 +819,7 @@ async function verifyOwnedChrome(
   let endpoint = '';
   try {
     if (live?.cdpPort !== port || !live.chromeProcess) throw new Error('the web record changed');
+    const { openOwnedBrowser } = await import('../web/cdp.ts');
     const { cdp, url } = await openOwnedBrowser(port, live.chromeProcess.pid);
     try {
       const { targetInfos } = await cdp.send('Target.getTargets');

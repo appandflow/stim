@@ -190,9 +190,19 @@ a flag nor the user's agent-device config picks a daemon it did not bind. The
 default session name carries the workspace id, because agent-device claims a
 named web session for the whole machine. Without `--platform`, an iOS or
 Android device in the slot stays the target, as before web support. Workspace
-removal stops that daemon with the others.
+removal stops that daemon with the others. `stim agent-device web setup`
+installs agent-device's browser backend, about 500 MB, into that directory
+once per workspace. agent-device's setup needs Node 24, so on an older Node
+Stim prints the setup command to run with Node 24, passing the directory with
+`--state-dir`, instead of running it.
 
 Maintainer decision: "A", 2026-12-08, choosing: Route `stim agent-device` to the web target, using agent-device's web support, so iOS, Android and web share one command set.
+
+Maintainer decision: "Native first (Recommended)", 2026-12-08, choosing: Without `--platform`, an iOS or Android device in the slot stays the `stim agent-device` target; the owned page is the default only when the workspace has no iOS or Android device.
+
+Maintainer decision: "Accept, file upstream (Recommended)", 2026-12-08, choosing: Ship the per-workspace web backend, about 500 MB, as is, and ask agent-device upstream for an attach-only web setup that skips the Chrome for Testing download.
+
+Maintainer decision: "Print the command (Recommended)", 2026-12-08, choosing: On Node below 24, `stim agent-device web setup` prints the setup command to run with Node 24, written to work on Windows too, instead of running it.
 
 One command set lets an agent verify web, iOS and Android work the same way, instead of scripting DevTools calls. [Web target for agent-device](https://github.com/appandflow/stim/issues/7080).
 
