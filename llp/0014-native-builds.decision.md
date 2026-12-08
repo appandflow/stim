@@ -220,6 +220,57 @@ distribution remain out of scope.
 
 An ordinary build must not create profiles or register devices in an Apple Developer account. The install gate verifies the exact app and hardware, and the separate provisioning command shows account changes before applying them. [Device signing design](../docs/specs/2026-09-01-ios-device-release-design.md), [Explicit provisioning](https://github.com/appandflow/stim/pull/3841).
 
+## Stim updates a generated native directory in place unless it has no record of it
+
+On a cache miss, a gitignored Expo `ios/` or `android/` that Git tracks nothing
+under, and whose workspace prebuild record names another fingerprint, is
+updated in place: `expo prebuild --no-clean` on Expo SDK 57 and later, plain
+`expo prebuild` before it. The plan and the JSON payload call this
+`regenerate`. Reason: `--clean` deletes the directory with `ios/Pods`, so every
+fingerprint change reinstalled every pod (#4063, #4064). An in-place update
+keeps what earlier config wrote; the lifecycle guide and the
+`STIM_PREBUILD_FAILED` remedy tell the user to delete the directory after the
+changes that need a fresh one.
+
+A directory with no prebuild record at all (record kind `unrecorded`) is the
+one exception: Stim regenerates it with `expo prebuild --clean` and prints
+`ios/ has no Stim prebuild record -> regenerated clean`. Such a directory came
+from the project's own `expo prebuild`, usually its documented
+`expo prebuild --clean`, so Stim cannot know what that run applied. Running the
+project's config plugins over it a second time breaks plugins that are not
+idempotent: on bluesky-social/social-app the extension plugins add their Xcode
+targets again and `pod install` fails, and on Android a plugin throws on its
+second pass (#7064). The CNG fingerprint does not read the gitignored
+directory, so `--clean` leaves the cache key unchanged. After that run the
+directory has a record and takes the in-place path. Local runs skip the unfinished marker on this path, so a
+clean regeneration that fails before its record is written stays `unrecorded`
+and the next run cleans again instead of updating a half-built directory in
+place.
+
+The clean run must not cost a full `pod install`: Maintainer decision: "Would
+really want ot not regress on running pod install when bot needed", 2026-12-08,
+[on the cost of the clean run](https://github.com/appandflow/stim/issues/7064#issuecomment-7519862585).
+Before it, Stim renames `ios/Pods` and `ios/Podfile.lock` into a new
+`.stim-pods-aside-*` directory beside `ios/`, on the same volume, and renames
+them back after the prebuild, whether it succeeded or failed. The
+`pod install` that follows then only re-integrates, as after an in-place
+update. When they cannot be put back, because `ios/` is gone or the prebuild
+wrote its own copy, Stim drops the moved copy, prints a dim `pods` line, and
+that install starts from scratch. A build worker does not do this; it always
+regenerates with `--clean` and a full install. On Android the clean run deletes
+`android/.gradle` and the build directories, which Gradle rebuilds from its
+shared build cache, so nothing is kept there.
+
+Every other record keeps the in-place update: `moved`, `unfinished`, and
+`earlier` (below), whose record proves Stim generated the directory, so the
+project's plugins already ran over it through Stim the same way as for
+`moved`. An `earlier` record appears in every generated worktree at once after
+a fingerprint schema bump, and cleaning there would regenerate all of them and
+drop hand edits under each `ios/` and `android/` for a change that is not the
+case #7064 reports. Maintainer decision: "If not i am fine
+using clean", 2026-12-08,
+[in reply to whether `expo prebuild --clean` changes the fingerprint](https://github.com/appandflow/stim/issues/7064#issuecomment-7519620084).
+
 ## A prebuild record of an earlier Stim does not block a build
 
 A generated, untracked Expo `ios/` or `android/` whose workspace prebuild record
@@ -237,7 +288,7 @@ Only shapes a Stim wrote read as `earlier`: the bare 40-digit hash, and an integ
 `schema` from 2, the first that wrote records, below the current one. Any other
 string or number is unreadable.
 
-Local runs delete nothing. The offload worker is different: it runs
+Local runs delete nothing for such a record. The offload worker is different: it runs
 `expo prebuild --clean` on its own staged copy of the project when the plan is
 `regenerate` (`packages/stim-cli/src/job/offload/worker.ts`), as it already did for a
 `moved` or missing record. And because an `earlier` hash cannot be compared, the
@@ -293,3 +344,4 @@ it differs.
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
+- [Prebuild planning and the clean regeneration of an unrecorded directory](../packages/stim-cli/src/engine/prebuild.ts).

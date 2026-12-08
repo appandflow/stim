@@ -47,6 +47,7 @@ import {
   prebuildPlanRefusal,
   planUnfingerprintedPrebuild,
   recordPrebuildAsync,
+  regeneratesClean,
 } from '../engine/prebuild.ts';
 import { loadProjectProvider } from '../engine/remote-cache.ts';
 import { androidRequirements, androidToolchainAsync } from '../engine/toolchain.ts';
@@ -353,8 +354,9 @@ function reactNativeAndroidArtifact(
       beforePrepare();
       beforeProjectNode?.();
       step('prebuild');
-      await recordPrebuildAsync(root, 'android', null);
-      const pre = await prebuild(root, 'android', writer, { isExpo });
+      const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
+      if (!clean) await recordPrebuildAsync(root, 'android', null);
+      const pre = await prebuild(root, 'android', writer, { isExpo, clean });
       if (pre.failed)
         throw new AndroidRecipeRefusal({
           code: pre.code,
@@ -367,7 +369,11 @@ function reactNativeAndroidArtifact(
           },
         });
       const outcome =
-        plan === 'generate' ? 'android/ generated' : 'android/ not generated from this fingerprint -> updated in place';
+        plan === 'generate'
+          ? 'android/ generated'
+          : clean
+            ? 'android/ has no Stim prebuild record -> regenerated clean'
+            : 'android/ not generated from this fingerprint -> updated in place';
       phase('prebuild', `${outcome} (${formatDuration(pre.durationMs)})`);
     },
     async reconcile() {

@@ -2037,6 +2037,12 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
     prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
     pods        prebuild updated ios/ in place -> installed with \`pod install\` (14s)
 
+  A directory with no Stim prebuild record (the project's own
+  \`expo prebuild\` made it) is regenerated once with --clean instead,
+  keeping ios/Pods and ios/Podfile.lock, so plugins never run twice on it:
+
+    prebuild    ios/ has no Stim prebuild record -> regenerated clean (9s)
+
   An offloaded build still regenerates the other machine's copy with --clean
   and a full \`pod install\`, because deleting your local directory does not
   reach it.

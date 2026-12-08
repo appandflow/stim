@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
 import { git, gitAsync } from '../workspace/git.ts';
@@ -179,6 +179,15 @@ export async function planPrebuildAsync(
     tracked = unreadableGitTracksNativeDir(error);
   }
   return tracked ? 'refuse' : 'regenerate';
+}
+
+/**
+ * Whether a `regenerate` plan runs `expo prebuild --clean`: true when `root` has no prebuild record for `platform`, so
+ * the project's own `expo prebuild` generated the directory. Read it before the run writes its unfinished marker.
+ * @ref LLP 0014#stim-updates-a-generated-native-directory-in-place-unless-it-has-no-record-of-it -- an unrecorded directory is regenerated clean
+ */
+export function regeneratesClean(root: string, platform: string): boolean {
+  return prebuildRecordStatus(prebuildRecord(readWorkspaceState(root))[platform], null).kind === 'unrecorded';
 }
 
 export function recordPrebuild(root: string, platform: string, fingerprint: string | null): void {
@@ -450,6 +459,44 @@ function prebuildRefusal({
   };
 }
 
+const POD_STATE = ['Pods', 'Podfile.lock'];
+
+/**
+ * Moves ios/Pods and ios/Podfile.lock into a new directory beside ios/, so `expo prebuild --clean` keeps them and the
+ * pod install after it reuses them. Returns that directory, or null when there is nothing to keep; throws after
+ * putting back what it moved when a rename fails.
+ */
+function setPodsAside(root: string): string | null {
+  const ios = nativeDir(root, 'ios');
+  const present = POD_STATE.filter((name) => existsSync(join(ios, name)));
+  if (!present.length) return null;
+  const aside = mkdtempSync(join(root, '.stim-pods-aside-'));
+  try {
+    for (const name of present) renameSync(join(ios, name), join(aside, name));
+  } catch (error) {
+    restorePods(root, aside);
+    throw error;
+  }
+  return aside;
+}
+
+/** Puts back what `setPodsAside` moved and removes its directory; false when ios/ is gone or already has one of them. */
+function restorePods(root: string, aside: string): boolean {
+  const ios = nativeDir(root, 'ios');
+  let restored = true;
+  for (const name of POD_STATE) {
+    if (!existsSync(join(aside, name))) continue;
+    try {
+      if (!existsSync(ios) || existsSync(join(ios, name))) throw new Error('taken');
+      renameSync(join(aside, name), join(ios, name));
+    } catch {
+      restored = false;
+    }
+  }
+  rmSync(aside, { recursive: true, force: true });
+  return restored;
+}
+
 export type RunPrebuildResult = {
   ok?: boolean;
   nativeDir?: string;
@@ -461,6 +508,7 @@ export type RunPrebuildResult = {
   diagnosticLines?: string[];
   lastLines?: string[];
   durationMs?: number;
+  podsNote?: string;
 };
 
 function prebuildFailure(logWriter: NdjsonWriter | null | undefined, result: RunPrebuildResult): RunPrebuildResult {
@@ -482,7 +530,50 @@ export async function runPrebuild(
     now = Date.now,
     isExpo = null,
     clean = false,
-  }: { spawnFn?: SpawnFn | null; now?: () => number; isExpo?: boolean | null; clean?: boolean } = {},
+    keepPods = false,
+  }: {
+    spawnFn?: SpawnFn | null;
+    now?: () => number;
+    isExpo?: boolean | null;
+    clean?: boolean;
+    keepPods?: boolean;
+  } = {},
+): Promise<RunPrebuildResult> {
+  let aside: string | null = null;
+  let podsKept = true;
+  if (clean && keepPods && platform === 'ios' && existsSync(nativeDir(root, platform))) {
+    try {
+      aside = setPodsAside(root);
+    } catch {
+      podsKept = false;
+    }
+  }
+  let result: RunPrebuildResult;
+  try {
+    result = await runExpoPrebuild(root, platform, logWriter, { spawnFn, now, isExpo, clean });
+  } catch (error) {
+    if (aside) restorePods(root, aside);
+    throw error;
+  }
+  if (aside && !restorePods(root, aside)) podsKept = false;
+  if (podsKept) return result;
+  return {
+    ...result,
+    podsNote:
+      'could not keep ios/Pods and ios/Podfile.lock across expo prebuild --clean, so pod install installs every pod',
+  };
+}
+
+async function runExpoPrebuild(
+  root: string,
+  platform: string,
+  logWriter: NdjsonWriter | null | undefined,
+  {
+    spawnFn,
+    now,
+    isExpo,
+    clean,
+  }: { spawnFn: SpawnFn | null; now: () => number; isExpo: boolean | null; clean: boolean },
 ): Promise<RunPrebuildResult> {
   const dirExists = existsSync(nativeDir(root, platform));
   const refusal = prebuildRefusal({
