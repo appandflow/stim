@@ -5,6 +5,7 @@ import {
   clearClaimChild,
   markClaimChildPending,
   setClaimChild,
+  processGroupAlive,
   setClaimChildren,
   type ClaimHandle,
   type ClaimOwner,
@@ -30,6 +31,7 @@ interface PendingFence {
 const fences = new Map<string, PendingFence>();
 const declaredChildren = new Map<string, Set<Promise<void>>>();
 const childRecords = new WeakMap<Promise<void>, ClaimOwner>();
+const groupLeaders = new WeakMap<Promise<void>, number>();
 const claimKey = (claim: ClaimHandle) => `${claim.path}\0${claim.claimId}`;
 
 function openPeers(claims: Iterable<ClaimHandle>): Set<PendingFence> {
@@ -38,6 +40,10 @@ function openPeers(claims: Iterable<ClaimHandle>): Set<PendingFence> {
     for (const peer of fences.get(claimKey(claim))?.peers ?? [])
       if (fences.get(claimKey(peer.claim)) === peer) peers.add(peer);
   return peers;
+}
+
+function unfailedPeers(claims: Iterable<ClaimHandle>): PendingFence[] {
+  return [...openPeers(claims)].filter((peer) => !peer.failure);
 }
 
 // @ref LLP 0007#a-fence-records-every-child-it-starts -- the list is written only once every child the fence started is in it
@@ -104,13 +110,16 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
     const record = childRecords.get(settled);
     if (record) peer.records.push(record);
     else peer.unrecorded++;
-    try {
-      recordFence(peer);
-    } catch {}
+    if (!peer.failure) {
+      try {
+        recordFence(peer);
+      } catch {}
+    }
     void settled.then(
       () => {
         peer.children.delete(settled);
-        if (!record) {
+        const leader = groupLeaders.get(settled);
+        if (!record && !peer.failure && leader !== undefined && !processGroupAlive(leader)) {
           peer.unrecorded--;
           try {
             recordFence(peer);
@@ -165,7 +174,7 @@ export function trackClaimActivity(claim: ClaimHandle): { settle: (error?: unkno
     resolve = yes;
     reject = no;
   });
-  for (const peer of openPeers([claim])) markClaimChildPending(peer.claim);
+  for (const peer of unfailedPeers([claim])) markClaimChildPending(peer.claim);
   followChild(claim, settled);
   return { settle: (error) => (error ? reject(error) : resolve()) };
 }
@@ -217,16 +226,21 @@ export function fenceDeclaredSpawns(context: StimContext): {
       states.push(state);
     }
     const peers = new Set(states.flatMap((state) => [...state.peers]));
-    for (const state of peers) state.peers = peers;
+    const held = [...peers].some((state) => state.held);
+    for (const state of peers) {
+      state.peers = peers;
+      state.held ||= held;
+    }
     const children = new Set(
       [...peers].flatMap((state) =>
         Array.from(state.children).concat(Array.from(declaredChildren.get(claimKey(state.claim)) ?? [])),
       ),
     );
     if (children.size) {
-      for (const state of peers) markClaimChildPending(state.claim);
+      const unfailed = [...peers].filter((state) => !state.failure);
+      for (const state of unfailed) markClaimChildPending(state.claim);
       for (const child of children) followChild(states[0]!.claim, child);
-      for (const state of peers) recordFence(state);
+      for (const state of unfailed) recordFence(state);
     }
   } catch (error) {
     const failure = Object.assign(
@@ -320,7 +334,7 @@ export function spawnDeclared(
   if (refusal !== null) throw new Error(refusal);
   const claims = [...declaring];
   if (claims.length === 0) return spawn();
-  const fenced = openPeers(claims);
+  const fenced = unfailedPeers(claims);
   const forget = () => {
     for (const claim of claims) {
       if (fences.has(claimKey(claim))) continue;
@@ -366,7 +380,11 @@ export function spawnDeclared(
     forget();
   };
   const completion = typeof until === 'string' ? new Promise<void>((resolve) => child.once(until, resolve)) : until;
-  if (captured.ok) childRecords.set(completion, { pid, processToken: captured.token });
+  // @ref LLP 0007#a-fence-records-every-child-it-starts -- only a child that leads its own process group is listed
+  if (process.platform !== 'win32' && processGroupAlive(pid)) {
+    if (captured.ok) childRecords.set(completion, { pid, processToken: captured.token });
+    else groupLeaders.set(completion, pid);
+  }
   for (const claim of claims) followChild(claim, completion);
   if (typeof until === 'string') child.once(until, settled);
   else void completion.then(settled, () => {});

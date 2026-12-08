@@ -71,7 +71,9 @@ A fence (`fenceDeclaredSpawns`) lets one operation run several declared
 children at once on the same claims. While it is open, each claim's child file
 keeps `"record": null` and, once every child the fence has started is
 identified, adds `"children"`: the process records of all of them, including
-those that already exited. A dead owner's claim with such a list reads as held
+those that already exited. Only a child that leads its own process group
+(spawned `detached`) is listed, so the group check below covers its
+descendants. A dead owner's claim with such a list reads as held
 while any listed child or its process group is alive, and as dead once all are
 gone, the same way a single recorded child is judged. So a `SIGTERM`, a
 `SIGKILL` or a crash of the owner after its children exited no longer leaves
@@ -82,12 +84,17 @@ The file goes back to the bare `{"record":null}` whenever a child may run
 that the list does not name:
 
 - before each spawn, until the child's identity is captured and listed;
-- while a child whose identity could not be captured runs, for example one that
-  exited before Stim read it;
+- while a child that shares the owner's process group runs, and until the fence
+  finishes once one has run, since its descendants cannot be told apart from
+  the owner's;
+- while the process group of a child whose identity could not be captured is
+  alive, for example one that exited before Stim read it;
 - for activity followed without a process record (`trackClaimActivity`, the
   warm installer);
 - when the fence has started no child yet;
-- after a child's cleanup could not be verified, or the fence failed;
+- after a child's cleanup could not be verified, or the fence failed, except
+  that a fence whose only unverified child is one identified report child
+  records that child alone, as before;
 - for the fingerprint child, whose evaluators run in process groups the list
   cannot name (`keepFencesPending`);
 - on Windows, which has no process groups: a listed child there would free the
@@ -98,9 +105,10 @@ listed marker still counts as pending for the reboot rule, so it reads as free
 once its owner's token records an earlier boot. A reader that predates the
 list sees `"record": null` and refuses as before.
 
-The maintainer chose this option for #7065 over settling open fences in the
-`SIGTERM` handler, because it also covers `SIGKILL` and crashes. The choice was
-relayed to the implementing agent; the issue holds no comment quoting it.
+This option was chosen for #7065 over settling open fences in the `SIGTERM`
+handler, because it also covers `SIGKILL` and crashes. The maintainer's choice
+reached the implementing agent through the coordinating session; no issue or
+pull request comment records it, so it is not a quoted maintainer decision.
 
 ## A hosted device daemon launch shares nothing with the next
 

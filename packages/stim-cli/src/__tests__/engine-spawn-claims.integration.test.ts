@@ -86,7 +86,7 @@ describe.skipIf(process.platform === 'win32')(
         'const { spawnSync } = await import("node:child_process");',
         'const exited = spawnDeclared(context, () => {',
         '  const child = spawn(process.execPath, ["-e", ""], { detached: true, stdio: "ignore" });',
-        '  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 500)"]);',
+        '  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 1500)"]);',
         '  return child;',
         '});',
         'await once(exited, "exit");',
@@ -104,6 +104,7 @@ describe.skipIf(process.platform === 'win32')(
         die,
       ]);
       const pid = Number(out.trim());
+      assert(pid > 0);
       const [holder, ...others] = readClaimSet(root).live;
       assert(holder);
       expect(others).toEqual([]);
@@ -112,6 +113,23 @@ describe.skipIf(process.platform === 'win32')(
 
       process.kill(pid, 'SIGKILL');
       await vi.waitFor(() => expect(readClaimSet(root).dead.length).toBe(1), { timeout: 5000 });
+    });
+
+    test('stays unresolved when a child that shares its group left a process behind', async () => {
+      const helper = [
+        'const helper = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });',
+        'helper.unref();',
+        'console.log(helper.pid);',
+      ].join(' ');
+      await runOwner([
+        ...fencedOwner,
+        `const launcher = spawnDeclared(context, () => spawn(process.execPath, ["-e", ${JSON.stringify(helper)}], { stdio: "inherit" }));`,
+        'await once(launcher, "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
+        die,
+      ]);
+      expect(alive.size).toBe(1);
+      expect(readClaimSet(root).unresolved.length).toBe(1);
     });
 
     test('stays unresolved when it died before recording any child', async () => {
