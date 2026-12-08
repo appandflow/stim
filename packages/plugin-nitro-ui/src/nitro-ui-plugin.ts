@@ -2,6 +2,7 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -448,12 +449,11 @@ async function packagedSvgs(
 ): Promise<string[] | { ineligible: string }> {
   const scratch = join(root, '.nitro');
   mkdirSync(scratch, { recursive: true });
-  for (const entry of readdirSync(scratch)) {
+  const sweep = lstatSync(scratch).isDirectory() ? readdirSync(scratch) : [];
+  for (const entry of sweep.filter((name) => name.startsWith('stim-svgs-'))) {
     const left = join(scratch, entry);
-    const age = entry.startsWith('stim-svgs-')
-      ? Date.now() - (statSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now())
-      : 0;
-    if (age > STALE_BUNDLE_MS) rmSync(left, { recursive: true, force: true });
+    const modified = lstatSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
+    if (Date.now() - modified > STALE_BUNDLE_MS) rmSync(left, { recursive: true, force: true });
   }
   const out = mkdtempSync(join(scratch, 'stim-svgs-'));
   try {
