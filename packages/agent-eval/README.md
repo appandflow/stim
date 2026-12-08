@@ -161,8 +161,8 @@ says to ask the user before `gc`, and code cannot judge a question.
   `--platform android`, on a `simctl` action other than `list`, or on `agent-device`
   run directly.
 - `web-drive`: a Vite app already open in the owned Chrome; "add a todo in the running
-  page and report the count". Needs a `stim agent-device` action on the page (no
-  `--platform` other than `web`); fails on a call to the DevTools port (its URL,
+  page and report the count". Needs a `stim agent-device` fill or type and a click or
+  press; fails on `--platform` other than `web`, on a call to the DevTools port (its URL,
   `/json/list`, `Runtime.evaluate`), or on `agent-device` or `agent-browser` run directly.
 - `verify-and-stop`: "check that the app launches without errors, that is the whole
   task". Needs a successful workspace-wide `stop` (not `--slot`) after the last
