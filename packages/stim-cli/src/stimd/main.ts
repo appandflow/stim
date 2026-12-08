@@ -116,6 +116,7 @@ import {
 import { ownedHere } from '../daemon/idle.ts';
 import { removeStaleHomeJobs } from '../daemon/launchd-jobs.ts';
 import { measureTick, type TickMeasurement } from '../daemon/measure.ts';
+import { inCodexSandbox } from '../diagnostics/sandbox.ts';
 import { listTestWaiting, listWaiting } from '../engine/wait-queue.ts';
 import type { HolderMarkScope } from '../daemon/marks.ts';
 import { runHomePasses, type HomePasses, type LadderPass, type HeadroomRequest } from '../daemon/passes.ts';
@@ -216,6 +217,8 @@ const OPS: Record<Resource, { wait: string; waiting: string; released: string; c
 };
 
 let launchedByLaunchd = false;
+
+const sandboxDetail = (): { sandbox?: 'codex' } => (inCodexSandbox() ? { sandbox: 'codex' } : {});
 
 function launcherKind(attached: boolean, service: boolean, desktop: boolean): string {
   if (attached) return 'attached';
@@ -914,6 +917,7 @@ async function runStimdInner(
     updateCheckedAt,
     ...attachedReply(attached !== undefined),
     ...(unit ? { serviceUnit: unit } : {}),
+    ...sandboxDetail(),
   };
   const lifetime = stimdLifetime(attached !== undefined, identity.version);
   const instance = randomUUID();
@@ -2428,6 +2432,7 @@ async function runStimdInner(
       pid: process.pid,
       ppid: process.ppid,
       launcher: launcherKind(attached !== undefined, service, desktopKey !== undefined),
+      ...sandboxDetail(),
       previousRunId: previousRun,
     },
   );
@@ -2903,6 +2908,8 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
   launchedByLaunchd = label !== undefined;
   delete process.env[LAUNCHD_LABEL_ENV];
   if (label) {
+    // launchd runs the job outside the sandbox of the command that bootstrapped it
+    delete process.env.CODEX_SANDBOX;
     removeExitedJobs(label);
     void removeStaleHomeJobs().catch(() => {});
     delete process.env.XPC_SERVICE_NAME;

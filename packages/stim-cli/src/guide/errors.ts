@@ -1036,6 +1036,12 @@ emulator process <pid> is still running"
   In Codex the sandbox is one flag, \`codex -s\`, with no per-path allowance:
   workspace-write still refuses STIM_HOME.
 
+  A stimd that a sandboxed command starts stays in the sandbox and serves every
+  later command and workspace of the home, run outside it or not. Under Codex,
+  status, doctor and each command that uses stimd say so. Run commands outside
+  the sandbox, and ask the user to stop that stimd from outside it once no other
+  command uses it.
+
   A git credential helper is often blocked too. It prints \`failed to store\`
   on a fetch that otherwise succeeded, and is safe to ignore.`,
     },

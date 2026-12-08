@@ -278,6 +278,20 @@ probe beside the rest of their read, so a healthy stimd adds no measurable time 
 a silent one adds the 3 s. Through the `status --json` shortcut that asks stimd
 first, which already waits 5 s, a silent stimd takes about 8 s.
 
+## A stimd started inside Codex's sandbox is named
+
+A command that Codex confines cannot bootstrap a launchd job, so the stimd it
+starts runs as its direct child, inside the sandbox, and keeps serving the home
+after the command ends. Every later command and workspace then inherits the
+sandbox's limits: simctl loses CoreSimulatorService, and a Metro it starts can
+hit EMFILE. Codex marks a confined command with `CODEX_SANDBOX`; stimd keeps that
+variable, records `sandbox: "codex"` in its daemon claim and its
+`daemon_started` line, and drops it when launchd started it. `stim status`,
+`stim doctor` and each command that uses that stimd then name the sandbox, and a
+failed simulator listing says the process runs inside it. The remedy runs Stim
+outside the sandbox and asks the user to stop that stimd, since it serves every
+workspace of the home. Stim does not replace it automatically.
+
 ## stimd runs at the priority of an app
 
 On macOS every launchd job that runs stimd sets `ProcessType` to `Interactive`:

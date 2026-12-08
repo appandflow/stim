@@ -80,6 +80,23 @@ export async function sandboxBlocksSocket(
   return denied(await reach(engineLockSocket(root))) || denied(await reach(engineLockSocket(root, '.flip.sock')));
 }
 
+/** Whether this process runs inside Codex's sandbox, which sets CODEX_SANDBOX in the commands it confines. */
+export function inCodexSandbox(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.CODEX_SANDBOX);
+}
+
+/** The remedy for a simulator call that failed, naming Codex's sandbox when this process runs inside it. */
+export function simulatorToolchainRemedy(env: NodeJS.ProcessEnv = process.env): string {
+  return inCodexSandbox(env)
+    ? "This command runs inside Codex's sandbox, which blocks the CoreSimulatorService connection simctl needs. Run it outside the sandbox; see stim guide errors sandbox."
+    : 'Run `stim doctor` to check the simulator toolchain, then try again.';
+}
+
+/** What to do about a stimd that started inside Codex's sandbox and now serves the whole Stim home. */
+export function sandboxedStimdRemedy(pid: number): string {
+  return `This Stim home's stimd (pid ${pid}) started inside Codex's sandbox, so the simulator, emulator and file-watching calls it makes for every workspace can fail with sandbox errors such as "CoreSimulatorService connection became invalid" or EMFILE. Run stim commands outside the sandbox (stim guide errors sandbox), and ask the user to stop that stimd from a shell outside it once no other command uses it; the next stim command run outside the sandbox starts one there.`;
+}
+
 export function detectHarness(env: NodeJS.ProcessEnv = process.env): Harness {
   if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return 'claude-code';
   if (Object.keys(env).some((k) => k.startsWith('CODEX_'))) return 'codex';

@@ -16,6 +16,7 @@ import { formatBytes } from '../fs-util.ts';
 import { claimRemoveCommand, readClaimSet } from '@stim-cli/core/ownership-claim';
 import { formatLongDuration } from '../command-output.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
+import { sandboxedStimdRemedy } from '../diagnostics/sandbox.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
@@ -79,6 +80,7 @@ export function daemonStatus(env: NodeJS.ProcessEnv = process.env): DaemonStatus
     mode,
     ...(mode === setting ? {} : { setting }),
     running: holder ? { pid: holder.owner.pid, since: holder.startedAt } : null,
+    ...(holder?.details.sandbox === 'codex' ? { sandbox: 'codex' as const } : {}),
     // compat C32 until 2.1.0
     ...(older
       ? { older: { pid: older.owner.pid, stop: legacyDaemonStop(older.owner.pid), verified: isStimDaemonClaim(older) } }
@@ -114,6 +116,11 @@ export function daemonStatus(env: NodeJS.ProcessEnv = process.env): DaemonStatus
         }
       : {}),
   };
+}
+
+/** The line that names a stimd running inside Codex's sandbox, when one does. */
+export function sandboxLines(status: DaemonStatus): string[] {
+  return status.sandbox && status.running ? [sandboxedStimdRemedy(status.running.pid)] : [];
 }
 
 /** One line per unresolved cleanup or console recovery the daemon reports. */
@@ -243,6 +250,13 @@ export function daemonFindings(
   }: { now?: number; serving?: () => string[]; probed?: boolean } = {},
 ): Finding[] {
   const findings: Finding[] = [];
+  if (status.sandbox && status.running)
+    findings.push({
+      level: 'cost',
+      title: "stimd runs inside Codex's sandbox",
+      detail: sandboxedStimdRemedy(status.running.pid),
+      fix: 'Ask the user to stop that stimd from a shell outside the sandbox once no other command uses it.',
+    });
   // compat C32 until 2.1.0
   if (status.older)
     findings.push({

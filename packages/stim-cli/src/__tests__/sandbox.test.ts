@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import {
   applyClaudeAllowance,
   claudeLocalSettingsPath,
@@ -361,3 +361,15 @@ test.skipIf(process.platform === 'win32')(
     }
   },
 );
+
+test("a simulator failure inside Codex's sandbox names the sandbox instead of the toolchain", async () => {
+  const { ownedSimFailure } = await import('../commands/ios/support.ts');
+  const failure = () => ownedSimFailure(new Error('CoreSimulatorService connection became invalid.'));
+  vi.stubEnv('CODEX_SANDBOX', 'seatbelt');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(failure()).toMatchObject({ code: 'STIM_NO_DEVICE', remedy: expect.stringContaining("Codex's sandbox") });
+  vi.stubEnv('CODEX_SANDBOX', undefined);
+  expect(failure().remedy).toContain('stim doctor');
+});
