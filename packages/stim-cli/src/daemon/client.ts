@@ -1152,7 +1152,7 @@ function noteSandboxedStimd(): void {
   if (sandboxNoted) return;
   sandboxNoted = true;
   try {
-    const holder = readClaimSet(daemonClaimRoot()).live.find((entry) => entry.details.sandbox === 'codex');
+    const holder = readClaimSet(stimdClaimRoot()).live.find((entry) => entry.details.sandbox === 'codex');
     if (holder) console.error(`Stim: ${sandboxedStimdRemedy(holder.owner.pid)}`);
   } catch {}
 }

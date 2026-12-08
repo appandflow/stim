@@ -374,3 +374,24 @@ test("a simulator failure inside Codex's sandbox names the sandbox instead of th
   vi.stubEnv('CODEX_SANDBOX', undefined);
   expect(failure().remedy).toContain('stim doctor');
 });
+
+test("a sandboxed stimd's unverified cleanup does not offer stopping that stimd", async () => {
+  const { ClaimUnavailableError } = await import('@stim-cli/core/ownership-claim');
+  const { createCleanupWatch } = await import('../stimd/cleanup-watch.ts');
+  const remedy = () => {
+    const watch = createCleanupWatch(() => {});
+    const error = Object.assign(new ClaimUnavailableError('child still runs', { remedy: 'Check the child.' }), {
+      reportCleanup: true,
+      reportChild: { pid: 4242, processToken: 'token' },
+      cleanupSettled: () => false,
+    });
+    expect(watch.contain(error, false)).toBe(true);
+    return watch.entries()[0]?.remedy;
+  };
+  expect(remedy()).toContain('Stopping this stimd is also safe');
+  vi.stubEnv('CODEX_SANDBOX', 'seatbelt');
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  expect(remedy()).not.toMatch(/kill|Stopping this stimd/);
+});
