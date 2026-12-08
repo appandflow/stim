@@ -1046,10 +1046,14 @@ describe('the simulator boot gate', () => {
     expect(out).toMatch(/CoreLocationMigrator failed/);
   });
 
-  test('an uncertain fingerprint builds and installs without caching', async () => {
+  test('an uncertain fingerprint builds and installs without caching, and prints the evaluator stderr', async () => {
     reserve();
-    const { exitCode, calls } = await run({}, { fingerprint: async () => ({ uncertain: 'fixture' }) });
+    const { exitCode, calls, errs } = await run(
+      {},
+      { fingerprint: async () => ({ uncertain: 'fixture', stderrTail: ['FUZZ_REQUIRED_KEY is not set'] }) },
+    );
     expect(exitCode).toBe(null);
+    expect(errs.join('\n')).toMatch(/unavailable: fixture\n.*FUZZ_REQUIRED_KEY is not set/);
     expect(calls.order).toContain('buildIos');
     expect(calls.order).toContain('installIosApp');
     expect(calls.order).not.toContain('storeBuild');

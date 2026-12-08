@@ -38,7 +38,8 @@ export interface IosArtifactRecipe {
   /** The app is cached only in this machine's store: no cache provider and no build machine's artifact cache. */
   localCacheOnly?: true;
   /** `incremental` says whether an uncached build compiles on output an earlier build left. */
-  identity(): Promise<IosArtifactIdentity | { cacheIneligible: string; incremental?: boolean }>;
+  /** `stderrTail` is the last stderr lines of a fingerprint evaluator that failed. */
+  identity(): Promise<IosArtifactIdentity | { cacheIneligible: string; incremental?: boolean; stderrTail?: string[] }>;
   /** The background check of a memoized fingerprint that identity() used, if any. */
   fingerprintCheck?(): FingerprintCheck | null;
   cache(): LocalBuildCache;
