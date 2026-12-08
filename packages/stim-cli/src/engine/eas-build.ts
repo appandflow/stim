@@ -491,7 +491,7 @@ async function syncedNativeProject(root: string, platform: Platform): Promise<{ 
           .map((name) => `ios/${name}/project.pbxproj`)
   ).filter((file) => existsSync(join(root, file)));
   const top = (await gitQuietAsync(root, ['rev-parse', '--show-toplevel']))?.trim();
-  const easignore = [root, top].some((dir) => dir && existsSync(join(dir, '.easignore')));
+  const easignore = [root, top].some((base) => base && existsSync(join(base, '.easignore')));
   for (const file of markers) {
     if (easignore) return { file, rules: '.easignore' };
     if ((await gitQuietAsync(root, ['check-ignore', '-q', file])) === null) return { file, rules: 'Git' };
