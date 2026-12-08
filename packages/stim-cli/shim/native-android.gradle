@@ -104,13 +104,13 @@ if (gradle.parent != null) return
 // Isolated Projects; gradle.lifecycle.beforeProject is its replacement. Gradle 8.8 to 8.10 configure only the projects the
 // requested task needs under Isolated Projects, so the root cannot find the application module there.
 def isolated = gradle.startParameter.hasProperty("isolatedProjects") && gradle.startParameter.isolatedProjects.get()
-if (isolated && GradleVersion.current() >= GradleVersion.version("8.11")) {
+if (isolated && GradleVersion.current().baseVersion >= GradleVersion.version("8.11")) {
     gradle.lifecycle.beforeProject { project -> StimNativeAndroidModules.register(project) }
 }
 
 gradle.rootProject { root ->
     def configureOnDemand = gradle.startParameter.configureOnDemand
-    if (isolated && GradleVersion.current() < GradleVersion.version("8.11")) {
+    if (isolated && GradleVersion.current().baseVersion < GradleVersion.version("8.11")) {
         throw new GradleException("Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.unsafe.isolated-projects=false" + (configureOnDemand ? " and org.gradle.configureondemand=false" : "") + " in gradle.properties. Gradle 8.11 and later run Isolated Projects builds with Stim.")
     }
     def registry = StimNativeAndroidModules.of(root)
