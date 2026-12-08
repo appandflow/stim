@@ -184,6 +184,19 @@ since the filter can miss a layout such as a nested app project.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to merge the CocoaPods filter with one remedy line pointing at `xcodebuild -list` ([comment](https://github.com/appandflow/stim/issues/7058#issuecomment-7519849885)).
 
+Without `--scheme` or `ios.scheme`, a native Xcode app whose directory has one
+`.xcodeproj` and several runnable schemes uses the shared scheme with exactly
+that project's name, when that scheme runs a target of that project. Stim
+refuses and lists the candidates when no candidate or more than one has the
+name, when the match is a target's automatic scheme (Xcode may not create it
+once the project shares others), or when the directory has more than one
+`.xcodeproj`. A name that matches only in another case does not count, so the
+default always agrees with what `--scheme <name>` selects. `stim device provision ios`
+selects through the same rule, as React Native provisioning does, and still
+lists its account changes and asks before applying them.
+
+Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
+
 ## Release cache hits use current JavaScript
 
 A release
@@ -259,6 +272,55 @@ coordinator chose this in the lane brief for #5623 on 2026-11-12, not the
 maintainer; the issue left it as a product decision. A prebuild over an existing
 directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
 already explains.
+
+## Pods follow the Podfile and autolinking
+
+Before a React Native or Expo iOS build, Stim runs `pod install` when Pods is
+absent, when `Podfile.lock` and `Pods/Manifest.lock` differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
+`pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
+rows differ from the ones recorded for the checkout's Pods. Stim records those
+rows in workspace state, per iOS directory, after each `pod install` it runs;
+after a prebuild, it records the rows the prebuild left. A checkout with
+installed Pods that pass the other checks and no record adopts the rows of its
+first iOS fingerprint, on a cache hit too, without running `pod install`. A
+build worker applies the same rule, except that it compares the `autolinking`
+rows only for a client that leaves `pod install` to it, and it adopts nothing:
+for such a client, Pods it finds with no record get one `pod install`. When
+that install changes `Podfile.lock`, for instance by adding the pod of a new
+package, the next sync restores the client's lock, so each later build on that
+worker installs again until a Mac commits the new lock. Those builds stay
+correct; a client lock that the worker's `pod install` rewrites already repeats
+the install the same way without this rule.
+A `pod install` that runs outside a build, by hand, from `stim worktree warm
+--refresh` or from `stim doctor --fix`, leaves the record as it was, so the next
+build whose rows differ installs once more. A record that cannot be written
+costs the same single extra install, and so does an Android-only package that
+the React Native config lists, since the `autolinking:rn` row hashes every
+dependency.
+A native Xcode build computes no fingerprint, so it compares only the Podfile
+checksum. `stim worktree warm --refresh` keeps its own rule, Podfile.lock moved
+or Pods/Manifest.lock differs: a `pod install` there would rewrite the source
+checkout's tracked `Podfile.lock`, and later refreshes refuse a dirty source
+checkout. The first build in each worktree applies the rest.
+
+Reason: adding a native package or editing the Podfile changes neither lock, so
+builds compiled against the old Pods and reported OK while the new module was
+missing at runtime ([#7076](https://github.com/appandflow/stim/issues/7076)).
+Both signals cost one file read and a hash, and the fingerprint already holds
+the autolinking rows, so a build with no native change runs no `pod install`.
+Adoption keeps a warmed worktree, whose carried Pods have no record, from
+reinstalling them and rewriting the path-dependent checksums of its tracked
+`Podfile.lock`. It leaves two cases uncovered: a native package added before a
+checkout's first iOS fingerprint, over Pods Stim did not install, and a cache
+entry an earlier Stim stored from stale Pods, whose hit adopts the same state.
+A client with Xcode runs its own `pod install` before it sends the build, so the
+`Podfile.lock` it syncs already reflects its autolinking, and the worker refuses
+any `pod install` of its own that rewrites that lock, for instance the
+`COCOAPODS` line when the worker's CocoaPods version differs. Comparing the rows
+there would only add refusals. A client without Xcode never moves its lock, and
+the worker accepts a rekey that changes only `Podfile.lock`, so the rows are the
+only signal there, and only the worker's own runs install its Pods, which is why
+it does not adopt.
 
 ## A React Native build warns when the PATH Node misses the installed pin
 
