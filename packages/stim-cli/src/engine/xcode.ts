@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { getExecutor, type Executor, type ExecOptions } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { workspaceDerivedData } from '../workspace/paths.ts';
@@ -165,6 +165,22 @@ async function listSchemes(
   }
 }
 
+function cocoaPodsSchemes(project: XcodeProject): Set<string> {
+  const pods = join(dirname(project.path as string), 'Pods', 'Pods.xcodeproj');
+  const dirs = [join(pods, 'xcshareddata', 'xcschemes')];
+  try {
+    for (const user of readdirSync(join(pods, 'xcuserdata'))) dirs.push(join(pods, 'xcuserdata', user, 'xcschemes'));
+  } catch {}
+  const names = new Set<string>();
+  for (const dir of dirs) {
+    try {
+      for (const file of readdirSync(dir))
+        if (file.endsWith('.xcscheme')) names.add(file.slice(0, -'.xcscheme'.length));
+    } catch {}
+  }
+  return names;
+}
+
 export async function resolveScheme(
   project: XcodeProject,
   {
@@ -202,11 +218,16 @@ export async function resolveScheme(
     } catch {}
   }
   if (!scheme) {
-    const found = listing.schemes.length ? listing.schemes.join(', ') : 'none';
+    const pods = cocoaPodsSchemes(project);
+    const candidates = listing.schemes.filter((name) => !pods.has(name));
+    const shown = candidates.length ? candidates : listing.schemes;
+    const hidden = listing.schemes.length - shown.length;
+    const found = shown.length ? shown.join(', ') : 'none';
+    const omitted = hidden > 0 ? `; ${hidden} CocoaPods schemes not shown` : '';
     return {
       error: {
         code: 'STIM_NO_SCHEME',
-        message: `Could not select an app scheme in ${project.path} (schemes: ${found}).`,
+        message: `Could not select an app scheme in ${project.path} (schemes: ${found}${omitted}).`,
         remedy:
           listing.schemes.length > 0
             ? 'Pass --scheme <name>, or set ios.scheme, to select the intended app scheme, and share it in Xcode if it is not listed. Stim does not guess between unmatched schemes.'

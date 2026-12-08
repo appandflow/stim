@@ -167,6 +167,28 @@ describe('listSchemes and resolveScheme', () => {
     expect(result.error?.code).toBe(expected ? undefined : 'STIM_NO_SCHEME');
   });
 
+  test('the refusal names the app schemes and leaves out the ones CocoaPods generated', async () => {
+    const ios = join(tmp, 'ios');
+    const podSchemes = join(ios, 'Pods', 'Pods.xcodeproj', 'xcuserdata', 'me.xcuserdatad', 'xcschemes');
+    mkdirSync(podSchemes, { recursive: true });
+    for (const name of ['Pods-Shop', 'Airship']) writeFileSync(join(podSchemes, `${name}.xcscheme`), '');
+    setExecutor({
+      run: () => '',
+      runQuiet: () => null,
+      spawn: () => {},
+      runFile: () =>
+        JSON.stringify({ workspace: { name: 'Shop', schemes: ['Airship', 'Shop Dev', 'Shop Prod', 'Pods-Shop'] } }),
+    });
+    const { error } = await resolveScheme({
+      flag: '-workspace',
+      path: join(ios, 'Shop.xcworkspace'),
+      name: 'Shop',
+      dir: ios,
+    });
+    expect(error?.code).toBe('STIM_NO_SCHEME');
+    expect(error?.message).toContain('(schemes: Shop Dev, Shop Prod; 2 CocoaPods schemes not shown)');
+  });
+
   test('an empty scheme listing keeps the share-scheme remedy', async () => {
     setExecutor({
       run: () => '',
