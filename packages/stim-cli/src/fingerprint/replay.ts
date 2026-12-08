@@ -5,7 +5,7 @@ import { findPackage } from './closure.ts';
 import { gitLocation } from './git-index.ts';
 import { installRoot, nativeDirectory, type StaticTarget } from './inputs.ts';
 import { canonicalJson, sha256, type Input, type Uncertain } from './key.ts';
-import { canonicalPodfileLock } from './podfile-lock.ts';
+import { canonicalPodfileLock, type NeutralPodspec } from './podfile-lock.ts';
 import { contentHash, symlinkHash, within, type Roots } from './walk.ts';
 
 const ABSENT = sha256(canonicalJson(['absent']));
@@ -79,6 +79,7 @@ export function replayFiles(
   sources: readonly BuildFingerprintSource[],
   roots: Roots,
   target: StaticTarget,
+  podspecs?: Readonly<Record<string, NeutralPodspec>>,
 ): Input[] | Uncertain {
   const files = sources.filter((source) => source.kind === 'file' && !/^(?:exists|dir|tree|virtual):/.test(source.id));
   if (files.length > MAX_FILES) return { uncertain: 'the fingerprint file list exceeds the file limit' };
@@ -89,7 +90,7 @@ export function replayFiles(
     bytes += size;
     if (bytes > MAX_BYTES) throw new Error('the fingerprint file list exceeds the byte limit');
     return target.platform === 'ios' && path === podfileLock
-      ? sha256(canonicalPodfileLock(readFileSync(path, 'utf8'), join(nativeDir, 'Pods'), roots.project))
+      ? sha256(canonicalPodfileLock(readFileSync(path, 'utf8'), join(nativeDir, 'Pods'), roots.project, podspecs))
       : contentHash(path, size);
   };
   try {

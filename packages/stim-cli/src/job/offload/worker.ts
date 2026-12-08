@@ -160,6 +160,7 @@ interface WorkerJob extends Pick<
   | 'fingerprintLayout'
   | 'fingerprintRuntime'
   | 'fingerprintInputs'
+  | 'fingerprintPodspecs'
 > {
   job: string;
   area: string;
@@ -1200,7 +1201,12 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
             : isReleaseConfiguration(job.configuration)
               ? 'production'
               : 'development',
-        replay: { native: replaySettings.native, sources: replaySettings.sources, allowChanges },
+        replay: {
+          native: replaySettings.native,
+          sources: replaySettings.sources,
+          ...(job.fingerprintPodspecs ? { podspecs: job.fingerprintPodspecs } : {}),
+          allowChanges,
+        },
         signal: cancelled.signal,
       });
     const initial = await time('fingerprintMs', () => replay());

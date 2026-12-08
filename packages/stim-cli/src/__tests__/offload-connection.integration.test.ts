@@ -370,6 +370,12 @@ console.log(JSON.stringify({ type: 'result', ok: false, code: 'fixture-built', m
       absent: paths.map((_, i) => `APP_ABSENT_${i}_${'x'.repeat(40)}`),
     },
     fingerprintInputs: paths,
+    podspecs: Object.fromEntries(
+      ['ExpoModulesCore', 'hermes-engine', 'React-Core'].map((pod) => [
+        pod,
+        { neutral: `${'x'.repeat(30_000)}<stim-checkout>/node_modules`, paths: ['/Users/me/app'] },
+      ]),
+    ),
   };
   inputs.sources = [...inputs.sources, fingerprintInputsRow(paths)];
   const machine = await fakeMachine('mini', offer(0.1), { result: { job: 'unused' } }, { jobWorker: worker });
@@ -406,12 +412,14 @@ console.log(JSON.stringify({ type: 'result', ok: false, code: 'fixture-built', m
   expect(job.expectedSources).toEqual(inputs.sources.map(({ name, kind, hash }) => ({ id: name, kind, hash })));
   expect(job.fingerprintEnv).toEqual(inputs.env);
   expect(job.fingerprintInputs).toEqual(paths);
+  expect(job.fingerprintPodspecs).toEqual(inputs.podspecs);
   expect(job.manifest).toHaveLength(paths.length + 1);
   for (const params of [
     { fingerprintSources: job.expectedSources },
     { fingerprintEnv: { set: inputs.env.set, absent: [] } },
     { fingerprintEnv: { set: {}, absent: inputs.env.absent } },
     { fingerprintInputs: paths },
+    { fingerprintPodspecs: inputs.podspecs },
   ])
     expect(Buffer.byteLength(JSON.stringify({ id: 1, method: 'build.start', params }))).toBeGreaterThan(64 * 1024);
   expect(machine.messageBytes.every((bytes) => bytes <= 64 * 1024)).toBe(true);
