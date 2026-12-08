@@ -1,6 +1,6 @@
 {
   "name": "@stim-cli/plugin-nitro-ui",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Stim project plugin that recognizes NitroUI apps and builds and runs them on iOS simulators and Android emulators",
   "license": "MIT",
   "repository": {
