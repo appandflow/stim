@@ -379,7 +379,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             }
           : null;
       }
-      const { targets, module, ownedDirs = [], devServer } = plugin.project;
+      const { targets, module, ownedDirs = [], devServer, deviceLogErrors } = plugin.project;
       const ios = targets?.ios ? plugin : undefined;
       const android = targets?.android;
       const macos = targets?.macos;
@@ -423,6 +423,7 @@ export function pluginProjectIntegration(bundled: () => ReadonlyMap<string, stri
             ? null
             : problem,
         ...(devServer ? { devServer: { package: plugin.package, dir: plugin.dir, devServer } } : {}),
+        ...(deviceLogErrors ? { deviceLogErrors } : {}),
         // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- the module is imported only once the registry selected this match for this root
         ...(ios || androidBuiltByModule
           ? { recognizesWithoutIos: androidBuild !== undefined || macos !== undefined }
