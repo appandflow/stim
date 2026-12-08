@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { LOCKFILES, readJsonObject } from '@stim-cli/core/state';
@@ -8,8 +8,9 @@ import { processContext } from '../cli-operation.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { fingerprint, fingerprintRuntime, type Fingerprint, type FingerprintRuntime } from './evaluate.ts';
 import { fingerprintJobEnv } from './env.ts';
-import { installRoot, targetLayout, type StaticTarget } from './inputs.ts';
+import { installRoot, nativeDirectory, targetLayout, type StaticTarget } from './inputs.ts';
 import { isUncertain, OUTSIDE_LINKS_REASON, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
+import { neutralizedPodspecs, type NeutralPodspec } from './podfile-lock.ts';
 import { fingerprintSyncFiles } from './replay.ts';
 import { newerThanInstall } from './index-store.ts';
 import { pathForm } from './walk.ts';
@@ -26,6 +27,19 @@ export interface FingerprintInputs {
   layout: Layout;
   runtime: FingerprintRuntime;
   fingerprintInputs?: string[];
+  podspecs?: Record<string, NeutralPodspec>;
+}
+
+function offloadPodspecs(project: string, target: StaticTarget): Record<string, NeutralPodspec> {
+  if (target.platform !== 'ios') return {};
+  const nativeDir = nativeDirectory(project, target);
+  let lock: string;
+  try {
+    lock = readFileSync(join(nativeDir, 'Podfile.lock'), 'utf8');
+  } catch {
+    return {};
+  }
+  return neutralizedPodspecs(lock, join(nativeDir, 'Pods'), project);
 }
 
 export async function fingerprintForBuild(
@@ -97,6 +111,7 @@ export function fingerprintOffloadInputs(
     }
   });
   if (!values) return { uncertain: 'the fingerprint environment contains a private or nonportable input' };
+  const podspecs = offloadPodspecs(project, target);
   return {
     sources: key.inputs,
     ignored: files,
@@ -106,6 +121,7 @@ export function fingerprintOffloadInputs(
     layout: targetLayout(target),
     runtime,
     ...(target.fingerprintInputs === undefined ? {} : { fingerprintInputs: [...target.fingerprintInputs] }),
+    ...(Object.keys(podspecs).length ? { podspecs } : {}),
   };
 }
 

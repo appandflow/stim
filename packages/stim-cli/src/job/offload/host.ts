@@ -255,6 +255,32 @@ function fingerprintInputs(
   return row.kind === expected.kind && row.hash === expected.hash ? paths : null;
 }
 
+const MAX_FINGERPRINT_PODSPECS = 1000;
+
+function fingerprintPodspecs(value: unknown): BuildStartParams['fingerprintPodspecs'] | null {
+  if (!isJsonObject(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > MAX_FINGERPRINT_PODSPECS) return null;
+  const podspecs: [string, { neutral: string; paths: string[] }][] = [];
+  for (const [pod, podspec] of entries) {
+    if (
+      !/^[\w.+-]{1,256}$/.test(pod) ||
+      !isJsonObject(podspec) ||
+      Object.keys(podspec).some((key) => key !== 'neutral' && key !== 'paths')
+    )
+      return null;
+    const { neutral, paths } = podspec;
+    if (typeof neutral !== 'string' || !Array.isArray(paths) || paths.length > MAX_FINGERPRINT_PODSPECS) return null;
+    const valid = paths.filter(
+      (path): path is string =>
+        typeof path === 'string' && path.length > 0 && path.length <= MAX_PATH_CHARS && !path.includes('\0'),
+    );
+    if (valid.length === 0 || valid.length !== paths.length) return null;
+    podspecs.push([pod, { neutral, paths: valid }]);
+  }
+  return Object.fromEntries(podspecs);
+}
+
 function fingerprintReplay(
   params: Record<string, unknown>,
   sources: BuildFingerprintSource[] | undefined,
@@ -266,8 +292,11 @@ function fingerprintReplay(
   | 'fingerprintLayout'
   | 'fingerprintRuntime'
   | 'fingerprintInputs'
+  | 'fingerprintPodspecs'
 > | null {
   const env = fingerprintEnv(params.fingerprintEnv);
+  const podspecs =
+    params.fingerprintPodspecs === undefined ? undefined : fingerprintPodspecs(params.fingerprintPodspecs);
   const layout = params.fingerprintLayout;
   const runtime = params.fingerprintRuntime;
   const declared = sources && fingerprintInputs(params.fingerprintInputs, params.project, sources);
@@ -275,6 +304,7 @@ function fingerprintReplay(
     params.fingerprintSchema !== FINGERPRINT_SCHEMA ||
     !sources ||
     declared === null ||
+    podspecs === null ||
     !env ||
     (params.fingerprintNative !== 'tracked' && params.fingerprintNative !== 'generated') ||
     !isJsonObject(layout) ||
@@ -295,6 +325,7 @@ function fingerprintReplay(
     fingerprintLayout: layout as BuildStartParams['fingerprintLayout'],
     fingerprintRuntime: runtime as BuildStartParams['fingerprintRuntime'],
     ...(declared ? { fingerprintInputs: declared } : {}),
+    ...(podspecs ? { fingerprintPodspecs: podspecs } : {}),
   };
 }
 
@@ -1823,7 +1854,8 @@ export class BuildSession {
       return refusal('bad-request', 'build.fingerprint needs a pending build with a complete build.sync manifest.');
     if (
       Object.keys(params).some(
-        (key) => !['repo', 'fingerprintSources', 'fingerprintEnv', 'fingerprintInputs'].includes(key),
+        (key) =>
+          !['repo', 'fingerprintSources', 'fingerprintEnv', 'fingerprintInputs', 'fingerprintPodspecs'].includes(key),
       )
     )
       return refusal('bad-request', 'Unknown build.fingerprint field.');
@@ -1869,6 +1901,16 @@ export class BuildSession {
       if (!paths.every((path) => typeof path === 'string' && path.length > 0 && path.length <= MAX_PATH_CHARS))
         return refusal('bad-request', 'Invalid fingerprint input path.');
       next.fingerprintInputs = [...(next.fingerprintInputs ?? []), ...paths];
+    }
+    if (params.fingerprintPodspecs !== undefined) {
+      const podspecs = fingerprintPodspecs(params.fingerprintPodspecs);
+      const previous = next.fingerprintPodspecs ?? {};
+      if (!podspecs || Object.keys(podspecs).some((pod) => Object.hasOwn(previous, pod)))
+        return refusal('bad-request', 'Invalid fingerprint podspec chunk.');
+      const combined = fingerprintPodspecs({ ...previous, ...podspecs });
+      if (!combined)
+        return refusal('limit-exceeded', `Fingerprint podspecs hold at most ${MAX_FINGERPRINT_PODSPECS} pods.`);
+      next.fingerprintPodspecs = combined;
     }
     this.fingerprintChunks = next;
     this.fingerprintBytes += bytes;
@@ -2024,6 +2066,7 @@ export class BuildSession {
       | 'fingerprintLayout'
       | 'fingerprintRuntime'
       | 'fingerprintInputs'
+      | 'fingerprintPodspecs'
     > = {};
     if (!native && platform !== 'macos' && params.plugin === undefined) {
       const parsed = fingerprintReplay(params, expectedSources);

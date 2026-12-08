@@ -9,6 +9,7 @@ let home: string;
 let host: BuildHost;
 let session: ReturnType<BuildHost['session']>;
 const source = (id: string) => ({ id, kind: 'file' as const, hash: 'a'.repeat(64) });
+const podspec = (path: string) => ({ neutral: '{"http":"file://<stim-checkout>/x.tar.gz"}', paths: [path] });
 
 beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'stim-fingerprint-chunks-'));
@@ -107,6 +108,11 @@ test.each([
     next: { fingerprintEnv: { set: { APP_NAME: 'two' }, absent: [] } },
   },
   {
+    name: 'a pod sent twice',
+    first: { fingerprintPodspecs: { ExpoModulesCore: podspec('/a') } },
+    next: { fingerprintPodspecs: { ExpoModulesCore: podspec('/b') } },
+  },
+  {
     name: 'set and absent overlap',
     first: { fingerprintEnv: { set: { APP_NAME: 'one' }, absent: [] } },
     next: { fingerprintEnv: { set: {}, absent: ['APP_NAME'] } },
@@ -162,4 +168,17 @@ test('assembled declared paths still need their matching fingerprint row', async
     error: { code: 'bad-request', message: expect.stringContaining('fingerprint replay') },
   });
   expect(launch).not.toHaveBeenCalled();
+});
+
+test('podspecs sent across chunks reach the worker job', async () => {
+  const launch = vi.spyOn(host, 'launch').mockResolvedValue({ error: { code: 'build-refused', message: 'admitted' } });
+  session.sync({ repo: 'repo', files: [], done: true });
+  for (const chunk of [{ ExpoModulesCore: podspec('/a') }, { 'hermes-engine': podspec('/b') }])
+    expect(session.fingerprint({ repo: 'repo', fingerprintPodspecs: chunk })).toEqual({ result: {} });
+  expect(session.fingerprint({ repo: 'repo', fingerprintSources: [] })).toEqual({ result: {} });
+  expect(await session.start(start)).toMatchObject({ error: { message: 'admitted' } });
+  expect(launch.mock.calls[0]?.[0].job.fingerprintPodspecs).toEqual({
+    ExpoModulesCore: podspec('/a'),
+    'hermes-engine': podspec('/b'),
+  });
 });
