@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, type BigIntStats } from 'node:fs';
 import { lstat, open, readdir, readFile, readlink, realpath } from 'node:fs/promises';
-import { dirname, join, relative as relativePath, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative as relativePath, resolve, sep } from 'node:path';
 import { writeCacheFile } from '../cache-file.ts';
 import { racy, startedAt } from '../fingerprint/index-store.ts';
 import { manifestDigest } from '../offload/manifest.ts';
@@ -113,12 +113,8 @@ export async function fingerprintNativeInputs(
       if (isExcluded(resolved)) throw new NativeInputError(`Native input ${logical} links into an excluded output.`);
       if (ancestors.has(absolute)) throw new NativeInputError(`Native input ${logical} contains a link cycle.`);
       record(logical, 'link', target);
-      const linked =
-        relative !== null && linkRoot !== null
-          ? relativePath(linkRoot, await realpath(resolved))
-              .split(sep)
-              .join('/')
-          : null;
+      const fromRoot = linkRoot === null ? null : relativePath(linkRoot, await realpath(resolved));
+      const linked = fromRoot === null || isAbsolute(fromRoot) ? null : fromRoot.split(sep).join('/');
       const filtered = linked !== null && (linked === '' || admit?.(linked) === true);
       await walk(resolved, `${logical}/@target`, new Set([...ancestors, absolute]), false, filtered ? linked : null);
     } else if (stat.isDirectory()) {
