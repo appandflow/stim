@@ -169,6 +169,26 @@ is gone, and deletes a profile only when the ledger lists it.
 
 A separate ledger-owned profile lets Stim verify what it can stop or delete without touching someone’s browser or another workspace’s data. [Browser ledger](https://github.com/appandflow/stim/pull/1496), [Browser observation in stimd](https://github.com/appandflow/stim/pull/5386).
 
+## Agents drive the owned page through agent-device
+
+`stim agent-device` drives the owned Chrome page with agent-device's web
+support, the same command set as an owned simulator or emulator. It runs only
+while the web record names a live Chrome and page, and only through that
+Chrome's DevTools port: agent-device runs in the workspace's own web state
+directory, `agent-device.noindex/web`, with `AGENT_BROWSER_CDP` set to the
+recorded port and the caller's other `AGENT_BROWSER_*` variables removed.
+agent-device's browser backend reads that variable from its daemon's
+environment, fixed when the daemon starts, so Stim records the port it started
+the daemon for and stops a daemon recorded for another port, or for none,
+before the command. A daemon kept from an earlier Chrome would otherwise reach
+whatever browser now holds that port, another workspace's included, or launch
+a browser Stim does not own. Workspace removal stops that daemon with the
+others.
+
+Maintainer decision: "A", 2026-12-08, choosing: Route `stim agent-device` to the web target, using agent-device's web support, so iOS, Android and web share one command set.
+
+One command set lets an agent verify web, iOS and Android work the same way, instead of scripting DevTools calls. [Web target for agent-device](https://github.com/appandflow/stim/issues/7080).
+
 ## Physical devices are leased
 
 A physical device reached through `android --device` or `ios --device` is

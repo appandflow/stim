@@ -27,16 +27,20 @@ import {
   readDeviceIdleShutdowns,
   readIdleStop,
   workspaceAgentDeviceDir,
+  workspaceAgentDeviceWebDir,
   workspaceLogsDir,
   type WorkspaceState,
 } from '@stim-cli/core/state';
 import type { PresencePublishParams } from '@stim-cli/core/protocol';
-import { phaseLine, refuseNoProject } from '../command-output.ts';
+import { phaseLine, quotedPath, refuseNoProject } from '../command-output.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
 import { hostedAgentSessionName } from '../hosted-names.ts';
 import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
+import { agentDeviceDaemon } from '../devices/activity.ts';
+import { liveWebRecord } from '../web/page.ts';
+import { readWebRecord } from '../web/state.ts';
 import { publishPresence } from '../daemon/client.ts';
 import { getExecutor } from '../exec.ts';
 import { createNdjsonWriter } from '../ndjson.ts';
@@ -51,9 +55,12 @@ import { repoRootAsync } from '../workspace/worktree.ts';
 
 type Platform = 'ios' | 'android';
 
-/** A device this workspace may drive: its owned simulator or emulator, a leased phone, or a hosted session. */
+/**
+ * A device this workspace may drive: its owned simulator or emulator, a leased phone, a hosted session, or the page
+ * of its owned Chrome.
+ */
 export interface WorkspaceDevice {
-  platform: Platform;
+  platform: Platform | 'web';
   slot: string;
   kind: 'owned' | 'physical' | 'hosted' | 'eas';
   /** The UDID or serial; null for a hosted session, and for an owned emulator that is not running. */
@@ -64,6 +71,8 @@ export interface WorkspaceDevice {
   /** A hosted session's agent-device remote config; null when its host offers no agent control. */
   remoteConfig?: string | null;
   sessionId?: string;
+  /** The owned Chrome's DevTools port, while the page is live. */
+  cdpPort?: number;
 }
 
 export interface AgentDeviceRefusal {
@@ -202,6 +211,7 @@ function refusal(code: string, message: string, remedy: string): { refusal: Agen
 }
 
 function describe(device: WorkspaceDevice): string {
+  if (device.platform === 'web') return 'owned Chrome page';
   const what =
     device.kind === 'eas'
       ? `EAS Simulator session ${device.sessionId}`
@@ -245,16 +255,18 @@ export function planAgentDevice(
   const slot = flags['--slot'] ?? 'default';
   const asked = flags['--platform'];
   const platform = asked === 'apple' ? 'ios' : asked;
-  if (platform !== undefined && platform !== 'ios' && platform !== 'android') {
+  if (platform !== undefined && platform !== 'ios' && platform !== 'android' && platform !== 'web') {
     return refusal(
       'STIM_BAD_ARG',
-      `stim agent-device drives this workspace's iOS and Android devices, not --platform ${asked}.`,
-      'Pass --platform ios or --platform android, or leave it out.',
+      `stim agent-device drives this workspace's iOS and Android devices and its owned Chrome page, not --platform ${asked}.`,
+      'Pass --platform ios, android or web, or leave it out.',
     );
   }
   const where = slot === 'default' ? '' : ` in slot ${slot}`;
   const listed = devices.map(describe).join(', ') || 'none';
-  let candidates = devices.filter((device) => device.slot === slot && (!platform || device.platform === platform));
+  const inSlot = devices.filter((device) => device.slot === slot);
+  const native = inSlot.filter((device) => device.platform !== 'web');
+  let candidates = platform ? inSlot.filter((device) => device.platform === platform) : native.length ? native : inSlot;
   const named = flags['--udid'] ?? flags['--serial'];
   if (named !== undefined) {
     candidates = candidates.filter((device) => device.id === named);
@@ -281,7 +293,7 @@ export function planAgentDevice(
     return refusal(
       'STIM_NO_DEVICE',
       `This workspace has no ${platform ? `${platform} ` : ''}device${where} for agent-device to drive (its devices: ${listed}).`,
-      `Run \`stim ${platform ?? 'ios|android'}${slot === 'default' ? '' : ` --slot ${slot}`}\` first.`,
+      `Run \`stim ${platform ?? 'ios|android|web'}${slot === 'default' ? '' : ` --slot ${slot}`}\` first.`,
     );
   }
   if (new Set(candidates.map((device) => device.platform)).size > 1) {
@@ -319,7 +331,7 @@ export function planAgentDevice(
  * own state directory.
  */
 function defaultSessionName(root: string, device: WorkspaceDevice): string {
-  return device.kind === 'hosted'
+  return device.kind === 'hosted' && device.platform !== 'web'
     ? hostedAgentSessionName(root, device.platform, device.slot)
     : `stim-${device.slot}-${device.platform}`;
 }
@@ -347,6 +359,16 @@ export function agentDeviceArgs(
   }
   const sessionless = plan.command !== null && SESSIONLESS_COMMANDS.has(plan.command);
   const name = plan.session ?? defaultSessionName(root, device);
+  if (device.platform === 'web') {
+    if (device.id === null) {
+      return refusal(
+        'STIM_NO_DEVICE',
+        "This workspace's owned Chrome is not running.",
+        'Run `stim web` to open the page in it.',
+      );
+    }
+    return { args: [...plan.args, '--platform', 'web', ...(sessionless ? [] : ['--session', name])], session: null };
+  }
   if (device.kind === 'hosted') {
     if (!device.remoteConfig) {
       return refusal(
@@ -451,7 +473,7 @@ export function needsRevive(
   state: WorkspaceState | null,
   device: WorkspaceDevice,
 ): boolean {
-  if (device.kind !== 'owned') return false;
+  if (device.kind !== 'owned' || device.platform === 'web') return false;
   if (readIdleStop(state) && typeof project?.metroPort === 'number') return true;
   return deviceSlotKey(device.platform, device.slot) in readDeviceIdleShutdowns(state);
 }
@@ -465,6 +487,18 @@ async function resolveDevices(root: string, project: ProjectRecord | null, state
     const recorded = launches[deviceSlotKey('android', device.slot)]?.deviceId;
     const resolved = await resolveOwnedAvdSerialAsync(device.avdName, recorded ? { preferredSerial: recorded } : {});
     device.id = resolved.serial ?? null;
+  }
+  const browser = readWebRecord(root);
+  if (browser) {
+    const live = liveWebRecord(browser);
+    devices.push({
+      platform: 'web',
+      slot: 'default',
+      kind: 'owned',
+      id: live?.targetId ?? null,
+      name: null,
+      ...(live ? { cdpPort: live.cdpPort } : {}),
+    });
   }
   return devices;
 }
@@ -618,7 +652,21 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (!root) return refuseNoProject({ json });
   const unselected = unselectedArgs(argv);
-  if (unselected) return execute(invocation, unselected, null, root);
+  if (unselected) {
+    if (unselected[positionals(unselected)[0] ?? -1] !== 'web') return execute(invocation, unselected, null, root);
+    const dir = workspaceAgentDeviceWebDir(root);
+    if (unselected.includes('setup') && !canSetUpWeb(invocation)) {
+      return refuse(
+        {
+          code: 'STIM_NO_DEVICE',
+          message: `agent-device web setup needs Node 24 or later; Stim runs agent-device on Node ${process.versions.node}.`,
+          remedy: webSetupRemedy(invocation, dir),
+        },
+        json,
+      );
+    }
+    return execute(invocation, unselected, null, root, { AGENT_DEVICE_STATE_DIR: dir });
+  }
   let project = getProject(root);
   let state = readWorkspaceState(root);
   let plan = planAgentDevice(await resolveDevices(root, project, state), argv);
@@ -633,7 +681,65 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   }
   const built = agentDeviceArgs(plan, root);
   if ('refusal' in built) return refuse(built.refusal, json);
+  const { cdpPort } = plan.device;
+  if (plan.device.platform === 'web' && cdpPort !== undefined) {
+    const dir = workspaceAgentDeviceWebDir(root);
+    const failed = await bindWebDaemon(invocation, dir, cdpPort);
+    if (failed) return refuse(failed, json);
+    return execute(invocation, argv, { plan, ...built }, root, {
+      AGENT_DEVICE_STATE_DIR: dir,
+      AGENT_BROWSER_CDP: String(cdpPort),
+    });
+  }
   await execute(invocation, argv, { plan, ...built }, root);
+}
+
+/** agent-device refuses web setup below Node 24 (agent-device 0.21.47), and Stim runs a script agent-device on its own Node. */
+function canSetUpWeb(invocation: { command: string }): boolean {
+  return invocation.command !== process.execPath || Number(process.versions.node.split('.')[0]) >= 24;
+}
+
+function webSetupRemedy(invocation: { command: string; args: string[] }, dir: string): string {
+  if (canSetUpWeb(invocation)) return 'Run `stim agent-device web setup` once, then run the command again.';
+  return `With Node 24 or later as node on PATH, run once: AGENT_DEVICE_STATE_DIR=${quotedPath(dir)} node ${quotedPath(invocation.args[0] ?? invocation.command)} web setup`;
+}
+
+const WEB_PORT_FILE = 'stim-cdp-port';
+
+// @ref LLP 0013#agents-drive-the-owned-page-through-agent-device -- the web daemon reaches only the owned Chrome
+async function bindWebDaemon(
+  invocation: { command: string; args: string[] },
+  dir: string,
+  port: number,
+): Promise<AgentDeviceRefusal | null> {
+  // agent-device installs its managed web backend under <state dir>/tools/agent-browser.
+  if (!existsSync(join(dir, 'tools', 'agent-browser'))) {
+    return {
+      code: 'STIM_NO_DEVICE',
+      message: "agent-device's web backend is not set up for this workspace.",
+      remedy: webSetupRemedy(invocation, dir),
+    };
+  }
+  const file = join(dir, WEB_PORT_FILE);
+  let bound: string | null = null;
+  try {
+    bound = readFileSync(file, 'utf8').trim();
+  } catch {}
+  if (bound !== String(port) && !['none', 'dead'].includes(agentDeviceDaemon(dir))) {
+    try {
+      await getExecutor().runFileAsync(invocation.command, [...invocation.args, 'daemon', 'stop', '--state-dir', dir], {
+        timeoutMs: 30_000,
+      });
+    } catch (error) {
+      return {
+        code: 'STIM_NO_DEVICE',
+        message: `The agent-device daemon of this workspace's web commands could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
+        remedy: `Run agent-device daemon stop --state-dir ${quotedPath(dir)}, then run the command again.`,
+      };
+    }
+  }
+  writeFileSync(file, `${port}\n`);
+  return null;
 }
 
 async function revive(
@@ -764,11 +870,19 @@ async function execute(
   argv: string[],
   run: Run | null,
   root: string | null,
+  web?: Record<string, string>,
 ): Promise<void> {
   const remote = run && ['hosted', 'eas'].includes(run.plan.device.kind);
   const local = root !== null && !remote;
   if (local) migrateWorkspaceAgentDeviceDir(root);
-  const env = { ...process.env, ...(local ? { AGENT_DEVICE_STATE_DIR: workspaceAgentDeviceDir(root) } : {}) };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...(local ? { AGENT_DEVICE_STATE_DIR: workspaceAgentDeviceDir(root) } : {}),
+  };
+  if (web) {
+    for (const key of Object.keys(env)) if (key.startsWith('AGENT_BROWSER_')) delete env[key];
+    Object.assign(env, web);
+  }
   if (root && run?.plan.device.kind === 'eas') {
     const device = run.plan.device;
     const sessionId = device.sessionId ?? '';
@@ -814,14 +928,16 @@ async function execute(
   const hosted =
     root && remote && command && COMMAND_NAME.test(command) ? { root, device: run.plan.device, command } : null;
   const shown = tracked ?? hosted;
-  const target: Omit<PresencePublishParams, 'command' | 'phase'> | null = shown
-    ? {
-        workspace: shown.root,
-        platform: shown.device.platform,
-        ...(shown.device.slot === 'default' ? {} : { slot: shown.device.slot }),
-        ...(shown.device.kind === 'physical' ? { physical: true } : {}),
-      }
-    : null;
+  const platform = shown?.device.platform;
+  const target: Omit<PresencePublishParams, 'command' | 'phase'> | null =
+    shown && platform && platform !== 'web'
+      ? {
+          workspace: shown.root,
+          platform,
+          ...(shown.device.slot === 'default' ? {} : { slot: shown.device.slot }),
+          ...(shown.device.kind === 'physical' ? { physical: true } : {}),
+        }
+      : null;
   const started = target && command ? publish({ ...target, command, phase: 'start' }) : null;
   const tee = Boolean(tracked) && command === 'snapshot' && argv.includes('--json') && !process.stdout.isTTY;
   const args = run?.args ?? argv;

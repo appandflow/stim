@@ -144,6 +144,22 @@ describe('planAgentDevice', () => {
     expect(planAgentDevice([sim, phone], ['snapshot'])).toMatchObject({ device: phone });
   });
 
+  test('drives the owned Chrome page when asked for web or when it is the only target, and refuses it once closed', () => {
+    const page: WorkspaceDevice = { platform: 'web', slot: 'default', kind: 'owned', id: 'PAGE', name: null };
+    expect(args([page], ['click', '@e4', '--settle'])).toEqual({
+      args: ['click', '@e4', '--settle', '--platform', 'web', '--session', 'stim-default-web'],
+      session: null,
+    });
+    expect(planAgentDevice([sim, page], ['snapshot'])).toMatchObject({ device: sim });
+    expect(planAgentDevice([sim, page], ['snapshot', '--platform', 'web'])).toMatchObject({ device: page });
+    expect(planAgentDevice([sim], ['snapshot', '--platform', 'web'])).toMatchObject({
+      refusal: { code: 'STIM_NO_DEVICE', remedy: 'Run `stim web` first.' },
+    });
+    expect(args([{ ...page, id: null }], ['snapshot'])).toMatchObject({
+      refusal: { code: 'STIM_NO_DEVICE', remedy: 'Run `stim web` to open the page in it.' },
+    });
+  });
+
   test('names the element a targeted command acts on', () => {
     expect(planAgentDevice([sim], ['press', '@e7~s2', '--settle'])).toMatchObject({ target: '@e7~s2' });
     expect(planAgentDevice([sim], ['--config', 'c.json', 'press', '--settle', '@e7'])).toMatchObject({

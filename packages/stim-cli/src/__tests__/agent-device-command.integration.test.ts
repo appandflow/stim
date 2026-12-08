@@ -6,11 +6,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
 import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
+import { captureProcessToken } from '@stim-cli/core/process-identity';
 import {
   readAgentSnapshot,
   stimdClaimRoot,
   stimdSocket,
   workspaceAgentDeviceDir,
+  workspaceAgentDeviceWebDir,
   workspaceLogsDir,
 } from '@stim-cli/core/state';
 
@@ -42,13 +44,17 @@ if (args[0] === 'snapshot') {
   process.exit(0);
 }
 if (args[0] === 'die') process.kill(process.pid, 'SIGTERM');
+if (args[0] === 'daemon') {
+  log('daemons', JSON.stringify(args));
+  process.exit(0);
+}
 if (args[0] === 'press' && process.env.AGENT_DEVICE_STATE_DIR) {
   const session = args[args.indexOf('--session') + 1];
   const dir = join(process.env.AGENT_DEVICE_STATE_DIR, 'sessions', session);
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, 'events.ndjson'), JSON.stringify({ version: 1, ts: new Date().toISOString(), session, kind: 'action.recorded', command: 'press', details: { x: 200, y: 250 } }) + '\\n');
 }
-process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null }));
+process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}) }));
 process.stderr.write('agent-device stderr\\n');
 process.exit(3);
 `;
@@ -314,3 +320,47 @@ test('a local device that answers the same error is not reopened', () => {
   expect(result.status).toBe(1);
   expect(existsSync(join(home, 'opens'))).toBe(false);
 });
+
+test.skipIf(process.platform === 'win32')(
+  "drives the owned Chrome page through the web state directory, whose daemon is restarted when it may hold another browser's port (process identity is POSIX-only; skipped on win32)",
+  () => {
+    const processToken = captureProcessToken(process.pid);
+    if (!processToken) throw new Error('the test process has no process token');
+    const owner = { pid: process.pid, processToken };
+    mkdirSync(workspaceStateDir(app), { recursive: true });
+    writeFileSync(
+      join(workspaceStateDir(app), 'state.json'),
+      JSON.stringify({
+        web: {
+          ...owner,
+          chromeProcess: owner,
+          chrome: '/Chrome',
+          cdpPort: 9555,
+          profile: join(home, 'profile'),
+          url: 'http://localhost:8900/',
+          targetId: 'PAGE',
+        },
+      }),
+    );
+    const dir = workspaceAgentDeviceWebDir(app);
+    const page = ['click', '@e4', '--platform', 'web', '--json'];
+    expect(JSON.parse(run(page).stdout)).toMatchObject({ code: 'STIM_NO_DEVICE' });
+    expect(existsSync(join(home, 'daemons'))).toBe(false);
+
+    mkdirSync(join(dir, 'tools', 'agent-browser'), { recursive: true });
+    writeFileSync(join(dir, 'daemon.json'), JSON.stringify({ pid: process.pid, processStartTime: 'unknown' }));
+    writeFileSync(join(dir, 'stim-cdp-port'), '9444\n');
+    for (let i = 0; i < 2; i++) {
+      const result = run(page, app, { AGENT_BROWSER_CDP: '9444' });
+      expect(JSON.parse(result.stdout)).toEqual({
+        argv: ['click', '@e4', '--json', '--platform', 'web', '--session', 'stim-default-web'],
+        stateDir: dir,
+        cdp: '9555',
+      });
+    }
+    expect(readFileSync(join(home, 'daemons'), 'utf8').trim().split('\n')).toEqual([
+      JSON.stringify(['daemon', 'stop', '--state-dir', dir]),
+    ]);
+  },
+  60_000,
+);
