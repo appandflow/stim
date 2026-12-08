@@ -2081,7 +2081,9 @@ describe('an app that iOS 27 stops for not adopting UIScene', () => {
     const failure = parseFirst(logs);
     expect(failure.code).toBe('STIM_LAUNCH_FAILED');
     expect(failure.message).toContain('UIScene');
-    expect(failure.remedy).toContain('stim ios --runtime 26.5 --slot ios26');
+    expect(failure.remedy).toContain(
+      'stim ios --remote local --runtime 26.5 --device-type "iPhone 17 Pro" --slot ios26',
+    );
     expect(failure.remedy).not.toContain('27.0');
     expect(errs.join('\n')).not.toContain('Fix the crash');
   });

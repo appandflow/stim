@@ -61,6 +61,7 @@ import {
 import { errorDiagnostics } from '../../diagnostics/error-diagnostics.ts';
 import type { HostedLaunchLogs } from '../../device-host/hosted-logs-sync.ts';
 import { deviceLogReadinessWait } from '../../daemon/client.ts';
+import { pickDefaultIosCreation } from '../../devices/ios.ts';
 import { shellQuoted } from '../../workspace/git.ts';
 
 interface VerifyIosRunArgs {
@@ -261,16 +262,15 @@ async function verifyIosProcessRun({
       ),
     ),
   );
+  const noSceneLifecycle = [
+    ...crashes,
+    ...readCollectorRecords(logsDir).filter(
+      (entry) => Number(entry.ts) >= launchedAt && (entry.slot ?? 'default') === (slot ?? 'default'),
+    ),
+  ].some(noSceneLifecycleTrap);
   return {
-    state: crashes.length || processCheck?.reason === 'exited' ? LAUNCH_FATAL : LAUNCH_UNVERIFIED,
-    ...([
-      ...crashes,
-      ...readCollectorRecords(logsDir).filter(
-        (entry) => Number(entry.ts) >= launchedAt && (entry.slot ?? 'default') === (slot ?? 'default'),
-      ),
-    ].some(noSceneLifecycleTrap)
-      ? { noSceneLifecycle: true }
-      : {}),
+    state: crashes.length || processCheck?.reason === 'exited' || noSceneLifecycle ? LAUNCH_FATAL : LAUNCH_UNVERIFIED,
+    ...(noSceneLifecycle ? { noSceneLifecycle } : {}),
   };
 }
 
@@ -817,7 +817,7 @@ async function evictUnbindableCacheHit({
   };
 }
 
-async function launchFatalReason({
+export async function launchFatalReason({
   noSceneLifecycle,
   d,
   physical,
@@ -842,19 +842,26 @@ async function launchFatalReason({
   const adopt =
     'Adopt the UIScene lifecycle: a scene delegate and UIApplicationSceneManifest in Info.plist (React Native 0.88 and later templates have them).';
   if (physical || remoteDevice) return { message, remedy: adopt };
-  let older: string[] = [];
+  let runtimes: Awaited<ReturnType<IosDeps['listIosRuntimes']>> = [];
   try {
-    older = (await d.listIosRuntimes({ signal: operation?.signal }))
-      .map((runtime) => runtime.version)
-      .filter((version) => Number(version.split('.')[0]) < 27)
-      .toSorted((x, y) => y.localeCompare(x, undefined, { numeric: true }));
+    runtimes = (await d.listIosRuntimes({ signal: operation?.signal })).filter(
+      (runtime) => Number(runtime.version.split('.')[0]) < 27,
+    );
   } catch {}
-  const newest = older[0];
+  const versions = runtimes
+    .map((runtime) => runtime.version)
+    .toSorted((x, y) => y.localeCompare(x, undefined, { numeric: true }));
+  const newest = versions[0];
+  const pick = newest ? pickDefaultIosCreation([], runtimes, { runtime: newest }) : null;
+  const model = runtimes
+    .flatMap((runtime) => runtime.supportedDeviceTypes)
+    .find((type) => type.identifier === pick?.deviceTypeId)?.name;
   return {
     message,
-    remedy: newest
-      ? `${adopt} Or run it on an installed iOS ${older.join(', ')} simulator: \`stim ios --runtime ${newest} --slot ios${newest.split('.')[0]}\`.`
-      : `${adopt} Or install an iOS 26 or earlier simulator runtime and run on it: \`stim ios --runtime <version> --install-runtime --slot <name>\`.`,
+    remedy:
+      newest && model
+        ? `${adopt} Or run it on an installed iOS ${versions.join(', ')} simulator: \`stim ios --remote local --runtime ${newest} --device-type "${model}" --slot ios${newest.split('.')[0]}\`.`
+        : `${adopt} Or install an iOS 26 or earlier simulator runtime and run on it: \`stim ios --remote local --runtime <version> --install-runtime --slot <name>\`.`,
   };
 }
 
