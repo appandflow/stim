@@ -171,8 +171,8 @@ export const REMOVED_SETTINGS: ReadonlyMap<string, RemovedSetting> = new Map(Obj
   'metro.idleStopMinutes': { key: 'idle.minutes', replacement: 'idle.minutes, which stops the dev server and the owned devices together', off: offAtZero, scopes: ['workspace', 'repo', 'committed'] },
   'devices.idleShutdownMinutes': { key: 'idle.minutes', replacement: 'idle.minutes, which stops the dev server and the owned devices together', off: offAtZero, scopes: ['machine', 'workspace', 'repo', 'committed'] },
   'maintenance.deviceIdleDays': { key: 'idle.dormantDays', replacement: 'idle.dormantDays, after which an idle workspace goes dormant and its owned devices are deleted', env: 'STIM_MAINTENANCE_DEVICE_IDLE_DAYS', refuses: true, value: sameNumber },
-  'budget.minFreeDiskGb': { key: 'disk.minFreeGb', replacement: 'disk.minFreeGb', env: 'STIM_BUDGET_MIN_FREE_DISK_GB', refuses: true, value: sameNumber },
-  'budget.hardFloorDiskGb': { key: 'disk.hardFloorGb', replacement: 'disk.hardFloorGb', env: 'STIM_BUDGET_HARD_FLOOR_DISK_GB', refuses: true, value: sameNumber },
+  'budget.minFreeDiskGb': { key: 'disk.minFreeGb', replacement: 'disk.minFreeGb', env: 'STIM_BUDGET_MIN_FREE_DISK_GB', value: sameNumber },
+  'budget.hardFloorDiskGb': { key: 'disk.hardFloorGb', replacement: 'disk.hardFloorGb', env: 'STIM_BUDGET_HARD_FLOOR_DISK_GB', value: sameNumber },
   'maintenance.criticalFreeDiskGb': { key: 'disk.criticalFreeGb', replacement: 'disk.criticalFreeGb', env: 'STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB', refuses: true, value: sameNumber },
   'maintenance.mode': { key: 'daemon.mode', replacement: 'daemon.mode', env: 'STIM_MAINTENANCE', refuses: true, value: (old) => old === 'on' || old === 'report' || old === 'off' ? old : null, off: (old) => old === 'off' || old === 'report' ? old : null, scopes: ['machine'] },
   'maintenance.idleStopHours': { key: 'idle.dormantDays', replacement: 'idle.dormantDays for workspace dormancy', off: offAtZero, scopes: ['machine', 'workspace', 'repo', 'committed'], kept: 'now applies to hosted device sessions only' },
@@ -1240,6 +1240,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: false,
     description:
       'When ios.remote or android.remote is auto or remote, this machine is at a device cap (concurrency.maxDevices or a per-platform cap) and no remote.machines entry takes the run, run the simulator or emulator on a billed EAS Simulator instead of waiting or refusing, when eas-cli can; remote-only never uses it',
+  },
+  {
+    key: 'remote.easBuildFallback',
+    type: { kind: 'string', pattern: '^[A-Za-z0-9_.-]+$', patternHelp: 'an eas.json build profile name' },
+    scopes: EVERY,
+    description:
+      'An eas.json development build profile. When remote.build is auto, an Expo Debug simulator or emulator build misses every cache, no build slot is free here (concurrency.maxBuilds) and no remote.machines entry takes it, build it on billed EAS Build with this profile instead of waiting: download a finished build of the same fingerprint when EAS has one, else start one. Unset never falls back',
   },
   {
     key: 'remote.easMaxDurationMinutes',

@@ -182,7 +182,7 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
     if (prebuilt.failed)
       return fail(
         prebuilt.reason ?? 'expo prebuild failed.',
-        (prebuilt.lastLines ?? []).slice(-5),
+        prebuilt.diagnosticLines?.length ? prebuilt.diagnosticLines : (prebuilt.lastLines ?? []).slice(-5),
         prebuilt.remedy ?? null,
       );
     note(

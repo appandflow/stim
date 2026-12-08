@@ -713,7 +713,23 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         ignored. Keep secrets out of the committed file: read
                         them from the environment or the machine layers.`;
 
-const EAS = `EAS SIMULATOR SETTINGS
+const EAS = `EAS SETTINGS
+  remote.easBuildFallback
+                        an eas.json development profile name; unset (the
+                        default) never falls back. When remote.build is auto,
+                        an Expo Debug simulator or emulator build misses every
+                        cache, no build slot is free here and no
+                        remote.machines entry takes it, Stim builds it on
+                        billed EAS Build with this profile instead of waiting:
+                        it downloads a finished EAS build of the same
+                        fingerprint when one exists, else starts one. Never
+                        for release, --device, --scheme, --configuration,
+                        --variant, --no-build-cache or --eas-profile runs, or
+                        another --remote-build. If eas-cli is missing, logged
+                        out or the profile does not fit, the run says why and
+                        waits as before. Machine or project scope; a committed
+                        value opts in everyone who runs the app. Only the user
+                        enables it. See lifecycle eas.
   remote.easFallback    true lets "auto" or "remote" (ios.remote, android.remote
                         or --remote) run the simulator or emulator on a
                         billed EAS Simulator when this machine is at a
@@ -1943,9 +1959,10 @@ that left the tailnet is not-on-tailnet; doctor adds nothing for them.`;
 const REMOVED = `REMOVED SETTINGS
 The keys and environment variables below are no longer read. Get and set refuse
 them as unknown settings; unset removes them from every layer, or just --scope.
-start, ios, android, web, macos, revive and gc refuse old environment variables
-marked "refused" and removed config values that turned a mechanism off. Their
-remedies name the set and unset commands that preserve that behavior. Any other
+start, ios, android, web, macos, revive and gc refuse an old environment
+variable marked "refused" and a leftover maintenance.mode off or report. doctor
+reports every leftover, including old config values that turned a mechanism
+off, naming the set and unset commands that preserve that behavior. Any other
 removed name is an unknown one: Stim ignores it and does not name a replacement.
 ${UPGRADE_GUIDE_URL} lists how to migrate each one.
 maintenance.idleStopHours remains read for hosted sessions; doctor reports 0 until idle.dormantDays is set.
@@ -2080,7 +2097,7 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
       body: (): string => PROJECT,
     },
     eas: {
-      summary: 'remote.easFallback and remote.easMaxDurationMinutes for billed EAS Simulators',
+      summary: 'remote.easBuildFallback, easFallback and easMaxDurationMinutes: billed EAS',
       body: (): string => EAS,
     },
     machine: {

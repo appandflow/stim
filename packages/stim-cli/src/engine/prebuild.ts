@@ -36,6 +36,7 @@ import {
 export const PREBUILD_ERROR = 'STIM_PREBUILD_FAILED';
 
 const LAST_LINES = 20;
+const DIAGNOSTIC_LINES = 5;
 
 type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildProcess;
 
@@ -457,6 +458,7 @@ export type RunPrebuildResult = {
   reason?: string;
   remedy?: string;
   error?: { code: string; message: string; remedy: string };
+  diagnosticLines?: string[];
   lastLines?: string[];
   durationMs?: number;
 };
@@ -514,10 +516,13 @@ export async function runPrebuild(
   const spawn: SpawnFn = spawnFn || ((cmd, args, opts) => getExecutor().spawn(cmd, args, opts));
   const startedAt = now();
   const tail: string[] = [];
+  let diagnostic: string[] = [];
   const push = (line: unknown) => {
     const msg = stripAnsi(String(line)).trimEnd();
     if (!msg.trim()) return;
     tail.push(msg);
+    if (/^\w*Error(?: \[\w+\])?: /.test(msg)) diagnostic = [msg];
+    else if (diagnostic.length && diagnostic.length < DIAGNOSTIC_LINES) diagnostic.push(msg);
     if (tail.length > LAST_LINES) tail.shift();
     logWriter?.write?.({ src: 'build', level: 'debug', msg, raw: true, event: 'prebuild' });
   };
@@ -583,6 +588,7 @@ export async function runPrebuild(
       code: PREBUILD_ERROR,
       reason: `\`expo prebuild -p ${platform}\` failed (${how}).`,
       remedy: dirExists && !clean ? staleNativeDirRemedy(platform) : remedy,
+      diagnosticLines: diagnostic,
       lastLines: tail.slice(),
       durationMs,
     });

@@ -129,6 +129,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   remote: 'remote',
   'remote.build': 'builds',
   'remote.easFallback': 'eas',
+  'remote.easBuildFallback': 'eas',
   'remote.easMaxDurationMinutes': 'eas',
   server: 'worker',
   services: 'project',
@@ -938,6 +939,11 @@ export function remoteEasFallbackSetting(settings: SettingsObject): boolean {
   return settingValueAt(settings, 'remote.easFallback') === true;
 }
 
+export function remoteEasBuildFallbackSetting(settings: SettingsObject): string | null {
+  const profile = settingValueAt(settings, 'remote.easBuildFallback');
+  return typeof profile === 'string' ? profile : null;
+}
+
 export function remoteAndroidSetting(settings: SettingsObject): IosRemoteTarget | null {
   const android = settings.android;
   return isPlainObject(android) && typeof android.remote === 'string' ? parseIosRemote(android.remote) : null;
@@ -1075,7 +1081,7 @@ export function removedSettingFindings(
         {
           key,
           file: layer.file,
-          refuses: !rule.kept,
+          refuses: rule.refuses === true,
           set,
           unset,
           title: rule.kept ? `${key} ${rule.kept}` : `${key} in the config turned off what Stim now does by default`,

@@ -36,6 +36,7 @@ import {
 } from '../../engine/acquire-artifact.ts';
 import type { ReadyArtifact } from '../../engine/artifact-lifecycle.ts';
 import type { EasBuildResult } from '../../engine/eas-build.ts';
+import { admitOrBuildOnEas } from '../../engine/eas-build-fallback.ts';
 import {
   RESOLVE_TIMEOUT_MS,
   easAuthNote,
@@ -98,6 +99,8 @@ interface IosArtifactRequest {
     disabledByFlag: boolean;
   };
   easBuild: Extract<EasBuildResult, { ok: true }> | null;
+  /** The remote.easBuildFallback profile when this run may build on EAS Build while no build slot is free. */
+  easFallbackProfile?: string | null;
   maxBuilds: number | null | undefined;
   progress: {
     phase: (name: unknown, text: string) => void;
@@ -182,6 +185,7 @@ export async function acquireIosArtifact(
     buildMachine = 'auto',
     cache,
     easBuild,
+    easFallbackProfile = null,
     maxBuilds,
     progress,
   }: IosArtifactRequest,
@@ -224,6 +228,8 @@ export async function acquireIosArtifact(
   let offloadFallback: string | null = null;
   let fallbackMachine: string | null = null;
   let hereReason = 'no remote machine is paired';
+  let remoteNotAsked = false;
+  let workerFailed = false;
   let slotWaitMs: number | undefined;
   let builtOn: string | undefined;
   const hostRefusal = d.localBuildHostRefusal ?? (d.hostPlatform ? iosHostRefusal(d.hostPlatform(), true) : null);
@@ -244,6 +250,7 @@ export async function acquireIosArtifact(
     if (namedBuildMachine(buildMachine) || hostRefusal)
       throw new OffloadRefusal(buildMachine, reason, info.remedy ?? hostRefusal?.remedy);
     requireLocalBuild(buildMachine, reason, info.remedy);
+    if (info.code === 'offload-failed' || info.code === COMPILATION_CACHE_CORRUPT) workerFailed = true;
     offloadFallback = reason;
     buildFailure = { ...buildFailure, offloadFallback: reason };
     phase('build', `${line} -> building here`);
@@ -482,11 +489,44 @@ export async function acquireIosArtifact(
     buildFailure = { ...buildFailure, fingerprint: storeHash, cacheKey: storeKey };
   }
 
-  async function takeBuildSlot(): Promise<void> {
+  async function takeBuildSlot(): Promise<ReadyArtifact<string> | void> {
     requireLocalBuild(buildMachine);
     if (hostRefusal) fail({ ...hostRefusal, build: buildFailure });
     await recipe.beforeLocalBuild?.();
     if (!maxBuilds) return;
+    if (easFallbackProfile && !workerFailed && !(remoteNotAsked && !offloadFallback)) {
+      const admitted = await admitOrBuildOnEas({
+        run,
+        context,
+        root,
+        platform: PLATFORM,
+        profile: easFallbackProfile,
+        maxBuilds,
+        why: offloadFallback ?? hereReason,
+        phase,
+        note,
+        record: (entry) => logWriter().write(entry),
+      });
+      if (admitted.kind === 'slot') {
+        slotWaitMs = admitted.slotWaitMs;
+        return;
+      }
+      if (admitted.kind === 'eas') {
+        const built = admitted.build;
+        fingerprint = storeHash = built.fingerprint;
+        cacheKey = storeKey = built.cacheKey;
+        appPath = built.path;
+        providerName = 'eas';
+        remote = null;
+        stats.setCacheKey(cacheKey);
+        if (built.started) {
+          builtOn = offloadedTo = 'eas';
+          offloadReason = `${admitted.reason}; EAS build ${built.buildId} of profile ${easFallbackProfile} (remote.easBuildFallback)`;
+        } else cacheHit = 'remote';
+        await recipe.validateExternal(appPath);
+        return { ready: appPath };
+      }
+    }
     try {
       const buildSlot = await run.takeBuildSlot({
         signal,
@@ -549,6 +589,7 @@ export async function acquireIosArtifact(
     });
     if (!placement.offload) {
       hereReason = placement.reason;
+      remoteNotAsked = placement.code === 'this-mac-free';
       if (
         placement.code === 'this-mac-free' &&
         runtime &&

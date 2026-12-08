@@ -34,6 +34,7 @@ import {
 import type { ReadyArtifact } from '../../engine/artifact-lifecycle.ts';
 import { CCACHE_NOT_RUN, CCACHE_UNAVAILABLE, ccacheActivityLine } from '../../engine/ccache.ts';
 import type { EasBuildResult } from '../../engine/eas-build.ts';
+import { admitOrBuildOnEas } from '../../engine/eas-build-fallback.ts';
 import { formatDiagnostic } from '../../engine/errors-gradle.ts';
 
 import {
@@ -95,6 +96,8 @@ interface AndroidArtifactRequest {
   cacheProviderConfig: AndroidBuildPlan['cacheProviderConfig'];
   requestedBuildCache: boolean;
   easBuild: Extract<EasBuildResult, { ok: true }> | null;
+  /** The remote.easBuildFallback profile when this run may build on EAS Build while no build slot is free. */
+  easFallbackProfile?: string | null;
   androidPackage: string | null;
   record: AndroidRecord;
   maxBuilds: number | null | undefined;
@@ -170,6 +173,7 @@ export async function acquireAndroidArtifact(
     cacheProviderConfig,
     requestedBuildCache,
     easBuild,
+    easFallbackProfile = null,
     androidPackage: initialPackage,
     record,
     maxBuilds,
@@ -192,6 +196,8 @@ export async function acquireAndroidArtifact(
   const { phase, out, stats, step, miss, hit: lateHit, place, waitingOn, waitingFor } = progress;
   let fallbackMachine: string | null = null;
   let hereReason = 'no remote machine is paired';
+  let remoteNotAsked = false;
+  let workerFailed = false;
   let slotWaitMs: number | undefined;
   const buildMachine = record.buildMachine ?? 'auto';
   const fallBack = (
@@ -210,6 +216,7 @@ export async function acquireAndroidArtifact(
     );
     if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, reason, info.remedy);
     requireLocalBuild(buildMachine, reason, info.remedy);
+    if (info.code === 'offload-failed') workerFailed = true;
     record.offloadFallback = reason;
     phase('build', `${line} -> building here`);
   };
@@ -468,9 +475,43 @@ export async function acquireAndroidArtifact(
     }
   }
 
-  async function takeBuildSlot(): Promise<boolean> {
+  async function takeBuildSlot(): Promise<boolean | ReadyArtifact<string>> {
     requireLocalBuild(buildMachine);
     if (!maxBuilds) return true;
+    if (easFallbackProfile && !workerFailed && !(remoteNotAsked && !record.offloadFallback)) {
+      const admitted = await admitOrBuildOnEas({
+        run,
+        context,
+        root,
+        platform: PLATFORM,
+        profile: easFallbackProfile,
+        maxBuilds,
+        why: record.offloadFallback ?? hereReason,
+        phase,
+        note: out,
+        record: (entry) => writer.write(entry),
+      });
+      if (admitted.kind === 'slot') {
+        slotWaitMs = admitted.slotWaitMs;
+        return true;
+      }
+      if (admitted.kind === 'eas') {
+        const built = admitted.build;
+        hash = storeHash = built.fingerprint;
+        cacheKey = storeKey = built.cacheKey;
+        apkPath = built.path;
+        record.fingerprint = hash;
+        record.cacheKey = cacheKey;
+        providerName = 'eas';
+        remote = null;
+        stats.setCacheKey(cacheKey);
+        if (built.started) {
+          record.builtOn = record.offloadedTo = 'eas';
+          record.offloadReason = `${admitted.reason}; EAS build ${built.buildId} of profile ${easFallbackProfile} (remote.easBuildFallback)`;
+        } else record.cacheHit = 'remote';
+        return { ready: built.path };
+      }
+    }
     try {
       const buildSlot = await run.takeBuildSlot({
         signal,
@@ -523,6 +564,7 @@ export async function acquireAndroidArtifact(
     });
     if (!placement.offload) {
       hereReason = placement.reason;
+      remoteNotAsked = placement.code === 'this-mac-free';
       if (
         placement.code === 'this-mac-free' &&
         cachePolicy.read &&
@@ -991,7 +1033,9 @@ export async function acquireAndroidArtifact(
           build: {
             placement: { select: placeBuild, acquire: acquireRemoteArtifact },
             admit: async () => {
-              if (!(await takeBuildSlot())) throw new ArtifactRefusal(phaseFailure!);
+              const admitted = await takeBuildSlot();
+              if (!admitted) throw new ArtifactRefusal(phaseFailure!);
+              return admitted === true ? undefined : admitted;
             },
             prepare: prepareSource,
             revalidate: revalidateSource,

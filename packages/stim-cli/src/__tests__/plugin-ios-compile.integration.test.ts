@@ -71,7 +71,7 @@ test.each([
     code: 0,
     app: 'build/Missing.app',
     diagnostics: [],
-    expected: [fallback('named the app <root>/build/Missing.app, which does not exist')],
+    expected: [fallback('named the app <app>, which does not exist')],
   },
 ])('a failed build logs $name at error, so logs --errors reports it', async ({ code, app, diagnostics, expected }) => {
   const log = createNdjsonWriter(join(root, 'build.ndjson'));
@@ -96,7 +96,7 @@ test.each([
   log.close();
   expect(built).toMatchObject({ ok: false, code: 'STIM_BUILD_FAILED' });
   expect(queryLogs({ dir: root, errorsOnly: true }).map((record) => [record.event, record.msg])).toEqual(
-    expected.map((msg) => ['build_diagnostic', msg.replace('<root>', root)]),
+    expected.map((msg) => ['build_diagnostic', msg.replace('<app>', join(root, 'build', 'Missing.app'))]),
   );
 });
 
