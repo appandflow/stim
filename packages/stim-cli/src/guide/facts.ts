@@ -342,10 +342,9 @@ leased until <time>" for each one.`,
                     true         Metro finished the bundle response, or an app
                                  without Metro (a release build, or a native
                                  Xcode or Gradle app) has a live process; then
-                                 the app stayed alive until its JavaScript
-                                 reported \`Running "<name>"\` (plus half a
-                                 second), or through a three-second stability
-                                 window when it did not.
+                                 the app stayed alive for three seconds after
+                                 its JavaScript reported \`Running "<name>"\`,
+                                 or after the bundle response when it did not.
                                  The command checks process liveness when the
                                  platform exposes it. Errors from that window
                                  are printed even when the app stays alive,

@@ -99,7 +99,6 @@ export const VERIFY_TIMEOUT_MS = 20000;
 export const MANIFEST_GRACE_MS = 15000;
 export const MANIFEST_VERIFY_TIMEOUT_MS = 60000;
 const STABILITY_WINDOW_MS = 3000;
-const JS_RUNNING_SETTLE_MS = 500;
 const VERIFY_POLL_MS = 500;
 const DEVICE_LOG_LAG_LIMIT_MS = 10_000;
 
@@ -174,11 +173,6 @@ function jsRunningSince(
   return running ? Number(running.ts) : null;
 }
 
-function settledWindowEnd(stabilityDeadline: number | null, jsRunningAt: number | null): number | null {
-  return stabilityDeadline !== null && jsRunningAt !== null
-    ? Math.min(stabilityDeadline, jsRunningAt + JS_RUNNING_SETTLE_MS)
-    : stabilityDeadline;
-}
 
 function jsRunningFields(jsRunningAt: number | null): { jsRunning?: true } {
   return jsRunningAt === null ? {} : { jsRunning: true };
@@ -490,14 +484,14 @@ export async function verifyLaunch({
       const completedAt = proof ? Math.max(Number(proof.ts), runtimeStartedAt ?? 0) : null;
       if (completedAt !== null) stabilityDeadline = completedAt + Math.max(0, stabilityMs);
       const jsRunningAt = jsRunningSince(signals, completedAt, runtimeWaiting, platform);
-      const windowEnd = settledWindowEnd(stabilityDeadline, jsRunningAt);
+      const windowEnd = jsRunningAt !== null ? jsRunningAt + Math.max(0, stabilityMs) : stabilityDeadline;
       const readinessDeadline = completedAt !== null ? completedAt + APP_READINESS_TIMEOUT_MS : bundleDeadline;
       if (windowEnd !== null && deviceNow() >= windowEnd) sleep.coverThrough?.(windowEnd);
       if (pendingAt === null) {
         const pending = signals.find(
           (record) =>
             appReadinessSignal(record, platform) === 'pending' &&
-            (runtimeWaiting || stabilityDeadline === null || Number(record.ts) <= stabilityDeadline),
+            (runtimeWaiting || windowEnd === null || Number(record.ts) <= windowEnd),
         );
         if (pending) {
           pendingAt = Number(pending.ts);
