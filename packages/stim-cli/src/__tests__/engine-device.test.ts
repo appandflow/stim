@@ -2514,6 +2514,35 @@ describe('ensureOwnedDevice: android', () => {
     }
   });
 
+  test('a new AVD whose cold boot takes 141 s under normal memory pressure finishes booting', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.spyOn(hostMemory, 'readHostMemoryPressure').mockReturnValue('normal');
+    const root = projectDir();
+    try {
+      const { exec } = androidExecutor();
+      setExecutor({
+        ...exec,
+        runFileQuiet(file: string, args: string[] = []) {
+          return args.includes('sys.boot_completed') && Date.now() < 141000 ? '' : exec.runFileQuiet(file, args);
+        },
+      });
+      const pending = ensureOwnedDevice({
+        platform: 'android',
+        project: getProject(root),
+        projectPath: root,
+        label: 'app',
+        settings: {},
+        alive: () => true,
+      });
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ avdName: 'stim-app', created: true, serial: 'emulator-5554' });
+      expect(Date.now()).toBeGreaterThanOrEqual(141000);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('an emulator that booted another AVD on the claimed serial is refused and the claim released', async () => {
     const root = projectDir();
     try {
