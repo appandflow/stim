@@ -204,7 +204,7 @@ export async function trimCache(
     protect: (context.protect ??= await cacheEntryProtectionFor(loadConfig(), context.operation)),
     ...(aged ? {} : { evictBytes: action.bytes }),
     ...(context.operation ? { signal: context.operation.signal } : {}),
-    entrySizes: 'bounded',
+    entrySizes: dryRun && aged ? 'none' : 'bounded',
     ...(context.between ? { between: context.between } : {}),
   });
   if (result.skipped) return kept(result.skipped);

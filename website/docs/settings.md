@@ -236,6 +236,16 @@ who checks it out with `updateCheck.disabled` in the repository-root
 stim settings set updateCheck.disabled true --scope committed
 ```
 
+While `engine.autoUpdate` is `on` or `auto`, stimd checks for a newer engine
+once a day. `updateCheck.disabled` does not change that check.
+`engine.updateCheckMinutes` (default `1440`, at least `15`) sets how often, for
+example to pick up `next` builds soon after they publish. stimd reads it at
+each tick, so a change needs no restart:
+
+```bash
+stim settings set engine.updateCheckMinutes 30 --scope machine
+```
+
 ### Runaway Apple background services
 
 On macOS, `stim service install --helper` registers an optional root helper in

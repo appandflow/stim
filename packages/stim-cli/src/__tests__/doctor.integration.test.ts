@@ -1131,6 +1131,51 @@ test('runDoctor reports observed local iOS memory pressure without applying SimS
   }
 });
 
+test('runDoctor notes a missing Argent call log only when Argent is set up and a local simulator is possible', async () => {
+  const project = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-'));
+  const home = mkdtempSync(join(tmpdir(), 'stim-doctor-argent-home-'));
+  const argentNotes = async (lookupArgent: () => boolean, env: NodeJS.ProcessEnv) =>
+    (
+      await runDoctor(project, {
+        host: 'darwin',
+        concurrency: { maxBuilds: 0, maxDevices: 0 },
+        lookupArgent,
+        remoteEnv: { HOME: home, ...env },
+      })
+    ).filter((finding) => finding.code === 'argent-call-log');
+  try {
+    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
+    expect(await argentNotes(() => false, {})).toEqual([]);
+    mkdirSync(join(home, '.argent'));
+    expect(await argentNotes(() => false, {})).toHaveLength(1);
+    rmSync(join(home, '.argent'), { recursive: true });
+
+    const [onPath] = await argentNotes(() => true, {});
+    expect(onPath).toMatchObject({ level: 'note', fix: expect.stringContaining('ARGENT_MCP_LOG') });
+    expect(onPath?.detail).toContain(join(home, '.argent', 'mcp-calls.log'));
+
+    mkdirSync(join(project, 'node_modules', '@swmansion', 'argent'), { recursive: true });
+    writeFileSync(
+      join(project, 'node_modules', '@swmansion', 'argent', 'package.json'),
+      '{"name":"@swmansion/argent"}',
+    );
+    const log = join(home, 'calls.log');
+    expect((await argentNotes(() => false, { ARGENT_MCP_LOG: log }))[0]?.detail).toContain(log);
+    writeFileSync(log, '');
+    expect(await argentNotes(() => false, { ARGENT_MCP_LOG: log })).toEqual([]);
+
+    expect(await argentNotes(() => false, { ARGENT_MCP_LOG: home })).toHaveLength(1);
+
+    for (const remote of ['studio-mac', 'remote-only']) {
+      writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote } }));
+      expect(await argentNotes(() => true, {})).toEqual([]);
+    }
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('runDoctor reports a SimSlim profile with an unknown category', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-simslim-'));
   try {
@@ -1964,7 +2009,7 @@ test.each(['win32'] as const)('doctor --platform ios on a %s host runs no Xcode 
   expect(titles).toContain(`iOS runs on a remote Mac or through EAS on this ${host} host`);
 });
 
-test('plain doctor names what to fix on its first and last lines, around the checkout listing', async () => {
+test('doctor --discovered names what to fix on its first and last lines, around the checkout listing', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-cli-verdict-home-'));
   process.env.STIM_HOME = home;
@@ -1988,7 +2033,7 @@ test('plain doctor names what to fix on its first and last lines, around the che
   console.log = (msg) => logs.push(String(msg));
   process.chdir(project);
   try {
-    await runCli(doctor, ['--platform', 'ios'], { version: '1.2.3' });
+    await runCli(doctor, ['--platform', 'ios', '--discovered'], { version: '1.2.3' });
   } finally {
     process.chdir(cwd);
     console.log = originalLog;
@@ -2259,7 +2304,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('doctor lists the checkouts Stim does not manage and, above the threshold, suggests automatic discovery or their folder', async () => {
+test('doctor --discovered lists the checkouts Stim does not manage, plain doctor only counts them, and above the threshold it suggests automatic discovery or their folder', async () => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-discovery-'));
   const home = mkdtempSync(join(tmpdir(), 'stim-doctor-discovery-home-'));
   process.env.STIM_HOME = home;
@@ -2317,11 +2362,20 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
   const doctor = doctorOp(() => testStimVersions);
   console.log = (msg) => logs.push(String(msg));
   process.chdir(project);
+  let plain: string[] = [];
+  let unreadable: string[] = [];
   try {
     await runCli(doctor, ['--json'], { version: '1.2.3' });
+    const plainFrom = logs.length;
     await runCli(doctor, [], { version: '1.2.3' });
+    plain = logs.splice(plainFrom);
+    await runCli(doctor, ['--discovered'], { version: '1.2.3' });
     process.env.STIM_MAINTENANCE_AUTO_DISCOVER = '0';
     await runCli(doctor, ['--json'], { version: '1.2.3' });
+    writeFileSync(join(home, 'maintenance', 'discovery-census.json'), '{');
+    const unreadableFrom = logs.length;
+    await runCli(doctor, [], { version: '1.2.3' });
+    unreadable = logs.splice(unreadableFrom);
   } finally {
     process.chdir(cwd);
     console.log = originalLog;
@@ -2362,6 +2416,17 @@ test('doctor lists the checkouts Stim does not manage and, above the threshold, 
   expect(text).toContain('/work/dev');
   expect(text).toContain(command);
   expect(text).toContain('2026-10-01');
+  const plainText = plain.join('\n');
+  expect(plainText).not.toContain('/work/dev/a');
+  expect(plainText).not.toContain('Checkouts Stim does not manage hold a lot of build output');
+  expect(plainText).not.toContain('maintenance.managedFolders');
+  expect(text).toContain('Checkouts Stim does not manage hold a lot of build output');
+  expect(plainText).toContain(
+    'the last census lists 2 checkouts Stim does not fully manage; `stim doctor --discovered` lists them',
+  );
+  expect(unreadable.join('\n')).toContain(
+    'Stim cannot read what the home folder scan found; `stim doctor --discovered` says why',
+  );
 });
 
 describe('doctor on a stimd whose last tick is late', () => {

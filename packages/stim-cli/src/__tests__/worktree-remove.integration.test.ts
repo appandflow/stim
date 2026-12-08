@@ -25,7 +25,7 @@ import {
   removalRemedy,
 } from '../commands/worktree.ts';
 import type { Op } from '../cli/define-op.ts';
-import { withManagedRemoteWorktreeLock, withManagedTunnelLock } from '../engine/tunnel.ts';
+import { withManagedRemoteWorktreeLock } from '../engine/tunnel.ts';
 import { NATIVE_RUN_LOCK } from '../engine/native-run.ts';
 import { withWorkspaceProcessLock } from '../engine/workspace-process-lock.ts';
 import { serviceRunningFrom } from '../workspace/service-guard.ts';
@@ -1097,7 +1097,7 @@ test('action: pending cleanup keeps a branch that another worktree checks out', 
   expect(getProject(wtDir)).not.toBe(null);
 });
 
-test('action: tunnel verification failure retains state and refuses worktree removal even with force', async () => {
+test('action: a tunnel record with no claim is cleared without signalling its pid and does not block worktree removal', async () => {
   const child = liveUnrelatedProcess();
   upsertProject(wtDir, { label: 'feature' });
   writeManagedTunnel(wtDir, child.pid!);
@@ -1110,24 +1110,14 @@ test('action: tunnel verification failure retains state and refuses worktree rem
   });
   setExecutor(exec);
 
-  const errs: string[] = [];
-  const original = console.error;
-  console.error = (message) => errs.push(String(message));
-  try {
-    const run = captureAction(removeOp);
-    await run(wtDir, { force: true });
-  } finally {
-    console.error = original;
-  }
+  const run = captureAction(removeOp);
+  await run(wtDir, {});
 
-  expect(process.exitCode).toBe(1);
-  expect(getProject(wtDir)).not.toBeNull();
-  expect(existsSync(workspaceStateFile(wtDir))).toBe(true);
-  expect(exec.calls.run.some((call) => /worktree remove/.test(call))).toBe(false);
-  expect(errs.join('\n')).toMatch(/Refusing to remove/);
-  expect(errs.join('\n')).toMatch(/identity could not be verified/i);
-  expect(errs.join('\n')).not.toMatch(new RegExp(`kill\\s+${child.pid}`));
-  await expect(withManagedTunnelLock(wtDir, async () => true)).resolves.toBe(true);
+  expect(process.exitCode).not.toBe(1);
+  expect(getProject(wtDir)).toBeNull();
+  expect(exec.calls.run.some((call) => /worktree remove/.test(call))).toBe(true);
+  expect(child.exitCode).toBeNull();
+  expect(child.signalCode).toBeNull();
 });
 
 test('action: a missing recorded tunnel does not block normal worktree removal', async () => {

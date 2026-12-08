@@ -56,6 +56,7 @@ import {
   fingerprintMismatchRemedy,
   missingPackageManagerRemedy,
   prebuildFailedRemedy,
+  workerBuildFailedRemedy,
   androidReleaseRemedy,
   automaticBuild,
   namedBuildMachine,
@@ -76,6 +77,8 @@ import {
 } from '../../integrations/android-project.ts';
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { StimContext } from '@stim-cli/core';
+import { nodePinBuildWarning } from '../../stimd/metro/project-node.ts';
+import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const FALLBACK_LINES = 5;
 
@@ -206,7 +209,7 @@ export async function acquireAndroidArtifact(
       }),
     );
     if (namedBuildMachine(buildMachine)) throw new OffloadRefusal(buildMachine, reason, info.remedy);
-    requireLocalBuild(buildMachine, reason);
+    requireLocalBuild(buildMachine, reason, info.remedy);
     record.offloadFallback = reason;
     phase('build', `${line} -> building here`);
   };
@@ -737,7 +740,8 @@ export async function acquireAndroidArtifact(
               missingPackageManagerRemedy(choice.machine, outcome.reason) ??
               prebuildFailedRemedy(choice.machine, outcome.reason) ??
               busyBuildMachineRemedy(choice.machine, [], outcome.refusalReason))) ??
-          (embedsJs ? androidReleaseRemedy(why) : undefined),
+          (embedsJs ? androidReleaseRemedy(why) : undefined) ??
+          (outcome.ok ? undefined : workerBuildFailedRemedy(choice.machine, outcome.reason)),
       });
       writer.write({ src: 'build', level: 'warn', event: 'offload_failed', msg: reason, machine: choice.machine });
       return false;
@@ -778,8 +782,16 @@ export async function acquireAndroidArtifact(
     return true;
   }
 
+  let nodePinChecked = false;
+  const warnNodePin = () => {
+    if (nodePinChecked || !recipe.runsProjectNode) return;
+    nodePinChecked = true;
+    const warning = nodePinBuildWarning(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (warning) phase('build', chalk.yellow(`${warning}, after \`./gradlew --stop\` in the Android project`));
+  };
+
   async function prepareSource(): Promise<AndroidSourcePreparation> {
-    await recipe.prepare(() => miss(reasonForMiss([]).reason, true));
+    await recipe.prepare(() => miss(reasonForMiss([]).reason, true), warnNodePin);
     return recipe.reconcile();
   }
 
@@ -842,6 +854,7 @@ export async function acquireAndroidArtifact(
   }
 
   async function compileHere(offload: Candidate | null, { rekeyedBy }: AndroidSourcePreparation): Promise<string> {
+    warnNodePin();
     if (!offload) {
       explainMiss(rekeyedBy);
       step('compile');

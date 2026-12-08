@@ -675,8 +675,8 @@ export async function startDevServer(
       );
       await withConfigLockAsync(() => {
         upsertProject(root, {
-          bundleId: appIds.bundleId ?? undefined,
-          androidPackage: appIds.androidPackage ?? undefined,
+          ...(appIds.bundleId ? { bundleId: appIds.bundleId } : {}),
+          ...(appIds.androidPackage ? { androidPackage: appIds.androidPackage } : {}),
           isExpo,
         });
       }, operationSignal);

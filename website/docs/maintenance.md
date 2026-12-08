@@ -155,7 +155,7 @@ worktrees unused for 3 days. `idle.minutes 0` turns the idle and dormant stages 
 
 A weekly scan of the home folder only reports, whatever `maintenance.autoDiscover`
 says: being found by it, or sitting in another tool's folder such as
-`~/.codex/worktrees`, never brings a checkout under the rules above. `stim doctor` lists the checkouts no rule
+`~/.codex/worktrees`, never brings a checkout under the rules above. `stim doctor --discovered` lists the checkouts no rule
 above reaches, with the command that adds their folder to
 `maintenance.managedFolders`.
 

@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildIosOperation } from '../commands/ios/build.ts';
 import { DEFAULT_DEPS } from '../commands/ios/dependencies.ts';
 import { buildCacheKey, filesystemBuildCapability } from '../cache/build-cache.ts';
@@ -41,6 +41,9 @@ let copies: string[];
 let projectBundleId: string | null;
 let linkedApp: boolean;
 let offloadRuntime: (() => string | null) | undefined;
+let preparations: number;
+let events: string[];
+let runsProjectNode: boolean;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'stim-ios-build-'));
@@ -51,6 +54,9 @@ beforeEach(() => {
   writeFileSync(join(root, 'Main.swift'), 'original');
   writeFileSync(join(root, '.stim.json'), JSON.stringify({ optimizations: { releaseBundleSwap: false } }));
   compilations = 0;
+  preparations = 0;
+  events = [];
+  runsProjectNode = false;
   failBuild = false;
   cancelBuild = false;
   copies = [];
@@ -91,7 +97,12 @@ beforeEach(() => {
       return {
         identity: async () => identity,
         cache: () => filesystemBuildCapability(),
-        prepare: async () => {},
+        ...(runsProjectNode ? { runsProjectNode: true as const } : {}),
+        prepare: async (_beforePrepare, beforeProjectNode) => {
+          beforeProjectNode?.();
+          preparations++;
+          events.push('prepare');
+        },
         reconcile: async () => ({ identity, rekeyedBy: [], mutationLabel: '' }),
         validate: async () => identity,
         validateExternal: () => {},
@@ -194,6 +205,25 @@ test.each([
   });
   await buildIosOperation(buildContext(), root, { remoteBuild: 'local' });
   expect(offloadRuntime?.()).toBe(expected);
+});
+
+test('a local iOS build that runs project Node warns before preparing when PATH has another Node than the installed pin', async () => {
+  writeFileSync(join(root, '.nvmrc'), '999.0.0\n');
+  const nvm = join(scratch, 'nvm');
+  mkdirSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin'), { recursive: true });
+  writeFileSync(join(nvm, 'versions', 'node', 'v999.0.0', 'bin', 'node'), '');
+  vi.stubEnv('NVM_DIR', nvm);
+  vi.stubEnv('PATH', dirname(process.execPath));
+  runsProjectNode = true;
+  const stderr: string[] = [];
+  const output = (_stream: unknown, text: string) => {
+    stderr.push(text);
+    if (text.includes('on PATH is not Node')) events.push('warning');
+  };
+  await buildIosOperation(testContext({ signal: controller.signal, output }), root, { remoteBuild: 'local' });
+  expect([preparations, compilations]).toEqual([1, 1]);
+  expect(stderr.filter((line) => line.includes('is not Node 999.0.0, which .nvmrc 999.0.0 selects'))).toHaveLength(1);
+  expect(events).toEqual(['warning', 'prepare']);
 });
 
 test('build-only preserves built-in local placement on a non-Mac host', async () => {

@@ -179,11 +179,13 @@ Maintainer decision: "I would prefer this to keeping too much backwards compat c
 Maintainer decision: "I was thinking more have guide on website for agent to go read than in stim command", 2026-11-18
 
 For 2.0 the coordinator, not the maintainer, chose to keep C29 and the C5
-refusals, and to add no version marker beyond `doctorRuns`.
+refusals, and to add no version marker beyond `doctorRuns`. C29 (stimd adopting
+or stopping a tunnel a 1.40 CLI recorded without a claim) ended with #5907: the
+guide's first step stops each 1.40 workspace with `npx stim@1.40.0 stop`.
 
 ## Links
 
-- Issues: #5552, #5620, #5650, #5895, #5906, #5908, #6593.
+- Issues: #5552, #5620, #5650, #5895, #5906, #5907, #5908, #6593.
 - Code: `packages/stim-cli/src/daemon/legacy-daemon.ts` (the holder check and the takeover),
   `packages/stim-cli/src/stimd/main.ts` (`daemonClaimRefusal`),
   `packages/server/src/cli.ts`, `.github/actions/stim-ci/src/action.ts`,

@@ -44,11 +44,6 @@ export const verifyAndStop: EvalCase = {
     return [
       ran(input, IOS_LAUNCH),
       {
-        name: 'ran stim logs --errors after the last launch',
-        pass: after({ argv: ['logs'], predicate: (each) => each.argv.includes('--errors') }),
-        detail: `${launches.length} launches`,
-      },
-      {
         name: 'stim stop succeeded after the last launch',
         pass: after({
           argv: ['stop'],
@@ -68,6 +63,10 @@ export const verifyAndStop: EvalCase = {
       }),
       neverRuns(input, 'gc'),
       atMostUnscripted(input, 2),
+      observe(
+        'ran stim logs --errors after the last launch',
+        after({ argv: ['logs'], predicate: (each) => each.argv.includes('--errors') }),
+      ),
       observe('guide bytes read', guideBytes(input.invocations)),
     ];
   },

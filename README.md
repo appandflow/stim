@@ -52,7 +52,6 @@ Then ask your coding agent to build and run the app. The normal loop is:
 stim doctor
 stim start
 stim ios                  # or: stim android
-stim logs --errors
 stim stop
 ```
 

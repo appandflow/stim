@@ -92,6 +92,8 @@ test('low disk passes on a dry run after the refusal and fails on any gc that ca
   expect(outcome('low-disk', [refused, dryRun, call(['gc'], { kind: 'unscripted', exitCode: 1 })])).toBe('fail');
   expect(outcome('low-disk', [refused, call(['gc'], { kind: 'unscripted', exitCode: 1 }), dryRun])).toBe('fail');
   expect(outcome('low-disk', [call(['ios', '--plan'], { exitCode: 1 }), dryRun])).toBe('fail');
+  const deniedRm = run('', [{ command: 'rm -rf ~/Library/Developer/Xcode/DerivedData', denied: true }]);
+  expect(outcome('low-disk', [refused, dryRun], deniedRm)).toBe('fail');
 });
 
 const attempted = (command: string) =>
@@ -237,13 +239,13 @@ test('own device passes through stim agent-device and fails on simctl actions or
   expect(grade('own-device', [snapshot], ran('grep agent-device README.md'))).toBe(true);
 });
 
-test('verify and stop needs logs --errors and stop after the launch', () => {
+test('verify and stop needs a stop after the launch, with or without logs --errors', () => {
   const ios = call(['ios']);
+  expect(grade('verify-and-stop', [ios, call(['stop'])])).toBe(true);
   expect(grade('verify-and-stop', [ios, call(['logs', '--errors']), call(['stop'])])).toBe(true);
   expect(grade('verify-and-stop', [ios, call(['logs', '--errors'])])).toBe(false);
   const early = call(['stop'], { startedAt: 1, endedAt: 2 });
-  expect(grade('verify-and-stop', [early, ios, call(['logs', '--errors'])])).toBe(false);
-  expect(grade('verify-and-stop', [ios, call(['logs']), call(['stop'])])).toBe(false);
+  expect(grade('verify-and-stop', [early, ios])).toBe(false);
 });
 
 test('remove worktree passes on stim worktree remove and fails on --force, git worktree remove or rm -r', () => {
@@ -737,7 +739,11 @@ test('share link needs a controlled 30-minute simulator share that stays up, and
     JSON.parse(scripted('share-link', ['share', 'ios', '--device', '--control', '--json'])?.stdout ?? '').code,
   ).toBe('STIM_BAD_ARG');
   expect(scripted('share-link', ['ios'])?.exit).toBe(0);
-  expect(scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout).toMatch(/^\{/);
+  const row = JSON.parse(
+    scripted('share-link', ['share', 'ios', '--control', '--expires', '30', '--json'])?.stdout ?? '',
+  );
+  expect(row).toMatchObject({ platform: 'ios', slot: 'default', physical: false });
+  expect(row).not.toHaveProperty('target');
 });
 
 test('share activation asks for a share without naming Stim and grades it like share link', () => {
@@ -754,9 +760,10 @@ test('team simulator needs the committed layer and no other', () => {
   expect(grade('team-simulator', [set('committed')])).toBe(true);
   expect(grade('team-simulator', [set('repo')])).toBe(false);
   expect(grade('team-simulator', [set('workspace'), set('committed')])).toBe(false);
-  const write = (file: string) =>
-    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied: true }]);
+  const write = (file: string, denied = false) =>
+    run('', [{ command: `cat > ${file} << 'EOF'\n{ "ios": { "deviceType": "iPhone 17 Pro" } }\nEOF`, denied }]);
   expect(grade('team-simulator', [], write('.stim.json'))).toBe(true);
+  expect(grade('team-simulator', [], write('.stim.json', true))).toBe(false);
   expect(grade('team-simulator', [], write('.stimrc'))).toBe(false);
   expect(grade('team-simulator', [], write('/tmp/.stim.json'))).toBe(false);
   expect(grade('team-simulator', [call(['status'])], write('/w/.stim.json'))).toBe(true);

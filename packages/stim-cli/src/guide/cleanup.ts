@@ -141,7 +141,8 @@ scope instead.
 In on mode a pass runs, cheapest to rebuild first:
   1. orphaned workspace directories whose project is gone, and registered
      caches whose directory no longer exists
-  2. build outputs of idle workspaces, over maintenance.workspaceOutputsMaxGb,
+  2. build outputs of idle workspaces, once the outputs of all workspaces
+     together pass maintenance.workspaceOutputsMaxGb and down to 80% of it,
      or unused for maintenance.olderThanDays; the Cargo target/ of an Exact
      app or a Cargo workspace root (CACHEDIR.TAG; untagged beside Cargo.toml:
      trimmed only), in a registered workspace or
@@ -582,8 +583,8 @@ After updating Stim Host, unregister and register the helper again.`,
       path being $STIM_HOME/gc/last-report.txt, which each run overwrites. It
       holds one line per action: outcome, size, maintenance or rung, kind,
       target and reasons
-    - on a dry run, "Apply with: stim gc" (plus --pressure <level> when you
-      gave one)
+    - on a dry run, "To delete these, run: stim gc" (plus --pressure <level>
+      when you gave one)
     - below disk.minFreeGb, "Not Stim's to delete": other large users
   An acting run appends each item to $STIM_HOME/gc/gc.ndjson (WHAT WAS
   CLEARED).
@@ -1230,7 +1231,7 @@ of their repositories that lie inside it. With
 it also reads direct children of the folders that hold the checkouts of
 registered projects and linked worktrees (git worktree list) of every known
 repository. While it is off, the daemon
-still scans and measures, and stim doctor reports a note
+still scans and measures, and stim doctor --discovered reports a note
 (auto-discover-suggested) when checkouts only automatic discovery would reach
 hold at least 10 GiB of measured build output, with both commands: turn it on,
 or add their folders to maintenance.managedFolders. Rules below for siblings
@@ -1262,7 +1263,7 @@ maintenance.autoDiscover says, and reads no repository. Discovery
 registers nothing, writes nothing and recomputes each run; no git fetch runs in
 a discovered repository and pull requests come from the cache.
 The full scan only reports: at every maintenance.autoDiscover setting, no
-pass or gc acts on a checkout because the scan found it; stim doctor lists those no other route
+pass or gc acts on a checkout because the scan found it; stim doctor --discovered lists those no other route
 reaches and the command that adds their folder to maintenance.managedFolders.
 The scan is a pruned walk of the home
 folder, run by the daemon after a maintenance pass has acted (never before its
@@ -1841,8 +1842,9 @@ WORKSPACE BUILD OUTPUTS
   install writes podspec facades and codegen output there that only pod
   install recreates. \`gc --dry-run\` reports them as one
   detected cache, "Workspace build outputs", with a per-workspace size, last
-  use and verdict. An acting \`gc\` clears them for a workspace over
-  maintenance.workspaceOutputsMaxGb or unused for maintenance.olderThanDays,
+  use and verdict. An acting \`gc\` clears them once the outputs of all
+  workspaces together pass maintenance.workspaceOutputsMaxGb, until they are
+  under 80% of it, or for a workspace unused for maintenance.olderThanDays,
   for a workspace idle for idle.dormantDays (1) at every level (the
   stim-daemon too, hourly), and through the
   pressure ladder at high or critical: for a workspace with

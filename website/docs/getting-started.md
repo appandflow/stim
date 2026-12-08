@@ -47,7 +47,6 @@ Behind that prompt, the agent runs something like:
 code={`stim worktree add -b <branch> <path> HEAD  # a worktree with dependencies and build output from the main checkout
 cd <path>
 stim ios              # build or restore, install, launch, verify
-stim logs --errors    # check the captured logs
 stim stop             # stop the dev server and device
 stim worktree remove  # once the work is merged or abandoned`}
 />

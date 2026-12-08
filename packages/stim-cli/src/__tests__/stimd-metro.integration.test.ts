@@ -1255,7 +1255,7 @@ require('node:http')
     expect(readClaimSet(join(workspaceDir(root), 'tunnel.claim')).live).toEqual([]);
   }, 30_000);
 
-  test('a tunnel an earlier CLI recorded without a claim is reused or stopped by its verified identity, never another', async () => {
+  test('a tunnel record with no claim is cleared without signalling the recorded process', async () => {
     const root = bareProject();
     const port = await freePort();
     const old = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
@@ -1279,17 +1279,10 @@ require('node:http')
         op: 'error',
         code: 'tunnel-changed',
       });
-      await expect(
-        ask('tunnel.ensure', { root, mode: 'cloudflared', port, requireReachable: false }),
-      ).resolves.toMatchObject({
-        reused: true,
-        pid: old.pid,
-        url: 'https://old.trycloudflare.com',
-      });
       await expect(ask('tunnel.stop', { root, pid: old.pid, processToken: token })).resolves.toMatchObject({
-        state: 'stopped',
+        state: 'missing',
       });
-      expect(alive(old.pid)).toBe(false);
+      expect(alive(old.pid)).toBe(true);
       expect(
         existsSync(workspaceStateFile(root))
           ? JSON.parse(readFileSync(workspaceStateFile(root), 'utf8')).metroTunnel

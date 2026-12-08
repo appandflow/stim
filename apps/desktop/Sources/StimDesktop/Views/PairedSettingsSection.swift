@@ -61,6 +61,7 @@ struct PairedSettingsSection: View {
         if value != nil, access?.canControl == true {
           Button("Reset") { write(field, nil) }
             .buttonStyle(.stim())
+            .disabled(model.writing.contains(field.key))
             .help("stim settings unset \(field.key) --remote \(name)")
         }
       }
@@ -83,7 +84,7 @@ struct PairedSettingsSection: View {
   }
 
   private func write(_ field: SettingField, _ value: JSONValue?) {
-    if field.key == "recording.enabled", value != .bool(true) {
+    if field.key == "recording.enabled", (value ?? field.defaultValue) == .bool(false) {
       confirmingOff = (field, value)
       return
     }
@@ -131,8 +132,8 @@ struct PairedSettingsSection: View {
       } catch {
         refusals[field.key] = error.localizedDescription
       }
-      writing.remove(field.key)
       await load(client, machine: machine)
+      writing.remove(field.key)
     }
   }
 }

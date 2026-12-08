@@ -98,9 +98,11 @@ server stops, `stim status` says why.
 
 `stim ios` and `stim android` open the app and wait for evidence that it
 loaded: a bundle request to this workspace's Metro, or a live process for a
-Release or native app. The summary can say the bundle is still building, or
-that the launch is unverified; the agent follows the printed remedy before
-claiming success. When Android killed the app for not responding (an ANR),
+Release or native app. For a debug app, it then watches three more seconds
+after the app's JavaScript starts running, so a first render that throws in
+that time shows in the run's summary. The summary can say the bundle is still
+building, or that the launch is unverified; the agent follows the printed
+remedy before claiming success. When Android killed the app for not responding (an ANR),
 the run says so with the reason and, on an emulator, the host load. Bundle
 errors, red screens, native crashes and, on a local device, Android ANR kills
 of the launched app show up in `stim logs --errors`. A device on another Mac or
@@ -131,7 +133,10 @@ stim logs --source placement`}
 
 The timeline holds Metro, app, device and build records, plus the actions an
 agent takes with [agent-device](https://github.com/callstack/agent-device)
-through `stim agent-device`. `--source placement` shows where a run built and
+through `stim agent-device`, and the calls an agent makes through
+[Argent](https://github.com/software-mansion/argent)'s MCP server on the
+workspace's iOS simulator. Argent's calls on Android emulators and its
+`argent run` calls are not recorded. `--source placement` shows where a run built and
 why each remote machine was skipped. Logs live under `$STIM_HOME/workspaces`,
 not in your checkout, capped at about 8 MiB per file.
 

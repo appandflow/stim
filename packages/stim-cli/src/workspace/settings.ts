@@ -92,6 +92,61 @@ export function settingShapeErrors(settings: unknown): string[] {
 
 export const SETTING_SHAPE_REMEDY = 'Run `stim guide settings` for the shape each setting takes.';
 
+const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
+  ios: 'ios',
+  android: 'android',
+  'android.gradleRoot': 'android-build',
+  'android.module': 'android-build',
+  'android.variant': 'android-build',
+  'android.artifactInputs': 'android-build',
+  'android.offloadInputs': 'android-build',
+  'android.keystore': 'android-build',
+  'android.keystorePassword': 'android-build',
+  androidEmulatorApp: 'viewers',
+  iosSimulatorApp: 'viewers',
+  archive: 'storage',
+  tempDir: 'storage',
+  gc: 'storage',
+  cache: 'project',
+  'cache.fingerprintInputs': 'android-build',
+  caches: 'maintenance',
+  'caches.buildCache': 'storage',
+  'caches.metroCache': 'storage',
+  concurrency: 'machine',
+  daemon: 'daemon',
+  debug: 'daemon',
+  engine: 'daemon',
+  disk: 'disk',
+  hosting: 'setup',
+  idle: 'maintenance',
+  macos: 'project',
+  maintenance: 'maintenance',
+  metro: 'metro',
+  optimizations: 'optimizations',
+  plugins: 'machine',
+  pool: 'pool',
+  recording: 'machine',
+  remote: 'remote',
+  'remote.build': 'builds',
+  'remote.easFallback': 'eas',
+  'remote.easMaxDurationMinutes': 'eas',
+  server: 'worker',
+  services: 'project',
+  share: 'machine',
+  test: 'project',
+  updateCheck: 'project',
+  web: 'project',
+  workspace: 'machine',
+  worktree: 'project',
+};
+
+/** The `stim guide settings` section that documents `key`. */
+export function settingsGuide(key: string): string {
+  const [prefix = key] = key.split('.');
+  const section = SETTINGS_GUIDE_SECTIONS[key] ?? SETTINGS_GUIDE_SECTIONS[prefix];
+  return section ? `stim guide settings ${section}` : 'stim guide settings';
+}
+
 function validateAndroidDataPartitionSizeGb(raw: unknown): number {
   const error = settingValueError('android.dataPartitionSizeGb', raw);
   if (error) throw new Error(`Invalid android.dataPartitionSizeGb setting ${JSON.stringify(raw)}. Expected ${error}.`);
