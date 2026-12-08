@@ -1050,7 +1050,7 @@ async function prepareReplayNative(
     const pods = podAction(
       podState,
       podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksum),
-      { autolinkingChanged: podsAutolinkingChanged(root, podState.dir, initial.inputs) },
+      { autolinkingChanged: job.podsOnWorker === true && podsAutolinkingChanged(root, podState.dir, initial.inputs) },
     );
     if (pods.install) {
       note('pods', `${pods.reason ?? 'Pods are stale'} -> pod install`);

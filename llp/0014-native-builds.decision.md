@@ -254,8 +254,7 @@ already explains.
 
 ## Pods follow the Podfile and autolinking
 
-Before a React Native or Expo iOS build, here or on a build worker, Stim runs
-`pod install` when Pods is absent, when `Podfile.lock` and `Pods/Manifest.lock`
+Before a React Native or Expo iOS build, Stim runs `pod install` when Pods is absent, when `Podfile.lock` and `Pods/Manifest.lock`
 differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
 `pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
 rows differ from the ones recorded for the checkout's Pods. Stim records those
@@ -263,7 +262,9 @@ rows in workspace state, per iOS directory, after each `pod install` it runs;
 after a prebuild, it records the rows the prebuild left. A checkout with
 installed Pods that pass the other checks and no record adopts the rows of its
 first iOS fingerprint, on a cache hit too, without running `pod install`. A
-build worker adopts nothing: Pods it finds with no record get one `pod install`.
+build worker applies the same rule, except that it compares the `autolinking`
+rows only for a client that leaves `pod install` to it, and it adopts nothing:
+for such a client, Pods it finds with no record get one `pod install`.
 A `pod install` that runs outside a build, by hand, from `stim worktree warm
 --refresh` or from `stim doctor --fix`, leaves the record as it was, so the next
 build whose rows differ installs once more. A record that cannot be written
@@ -286,8 +287,14 @@ reinstalling them and rewriting the path-dependent checksums of its tracked
 `Podfile.lock`. It leaves two cases uncovered: a native package added before a
 checkout's first iOS fingerprint, over Pods Stim did not install, and a cache
 entry an earlier Stim stored from stale Pods, whose hit adopts the same state.
-Only the worker's own runs install its Pods, so a worker has no such case to
-protect.
+A client with Xcode runs its own `pod install` before it sends the build, so the
+`Podfile.lock` it syncs already reflects its autolinking, and the worker refuses
+any `pod install` of its own that rewrites that lock, for instance the
+`COCOAPODS` line when the worker's CocoaPods version differs. Comparing the rows
+there would only add refusals. A client without Xcode never moves its lock, and
+the worker accepts a rekey that changes only `Podfile.lock`, so the rows are the
+only signal there, and only the worker's own runs install its Pods, which is why
+it does not adopt.
 
 ## A React Native build warns when the PATH Node misses the installed pin
 
