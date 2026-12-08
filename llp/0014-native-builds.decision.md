@@ -138,8 +138,10 @@ reaches build admission with no free build slot here, after no remote machine
 took the build, builds on EAS Build with that profile instead of waiting. It
 first looks for a finished EAS build of the same EAS fingerprint, which costs
 nothing; otherwise it starts one with `eas build --no-wait`, polls
-`build:view`, cancels it when the run is cancelled, and downloads the result
-the way `--eas-profile` does. Release builds, physical devices, explicit
+`build:view`, and downloads the result the way `--eas-profile` does. An
+interrupt, a SIGTERM or Stim giving up on polling cancels a build it started. A
+profile that sets `autoIncrement` never starts one, because `eas build` would
+edit project files. Release builds, physical devices, explicit
 selectors, `--no-build-cache`, `--eas-profile` and any placement other than
 `auto` never fall back; when eas-cli cannot build it, the run says why and
 waits. The fallback never stores into Stim's build cache, and the disk hard

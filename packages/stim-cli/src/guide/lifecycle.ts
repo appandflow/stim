@@ -1261,8 +1261,8 @@ slot here and no remote machine that takes the build prints
 then runs the lookup above. A finished build of the fingerprint installs as
 cacheHit "remote". Otherwise Stim runs eas build --no-wait (billed), polls
 build:view and downloads the result; builtOn and offloadedTo are "eas" and
-offloadReason names the reason and the EAS build. Cancelling the run cancels
-that build. Nothing is stored in Stim's build cache. If EAS cannot build it,
+offloadReason names the reason and the EAS build. An interrupt or SIGTERM
+cancels that build. A profile with autoIncrement never starts one. Nothing is stored in Stim's build cache. If EAS cannot build it,
 one line says why and the run waits for a local slot.`,
     },
 

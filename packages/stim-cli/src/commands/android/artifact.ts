@@ -501,6 +501,7 @@ export async function acquireAndroidArtifact(
         record.fingerprint = hash;
         record.cacheKey = cacheKey;
         providerName = 'eas';
+        remote = null;
         stats.setCacheKey(cacheKey);
         if (built.started) {
           record.builtOn = record.offloadedTo = 'eas';

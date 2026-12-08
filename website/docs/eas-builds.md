@@ -106,7 +106,9 @@ build, waits for it and installs it. `stim status` shows the build as built on
 - the build missed every cache.
 
 If EAS CLI is missing or logged out, or the profile is not an internal
-development profile for the target, the run says why and waits as before.
+development profile for the target or sets `autoIncrement`, the run says why
+and waits as before. Interrupting or terminating the run cancels an EAS build
+it started.
 
 <PromptBox
 title="Turn on the EAS Build fallback"

@@ -515,6 +515,7 @@ export async function acquireIosArtifact(
         cacheKey = storeKey = built.cacheKey;
         appPath = built.path;
         providerName = 'eas';
+        remote = null;
         stats.setCacheKey(cacheKey);
         if (built.started) {
           builtOn = offloadedTo = 'eas';

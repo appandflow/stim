@@ -58,6 +58,7 @@ function fixture({
   physical = false,
   easCliVersion = 'eas-cli/24.8.0 darwin-arm64 node-v22.22.2',
   viewStatuses = ['FINISHED'],
+  onBuild = () => {},
 }: {
   platform?: 'ios' | 'android';
   builds?: unknown;
@@ -67,6 +68,7 @@ function fixture({
   physical?: boolean;
   easCliVersion?: string | null;
   viewStatuses?: string[];
+  onBuild?: () => void;
 } = {}) {
   const calls: string[][] = [];
   setExecutor({
@@ -96,6 +98,7 @@ function fixture({
         case 'build:list':
           return JSON.stringify(projectFromEnv && options.env?.APP_VARIANT !== 'development' ? [] : builds);
         case 'build':
+          onBuild();
           return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
         case 'build:view':
           return JSON.stringify({ id: args[1], status: viewStatuses.shift() ?? 'FINISHED' });
@@ -371,5 +374,42 @@ describe('remote.easBuildFallback', () => {
     ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
     expect(drainingOnAbort).toBe(true);
     expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('terminating the process cancels the EAS build it started', async () => {
+    const { fallBack, calls } = fixture({ builds: [] });
+    const terminate = new AbortController();
+    const context = testContext({ projectRoot: root, signal: terminate.signal });
+    let drainingOnAbort = false;
+    await expect(
+      fallBack({
+        context,
+        sleep: async () => {
+          terminate.abort('SIGTERM');
+          drainingOnAbort = operationState(context).draining;
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(drainingOnAbort).toBe(true);
+    expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('a cancel while EAS accepts the build still cancels it once its ID is known', async () => {
+    const abort = new AbortController();
+    const { fallBack, calls } = fixture({ builds: [], onBuild: () => abort.abort() });
+    await expect(fallBack({ signal: abort.signal })).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(calls.map(([command]) => command).slice(-2)).toEqual(['build', 'build:cancel']);
+  });
+
+  test('a build Stim stops polling is cancelled, not left running', async () => {
+    const { fallBack, calls } = fixture({ builds: [], failCommand: 'build:view' });
+    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE' });
+    expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('a profile with autoIncrement never starts a build', async () => {
+    const { fallBack, calls } = fixture({ builds: [], config: { autoIncrement: true } });
+    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_BAD_ARG' });
+    expect(calls.map(([command]) => command)).not.toContain('build');
   });
 });
