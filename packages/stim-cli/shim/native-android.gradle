@@ -53,8 +53,10 @@ gradle.rootProject { root ->
     def configureOnDemand = gradle.startParameter.configureOnDemand
     // https://docs.gradle.org/current/userguide/isolated_projects.html forbids root.allprojects below. Init scripts cannot
     // inject the public BuildFeatures flag, so this reads internal StartParameterInternal.getIsolatedProjects, present since Gradle 7.1.
+    // Gradle 9.7 renamed org.gradle.unsafe.isolated-projects to org.gradle.isolated-projects; a false value under either name wins.
     if (gradle.startParameter.hasProperty("isolatedProjects") && gradle.startParameter.isolatedProjects.get()) {
-        throw new GradleException("Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.unsafe.isolated-projects=false" + (configureOnDemand ? " and org.gradle.configureondemand=false" : "") + " in gradle.properties. Configuration cache remains supported.")
+        def isolatedProperty = org.gradle.util.GradleVersion.current() >= org.gradle.util.GradleVersion.version("9.7") ? "org.gradle.isolated-projects" : "org.gradle.unsafe.isolated-projects"
+        throw new GradleException("Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set " + isolatedProperty + "=false" + (configureOnDemand ? " and org.gradle.configureondemand=false" : "") + " in gradle.properties. Configuration cache remains supported.")
     }
     def requested = root.providers.gradleProperty("stim.native.variant").get()
     def output = root.providers.gradleProperty("stim.native.model").get()

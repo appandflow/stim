@@ -152,22 +152,30 @@ test('native plan and doctor never execute Gradle or probe a dev server', async 
   });
   expect(findings.some((finding) => finding.detail.includes('one application module'))).toBe(true);
   expect(findings.some((finding) => finding.code === 'android-gradle-mode-unsupported')).toBe(false);
-  write(
-    join(root, 'gradle.properties'),
-    'org.gradle.configureondemand=true\n# org.gradle.unsafe.isolated-projects=true\norg.gradle.unsafe.isolated-projects = true\n',
-  );
-  const modes = await nativeAndroidDoctor(root).inspect({
-    root,
-    options: {},
-    settings: {},
-    repoRoot: null,
-    optimizations: null,
-    platforms: ['android'],
-  });
-  expect(modes.find((finding) => finding.code === 'android-gradle-mode-unsupported')).toMatchObject({
-    level: 'cost',
-    fix: 'Set org.gradle.configureondemand=false and org.gradle.unsafe.isolated-projects=false in gradle.properties.',
-  });
+  for (const [properties, fix] of [
+    [
+      'org.gradle.configureondemand=true\norg.gradle.unsafe.isolated-projects = true\n',
+      'Set org.gradle.configureondemand=false and org.gradle.unsafe.isolated-projects=false in gradle.properties.',
+    ],
+    [
+      '# org.gradle.configureondemand=true\norg.gradle.isolated-projects true\n',
+      'Set org.gradle.isolated-projects=false in gradle.properties.',
+    ],
+  ]) {
+    write(join(root, 'gradle.properties'), properties);
+    const modes = await nativeAndroidDoctor(root).inspect({
+      root,
+      options: {},
+      settings: {},
+      repoRoot: null,
+      optimizations: null,
+      platforms: ['android'],
+    });
+    expect(modes.find((finding) => finding.code === 'android-gradle-mode-unsupported')).toMatchObject({
+      level: 'cost',
+      fix,
+    });
+  }
   expect(findings.some((finding) => /node_modules|Metro is not|Podfile/.test(finding.detail))).toBe(false);
   expect(external).not.toHaveBeenCalled();
 });

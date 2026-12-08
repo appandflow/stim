@@ -340,8 +340,12 @@ export function nativeAndroidDoctor(root: string): ProjectDoctor {
       const properties = existsSync(join(root, 'gradle.properties'))
         ? readFileSync(join(root, 'gradle.properties'), 'utf8')
         : '';
-      const modes = ['org.gradle.configureondemand', 'org.gradle.unsafe.isolated-projects'].filter((name) =>
-        new RegExp(`^\\s*${name.replaceAll('.', '\\.')}\\s*[=:]\\s*true\\s*$`, 'im').test(properties),
+      const modes = [
+        'org.gradle.configureondemand',
+        'org.gradle.isolated-projects',
+        'org.gradle.unsafe.isolated-projects',
+      ].filter((name) =>
+        new RegExp(`^\\s*${name.replaceAll('.', '\\.')}(?:\\s*[=:]\\s*|\\s+)true\\s*$`, 'im').test(properties),
       );
       return [
         {
