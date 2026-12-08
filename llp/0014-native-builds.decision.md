@@ -221,6 +221,24 @@ lists its account changes and asks before applying them.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
 
+## Native Gradle apps run under Isolated Projects
+
+A native Gradle app builds with the project's own Gradle mode: Stim does not
+pass a property that turns Isolated Projects off, so the build runs the way the
+project's developers run it. On Gradle 8.11 and later the init script registers
+its per-project hooks through `gradle.lifecycle.beforeProject` and shares what
+the root task needs through a build service, because Isolated Projects forbids
+`allprojects` and gives each project its own copy of a lifecycle action.
+Below 8.11 Stim refuses Isolated Projects and names the property to change:
+Gradle 8.8 to 8.10 configure only the projects the requested task needs, so the
+root cannot find the application module. Configuration-on-demand is refused
+unless Isolated Projects is on, which ignores it from 8.11. Doctor does not read
+`gradle.properties` for either mode; the build refuses within seconds with the
+property to change, and a static check would have to repeat Gradle's property
+precedence and version rules.
+
+Maintainer decision: "Support it (c)", 2026-12-08 ([comment](https://github.com/appandflow/stim/issues/7153#issuecomment-7531843144)).
+
 ## Release cache hits use current JavaScript
 
 A release
