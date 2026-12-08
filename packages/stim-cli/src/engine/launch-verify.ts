@@ -173,7 +173,6 @@ function jsRunningSince(
   return running ? Number(running.ts) : null;
 }
 
-
 function jsRunningFields(jsRunningAt: number | null): { jsRunning?: true } {
   return jsRunningAt === null ? {} : { jsRunning: true };
 }
