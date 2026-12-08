@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   readFileSync,
   mkdtempSync,
   realpathSync,
@@ -35,6 +36,7 @@ import { trackedPaths as gitTrackedPaths } from '../fingerprint/git-index.ts';
 import { staticInputs } from '../fingerprint/inputs.ts';
 import { walk } from '../fingerprint/walk.ts';
 import { replayFiles } from '../fingerprint/replay.ts';
+import { relocatePods } from '../workspace/pods-relocate.ts';
 import { isUncertain, preimage, preimageHash } from '../fingerprint/key.ts';
 import { writeSignedApk } from './_signed-apk.ts';
 import { recordedSignedTail } from '../engine/apk-signed-tail.ts';
@@ -393,7 +395,7 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
     rmSync(base, { recursive: true, force: true });
   });
 
-  function checkout(name: string, { version = '58.0.3', hook = false } = {}): string {
+  function checkout(name: string, { version = '58.0.3', hook = false, init = true } = {}): string {
     const dir = join(base, name);
     mkdirSync(join(dir, 'ios/Pods/Local Podspecs'), { recursive: true });
     writeFileSync(join(dir, 'package.json'), '{"name":"app"}');
@@ -411,7 +413,7 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
       join(dir, 'ios/Podfile.lock'),
       `PODS:\n  - ExpoModulesCore (${version})\n\nSPEC CHECKSUMS:\n  ExpoModulesCore: ${sha1(podspec)}\n${filler}\n\nPODFILE CHECKSUM: abc\n\nCOCOAPODS: 1.16.2\n`,
     );
-    getExecutor().runFile('git', ['-C', dir, 'init', '--quiet'], { timeoutMs: 10_000 });
+    if (init) getExecutor().runFile('git', ['-C', dir, 'init', '--quiet'], { timeoutMs: 10_000 });
     getExecutor().runFile('git', ['-C', dir, 'add', 'ios/Podfile', 'ios/Podfile.lock'], { timeoutMs: 10_000 });
     return dir;
   }
@@ -442,6 +444,41 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
     );
     expect(await hashOf(two)).not.toBe(first);
   }, 30_000);
+
+  test.each(['a main checkout', 'a bare repository named .git'])(
+    'a linked worktree whose carried Pods were moved to its path fingerprints like its source checkout in %s',
+    async (layout) => {
+      const run = (dir: string, ...args: string[]) =>
+        getExecutor().runFile('git', ['-C', dir, ...args], { timeoutMs: 10_000 });
+      let source: string;
+      if (layout === 'a main checkout') source = checkout('mattermost');
+      else {
+        const bare = join(base, 'mattermost');
+        mkdirSync(bare);
+        run(bare, 'init', '--quiet', '--bare', '-b', 'main', '.git');
+        run(bare, 'worktree', 'add', '--quiet', join(bare, 'main'));
+        source = checkout('mattermost/main', { init: false });
+      }
+      const worktree = join(base, 'mattermost-wt2');
+      run(source, 'add', 'package.json');
+      run(source, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'init');
+      run(source, 'worktree', 'add', '--quiet', '--detach', worktree, 'HEAD');
+      cpSync(join(source, 'ios/Podfile.lock'), join(source, 'ios/Pods/Manifest.lock'));
+      cpSync(join(source, 'ios/Pods'), join(worktree, 'ios/Pods'), { recursive: true });
+      expect(
+        relocatePods({
+          podsDir: join(worktree, 'ios/Pods'),
+          podfileLockPath: join(worktree, 'ios/Podfile.lock'),
+          sourceRoot: source,
+          targetRoot: worktree,
+        }),
+      ).toEqual({ ok: true, pods: [] });
+      const first = await hashOf(source);
+      expect(first).toBeTruthy();
+      expect(await hashOf(worktree)).toBe(first);
+    },
+    30_000,
+  );
 });
 
 describe('untracked native files on a first miss', () => {

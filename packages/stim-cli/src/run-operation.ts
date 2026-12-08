@@ -43,7 +43,7 @@ const endCli = async () => (await import('./daemon/client.ts')).attachedHostEnd(
 
 /**
  * The one entry every CLI command and API operation passes before it runs. A command the daemon governs is refused
- * while the environment sets a removed setting's variable or a leftover setting turns a mechanism off; otherwise the
+ * while the environment sets a refusing removed setting's variable or a leftover `maintenance.mode` turns it off; otherwise the
  * operation takes the daemon's admission (`beforeCommand`) under the CLI command it shares a policy with. A CLI
  * subcommand, `--plan`, an API operation that creates no running state and an API caller inside a Stim resident
  * (`admission: 'none'`) take no admission. A resident native run still registers a scoped op for its device logs,

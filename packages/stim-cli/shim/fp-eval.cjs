@@ -96,10 +96,12 @@ async function rn() {
   const cliDir = packageDir(fromRoot, '@react-native-community/cli');
   const cliConfig = requireFrom(cliDir, '@react-native-community/cli-config');
   const options = { projectRoot: root, selectedPlatform: platform };
+  // cli-config 13 (React Native 0.74) takes the project root as its only argument; 14 and later take options.
+  const { version } = requireFrom(cliDir, '@react-native-community/cli-config/package.json');
   const loaded =
     typeof cliConfig.loadConfigAsync === 'function'
       ? await cliConfig.loadConfigAsync(options)
-      : (cliConfig.default ?? cliConfig.loadConfig)(options);
+      : (cliConfig.default ?? cliConfig.loadConfig)(Number.parseInt(version, 10) < 14 ? root : options);
   const config = JSON.parse(JSON.stringify(loaded));
   const project = config.project?.[platform];
   if (!config.platforms?.[platform] || !project || Object.keys(project).length === 0)

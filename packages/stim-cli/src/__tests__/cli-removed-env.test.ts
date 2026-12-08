@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,12 +45,6 @@ test.each([
     'stim settings set daemon.mode report',
     'maintenance.mode',
   ],
-  [
-    'devices.idleShutdownMinutes 0',
-    { devices: { idleShutdownMinutes: 0 } },
-    'stim settings set idle.minutes 0 --scope machine',
-    'devices.idleShutdownMinutes',
-  ],
 ])(
   'a governed command refuses while the machine config holds %s, naming the commands that migrate it',
   (_, machine, set, unset) => {
@@ -63,38 +57,6 @@ test.each([
     expect(payload.remedy).toContain(`stim settings unset ${unset} --scope machine`);
   },
 );
-
-test("start refuses while the project's .stim.json holds the old idle settings at 0, naming their one replacement once", () => {
-  const app = join(home, 'app');
-  mkdirSync(app);
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
-  writeFileSync(
-    join(app, '.stim.json'),
-    JSON.stringify({ metro: { idleStopMinutes: 0 }, devices: { idleShutdownMinutes: 0 } }),
-  );
-  const refused = run(['start'], {}, app);
-  expect(refused.status).toBe(1);
-  expect(refused.stderr).toContain('STIM_BAD_ARG: metro.idleStopMinutes 0 in');
-  expect(refused.stderr.split('stim settings set idle.minutes 0 --scope committed')).toHaveLength(2);
-  expect(refused.stderr).toContain('`stim settings unset devices.idleShutdownMinutes --scope committed`');
-  expect(refused.stderr).toContain('`stim settings set idle.minutes 0 --scope committed`');
-});
-
-test('a leftover in two layers gets one unset per layer, each scoped to the layer that holds it', () => {
-  const app = join(home, 'app');
-  mkdirSync(app);
-  writeFileSync(join(app, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '0.81.0' } }));
-  writeFileSync(join(app, '.stim.json'), JSON.stringify({ devices: { idleShutdownMinutes: 0 } }));
-  writeFileSync(
-    join(home, 'config.json'),
-    JSON.stringify({ version: 2, projects: {}, repos: {}, devices: { idleShutdownMinutes: 0 } }),
-  );
-  const refused = run(['start'], {}, app);
-  expect(refused.status).toBe(1);
-  expect(refused.stderr).toContain('`stim settings unset devices.idleShutdownMinutes --scope committed`');
-  expect(refused.stderr).toContain('`stim settings unset devices.idleShutdownMinutes --scope machine`');
-  expect(refused.stderr).not.toMatch(/unset devices\.idleShutdownMinutes`/);
-});
 
 test.skipIf(process.platform === 'win32')(
   'a command run from a removed directory says so instead of reporting a crash',

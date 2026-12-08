@@ -2,11 +2,18 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
-import { withAmbientContext } from '@stim-cli/core';
+import { withAmbientContext, type StimContext } from '@stim-cli/core';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { testContext } from './_context.ts';
-import { planEasDevelopmentBuild, resolveEasDevelopmentBuild } from '../engine/eas-build.ts';
+import {
+  buildOnEas,
+  easBuildFallbackProfile,
+  planEasDevelopmentBuild,
+  resolveEasDevelopmentBuild,
+} from '../engine/eas-build.ts';
 import * as locks from '../engine/build-lock.ts';
+import { operationState } from '../engine/operation-state.ts';
+import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 import { ClaimUnavailableError } from '../ownership-claim.ts';
 
@@ -50,6 +57,8 @@ function fixture({
   projectFromEnv = false,
   physical = false,
   easCliVersion = 'eas-cli/24.8.0 darwin-arm64 node-v22.22.2',
+  viewStatuses = ['FINISHED'],
+  onBuild = () => {},
 }: {
   platform?: 'ios' | 'android';
   builds?: unknown;
@@ -58,6 +67,8 @@ function fixture({
   projectFromEnv?: boolean;
   physical?: boolean;
   easCliVersion?: string | null;
+  viewStatuses?: string[];
+  onBuild?: () => void;
 } = {}) {
   const calls: string[][] = [];
   setExecutor({
@@ -68,8 +79,10 @@ function fixture({
       expect(file).toBe('/eas');
       if (args[0] === '--version') return easCliVersion ?? '';
       expect(options.cwd).toBe(root);
-      expect(args).toContain('--json');
-      expect(args).toContain('--non-interactive');
+      const refusal = options.declareFor ? operationState(options.declareFor).refusal : null;
+      if (refusal !== null) throw new Error(refusal);
+      expect(args.includes('--json')).toBe(args[0] !== 'build:cancel');
+      expect(args.includes('--non-interactive')).toBe(args[0] !== 'build:view');
       calls.push(args);
       if (args[0] === failCommand) throw new Error('private environment value');
       switch (args[0]) {
@@ -84,6 +97,13 @@ function fixture({
           return JSON.stringify({ hash: fingerprint, sources: [] });
         case 'build:list':
           return JSON.stringify(projectFromEnv && options.env?.APP_VARIANT !== 'development' ? [] : builds);
+        case 'build':
+          onBuild();
+          return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
+        case 'build:view':
+          return JSON.stringify({ id: args[1], status: viewStatuses.shift() ?? 'FINISHED' });
+        case 'build:cancel':
+          return '';
         case 'build:download': {
           const path = join(home, 'eas-run-cache', `${args[2]}.${platform === 'ios' ? 'app' : 'apk'}`);
           mkdirSync(join(home, 'eas-run-cache'), { recursive: true });
@@ -105,7 +125,30 @@ function fixture({
       note: () => {},
       readEasCliVersion: () => easCliVersion,
     });
-  return { calls, resolve };
+  const fallBack = (
+    options: {
+      signal?: AbortSignal;
+      sleep?: () => Promise<void>;
+      loggedIn?: boolean;
+      context?: StimContext;
+      note?: (line: string) => void;
+    } = {},
+  ) =>
+    buildOnEas({
+      ...(options.context ? { context: options.context } : {}),
+      root,
+      platform,
+      profile,
+      note: options.note ?? (() => {}),
+      readEasCliVersion: () => easCliVersion,
+      auth: async () =>
+        options.loggedIn === false
+          ? { failed: true, code: 'logged-out', reason: 'eas-cli is not logged in', remedy: 'Run eas login.' }
+          : { ok: true },
+      sleep: options.sleep ?? (async () => {}),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  return { calls, resolve, fallBack };
 }
 
 test.each([
@@ -240,5 +283,170 @@ test('a plan reports an EAS miss as the refusal the run would print', async () =
     buildId: null,
     cacheKey: null,
     missing: expect.objectContaining({ code: 'STIM_EAS_BUILD_MISSING' }),
+  });
+});
+
+describe('remote.easBuildFallback', () => {
+  const eligible = {
+    profile: 'development-simulator',
+    buildMachine: 'auto',
+    eas: true,
+    isExpo: true,
+    release: false,
+    physical: false,
+    selectors: [null, undefined],
+  };
+
+  test('an automatic Debug simulator build of an Expo app falls back with the setting profile', () => {
+    expect(easBuildFallbackProfile(eligible)).toBe('development-simulator');
+  });
+
+  test.each([
+    ['the setting is unset', { profile: null }],
+    ['--eas-profile already names a build', { easProfile: 'development' }],
+    ['--remote-build local', { buildMachine: 'local' }],
+    ['--remote-build remote', { buildMachine: 'remote' }],
+    ['--remote-build remote-only', { buildMachine: 'remote-only' }],
+    ['a named build machine', { buildMachine: 'mini' }],
+    ['the integration has no EAS builds', { eas: false }],
+    ['a bare React Native app', { isExpo: false }],
+    ['a release build', { release: true }],
+    ['a physical device', { physical: true }],
+    ['a scheme or variant selection', { selectors: ['Staging'] }],
+    ['an iOS configuration other than Debug', { configuration: 'Staging' }],
+    ['--no-build-cache', { buildCache: false }],
+  ])('never falls back when %s', (_case, change) => {
+    expect(easBuildFallbackProfile({ ...eligible, ...change })).toBeNull();
+  });
+
+  test('downloads a finished EAS build of the same fingerprint without starting one', async () => {
+    const { fallBack, calls } = fixture();
+    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1', started: false });
+    expect(calls.map((call) => call[0])).toEqual(['config', 'fingerprint:generate', 'build:list', 'build:download']);
+  });
+
+  test('starts a build when EAS has none, waits for it to finish, then downloads it', async () => {
+    const { fallBack, calls } = fixture({ builds: [], viewStatuses: ['IN_QUEUE', 'IN_PROGRESS', 'FINISHED'] });
+    const result = await fallBack();
+    expect(result).toMatchObject({ ok: true, buildId: 'started-1', started: true, fingerprint });
+    expect(calls.map((call) => call[0])).toEqual([
+      'config',
+      'fingerprint:generate',
+      'build:list',
+      'build',
+      'build:view',
+      'build:view',
+      'build:view',
+      'build:download',
+    ]);
+    expect(calls[3]).toEqual(expect.arrayContaining(['--platform', 'ios', '--profile', profile, '--no-wait']));
+    expect(calls.at(-1)).toEqual(expect.arrayContaining(['--build-id', 'started-1']));
+  });
+
+  test('a build that errors on EAS is a refusal, not an artifact', async () => {
+    const { fallBack } = fixture({ builds: [], viewStatuses: ['ERRORED'] });
+    expect(await fallBack()).toMatchObject({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: 'EAS build started-1 ended errored.',
+    });
+  });
+
+  test('a logged-out eas-cli runs no EAS command', async () => {
+    const { fallBack, calls } = fixture({ builds: [] });
+    expect(await fallBack({ loggedIn: false })).toMatchObject({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: 'eas-cli is not logged in',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test('cancelling the run cancels the EAS build it started', async () => {
+    const { fallBack, calls } = fixture({ builds: [] });
+    const abort = new AbortController();
+    const context = testContext({ projectRoot: root });
+    let drainingOnAbort = false;
+    await expect(
+      fallBack({
+        context,
+        signal: abort.signal,
+        sleep: async () => {
+          abort.abort();
+          refuseDeclaredSpawns(context, 'the run was cancelled');
+          drainingOnAbort = operationState(context).draining;
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(drainingOnAbort).toBe(true);
+    expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('terminating the process cancels the EAS build it started', async () => {
+    const { fallBack, calls } = fixture({ builds: [] });
+    const terminate = new AbortController();
+    const context = testContext({ projectRoot: root, signal: terminate.signal });
+    let drainingOnAbort = false;
+    await expect(
+      fallBack({
+        context,
+        sleep: async () => {
+          terminate.abort('SIGTERM');
+          drainingOnAbort = operationState(context).draining;
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(drainingOnAbort).toBe(true);
+    expect(operationState(context).cancelled).toBe('terminated by SIGTERM');
+    expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('a cancel while EAS accepts the build still cancels it once its ID is known', async () => {
+    const abort = new AbortController();
+    const { fallBack, calls } = fixture({ builds: [], onBuild: () => abort.abort() });
+    await expect(fallBack({ signal: abort.signal })).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(calls.map(([command]) => command).slice(-2)).toEqual(['build', 'build:cancel']);
+  });
+
+  test('a build Stim stops polling is cancelled, not left running', async () => {
+    const { fallBack, calls } = fixture({ builds: [], failCommand: 'build:view' });
+    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE' });
+    expect(calls.at(-1)).toEqual(['build:cancel', 'started-1', '--non-interactive']);
+  });
+
+  test('a failed submit is a sanitized refusal that says a build may exist', async () => {
+    const { fallBack } = fixture({ builds: [], failCommand: 'build' });
+    const notes: string[] = [];
+    const result = await fallBack({ note: (line) => notes.push(line) });
+    expect(result).toMatchObject({ ok: false, code: 'STIM_EAS_UNAVAILABLE' });
+    expect(JSON.stringify(result)).not.toContain('private environment value');
+    expect(notes.at(-1)).toContain('EAS may have accepted the build');
+  });
+
+  test('an expo-updates project whose native project Git does not ignore never starts a build', async () => {
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
+    const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+    expect(await fallBack()).toMatchObject({
+      ok: false,
+      code: 'STIM_BAD_ARG',
+      message: expect.stringContaining('android/app/build.gradle'),
+    });
+    expect(calls.map(([command]) => command)).not.toContain('build');
+  });
+
+  test('a native project without expo-updates still starts a build', async () => {
+    mkdirSync(join(root, 'android', 'app'), { recursive: true });
+    writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+    const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+    expect(await fallBack()).toMatchObject({ ok: true, started: true });
+    expect(calls.map(([command]) => command)).toContain('build');
+  });
+
+  test('a profile with autoIncrement never starts a build', async () => {
+    const { fallBack, calls } = fixture({ builds: [], config: { autoIncrement: true } });
+    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_BAD_ARG' });
+    expect(calls.map(([command]) => command)).not.toContain('build');
   });
 });

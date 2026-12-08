@@ -156,11 +156,14 @@ The pressure ladder now uses fixed rules. Remove `budget.maxCommittedMemoryGb`,
 `budget.maxLiveWorkspaces`, the old `maintenance.*` tuning keys listed in
 [For agents](#for-agents), and their `STIM_` exports.
 
-`start`, `ios`, `android`, `web`, `macos`, `revive` and `gc` refuse when a
-removed environment variable below is set to a nonempty value, when old config
-sets `maintenance.mode` to `off` or `report`, or when it sets either old local
-idle timeout to `0`. The refusal prints the `stim settings` commands to run,
-with one scoped `unset` per layer that holds the key.
+`start`, `ios`, `android`, `web`, `macos`, `revive` and `gc` refuse while
+`STIM_MAINTENANCE`, `STIM_MAINTENANCE_DEVICE_IDLE_DAYS` or
+`STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB` is set to a nonempty value, or old
+config sets `maintenance.mode` to `off` or `report`, since each could lead to
+deletion before you migrate. `stim doctor` reports these and every other
+leftover below, including either old local idle timeout at `0`, and prints the
+`stim settings` commands to run, with one scoped `unset` per layer that holds
+the key.
 
 | Old key or environment variable                                             | Replacement                                                     |
 | --------------------------------------------------------------------------- | --------------------------------------------------------------- |
@@ -238,7 +241,7 @@ Do not print the whole payload, and send its errors to `/dev/null` as above, sin
 
 **Migrate:**
 
-- When `start`, `ios`, `android`, `web`, `macos`, `revive` or `gc` refuses, its printed `stim settings set` and `stim settings unset` commands are the plan. The refusal leaves out the `set` when the replacement is already configured. Run each `unset` with the `--scope` of the occurrence it removes, as the bullets below say, and for `maintenance.mode` check the machine layer first.
+- When a command refuses or `stim doctor` reports a leftover, its printed `stim settings set` and `stim settings unset` commands name the steps. They leave out the `set` when the replacement is already configured. Follow the bullets below before you run a `set` that carries an old value over. Run each `unset` with the `--scope` of the occurrence it removes, as the bullets below say, and for `maintenance.mode` check the machine layer first.
 - Otherwise, check the replacement before you touch it: `stim settings get <replacement> --json` shows its `origin`, a layer, `env` for its environment variable, or `default`. A 1.40 home can hold an explicit replacement, such as `daemon.mode` `off`, next to an inert old key, such as `maintenance.mode` `on`.
   - If the origin is a layer or `env`, keep the replacement as it is and remove only the old key, as the table says.
   - If the origin is `default`, the old key's value would change what Stim does. **Ask first** whether to carry it over with `stim settings set <replacement> <value>`, adding `--scope <scope>` of the old key when the replacement accepts that layer. Then remove the old key.
@@ -286,7 +289,7 @@ Compare the names with the table. STATUS names the ones set in your own shell. T
 | `STIM_REMOTE_BUILD_MODE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Rename it to `STIM_REMOTE_BUILD`: `auto` to `auto`, `force` to `remote`, `off` to `local`.                    |
 | `STIM_WEBRTC_STUN`, `STIM_BUDGET_MAX_COMMITTED_MEMORY_GB`, `STIM_BUDGET_MAX_LIVE_WORKSPACES`, `STIM_MAINTENANCE_CAP_TARGET_PERCENT`, `STIM_MAINTENANCE_IDLE_CHECK_MINUTES`, `STIM_MAINTENANCE_MAX_LOAD_PER_CORE`, `STIM_MAINTENANCE_MEMORY_PRESSURE_LEVEL`, `STIM_MAINTENANCE_MEMORY_WARNING_MINUTES`, `STIM_MAINTENANCE_MIN_AVAILABLE_MEMORY_GB`, `STIM_MAINTENANCE_PRESSURE_CHECK_MINUTES`, `STIM_MAINTENANCE_PRESSURE_PROTECT_MINUTES`, `STIM_MAINTENANCE_SIZE_CHECK_MINUTES`, `STIM_MAINTENANCE_URGENT_FREE_DISK_GB` | Remove it; nothing replaces it.                                                                               |
 
-The first five refuse `start`, `ios`, `android`, `web`, `macos`, `revive` and `gc` while set. 2.0 ignores the rest without a warning.
+`STIM_MAINTENANCE`, `STIM_MAINTENANCE_DEVICE_IDLE_DAYS` and `STIM_MAINTENANCE_CRITICAL_FREE_DISK_GB` refuse `start`, `ios`, `android`, `web`, `macos`, `revive` and `gc` while set, and `stim doctor` reports them and the two `STIM_BUDGET_*` exports. 2.0 ignores the rest without a warning.
 
 ### 3. Changed defaults
 

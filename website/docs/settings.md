@@ -82,6 +82,10 @@ review a committed value the way you review a build script.
 - `remote.easMaxDurationMinutes` (default `30`): EAS stops each EAS Simulator
   session Stim creates after this many minutes, which bounds the bill for a
   session nobody ended. `stim stop` and `stim gc` end it sooner.
+- `remote.easBuildFallback` (unset by default): an `eas.json` development
+  profile. When no build slot is free here and no remote machine takes a
+  cache-missed Expo debug build, Stim builds it on billed EAS Build with that
+  profile instead of waiting. See [EAS development builds](./eas-builds.md).
 - `remote.easFallback` (default `false`): when this machine is at its device
   cap and no remote machine takes the run, run on a billed EAS Simulator
   instead of waiting. See [EAS development builds](./eas-builds.md).
@@ -258,9 +262,10 @@ helper newer than 0.2.0 restarts on the new version by itself.
 
 ## Old setting names
 
-Stim 2.0 removed some settings and refuses while a config file or the
-environment still sets them. The refusal prints the commands that fix it. See
-[Upgrade to Stim 2.0](./migrate-to-2.md).
+Stim 2.0 removed some settings. `stim doctor` reports the ones a config file or
+the environment still sets and prints the commands that fix them; the few that
+could lead to deletion before you migrate also refuse `start` and the other
+commands that act. See [Upgrade to Stim 2.0](./migrate-to-2.md).
 
 ## All settings
 

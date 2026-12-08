@@ -21,7 +21,7 @@ import {
 import { parseMachine } from '@stim-cli/core/state';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { ProjectRegistry } from '../integrations/project-registry.ts';
-import { isEasBuildFailure, resolveEasDevelopmentBuild } from '../engine/eas-build.ts';
+import { easBuildFallbackProfile, isEasBuildFailure, resolveEasDevelopmentBuild } from '../engine/eas-build.ts';
 import { configuredAndroidEmulatorApp } from '../devices/android-emulator-viewer.ts';
 import {
   deviceSlotFileKey,
@@ -56,6 +56,7 @@ import {
   projectSettingsContextAsync,
   SETTING_SHAPE_REMEDY,
   publicUrlSetting,
+  remoteEasBuildFallbackSetting,
   remoteEasFallbackSetting,
   tunnelModeSetting,
 } from '../workspace/settings.ts';
@@ -1525,6 +1526,17 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
             cacheProviderConfig,
             requestedBuildCache,
             easBuild: eas,
+            easFallbackProfile: easBuildFallbackProfile({
+              profile: remoteEasBuildFallbackSetting(settings),
+              buildMachine: record.buildMachine ?? 'auto',
+              easProfile,
+              eas: integration.eas,
+              isExpo,
+              release,
+              physical,
+              selectors: [variant],
+              buildCache: requestedBuildCache,
+            }),
             androidPackage,
             record,
             maxBuilds: limits.maxBuilds,
