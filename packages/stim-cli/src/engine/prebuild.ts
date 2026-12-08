@@ -300,8 +300,8 @@ export async function readPrebuildRecord(
 
 /**
  * Whether a worktree may carry `appRoot`'s gitignored native directory: only when Stim's prebuild record there equals
- * the app's current native fingerprint. A directory Stim did not generate, or generated from other inputs, may come
- * from an older Expo or React Native template that a prebuild without --clean keeps.
+ * the app's current native fingerprint. A directory Stim did not generate, or generated from other inputs, may hold
+ * what an older Expo or React Native template or config wrote.
  */
 export async function nativeDirCarry(
   appRoot: string,

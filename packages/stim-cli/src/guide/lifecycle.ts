@@ -2121,8 +2121,8 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   Stim hashes the app config instead, so the directory must come from that
   config, and it records the fingerprint each of its prebuilds produced. On a
   miss, an existing gitignored CNG directory whose record is not current (its
-  inputs changed, it has no Stim record, or an earlier Stim or another path
-  wrote it) is regenerated with \`expo prebuild --clean\` before pods and the
+  inputs changed, it has no Stim record, its last prebuild did not finish, or
+  an earlier Stim or another path wrote it) is regenerated with \`expo prebuild --clean\` before pods and the
   compile, so config plugins never run over their own output. ios/Pods,
   ios/Podfile.lock and android/local.properties are kept, so \`pod install\`
   only reinstalls changed pods:
@@ -3243,10 +3243,9 @@ ANDROID VARIANTS
   Otherwise it leaves the directory out and prints
   "carry       left out <app>/<platform>: <reason>"; the first
   \`stim <platform>\` there generates it fresh. A directory generated outside
-  Stim has no record and is left out. To make it eligible, delete it in the
-  source checkout and run \`stim <platform>\` there so Stim generates it
-  fresh; running Stim over the existing directory records it as current even
-  when it came from an older template.
+  Stim has no record and is left out. To make it eligible, run
+  \`stim <platform>\` in the source checkout, which regenerates it clean and
+  records it.
 
   Other generated state stays eligible: .gradle, .cxx, *.tsbuildinfo, build
   directories, and embedded JavaScript need project-specific decisions about
