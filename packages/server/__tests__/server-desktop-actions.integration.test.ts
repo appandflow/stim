@@ -444,6 +444,25 @@ describe.skipIf(process.platform === 'win32')('Desktop stop', () => {
     expect(stimCalls()).toEqual([]);
   });
 
+  it('stops a registered workspace whose folder is gone, freeing its port and keeping its registry entry', async () => {
+    writeFileSync(
+      join(root, 'home', 'config.json'),
+      JSON.stringify({ projects: { [workspace]: { metroPort: 31337 } } }),
+    );
+    const state = join(workspaceStateDir(workspace), 'state.json');
+    mkdirSync(dirname(state), { recursive: true });
+    writeFileSync(state, JSON.stringify({ launches: { ios: { appId: 'dev.fixture' } } }));
+    rmSync(workspace, { recursive: true });
+    await start();
+    const client = await desktop();
+    expect(await client.request('desktop.stop.subscribe', { cwd: workspace })).toHaveProperty('result.subscription');
+    const { done } = await stopped(client);
+    expect(done.exitCode).toBe(0);
+    expect(readWorkspaceState(workspace)?.launches).toBeUndefined();
+    expect(loadConfig()?.projects?.[workspace]).toEqual({ metroPort: null });
+    expect(stimCalls()).toEqual([]);
+  });
+
   it('keeps a timed-out stop busy until started cleanup drains at shutdown', async () => {
     const port = await start({ actionLimits: { timeoutMs: 500 } });
     const client = await desktop();
