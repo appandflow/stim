@@ -310,7 +310,6 @@ describe('device log coverage gets its own budget after a Running line or a pend
     });
     const live = (options.live ?? []).map(record);
     const history = (options.history ?? []).map(record);
-    let settled = false;
     const verification = verifyLaunch({
       since,
       platform: 'ios',
@@ -325,18 +324,18 @@ describe('device log coverage gets its own budget after a Running line or a pend
       deviceStreamId: 'stream',
       processAlive: async () => true,
       sleep: wait,
-    }).finally(() => (settled = true));
-    for (let elapsed = 0; elapsed < 120_000 && !settled; elapsed += 100) await vi.advanceTimersByTimeAsync(100);
-    return { result: await verification, since };
+    });
+    await vi.advanceTimersByTimeAsync(120_000);
+    return await verification;
   }
 
   test('a Running line only a slow history replay finds still verifies after a second replay', async () => {
-    const { result } = await launch({ bundleAt: 10_000, latency: 6000, history: [[11_000, 'Running "main"']] });
+    const result = await launch({ bundleAt: 10_000, latency: 6000, history: [[11_000, 'Running "main"']] });
     expect(result).toMatchObject({ verified: true, jsRunning: true });
   });
 
   test('a pending after the old window end and a ready at 29.8 s verify as ready', async () => {
-    const { result } = await launch({
+    const result = await launch({
       bundleAt: 400,
       latency: 500,
       live: [
@@ -349,7 +348,7 @@ describe('device log coverage gets its own budget after a Running line or a pend
   });
 
   test('a pending with a ready near the 30 s cutoff verifies as ready', async () => {
-    const { result } = await launch({
+    const result = await launch({
       bundleAt: 400,
       latency: 500,
       live: [
@@ -361,7 +360,7 @@ describe('device log coverage gets its own budget after a Running line or a pend
   });
 
   test('a pending that never reports ready verifies with readiness timed out', async () => {
-    const { result } = await launch({ bundleAt: 400, latency: 100, live: [[1000, '[stim:readiness] pending']] });
+    const result = await launch({ bundleAt: 400, latency: 100, live: [[1000, '[stim:readiness] pending']] });
     expect(result).toMatchObject({ verified: true, readiness: 'timed-out' });
   });
 });
