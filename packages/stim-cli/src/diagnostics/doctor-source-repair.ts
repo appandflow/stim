@@ -195,7 +195,7 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
     if (platform === 'ios') {
       const iosDir = resolveIosProjectDir(settings, root).dir;
       const podState = readPodState(root, iosDir);
-      const verdict = podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksums);
+      const verdict = podsAreStale(podState.lockText, podState.manifestText, podState.dir);
       if (podAction(podState, verdict, { prebuildRan: true }).install) {
         const failure = await installPods(context, step);
         if (failure) {

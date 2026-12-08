@@ -263,8 +263,11 @@ rows in workspace state after each `pod install` it runs. A checkout with
 installed Pods that pass the other checks and no record adopts the rows of its
 first iOS fingerprint, on a cache hit too, without running `pod install`. A
 build worker adopts nothing: Pods it finds with no record get one `pod install`.
-Native Xcode builds, `stim worktree warm --refresh` and `stim doctor --fix`
-compute no fingerprint, so they compare only the Podfile checksum.
+A native Xcode build computes no fingerprint, so it compares only the Podfile
+checksum. `stim worktree warm --refresh` keeps its own rule, Podfile.lock moved
+or Pods/Manifest.lock differs: a `pod install` there would rewrite the source
+checkout's tracked `Podfile.lock`, and later refreshes refuse a dirty source
+checkout. The first build in each worktree applies the rest.
 
 Reason: adding a native package or editing the Podfile changes neither lock, so
 builds compiled against the old Pods and reported OK while the new module was
@@ -273,9 +276,11 @@ Both signals cost one file read and a hash, and the fingerprint already holds
 the autolinking rows, so a build with no native change runs no `pod install`.
 Adoption keeps a warmed worktree, whose carried Pods have no record, from
 reinstalling them and rewriting the path-dependent checksums of its tracked
-`Podfile.lock`. It leaves one case uncovered: a native package added before a
-checkout's first iOS fingerprint, over Pods Stim did not install. Only the
-worker's own runs install its Pods, so a worker has no such case to protect.
+`Podfile.lock`. It leaves two cases uncovered: a native package added before a
+checkout's first iOS fingerprint, over Pods Stim did not install, and a cache
+entry an earlier Stim stored from stale Pods, whose hit adopts the same state.
+Only the worker's own runs install its Pods, so a worker has no such case to
+protect.
 
 ## A React Native build warns when the PATH Node misses the installed pin
 

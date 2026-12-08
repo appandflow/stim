@@ -3053,10 +3053,9 @@ ANDROID VARIANTS
   package.json defines one the refresh runs \`npm run postinstall\` next
   (patch-package, usually); dependencies' own install scripts stay blocked.
   Pods run for that app, and only that app, when its ios/Podfile.lock moved or
-  ios/Pods/Manifest.lock or the Podfile's checksum does not match it. Each
-  completed or skipped deps and pods step names its source directory and
-  reason. A failed install or postinstall refuses with STIM_DEPS_FAILED and
-  nothing is copied.
+  ios/Pods/Manifest.lock does not match it. Each completed or skipped deps and
+  pods step names its source directory and reason. A failed install or
+  postinstall refuses with STIM_DEPS_FAILED and nothing is copied.
 
   An install that did not finish is remembered, and a PLAIN warm reads that
   before it copies. The refresh records the completed install of the lockfile it

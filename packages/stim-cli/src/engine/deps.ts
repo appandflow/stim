@@ -123,14 +123,14 @@ function extractRubyHead(lines: string[]): PodDiagnostics | null {
 const PODFILE_CHECKSUM = /^PODFILE CHECKSUM: ([0-9a-f]{40})[ \t]*$/m;
 
 /**
- * `podfileChecksums` are the sha1s `readPodState` read from the Podfile. Without them the Podfile is not compared with
+ * `podfileChecksum` is the sha1 of the Podfile that `readPodState` read. Without it the Podfile is not compared with
  * the `PODFILE CHECKSUM` that `pod install` wrote into Podfile.lock.
  */
 export function podsAreStale(
   lockText: unknown,
   manifestText: unknown,
   dir = 'ios/',
-  podfileChecksums?: readonly string[] | null,
+  podfileChecksum?: string | null,
 ): { noPods?: boolean; stale: boolean; reason?: string } {
   const lock = normalize(lockText);
   const manifest = normalize(manifestText);
@@ -145,26 +145,18 @@ export function podsAreStale(
     return { stale: true, reason: `${dir}Podfile.lock and ${dir}Pods/Manifest.lock differ` };
   }
   const recorded = PODFILE_CHECKSUM.exec(lock)?.[1];
-  if (recorded && podfileChecksums && !podfileChecksums.includes(recorded)) {
+  if (recorded && podfileChecksum && podfileChecksum !== recorded) {
     return { stale: true, reason: `${dir}Podfile changed since pod install wrote ${dir}Podfile.lock` };
   }
   return { stale: false };
 }
 
-function sha1Hex(bytes: Buffer): string {
-  return createHash('sha1').update(bytes).digest('hex');
-}
-
-function readPodfileChecksums(file: string): string[] | null {
-  let bytes: Buffer;
+function readPodfileChecksum(file: string): string | null {
   try {
-    bytes = readFileSync(file);
+    return createHash('sha1').update(readFileSync(file)).digest('hex');
   } catch {
     return null;
   }
-  // CocoaPods records the sha1 of the Podfile bytes it read, and a Windows checkout can turn the LF it hashed into CRLF
-  if (!bytes.includes(13)) return [sha1Hex(bytes)];
-  return [sha1Hex(bytes), sha1Hex(Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1'))];
 }
 
 const PODS_RECORD = 'pods';
@@ -222,13 +214,13 @@ export function readPodState(
   hasPodfile: boolean;
   lockText: string | null;
   manifestText: string | null;
-  podfileChecksums: string[] | null;
+  podfileChecksum: string | null;
   dir: string;
 } {
   const rel = relative(root, directory);
   return {
     hasPodfile: existsSync(join(directory, 'Podfile')),
-    podfileChecksums: readPodfileChecksums(join(directory, 'Podfile')),
+    podfileChecksum: readPodfileChecksum(join(directory, 'Podfile')),
     lockText: readOrNull(join(directory, 'Podfile.lock')),
     manifestText: readOrNull(join(directory, 'Pods', 'Manifest.lock')),
     dir: rel ? `${rel}/` : '',

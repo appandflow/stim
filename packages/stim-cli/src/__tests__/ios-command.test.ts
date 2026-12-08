@@ -3209,7 +3209,7 @@ describe('pods', () => {
     expect(calls.order.includes('runPodInstall')).toBeTruthy();
   });
 
-  test('autolinked native modules that changed since the last pod install are installed, and only then (#7076)', async () => {
+  test('autolinked native modules that changed since a cache hit or the last pod install are installed, and only then (#7076)', async () => {
     reserve();
     const autolinked = (rn: string): LooseDeps => ({
       fingerprint: async () =>
@@ -3221,7 +3221,12 @@ describe('pods', () => {
         }),
       readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
     });
-    expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    const hit = await run(
+      {},
+      { ...autolinked('a'), resolveBuild: () => join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app') },
+    );
+    expect(hit.calls.order).not.toContain('buildIos');
+    expect(hit.calls.order).not.toContain('runPodInstall');
     expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
     const added = await run({}, autolinked('b'));
     expect(added.calls.order.indexOf('runPodInstall')).toBeGreaterThan(-1);

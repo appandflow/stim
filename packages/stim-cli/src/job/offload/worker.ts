@@ -1048,7 +1048,7 @@ async function prepareReplayNative(
     const podState = readPodState(root, iosProject.dir);
     const pods = podAction(
       podState,
-      podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksums),
+      podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksum),
       { autolinkingChanged: podsAutolinkingChanged(root, initial.inputs) },
     );
     if (pods.install) {

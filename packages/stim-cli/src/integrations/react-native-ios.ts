@@ -184,7 +184,7 @@ function reactNativeIosArtifact(
       autolinking = storeFingerprint,
     }: { prebuildRan?: boolean; autolinking?: Fingerprint | null },
   ) =>
-    podAction(pods, d.podsAreStale(pods.lockText, pods.manifestText, pods.dir, pods.podfileChecksums), {
+    podAction(pods, d.podsAreStale(pods.lockText, pods.manifestText, pods.dir, pods.podfileChecksum), {
       prebuildRan,
       autolinkingChanged: autolinking !== null && podsAutolinkingChanged(root, autolinking.inputs),
     });

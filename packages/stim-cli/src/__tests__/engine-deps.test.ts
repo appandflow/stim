@@ -407,19 +407,18 @@ describe('podsAreStale against the PODFILE CHECKSUM (#7076)', () => {
   const PODFILE = "platform :ios, '16.0'\ntarget 'Fixture' do\nend\n";
   const lock =
     'PODS:\n  - Fixture (1.0.0)\n\nPODFILE CHECKSUM: c52a6acd1c7f86724ca3b972047216f2f95e89a8\n\nCOCOAPODS: 1.16.2\n';
-  const verdict = (podfile: string | Buffer, lockText = lock) => {
+  const verdict = (podfile: string, lockText = lock) => {
     const ios = join(root, 'ios');
     mkdirSync(join(ios, 'Pods'), { recursive: true });
     writeFileSync(join(ios, 'Podfile'), podfile);
     writeFileSync(join(ios, 'Podfile.lock'), lockText);
     writeFileSync(join(ios, 'Pods', 'Manifest.lock'), lockText);
     const state = readPodState(root);
-    return podsAreStale(state.lockText, state.manifestText, state.dir, state.podfileChecksums);
+    return podsAreStale(state.lockText, state.manifestText, state.dir, state.podfileChecksum);
   };
 
   test.each([
     ['the Podfile pod install hashed', PODFILE, lock],
-    ['that Podfile checked out with CRLF line endings', PODFILE.replaceAll('\n', '\r\n'), lock],
     ['a lock with no PODFILE CHECKSUM', `${PODFILE}pod 'Extra'\n`, 'PODS:\n  - Fixture (1.0.0)\n'],
   ])('%s is current', (_, podfile, lockText) => {
     expect(verdict(podfile, lockText)).toEqual({ stale: false });
