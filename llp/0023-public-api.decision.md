@@ -837,15 +837,16 @@ and building with no cache when the toolchain identity cannot be read.
 
 NitroUI's plan keys its native folder and `app.json` `modules` folders with
 their gitignored entries, less the outputs builds write there, and keys
-`Package.resolved` by its pins alone, with the other files of
-`project.xcworkspace` keyed by digest:
+`Package.resolved` by its pins alone, with the SwiftPM configuration files of
+`project.xcworkspace` keyed by digest and the rest of it left out:
 
 - SwiftPM's `originHash` covers the package references, which hold each
   checkout's local package paths, so the whole file differs between
   worktrees and the key never matched across them. The pins, each package's
-  identity and resolved state, are the same. The workspace's other shared
-  files, such as the SwiftPM registry and mirror configuration, can change
-  what a pin resolves to, so their digests stay in the key.
+  identity and resolved state, are the same. The SwiftPM registry and
+  mirror configuration can change what a pin resolves to, so their digests
+  stay in the key. The workspace files Xcode writes when the project is opened
+  do not change the build, and would keep a fresh worktree from matching.
 - A gitignored file the Debug build reads, such as a secrets `xcconfig` or
   `google-services.json`, changes the app, so it is keyed. The plugin lists
   ignored entries with `git status --ignored=matching`, which names an ignored
@@ -868,8 +869,8 @@ choosing to key the NitroUI build on the resolved Swift package pins
 the listed gaps where the key misses real inputs in the same pass. Choices of
 the pull request that implemented it, not the maintainer's words: the list of
 output names, one input for each gitignored entry, keying an absent file as no
-pins, keying the pin's whole resolved state, keying the other workspace files
-by digest, and building uncached when a gitignored path has a name the plan
+pins, keying the pin's whole resolved state, keying the SwiftPM configuration
+files by digest, and building uncached when a gitignored path has a name the plan
 cannot carry, when there are more ignored entries or outputs in them than the
 plan holds, when the native project is outside the app folder, or when git is
 redirected.
