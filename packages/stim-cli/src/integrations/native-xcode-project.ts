@@ -335,13 +335,14 @@ function containers(root: string): NativeContainer[] {
   return result;
 }
 
-// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one candidate named after the only .xcodeproj wins
+// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one shared scheme named after the only .xcodeproj wins
 function namedAfterOnlyProject<T extends { candidate: NativeScheme }>(root: string, choices: T[]): T[] {
+  if (choices.length < 2) return choices;
   const [project, ...more] = readdirSync(root).filter((name) => name.endsWith('.xcodeproj'));
-  if (choices.length < 2 || !project || more.length) return choices;
+  if (!project || more.length) return choices;
   const name = basename(project, '.xcodeproj');
   for (const same of [(s: string) => s === name, (s: string) => s.toLowerCase() === name.toLowerCase()]) {
-    const named = choices.filter(({ candidate }) => same(candidate.name));
+    const named = choices.filter(({ candidate }) => candidate.path !== null && same(candidate.name));
     if (named.length) return named.length === 1 ? named : choices;
   }
   return choices;
