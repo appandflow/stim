@@ -62,7 +62,7 @@ test('--json prints the snapshot stimd answers for this directory, with its age,
   await main(['node', 'stim', 'status', '--json']);
   expect(printed()).toEqual({ environments: [], daemon: { running: true }, ageMs: 4200 });
   expect(requests).toEqual([
-    { kind: 'cli', build: expect.stringMatching(/^[0-9a-f]{12}$/) },
+    { kind: 'cli', build: expect.stringMatching(/^[0-9a-f]{12}$/), version: expect.any(String) },
     { op: 'status', params: { cwd: process.cwd(), fresh: false, env: expect.any(Object) } },
   ]);
   expect(cli.main).not.toHaveBeenCalled();
