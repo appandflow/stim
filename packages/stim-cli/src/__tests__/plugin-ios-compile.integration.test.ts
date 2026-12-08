@@ -56,7 +56,10 @@ test.each(['relative', 'absolute'])('uses the project bundle with the %s compile
 });
 
 test.each([
-  ['each diagnostic', ['a.swift:1:2: error: one', 'b.swift:3:4: error: two']],
+  [
+    'each diagnostic, past the ten the result keeps',
+    Array.from({ length: 11 }, (_, i) => `a.swift:${i + 1}:1: error: e${i}`),
+  ],
   ['a fallback when there is none', []],
 ])('a failed build logs %s at error, so logs --errors reports it', async (_case, diagnostics) => {
   const log = createNdjsonWriter(join(root, 'build.ndjson'));
@@ -82,7 +85,7 @@ test.each([
   expect(built).toMatchObject({ ok: false, code: 'STIM_BUILD_FAILED' });
   const expected = diagnostics.length
     ? diagnostics
-    : ['The fixture build failed with no diagnostic; see its output above.'];
+    : ['The fixture build failed with no diagnostic: it exited 1. stim logs --source build shows its output.'];
   expect(queryLogs({ dir: root, errorsOnly: true }).map((record) => [record.event, record.msg])).toEqual(
     expected.map((msg) => ['build_diagnostic', msg]),
   );
