@@ -585,7 +585,15 @@ its build path before Exact moves.
   every marker of a plugin in `known-plugins.ts` that no accepted entry turns
   on, the `STIM_NO_PROJECT` refusal and `stim doctor` name the plugin's
   package and print `stim plugin add <package>`. The folder otherwise stays an unknown
-  folder, as the design revision on #6599 (section 7) proposed.
+  folder, as the design revision on #6599 (section 7) proposed. A
+  `known-plugins.ts` row carries the plugin's `ownedDirs`. A native Xcode or
+  Gradle project found in one of those folders of such a project, or inside
+  one, such as a NitroUI app's `ios/` or `android/`, reports no platforms and
+  refuses `ios`, `android` and the dev server the same way, unless a plugin
+  serves the project. Its own problem, such as no runnable target, comes
+  first. A plugin that owns no folders, such as Godot or Exact, leaves a
+  native project inside its folder, such as an iOS export, a plain native
+  project.
 - No plugin code runs for any of this. A plugin's declared output beside its
   project is listed as build output. For a plugin `plugins` does not name, or
   one whose manifest names no module, that output is kept whole by the whole
@@ -749,6 +757,50 @@ Choices of the pull request that added the block, not the maintainer's words:
 - Stim passes no host to the dev server. A server that listens on every
   interface, as NitroUI's does and as Metro's does by default, is reachable
   from the network the Mac is on; the plugin's command decides that.
+
+## Project plugin device log errors
+
+Under `kinds.project` 3, `stimPlugin.project.deviceLogErrors` declares which
+lines of the app's device log are app errors: `patterns`, 1 to 8 regular
+expressions of at most 256 characters each, and `level`, `"error"` (the
+default) or `"fatal"`. A plugin app's runtime reports its errors only as
+device console lines, which `stim logs --errors` and the launch result do not
+read, so a broken app launched as `OK`. It is data and not a module member
+because stimd writes the device log with no plugin code loaded.
+
+- When stimd opens a device log stream for a workspace, it reads the
+  patterns of the plugin that serves the folder on that platform. Each line
+  whose message matches one is written with `event: "app_error"` and the
+  declared level, or at `fatal` when the line already was. A manifest edit
+  applies to the next stream stimd opens. The streams of simulators, emulators and Android devices are tagged; the
+  console of a physical iPhone and a hosted device's log are not. A pattern
+  is tested on the first 1024 characters of a message, in the logs worker
+  every workspace shares, with no deadline: Stim trusts a plugin it loads,
+  and a pattern with a nested quantifier can stall every workspace's device
+  log, so the plugin's author keeps patterns linear.
+- `stim logs --errors` includes these records, as it includes native crashes.
+  Other device error-level lines stay out.
+- A verified plugin launch prints each `app_error` record of the launch, leaves
+  it out of the general device record count, and ends in a warning, as a
+  React Native launch with a JavaScript error does. `launched` stays `true`,
+  and the launch does not wait for these records: it reads those written by
+  the time it verified the process. Whether it should wait is not decided.
+- A 1 or 2 manifest that declares the block is rejected. An unknown key inside
+  it is rejected with the `stim engine update` remedy. An older engine, which
+  does not know the key, rejects a 3 manifest that holds it the same way, so a
+  plugin release that adds patterns needs a Stim that knows them.
+
+Maintainer decision: "Manifest error pattern (Recommended)", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/7067#issuecomment-7525713923)).
+
+Choices of the pull request that added the block, not the maintainer's words:
+
+- The shape (`patterns` and `level`), the limits, and the event name
+  `app_error`.
+- NitroUI declares `NitroUI Renderer (Caught )?Error:`, the prefix its renderer
+  logs for an error that reaches the root. Godot and Exact declare nothing:
+  their manifests speak `kinds.project` 2, which cannot hold the block, and
+  no error line of either has been captured from a real run to match.
 
 ## Project plugin build cache
 

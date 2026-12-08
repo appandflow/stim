@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -23,6 +24,7 @@ import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { testContext } from './_context.ts';
 import { installKnownPlugin } from './_plugin-fixture.ts';
+import { writeNativeXcodeProject } from './_native-xcode-project.ts';
 
 const NITRO_UI_DIR = fileURLToPath(new URL('../../../plugin-nitro-ui', import.meta.url));
 
@@ -571,6 +573,30 @@ test.each([
     /devServer holds "stop", which this stim does not know; stim engine update moves to a newer stim/,
   ],
   [
+    'deviceLogErrors under kinds.project 2',
+    { ...godot, deviceLogErrors: { patterns: ['Error:'] } },
+    { project: 2 },
+    /stimPlugin\.project\.deviceLogErrors needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'a deviceLogErrors pattern that is not a regular expression',
+    { ...godot, deviceLogErrors: { patterns: ['Error: ('] } },
+    { project: 3 },
+    /deviceLogErrors\.patterns holds "Error: \(", which is not a regular expression/,
+  ],
+  [
+    'more than 8 deviceLogErrors patterns',
+    { ...godot, deviceLogErrors: { patterns: Array(9).fill('Error:') } },
+    { project: 3 },
+    /deviceLogErrors\.patterns must be an array of 1 to 8 regular expressions/,
+  ],
+  [
+    'a deviceLogErrors level other than error or fatal',
+    { ...godot, deviceLogErrors: { patterns: ['Error:'], level: 'warn' } },
+    { project: 3 },
+    /deviceLogErrors\.level is "warn"; it must be "error" or "fatal"/,
+  ],
+  [
     'a devServer without ready',
     { ...godot, devServer: { command: ['srv'] } },
     { project: 3 },
@@ -805,6 +831,69 @@ test('a NitroUI app whose plugin is not installed refuses with its stim plugin a
 
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
   expect(projectRegistry.projectProblem(app, 'ios')?.message).not.toContain('NitroUI');
+});
+
+test('the ios/ and android/ projects of a NitroUI app refuse as its root does until a plugin serves it', () => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  write(join(app, '.git'));
+  mkdirSync(join(app, 'ios'));
+  writeNativeXcodeProject(join(app, 'ios'), 'NitroUI');
+  for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
+  const off = projectRegistry.projectProblem(app, 'ios');
+  expect(off?.remedy).toBe('Install it with stim plugin add @stim-cli/plugin-nitro-ui, then run this again.');
+  for (const [folder, operation] of [
+    ['ios', 'ios'],
+    ['ios', 'dev-server'],
+    ['android', 'android'],
+  ] as const)
+    expect(projectRegistry.projectProblem(join(app, folder), operation)).toEqual(off);
+  const resolved = { context: { projectPath: join(app, 'android'), gitCommonDir: null, repoRoot: null }, settings: {} };
+  expect(projectRegistry.detectProject(join(app, 'android'), resolved).platforms).toEqual([]);
+  expect(projectRegistry.keepsWorkspace(join(app, 'ios'))).toBe(true);
+  write(join(app, 'ios', 'Vendor', '.git'));
+  writeNativeXcodeProject(join(app, 'ios', 'Vendor'), 'Vendor');
+  expect(projectRegistry.projectProblem(join(app, 'ios', 'Vendor'), 'ios')).toEqual(off);
+  renameSync(join(app, 'android'), join(app, 'native-android'));
+  symlinkSync(join(app, 'native-android'), join(app, 'android'), 'junction');
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toEqual(off);
+
+  const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
+  setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
+  setPlugins();
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
+});
+
+test('an ios/ of a NitroUI app without a runnable target keeps its problem from before for stim ios while the plugin is off', () => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  mkdirSync(join(app, 'ios'));
+  writeNativeXcodeProject(join(app, 'ios'), 'NitroUI', 'iphoneos', 'framework');
+  expect(projectRegistry.projectProblem(join(app, 'ios'), 'ios')?.remedy).not.toContain('stim plugin add');
+  expect(projectRegistry.keepsWorkspace(join(app, 'ios'))).toBe(false);
+});
+
+test('an iOS export or Gradle project inside a Godot project stays a native project while the plugin is off', () => {
+  const game = join(dir, 'game');
+  write(join(game, 'project.godot'));
+  write(join(game, '.git'));
+  mkdirSync(join(game, 'export', 'ios'), { recursive: true });
+  writeNativeXcodeProject(join(game, 'export', 'ios'), 'Game');
+  for (const name of ['settings.gradle', 'gradlew']) write(join(game, 'android', 'build', name));
+  expect(projectRegistry.projectProblem(game, 'ios')?.remedy).toBe(
+    'Install it with stim plugin add @stim-cli/plugin-godot, then run this again.',
+  );
+  expect(projectRegistry.projectProblem(join(game, 'export', 'ios'), 'ios')).toBeNull();
+  expect(projectRegistry.projectProblem(join(game, 'android', 'build'), 'android')).toBeNull();
+  const resolved = {
+    context: { projectPath: join(game, 'export', 'ios'), gitCommonDir: null, repoRoot: null },
+    settings: {},
+  };
+  expect(projectRegistry.detectProject(join(game, 'export', 'ios'), resolved).platforms).toEqual(['ios']);
 });
 
 test.each([

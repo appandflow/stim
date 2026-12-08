@@ -359,6 +359,9 @@ Use the project's actual scheme and configuration names. Shared Run schemes
 select application targets; a unique application target can also use its
 automatic scheme. A workspace owns its referenced projects. --scheme selects
 an exact name; duplicate container/scheme matches refuse instead of guessing.
+Without --scheme or ios.scheme, several runnable schemes select the shared one
+with the exact name of the directory's only .xcodeproj, when it runs that
+project; otherwise Stim refuses and lists the candidates.
 --configuration overrides ios.configuration in .stim.json, then defaults to
 Debug. Custom configurations such as Staging use the same path.
 
@@ -532,6 +535,95 @@ plain ASCII file name.
 Only iOS simulators, here or hosted, are supported. macOS, web, Android and physical devices
 use Exact's own commands.`,
     },
+    'nitro-ui': {
+      summary: 'NitroUI apps: the plugin, its dev server and Fast Refresh, Release, the build cache',
+      body: () => `NITROUI APPS
+A NitroUI app has app.json and a package.json that declares nitro-ui-core.
+Stim serves it through the NitroUI plugin, installed once per machine:
+
+  stim plugin add @stim-cli/plugin-nitro-ui
+
+Until then, stim ios, stim android and stim start at the app's root refuse
+with STIM_NO_PROJECT and print that command. stim status names the folder a
+NitroUI project. Run Stim from that root; its ios/ and android/ folders
+resolve to it. The plugin needs the app's dependencies installed with
+bun install, with nitro-ui-cli in the app's own node_modules (a hoisted one
+passes stim doctor but fails stim start and Debug launches), a bun on PATH
+that has Bun.JSONC, and Xcode 27 or later for iOS; stim doctor reports the
+rest when missing or too old.
+
+  stim worktree warm   # once in a new worktree
+  stim ios --json      # or stim android --json
+  stim stop
+
+A Debug run (iOS Debug, the default, or an Android debug variant) starts
+nitro-ui start on the workspace's dev server port and passes its URL to the
+app, which loads its JavaScript from it: a JavaScript edit reaches the
+running app through Fast Refresh, with no new build, except an edit that
+renders an SVG the app did not render before, since a Debug app reads SVGs
+only from its own resources; run stim ios or stim android again for that one.
+The launch prints
+"dev server answers on port <n>", yet reports the runtime as "native process
+(no Metro)" with metroPort null, because Stim sees no bundle fetch to verify;
+stim status lists that same dev server as metro. stim start runs only the
+server and stim stop stops it. stim reload and stim start --reset-cache
+refuse. A hosted simulator cannot reach that dev server, so a Debug run uses
+this Mac's simulator (--remote local); only Release runs on a hosted one.
+
+--configuration Release on iOS, or --variant release on Android, compiles the
+JavaScript into the app and launches it without a dev server, so each edit
+needs a new build. Release builds are not cached, so the first Release build
+of each worktree compiles in full.
+
+Debug builds go in this machine's build cache, and other worktrees of the app
+reuse them, but only when the app is in a git repository: the key holds the
+files git lists under ios/ and android/, so outside git every run builds.
+After changing a gitignored file the build reads, such as an xcconfig with
+secrets, build once with --no-build-cache. When worktrees need different
+values of such a file, turn the cache off in each of them:
+stim settings set optimizations.buildCache false --scope workspace.
+Commit the Package.resolved that
+the first iOS build writes under ios/NitroUI.xcodeproj, or each new worktree
+builds once more.`,
+    },
+    godot: {
+      summary: 'Godot games: the plugin, Android and macOS exports, no iOS, doctor',
+      body: () => `GODOT GAMES
+A Godot project has project.godot. Stim serves it through the Godot plugin,
+installed once per machine:
+
+  stim plugin add @stim-cli/plugin-godot
+
+Run Stim from the folder that holds project.godot; a project in a subfolder is
+not found from the repository root. stim status names it a Godot project.
+
+Before the first stim macos, check codesign/entitlements/custom_file in the
+macOS preset: with App Sandbox off, Godot's macOS export deletes the file it
+names when that is an absolute path, as the editor's file picker writes it.
+Set it to a res:// path instead. The plugin builds for Android and macOS only:
+
+  stim android --json   # Godot --export-debug Android, run on the workspace's emulator
+  stim macos --json     # Godot --export-debug macOS, then run it
+  stim stop
+
+stim macos runs the game where the macos.remote setting places it; add
+--remote local to keep it on this Mac. On another Mac its user:// saves last
+only until stim stop. stim ios and stim start
+refuse with STIM_NO_PROJECT: the plugin has no iOS target and runs no dev
+server. Each run exports the project again with Godot's own command, with no
+build cache, so an edit reaches the game on the next stim android or
+stim macos. stim android --variant release runs --export-release and needs a
+release keystore; the GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
+_PASSWORD environment variables work in every checkout.
+
+Run stim doctor with no --platform in the project: it checks godot on PATH,
+its export templates, the Android and macOS export presets, and the Android
+frame pacing setting that leaves the emulator on a black screen with Godot
+4.4 to 4.7. It checks only the targets export_presets.cfg has a preset for,
+so a clean report on a project without a macOS preset does not mean
+stim macos can export it. --platform takes only ios or android; the unscoped
+run covers macOS.`,
+    },
     'native-android': {
       summary: 'native Gradle app selection, hosted emulators, build-worker inputs and current limits',
       body: () => `NATIVE ANDROID GRADLE APPS
@@ -543,7 +635,9 @@ one signed universal or matching-ABI APK on an owned emulator or leased phone.
 Use \`--remote <approved-mac>\` or \`--remote auto\` for a hosted emulator; the host
 must support native Android process mode. Multiple application modules,
 density/split APK sets and EAS/proxy targets are unsupported. Set
-org.gradle.configureondemand=false; configuration cache remains supported.
+org.gradle.configureondemand=false and org.gradle.isolated-projects=false
+(org.gradle.unsafe.isolated-projects before Gradle 9.7); configuration cache
+remains supported.
 Stim verifies the existing APK signature; it does not sign it.
 
   stim worktree warm   # once in a new worktree
@@ -1978,8 +2072,9 @@ WHAT THE KEY COUNTS
 
   On the first build after a fingerprint schema change, older entries miss.
   A generated Expo native directory with a prebuild record from an earlier
-  Stim (including Stim 1.40's) gets one expo prebuild over it, recorded,
-  deleting nothing. A record this Stim cannot read, written by a newer Stim or
+  Stim (including Stim 1.40's) is regenerated once and recorded: with
+  --clean when Git ignores it (Pods kept, hand edits lost), in place
+  otherwise. A record this Stim cannot read, written by a newer Stim or
   damaged, refuses with STIM_PREBUILD_FAILED: preserve any changes, move the
   directory aside to a name that does not exist yet (for example mv ios
   ios-2026-11-12) and retry. Builds in one Stim home share the workspace
@@ -2027,35 +2122,31 @@ THE KEY CAN MOVE MID-RUN
 A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   Stim hashes the app config instead, so the directory must come from that
   config, and it records the fingerprint each of its prebuilds produced. On a
-  miss, an existing CNG directory with a current-schema record whose inputs
-  changed is updated in place with \`expo prebuild --no-clean\` (plain
-  \`expo prebuild\` before Expo SDK 57; with an unreadable expo version no
-  flag is passed, and SDK 57+ then regenerates it) before pods and the
-  compile. On iOS, \`pod install\` then always runs and reuses the existing
-  ios/Pods, so only changed pods are reinstalled:
+  miss, an existing gitignored CNG directory whose record is not current (its
+  inputs changed, it has no Stim record, its last prebuild did not finish, or
+  an earlier Stim or another path wrote it) is regenerated with \`expo prebuild --clean\` before pods and the
+  compile, so config plugins never run over their own output. ios/Pods,
+  ios/Podfile.lock and android/local.properties are kept, so \`pod install\`
+  only reinstalls changed pods:
 
-    prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
-    pods        prebuild updated ios/ in place -> installed with \`pod install\` (14s)
+    prebuild    ios/ not generated from this fingerprint -> regenerated clean (9s)
+    pods        prebuild updated ios/ -> installed with \`pod install\` (14s)
 
-  An offloaded build still regenerates the other machine's copy with --clean
-  and a full \`pod install\`, because deleting your local directory does not
-  reach it.
-
-  An in-place prebuild does not undo what earlier config wrote. Delete the
-  gitignored directory (\`rm -rf ios\` or \`rm -rf android\` in the workspace)
-  before the next build after removing a config plugin or an app config entry
-  a plugin turned into native settings, upgrading the Expo SDK or React
+  Hand edits under a gitignored ios/ or android/ are lost on each
+  regeneration; put them in the app config (such as ios.appleTeamId) or a
+  config plugin. An untracked directory Git does not report as ignored (no
+  Git repository, or an \`ios/*\` ignore rule) is updated in place instead,
+  with \`expo prebuild --no-clean\` (plain \`expo prebuild\` before Expo SDK
+  57), which keeps what earlier config wrote: delete it before the next
+  build after removing a config plugin, upgrading the Expo SDK or React
   Native, renaming the app (expo.name), or when a config plugin fails or
-  duplicates its edit when run twice. The next build prints
-  \`ios/ absent -> generated\` and runs a full \`pod install\`. If you already
-  built after such a change, also pass --no-build-cache on that next build so
-  it stores over the stale artifact. A STIM_PREBUILD_FAILED over an existing
-  directory names this remedy. Hand edits under a gitignored ios/ or android/
-  survive an in-place prebuild unless a plugin rewrites them and are lost on
-  delete; put them in the app config (such as ios.appleTeamId) or a config
-  plugin. A committed native directory is hashed and never regenerated. After
-  a manual \`expo prebuild\` with a different config, delete the directory so
-  the next build generates it.
+  duplicates its edit when run twice, and pass --no-build-cache if you
+  already built after that change. A STIM_PREBUILD_FAILED over an existing
+  directory names this remedy. An offloaded build regenerates the other
+  machine's copy with --clean and a full \`pod install\`. A committed native
+  directory is hashed and never regenerated. After a manual \`expo
+  prebuild\` with a different config, delete the directory so the next build
+  generates it.
 
 IOS SCHEME SELECTION
   \`stim ios --scheme "App Staging"\` selects an exact shared Xcode app
@@ -3154,10 +3245,9 @@ ANDROID VARIANTS
   Otherwise it leaves the directory out and prints
   "carry       left out <app>/<platform>: <reason>"; the first
   \`stim <platform>\` there generates it fresh. A directory generated outside
-  Stim has no record and is left out. To make it eligible, delete it in the
-  source checkout and run \`stim <platform>\` there so Stim generates it
-  fresh; running Stim over the existing directory records it as current even
-  when it came from an older template.
+  Stim has no record and is left out. To make it eligible, run
+  \`stim <platform>\` in the source checkout, which regenerates it clean and
+  records it.
 
   Other generated state stays eligible: .gradle, .cxx, *.tsbuildinfo, build
   directories, and embedded JavaScript need project-specific decisions about

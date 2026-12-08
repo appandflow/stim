@@ -85,8 +85,11 @@ the code, never on the message.`,
       summary: 'pod install or gradle sync failed; the bundler ladder and BUNDLE_FROZEN',
       body: () => `STIM_DEPS_FAILED
   \`pod install\` (iOS) or the gradle dependency sync (Android) failed. On iOS
-  this runs only when Podfile.lock and Pods/Manifest.lock disagree, or Pods is
-  absent -- which is exactly what a carried worktree produces.
+  this runs only when Pods is absent or Podfile.lock and Pods/Manifest.lock
+  disagree (exactly what a carried worktree produces), when the Podfile no
+  longer matches the PODFILE CHECKSUM in Podfile.lock, or when the
+  fingerprint's autolinked native modules changed since Stim last ran pod
+  install for this checkout.
   WHICH POD COMMAND: Stim takes the nearest Gemfile from the directory pod
   install runs in (ios/) up to the project root, as Bundler finds it. When its
   Gemfile.lock resolves cocoapods, pods go through bundler -- \`bundle check --dry-run\`,
@@ -318,9 +321,9 @@ Rerun with --remote-build auto or remote for placement with local fallback, or
   only; whatever still runs is left untouched. The remedy tells you what to check and which command to run
   again, and when the run held ownership claims it lists the exact \`rm\`
   command for each retained claim.
-  On macOS a ps listing with no claims is the exception: it is left running,
-  logged as report_child_left, and the command fails with its own error, up to
-  eight at once.
+  On macOS a ps listing or top sample with no claims is the exception: it is
+  left running, logged as report_child_left, and the command fails with its own
+  error, up to eight at once.
   When a Metro, tunnel, maintenance child or server worker cannot be verified
   stopped, Stim retains only the claim that guards that child's work. When the
   child is identified, that claim records it and frees itself once the child's
@@ -692,7 +695,9 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   daemon.mode (\`guide settings removed\`).
   A working directory with no supported project above it gets the same
   STIM_NO_PROJECT refusal from \`start\`, \`ios\`, \`android\`, \`stop\`,
-  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`. With \`--json\` the { code, message, remedy } object
+  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`, and
+  \`status --current\` also refuses in a project no workspace is registered
+  for. With \`--json\` the { code, message, remedy } object
   is on stdout, except \`logs --json\`, whose stdout stays empty NDJSON; the
   refusal is on stderr. \`stop\` outside a project refuses rather than
   reporting that nothing was running.
@@ -911,9 +916,8 @@ emulator process <pid> is still running"
   copy it, so the first \`stim <platform>\` in this worktree generates it
   fresh. For ios that includes a fresh \`pod install\`, so the worktree's
   Pods are a private copy rather than a clone. Nothing to fix. To let later
-  warms copy it, delete <platform>/ in
-  the source checkout and run \`stim <platform>\` there, so Stim generates it
-  fresh and records that.
+  warms copy it, run \`stim <platform>\` in the source checkout, so Stim
+  regenerates it clean and records that.
 
 "carry       left out <app>/target: <reason>"
   The app is an Exact app (exact.mjs sits beside target/). Exact refuses a
@@ -1035,6 +1039,14 @@ emulator process <pid> is still running"
 
   In Codex the sandbox is one flag, \`codex -s\`, with no per-path allowance:
   workspace-write still refuses STIM_HOME.
+
+  A stimd that a sandboxed command starts stays in the sandbox and serves every
+  later command and workspace of the home, run outside it or not. Under Codex on
+  macOS, status and doctor say so, and so do the commands that start stimd or
+  wait for it before they run. Run commands outside
+  the sandbox. Do not stop that stimd yourself, since it serves every workspace
+  of the home; ask the user to stop it from outside the sandbox once no other
+  command uses it.
 
   A git credential helper is often blocked too. It prints \`failed to store\`
   on a fetch that otherwise succeeded, and is safe to ignore.`,

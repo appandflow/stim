@@ -111,6 +111,11 @@ describe('a stimd that holds the claim and did not answer', () => {
     );
   });
 
+  test("a stimd inside Codex's sandbox gets no kill advice", () => {
+    expect(stuckStimdRemedy({ ...silent, sandbox: 'codex' }, NOW)).toBeNull();
+    expect(unansweredFindings({ ...silent, sandbox: 'codex' }, NOW)[0]?.fix).not.toMatch(/kill/);
+  });
+
   test('the remedy names the live holder service unit', () => {
     const claim = tryAcquireClaim({
       root: stimdClaimRoot(),

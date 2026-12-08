@@ -19,6 +19,7 @@ test('the table holds every published packages/plugin-* package, and only those,
         title: project.name,
         markers: project.markers,
         packageDependencies: project.packageDependencies,
+        ownedDirs: project.ownedDirs,
         keepWhole: project.outputs ?? [],
       };
     });

@@ -1322,6 +1322,10 @@ RULES
   ageMs       present when the home's stimd answered from its snapshot:
               how old that snapshot is in ms. --fresh makes stimd read
               the state first.
+  current     true on the environment status ran in (marked * in the
+              human view). --current keeps only it, leaves out archived and
+              empties unprovisionedWorktrees; outside a registered workspace
+              it refuses with STIM_NO_PROJECT.
   logs        { dir, errorsSinceMarker }, or null without a log directory
   agentDevice { stateDir, installed }: absolute workspace agent-device state
               path on every environment, shared by its slots, and whether

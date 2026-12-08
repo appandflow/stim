@@ -11,7 +11,7 @@ const { createHash } = require('node:crypto');
 const { fileURLToPath } = require('node:url');
 
 const control = JSON.parse(process.env.STIM_FP_CONTROL || '{}');
-const outputs = { trace: control.trace, result: control.result };
+const outputs = { trace: control.trace, result: control.result, secretName: control.secretName };
 if (control.original === undefined) delete process.env.STIM_FP_CONTROL;
 else process.env.STIM_FP_CONTROL = control.original;
 globalThis[Symbol.for('stim.fingerprint.outputs')] = outputs;
@@ -160,6 +160,7 @@ function callerSite() {
 // A spread, Object.assign or Object.entries of process.env reads every name from the site that enumerated it; those
 // reads are the enumeration, recorded once with the enumerating file, not as reads of each name.
 const realEnv = process.env;
+outputs.env = realEnv;
 const read = (key) => {
   if (active && typeof key === 'string' && !env.has(key) && !enumerationSites.has(callerSite()?.site)) env.add(key);
 };
