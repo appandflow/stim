@@ -2,6 +2,8 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -11,7 +13,7 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   ProjectPluginAndroid,
@@ -48,6 +50,7 @@ const MBEDTLS_BYTECODE = [
   join('framework', 'scripts', 'mbedtls_framework', '__pycache__'),
 ];
 const BUNDLE_TIMEOUT_MS = 20_000;
+const STALE_BUNDLE_MS = 10 * 60_000;
 const DEBUG_VARIANT = /^(debug|[A-Za-z0-9]+Debug)$/;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
 /**
@@ -436,7 +439,9 @@ function swiftConfiguration(workspace: string): Record<string, string> {
 /**
  * The SVGs a Debug build of the app packages, by name. nitro-ui-bundler 0.3.0 packages only the SVGs the bundle renders,
  * named by their contents, and a Debug app loads them only from there (nativeAssets.ts), so the plan bundles the app
- * the way the build does and keys the names. Bitmaps and fonts come from the dev server.
+ * the way the build does and keys the names. Bitmaps and fonts come from the dev server. Each plan bundles into a
+ * folder of its own in `.nitro` and removes the ones older than any bundle can run, since Stim ends a cancelled `cache`
+ * call's worker without running its `finally`.
  */
 async function packagedSvgs(
   host: ProjectPluginHost,
@@ -445,7 +450,15 @@ async function packagedSvgs(
   root: string,
   platform: 'ios' | 'android',
 ): Promise<string[] | { ineligible: string }> {
-  const out = mkdtempSync(join(tmpdir(), 'nitro-ui-svgs-'));
+  const scratch = join(root, '.nitro');
+  mkdirSync(scratch, { recursive: true });
+  const sweep = lstatSync(scratch).isDirectory() ? readdirSync(scratch) : [];
+  for (const entry of sweep.filter((name) => name.startsWith('stim-svgs-'))) {
+    const left = join(scratch, entry);
+    const modified = lstatSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
+    if (Date.now() - modified > STALE_BUNDLE_MS) rmSync(left, { recursive: true, force: true });
+  }
+  const out = mkdtempSync(join(scratch, 'stim-svgs-'));
   try {
     const assets = join(out, 'assets');
     const args = ['bundle', '--root', root, '--output', join(out, 'main.js'), '--platform', platform];

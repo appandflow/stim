@@ -4,10 +4,12 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -59,12 +61,20 @@ const android = (): ProjectPluginAndroid => {
  * A fake Bun that, like Bun, runs the bunfig.toml preload of its working folder on anything but `--version`. Its
  * `bundle` writes `<assets>/svg/<name>` for each name in the file `svgs-<platform>`, or fails when there is none.
  */
-function bun(version: string, prepare = 'exit 0'): void {
+function bun(version: string, prepare = 'exit 0', pair = false): void {
   const bundle = [
     'if [ "$2" = bundle ]; then',
     '  for a; do [ "$p" = --android-assets-dir ] && d=$a; [ "$p" = --platform ] && f=$a; p=$a; done',
     `  [ -f "${root}/svgs-$f" ] || { echo "Could not resolve ./App" >&2; exit 1; }`,
-    `  mkdir -p "$d/svg" && while read -r n; do : > "$d/svg/$n"; done < "${root}/svgs-$f"; exit 0`,
+    ...(pair
+      ? [
+          `  k=2; mkdir "${root}/first" 2>/dev/null && k=1; : > "${root}/started-$k"`,
+          `  until [ -f "${root}/started-1" ] && [ -f "${root}/started-2" ]; do sleep 0.05; done`,
+        ]
+      : []),
+    `  mkdir -p "$d/svg" && while read -r n; do : > "$d/svg/$n"; done < "${root}/svgs-$f"`,
+    ...(pair ? ['  [ "$k" = 2 ] && sleep 0.3'] : []),
+    '  exit 0',
     'fi',
   ].join('\n');
   writeFileSync(
@@ -749,6 +759,36 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
 
     writeFileSync(join(framework, 'config_common.py'), 'MAX = 2\n');
     expect(await key()).not.toBe(before);
+  });
+
+  test('each plan bundles into its own folder in .nitro, removes the ones a cancelled call left, and keeps a running one', async () => {
+    const left = join(app, '.nitro', 'stim-svgs-left');
+    const running = join(app, '.nitro', 'stim-svgs-running');
+    for (const dir of [left, running]) {
+      mkdirSync(join(dir, 'assets', 'svg'), { recursive: true });
+      writeFileSync(join(dir, 'assets', 'svg', 'nitro_image_other.svg'), '');
+    }
+    const old = new Date(Date.now() - 11 * 60_000);
+    utimesSync(left, old, old);
+    expect(await iosPlan()).toMatchObject({ parameters: { svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] } });
+    expect(readdirSync(join(app, '.nitro'))).toEqual(['stim-svgs-running']);
+  });
+
+  test('a .nitro that links elsewhere is not swept', async () => {
+    const shared = join(root, 'shared-nitro');
+    mkdirSync(join(shared, 'stim-svgs-other'), { recursive: true });
+    const old = new Date(Date.now() - 11 * 60_000);
+    utimesSync(join(shared, 'stim-svgs-other'), old, old);
+    symlinkSync(shared, join(app, '.nitro'));
+    expect(await iosPlan()).toMatchObject({ parameters: { svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] } });
+    expect(readdirSync(shared)).toEqual(['stim-svgs-other']);
+  });
+
+  test('two plans of one app at once each key their own SVGs', async () => {
+    bun('1.3.13', 'exit 0', true);
+    const plans = await Promise.all([iosPlan(), iosPlan()]);
+    for (const plan of plans)
+      expect(plan).toMatchObject({ parameters: { svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] } });
   });
 
   test('an app whose bundle fails is not cached, with the bundler line', async () => {
