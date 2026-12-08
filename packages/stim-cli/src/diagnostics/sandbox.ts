@@ -80,6 +80,32 @@ export async function sandboxBlocksSocket(
   return denied(await reach(engineLockSocket(root))) || denied(await reach(engineLockSocket(root, '.flip.sock')));
 }
 
+/** Whether this process runs inside Codex's sandbox, which sets CODEX_SANDBOX in the commands it confines. */
+export function inCodexSandbox(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.CODEX_SANDBOX);
+}
+
+/** The remedy for a simulator call that failed, naming Codex's sandbox when the failure is the sandbox's denial. */
+export function simulatorToolchainRemedy(error: unknown, env: NodeJS.ProcessEnv = process.env): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return inCodexSandbox(env) && /CoreSimulatorService connection|Operation not permitted/.test(message)
+    ? "This command runs inside Codex's sandbox, which blocks the CoreSimulatorService connection simctl needs. Run it outside the sandbox; see stim guide errors sandbox."
+    : 'Run `stim doctor` to check the simulator toolchain, then try again.';
+}
+
+/** What goes wrong while this Stim home's stimd runs inside Codex's sandbox. */
+export function sandboxedStimdProblem(pid: number): string {
+  return `This Stim home's stimd (pid ${pid}) started inside Codex's sandbox, so the simulator, emulator and file-watching calls it makes for every workspace can fail with sandbox errors such as "CoreSimulatorService connection became invalid" or EMFILE.`;
+}
+
+export const SANDBOXED_STIMD_FIX =
+  'Run stim commands outside the sandbox (stim guide errors sandbox). Do not stop that stimd yourself: it serves every workspace in this Stim home. Ask the user to stop it from a shell outside the sandbox once no other command uses it; the next stim command run outside the sandbox starts one there.';
+
+/** What to do about a stimd that started inside Codex's sandbox and now serves the whole Stim home. */
+export function sandboxedStimdRemedy(pid: number): string {
+  return `${sandboxedStimdProblem(pid)} ${SANDBOXED_STIMD_FIX}`;
+}
+
 export function detectHarness(env: NodeJS.ProcessEnv = process.env): Harness {
   if (env.CLAUDECODE || env.CLAUDE_CODE_ENTRYPOINT) return 'claude-code';
   if (Object.keys(env).some((k) => k.startsWith('CODEX_'))) return 'codex';

@@ -239,12 +239,14 @@ SOURCES = { isa = PBXSourcesBuildPhase; files = ( SHADER_BUILD, ); };`,
   });
 });
 
-test('a workspace owns its referenced project instead of competing with it', () => {
-  writeNativeXcodeProject(root);
+test('a workspace owns its referenced project instead of competing with it, beside its other file references', () => {
+  const project = writeNativeXcodeProject(root);
   write(
     join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
-    '<Workspace><FileRef location="group:Native.xcodeproj" /></Workspace>',
+    '<Workspace><FileRef location="group:Native.xcodeproj/" /><FileRef location="group:Tests/Native.xctestplan" /><FileRef location="group:Modules" /><FileRef location="developer:Library/Notes.md" /></Workspace>',
   );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  write(join(shared, 'Native Dev.xcscheme'), readFileSync(join(shared, 'Native.xcscheme'), 'utf8'));
   expect(selectNativeXcodeProject(root)).toMatchObject({
     container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
     scheme: 'Native',
@@ -257,6 +259,79 @@ test('several application containers require an exact scheme and a missing schem
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
   expect(selectNativeXcodeProject(root, 'Another').targetName).toBe('Another');
   expect(() => selectNativeXcodeProject(root, 'Missing')).toThrow('No runnable');
+});
+
+test.each([
+  ['a scheme named after the only project', ['Native', 'Native Dev', 'Native Staging'], 'Native'],
+  ['only the same name in another case', ['native', 'Native Dev'], 'Native Xcode application selection is ambiguous.'],
+  [
+    'no scheme named after the project',
+    ['Native Dev', 'Native Staging'],
+    'Native Xcode application selection is ambiguous.',
+  ],
+])('several shared schemes of one project select %s', (_label, schemes, selected) => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of schemes) write(join(shared, `${name}.xcscheme`), scheme);
+  const selection = () => {
+    try {
+      return selectNativeXcodeProject(root).scheme;
+    } catch (error) {
+      return error instanceof Error ? error.message : error;
+    }
+  };
+  expect(selection()).toBe(selected);
+  expect(selectNativeXcodeProject(root, 'Native Dev').scheme).toBe('Native Dev');
+});
+
+test('a target automatic scheme named after the project does not win over shared schemes', () => {
+  const project = writeNativeXcodeProject(root);
+  const pbxproj = join(project, 'project.pbxproj');
+  write(
+    pbxproj,
+    readFileSync(pbxproj, 'utf8')
+      .replace('targets = ( APP, );', 'targets = ( APP, OTHER, );')
+      .replace(
+        'CONFIGURATIONS = {',
+        'OTHER = { isa = PBXNativeTarget; name = Other; productType = "com.apple.product-type.application"; buildConfigurationList = CONFIGURATIONS; };\nCONFIGURATIONS = {',
+      ),
+  );
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8').replace('"APP"', '"OTHER"');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Other', 'Other Dev']) write(join(shared, `${name}.xcscheme`), scheme);
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
+  expect(selectNativeXcodeProject(root, 'Native').schemePath).toBeNull();
+});
+
+test('a scheme named after the project that runs another project does not win', () => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Native Dev', 'Native Staging']) write(join(shared, `${name}.xcscheme`), scheme);
+  const preview = writeNativeXcodeProject(join(root, 'Preview'), 'Preview');
+  const previewSchemes = join(preview, 'xcshareddata', 'xcschemes');
+  write(join(previewSchemes, 'Native.xcscheme'), readFileSync(join(previewSchemes, 'Preview.xcscheme'), 'utf8'));
+  rmSync(join(previewSchemes, 'Preview.xcscheme'));
+  write(
+    join(root, 'Preview.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Preview/Preview.xcodeproj" /></Workspace>',
+  );
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
+});
+
+test('a project with only the Xcode 27 project.xcproj file refuses naming the format instead of asking for a repair', () => {
+  const project = writeNativeXcodeProject(root);
+  rmSync(join(project, 'project.pbxproj'));
+  write(join(project, 'project.xcproj'), '{ "organization": "Example" }');
+  const message = 'Native.xcodeproj uses the Xcode 27 project.xcproj format, which Stim does not read yet.';
+  const problem = projectRegistry.projectProblem(root, 'ios');
+  expect(problem).toMatchObject({ kind: 'unreadable', message });
+  expect(problem?.remedy).not.toMatch(/repair/i);
+  expect(() => selectNativeXcodeProject(root)).toThrow(message);
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {
@@ -348,6 +423,18 @@ test('local Swift packages do not get a partial key that omits their transitive 
       'objects = {',
       'objects = {\nPACKAGE = { isa = XCLocalSwiftPackageReference; relativePath = Packages/Local; };',
     ),
+  );
+  write(join(root, 'Packages', 'Local', 'Package.swift'), 'import PackageDescription\n');
+  expect(await fingerprint()).toMatchObject({
+    cacheIneligible: expect.stringContaining('transitive local dependencies'),
+  });
+});
+
+test('a local Swift package referenced only by the workspace also keeps the build out of the artifact cache', async () => {
+  writeNativeXcodeProject(root);
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Native.xcodeproj" /><FileRef location="group:Packages/Local" /></Workspace>',
   );
   write(join(root, 'Packages', 'Local', 'Package.swift'), 'import PackageDescription\n');
   expect(await fingerprint()).toMatchObject({

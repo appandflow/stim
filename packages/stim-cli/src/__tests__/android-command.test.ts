@@ -49,7 +49,7 @@ import {
 } from '../engine/build-progress.ts';
 import { ensureOwnedDevice } from '../engine/device.ts';
 import { EventEmitter, once } from 'node:events';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -123,7 +123,7 @@ import {
 } from '../engine/app-install.ts';
 import { LAUNCH_UNVERIFIED, verifyLaunch } from '../engine/launch-verify.ts';
 import type { AssetManifest } from '../engine/asset-manifest.ts';
-import { PREBUILD_ERROR } from '../engine/prebuild.ts';
+import { PREBUILD_ERROR, recordPrebuild } from '../engine/prebuild.ts';
 import type { recordCapacityRefusal as recordRefusal, RecordStatsResult, StatsRun } from '../engine/stats.ts';
 import { collectorProcessTitle, asProcessExit, makeError, makeExecutor, writeCasToolchain } from './_factories.ts';
 import { listLeaseFiles, takeLease } from '../engine/device-lease.ts';
@@ -2900,14 +2900,15 @@ describe('the other refusals', () => {
     expect(h.stdout).toEqual([]);
   });
 
-  test('an uncertain fingerprint builds without looking up or storing a cached artifact', async () => {
+  test('an uncertain fingerprint builds without looking up or storing a cached artifact, and prints the evaluator stderr', async () => {
     const h = harness({
-      fingerprint: async () => ({ uncertain: 'fixture' }),
+      fingerprint: async () => ({ uncertain: 'fixture', stderrTail: ['FUZZ_REQUIRED_KEY is not set'] }),
       resolveCached: never('the cache lookup'),
       storeCached: never('the cache store'),
     });
     expect((await h.run()).ok).toBe(true);
     expect(h.calls.build).toHaveLength(1);
+    expect(h.stderr.join('\n')).toMatch(/unavailable: fixture\n.*FUZZ_REQUIRED_KEY is not set/);
   });
 
   test('a fingerprint error is reported and the build continues uncached', async () => {
@@ -3157,6 +3158,40 @@ describe('the other refusals', () => {
     expect(h.stderr.some((l) => /boom/.test(l))).toBeTruthy();
     expect(readState().lastBuild.status).toBe('failed');
     expect(readState().lastBuild.errorCode).toBe(PREBUILD_ERROR);
+  });
+
+  test.each([
+    [
+      'a gitignored CNG android/ generated from another fingerprint is regenerated clean',
+      true,
+      /android\/ not generated from this fingerprint -> regenerated clean/,
+    ],
+    [
+      'an untracked CNG android/ git does not ignore is updated in place',
+      false,
+      /android\/ not generated from this fingerprint -> updated in place/,
+    ],
+  ])('%s', async (_name, ignored, line) => {
+    execFileSync('git', ['init', '-q', root]);
+    if (ignored) writeFileSync(join(root, '.gitignore'), '/android\n');
+    mkdirSync(join(root, 'android'), { recursive: true });
+    recordPrebuild(root, 'android', 'older-fingerprint');
+    let options: unknown;
+    let recordDuringPrebuild: unknown = 'unread';
+    const h = harness({
+      planPrebuildFor: () => 'regenerate',
+      prebuild: async (_root: string, _platform: string, _writer: unknown, opts: unknown) => {
+        options = opts;
+        const prebuild = readWorkspaceState(root)?.prebuild;
+        recordDuringPrebuild =
+          prebuild && typeof prebuild === 'object' && 'android' in prebuild ? prebuild.android : undefined;
+        return { ok: true, durationMs: 0 };
+      },
+    });
+    await h.run();
+    expect(options).toMatchObject({ clean: ignored, keepLocal: true });
+    expect(recordDuringPrebuild).toEqual(null);
+    expect(h.stderr.join('\n')).toMatch(line);
   });
 
   test.each([false, true])('an install failure preserves completed cache statistics (json: %s)', async (json) => {
@@ -9582,7 +9617,9 @@ describe('registered Android project recipes', () => {
       expect(h.calls.launchRelease).toEqual([
         { serial: 'emulator-5584', packageName: 'org.example.native', launchExtras: {} },
       ]);
-      expect(h.calls.verifyRelease).toEqual([{ serial: 'emulator-5584', packageName: 'org.example.native' }]);
+      expect(h.calls.verifyRelease).toEqual([
+        { serial: 'emulator-5584', packageName: 'org.example.native', signal: expect.any(AbortSignal) },
+      ]);
       for (const calls of [
         h.calls.metro,
         h.calls.fingerprint,

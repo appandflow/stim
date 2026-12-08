@@ -69,6 +69,7 @@ beforeEach(() => {
           markers: ['fixture.marker'],
           module: 'plugin.mjs',
           devServer,
+          deviceLogErrors: { patterns: ['Fixture (Caught )?Error:'], level: 'fatal' },
           targets: {
             ios: { launch: { arguments: ['-Static', '1'], devServerArguments: ['-DevServerURL', '{devServerUrl}'] } },
             android: { launch: { extras: { Static: '1' }, devServerExtras: { DevServerURL: '{devServerUrl}/app' } } },
@@ -185,6 +186,13 @@ test('the selected plugin with devServer serves stim start, and metro.command st
   });
   expect(detectDevServer(root)).toMatchObject({ mode: MODE_COMMAND, config: 'stim-plugin-fixture' });
   expect(detectDevServer(root, ['node', 'server.js', '{port}'])).toEqual({ mode: MODE_COMMAND, config: null });
+});
+
+test('the selected plugin declares which device lines are app errors', () => {
+  expect(projectRegistry.pluginDeviceLogErrors(root, 'ios')).toEqual({
+    patterns: ['Fixture (Caught )?Error:'],
+    level: 'fatal',
+  });
 });
 
 test('a Debug iOS launch ensures the dev server and passes its URL after the static arguments', async () => {

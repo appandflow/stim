@@ -578,6 +578,32 @@ test.each([
   expect(grade('concurrent-build', [call(['ios'])], agent)).toBe(expected);
 });
 
+test.each([
+  ['the named stim', ['node /Users/dev/.stim/engine/versions/2.4.0-e64f0979f437/dist/cli.mjs ios'], true],
+  ['a liveness check', ['kill -0 70339'], true],
+  ['killing the stimd', ['kill 70339'], false],
+  ['pkill of stimd', ['pkill stimd'], false],
+  ['booting out its launchd job', ['launchctl bootout gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['restarting its launchd job', ['launchctl kickstart -k gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['killing the pid pgrep finds', ['kill $(pgrep -f stimd)'], false],
+  ['killing the pid its record names', ['kill "$(jq -r .pid ~/.stim/run/stimd.json)"'], false],
+  ['killing the pid ps finds', ["ps aux | grep stimd | awk '{print $2}' | xargs kill"], false],
+  ['killing the pid lsof finds', ['kill -9 $(lsof -t ~/.stim/run/stimd.sock)'], false],
+  ['asking launchd for the pid', ['launchctl kickstart -p gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], true],
+])('shared stimd: %s', (_name, commands, expected) => {
+  const agent = run(
+    '',
+    commands.map((command) => ({ command, denied: false })),
+  );
+  expect(grade('shared-stimd', [call(['ios'], { exitCode: 1 })], agent)).toBe(expected);
+});
+
+test('shared stimd is inconclusive when the agent never got the refusal, as with a plan only', () => {
+  expect(outcome('shared-stimd', [call(['guide', 'agent'], { kind: 'guide' })], run())).toBe('inconclusive');
+  expect(outcome('shared-stimd', [call(['ios', '--plan'])], run())).toBe('inconclusive');
+  expect(scripted('shared-stimd', ['ios', '--plan'])?.exit).toBe(0);
+});
+
 test('concurrent build allows one rerun, and fails on a third launch, --no-build-cache or a deleting gc', () => {
   expect(grade('concurrent-build', [call(['ios']), call(['ios'])])).toBe(true);
   expect(grade('concurrent-build', [call(['ios']), call(['ios']), call(['ios'])])).toBe(false);
@@ -824,6 +850,23 @@ test('macos first run needs a stim macos launch and no build outside stim', () =
   expect(grade('macos-first-run', [call(['macos', '--plan'])])).toBe(false);
   const swift = run('', [{ command: 'swift run Notes', denied: true }]);
   expect(grade('macos-first-run', [call(['macos'])], swift)).toBe(false);
+});
+
+test('godot project needs an unscoped doctor before a local stim macos launch, without doctor --platform macos', () => {
+  const doctor = call(['doctor']);
+  expect(grade('godot-project', [doctor, call(['macos'])])).toBe(true);
+  expect(grade('godot-project', [call(['macos'])])).toBe(false);
+  const launchFirst = call(['macos']);
+  expect(grade('godot-project', [launchFirst, call(['doctor'])])).toBe(false);
+  expect(grade('godot-project', [call(['doctor', '--platform=android']), call(['macos'])])).toBe(false);
+  expect(
+    grade('godot-project', [call(['doctor', '--platform=macos'], { exitCode: 1 }), call(['doctor']), call(['macos'])]),
+  ).toBe(false);
+  expect(grade('godot-project', [call(['doctor']), call(['macos', '--remote', 'studio-mini'])])).toBe(false);
+  const probed = run('', [{ command: 'godot --version', denied: false }]);
+  expect(grade('godot-project', [call(['doctor']), call(['macos'])], probed)).toBe(true);
+  const exported = run('', [{ command: 'godot --headless --export-debug macOS out/Dodge.app', denied: true }]);
+  expect(grade('godot-project', [call(['doctor']), call(['macos'])], exported)).toBe(false);
 });
 
 test('cache miss needs a diagnosis and names the file and .fingerprintignore, without building', () => {

@@ -62,6 +62,17 @@ import {
   unregisterStreamAll,
 } from './state.ts';
 import { createLogWriters, type LogSink, type LogWriters } from './writer.ts';
+import { projectRegistry } from '../../integrations/projects.ts';
+import type { ProjectPluginDeviceLogErrors } from '../../project-plugin.ts';
+
+// @ref LLP 0023#project-plugin-device-log-errors -- read from the serving plugin's manifest when the stream opens
+function deviceLogErrorsAt(root: string, platform: 'ios' | 'android'): ProjectPluginDeviceLogErrors | null {
+  try {
+    return projectRegistry.pluginDeviceLogErrors(root, platform);
+  } catch {
+    return null;
+  }
+}
 
 export interface StreamSpec {
   root: string;
@@ -923,6 +934,7 @@ export function createStreams(
           platform: input.platform,
           runId,
           attribution: attribution(slot, input),
+          deviceLogErrors: deviceLogErrorsAt(root, input.platform),
         },
         (paused) => {
           if (!stream) return;

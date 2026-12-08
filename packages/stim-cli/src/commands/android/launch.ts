@@ -31,6 +31,7 @@ import {
   RELEASE_VERIFY_WAIT_MS,
   VERIFY_TIMEOUT_MS,
   repackCompileRemedy,
+  appErrorRecords,
 } from '../../engine/launch-verify.ts';
 import {
   DEFAULT_METRO_PORT,
@@ -296,14 +297,20 @@ async function verifyAndroidProcessRun({
     phase('verify', chalk.yellow('UNVERIFIED: remote adapter launch accepted; process verification is unavailable'));
     return { state: LAUNCH_UNVERIFIED };
   }
-  const processCheck = await verifyReleaseLaunched({ serial, packageName: androidPackage });
+  const processCheck = await verifyReleaseLaunched({
+    serial,
+    packageName: androidPackage,
+    signal: operation?.signal,
+  });
   const crashes = await readNativeCrashes();
   if (processCheck?.verified && !crashes.length) {
     phase(
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${variant ?? 'debug'}: no bundle fetch to observe)`,
     );
-    return { state: true };
+    const { lines } = launchErrorReport(appErrorRecords(logsDir, 'android', launchedAt, slot), root);
+    for (const line of lines) phase('launch', chalk.yellow(line));
+    return lines.length ? { state: true, warning: 'app errors detected; inspect the error above' } : { state: true };
   }
   if (processCheck?.reason === 'probe-failed' && !crashes.length) {
     phase('verify', chalk.yellow('UNVERIFIED: the app process check failed'));

@@ -59,6 +59,8 @@ Then choose the guide for the app or task. Read only the matching route.
 | Native Android Gradle app | stim guide lifecycle native-android |
 | Swift Package macOS app | stim guide macos |
 | Exact iOS app (exact.mjs next to app.json) | stim guide lifecycle exact-ios |
+| NitroUI app (nitro-ui-core in package.json) | stim guide lifecycle nitro-ui |
+| Godot game (project.godot) | stim guide lifecycle godot |
 | Web app in owned Chrome, or drive its page | stim guide web |
 | Drive a mobile app, choose a slot, or resume a session | stim guide agent device |
 | Hosted iOS simulator | stim guide lifecycle hosted-ios |
@@ -219,11 +221,12 @@ RULES DURING THE LOOP
   zero matches print "No matching log records" on stderr, and nothing with
   --json. STIM_NO_PROJECT means no timeline was captured there; in a monorepo
   it names the app that has one. Do not read the NDJSON files directly.
-- Use stim status when resuming a workspace or recovering missing device, port,
-  server or build facts; each issue it reports names a remedy to run from its
-  workspace. Use stim doctor when a build is unexpectedly slow or the
-  environment looks incomplete. If status reports a changed Android serial,
-  rerun stim android with the same build options to restore forwarding.`,
+- Use stim status --current when resuming a workspace or recovering missing
+  device, port, server or build facts; each issue it reports names a remedy to
+  run from its workspace. Plain stim status lists every workspace. Use stim
+  doctor when a build is unexpectedly slow or the environment looks incomplete.
+  If status reports a changed Android serial, rerun stim android with the same
+  build options to restore forwarding.`,
     },
     logs: {
       summary: 'Query app errors and device output',

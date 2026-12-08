@@ -62,7 +62,8 @@ app did not fail, capture did. If a backfill fails, its own
 ## Backfill and duplicates
 
 The resumed stream backfills with the existing `backfillDeviceLog`, from one
-millisecond after the newest device line (a record with no `event`) that the
+millisecond after the newest device line (a record with no `event`, or an
+`app_error` line a project plugin's pattern matched) that the
 stream wrote to the workspace's device log, or, when it wrote none, from its `startedAt` but no earlier than five minutes
 before the resume (a quiet app's long range would be slow and large).
 The scan reads the log from its end in chunks and stops one chunk after the first

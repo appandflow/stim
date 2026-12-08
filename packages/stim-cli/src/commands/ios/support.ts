@@ -34,6 +34,7 @@ import { didSetUpDevice, RecordedDeviceLostError, type OwnedDeviceRecord } from 
 import { claimFailure } from '../../ownership-claim.ts';
 import type { RemoteDeviceBackend } from '../../engine/device-remote.ts';
 import { describeDiagnostic } from '../../engine/errors-xcode.ts';
+import { simulatorToolchainRemedy } from '../../diagnostics/sandbox.ts';
 import type { SimulatorArch } from '../../engine/agent-device.ts';
 
 export const PLATFORM = 'ios';
@@ -238,7 +239,7 @@ export async function deviceModelRefusal({
     return {
       code: 'STIM_NO_DEVICE',
       message: `Could not read the installed simulator runtimes: ${(error as Error)?.message || error}`,
-      remedy: 'Run `stim doctor` to check the simulator toolchain, then try again.',
+      remedy: simulatorToolchainRemedy(error),
     };
   }
   const runtimeRefusal = unknownIosRuntimeRefusal(runtime, runtimes);
@@ -263,10 +264,7 @@ export function ownedSimFailure(error: unknown): { code: string; message: string
   return {
     code: 'STIM_NO_DEVICE',
     message: `Could not ensure an owned iOS simulator: ${(error as Error)?.message || error}`,
-    remedy:
-      error instanceof IosDeviceMismatchError
-        ? error.remedy
-        : 'Run `stim doctor` to check the simulator toolchain, then try again.',
+    remedy: error instanceof IosDeviceMismatchError ? error.remedy : simulatorToolchainRemedy(error),
   };
 }
 
@@ -307,7 +305,7 @@ export function podAction(
     return { install: true, reason: 'ios/Podfile exists but no pods are installed' };
   }
   if (prebuildRan && podState?.hasPodfile) {
-    return { install: true, reason: 'prebuild updated ios/ in place' };
+    return { install: true, reason: 'prebuild updated ios/' };
   }
   if (autolinkingChanged && podState?.hasPodfile) {
     return { install: true, reason: 'autolinked native modules changed since the last pod install' };

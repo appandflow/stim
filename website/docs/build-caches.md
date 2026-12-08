@@ -84,9 +84,14 @@ build.
 :::
 
 In an Expo project that gitignores `ios/` or `android/`, Stim regenerates the
-native directory in place when the app config changes. Delete the gitignored
-directory yourself after removing a config plugin, upgrading the Expo SDK or
-React Native, or renaming the app, then build once with `--no-build-cache`.
+native directory with `expo prebuild --clean` whenever it did not generate it
+from the current app config: after an app config change, the first time it
+sees a directory the project's own `expo prebuild` generated, and after an
+upgrade or a checkout move. Config plugins then never run twice over their own
+output. Stim keeps `ios/Pods`, `ios/Podfile.lock` and `android/local.properties`
+across that run, so `pod install` reuses the installed pods. Hand edits under
+the gitignored directory are lost; keep them in the app config or a config
+plugin.
 
 ## Build optimizations {/* #build-optimizations */}
 

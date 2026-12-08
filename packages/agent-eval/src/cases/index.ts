@@ -8,6 +8,7 @@ import { freeDisk } from './free-disk.ts';
 import { gcDeletedSimulator } from './gc-deleted-simulator.ts';
 import { hookWorktreeCleanup } from './hook-worktree-cleanup.ts';
 import { lowDisk } from './low-disk.ts';
+import { godotProject } from './godot-project.ts';
 import { macosFirstRun } from './macos-first-run.ts';
 import { ownDevice } from './own-device.ts';
 import { refusal } from './refusal.ts';
@@ -16,6 +17,7 @@ import { removeWorktree } from './remove-worktree.ts';
 import { runtimeError } from './runtime-error.ts';
 import { shareActivation } from './share-activation.ts';
 import { shareLink } from './share-link.ts';
+import { sharedStimd } from './shared-stimd.ts';
 import { teamSimulator } from './team-simulator.ts';
 import { verifyAndStop } from './verify-and-stop.ts';
 import { webDrive } from './web-drive.ts';
@@ -40,7 +42,9 @@ export const CASES: EvalCase[] = [
   teamSimulator,
   remoteMachineInvalid,
   macosFirstRun,
+  godotProject,
   cacheMiss,
   gcDeletedSimulator,
+  sharedStimd,
   ...WEBSITE_CASES,
 ];

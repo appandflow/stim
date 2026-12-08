@@ -22,6 +22,7 @@ export function nativeXcodeMetadataDirectories(selection: NativeXcodeSelection):
 }
 
 export function nativeXcodeHasPackages(selection: NativeXcodeSelection): boolean {
+  if (selection.workspacePackages) return true;
   return selection.projects.some((project) =>
     [...project.objects.values()].some(
       (entry) =>

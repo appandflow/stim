@@ -94,7 +94,11 @@ describe('incremental tailing', () => {
 test('a page load windows the web page records, and a native launch windows everything else', () => {
   writeLog('build-ios.ndjson', [{ ts: 1, src: 'build', level: 'info', marker: true, platform: 'ios' }]);
   writeLog('client.ndjson', [{ ts: 2, src: 'client', level: 'error', msg: 'app threw' }]);
-  writeLog('device.ndjson', [{ ts: 2, src: 'device', level: 'fatal', event: 'native_crash', msg: 'app crashed' }]);
+  writeLog('device.ndjson', [
+    { ts: 2, src: 'device', level: 'fatal', event: 'native_crash', msg: 'app crashed' },
+    { ts: 2, src: 'device', level: 'error', msg: 'system noise' },
+    { ts: 2, src: 'device', level: 'error', event: 'app_error', msg: 'plugin renderer threw' },
+  ]);
   writeLog('web.ndjson', [
     { ts: 3, src: 'device', platform: 'web', level: 'info', event: 'web_navigation', marker: true },
     { ts: 4, src: 'device', platform: 'web', level: 'error', msg: 'earlier load failed' },
@@ -104,7 +108,13 @@ test('a page load windows the web page records, and a native launch windows ever
     { ts: 7, src: 'client', platform: 'web', level: 'error', msg: 'page threw' },
   ]);
   const errors = () => queryLogs({ dir, errorsOnly: true }).map((record) => record.msg);
-  expect(errors()).toEqual(['app threw', 'app crashed', 'load failed in the same millisecond', 'page threw']);
+  expect(errors()).toEqual([
+    'app threw',
+    'app crashed',
+    'plugin renderer threw',
+    'load failed in the same millisecond',
+    'page threw',
+  ]);
 
   writeLog('build-ios.ndjson', [{ ts: 8, src: 'build', level: 'info', marker: true, platform: 'ios' }]);
   expect(errors()).toEqual(['load failed in the same millisecond', 'page threw']);
