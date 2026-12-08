@@ -145,7 +145,7 @@ async function ask<M extends ShareMethod>(
   return failure(
     'STIM_SHARE_REFUSED',
     answer.error.message,
-    'Fix what the message names, then run stim share again. `stim guide share` explains the requirements.',
+    'Fix what the message names, then run stim share again. `stim guide share needs` explains the requirements.',
   );
 }
 

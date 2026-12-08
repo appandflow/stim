@@ -1442,6 +1442,22 @@ async function runStimdInner(
     gcRequests.size > 0 ||
     listBuildSlots().some((slot) => slot.alive && slot.client !== null) ||
     (net.running() !== null && readHostedSessions().some(hostedNativeWork));
+  const pinnedBy = (): string[] => {
+    const devServers = metroRootsEndingWithStimd();
+    const why = [
+      ...(backgroundFailure ? ['a background failure'] : []),
+      ...(cleanups.pending() ? ['a pending cleanup'] : []),
+      ...(metroCleanupPending() ? ['a pending dev server cleanup'] : []),
+      ...(devServers.length > 0 ? [`dev servers in ${devServers.join(', ')}`] : []),
+      ...[...ops].filter(([, state]) => state === 'pinned').map(([socket]) => opCommands.get(socket) ?? 'a command'),
+      ...(gcRequests.size > 0 ? [gcRequests.size === 1 ? 'a gc request' : `${gcRequests.size} gc requests`] : []),
+    ];
+    if (why.length > 0) return why;
+    const offloaded = listBuildSlots()
+      .filter((slot) => slot.alive && slot.client !== null)
+      .map((slot) => `an offloaded build for ${slot.client}`);
+    return offloaded.length > 0 ? offloaded : ['hosted native work'];
+  };
   const failBackground = (error: unknown, why: string) => {
     backgroundFailure = error;
     if (attached === undefined) recordBoot(why, error);
@@ -1504,7 +1520,12 @@ async function runStimdInner(
     if (!follower || switchedTo || closing) return;
     let next: Awaited<ReturnType<typeof follower.check>>;
     try {
-      follower.record(pinned(), [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()]);
+      const isPinned = pinned();
+      follower.record(
+        isPinned,
+        [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()],
+        isPinned ? pinnedBy() : [],
+      );
       next = await follower.check(pinned);
     } catch (error) {
       log('warn', 'engine_check_failed', error instanceof Error ? error.message : String(error));
@@ -1959,7 +1980,7 @@ async function runStimdInner(
           ops.set(socket, 'pinned');
           opControllers.set(socket, new AbortController());
           opCommands.set(socket, typeof message.command === 'string' ? message.command : 'a command');
-          void (follower?.admit() ?? Promise.resolve(null))
+          void (follower?.admit(pinnedBy()) ?? Promise.resolve(null))
             .catch((error: unknown) => {
               log('warn', 'engine_admit_failed', error instanceof Error ? error.message : String(error));
               return null;
