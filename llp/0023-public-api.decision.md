@@ -773,7 +773,11 @@ because stimd writes the device log with no plugin code loaded.
   whose message matches one is written with `event: "app_error"` and the
   declared level. A manifest edit applies to the next stream stimd opens.
   The streams of simulators, emulators and Android devices are tagged; the
-  console of a physical iPhone and a hosted device's log are not.
+  console of a physical iPhone and a hosted device's log are not. A pattern
+  is tested on the first 1024 characters of a message, in the logs worker
+  every workspace shares, with no deadline: Stim trusts a plugin it loads,
+  and a pattern with a nested quantifier can stall every workspace's device
+  log, so the plugin's author keeps patterns linear.
 - `stim logs --errors` includes these records, as it includes native crashes.
   Other device error-level lines stay out.
 - A verified plugin launch prints each `app_error` record of the launch, leaves

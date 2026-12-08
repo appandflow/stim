@@ -632,7 +632,9 @@ are app errors, for a runtime that reports errors only to the console:
 ```
 
 - `patterns` holds 1 to 8 JavaScript regular expressions of at most 256
-  characters, matched against each device log message. `level` is `"error"`
+  characters, matched against the first 1024 characters of each device log
+  message. Stim tests them on every line, so keep them linear: a nested
+  quantifier such as `(a+)+` can stall device logs. `level` is `"error"`
   (the default) or `"fatal"`.
 - A matching line is recorded with `event: "app_error"`, so `stim logs
 --errors` shows it, and a verified launch prints it and ends in a warning.

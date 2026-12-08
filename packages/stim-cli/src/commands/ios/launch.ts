@@ -229,7 +229,7 @@ async function verifyIosProcessRun({
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${configuration}: no bundle fetch to observe)`,
     );
-    return reportLaunchErrors(appErrorRecords(logsDir, launchedAt, slot), note, root)
+    return reportLaunchErrors(appErrorRecords(logsDir, 'ios', launchedAt, slot), note, root)
       ? { state: true, warning: 'app errors detected; inspect the error above' }
       : { state: true };
   }

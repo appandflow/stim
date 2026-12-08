@@ -198,7 +198,9 @@ export interface ProjectPluginManifest {
 export interface ProjectPluginDeviceLogErrors {
   /**
    * 1 to 8 JavaScript regular expressions, each at most 256 characters, compiled with no flags. A line is an app error
-   * when one of them matches somewhere in its message.
+   * when one of them matches somewhere in the first 1024 characters of its message. Stim's daemon tests them on every
+   * line of the device log in a worker every workspace shares, so a pattern must match in linear time: a nested
+   * quantifier such as `(a+)+` can stall device logs for every workspace.
    */
   patterns: readonly string[];
   /** The level Stim records a matching line at. Default: `error`. */

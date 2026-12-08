@@ -304,7 +304,7 @@ async function verifyAndroidProcessRun({
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${variant ?? 'debug'}: no bundle fetch to observe)`,
     );
-    const { lines } = launchErrorReport(appErrorRecords(logsDir, launchedAt, slot), root);
+    const { lines } = launchErrorReport(appErrorRecords(logsDir, 'android', launchedAt, slot), root);
     for (const line of lines) phase('launch', chalk.yellow(line));
     return lines.length ? { state: true, warning: 'app errors detected; inspect the error above' } : { state: true };
   }

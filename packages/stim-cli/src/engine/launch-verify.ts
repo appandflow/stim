@@ -833,11 +833,19 @@ export function readCollectorRecords(logsDir: string | undefined): NdjsonRecord[
 }
 
 // @ref LLP 0023#project-plugin-device-log-errors -- a process launch reports the app errors recorded since it started
-/** The device records of `slot` since `since` that a plugin's `deviceLogErrors` recorded as app errors. */
-export function appErrorRecords(logsDir: string | undefined, since: number, slot: string | undefined): NdjsonRecord[] {
+/** The device records of `platform` and `slot` since `since` that a plugin's `deviceLogErrors` recorded as app errors. */
+export function appErrorRecords(
+  logsDir: string | undefined,
+  platform: 'ios' | 'android',
+  since: number,
+  slot: string | undefined,
+): NdjsonRecord[] {
   return readCollectorRecords(logsDir).filter(
     (record) =>
-      record.event === 'app_error' && Number(record.ts) >= since && (record.slot ?? 'default') === (slot ?? 'default'),
+      record.event === 'app_error' &&
+      record.platform === platform &&
+      Number(record.ts) >= since &&
+      (record.slot ?? 'default') === (slot ?? 'default'),
   );
 }
 
