@@ -546,6 +546,7 @@ async function waitForEasBuild(
 }
 
 const EAS_RUNNING = ['new', 'in-queue', 'in-progress'];
+const EAS_LIST_LIMIT = 50;
 
 const ended = (pid: number, processToken: string) => {
   const status = inspectProcessIdentity({ pid, processToken });
@@ -557,7 +558,8 @@ const ended = (pid: number, processToken: string) => {
  * as after a crash or a SIGKILL, from any checkout of the project. An entry with a build ID is cancelled when EAS still
  * runs it, then dropped; a failed cancel prints the command to run. An entry whose `eas build` is still running is kept
  * for a later run. Otherwise its build is looked up by the entry key in the EAS build message among the running builds,
- * cancelled when found, and the entry dropped once every lookup succeeded. A failure leaves the entry for a later run.
+ * listed once per sweep after every submit's state is read, cancelled when found, and the entry dropped when it was found
+ * or the complete list lacks it. A failure leaves the entry for a later run.
  */
 async function cancelOrphanedEasBuilds(
   found: EasLookup,
@@ -572,12 +574,21 @@ async function cancelOrphanedEasBuilds(
     (claim) =>
       claim.easProjectId === found.projectId && claim.platform === platform && ended(claim.ownerPid, claim.ownerToken),
   );
+  const submitted = new Set(
+    orphans
+      .filter(
+        (claim) =>
+          !claim.buildId &&
+          (claim.submitPid === null || claim.submitToken === null || ended(claim.submitPid, claim.submitToken)),
+      )
+      .map((claim) => claim.key),
+  );
   const drop = (key: string) => changeEasBuildLedger(ledgerRoot, (claims) => claims.delete(key));
   const cancel = async (id: string) => {
     note(`eas   cancelling EAS build ${id}, which a Stim run that has ended started`);
     await found.runDetached(['build:cancel', id]);
   };
-  let running: JsonObject[] | null = null;
+  let running: { builds: JsonObject[]; complete: boolean } | 'failed' | null = null;
   for (const claim of orphans) {
     try {
       const id = claim.buildId;
@@ -585,37 +596,48 @@ async function cancelOrphanedEasBuilds(
         try {
           const view = object(await found.run(['build:view', id], 60_000, false));
           if (EAS_RUNNING.includes(String(view.status).toLowerCase().replaceAll('_', '-'))) await cancel(id);
-        } catch (error) {
+        } catch {
           throwIfCancelled(signal, 'EAS build');
           note(
-            `eas   could not cancel EAS build ${id}, which a Stim run that has ended started (${error instanceof Error ? error.message : String(error)}); run npx eas-cli build:cancel ${id} if it still runs`,
+            `eas   could not cancel EAS build ${id}, which a Stim run that has ended started; run npx eas-cli build:cancel ${id} if it still runs`,
           );
         }
         await drop(claim.key);
         continue;
       }
-      if (claim.submitPid !== null && claim.submitToken !== null && !ended(claim.submitPid, claim.submitToken)) {
+      if (!submitted.has(claim.key)) {
         note(
           `eas   eas build ${claim.submitPid} of a Stim run that has ended is still running; a later EAS Build fallback run cancels the build it starts`,
         );
         continue;
       }
-      if (!running) {
-        const listed: JsonObject[] = [];
+      if (running === null) {
+        running = 'failed';
+        const builds: JsonObject[] = [];
+        let complete = true;
         for (const status of EAS_RUNNING) {
-          const list = await found.run(['build:list', '--platform', platform, '--status', status, '--limit', '50']);
+          const list = await found.run([
+            'build:list',
+            '--platform',
+            platform,
+            '--status',
+            status,
+            '--limit',
+            String(EAS_LIST_LIMIT),
+          ]);
           if (!Array.isArray(list)) throw new Error(`eas build:list --status ${status} printed no list`);
-          listed.push(...list.map(object));
+          complete &&= list.length < EAS_LIST_LIMIT;
+          builds.push(...list.map(object));
         }
-        running = listed;
+        running = { builds, complete };
       }
-      for (const build of running) if (String(build.message).includes(`(${claim.key})`)) await cancel(String(build.id));
-      await drop(claim.key);
-    } catch (error) {
+      if (running === 'failed') continue;
+      const matches = running.builds.filter((build) => String(build.message).includes(`(${claim.key})`));
+      for (const build of matches) await cancel(String(build.id));
+      if (matches.length > 0 || running.complete) await drop(claim.key);
+    } catch {
       throwIfCancelled(signal, 'EAS build');
-      note(
-        `eas   could not settle EAS build entry ${claim.key} that a stopped run left: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      note(`eas   could not settle EAS build entry ${claim.key} that a stopped run left; a later fallback run retries`);
     }
   }
 }

@@ -166,8 +166,9 @@ fallback run of the same EAS project and platform, from any checkout, settles
 the entries whose owner is gone: it cancels a build with a recorded ID if EAS
 still runs it and drops the entry, printing the cancel command when that
 fails; it keeps an entry whose `eas build` still runs; otherwise it looks for
-the key among the running builds' messages, cancels what it finds, and drops
-the entry once every lookup succeeded. This covers a crash, a SIGKILL, or a
+the key among the running builds' messages, listed once per sweep after it has
+read every submit's state, cancels what it finds, and drops the entry when it
+found the build or the list was complete. This covers a crash, a SIGKILL, or a
 supervisor that kills Stim's process group while the submit, which runs in its
 own session, keeps uploading. The fallback reads the build ID from `eas build`'s
 stdout pipe, so a submit that outlives Stim cannot report its ID; the key in the
