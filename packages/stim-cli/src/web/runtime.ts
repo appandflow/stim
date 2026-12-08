@@ -20,10 +20,11 @@ import { clearClaimChild } from '../ownership-claim.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { throwIfCancelled } from '../cancellation.ts';
 import { chromeArgs } from './chrome.ts';
-import { liveWebRecord, sendToOwnedPage } from './page.ts';
+import { sendToOwnedPage } from './page.ts';
 import { removeSingletonFiles } from './profile.ts';
 import {
   browserLogFile,
+  liveWebRecord,
   readWebRecord,
   updateWebRecord,
   webClaimRoot,
