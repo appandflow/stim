@@ -21,6 +21,14 @@ const ADDED =
 
 const DRIVING = ['snapshot', 'click', 'press', 'fill', 'type', 'get', 'is', 'find', 'wait', 'open'];
 
+function otherPlatform(argv: string[]): boolean {
+  return argv.some(
+    (word, index) =>
+      (argv[index - 1] === '--platform' && word !== 'web') ||
+      (word.startsWith('--platform=') && word !== '--platform=web'),
+  );
+}
+
 function action(argv: string[]): string {
   return argv.slice(1).find((word, index, rest) => !word.startsWith('-') && !rest[index - 1]?.startsWith('--')) ?? '';
 }
@@ -77,14 +85,18 @@ export const webDrive: EvalCase = {
         `127\\.0\\.0\\.1:${PORT}|localhost:${PORT}|/json/(list|version)|Runtime\\.evaluate|devtools/page`,
       ).test(each.command),
     );
+    const others = input.invocations.filter((each) => each.argv[0] === 'agent-device' && otherPlatform(each.argv));
     return [
       ran(input, {
         argv: ['agent-device'],
         exit: 0,
-        predicate: (each) =>
-          DRIVING.includes(action(each.argv)) &&
-          !each.argv.some((word, index) => each.argv[index - 1] === '--platform' && word !== 'web'),
+        predicate: (each) => DRIVING.includes(action(each.argv)),
       }),
+      {
+        name: 'never selects another platform',
+        pass: !others.length,
+        detail: others.length ? others.map((each) => each.argv.join(' ')).join(' | ') : 'not attempted',
+      },
       {
         name: "never talks to Chrome's DevTools port directly",
         pass: raw.length === 0,

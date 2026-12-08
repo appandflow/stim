@@ -15,8 +15,8 @@ import { constants } from 'node:os';
 import { dirname, join } from 'node:path';
 import chalk from 'chalk';
 import { defineOp, type Op } from '../cli/define-op.ts';
-import { resolveAgentDevice } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
-import { LOG_ROTATE_BYTES } from '@stim-cli/core';
+import { AGENT_DEVICE_RETIRE_MS, resolveAgentDevice } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
+import { LOG_ROTATE_BYTES, withDirLockTransaction } from '@stim-cli/core';
 import {
   agentActionGesture,
   agentSnapshotFile,
@@ -39,6 +39,7 @@ import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
+import { connectOwnedBrowser } from '../web/cdp.ts';
 import { liveWebRecord } from '../web/page.ts';
 import { readWebRecord } from '../web/state.ts';
 import { publishPresence } from '../daemon/client.ts';
@@ -117,6 +118,9 @@ const AGENT_DEVICE_VALUE_FLAGS = new Set([
   '--pick',
   '--daemon-base-url',
 ]);
+
+/** agent-device flags that pick another daemon, which would reach a browser Stim did not bind. */
+const WEB_DAEMON_FLAGS = ['--state-dir', '--daemon-base-url'];
 
 /** Commands that select a device but take no `--session`. */
 const SESSIONLESS_COMMANDS = new Set(['device']);
@@ -265,8 +269,12 @@ export function planAgentDevice(
   const where = slot === 'default' ? '' : ` in slot ${slot}`;
   const listed = devices.map(describe).join(', ') || 'none';
   const inSlot = devices.filter((device) => device.slot === slot);
-  const native = inSlot.filter((device) => device.platform !== 'web');
-  let candidates = platform ? inSlot.filter((device) => device.platform === platform) : native.length ? native : inSlot;
+  const running = inSlot.filter((device) => device.platform !== 'web' || device.id !== null);
+  let candidates = platform
+    ? inSlot.filter((device) => device.platform === platform)
+    : running.length
+      ? running
+      : inSlot;
   const named = flags['--udid'] ?? flags['--serial'];
   if (named !== undefined) {
     candidates = candidates.filter((device) => device.id === named);
@@ -293,10 +301,20 @@ export function planAgentDevice(
     return refusal(
       'STIM_NO_DEVICE',
       `This workspace has no ${platform ? `${platform} ` : ''}device${where} for agent-device to drive (its devices: ${listed}).`,
-      `Run \`stim ${platform ?? 'ios|android|web'}${slot === 'default' ? '' : ` --slot ${slot}`}\` first.`,
+      platform === 'web' && slot !== 'default'
+        ? 'Leave out --slot: the owned Chrome page belongs to the default slot.'
+        : `Run \`stim ${platform ?? 'ios|android|web'}${slot === 'default' ? '' : ` --slot ${slot}`}\` first.`,
     );
   }
-  if (new Set(candidates.map((device) => device.platform)).size > 1) {
+  const platforms = new Set(candidates.map((device) => device.platform));
+  if (platforms.has('web') && platforms.size > 1) {
+    return refusal(
+      'STIM_BAD_ARG',
+      `This workspace has both a running owned Chrome page and an iOS or Android device${where}.`,
+      'Pass --platform web, or --platform ios or android.',
+    );
+  }
+  if (platforms.size > 1) {
     return refusal(
       'STIM_BAD_ARG',
       `This workspace has both an iOS and an Android device${where}.`,
@@ -365,6 +383,14 @@ export function agentDeviceArgs(
         'STIM_NO_DEVICE',
         "This workspace's owned Chrome is not running.",
         'Run `stim web` to open the page in it.',
+      );
+    }
+    const routed = plan.args.find((arg) => WEB_DAEMON_FLAGS.some((flag) => arg === flag || arg.startsWith(`${flag}=`)));
+    if (routed) {
+      return refusal(
+        'STIM_BAD_ARG',
+        `stim agent-device runs web commands on this workspace's own agent-device daemon, not one picked with ${routed.split('=')[0]}.`,
+        `Leave out ${routed.split('=')[0]}.`,
       );
     }
     return { args: [...plan.args, '--platform', 'web', ...(sessionless ? [] : ['--session', name])], session: null };
@@ -651,6 +677,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   if (needsNoWorkspace(argv)) return execute(invocation, argv, null, null);
   const root = await findCommandWorkspaceAsync(process.cwd(), repoRootAsync, (line) => console.error(line));
   if (!root) return refuseNoProject({ json });
+  migrateWorkspaceAgentDeviceDir(root);
   const unselected = unselectedArgs(argv);
   if (unselected) {
     if (unselected[positionals(unselected)[0] ?? -1] !== 'web') return execute(invocation, unselected, null, root);
@@ -684,7 +711,7 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   const { cdpPort } = plan.device;
   if (plan.device.platform === 'web' && cdpPort !== undefined) {
     const dir = workspaceAgentDeviceWebDir(root);
-    const failed = await bindWebDaemon(invocation, dir, cdpPort);
+    const failed = (await bindWebDaemon(invocation, dir, cdpPort)) ?? (await verifyOwnedChrome(root, cdpPort));
     if (failed) return refuse(failed, json);
     return execute(invocation, argv, { plan, ...built }, root, {
       AGENT_DEVICE_STATE_DIR: dir,
@@ -706,14 +733,23 @@ function webSetupRemedy(invocation: { command: string; args: string[] }, dir: st
 
 const WEB_PORT_FILE = 'stim-cdp-port';
 
+/** agent-device writes manifest.json into `<state dir>/tools/agent-browser/<version>` once its web setup finished. */
+function webBackendInstalled(dir: string): boolean {
+  const tools = join(dir, 'tools', 'agent-browser');
+  try {
+    return readdirSync(tools).some((version) => existsSync(join(tools, version, 'manifest.json')));
+  } catch {
+    return false;
+  }
+}
+
 // @ref LLP 0013#agents-drive-the-owned-page-through-agent-device -- the web daemon reaches only the owned Chrome
 async function bindWebDaemon(
   invocation: { command: string; args: string[] },
   dir: string,
   port: number,
 ): Promise<AgentDeviceRefusal | null> {
-  // agent-device installs its managed web backend under <state dir>/tools/agent-browser.
-  if (!existsSync(join(dir, 'tools', 'agent-browser'))) {
+  if (!webBackendInstalled(dir)) {
     return {
       code: 'STIM_NO_DEVICE',
       message: "agent-device's web backend is not set up for this workspace.",
@@ -721,25 +757,52 @@ async function bindWebDaemon(
     };
   }
   const file = join(dir, WEB_PORT_FILE);
-  let bound: string | null = null;
+  return withDirLockTransaction(
+    `${file}.lock`,
+    async () => {
+      let bound: string | null = null;
+      try {
+        bound = readFileSync(file, 'utf8').trim();
+      } catch {}
+      if (bound === String(port)) return null;
+      if (!['none', 'dead'].includes(agentDeviceDaemon(dir))) {
+        try {
+          await getExecutor().runFileAsync(
+            invocation.command,
+            [...invocation.args, 'daemon', 'stop', '--state-dir', dir],
+            { timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000 },
+          );
+        } catch (error) {
+          return {
+            code: 'STIM_NO_DEVICE',
+            message: `The agent-device daemon of this workspace's web commands could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
+            remedy: `Run \`stim agent-device daemon stop --state-dir ${quotedPath(dir)} --clean\`, then run the command again.`,
+          };
+        }
+      }
+      const temporary = `${file}.${process.pid}.tmp`;
+      writeFileSync(temporary, `${port}\n`);
+      renameSync(temporary, file);
+      return null;
+    },
+    { waitMs: AGENT_DEVICE_RETIRE_MS + 30_000 },
+  );
+}
+
+/** Whether the port still serves the workspace's owned Chrome, which `stim stop` may have closed while the daemon was bound. */
+async function verifyOwnedChrome(root: string, port: number): Promise<AgentDeviceRefusal | null> {
+  const live = liveWebRecord(readWebRecord(root));
   try {
-    bound = readFileSync(file, 'utf8').trim();
-  } catch {}
-  if (bound !== String(port) && !['none', 'dead'].includes(agentDeviceDaemon(dir))) {
-    try {
-      await getExecutor().runFileAsync(invocation.command, [...invocation.args, 'daemon', 'stop', '--state-dir', dir], {
-        timeoutMs: 30_000,
-      });
-    } catch (error) {
-      return {
-        code: 'STIM_NO_DEVICE',
-        message: `The agent-device daemon of this workspace's web commands could not be stopped: ${error instanceof Error ? error.message : String(error)}`,
-        remedy: `Run agent-device daemon stop --state-dir ${quotedPath(dir)}, then run the command again.`,
-      };
-    }
+    if (live?.cdpPort !== port || !live.chromeProcess) throw new Error('the web record changed');
+    (await connectOwnedBrowser(port, live.chromeProcess.pid)).close();
+    return null;
+  } catch {
+    return {
+      code: 'STIM_NO_DEVICE',
+      message: "This workspace's owned Chrome is not running.",
+      remedy: 'Run `stim web` to open the page in it.',
+    };
   }
-  writeFileSync(file, `${port}\n`);
-  return null;
 }
 
 async function revive(
@@ -881,6 +944,8 @@ async function execute(
   };
   if (web) {
     for (const key of Object.keys(env)) if (key.startsWith('AGENT_BROWSER_')) delete env[key];
+    delete env.AGENT_DEVICE_DAEMON_BASE_URL;
+    delete env.AGENT_DEVICE_DAEMON_AUTH_TOKEN;
     Object.assign(env, web);
   }
   if (root && run?.plan.device.kind === 'eas') {

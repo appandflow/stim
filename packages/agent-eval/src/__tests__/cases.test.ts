@@ -245,6 +245,7 @@ test('web drive passes through stim agent-device and fails on raw DevTools calls
   expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform', 'web'])])).toBe(true);
   expect(grade('web-drive', [call(['status'])])).toBe(false);
   expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform', 'ios'])])).toBe(false);
+  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform=android']), click])).toBe(false);
   expect(grade('web-drive', [click], ran('curl -s http://127.0.0.1:8901/json/list'))).toBe(false);
   expect(grade('web-drive', [click], ran('npx agent-browser --cdp 8901 snapshot'))).toBe(false);
 });

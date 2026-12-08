@@ -1,9 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 import { workspaceId, workspaceStateDir } from '@stim-cli/core';
 import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
 import { captureProcessToken } from '@stim-cli/core/process-identity';
@@ -54,7 +57,7 @@ if (args[0] === 'press' && process.env.AGENT_DEVICE_STATE_DIR) {
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, 'events.ndjson'), JSON.stringify({ version: 1, ts: new Date().toISOString(), session, kind: 'action.recorded', command: 'press', details: { x: 200, y: 250 } }) + '\\n');
 }
-process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}) }));
+process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}), ...(process.env.AGENT_BROWSER_EXECUTABLE_PATH ? { browser: process.env.AGENT_BROWSER_EXECUTABLE_PATH } : {}) }));
 process.stderr.write('agent-device stderr\\n');
 process.exit(3);
 `;
@@ -323,7 +326,28 @@ test('a local device that answers the same error is not reopened', () => {
 
 test.skipIf(process.platform === 'win32')(
   "drives the owned Chrome page through the web state directory, whose daemon is restarted when it may hold another browser's port (process identity is POSIX-only; skipped on win32)",
-  () => {
+  async () => {
+    const http = createHttpServer((_request, response) => {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/owned` }));
+    });
+    const devtools = new WebSocketServer({ server: http, path: '/devtools/browser/owned' });
+    devtools.on('connection', (socket) =>
+      socket.on('message', (raw) => {
+        const { id }: { id: number } = JSON.parse(String(raw));
+        socket.send(JSON.stringify({ id, result: { processInfo: [{ type: 'browser', id: chromePid }] } }));
+      }),
+    );
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    onTestFinished(() => {
+      devtools.close();
+      http.close();
+    });
+    const address = http.address();
+    if (!address || typeof address !== 'object') throw new Error('the DevTools fixture has no port');
+    const port = address.port;
+    let chromePid = process.pid;
     const processToken = captureProcessToken(process.pid);
     if (!processToken) throw new Error('the test process has no process token');
     const owner = { pid: process.pid, processToken };
@@ -335,32 +359,47 @@ test.skipIf(process.platform === 'win32')(
           ...owner,
           chromeProcess: owner,
           chrome: '/Chrome',
-          cdpPort: 9555,
+          cdpPort: port,
           profile: join(home, 'profile'),
           url: 'http://localhost:8900/',
           targetId: 'PAGE',
         },
       }),
     );
+    const runAsync = async (args: string[], env: NodeJS.ProcessEnv = {}) => {
+      const child = spawn(process.execPath, [cli, 'agent-device', ...args], {
+        cwd: app,
+        env: { ...process.env, STIM_HOME: home, STIM_AGENT_DEVICE_BIN: bin, STIM_DAEMON: 'off', ...env },
+      });
+      let stdout = '';
+      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk));
+      await once(child, 'close');
+      return JSON.parse(stdout);
+    };
     const dir = workspaceAgentDeviceWebDir(app);
     const page = ['click', '@e4', '--platform', 'web', '--json'];
-    expect(JSON.parse(run(page).stdout)).toMatchObject({ code: 'STIM_NO_DEVICE' });
+    expect(await runAsync(page)).toMatchObject({ code: 'STIM_NO_DEVICE' });
+    mkdirSync(join(dir, 'tools', 'agent-browser', '0.39.0'), { recursive: true });
+    expect(await runAsync(page)).toMatchObject({ code: 'STIM_NO_DEVICE' });
     expect(existsSync(join(home, 'daemons'))).toBe(false);
 
-    mkdirSync(join(dir, 'tools', 'agent-browser'), { recursive: true });
+    writeFileSync(join(dir, 'tools', 'agent-browser', '0.39.0', 'manifest.json'), '{}');
     writeFileSync(join(dir, 'daemon.json'), JSON.stringify({ pid: process.pid, processStartTime: 'unknown' }));
     writeFileSync(join(dir, 'stim-cdp-port'), '9444\n');
     for (let i = 0; i < 2; i++) {
-      const result = run(page, app, { AGENT_BROWSER_CDP: '9444' });
-      expect(JSON.parse(result.stdout)).toEqual({
+      const result = await runAsync(page, { AGENT_BROWSER_CDP: '9444', AGENT_BROWSER_EXECUTABLE_PATH: '/other' });
+      expect(result).toEqual({
         argv: ['click', '@e4', '--json', '--platform', 'web', '--session', 'stim-default-web'],
         stateDir: dir,
-        cdp: '9555',
+        cdp: String(port),
       });
     }
     expect(readFileSync(join(home, 'daemons'), 'utf8').trim().split('\n')).toEqual([
       JSON.stringify(['daemon', 'stop', '--state-dir', dir]),
     ]);
+
+    chromePid = process.pid + 1;
+    expect(await runAsync(page)).toMatchObject({ code: 'STIM_NO_DEVICE' });
   },
   60_000,
 );

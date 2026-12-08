@@ -182,8 +182,11 @@ environment, fixed when the daemon starts, so Stim records the port it started
 the daemon for and stops a daemon recorded for another port, or for none,
 before the command. A daemon kept from an earlier Chrome would otherwise reach
 whatever browser now holds that port, another workspace's included, or launch
-a browser Stim does not own. Workspace removal stops that daemon with the
-others.
+a browser Stim does not own. Before each command Stim checks that the port is
+still served by the recorded Chrome process, and it refuses `--state-dir` and
+`--daemon-base-url`, which would pick a daemon it did not bind. A running page
+beside an iOS or Android device needs `--platform`, as iOS beside Android
+does. Workspace removal stops that daemon with the others.
 
 Maintainer decision: "A", 2026-12-08, choosing: Route `stim agent-device` to the web target, using agent-device's web support, so iOS, Android and web share one command set.
 

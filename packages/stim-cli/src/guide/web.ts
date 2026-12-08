@@ -168,8 +168,8 @@ on a simulator or emulator; never talk to the DevTools port by hand:
   stim agent-device click 'label="Add"' --settle
   stim agent-device get text 'text="1 remaining"'
 
-The page is the target by default when the workspace has no iOS or Android
-device; otherwise pass --platform web. Stim attaches agent-device's web
+Pass --platform web when the workspace also has an iOS or Android device;
+with neither, the page is the target. Stim attaches agent-device's web
 support to the owned Chrome through its DevTools port, in a state directory of
 its own (agent-device.noindex/web), so agent-device never starts a browser.
 Refs go stale after an action: act by label or text, or snapshot again.
