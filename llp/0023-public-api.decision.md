@@ -404,10 +404,17 @@ release like the other two.
   ([LLP 0014](./0014-native-builds.decision.md#use-fixed-invocations)). It
   builds no `release`, since `stim macos` has no configuration selector. The
   build is not cached, since only a module's cache plan keys a plugin build,
-  and never offloaded, and a `--remote` or `macos.remote` of
-  `remote-only` or a machine name refuses; `auto` and `remote` launch here,
-  or refuse when `remote.devicePoolDisabled` excludes `local`, and `--remote
-local` still launches. The plugin that serves the folder builds macOS when
+  and never offloaded. `--remote` and `macos.remote` place the app like a
+  Swift package's: a hosted launch sends the bundle built here to the remote
+  Mac, which checks, re-signs and launches it as it does any client app
+  ([LLP 0010](./0010-hosted-devices.decision.md)), so the plugin needs nothing
+  on that Mac ([#7040](https://github.com/appandflow/stim/issues/7040)). The
+  host re-signs it ad hoc like any hosted app, so the hosted copy runs without
+  the export's entitlements and hardened runtime; `--remote local` runs it with
+  them. Keeping the hardened runtime without the entitlements would stop a
+  Godot export that loads a GDExtension or runs .NET, and the sandbox and
+  runtime restrict only the client's own code, which LLP 0010 already lets the
+  host run unsandboxed. This is a choice of the pull request for #7040. The plugin that serves the folder builds macOS when
   it declares a macOS target, and a Swift package in the same root keeps its own macOS build. The
   macOS-only manifest needs no `module`. An optional `targets.macos.resources`
   names at most 4 plain file names whose text, at most 4096 characters with
@@ -761,7 +768,7 @@ cache, through the same lifecycle: lookup, build, the check after the build,
 store, and the miss explanation.
 
 - A plugin's own declared inputs are never the whole key. Stim adds a schema
-  tag for plugin keys (`stim-plugin-cache-v1`), the plugin's package, version
+  tag for plugin keys (`stim-plugin-cache-v1` on iOS, `stim-plugin-cache-v2` on Android), the plugin's package, version
   and lockfile integrity from its install record, the project type id, the
   build's own selectors, the toolchain rows (on iOS the Xcode, SDK, Swift,
   clang and developer folder identity of the native Xcode build; on Android

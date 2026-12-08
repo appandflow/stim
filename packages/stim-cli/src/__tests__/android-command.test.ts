@@ -2614,6 +2614,12 @@ describe('the applicationId comes from the built APK', () => {
     expect(h.calls.launch[0]?.packageName).toBe('io.tlon.groups');
   });
 
+  test('a project with no iOS bundle id keeps the one an iOS run recorded', async () => {
+    upsertProject(root, { bundleId: 'com.example.ios' });
+    expect((await harness().run()).ok).toBe(true);
+    expect(getProject(root)?.bundleId).toBe('com.example.ios');
+  });
+
   test('an unreadable APK falls back to project detection', async () => {
     const h = harness();
     const result = await h.run();

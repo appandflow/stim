@@ -575,7 +575,7 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
     let environment = ["STIM_HOME": "/tmp/stim-test", "PATH": "/does-not-exist"]
     let reader = MachineAccessReader(environment: Task { environment }) { (client, "/tmp/stim-test") }
     let ticket = explicitTicket ? String(repeating: "A", count: 43) : nil
-    let task = Task { try await reader.report(cwd: "/selected", ask: true, ticket: ticket) }
+    let task = Task { try await reader.report(cwd: "/selected", ask: true, ticket: ticket, fresh: true) }
     await settle()
     var params: [String: JSONValue] = ["cwd": .string("/selected")]
     if let ticket { params["ticket"] = .string(ticket) }
@@ -592,7 +592,7 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
     #expect(report.remoteMachines?.first?.state == .pending && report.deviceHosts?.first?.state == .approved)
     await settle()
     socket.answer("unsubscribe", .object([:]))
-    let failed = Task { try await reader.report(cwd: "/selected", ask: true) }
+    let failed = Task { try await reader.report(cwd: "/selected", ask: true, fresh: true) }
     await settle()
     socket.answer("desktop.machine-access.subscribe", .object(["subscription": .string("a2")]))
     if cancelBeforeFailure {
@@ -951,7 +951,7 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
       defer { returned = true }
       if action == "machine-access" {
         _ = try await MachineAccessReader(environment: Task { environment }) { (client, "/tmp/stim-test") }.report(
-          cwd: "/selected", ask: true)
+          cwd: "/selected", ask: true, fresh: true)
       } else if action == "run" {
         _ = try await runServerPlatform(
           StimCommand(["ios"], cwd: "/selected"), stimHome: StimHome.path(environment: environment),
@@ -1096,7 +1096,8 @@ private func bootstrapChallenge(_ key: DesktopBootstrapKey, nonce: String = Stri
     do {
       let connection = (client, reason == "home" ? "/another-home" : "/tmp/stim-test")
       if action == "machine-access" {
-        _ = try await MachineAccessReader(environment: Task { environment }) { connection }.report(cwd: "/selected", ask: true)
+        _ = try await MachineAccessReader(environment: Task { environment }) { connection }.report(
+          cwd: "/selected", ask: true, fresh: true)
       } else if action == "stop" {
         _ = try await runServerStop(
           StimCommand([action], cwd: "/selected"), stimHome: StimHome.path(environment: environment), connection: connection)

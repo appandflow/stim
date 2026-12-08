@@ -76,7 +76,7 @@ final class AddMachineModelTests: XCTestCase {
           read: { try await self.payload() },
           write: { _, _, _, _ in throw Failure.refused }),
         statsReader: StatsReader(environment: environment, server: { nil }),
-        machineAccess: { _, _ in try self.report() })
+        machineAccess: { _, _, _ in try self.report() })
     }
     var version = "1.21.0"
     var health: Tailnet.Health?
@@ -260,7 +260,7 @@ final class AddMachineModelTests: XCTestCase {
     let environment = Task { ["PATH": "/nonexistent", "STIM_HOME": home] }
     let reader = MachineAccessReader(environment: environment) { (client, home) }
     harness.readServer = (
-      doctor: { try await reader.report(cwd: $0, ask: false) },
+      doctor: { try await reader.report(cwd: $0, ask: false, fresh: true) },
       settings: { try await readServerSettings(stimHome: home, connection: (client, home), cwd: "/tmp") }
     )
     let model = harness.make()

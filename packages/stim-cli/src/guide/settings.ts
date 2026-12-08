@@ -149,9 +149,7 @@ they hold: this checkout's last build, then this checkout's dependency install
 or another checkout's build of the project; the order breaks ties.
 One run picks a machine with ios, android or macos --remote <machine> for the
 device or app and --remote-build <machine> for the build. A project plugin's
-macOS app always builds and runs here: auto and remote launch it here (or
-refuse with STIM_HOSTING_REFUSED when remote.devicePoolDisabled excludes
-local), and remote-only or a machine name refuse with STIM_BAD_ARG. Put the fastest machine first and set the order with
+macOS app always builds here, and --remote places the app like any other. Put the fastest machine first and set the order with
 one command; \`stim doctor\` prints it as \`placement order\` and gives each
 machine a \`priority\` in its JSON:
 
@@ -1639,6 +1637,10 @@ repository area. Native Gradle projects keep their existing home.
 When no installed Node fits the pin, the steps run on the worker's node
 and a deps-failed or prebuild-failed reason names the pin and that Node's
 version. A change of the pinned Node's major reinstalls the dependencies.
+A React Native or Expo build keeps the Node on this shell's PATH for its local
+steps. When an installed Node matches the app's pin, found the same way, and
+the PATH Node does not, it prints a build warning naming that Node before
+preparing or compiling here, and continues.
 
 Load per core is the 5-minute load average divided by the CPU count; a machine's
 native builds are its Stim runs in prebuild, pods or compile on that machine, not

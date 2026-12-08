@@ -181,8 +181,10 @@ export async function runHostedMacosApp(
     if (!architectures.includes(device.architecture))
       throw new Error('The app has no executable slice for the hosted Mac architecture.');
     const build = exec.runFile('xcrun', ['vtool', '-arch', device.architecture, '-show-build', executable], options);
-    const minimum = /^\s*minos\s+(\S+)\s*$/m.exec(build)?.[1];
-    if (!/^\s*platform\s+MACOS\s*$/m.test(build) || !minimum || newer(minimum, device.macosVersion))
+    // Apple's ld writes LC_VERSION_MIN_MACOSX, whose `version` is the minimum OS, for x86_64 slices that target macOS 10.13 and earlier, as Godot's export templates do.
+    const legacy = /^\s*cmd\s+LC_VERSION_MIN_MACOSX\s*$/m.test(build);
+    const minimum = (legacy ? /^\s*version\s+(\S+)\s*$/m : /^\s*minos\s+(\S+)\s*$/m).exec(build)?.[1];
+    if (!(legacy || /^\s*platform\s+MACOS\s*$/m.test(build)) || !minimum || newer(minimum, device.macosVersion))
       throw new Error('The executable platform or minimum OS is incompatible with the hosted Mac.');
     const bundleId = hostedMacosBundleId(record.bundleId, device.appSlot);
     exec.runFile('/usr/libexec/PlistBuddy', ['-c', `Set :CFBundleIdentifier ${bundleId}`, plistPath], options);

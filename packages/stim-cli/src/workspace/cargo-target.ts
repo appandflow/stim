@@ -816,6 +816,25 @@ interface DeleteOptions {
   signal?: AbortSignal;
 }
 
+const pluginOutputKept = (target: string, project: ProjectOutputs): string =>
+  `it is the ${basename(target)}/ of the ${project.name} project beside it, which the plugin ${project.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`;
+
+const ownedEntryKept = ({ name, entry }: { name: string; entry: string }): string =>
+  `it holds ${name}'s ${entry} but no ${name} app beside it, so it may be shared by ${name} apps`;
+
+/**
+ * Why `deleteCargoTarget` keeps `target` whole for who owns it, read without deleting anything: a plugin's declared
+ * output whose code Stim does not run, or an entry a project type owns with no such project beside it. Null otherwise.
+ */
+export async function ownerKeep(target: string): Promise<string | null> {
+  const rules = outputRules();
+  const owner = outputCleaner(dirname(target), basename(target), rules, await projectOutputMembers());
+  if ('kept' in owner) return pluginOutputKept(target, owner.kept);
+  if (owner.cleaner) return null;
+  const owned = ownedEntry(target, rules);
+  return owned ? ownedEntryKept(owned) : null;
+}
+
 // @ref LLP 0005#the-dormant-reduction-deletes-an-idle-target-whole -- in place under every profile's Cargo locks
 /**
  * Deletes everything in `target` the remover may delete, every top-level entry but a symbolic link and a `deploy/`
@@ -856,10 +875,7 @@ export async function deleteCargoTarget(
   if ('kept' in first) return keep(first.kept);
   if (first.used.length) return keep(`a process uses ${first.used[0]}`);
   // @ref LLP 0005#which-targets-stim-manages -- a plugin's declared output beside its project is kept whole, even when another plugin's cleaner also claims it
-  if ('kept' in owner)
-    return keep(
-      `it is the ${basename(target)}/ of the ${owner.kept.name} project beside it, which the plugin ${owner.kept.plugin} declares, and Stim deletes a plugin's output only through the plugin's code, which it does not load here`,
-    );
+  if ('kept' in owner) return keep(pluginOutputKept(target, owner.kept));
   if (cleaner) {
     const entries = entriesOf(target);
     if (!entries) return keep(`${target} cannot be listed`);
@@ -871,10 +887,7 @@ export async function deleteCargoTarget(
     return cleanThrough(cleaner, app, target, result, signal);
   }
   const owned = ownedEntry(target, rules);
-  if (owned)
-    return keep(
-      `it holds ${owned.name}'s ${owned.entry} but no ${owned.name} app beside it, so it may be shared by ${owned.name} apps`,
-    );
+  if (owned) return keep(ownedEntryKept(owned));
   const sizes = new Map<string, DirectorySize>();
   for (const name of names) sizes.set(name, await sizeOf(join(target, name), signal));
   let done: Awaited<ReturnType<typeof withCargoLocks<string[]>>>;
