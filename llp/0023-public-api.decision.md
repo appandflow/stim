@@ -585,11 +585,15 @@ its build path before Exact moves.
   every marker of a plugin in `known-plugins.ts` that no accepted entry turns
   on, the `STIM_NO_PROJECT` refusal and `stim doctor` name the plugin's
   package and print `stim plugin add <package>`. The folder otherwise stays an unknown
-  folder, as the design revision on #6599 (section 7) proposed. A native Xcode
-  or Gradle project found in such a folder or below it in the same repository,
-  such as the app's `ios/` or `android/`, reports no platforms and refuses
-  `ios`, `android` and the dev server the same way, unless a plugin serves a
-  folder between them.
+  folder, as the design revision on #6599 (section 7) proposed. A
+  `known-plugins.ts` row carries the plugin's `ownedDirs`. A native Xcode or
+  Gradle project found in one of those folders of such a project, or inside
+  one, such as a NitroUI app's `ios/` or `android/`, reports no platforms and
+  refuses `ios`, `android` and the dev server the same way, unless a plugin
+  serves the project. Its own problem, such as no runnable target, comes
+  first. A plugin that owns no folders, such as Godot or Exact, leaves a
+  native project inside its folder, such as an iOS export, a plain native
+  project.
 - No plugin code runs for any of this. A plugin's declared output beside its
   project is listed as build output. For a plugin `plugins` does not name, or
   one whose manifest names no module, that output is kept whole by the whole

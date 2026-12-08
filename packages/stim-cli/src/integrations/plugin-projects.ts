@@ -1,6 +1,6 @@
-import { existsSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   getConfigPath,
   isPluginPathEntry,
@@ -299,17 +299,19 @@ export function knownPluginOffRefusal(
 }
 
 /**
- * `knownPluginOffRefusal` for a native project found at `root`: the walk up from it ends at the first folder a plugin
- * serves and at the repository root, so only a known plugin's folder in the same repository that nothing serves refuses.
+ * `knownPluginOffRefusal` for a native project found at `root`, when `root` is or lies in a folder that a known plugin
+ * no `plugins` entry turns on owns (`ownedDirs`) in a project of its type that no plugin serves; null otherwise.
  */
-export function knownPluginOffAbove(
+export function knownPluginOffOwning(
   root: string,
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
   for (const dir of projectRootDirectories(root)) {
-    if (pluginProjectAt(dir, bundled)) return null;
-    const refusal = knownPluginOffAt(dir, bundled);
-    if (refusal || existsSync(join(dir, '.git'))) return refusal;
+    const app = dirname(dir);
+    const off = knownPluginsOff(bundled).find(
+      (known) => known.ownedDirs?.includes(basename(dir)) && holdsMarkers(app, known),
+    );
+    if (off) return pluginProjectAt(app, bundled) ? null : knownPluginRefusal(app, off, bundled);
   }
   return null;
 }
@@ -320,7 +322,14 @@ export function knownPluginOffAt(
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
   const off = knownPluginsOff(bundled).find((known) => holdsMarkers(root, known));
-  if (!off) return null;
+  return off ? knownPluginRefusal(root, off, bundled) : null;
+}
+
+function knownPluginRefusal(
+  root: string,
+  off: KnownPlugin,
+  bundled: ReadonlyMap<string, string>,
+): { message: string; remedy: string } {
   const project = `${root} is ${/^[aeiou]/i.test(off.title) ? 'an' : 'a'} ${off.title} project, which the plugin ${off.package} serves`;
   // @ref LLP 0023#plugins-installed-from-npm -- an entry naming the plugin that is rejected gives its own problem and the command that fixes it
   const rejected = projectPlugins(bundled).find((entry) => entry.package === off.package && entry.problem !== null);
