@@ -622,6 +622,28 @@ A `kinds.project` 3 manifest can declare the dev server of its type, which
   `--remote <machine>` and `auto` runs it on this Mac. `stim reload` and
   `stim start --reset-cache` refuse, and so does Windows.
 
+#### Device log errors
+
+A `kinds.project` 3 manifest can declare which lines of the app's device log
+are app errors, for a runtime that reports errors only to the console:
+
+```json
+"deviceLogErrors": { "patterns": ["MyEngine (Uncaught )?Error:"], "level": "error" }
+```
+
+- `patterns` holds 1 to 8 JavaScript regular expressions of at most 256
+  characters, matched against the first 1024 characters of each device log
+  message. Stim tests them on every line, so keep them linear: a nested
+  quantifier such as `(a+)+` can stall device logs. `level` is `"error"`
+  (the default) or `"fatal"`.
+- A matching line is recorded with `event: "app_error"`, so `stim logs
+--errors` shows it, and a verified launch prints it and ends in a warning.
+  The patterns are read when Stim starts collecting the device log, so an
+  edit applies after `stim stop`. The console of a physical iPhone is not
+  matched.
+- A Stim that does not know the field rejects the manifest with the
+  `stim engine update` remedy.
+
 #### A doctor of its own
 
 A `kinds.project` 2 manifest may name a `module` without declaring
@@ -852,19 +874,20 @@ What the app and the machine need:
 
 Limits:
 
-- The build cache key holds only the files git lists in `ios/` and
-  `android/`, plus `android/local.properties` and the debug keystore. A
-  gitignored file the Debug build reads, such as an `xcconfig` with secrets or
-  `google-services.json`, is not in the key, and neither is a gitignored
-  folder that `app.json` `modules` names. After changing one, build with
-  `stim ios --no-build-cache` or `stim android --no-build-cache`, which also
-  replaces the entry the other worktrees of the app read. When worktrees need
-  different values of such a file, turn the cache off in each of them with
-  `stim settings set optimizations.buildCache false --scope workspace`
-  ([#6933](https://github.com/appandflow/stim/issues/6933)).
-- A new app's first iOS build writes `Package.resolved` under
-  `ios/NitroUI.xcodeproj` and prints `not stored:`. Commit that file, or each
-  new worktree builds once more.
+- The build cache key holds the files of `ios/`, `android/` and the folders
+  `app.json` `modules` names, gitignored files such as an `xcconfig` with
+  secrets or `google-services.json` included, but not the outputs builds write
+  there: `build`, `.build`, `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`,
+  `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`, `node_modules`
+  and `.DS_Store`, and editor backup and swap files. Of
+  `ios/NitroUI.xcodeproj/project.xcworkspace` it keys the Swift package pins
+  of `Package.resolved`, not the whole file, and the SwiftPM registry and
+  mirror configuration, so a worktree whose SwiftPM `originHash` differs reuses the app.
+  A build run with `GIT_DIR` set, or with a native project outside the app
+  folder, is not cached.
+- A new app's first iOS build writes `Package.resolved` and prints
+  `not stored:`. Commit that file, or the first build of each new worktree
+  builds again.
 - A hosted simulator does not run a Debug build, because it cannot reach the
   dev server on this Mac. `stim reload` and `stim start --reset-cache`
   refuse.

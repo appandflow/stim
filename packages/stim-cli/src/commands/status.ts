@@ -7,6 +7,7 @@ import {
   daemonStatus,
   lastActionLine,
   unverifiedLines,
+  sandboxLines,
   waitingLines,
 } from '../daemon/status.ts';
 import {
@@ -31,15 +32,16 @@ import { totalmem, userInfo } from 'os';
 import { join, relative } from 'path';
 import { quotedPath } from '@stim-cli/core';
 import { defineOp, type Op } from '../cli/define-op.ts';
-import { admissionLimits, getConfigDir } from '../workspace/config.ts';
+import { admissionLimits, getConfigDir, loadConfig } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { describeMetroLastStop } from '../stimd/metro/stop-cause.ts';
 import { PLUGIN_PROJECT_ID } from '../integrations/plugin-projects.ts';
 import { projectPluginAt, projectRegistry } from '../integrations/projects.ts';
-import { detectIsExpo, projectShortcut } from '../workspace/project.ts';
+import { detectIsExpo, findServerWorkspace, projectShortcut } from '../workspace/project.ts';
 import { buildStatusLine } from '../engine/build-progress.ts';
 import { formatBytes, formatSize, volumeRootFor } from '../fs-util.ts';
-import { formatDuration, formatLongDuration, plural } from '../command-output.ts';
+import { formatDuration, formatLongDuration, plural, refuseNoProject } from '../command-output.ts';
+import { currentOnly } from '../status-current.ts';
 import {
   withDerivedFacts,
   withGitChip,
@@ -180,17 +182,39 @@ const statusOp: Op = defineOp({
       flags: '--fresh',
       description: "with --json, read the state now instead of answering from stimd's last snapshot",
     },
+    current: {
+      flags: '--current',
+      description: 'show only the workspace this directory belongs to, beside the machine-wide sections',
+    },
   },
   async run({ options }) {
-    if (options.watch) return watchStatus(Boolean(options.json));
     const json = Boolean(options.json);
+    const current = Boolean(options.current);
+    if (current && !currentWorkspace(process.cwd()))
+      return refuseNoProject({ json }, noCurrentWorkspace(process.cwd()));
+    if (options.watch) return watchStatus(json, current);
     const [snapshot, daemonAnswer] = await Promise.all([
       readStatus({ probes: liveProbes({ sharedListing: true }) }),
       probeDaemonAnswer(daemonStatus()),
     ]);
-    for (const line of renderStatus({ ...snapshot, daemonAnswer }, json)) console.log(line);
+    for (const line of renderStatus({ ...snapshot, daemonAnswer }, json, undefined, undefined, current))
+      console.log(line);
   },
 });
+
+function currentWorkspace(cwd: string): string | null {
+  const root = findServerWorkspace(cwd)?.root ?? null;
+  return root && loadConfig()?.projects?.[root] ? root : null;
+}
+
+function noCurrentWorkspace(cwd: string): { code: string; message: string; remedy: string } {
+  return {
+    code: 'STIM_NO_PROJECT',
+    message: `No Stim workspace contains ${cwd}.`,
+    remedy:
+      'Run `stim status --current` from a workspace that `stim status` lists, run `stim start`, `stim ios` or `stim android` in this app first, or drop --current to see every workspace.',
+  };
+}
 
 export default statusOp;
 
@@ -247,6 +271,29 @@ function stageLine(state: EnvironmentState, snapshot: DaemonSnapshot | null, now
   return `  stage: running${activity}${kept}`;
 }
 
+function jsonEnvironments({
+  states,
+  labelOnlyRoots,
+  projects,
+  cwdRoot,
+}: Pick<StatusSnapshot, 'states' | 'labelOnlyRoots' | 'projects' | 'cwdRoot'>): StatusPayload['environments'] {
+  return states.map((state, i) =>
+    withDerivedFacts({
+      ...state,
+      ...(labelOnlyRoots[i] ? { labelOnly: true as const } : {}),
+      ...(cwdRoot !== null && projects[i]?.[0] === cwdRoot ? { current: true as const } : {}),
+    }),
+  );
+}
+
+function humanScope(
+  { projects, cwdRoot, orphanWorktrees }: Pick<StatusSnapshot, 'projects' | 'cwdRoot' | 'orphanWorktrees'>,
+  current: boolean,
+): { entries: [number, StatusSnapshot['projects'][number]][]; orphanWorktrees: WorktreeFacts[] } {
+  if (!current) return { entries: [...projects.entries()], orphanWorktrees };
+  return { entries: [...projects.entries()].filter(([, [path]]) => path === cwdRoot), orphanWorktrees: [] };
+}
+
 export function renderStatus(
   {
     archived,
@@ -269,6 +316,7 @@ export function renderStatus(
   json: boolean,
   settle: (payload: StatusPayload) => StatusPayload = (payload) => payload,
   cwd: string = process.cwd(),
+  current?: boolean,
 ): string[] {
   const out: string[] = [];
   const totalMemoryMb = Math.round(totalmem() / (1024 * 1024));
@@ -295,10 +343,8 @@ export function renderStatus(
   if (pendingDelete) maintenance.pendingDelete = pendingDelete;
   const daemon = withAnswer(daemonStatus(), daemonAnswer);
   if (json) {
-    const payload = {
-      environments: states.map((state, i) =>
-        withDerivedFacts(labelOnlyRoots[i] ? { ...state, labelOnly: true as const } : state),
-      ),
+    const full = {
+      environments: jsonEnvironments({ states, labelOnlyRoots, projects, cwdRoot }),
       archived,
       archivedUsage: usage,
       capacity: cap,
@@ -310,15 +356,17 @@ export function renderStatus(
       appleServices,
       daemon,
     } satisfies StatusPayload;
-    out.push(JSON.stringify(settle(payload)));
+    out.push(JSON.stringify(settle(current ? currentOnly(full) : full)));
     return out;
   }
+  const shown = humanScope({ projects, cwdRoot, orphanWorktrees }, Boolean(current));
 
   const now = Date.now();
   const snapshot = daemon.running ? readDaemonSnapshot() : null;
   out.push(chalk.dim(daemonLine(daemon, now)));
   const remedy = stuckStimdRemedy(daemon, now);
   if (remedy) out.push(chalk.yellow(remedy));
+  out.push(...sandboxLines(daemon).map((line) => chalk.yellow(line)));
   const lastAction = lastActionLine(daemon, now);
   if (lastAction) out.push(chalk.dim(lastAction));
   out.push(...waitingLines(daemon, now));
@@ -344,7 +392,7 @@ export function renderStatus(
     out.push(chalk.yellow(`simctl could not be read (${simctlError}), so no iOS sim below could be checked.`));
   }
 
-  for (const [i, [path, proj]] of projects.entries()) {
+  for (const [i, [path, proj]] of shown.entries) {
     const state = states[i];
     if (!state) continue;
     const shortcut = projectShortcut(path, proj);
@@ -446,9 +494,9 @@ export function renderStatus(
     for (const line of leaseLines) out.push(line);
   }
 
-  if (orphanWorktrees.length) {
-    out.push(chalk.dim(`\nWorktrees with no environment (${orphanWorktrees.length}):`));
-    for (const w of orphanWorktrees) out.push(chalk.dim(`  ${orphanWorktreeLine(w)}`));
+  if (shown.orphanWorktrees.length) {
+    out.push(chalk.dim(`\nWorktrees with no environment (${shown.orphanWorktrees.length}):`));
+    for (const w of shown.orphanWorktrees) out.push(chalk.dim(`  ${orphanWorktreeLine(w)}`));
   }
 
   out.push(
@@ -509,11 +557,13 @@ export interface StatusWatch {
  */
 export function runStatusWatch({
   json,
+  current = false,
   cwd = process.cwd(),
   emit,
   failed,
 }: {
   json: boolean;
+  current?: boolean;
   cwd?: string;
   emit: (text: string) => void;
   failed: (message: string) => void;
@@ -588,7 +638,9 @@ export function runStatusWatch({
         probeAnswer();
         snapshot.daemonAnswer = answer;
         measurer.schedule(snapshot.states, snapshot.worktrees);
-        text = renderStatus(snapshot, json, (full) => (payload = watchPayload(lastPayload, full)), cwd).join('\n');
+        text = renderStatus(snapshot, json, (full) => (payload = watchPayload(lastPayload, full)), cwd, current).join(
+          '\n',
+        );
       } catch (error) {
         failed(String((error as Error)?.message || error));
         return;
@@ -629,7 +681,7 @@ export function runStatusWatch({
   };
 }
 
-async function watchStatus(json: boolean): Promise<void> {
+async function watchStatus(json: boolean, current: boolean): Promise<void> {
   const finish = () => {
     stopReader();
     watch.stop();
@@ -639,6 +691,7 @@ async function watchStatus(json: boolean): Promise<void> {
   process.on('SIGTERM', finish);
   const watch = runStatusWatch({
     json,
+    current,
     emit: (text) => process.stdout.write(`${!json && process.stdout.isTTY ? '\x1b[2J\x1b[H' : ''}${text}\n`),
     failed: (message) => console.error(chalk.red(message)),
   });

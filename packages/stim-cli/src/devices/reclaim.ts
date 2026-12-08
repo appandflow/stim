@@ -63,7 +63,7 @@ import { runOperationFile } from '../engine/operation-exec.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { agentDeviceDaemon } from './activity.ts';
 import { phaseLine } from '../command-output.ts';
-import { workspaceAgentDeviceStateDirs, workspaceDir } from '../workspace/paths.ts';
+import { workspaceAgentDeviceStateDirs, workspaceAgentDeviceWebDir, workspaceDir } from '../workspace/paths.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { emptyWorkspaceDir, withIdleWorkspace, type IdleWorkspaceWait } from '../workspace/in-use.ts';
 import {
@@ -485,13 +485,20 @@ async function removeWorkspaceOutput(
   lockDir: string,
   operation?: StimContext,
 ): Promise<void> {
-  for (const stateDir of workspaceAgentDeviceStateDirs(path)) {
+  for (const stateDir of [...workspaceAgentDeviceStateDirs(path), workspaceAgentDeviceWebDir(path)]) {
     if (agentDeviceDaemon(stateDir) === 'none') continue;
     const exec = getExecutor();
     try {
-      if (!exec.findExecutable('agent-device')) throw new Error('agent-device is not on PATH');
-      const { AGENT_DEVICE_RETIRE_MS } = await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
-      await runOperationFile(operation, exec, 'agent-device', ['daemon', 'stop', '--state-dir', stateDir, '--clean'], {
+      const { AGENT_DEVICE_RETIRE_MS, resolveAgentDevice } =
+        await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
+      let invocation: { command: string; args: string[] } = { command: 'agent-device', args: [] };
+      try {
+        invocation = resolveAgentDevice(process.env);
+      } catch {
+        if (!exec.findExecutable('agent-device')) throw new Error('agent-device is not on PATH');
+      }
+      const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
+      await runOperationFile(operation, exec, invocation.command, args, {
         cwd: operation?.cwd,
         timeoutMs: AGENT_DEVICE_RETIRE_MS + 20_000,
         killSignal: 'SIGKILL',

@@ -81,7 +81,13 @@ export function pbxReferences(value: unknown): string[] {
 }
 
 function readNativeXcodeModel(path: string): NativeXcodeModel {
-  const project = object(parseNativeXcodeSyntax(readFileSync(join(path, 'project.pbxproj'), 'utf8')));
+  const file = join(path, 'project.pbxproj');
+  if (!existsSync(file) && existsSync(join(path, 'project.xcproj')))
+    throw new NativeXcodeError(
+      `${basename(path)} uses the Xcode 27 project.xcproj format, which Stim does not read yet.`,
+      'Stim cannot build or run this project until it reads that format. Tell the user; support is tracked in https://github.com/appandflow/stim/issues/7152.',
+    );
+  const project = object(parseNativeXcodeSyntax(readFileSync(file, 'utf8')));
   const objects = new Map<string, PbxObject>();
   const collect = (value: unknown) => {
     for (const [id, entry] of Object.entries(object(value) ?? {})) {
@@ -335,6 +341,19 @@ function containers(root: string): NativeContainer[] {
   return result;
 }
 
+// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one shared scheme named after and running the only .xcodeproj wins
+function namedAfterOnlyProject<T extends { candidate: NativeScheme }>(root: string, choices: T[]): T[] {
+  if (choices.length < 2) return choices;
+  const [project, ...more] = readdirSync(root).filter((name) => name.endsWith('.xcodeproj'));
+  if (!project || more.length) return choices;
+  const name = basename(project, '.xcodeproj');
+  const path = realpathSync(join(root, project));
+  const [named, ...others] = choices.filter(({ candidate }) => candidate.name === name);
+  return named && !others.length && named.candidate.path !== null && named.candidate.project.path === path
+    ? [named]
+    : choices;
+}
+
 export function selectNativeXcodeProject(root: string, scheme?: string, configuration = 'Debug'): NativeXcodeSelection {
   let available: NativeContainer[];
   try {
@@ -347,7 +366,10 @@ export function selectNativeXcodeProject(root: string, scheme?: string, configur
     );
   }
   const choices = available.flatMap((container) => container.schemes.map((candidate) => ({ container, candidate })));
-  const matching = scheme === undefined ? choices : choices.filter(({ candidate }) => candidate.name === scheme);
+  const matching =
+    scheme === undefined
+      ? namedAfterOnlyProject(root, choices)
+      : choices.filter(({ candidate }) => candidate.name === scheme);
   if (matching.length !== 1)
     throw new NativeXcodeError(
       matching.length
@@ -413,11 +435,14 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
           remedy: 'Use an iOS application target and shared Run scheme.',
         };
     } catch (error) {
-      problem = {
-        kind: 'unreadable',
-        message: `Could not read Xcode project inputs: ${(error as Error).message}`,
-        remedy: 'Repair the project/workspace and its references in Xcode.',
-      };
+      problem =
+        error instanceof NativeXcodeError
+          ? { kind: 'unreadable', message: error.message, remedy: error.remedy }
+          : {
+              kind: 'unreadable',
+              message: `Could not read Xcode project inputs: ${(error as Error).message}`,
+              remedy: 'Repair the project/workspace and its references in Xcode.',
+            };
     }
     return {
       root: 'candidate',

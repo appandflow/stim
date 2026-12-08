@@ -280,6 +280,7 @@
 [project] export type ProjectPluginCachePlan
 [project] export type ProjectPluginCommand
 [project] export type ProjectPluginDevServer
+[project] export type ProjectPluginDeviceLogErrors
 [project] export type ProjectPluginFinding
 [project] export type ProjectPluginHost
 [project] export type ProjectPluginIos
@@ -346,6 +347,9 @@
 [project] interface ProjectPluginDevServer { @@1 env?: Readonly<Record<string, string>>;
 [project] interface ProjectPluginDevServer { @@1 ready: {
 [project] interface ProjectPluginDevServer { @@2 path: string;
+[project] interface ProjectPluginDeviceLogErrors {
+[project] interface ProjectPluginDeviceLogErrors { @@1 level?: "error" | "fatal";
+[project] interface ProjectPluginDeviceLogErrors { @@1 patterns: readonly string[];
 [project] interface ProjectPluginFinding {
 [project] interface ProjectPluginFinding { @@1 code?: string;
 [project] interface ProjectPluginFinding { @@1 detail: string;
@@ -435,6 +439,7 @@
 [project] interface ProjectPluginManifest {
 [project] interface ProjectPluginManifest { @@1 caches?: readonly ProjectPluginCache[];
 [project] interface ProjectPluginManifest { @@1 devServer?: ProjectPluginDevServer;
+[project] interface ProjectPluginManifest { @@1 deviceLogErrors?: ProjectPluginDeviceLogErrors;
 [project] interface ProjectPluginManifest { @@1 headroomGb?: {
 [project] interface ProjectPluginManifest { @@1 id: string;
 [project] interface ProjectPluginManifest { @@1 markers: readonly string[];
