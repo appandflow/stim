@@ -390,7 +390,7 @@ test.skipIf(process.platform === 'win32')(
 
     writeFileSync(join(dir, 'tools', 'agent-browser', '0.39.0', 'manifest.json'), '{}');
     writeFileSync(join(dir, 'daemon.json'), JSON.stringify({ pid: process.pid, processStartTime: 'unknown' }));
-    writeFileSync(join(dir, 'stim-cdp-port'), '9444\n');
+    writeFileSync(join(dir, 'stim-cdp-endpoint'), 'ws://127.0.0.1:9444/devtools/browser/earlier\n');
     for (let i = 0; i < 2; i++) {
       const result = await runAsync(page, { AGENT_BROWSER_CDP: '9444', AGENT_BROWSER_EXECUTABLE_PATH: '/other' });
       expect(result).toEqual({
@@ -405,7 +405,7 @@ test.skipIf(process.platform === 'win32')(
         ],
         stateDir: dir,
         config: join(dir, 'stim-config.json'),
-        cdp: String(port),
+        cdp: `ws://127.0.0.1:${port}/devtools/browser/owned`,
       });
     }
     expect(readFileSync(join(home, 'daemons'), 'utf8').trim().split('\n')).toEqual([

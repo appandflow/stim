@@ -170,7 +170,7 @@ on a simulator or emulator; never talk to the DevTools port by hand:
 
 Pass --platform web when the workspace also has an iOS or Android device;
 with neither, the page is the target. Stim attaches agent-device's web
-support to the owned Chrome through its DevTools port, in a state directory of
+support to the owned Chrome's verified browser endpoint, in a state dir of
 its own (agent-device.noindex/web), so agent-device never starts a browser.
 Refs go stale after an action: act by label or text, or snapshot again.
 open <url> navigates the owned page; close ends the agent-device session and

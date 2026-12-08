@@ -174,21 +174,23 @@ A separate ledger-owned profile lets Stim verify what it can stop or delete with
 `stim agent-device` drives the owned Chrome page with agent-device's web
 support, the same command set as an owned simulator or emulator. It runs only
 while the web record names a live Chrome and page, and only through that
-Chrome's DevTools port: agent-device runs in the workspace's own web state
-directory, `agent-device.noindex/web`, with `AGENT_BROWSER_CDP` set to the
-recorded port and the caller's other `AGENT_BROWSER_*` variables removed.
-agent-device's browser backend reads that variable from its daemon's
-environment, fixed when the daemon starts, so Stim records the port it started
-the daemon for and stops a daemon recorded for another port, or for none,
-before the command. A daemon kept from an earlier Chrome would otherwise reach
-whatever browser now holds that port, another workspace's included, or launch
-a browser Stim does not own. Before each command Stim checks that the port is
-still served by the recorded Chrome process. It refuses `--state-dir`,
+Chrome's browser WebSocket endpoint: before each command Stim reads the
+endpoint from the recorded DevTools port, checks over it that the browser
+process is the recorded Chrome and that the page is its only tab, and sets
+`AGENT_BROWSER_CDP` to that endpoint. The endpoint carries an id Chrome picks
+at launch, so a browser that later takes the port, another workspace's
+included, never answers it, and agent-browser refuses to connect rather than
+launch a browser of its own. agent-device runs in the workspace's own web
+state directory, `agent-device.noindex/web`, with the caller's other
+`AGENT_BROWSER_*` variables removed. agent-device's browser backend reads the
+endpoint from its daemon's environment when the daemon starts, so Stim
+restarts a daemon started for another endpoint. It refuses `--state-dir`,
 `--daemon-base-url` and `--config`, and passes a config of its own, so neither
 a flag nor the user's agent-device config picks a daemon it did not bind. The
 default session name carries the workspace id, because agent-device claims a
 named web session for the whole machine. Without `--platform`, an iOS or
-Android device in the slot stays the target, as before web support. Workspace removal stops that daemon with the others.
+Android device in the slot stays the target, as before web support. Workspace
+removal stops that daemon with the others.
 
 Maintainer decision: "A", 2026-12-08, choosing: Route `stim agent-device` to the web target, using agent-device's web support, so iOS, Android and web share one command set.
 

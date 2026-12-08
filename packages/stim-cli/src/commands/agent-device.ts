@@ -39,7 +39,7 @@ import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { deviceLeasePath, leaseIsExpired, parseLease, parseWorkspaceLeases } from '../engine/device-lease.ts';
 import { agentDeviceDaemon } from '../devices/activity.ts';
-import { connectOwnedBrowser } from '../web/cdp.ts';
+import { openOwnedBrowser } from '../web/cdp.ts';
 import { liveWebRecord } from '../web/page.ts';
 import { readWebRecord } from '../web/state.ts';
 import { publishPresence } from '../daemon/client.ts';
@@ -704,12 +704,14 @@ async function runAgentDevice(argv: string[]): Promise<void> {
   if (plan.device.platform === 'web' && cdpPort !== undefined) {
     if (!versionAtLeast(found, WEB_MIN_VERSION)) return refuse(webVersionRefusal(found), json);
     const dir = workspaceAgentDeviceWebDir(root);
-    const failed = (await bindWebDaemon(invocation, dir, cdpPort)) ?? (await verifyOwnedChrome(root, cdpPort));
+    const owned = await verifyOwnedChrome(root, cdpPort);
+    if ('refusal' in owned) return refuse(owned.refusal, json);
+    const failed = await bindWebDaemon(invocation, dir, owned.endpoint);
     if (failed) return refuse(failed, json);
     return execute(invocation, argv, { plan, ...built }, root, {
       AGENT_DEVICE_STATE_DIR: dir,
       AGENT_DEVICE_CONFIG: join(dir, WEB_CONFIG_FILE),
-      AGENT_BROWSER_CDP: String(cdpPort),
+      AGENT_BROWSER_CDP: owned.endpoint,
     });
   }
   await execute(invocation, argv, { plan, ...built }, root);
@@ -730,10 +732,10 @@ function canSetUpWeb(invocation: { command: string }): boolean {
 
 function webSetupRemedy(invocation: { command: string; args: string[] }, dir: string): string {
   if (canSetUpWeb(invocation)) return 'Run `stim agent-device web setup` once, then run the command again.';
-  return `With Node 24 or later as node on PATH, run once: AGENT_DEVICE_STATE_DIR=${quotedPath(dir)} node ${quotedPath(invocation.args[0] ?? invocation.command)} web setup`;
+  return `With Node 24 or later as node on PATH, run once: node ${quotedPath(invocation.args[0] ?? invocation.command)} web setup --state-dir ${quotedPath(dir)}`;
 }
 
-const WEB_PORT_FILE = 'stim-cdp-port';
+const WEB_ENDPOINT_FILE = 'stim-cdp-endpoint';
 /** An explicit agent-device config replaces the user and project configs, whose stateDir or daemonBaseUrl would pick another daemon. */
 const WEB_CONFIG_FILE = 'stim-config.json';
 
@@ -747,11 +749,11 @@ function webBackendInstalled(dir: string): boolean {
   }
 }
 
-// @ref LLP 0013#agents-drive-the-owned-page-through-agent-device -- the web daemon reaches only the owned Chrome
+/** Restarts the web daemon when it was started for another browser endpoint, since agent-browser reads it at daemon start. */
 async function bindWebDaemon(
   invocation: { command: string; args: string[] },
   dir: string,
-  port: number,
+  endpoint: string,
 ): Promise<AgentDeviceRefusal | null> {
   if (!webBackendInstalled(dir)) {
     return {
@@ -760,7 +762,7 @@ async function bindWebDaemon(
       remedy: webSetupRemedy(invocation, dir),
     };
   }
-  const file = join(dir, WEB_PORT_FILE);
+  const file = join(dir, WEB_ENDPOINT_FILE);
   const config = join(dir, WEB_CONFIG_FILE);
   writeFileSync(`${config}.${process.pid}.tmp`, '{}\n');
   renameSync(`${config}.${process.pid}.tmp`, config);
@@ -771,7 +773,7 @@ async function bindWebDaemon(
       try {
         bound = readFileSync(file, 'utf8').trim();
       } catch {}
-      if (bound === String(port)) return null;
+      if (bound === endpoint) return null;
       if (!['none', 'dead'].includes(agentDeviceDaemon(dir)) || existsSync(join(dir, 'daemon.lock'))) {
         try {
           await getExecutor().runFileAsync(
@@ -792,7 +794,7 @@ async function bindWebDaemon(
         }
       }
       const temporary = `${file}.${process.pid}.tmp`;
-      writeFileSync(temporary, `${port}\n`);
+      writeFileSync(temporary, `${endpoint}\n`);
       renameSync(temporary, file);
       return null;
     },
@@ -804,42 +806,51 @@ async function bindWebDaemon(
   }));
 }
 
+// @ref LLP 0013#agents-drive-the-owned-page-through-agent-device -- agent-device reaches only the owned Chrome
 /**
- * Whether the port is still served by the browser process of the workspace's web record, with the recorded page as its
+ * The browser WebSocket endpoint of the workspace's owned Chrome, verified by its process, with the recorded page as its
  * only tab: agent-device's web backend (agent-browser 0.39.0) attaches a new session to another tab when one is open.
+ * The endpoint names one Chrome launch, so a browser that later takes the port never answers it.
  */
-async function verifyOwnedChrome(root: string, port: number): Promise<AgentDeviceRefusal | null> {
+async function verifyOwnedChrome(
+  root: string,
+  port: number,
+): Promise<{ endpoint: string } | { refusal: AgentDeviceRefusal }> {
   const live = liveWebRecord(readWebRecord(root));
-  let pages: string[];
+  let pages: string[] = [];
+  let endpoint = '';
   try {
     if (live?.cdpPort !== port || !live.chromeProcess) throw new Error('the web record changed');
-    const cdp = await connectOwnedBrowser(port, live.chromeProcess.pid);
+    const { cdp, url } = await openOwnedBrowser(port, live.chromeProcess.pid);
     try {
       const { targetInfos } = await cdp.send('Target.getTargets');
       pages = (Array.isArray(targetInfos) ? targetInfos : [])
         .filter((target) => target?.type === 'page')
         .map((target) => String(target.targetId));
+      endpoint = url;
     } finally {
       cdp.close();
     }
-  } catch {
-    pages = [];
-  }
+  } catch {}
   if (!live || !pages.includes(live.targetId)) {
     return {
-      code: 'STIM_NO_DEVICE',
-      message: "This workspace's owned Chrome is not running.",
-      remedy: 'Run `stim web` to open the page in it.',
+      refusal: {
+        code: 'STIM_NO_DEVICE',
+        message: "This workspace's owned Chrome is not running.",
+        remedy: 'Run `stim web` to open the page in it.',
+      },
     };
   }
   if (pages.length > 1) {
     return {
-      code: 'STIM_NO_DEVICE',
-      message: `The owned Chrome has ${pages.length - 1} more tab${pages.length > 2 ? 's' : ''} open beside the page, and agent-device could act on one of them.`,
-      remedy: 'Run `stim stop --slot web`, then `stim web`, to reopen the page alone.',
+      refusal: {
+        code: 'STIM_NO_DEVICE',
+        message: `The owned Chrome has ${pages.length - 1} more tab${pages.length > 2 ? 's' : ''} open beside the page, and agent-device could act on one of them.`,
+        remedy: 'Run `stim stop --slot web`, then `stim web`, to reopen the page alone.',
+      },
     };
   }
-  return null;
+  return { endpoint };
 }
 
 async function revive(
