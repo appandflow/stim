@@ -36,7 +36,7 @@ const CHANGES = [
   'node-lock',
   'node-other',
   'node-config',
-  'autolinking',
+  'unrecorded',
 ] as const;
 
 const POD_LOCK = 'PODS:\n  - Fixture (1.0.0)\n\nCOCOAPODS: 1.16.2\n';
@@ -97,7 +97,7 @@ describe.skipIf(process.platform === 'win32')('post-pods worker rekey', () => {
           'ios/Fixture.xcodeproj/project.pbxproj': '// fixture\n',
           ...(change === 'workspace' ? { 'ios/Fixture.xcworkspace/contents.xcworkspacedata': '<Workspace/>\n' } : {}),
           ...(change === 'declared' ? { 'native-extra/kept.txt': 'kept\n' } : {}),
-          ...(change === 'autolinking' ? { 'ios/Podfile.lock': POD_LOCK } : {}),
+          ...(change === 'unrecorded' ? { 'ios/Podfile.lock': POD_LOCK } : {}),
         };
         const write = (path: string, text: string) => {
           mkdirSync(dirname(path), { recursive: true });
@@ -181,7 +181,7 @@ esac`
         const mirror = join(host.clientDir('client'), 'repos', 'repo', 'src');
         mkdirSync(mirror, { recursive: true });
         symlinkSync(modules, join(mirror, 'node_modules'), 'junction');
-        if (change === 'autolinking') write(join(mirror, 'ios', 'Pods', 'Manifest.lock'), POD_LOCK);
+        if (change === 'unrecorded') write(join(mirror, 'ios', 'Pods', 'Manifest.lock'), POD_LOCK);
         const started = await session.start({
           repo: 'repo',
           project: '',
@@ -236,7 +236,7 @@ esac`
           },
           declared: { ok: false, code: 'no-fingerprint', message: expect.stringContaining('native-extra/added.txt') },
           'node-lock': { ok: true, fingerprint: expect.any(String), artifact: { sha256: expect.any(String) } },
-          autolinking: { ok: true, fingerprint: initial.hash, artifact: { sha256: expect.any(String) } },
+          unrecorded: { ok: true, fingerprint: initial.hash, artifact: { sha256: expect.any(String) } },
           'node-other': {
             ok: false,
             code: 'fingerprint-mismatch',
@@ -258,7 +258,7 @@ esac`
           console.error('Unexpected worker outcome:', JSON.stringify(result));
         expect(result).toMatchObject(expected[change]);
         expect(existsSync(join(temp, 'compiled'))).toBe(
-          pods === 'lock' || change === 'after-build' || change === 'autolinking',
+          pods === 'lock' || change === 'after-build' || change === 'unrecorded',
         );
         expect(existsSync(join(temp, 'pod-ran'))).toBe(change !== 'node-config');
         const simctl = change === 'no-simulator' ? readFileSync(simctlLog, 'utf8') : null;

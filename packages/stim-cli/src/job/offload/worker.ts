@@ -1049,7 +1049,7 @@ async function prepareReplayNative(
     const pods = podAction(
       podState,
       podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksum),
-      { autolinkingChanged: podsAutolinkingChanged(root, initial.inputs) },
+      { autolinkingChanged: podsAutolinkingChanged(root, podState.dir, initial.inputs) },
     );
     if (pods.install) {
       note('pods', `${pods.reason ?? 'Pods are stale'} -> pod install`);
@@ -1059,7 +1059,7 @@ async function prepareReplayNative(
         runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
       );
       if (result?.failed) return { code: 'pods-failed', message: result.reason ?? 'pod install failed.' };
-      await recordPodsAutolinking(root, initial.inputs);
+      await recordPodsAutolinking(root, podState.dir, initial.inputs);
       mutations.push('pod install');
     }
   }

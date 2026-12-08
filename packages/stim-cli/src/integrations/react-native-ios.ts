@@ -186,7 +186,7 @@ function reactNativeIosArtifact(
   ) =>
     podAction(pods, d.podsAreStale(pods.lockText, pods.manifestText, pods.dir, pods.podfileChecksum), {
       prebuildRan,
-      autolinkingChanged: autolinking !== null && podsAutolinkingChanged(root, autolinking.inputs),
+      autolinkingChanged: autolinking !== null && podsAutolinkingChanged(root, pods.dir, autolinking.inputs),
     });
   const computeFresh = async (): Promise<Fingerprint | null> => {
     const runSignal = operation ? runCancellationSignal(operation) : undefined;
@@ -349,10 +349,10 @@ function reactNativeIosArtifact(
         if ('uncertain' in computed) return { cacheIneligible: computed.uncertain };
         lookupFingerprint = storeFingerprint = computed.fingerprint;
         fingerprintCheck = computed.check;
+        storeHash = computed.fingerprint.hash;
         const pods = d.readPodState(root, iosProject.dir);
         if (pods.hasPodfile && pods.manifestText !== null && !podsPlan(pods, { autolinking: null }).install)
-          await recordPodsAutolinking(root, computed.fingerprint.inputs, { adopt: true });
-        storeHash = computed.fingerprint.hash;
+          await recordPodsAutolinking(root, pods.dir, computed.fingerprint.inputs, { adopt: true }).catch(() => {});
         if (computed.fingerprint.from === 'index')
           phase('fingerprint', chalk.dim('matches a recorded fingerprint; confirming it in the background'));
         return { hash: computed.fingerprint.hash, key: buildCacheKey(PLATFORM, computed.fingerprint.hash, keyOptions) };
@@ -450,9 +450,8 @@ function reactNativeIosArtifact(
         if (schemeError) fail({ ...schemeError });
       }
 
-      const action = podsPlan(d.readPodState(root, iosProject.dir), {
-        prebuildRan: mutatingSteps.includes('prebuild'),
-      });
+      const podState = d.readPodState(root, iosProject.dir);
+      const action = podsPlan(podState, { prebuildRan: mutatingSteps.includes('prebuild') });
       if (action.install && buildsOnlyOnWorker(await d.iosToolchain(root, null))) {
         phase('pods', `${action.reason} -> no Xcode here; the Mac that builds runs pod install`);
       } else if (action.install) {
@@ -474,7 +473,7 @@ function reactNativeIosArtifact(
             lines: result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5),
           });
         }
-        if (storeFingerprint) await recordPodsAutolinking(root, storeFingerprint.inputs);
+        if (storeFingerprint) await recordPodsAutolinking(root, podState.dir, storeFingerprint.inputs);
         setPodsMs(result?.durationMs ?? 0);
         phase(
           'pods',

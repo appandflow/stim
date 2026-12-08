@@ -12,7 +12,6 @@ import { spawnDeclared } from './spawn-claims.ts';
 import { bundlerPin } from './bundler.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
 import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
-import { FINGERPRINT_SCHEMA } from '@stim-cli/core/state';
 import type { Input } from '../fingerprint/key.ts';
 import { killOnAbort } from '../workspace/git-read.ts';
 import { readWorkspaceState, updateWorkspaceStateAsync } from '../workspace/workspace-state.ts';
@@ -166,40 +165,36 @@ function autolinkingRows(inputs: readonly Input[]): Record<string, string> | nul
   return rows.length ? Object.fromEntries(rows.map((row) => [row.name, row.hash])) : null;
 }
 
-function podsRecord(rows: Record<string, string>) {
-  return { schema: FINGERPRINT_SCHEMA, autolinking: rows };
-}
-
-function hasPodsRecord(state: Record<string, unknown> | null): boolean {
+function recordedPods(state: Record<string, unknown> | null): Record<string, unknown> {
   const recorded = state?.[PODS_RECORD];
-  return (
-    typeof recorded === 'object' && recorded !== null && 'schema' in recorded && recorded.schema === FINGERPRINT_SCHEMA
-  );
+  return typeof recorded === 'object' && recorded !== null ? Object.fromEntries(Object.entries(recorded)) : {};
 }
 
 /**
- * Whether the fingerprint's autolinking rows differ from the ones recorded for this checkout's Pods, or none are
- * recorded. False for a fingerprint with no autolinking rows.
+ * Whether the fingerprint's autolinking rows differ from the ones recorded for the Pods in `dir` (`readPodState`'s
+ * `dir`), or none are recorded. False for a fingerprint with no autolinking rows.
  */
-export function podsAutolinkingChanged(root: string, inputs: readonly Input[]): boolean {
+export function podsAutolinkingChanged(root: string, dir: string, inputs: readonly Input[]): boolean {
   const rows = autolinkingRows(inputs);
-  return rows !== null && !isDeepStrictEqual(readWorkspaceState(root)?.[PODS_RECORD], podsRecord(rows));
+  return rows !== null && !isDeepStrictEqual(recordedPods(readWorkspaceState(root))[dir], rows);
 }
 
 /**
- * Records the fingerprint's autolinking rows as the ones this checkout's Pods were installed with. `adopt` keeps a
- * record this Stim's fingerprint schema wrote.
+ * Records the fingerprint's autolinking rows as the ones the Pods in `dir` were installed with. `adopt` writes only
+ * when nothing is recorded for `dir` yet.
  */
 export async function recordPodsAutolinking(
   root: string,
+  dir: string,
   inputs: readonly Input[],
   { adopt = false }: { adopt?: boolean } = {},
 ): Promise<void> {
   const rows = autolinkingRows(inputs);
-  if (!rows || (adopt && hasPodsRecord(readWorkspaceState(root)))) return;
-  await updateWorkspaceStateAsync(root, (state) =>
-    adopt && hasPodsRecord(state) ? state : { ...state, [PODS_RECORD]: podsRecord(rows) },
-  );
+  if (!rows || (adopt && recordedPods(readWorkspaceState(root))[dir] !== undefined)) return;
+  await updateWorkspaceStateAsync(root, (state) => {
+    const recorded = recordedPods(state);
+    return adopt && recorded[dir] !== undefined ? state : { ...state, [PODS_RECORD]: { ...recorded, [dir]: rows } };
+  });
 }
 
 function normalize(text: unknown) {

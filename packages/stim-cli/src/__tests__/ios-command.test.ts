@@ -3221,13 +3221,17 @@ describe('pods', () => {
         }),
       readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
     });
-    const hit = await run(
-      {},
-      { ...autolinked('a'), resolveBuild: () => join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app') },
-    );
-    expect(hit.calls.order).not.toContain('buildIos');
-    expect(hit.calls.order).not.toContain('runPodInstall');
+    const hit = async (rn: string) => {
+      const { calls } = await run(
+        {},
+        { ...autolinked(rn), resolveBuild: () => join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app') },
+      );
+      expect(calls.order).not.toContain('buildIos');
+      expect(calls.order).not.toContain('runPodInstall');
+    };
+    await hit('a');
     expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    await hit('b');
     const added = await run({}, autolinked('b'));
     expect(added.calls.order.indexOf('runPodInstall')).toBeGreaterThan(-1);
     expect(added.calls.order.indexOf('runPodInstall')).toBeLessThan(added.calls.order.indexOf('buildIos'));
