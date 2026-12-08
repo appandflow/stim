@@ -37,6 +37,7 @@ import { staticInputs } from '../fingerprint/inputs.ts';
 import { walk } from '../fingerprint/walk.ts';
 import { replayFiles } from '../fingerprint/replay.ts';
 import { neutralizedPodspecs, type NeutralPodspec } from '../fingerprint/podfile-lock.ts';
+import { fingerprintOffloadInputs } from '../fingerprint/operation.ts';
 import { relocatePods } from '../workspace/pods-relocate.ts';
 import { isUncertain, preimage, preimageHash } from '../fingerprint/key.ts';
 import { writeSignedApk } from './_signed-apk.ts';
@@ -573,6 +574,41 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
       const asWritten = replayedRow(mirror, row);
       expect(replayedRow(mirror, row, podspecs)).toBe(asWritten);
       expect(asWritten).not.toBe(row.hash);
+    },
+    30_000,
+  );
+
+  test.each([true, false])(
+    'a client sends its neutralized podspecs only when Podfile.lock is a fingerprint input (input: %s)',
+    async (listed) => {
+      const client = checkout('client');
+      const statics = staticInputs(
+        { root: client, tracked: await gitTrackedPaths(client), expoResolves: false },
+        { platform: 'ios' },
+      );
+      if (isUncertain(statics)) throw new Error(statics.uncertain);
+      const offload = fingerprintOffloadInputs(
+        client,
+        { platform: 'ios' },
+        {
+          schema: 1,
+          hash: '',
+          platform: 'ios',
+          native: statics.native,
+          inputs: listed ? statics.inputs : statics.inputs.filter((input) => input.name !== 'ios/Podfile.lock'),
+          nativePackages: [],
+          configModules: [],
+          config: null,
+          portable: true,
+          outsideLinks: [],
+          opaque: [],
+          from: 'evaluated',
+          fingerprintConfigKeys: [],
+        },
+        process.env,
+      );
+      if (isUncertain(offload)) throw new Error(offload.uncertain);
+      expect(Object.keys(offload.podspecs ?? {})).toEqual(listed ? ['ExpoModulesCore'] : []);
     },
     30_000,
   );

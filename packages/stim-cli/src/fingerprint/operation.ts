@@ -30,16 +30,22 @@ export interface FingerprintInputs {
   podspecs?: Record<string, NeutralPodspec>;
 }
 
-function offloadPodspecs(project: string, target: StaticTarget): Record<string, NeutralPodspec> {
+function offloadPodspecs(
+  roots: { project: string; install: string },
+  target: StaticTarget,
+  inputs: readonly Input[],
+): Record<string, NeutralPodspec> {
   if (target.platform !== 'ios') return {};
-  const nativeDir = nativeDirectory(project, target);
+  const nativeDir = nativeDirectory(roots.project, target);
+  const name = pathForm(join(nativeDir, 'Podfile.lock'), roots);
+  if (!inputs.some((input) => input.kind === 'file' && input.name === name)) return {};
   let lock: string;
   try {
     lock = readFileSync(join(nativeDir, 'Podfile.lock'), 'utf8');
   } catch {
     return {};
   }
-  return neutralizedPodspecs(lock, join(nativeDir, 'Pods'), project);
+  return neutralizedPodspecs(lock, join(nativeDir, 'Pods'), roots.project);
 }
 
 export async function fingerprintForBuild(
@@ -111,7 +117,7 @@ export function fingerprintOffloadInputs(
     }
   });
   if (!values) return { uncertain: 'the fingerprint environment contains a private or nonportable input' };
-  const podspecs = offloadPodspecs(project, target);
+  const podspecs = offloadPodspecs(roots, target, key.inputs);
   return {
     sources: key.inputs,
     ignored: files,
