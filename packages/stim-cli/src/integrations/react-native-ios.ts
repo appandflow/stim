@@ -418,7 +418,7 @@ function reactNativeIosArtifact(
             code: result.code || 'STIM_PREBUILD_FAILED',
             message: result.reason || 'expo prebuild failed.',
             remedy: result.remedy,
-            lines: (result.lastLines || []).slice(-5),
+            lines: result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5),
           });
         }
         const outcome =

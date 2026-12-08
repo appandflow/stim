@@ -362,7 +362,7 @@ function reactNativeAndroidArtifact(
           remedy: pre.remedy,
           extra: {
             lastBuildStatus: true,
-            lines: (pre.lastLines ?? []).slice(-5),
+            lines: pre.diagnosticLines?.length ? pre.diagnosticLines : (pre.lastLines ?? []).slice(-5),
             logPath: displayPath(root, buildLog),
           },
         });

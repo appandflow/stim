@@ -307,7 +307,8 @@ leased until <time>" for each one.`,
   buildMachine    selected auto, local or machine name, including cache hits
   builtOn         here or machine name when a build ran; absent otherwise
   offloadedTo     only on an app a remote machine compiled: its
-                  remote.machines entry (see \`guide settings remote\`). cacheHit is
+                  remote.machines entry (see \`guide settings remote\`), or
+                  "eas" for EAS Build (remote.easBuildFallback). cacheHit is
                   false for it. The Android payload carries it too
   offloadReason   with offloadedTo: why that machine took the build
   offloadFallback only on an app compiled here after the run considered
@@ -1859,7 +1860,7 @@ RULES
   lookup, and create no lastBuild record or failed-run stats.
   buildMachine selected auto, local or configured machine entry; always on new build records
   builtOn      here or machine name; absent when no build ran (cache/refusal)
-  offloadedTo  only on a run a remote machine compiled: its name
+  offloadedTo  only on a run a remote machine compiled: its name, or "eas"
   offloadReason
                with offloadedTo: why that machine, what it held warm, its load
   offloadFallback

@@ -1338,9 +1338,17 @@ function bareSourceOnDisk(commonDir: string): string | null {
   }
 }
 
+function bareOnDisk(commonDir: string): boolean {
+  try {
+    return /^\s*bare\s*=\s*true\s*$/im.test(readFileSync(join(commonDir, 'config'), 'utf-8'));
+  } catch {
+    return false;
+  }
+}
+
 /** The source checkout of the repository at `commonDir`, read from disk: see `mainCheckoutCounterpart`. */
 export function sourceCheckoutOnDisk(commonDir: string): string | null {
-  return basename(commonDir) === '.git' ? dirname(commonDir) : bareSourceOnDisk(commonDir);
+  return basename(commonDir) === '.git' && !bareOnDisk(commonDir) ? dirname(commonDir) : bareSourceOnDisk(commonDir);
 }
 
 /**

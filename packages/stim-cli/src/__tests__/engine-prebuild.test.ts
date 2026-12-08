@@ -353,6 +353,20 @@ describe('runPrebuild', () => {
     expect(result.remedy).toMatch(/Fix what.*expo prebuild.*stim logs --source build/);
   });
 
+  test.each([
+    'Error: [android.projectBuildGradle]: withAndroidProjectBuildGradleBaseMod: Expected to find the jitpack string in the config.',
+    'TypeError [ERR_INVALID_ARG_TYPE]: The "path" argument must be of type string.',
+  ])('a thrown error reports its message line ahead of a long stack: %s', async (message) => {
+    installFakeExpoBin();
+    const frames = Array.from({ length: 25 }, (_, i) => `    at frame${i} (plugins/withPlugin.js:${i}:1)`);
+    const result = await runPrebuild(root, 'android', collectingWriter(), {
+      isExpo: true,
+      spawnFn: () => fakeExpoChild({ lines: ['- Running prebuild', message, ...frames], code: 1 }),
+    });
+    expect(result.failed).toBe(true);
+    expect(result.diagnosticLines).toEqual([message, ...frames.slice(0, 4)]);
+  });
+
   test('refuses a bare project with no native directory, with a remedy', async () => {
     const result = await runPrebuild(root, 'ios', collectingWriter(), {
       isExpo: false,

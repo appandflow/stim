@@ -1,4 +1,5 @@
 import { FINGERPRINT_SCHEMA } from '../fingerprint/key.ts';
+import * as easBuild from '../engine/eas-build.ts';
 import type { Fingerprint } from '../fingerprint/evaluate.ts';
 import * as desktopLinks from '../devices/stim-desktop.ts';
 import { testContext } from './_context.ts';
@@ -38,7 +39,7 @@ import { AvdBootError, AvdRecoveryError } from '../engine/device-android.ts';
 import { ensureRemoteBootOwned } from '../engine/device-remote.ts';
 import { DeviceAdmissionRefusal, withDeviceBootAdmission } from '../engine/device-capacity.ts';
 import { requestNativeRunCancel, withNativeBuildRun } from '../engine/native-run.ts';
-import type { acquireBuildSlot } from '../engine/build-slots.ts';
+import { BuildSlotCapacityError, type acquireBuildSlot } from '../engine/build-slots.ts';
 import {
   ACTIVE_BUILD_KEY,
   NO_BUILD_PROGRESS,
@@ -7848,6 +7849,36 @@ describe('EAS development builds', () => {
       calls.uploadRemoteBuild,
     ])
       expect(list).toHaveLength(0);
+  });
+
+  test('remote.easBuildFallback installs an EAS APK when no build slot is free, and records it', async () => {
+    expoProject();
+    const path = fakeApk();
+    const buildOnEas = vi.spyOn(easBuild, 'buildOnEas').mockResolvedValue({
+      ok: true,
+      path,
+      fingerprint: 'eas-fingerprint',
+      cacheKey: 'eas-key',
+      buildId: 'eas-build-1',
+      started: true,
+    });
+    const { run, calls, stdout, stderr } = harness({
+      json: true,
+      resolveDevClientScheme: async () => 'exp+fixture',
+      resolveSettingsFor: () => ({ remote: { easBuildFallback: 'development' } }),
+      getLimits: () => ({ maxBuilds: 1, maxDevices: 0 }),
+      acquireSlot: async (args: Record<string, unknown>) => {
+        if (args.ceilingMs === 0) throw new BuildSlotCapacityError('all 1 build slots are taken', 'retry');
+        return { acquired: true, unlimited: true };
+      },
+    });
+    const result = await run();
+    expect(result.ok).toBe(true);
+    expect(buildOnEas).toHaveBeenCalledWith(expect.objectContaining({ platform: 'android', profile: 'development' }));
+    expect(stderr.join('\n')).toContain('-> building on EAS Build with profile development (remote.easBuildFallback)');
+    expect(calls.build).toHaveLength(0);
+    expect(calls.install[0]).toMatchObject({ apkPath: path });
+    expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ builtOn: 'eas', offloadedTo: 'eas', cacheKey: 'eas-key' });
   });
 
   test('a miss refuses before creating an emulator or compiling locally', async () => {

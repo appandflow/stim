@@ -631,21 +631,24 @@ test('worker runtime identity changes when the resolved evaluator package change
 });
 
 /** A bare app whose community CLI is a stand-in exporting only the sync `loadConfig`, under pnpm's isolated layout. */
-function bareApp(platforms: Record<string, unknown>, project: Record<string, unknown>): string {
+function bareApp(platforms: Record<string, unknown>, project: Record<string, unknown>, cliVersion = '14.0.0'): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-fp-bare-')));
   temps.push(root);
   write(join(root, 'package.json'), JSON.stringify({ name: 'bare', version: '1.0.0' }));
   write(join(root, 'package-lock.json'), '{}\n');
   const cli = join(root, 'node_modules', '@react-native-community', 'cli');
-  write(join(cli, 'package.json'), JSON.stringify({ name: '@react-native-community/cli', version: '13.6.9' }));
+  write(join(cli, 'package.json'), JSON.stringify({ name: '@react-native-community/cli', version: cliVersion }));
   const config = join(cli, 'node_modules', '@react-native-community', 'cli-config');
   write(
     join(config, 'package.json'),
-    JSON.stringify({ name: '@react-native-community/cli-config', version: '13.6.9', main: 'index.js' }),
+    JSON.stringify({ name: '@react-native-community/cli-config', version: cliVersion, main: 'index.js' }),
   );
+  const load = cliVersion.startsWith('13.')
+    ? "(projectRoot) => { if (typeof projectRoot !== 'string') throw new TypeError('expected filepath to be a string'); return"
+    : '({ projectRoot }) => { return';
   write(
     join(config, 'index.js'),
-    `exports.loadConfig = ({ projectRoot }) => ({ root: projectRoot, platforms: ${JSON.stringify(platforms)}, project: ${JSON.stringify(project)}, dependencies: {} });\n`,
+    `exports.loadConfig = ${load} { root: projectRoot, platforms: ${JSON.stringify(platforms)}, project: ${JSON.stringify(project)}, dependencies: {} }; };\n`,
   );
   write(join(root, 'ios', 'App', 'AppDelegate.swift'), '// app\n');
   return root;
@@ -1019,6 +1022,12 @@ describe('fingerprint evaluators on a bare React Native app', () => {
     expect(result.inputs.map((input) => input.name)).toEqual(
       expect.arrayContaining(['autolinking:rn', 'ios/App/AppDelegate.swift']),
     );
+  });
+
+  test('passes the project root positionally to the cli-config 13 loader of React Native 0.74', SLOW, async () => {
+    const root = bareApp({ ios: {} }, { ios: { sourceDir: 'ios' } }, '13.6.9');
+    const result = await key(root, baseEnv());
+    expect(result.inputs.map((input) => input.name)).toContain('autolinking:rn');
   });
 
   test('refuses a config without the platform, which a wrong cwd silently produces', SLOW, async () => {
