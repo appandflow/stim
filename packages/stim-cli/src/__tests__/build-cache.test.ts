@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  cpSync,
   readFileSync,
   mkdtempSync,
   realpathSync,
@@ -35,6 +36,7 @@ import { trackedPaths as gitTrackedPaths } from '../fingerprint/git-index.ts';
 import { staticInputs } from '../fingerprint/inputs.ts';
 import { walk } from '../fingerprint/walk.ts';
 import { replayFiles } from '../fingerprint/replay.ts';
+import { relocatePods } from '../workspace/pods-relocate.ts';
 import { isUncertain, preimage, preimageHash } from '../fingerprint/key.ts';
 import { writeSignedApk } from './_signed-apk.ts';
 import { recordedSignedTail } from '../engine/apk-signed-tail.ts';
@@ -441,6 +443,28 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
       readFileSync(lock, 'utf8').replace(/ExpoModulesCore: [0-9a-f]{40}/, `ExpoModulesCore: ${'1'.repeat(40)}`),
     );
     expect(await hashOf(two)).not.toBe(first);
+  }, 30_000);
+
+  test('a linked worktree whose carried Pods were moved to its path fingerprints like its source checkout', async () => {
+    const source = checkout('mattermost');
+    const worktree = join(base, 'mattermost-wt2');
+    const git = (...args: string[]) => getExecutor().runFile('git', ['-C', source, ...args], { timeoutMs: 10_000 });
+    git('add', 'package.json');
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'init');
+    git('worktree', 'add', '--quiet', '--detach', worktree, 'HEAD');
+    cpSync(join(source, 'ios/Podfile.lock'), join(source, 'ios/Pods/Manifest.lock'));
+    cpSync(join(source, 'ios/Pods'), join(worktree, 'ios/Pods'), { recursive: true });
+    expect(
+      relocatePods({
+        podsDir: join(worktree, 'ios/Pods'),
+        podfileLockPath: join(worktree, 'ios/Podfile.lock'),
+        sourceRoot: source,
+        targetRoot: worktree,
+      }),
+    ).toEqual({ ok: true, pods: [] });
+    const first = await hashOf(source);
+    expect(first).toBeTruthy();
+    expect(await hashOf(worktree)).toBe(first);
   }, 30_000);
 });
 
