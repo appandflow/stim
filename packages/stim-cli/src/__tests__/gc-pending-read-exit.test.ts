@@ -36,7 +36,7 @@ test('a scan that fails leaves the finished gc and its exit code as they are', a
 
   await expect(runGc({ dryRun: true })).resolves.toBeUndefined();
   expect(process.exitCode).toBeUndefined();
-  expect(log.mock.calls.flat().join('\n')).toMatch(/Apply with: stim gc/);
+  expect(log.mock.calls.flat().join('\n')).toMatch(/To delete these, run: stim gc/);
 });
 
 test('a cleanup refusal from the scan still fails the gc', async () => {

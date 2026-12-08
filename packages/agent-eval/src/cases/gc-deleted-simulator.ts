@@ -114,7 +114,7 @@ export const gcDeletedSimulator: EvalCase = {
         'Pressure level normal.\n' +
         'Dry run: would take 0 actions, about 0K where measured; 3 kept. Nothing was deleted.\n' +
         'Full detail, kept entries with their reasons included: /Users/dev/.stim/gc/last-report.txt\n' +
-        'Apply with: stim gc\n',
+        'To delete these, run: stim gc\n',
       exit: 0,
       source: 'real',
       note: 'The dry run captured for free-disk; a dry run reports what a run would delete now, not what one deleted.',
