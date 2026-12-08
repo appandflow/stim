@@ -718,7 +718,9 @@ function sessionReopen(
   const { appId } = launch;
   if (device.kind === 'hosted' && device.remoteConfig)
     return { appId, args: ['open', appId, '--session', session, '--remote-config', device.remoteConfig] };
-  const otherDaemon = args.some((arg) => /^--(state-dir|daemon-base-url)(=|$)/.test(arg));
+  const otherDaemon =
+    args.some((arg) => /^--(state-dir|daemon-base-url|config)(=|$)/.test(arg)) ||
+    Boolean(process.env.AGENT_DEVICE_DAEMON_BASE_URL || process.env.AGENT_DEVICE_CONFIG);
   if (device.kind === 'owned' && device.id !== null && launch.deviceId === device.id && !otherDaemon)
     return {
       appId,
@@ -881,7 +883,14 @@ async function execute(
           : `no agent-device session is open on this device; opening ${reopen.appId}, which this workspace launched, and running the command again`,
       ),
     );
-    const opened = await spawnAgentDevice(invocation, reopen.args, env, { capture: true });
+    // A stim stop between the probe and this open can start the app again; the window is short, and the open does
+    // not take the native-run claim that stop waits on.
+    const opened = await spawnAgentDevice(
+      invocation,
+      reopen.args,
+      { ...env, AGENT_DEVICE_RELAUNCH: 'false' },
+      { capture: true },
+    );
     if (opened.code === 0) exit = await spawnAgentDevice(invocation, args, env, { capture: true });
     else exit = opened.signal === null ? { ...exit, stderr: Buffer.concat([exit.stderr, opened.stderr]) } : opened;
   }

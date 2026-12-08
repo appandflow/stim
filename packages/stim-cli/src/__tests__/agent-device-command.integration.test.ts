@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 const args = process.argv.slice(2);
 const log = (name, value) => appendFileSync(join(process.env.STIM_HOME, name), value + '\\n');
 if (args[0] === 'open') {
-  log('opens', JSON.stringify(args));
+  log('opens', JSON.stringify(process.env.AGENT_DEVICE_RELAUNCH === 'false' ? args : [...args, 'relaunch from config']));
   writeFileSync(join(process.env.STIM_HOME, 'opened'), '');
   process.stdout.write('opened: a snapshot of the app\\n');
   process.exit(0);
@@ -378,6 +378,12 @@ describe.skipIf(process.platform === 'win32')('local reopen', () => {
       { APP_STOPPED: '1' },
     ],
     ['the agent names another state directory', 'SIM-1', ['--state-dir', '/elsewhere'], {}],
+    [
+      'the environment points agent-device at another daemon',
+      'SIM-1',
+      [],
+      { AGENT_DEVICE_DAEMON_BASE_URL: 'http://127.0.0.1:9' },
+    ],
   ])('the session is not opened again when %s', (_case, deviceId, extra, env) => {
     if (deviceId) recordLaunch(deviceId);
     const result = run(['tap', '@e1', ...extra], app, { PATH: fakeXcrunPath(), ...env });

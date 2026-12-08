@@ -219,7 +219,8 @@ workspace first and shows each action to Stim Desktop and phone viewers. The
 arguments are agent-device's own. When a single-action command such as
 `snapshot` or `press` finds no agent-device session on the workspace's
 simulator, emulator or hosted session, Stim opens the app it last launched
-there and runs the command once more. After `--remote eas`, it drives the recorded
+there and runs the command once more. On a simulator or emulator it does this
+only while that app is still running. After `--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
