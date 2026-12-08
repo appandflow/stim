@@ -225,8 +225,8 @@ Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for
 
 A native Gradle app builds with the project's own Gradle mode: Stim does not
 pass a property that turns Isolated Projects off, so the build runs the way the
-project's developers run it. On Gradle 8.11 and later the init script registers
-its per-project hooks through `gradle.lifecycle.beforeProject` and shares what
+project's developers run it. With Isolated Projects on Gradle 8.11 and later,
+the init script registers its per-project hooks through `gradle.lifecycle.beforeProject` and shares what
 the root task needs through a build service, because Isolated Projects forbids
 `allprojects` and gives each project its own copy of a lifecycle action.
 Below 8.11 Stim refuses Isolated Projects and names the property to change:
