@@ -99,7 +99,7 @@ export const VERIFY_TIMEOUT_MS = 20000;
 export const MANIFEST_GRACE_MS = 15000;
 export const MANIFEST_VERIFY_TIMEOUT_MS = 60000;
 const STABILITY_WINDOW_MS = 3000;
-const JS_RUNNING_SETTLE_MS = 500;
+export const COVERAGE_BUDGET_MS = 16_000;
 const VERIFY_POLL_MS = 500;
 const DEVICE_LOG_LAG_LIMIT_MS = 10_000;
 
@@ -172,12 +172,6 @@ function jsRunningSince(
   if (since === null || runtimeWaiting) return null;
   const running = signals.find((record) => Number(record.ts) >= since && isJsRunning(record, platform));
   return running ? Number(running.ts) : null;
-}
-
-function settledWindowEnd(stabilityDeadline: number | null, jsRunningAt: number | null): number | null {
-  return stabilityDeadline !== null && jsRunningAt !== null
-    ? Math.min(stabilityDeadline, jsRunningAt + JS_RUNNING_SETTLE_MS)
-    : stabilityDeadline;
 }
 
 function jsRunningFields(jsRunningAt: number | null): { jsRunning?: true } {
@@ -389,17 +383,14 @@ export async function verifyLaunch({
     return 'reread';
   };
   let coveredRest: string | null = null;
-  let coveredWindowEnd = Infinity;
   let coveredHorizon = -Infinity;
   const coverWindow = (windowEnd: number, rest: string) => {
     const candidate = `${windowEnd}:${rest}`;
     if (candidate === coverageCandidate) return;
-    const shortened =
-      coverageCandidate !== null && rest === coveredRest && windowEnd < coveredWindowEnd && windowEnd <= coveredHorizon;
+    const covered = coverageCandidate !== null && rest === coveredRest && windowEnd <= coveredHorizon;
     coverageCandidate = candidate;
     coveredRest = rest;
-    coveredWindowEnd = windowEnd;
-    if (shortened) return;
+    if (covered) return;
     coveredHorizon = now();
     sleep.coverThrough?.(coveredHorizon);
   };
@@ -490,14 +481,14 @@ export async function verifyLaunch({
       const completedAt = proof ? Math.max(Number(proof.ts), runtimeStartedAt ?? 0) : null;
       if (completedAt !== null) stabilityDeadline = completedAt + Math.max(0, stabilityMs);
       const jsRunningAt = jsRunningSince(signals, completedAt, runtimeWaiting, platform);
-      const windowEnd = settledWindowEnd(stabilityDeadline, jsRunningAt);
+      const windowEnd = jsRunningAt !== null ? jsRunningAt + Math.max(0, stabilityMs) : stabilityDeadline;
       const readinessDeadline = completedAt !== null ? completedAt + APP_READINESS_TIMEOUT_MS : bundleDeadline;
       if (windowEnd !== null && deviceNow() >= windowEnd) sleep.coverThrough?.(windowEnd);
       if (pendingAt === null) {
         const pending = signals.find(
           (record) =>
             appReadinessSignal(record, platform) === 'pending' &&
-            (runtimeWaiting || stabilityDeadline === null || Number(record.ts) <= stabilityDeadline),
+            (runtimeWaiting || windowEnd === null || Number(record.ts) <= windowEnd),
         );
         if (pending) {
           pendingAt = Number(pending.ts);
@@ -572,7 +563,11 @@ export async function verifyLaunch({
         const appErrors = actionableErrors.some(isAppLaunchError);
         if ((!runtimeWaiting && pendingAt === null) || appErrors || ready || deviceNow() >= readinessDeadline) {
           coverWindow(windowEnd, `${pendingAt}:${ready}:${appErrors}:${runtimeWaiting}`);
-          const coverageDeadline = pendingAt !== null ? readinessDeadline : bundleDeadline;
+          const pathDeadline = pendingAt !== null ? readinessDeadline : bundleDeadline;
+          const coverageDeadline =
+            pendingAt !== null || jsRunningAt !== null
+              ? Math.max(pathDeadline, coveredHorizon + COVERAGE_BUDGET_MS)
+              : pathDeadline;
           const coverage = readCoverage(coveredWhenRead, coverageDeadline);
           if (coverage === 'reread') continue;
           if (
