@@ -360,8 +360,8 @@ select application targets; a unique application target can also use its
 automatic scheme. A workspace owns its referenced projects. --scheme selects
 an exact name; duplicate container/scheme matches refuse instead of guessing.
 Without --scheme or ios.scheme, several runnable schemes select the shared one
-named after the directory's only .xcodeproj; otherwise Stim refuses and lists
-the candidates.
+with the exact name of the directory's only .xcodeproj, when it runs that
+project; otherwise Stim refuses and lists the candidates.
 --configuration overrides ios.configuration in .stim.json, then defaults to
 Debug. Custom configurations such as Staging use the same path.
 

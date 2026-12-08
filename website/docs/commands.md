@@ -119,7 +119,8 @@ Flags: `stim ios --help` and `stim guide lifecycle options`.
 
 Run `stim ios` from the directory that holds the `.xcodeproj` or
 `.xcworkspace`. No `package.json` is needed. With several runnable schemes,
-Stim picks the shared one named after the only `.xcodeproj` and otherwise asks for
+Stim picks the shared one with the exact name of the only `.xcodeproj`, when it
+runs that project, and otherwise asks for
 `--scheme`. Use `--scheme` and `--configuration` when the automatic choice is
 wrong. See
 `stim guide lifecycle native-ios`.
