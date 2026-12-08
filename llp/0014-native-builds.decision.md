@@ -177,12 +177,13 @@ Target overrides apply to one invocation so a build or simulator selection
 does not change the workspace's defaults.
 
 Without `--scheme` or `ios.scheme`, a native Xcode app whose directory has one
-`.xcodeproj` and several runnable schemes uses the shared scheme named after
-that project, matched exactly and then ignoring case, the name rule React
-Native apps use. When no shared scheme or more than one has that name, or the
-directory has more than one `.xcodeproj`, Stim refuses and lists the
-candidates instead of guessing. A target's automatic scheme never wins this
-match, because Xcode may not create it once the project shares other schemes.
+`.xcodeproj` and several runnable schemes uses the shared scheme with exactly
+that project's name, when that scheme runs a target of that project. Stim
+refuses and lists the candidates when no candidate or more than one has the
+name, when the match is a target's automatic scheme (Xcode may not create it
+once the project shares others), or when the directory has more than one
+`.xcodeproj`. A name that matches only in another case does not count, so the
+default always agrees with what `--scheme <name>` selects.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
 

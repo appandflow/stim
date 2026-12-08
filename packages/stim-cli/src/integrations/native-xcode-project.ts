@@ -335,17 +335,17 @@ function containers(root: string): NativeContainer[] {
   return result;
 }
 
-// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one shared scheme named after the only .xcodeproj wins
+// @ref LLP 0014#select-the-build-and-its-target -- without a scheme, the one shared scheme named after and running the only .xcodeproj wins
 function namedAfterOnlyProject<T extends { candidate: NativeScheme }>(root: string, choices: T[]): T[] {
   if (choices.length < 2) return choices;
   const [project, ...more] = readdirSync(root).filter((name) => name.endsWith('.xcodeproj'));
   if (!project || more.length) return choices;
   const name = basename(project, '.xcodeproj');
-  for (const same of [(s: string) => s === name, (s: string) => s.toLowerCase() === name.toLowerCase()]) {
-    const named = choices.filter(({ candidate }) => same(candidate.name));
-    if (named.length) return named.length === 1 && named[0]?.candidate.path !== null ? named : choices;
-  }
-  return choices;
+  const path = realpathSync(join(root, project));
+  const [named, ...others] = choices.filter(({ candidate }) => candidate.name === name);
+  return named && !others.length && named.candidate.path !== null && named.candidate.project.path === path
+    ? [named]
+    : choices;
 }
 
 export function selectNativeXcodeProject(root: string, scheme?: string, configuration = 'Debug'): NativeXcodeSelection {

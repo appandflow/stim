@@ -261,7 +261,7 @@ test('several application containers require an exact scheme and a missing schem
 
 test.each([
   ['a scheme named after the only project', ['Native', 'Native Dev', 'Native Staging'], 'Native'],
-  ['the same name in another case', ['native', 'Native Dev'], 'native'],
+  ['only the same name in another case', ['native', 'Native Dev'], 'Native Xcode application selection is ambiguous.'],
   [
     'no scheme named after the project',
     ['Native Dev', 'Native Staging'],
@@ -302,6 +302,23 @@ test('a target automatic scheme named after the project does not win over shared
   for (const name of ['Other', 'Other Dev']) write(join(shared, `${name}.xcscheme`), scheme);
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
   expect(selectNativeXcodeProject(root, 'Native').schemePath).toBeNull();
+});
+
+test('a scheme named after the project that runs another project does not win', () => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const scheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  for (const name of ['Native Dev', 'Native Staging']) write(join(shared, `${name}.xcscheme`), scheme);
+  const preview = writeNativeXcodeProject(join(root, 'Preview'), 'Preview');
+  const previewSchemes = join(preview, 'xcshareddata', 'xcschemes');
+  write(join(previewSchemes, 'Native.xcscheme'), readFileSync(join(previewSchemes, 'Preview.xcscheme'), 'utf8'));
+  rmSync(join(previewSchemes, 'Preview.xcscheme'));
+  write(
+    join(root, 'Preview.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Preview/Preview.xcodeproj" /></Workspace>',
+  );
+  expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {
