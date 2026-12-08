@@ -37,6 +37,7 @@ async function runOwner(lines: string[], until?: string): Promise<{ out: string;
       'const { spawn } = await import("node:child_process");',
       'const { once } = await import("node:events");',
       'const root = process.argv[2];',
+      'const runsPastCapture = "setTimeout(() => {}, 100)";',
       'const start = (context, code) =>',
       '  spawnDeclared(context, () => spawn(process.execPath, ["-e", code], { detached: true, stdio: "ignore" }));',
       ...lines,
@@ -69,8 +70,8 @@ describe.skipIf(process.platform === 'win32')(
     test('settles as dead once the children it recorded have exited', async () => {
       await runOwner([
         ...fencedOwner,
-        'await once(start(context, ""), "exit");',
-        'await once(start(context, ""), "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
         die,
       ]);
       const survey = readClaimSet(root);
@@ -79,10 +80,26 @@ describe.skipIf(process.platform === 'win32')(
       expect(tryAcquireClaim({ root, mode: 'exclusive' }).acquired).toBeTruthy();
     });
 
+    test('settles as dead when a child that exited before its identity was read is followed by a recorded one', async () => {
+      await runOwner([
+        ...fencedOwner,
+        'const { spawnSync } = await import("node:child_process");',
+        'const exited = spawnDeclared(context, () => {',
+        '  const child = spawn(process.execPath, ["-e", ""], { detached: true, stdio: "ignore" });',
+        '  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 500)"]);',
+        '  return child;',
+        '});',
+        'await once(exited, "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
+        die,
+      ]);
+      expect(readClaimSet(root).dead.length).toBe(1);
+    });
+
     test('stays held while a child it recorded runs, and settles as dead once that child exits', async () => {
       const { out } = await runOwner([
         ...fencedOwner,
-        'await once(start(context, ""), "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
         'console.log(start(context, "setInterval(() => {}, 1000)").pid);',
         die,
       ]);
@@ -107,7 +124,7 @@ describe.skipIf(process.platform === 'win32')(
     test('stays unresolved when it died while starting a child, even though the child it recorded exited', async () => {
       await runOwner([
         ...fencedOwner,
-        'await once(start(context, ""), "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
         'spawnDeclared(context, () => process.kill(process.pid, "SIGKILL"));',
       ]);
       expect(readClaimSet(root).unresolved.length).toBe(1);
@@ -121,7 +138,7 @@ describe.skipIf(process.platform === 'win32')(
         'declareSpawnsOn(context, claim);',
         'fenceDeclaredSpawns(context);',
         'keepFencesPending([claim]);',
-        'await once(start(context, ""), "exit");',
+        'await once(start(context, runsPastCapture), "exit");',
         die,
       ]);
       expect(readClaimSet(root).unresolved.length).toBe(1);
@@ -135,7 +152,7 @@ describe.skipIf(process.platform === 'win32')(
           'await runProcessOperation(process.cwd(), async (context) => {',
           '  declareSpawnsOn(context, tryAcquireClaim({ root, mode: "exclusive" }).acquired);',
           '  fenceDeclaredSpawns(context);',
-          '  await getExecutor().runFileAsync(process.execPath, ["-e", ""], {',
+          '  await getExecutor().runFileAsync(process.execPath, ["-e", runsPastCapture], {',
           '    timeoutMs: 10_000,',
           '    signal: context.signal,',
           '    context,',

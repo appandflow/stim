@@ -82,16 +82,21 @@ The file goes back to the bare `{"record":null}` whenever a child may run
 that the list does not name:
 
 - before each spawn, until the child's identity is captured and listed;
-- when an identity capture fails;
+- while a child whose identity could not be captured runs, for example one that
+  exited before Stim read it;
 - for activity followed without a process record (`trackClaimActivity`, the
   warm installer);
 - when the fence has started no child yet;
 - after a child's cleanup could not be verified, or the fence failed;
 - for the fingerprint child, whose evaluators run in process groups the list
-  cannot name (`keepFencesPending`).
+  cannot name (`keepFencesPending`);
+- on Windows, which has no process groups: a listed child there would free the
+  claim when it exits, before its descendants do.
 
-A bare marker keeps the rule above: it is never recovered within one boot.
-A reader that predates the list sees `"record": null` and refuses as before.
+A bare marker keeps the rule above: it is never recovered within one boot. A
+listed marker still counts as pending for the reboot rule, so it reads as free
+once its owner's token records an earlier boot. A reader that predates the
+list sees `"record": null` and refuses as before.
 
 The maintainer chose this option for #7065 over settling open fences in the
 `SIGTERM` handler, because it also covers `SIGKILL` and crashes. The choice was

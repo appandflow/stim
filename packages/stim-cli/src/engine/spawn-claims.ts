@@ -20,7 +20,8 @@ interface PendingFence {
   failure: unknown;
   unverified: unknown[];
   records: ClaimOwner[];
-  unrecorded: boolean;
+  unrecorded: number;
+  held: boolean;
   done: Promise<void>;
   resolve: () => void;
   reject: (error: unknown) => void;
@@ -41,13 +42,14 @@ function openPeers(claims: Iterable<ClaimHandle>): Set<PendingFence> {
 
 // @ref LLP 0007#a-fence-records-every-child-it-starts -- the list is written only once every child the fence started is in it
 function recordFence(state: PendingFence): void {
-  if (state.unrecorded || state.records.length === 0) markClaimChildPending(state.claim);
+  if (process.platform === 'win32' || state.held || state.unrecorded > 0 || state.records.length === 0)
+    markClaimChildPending(state.claim);
   else setClaimChildren(state.claim, state.records);
 }
 
 function holdPending(state: PendingFence): void {
   for (const peer of openPeers([state.claim])) {
-    peer.unrecorded = true;
+    peer.held = true;
     try {
       markClaimChildPending(peer.claim);
     } catch {}
@@ -101,13 +103,19 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
     peer.children.add(settled);
     const record = childRecords.get(settled);
     if (record) peer.records.push(record);
-    else peer.unrecorded = true;
+    else peer.unrecorded++;
     try {
       recordFence(peer);
     } catch {}
     void settled.then(
       () => {
         peer.children.delete(settled);
+        if (!record) {
+          peer.unrecorded--;
+          try {
+            recordFence(peer);
+          } catch {}
+        }
         finishFence(peer);
         return undefined;
       },
@@ -141,7 +149,7 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
  */
 export function keepFencesPending(claims: readonly ClaimHandle[]): void {
   for (const peer of openPeers(claims)) {
-    peer.unrecorded = true;
+    peer.held = true;
     markClaimChildPending(peer.claim);
   }
 }
@@ -196,7 +204,8 @@ export function fenceDeclaredSpawns(context: StimContext): {
           failure: null,
           unverified: [],
           records: [],
-          unrecorded: false,
+          unrecorded: 0,
+          held: false,
           done,
           resolve,
           reject,

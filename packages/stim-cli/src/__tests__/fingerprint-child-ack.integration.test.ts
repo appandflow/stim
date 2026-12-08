@@ -21,7 +21,8 @@ import { getExecutor, observeDetachedChildren, resetExecutor, setExecutor } from
 import { detectFingerprintParity, fingerprintReportGate } from '../diagnostics/doctor.ts';
 import { readFingerprint } from '../fingerprint-precompute.ts';
 import { runReport } from '../report-runtime.ts';
-import { readClaimSet } from '../ownership-claim.ts';
+import { exclusiveClaimDir, readClaimSet } from '../ownership-claim.ts';
+import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { recordDetachedGroups } from '../fingerprint/detached-groups.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from '../process-identity.ts';
 import { testContext } from './_context.ts';
@@ -208,7 +209,9 @@ async function killedChild(
     runFileAsync: async (_file, _args, options) => {
       const request: { ownership: { directory: string } } = JSON.parse(String(options.input));
       temps.push(request.ownership.directory);
-      const child = spawn('sleep', ['30'], { detached: true, stdio: 'ignore' });
+      const child = spawnDeclared(options.declareFor, () =>
+        spawn('sleep', ['30'], { detached: true, stdio: 'ignore' }),
+      );
       const exited = new Promise((resolve) => child.once('exit', resolve));
       options.onSpawn?.(child);
       const captured = child.pid === undefined ? null : captureProcessIdentity(child.pid);
@@ -241,6 +244,21 @@ test.skipIf(process.platform === 'win32')('a child killed before it started anyt
   await expect(run()).rejects.toThrow('the child was killed');
   expect(existsSync(lockOf(context.home, root))).toBe(false);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'the claim names no child while the fingerprint child runs, since its evaluators leave its process group',
+  async () => {
+    const root = expoApp({});
+    const markers: unknown[] = [];
+    const { context, run } = await killedChild(root, () => {
+      const dir = exclusiveClaimDir(lockOf(context.home, root));
+      for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.child')))
+        markers.push(JSON.parse(readFileSync(join(dir, name), 'utf8')));
+    });
+    await expect(run()).rejects.toThrow('the child was killed');
+    expect(markers).toEqual([{ record: null }]);
+  },
+);
 
 test.skipIf(process.platform === 'win32')(
   'a child killed with every recorded process group gone releases the claim',
