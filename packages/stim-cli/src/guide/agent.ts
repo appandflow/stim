@@ -222,8 +222,9 @@ RULES DURING THE LOOP
 - Use stim status --current when resuming a workspace or recovering missing
   device, port, server or build facts; each issue it reports names a remedy to
   run from its workspace. Plain stim status lists every workspace. Use stim
-  doctor when a build is unexpectedly slow or the environment looks incomplete. If status reports a changed Android serial,
-  rerun stim android with the same build options to restore forwarding.`,
+  doctor when a build is unexpectedly slow or the environment looks incomplete.
+  If status reports a changed Android serial, rerun stim android with the same
+  build options to restore forwarding.`,
     },
     logs: {
       summary: 'Query app errors and device output',

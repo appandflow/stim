@@ -2,7 +2,7 @@
 
 **Type:** Decision
 **Status:** Active
-**Systems:** Engine
+**Systems:** Engine, Stimd
 **Author:** Claude
 **Date:** 2026-12-08
 
@@ -21,11 +21,10 @@ the others. Plain `stim status` still lists every workspace, so the machine
 view does not change for people and tools that read it.
 
 `stim status --current` shows that workspace only, in the human view, in
-`--json` and in `--watch`. It keeps the machine-wide sections whole (the
-daemon, capacity, maintenance, machine usage, leases and Apple services),
-because an agent checking its own app still needs to know whether the machine
-is loaded, and the archive totals (`archivedUsage`, the Archived line). It
-leaves out the other per-workspace lists: `environments` holds the one entry,
+`--json` and in `--watch`. It keeps every machine-wide section (the daemon,
+capacity and load, maintenance, machine usage, leases, pools, disk, Apple
+services and the archive totals), because an agent checking its own app still
+needs to know whether the machine is loaded. It leaves out the other per-workspace lists: `environments` holds the one entry,
 `archived` is left out and `unprovisionedWorktrees` is empty. On a shared
 machine those lists made the payload 64 KB and more, most of it other agents'
 workspaces and archives.
@@ -35,7 +34,8 @@ Outside a registered workspace, including an app no `stim start`, `ios` or
 than printing an empty list, so an agent does not read "nothing is running"
 as a fact about its app. The `status --json` answer stimd serves from its
 snapshot is narrowed the same way; when it marks no workspace current, the CLI
-reads the state and refuses. `--watch --current` checks once, at start; a
+answers instead, so the refusal and a workspace registered since the snapshot
+both come from one place. `--watch --current` checks once, at start; a
 workspace removed while it watches leaves an empty view.
 
 The maintainer decided the field and the flag. Which lists `--current` leaves

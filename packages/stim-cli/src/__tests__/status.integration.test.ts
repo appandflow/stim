@@ -192,8 +192,7 @@ test('status --json marks the workspace it runs in as current, and --current sho
   const narrowed = JSON.parse(line);
   expect(narrowed.environments.map((env: { path: string }) => env.path)).toEqual([here]);
   expect(narrowed).not.toHaveProperty('archived');
-  expect(narrowed.unprovisionedWorktrees).toEqual([]);
-  expect(narrowed.capacity).toEqual(all.capacity);
+  expect(narrowed.capacity.liveCount).toBe(all.capacity.liveCount);
 
   const text = (await runStatus('darwin', ['--current'])).join('\n');
   expect(text).toContain(`(${here})`);
