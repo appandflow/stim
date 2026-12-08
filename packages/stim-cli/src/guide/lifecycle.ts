@@ -1263,7 +1263,7 @@ cacheHit "remote". Otherwise Stim runs eas build --no-wait (billed), polls
 build:view and downloads the result; builtOn and offloadedTo are "eas" and
 offloadReason names the reason and the EAS build. An interrupt or SIGTERM
 cancels that build. A profile with autoIncrement, or an expo-updates project
-whose native project Git does not ignore, never starts one. Nothing is stored in Stim's build cache. If EAS cannot build it,
+whose native project eas-cli does not ignore (.easignore, else Git), never starts one. Nothing is stored in Stim's build cache. If EAS cannot build it,
 one line says why and the run waits for a local slot.`,
     },
 

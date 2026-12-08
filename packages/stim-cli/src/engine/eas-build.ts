@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -5,13 +6,13 @@ import { getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { remoteCliInvocation } from './node-cli.ts';
 import { claimFailure } from '../ownership-claim.ts';
-import { acquireBuildLock, releaseBuildLock } from './build-lock.ts';
+import { acquireBuildLock, releaseBuildLock, waitForBuild } from './build-lock.ts';
 import { checkEasAuth, resolveEasCliBin, type EasAuthResult } from './remote-cache.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
 import { placementWord } from '@stim-cli/core/state';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
-import { gitAsync } from '../workspace/git.ts';
+import { gitAsync, gitQuietAsync } from '../workspace/git.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
 
 type Platform = 'ios' | 'android';
@@ -130,8 +131,8 @@ interface EasLookup {
   /** The profile sets autoIncrement, so starting a build with it can edit project files. */
   autoIncrement: boolean;
   run: (args: string[], timeoutMs?: number, nonInteractive?: boolean) => Promise<unknown>;
-  /** Runs without the run's signal, for a call that must still reach EAS after a cancel. */
-  runDetached: (args: string[], timeoutMs?: number) => Promise<string>;
+  /** Runs without the run's signal and in its own process group, for a call that must still reach EAS after a cancel. */
+  runDetached: (args: string[], timeoutMs?: number, onSpawn?: (child: ChildProcess) => void) => Promise<string>;
 }
 
 async function lookUpEasBuild({
@@ -156,7 +157,12 @@ async function lookUpEasBuild({
       'Install eas-cli, run eas login, then retry.',
     );
   let profileEnv: Record<string, string> = {};
-  const command = async (args: string[], timeoutMs = 120_000, detached = false): Promise<string> => {
+  const command = async (
+    args: string[],
+    timeoutMs = 120_000,
+    detached = false,
+    onSpawn?: (child: ChildProcess) => void,
+  ): Promise<string> => {
     if (!detached) throwIfCancelled(signal, 'EAS development build');
     try {
       const environment = env ? childEnvironment({ ...env, ...profileEnv }) : { env: profileEnv, omitEnv: [] };
@@ -169,7 +175,9 @@ async function lookUpEasBuild({
           ...environment.omitEnv,
           ...(args[0] === '--version' ? ['AGENT_DEVICE_DAEMON_BASE_URL', 'AGENT_DEVICE_DAEMON_AUTH_TOKEN'] : []),
         ],
-        ...(detached ? {} : { onSpawn: killOnAbort(signal), declareFor: context }),
+        ...(detached
+          ? { ownProcessGroup: true, ...(onSpawn ? { onSpawn } : {}) }
+          : { onSpawn: killOnAbort(signal), declareFor: context }),
       });
       if (!detached) throwIfCancelled(signal, 'EAS development build');
       return output;
@@ -191,8 +199,8 @@ async function lookUpEasBuild({
     throw new EasFailure(
       'STIM_EAS_UNAVAILABLE',
       easCli.version
-        ? `eas-cli ${easCli.version} (${cli.file}) cannot download a build by ID; --eas-profile needs eas-cli ${MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION} or later.`
-        : `Could not read an eas-cli version from \`${cli.file} --version\`; --eas-profile needs eas-cli ${MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION} or later.`,
+        ? `eas-cli ${easCli.version} (${cli.file}) cannot download a build by ID; Stim needs eas-cli ${MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION} or later to download EAS builds.`
+        : `Could not read an eas-cli version from \`${cli.file} --version\`; Stim needs eas-cli ${MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION} or later to download EAS builds.`,
       `${easCliUpgradeRemedy(MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION)}, then retry ${retry}.`,
     );
   const run = async (args: string[], timeoutMs = 120_000, nonInteractive = true): Promise<unknown> => {
@@ -293,8 +301,8 @@ async function lookUpEasBuild({
     missing,
     autoIncrement: buildProfile.autoIncrement !== undefined && buildProfile.autoIncrement !== false,
     run,
-    runDetached: async (args, timeoutMs = 60_000) => {
-      return command([...args, '--non-interactive'], timeoutMs, true);
+    runDetached: async (args, timeoutMs = 60_000, onSpawn) => {
+      return command([...args, '--non-interactive'], timeoutMs, true, onSpawn);
     },
   };
 }
@@ -460,9 +468,10 @@ export type EasFallbackBuild =
 
 /**
  * The native project file of a project whose native config eas build rewrites: eas-cli syncs expo-updates config into
- * a native project Git does not ignore (eas-cli build/<platform>/syncProjectConfiguration).
+ * a native project Git does not ignore (eas-cli build/<platform>/syncProjectConfiguration), and when the repository root
+ * has a .easignore it reads that file instead of .gitignore (eas-cli vcs/clients/git isFileIgnoredAsync).
  */
-async function syncedNativeProject(root: string, platform: Platform): Promise<string | null> {
+async function syncedNativeProject(root: string, platform: Platform): Promise<{ file: string; rules: string } | null> {
   const dir = join(root, platform);
   if (!existsSync(dir)) return null;
   try {
@@ -481,11 +490,25 @@ async function syncedNativeProject(root: string, platform: Platform): Promise<st
           .map((name) => `ios/${name}/project.pbxproj`)
           .find((file) => existsSync(join(root, file)));
   if (!marker) return null;
+  const top = (await gitQuietAsync(root, ['rev-parse', '--show-toplevel']))?.trim();
+  const easignore = top ? join(top, '.easignore') : null;
+  if (easignore && existsSync(easignore)) {
+    const listed = await gitQuietAsync(root, [
+      'ls-files',
+      '--cached',
+      '--others',
+      '--ignored',
+      `--exclude-from=${easignore}`,
+      '--',
+      marker,
+    ]);
+    return listed ? null : { file: marker, rules: '.easignore' };
+  }
   try {
     await gitAsync(root, ['check-ignore', '-q', marker]);
     return null;
   } catch {
-    return marker;
+    return { file: marker, rules: 'Git' };
   }
 }
 
@@ -497,22 +520,27 @@ async function waitForEasBuild(
   found: EasLookup,
   id: string,
   { note, signal, sleep }: { note: (line: string) => void; signal?: AbortSignal; sleep: (ms: number) => Promise<void> },
-): Promise<'FINISHED' | 'ERRORED' | 'CANCELED'> {
+): Promise<{ status: 'FINISHED' | 'ERRORED' | 'CANCELED'; error: string | null }> {
   let last: unknown = null;
   let failures = 0;
   for (;;) {
     await sleep(EAS_BUILD_POLL_MS);
     throwIfCancelled(signal, 'EAS build');
-    let status: unknown;
+    let view: JsonObject;
     try {
-      status = object(await found.run(['build:view', id], 60_000, false)).status;
+      view = object(await found.run(['build:view', id], 60_000, false));
       failures = 0;
     } catch (error) {
       throwIfCancelled(signal, 'EAS build');
       if (++failures >= EAS_BUILD_VIEW_FAILURES) throw error;
       continue;
     }
-    if (status === 'FINISHED' || status === 'ERRORED' || status === 'CANCELED') return status;
+    const status = view.status;
+    if (status === 'FINISHED' || status === 'ERRORED' || status === 'CANCELED') {
+      const error = object(view.error);
+      const detail = [error.errorCode, error.message].filter((part) => typeof part === 'string' && part).join(': ');
+      return { status, error: detail || null };
+    }
     if (status !== last) note(`eas   build ${id} ${String(status).toLowerCase().replaceAll('_', ' ')}`);
     last = status;
   }
@@ -523,7 +551,8 @@ async function waitForEasBuild(
  * the same EAS fingerprint when EAS has one, else starts a billed build, waits for it and downloads it. A build it
  * started is cancelled when the run is interrupted or terminated, or when Stim stops waiting on it. A profile with
  * autoIncrement never starts a build. Two runs with different Stim cache keys but the same EAS fingerprint that fall back
- * at once can each start a build; the Stim single-flight lock only joins runs with the same key.
+ * at once can each start a build; the Stim single-flight lock only joins runs with the same key. A run that reaches a
+ * finished build another run is downloading waits for that download, then downloads it too.
  */
 export async function buildOnEas(
   args: EasLookupArgs & {
@@ -540,6 +569,7 @@ export async function buildOnEas(
   let found: EasLookup | null = null;
   let pending: string | null = null;
   let submitting = false;
+  const mayExist = `eas   EAS may have accepted the build before eas build ended; check npx eas-cli build:list --platform ${platform} and cancel it with npx eas-cli build:cancel <id>`;
   return withDrainingCancellation(
     args.context,
     signal,
@@ -565,13 +595,27 @@ export async function buildOnEas(
           if (native)
             throw new EasFailure(
               'STIM_BAD_ARG',
-              `expo-updates is installed and ${native} is not ignored by Git, so eas build could rewrite native files in this checkout.`,
+              `expo-updates is installed and ${native.file} is not ignored by ${native.rules}, so eas build could rewrite native files in this checkout.`,
               'Build here, or start the EAS build yourself with eas build.',
             );
           throwIfCancelled(signal, 'EAS build');
           note(`eas   starting an EAS build with profile ${profile} for fingerprint ${found.fingerprint.slice(0, 8)}`);
           submitting = true;
           let id: unknown = null;
+          let submit: ChildProcess | null = null;
+          const waitForId = () =>
+            note(
+              'eas   waiting for eas build to print the build ID so Stim can cancel it; interrupt again to stop now',
+            );
+          const stopSubmit = () => {
+            if (submit?.pid === undefined || submit.exitCode !== null || submit.signalCode !== null) return;
+            try {
+              process.kill(-submit.pid, 'SIGINT');
+            } catch {}
+            note(mayExist);
+          };
+          if (process.platform !== 'win32') signal?.addEventListener('abort', waitForId, { once: true });
+          if (args.context) operationState(args.context).exitCleanups.add(stopSubmit);
           try {
             const queued: unknown = JSON.parse(
               await found.runDetached(
@@ -587,10 +631,17 @@ export async function buildOnEas(
                   'Stim: no build slot was free',
                 ],
                 EAS_BUILD_START_TIMEOUT_MS,
+                (child) => {
+                  submit = child;
+                },
               ),
             );
             id = object(Array.isArray(queued) ? queued[0] : queued).id;
-          } catch {}
+          } catch {
+          } finally {
+            signal?.removeEventListener('abort', waitForId);
+            if (args.context) operationState(args.context).exitCleanups.delete(stopSubmit);
+          }
           if (typeof id !== 'string' || !id)
             throw new EasFailure(
               'STIM_EAS_UNAVAILABLE',
@@ -600,7 +651,7 @@ export async function buildOnEas(
           submitting = false;
           pending = buildId = id;
           note(`eas   build ${id} queued`);
-          const status = await waitForEasBuild(found, id, {
+          const { status, error } = await waitForEasBuild(found, id, {
             note,
             ...(signal ? { signal } : {}),
             sleep: args.sleep ?? ((ms) => cancellableSleep(ms, { signal, what: 'EAS build' })),
@@ -609,20 +660,28 @@ export async function buildOnEas(
           if (status !== 'FINISHED')
             throw new EasFailure(
               'STIM_EAS_UNAVAILABLE',
-              `EAS build ${id} ended ${status.toLowerCase()}.`,
+              `EAS build ${id} ended ${status.toLowerCase()}${error ? ` (${error})` : ''}.`,
               `Run npx eas-cli build:view ${id} to read why.`,
             );
         }
         const cacheKey = easCacheKey(found.projectId, buildId, false);
         lock = acquireBuildLock({ platform, key: cacheKey, root });
+        if (!lock.acquired) {
+          note(`eas   waiting for another run that is downloading EAS build ${buildId}`);
+          await waitForBuild({
+            platform,
+            key: cacheKey,
+            resolve: () => null,
+            out: note,
+            sleep: args.sleep ?? ((ms) => cancellableSleep(ms, { signal, what: 'EAS build' })),
+          });
+          lock = acquireBuildLock({ platform, key: cacheKey, root });
+        }
         const path = await downloadEasBuild(args, lock, buildId, found.run);
         note(`eas   artifact ready ${found.fingerprint.slice(0, 8)}`);
         return { ok: true, path, fingerprint: found.fingerprint, cacheKey, buildId, started: found.buildId === null };
       } catch (error) {
-        if (submitting)
-          note(
-            `eas   EAS may have accepted the build before eas build ended; check npx eas-cli build:list --platform ${platform} and cancel it with npx eas-cli build:cancel <id>`,
-          );
+        if (submitting) note(mayExist);
         const started = pending;
         if (started) {
           note(`eas   cancelling EAS build ${started}`);

@@ -160,6 +160,8 @@ export interface ExecOptions {
   detachedSilent?: boolean;
   /** `runFileAsync` only: put the Windows child tree in a kill-on-close Job Object. */
   containProcessTree?: boolean;
+  /** `runFileAsync` only, POSIX: start the child as the leader of its own process group, out of reach of the terminal's Ctrl-C, which signals the foreground process group. */
+  ownProcessGroup?: boolean;
   /** `runFileAsync` with a cancellation signal: at leader exit, keep only the output its pipes already hold (POSIX; Windows waits up to 1 s for them to close) and begin verified tree cleanup, before inherited pipes close. */
   cleanupOnExit?: boolean;
   /**
@@ -835,6 +837,7 @@ const defaultExecutor: Executor = {
       declareFor,
       detachedSilent,
       containProcessTree,
+      ownProcessGroup,
       cleanupOnExit,
       redact,
       signal: callSignal,
@@ -850,7 +853,7 @@ const defaultExecutor: Executor = {
       const opts: SpawnOptions = detachedSilent
         ? { stdio: 'ignore', detached: true }
         : { stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] };
-      if (report && process.platform !== 'win32') opts.detached = true;
+      if ((report || ownProcessGroup) && process.platform !== 'win32') opts.detached = true;
       const childCwd = cwd ?? context?.cwd;
       if (childCwd) opts.cwd = childCwd;
       if (env || omitEnv?.length || context) {

@@ -14,7 +14,7 @@ import {
 import * as locks from '../engine/build-lock.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
-import { resetExecutor, setExecutor } from '../exec.ts';
+import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { ClaimUnavailableError } from '../ownership-claim.ts';
 
 const fingerprint = 'a'.repeat(40);
@@ -71,11 +71,12 @@ function fixture({
   onBuild?: () => void;
 } = {}) {
   const calls: string[][] = [];
+  const real = getExecutor();
   setExecutor({
     runQuiet: () => '/eas',
     findExecutable: () => '/eas',
     runFile: (file, args, options) => {
-      if (file === 'git') throw new Error('Fixture is not a Git checkout.');
+      if (file === 'git') return real.runFile(file, args, options);
       expect(file).toBe('/eas');
       if (args[0] === '--version') return easCliVersion ?? '';
       expect(options.cwd).toBe(root);
@@ -100,8 +101,14 @@ function fixture({
         case 'build':
           onBuild();
           return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
-        case 'build:view':
-          return JSON.stringify({ id: args[1], status: viewStatuses.shift() ?? 'FINISHED' });
+        case 'build:view': {
+          const status = viewStatuses.shift() ?? 'FINISHED';
+          const error =
+            status === 'ERRORED'
+              ? { errorCode: 'EAS_BUILD_UNKNOWN_GRADLE_ERROR', message: 'Gradle build failed.' }
+              : null;
+          return JSON.stringify({ id: args[1], status, error });
+        }
         case 'build:cancel':
           return '';
         case 'build:download': {
@@ -348,7 +355,7 @@ describe('remote.easBuildFallback', () => {
     expect(await fallBack()).toMatchObject({
       ok: false,
       code: 'STIM_EAS_UNAVAILABLE',
-      message: 'EAS build started-1 ended errored.',
+      message: 'EAS build started-1 ended errored (EAS_BUILD_UNKNOWN_GRADLE_ERROR: Gradle build failed.).',
     });
   });
 
@@ -434,6 +441,57 @@ describe('remote.easBuildFallback', () => {
       message: expect.stringContaining('android/app/build.gradle'),
     });
     expect(calls.map(([command]) => command)).not.toContain('build');
+  });
+
+  test.each([
+    {
+      case: 'ignored by Git but not by .easignore',
+      gitignore: 'android/\n',
+      easignore: 'node_modules/\n',
+      tracked: false,
+      outcome: 'refuses',
+      started: false,
+    },
+    {
+      case: 'tracked by Git but listed in .easignore',
+      gitignore: '',
+      easignore: 'android/\n',
+      tracked: true,
+      outcome: 'starts',
+      started: true,
+    },
+  ])(
+    'with a .easignore, an expo-updates native project $case $outcome a build',
+    async ({ gitignore, easignore, tracked, started }) => {
+      mkdirSync(join(root, 'android', 'app'), { recursive: true });
+      writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
+      writeFileSync(join(root, '.gitignore'), gitignore);
+      writeFileSync(join(root, '.easignore'), easignore);
+      const git = (...args: string[]) =>
+        getExecutor().runFile('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+          cwd: root,
+          timeoutMs: 30_000,
+        });
+      git('init', '-q');
+      git('add', '.gitignore', '.easignore', 'package.json', ...(tracked ? ['android'] : []));
+      git('commit', '-qm', 'fixture');
+      const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
+      const result = await fallBack();
+      expect(result.ok).toBe(started);
+      expect(calls.map(([command]) => command).includes('build')).toBe(started);
+    },
+  );
+
+  test('a run that finds another run downloading the same EAS build waits for it, then downloads', async () => {
+    vi.spyOn(locks, 'acquireBuildLock')
+      .mockReturnValueOnce({ held: { pid: 1, projectRoot: null, startedAt: null, logFile: null } })
+      .mockReturnValue({ acquired: true });
+    const wait = vi.spyOn(locks, 'waitForBuild').mockResolvedValue({ lockReleased: true });
+    const { fallBack, calls } = fixture();
+    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1', started: false });
+    expect(wait).toHaveBeenCalledOnce();
+    expect(calls.at(-1)?.[0]).toBe('build:download');
   });
 
   test('a native project without expo-updates still starts a build', async () => {

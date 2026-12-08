@@ -139,10 +139,13 @@ took the build, builds on EAS Build with that profile instead of waiting. It
 first looks for a finished EAS build of the same EAS fingerprint, which costs
 nothing; otherwise it starts one with `eas build --no-wait`, polls
 `build:view`, and downloads the result the way `--eas-profile` does. An
-interrupt, a SIGTERM or Stim giving up on polling cancels a build it started. A
+interrupt, a SIGTERM or Stim giving up on polling cancels a build it started.
+On POSIX, `eas build` and `eas build:cancel` run in their own process group, so
+a terminal Ctrl-C reaches only Stim, which lets the submit print its build ID and
+then cancels it; a second Ctrl-C interrupts the submit and exits. A
 profile that sets `autoIncrement` never starts one, and neither does an
-`expo-updates` project whose `ios` or `android` native project Git does not
-ignore, because `eas build` would edit version or native config files in the
+`expo-updates` project whose `ios` or `android` native project eas-cli does not
+ignore (by `.easignore` when the repository root has one, else by Git), because `eas build` would edit version or native config files in the
 checkout. On Android, EAS
 creates a keystore for an app that has none, as a manual `eas build` does. Release builds, physical devices, explicit
 selectors, `--no-build-cache`, `--eas-profile` and any placement other than
