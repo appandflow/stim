@@ -253,10 +253,6 @@ async function run(
 }
 
 // @ref LLP 0033#evaluator-output-masks-secret-names-and-long-values -- fp-eval.cjs applies the same rule in the child
-/**
- * The env values masked in evaluator output, longest first so a short value cannot split a longer one: any value of a
- * secret-looking name, and other values of 8 characters or more.
- */
 function redactedEnvValues(env: Record<string, string | undefined>): string[] {
   return Object.entries(env)
     .flatMap(([name, value]) => (value && (value.length >= 8 || SECRET_ENV_NAME.test(name)) ? [value] : []))
