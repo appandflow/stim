@@ -67,6 +67,7 @@ import {
 } from './key.ts';
 import { nativeSubset, pathForm, walk, within, type Roots } from './walk.ts';
 import { replayFiles } from './replay.ts';
+import type { NeutralPodspec } from './podfile-lock.ts';
 
 type PartName = 'config' | 'configEmbedded' | 'expoAutolinking' | 'rnConfig';
 export interface EvalUncertain extends Uncertain {
@@ -82,7 +83,12 @@ export interface FingerprintOptions {
   operation?: StimContext;
   /** `skip` computes without an index; `refresh` computes without reading it and records the result. Default `use`. */
   index?: 'use' | 'skip' | 'refresh';
-  replay?: { native: NativeMode; sources: BuildFingerprintSource[]; allowChanges?: boolean };
+  replay?: {
+    native: NativeMode;
+    sources: BuildFingerprintSource[];
+    podspecs?: Readonly<Record<string, NeutralPodspec>>;
+    allowChanges?: boolean;
+  };
 }
 export interface Fingerprint {
   schema: number;
@@ -1195,7 +1201,7 @@ async function fingerprintOwned(
     if (failure?.status === 'rejected') throw failure.reason;
   });
   if ('uncertain' in evaluated) return evaluated;
-  const files = opts.replay ? replayFiles(opts.replay.sources, roots, target) : null;
+  const files = opts.replay ? replayFiles(opts.replay.sources, roots, target, opts.replay.podspecs) : null;
   if (files && isUncertain(files)) return files;
   const override = opts.replay?.sources.find((source) => source.id === 'stim:fingerprintInputs');
   if (override && override.kind !== 'manifest') return { uncertain: 'invalid fingerprint input override' };
