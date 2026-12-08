@@ -1,5 +1,10 @@
 import type { StimContext } from '@stim-cli/core';
-import { readDaemonSnapshot, type DaemonPressure, type PressureLevel } from '@stim-cli/core/state';
+import {
+  readDaemonSnapshot,
+  type DaemonPressure,
+  type MaintenanceAction,
+  type PressureLevel,
+} from '@stim-cli/core/state';
 import { isClaimUnavailable } from '@stim-cli/core/ownership-claim';
 import { loadConfig } from '../../workspace/config.ts';
 import { measureDisk, measureMemory } from '../../daemon/measure.ts';
@@ -9,7 +14,7 @@ import { discoveredKeepReason, dormantAfterMs } from '../../daemon/stages.ts';
 import { PRESSURE_IDLE_MS } from '../../daemon/idle.ts';
 import { discoveredReads } from '../../workspace/discovered-reads.ts';
 import { deviceSweepIsScoped } from '../../commands/gc/devices.ts';
-import { executeAction, trimCache, type ActionOutcome } from './act.ts';
+import { executeAction, trimCache, type ActContext, type ActionOutcome } from './act.ts';
 import { fromLadder, fromOutcome } from './ladder-run.ts';
 import { measureCargoTargets, measuredDiskLevel, planCargoTargetsAtPressure, keepCargoTarget } from './cargo-target.ts';
 import { maintenancePinnedReader } from './protect.ts';
@@ -114,6 +119,20 @@ async function idleStagePreview(
         : { rung: null, reason: 'idle stage preview' },
     ),
   );
+}
+
+/**
+ * What the dry run reports for `action`: a trim selects its entries as the acting run would, so it reads `kept` with
+ * the acting run's reason. An age sweep that would remove entries keeps its planned bytes, because a cap trim or the
+ * pressure ladder may already count those entries.
+ */
+async function previewOutcome(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
+  if (action.kind !== 'would-trim-cache')
+    return { status: 'done', bytes: action.bytes, detail: 'stim gc would do this' };
+  const outcome = await trimCache(action, context, true);
+  return outcome.status === 'done' && action.olderThanDays !== undefined
+    ? { ...outcome, bytes: action.bytes }
+    : outcome;
 }
 
 /**
@@ -243,10 +262,7 @@ export async function runMaintenanceAtLevel({
   for (const action of plan.actions.toSorted((a, b) => executionRank(a) - executionRank(b))) {
     operation?.signal.throwIfAborted();
     if (!act) {
-      const outcome =
-        action.kind === 'would-trim-cache' && action.olderThanDays === undefined
-          ? await trimCache(action, context, true)
-          : { status: 'done' as const, bytes: action.bytes, detail: 'stim gc would do this' };
+      const outcome = await previewOutcome(action, context);
       const row = fromOutcome(action, outcome);
       if (outcome.status === 'done') {
         row.outcome = 'would';

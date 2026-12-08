@@ -1,4 +1,5 @@
 import { withAmbientContext } from '@stim-cli/core';
+import { defaultAndroidSdkRoot } from '@stim-cli/core/toolchain';
 import { workspaceNativeRunClaim } from '@stim-cli/core/state';
 import { testContext } from './_context.ts';
 import {
@@ -8,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -47,8 +49,8 @@ function plugin(declared: Record<string, unknown>) {
   write(join(directory, 'state', 'config.json'), JSON.stringify({ plugins: [dir] }));
 }
 
-function build(variant?: string) {
-  const context = testContext({ cwd: root, projectRoot: root });
+function build(variant?: string, env: NodeJS.ProcessEnv = process.env) {
+  const context = testContext({ cwd: root, projectRoot: root, env });
   return withAmbientContext(context, () =>
     buildAndroidOperation(context, root, { remoteBuild: 'local', abi: 'arm64-v8a', ...(variant ? { variant } : {}) }),
   );
@@ -210,6 +212,7 @@ test.each([
 
 describe.skipIf(process.platform === 'win32')('a kinds.project 3 module that builds Android', () => {
   const log = () => join(directory, 'module-input.json');
+  let inspections = 0;
 
   beforeEach(() => {
     const dir = join(directory, 'stim-plugin-game');
@@ -279,16 +282,10 @@ export const createProjectPlugin = () => ({
     });
   });
 
-  test('an installed module with a cache plan stores its debug APK, and an unchanged rebuild runs no build', async () => {
+  function useCachePlan(plan: string) {
     const source = join(directory, 'stim-plugin-game');
     const module = readFileSync(join(source, 'plugin.mjs'), 'utf8');
-    write(
-      join(source, 'plugin.mjs'),
-      module.replace(
-        'buildTool:',
-        "cache: () => ({ inputs: [{ name: 'game.project', path: 'game.project' }], relocatable: true }),\n    buildTool:",
-      ),
-    );
+    write(join(source, 'plugin.mjs'), module.replace('buildTool:', `cache: () => (${plan}),\n    buildTool:`));
     write(
       join(directory, 'state', 'config.json'),
       JSON.stringify({ plugins: [installPlugin(join(directory, 'state'), source)] }),
@@ -299,7 +296,7 @@ export const createProjectPlugin = () => ({
     const fake = getExecutor();
     resetExecutor();
     const real = getExecutor();
-    let inspections = 0;
+    inspections = 0;
     setExecutor({
       ...fake,
       runFileAsync: (file, args, options) => {
@@ -307,6 +304,10 @@ export const createProjectPlugin = () => ({
         return (/apksigner|aapt2/.test(file) ? fake : real).runFileAsync(file, args, options);
       },
     });
+  }
+
+  test('an installed module with a cache plan stores its debug APK, and an unchanged rebuild runs no build', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], relocatable: true }");
     const first = await build();
     expect(first).toMatchObject({
       cacheHit: false,
@@ -318,6 +319,40 @@ export const createProjectPlugin = () => ({
     expect(second).toMatchObject({ cacheHit: 'local', cacheKey: first.cacheKey, androidPackage: 'dev.example.game' });
     expect(inspections).toBe(2);
     expect(readFileSync(join(root, 'ran'), 'utf8')).toBe(`${root} assemble\n`);
+  });
+
+  test('a declared environment variable keys the value the build receives, including the SDK Stim found', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], environment: ['ANDROID_HOME'] }");
+    vi.stubEnv('ANDROID_HOME', undefined);
+    vi.stubEnv('ANDROID_SDK_ROOT', undefined);
+    mkdirSync(dirname(defaultAndroidSdkRoot(process.env)), { recursive: true });
+    renameSync(join(directory, 'sdk'), defaultAndroidSdkRoot(process.env));
+    const found = await build();
+    vi.stubEnv('ANDROID_HOME', defaultAndroidSdkRoot(process.env));
+    const named = await build();
+    expect(named).toMatchObject({ cacheHit: 'local', cacheKey: found.cacheKey });
+  });
+
+  test('a declared environment variable keys the value Windows finds under another case, with the SDK Stim found', async () => {
+    useCachePlan("{ inputs: [{ name: 'game.project', path: 'game.project' }], environment: ['GAME_SETTING'] }");
+    vi.stubEnv('ANDROID_HOME', undefined);
+    vi.stubEnv('ANDROID_SDK_ROOT', undefined);
+    mkdirSync(dirname(defaultAndroidSdkRoot(process.env)), { recursive: true });
+    renameSync(join(directory, 'sdk'), defaultAndroidSdkRoot(process.env));
+    const windows = (value: string): NodeJS.ProcessEnv =>
+      new Proxy(
+        { ...process.env, Game_Setting: value },
+        {
+          get: (target, name) =>
+            typeof name === 'string'
+              ? Object.entries(target).find(([key]) => key.toUpperCase() === name.toUpperCase())?.[1]
+              : undefined,
+        },
+      );
+    const first = await build(undefined, windows('a'));
+    const second = await build(undefined, windows('b'));
+    expect(second.cacheKey).not.toBe(first.cacheKey);
+    expect(second.cacheHit).toBe(false);
   });
 
   test('a variant the module refuses fails before anything runs', async () => {
