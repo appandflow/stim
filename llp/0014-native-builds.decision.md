@@ -157,6 +157,20 @@ require an emitted-asset manifest match, then `zipalign` before `apksigner`.
 
 A release app has no Metro to supply new JS. Native reuse is only valid if Stim can replace the bundle and assets in a copy and produce an installable artifact. [Android release cache](https://github.com/appandflow/stim/commit/69e8493e389b00e6c084b571cf881f55388fe172).
 
+## Release and plugin launches wait one second
+
+A Release launch, a plugin launch and a hosted device launch with no bundle to
+observe wait one second after the launch, then require a live app process.
+
+Reason: the wait is what keeps an exit code for an app that crashes at start,
+but the app keeps starting during it, so every second is added to the
+command's run time only. An app that crashes between one and three seconds
+after launch is reported as launched. Maintainer decision: "use ur recs for all
+of them", 2026-12-07
+([comment](https://github.com/appandflow/stim/issues/6946#issuecomment-7489369964)),
+which chose the one second wait now and a plugin readiness signal once the
+dev-server protocol exists.
+
 ## Provisioning is an explicit operation
 
 An iOS device build is always signed, Debug included. Before Stim installs or

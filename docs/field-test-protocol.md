@@ -283,7 +283,7 @@ phone has to settle, and what is already settled:
 6. **The Release device run.** Builds fresh every time until the device JS swap
    lands (phase 6), because a cached Release app carries its builder's JS.
    Prove `metroPort` is null, no LAN machinery runs, and the process is alive on
-   the phone three seconds after launch.
+   the phone one second after launch.
 7. **The app dies with its log stream.** `stop` (or `gc`, or pulling the
    cable) ends the stream, and because the stream is the launch, the app
    closes on the phone. Confirm the app is still INSTALLED, that `status` and

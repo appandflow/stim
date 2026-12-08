@@ -5,6 +5,7 @@ import { getExecutor, type Executor } from '../exec.ts';
 import type { NdjsonRecord } from '../ndjson.ts';
 import { appProcessFromPid, INSTALL_ERROR, type AppProcessProbe } from './app-install.ts';
 import { TOOL_ERROR_PREFIX } from '../stimd/logs/ios-device.ts';
+import { RELEASE_VERIFY_WAIT_MS } from './launch-verify.ts';
 
 const DEVICECTL_TIMEOUT_MS = 30_000;
 
@@ -676,7 +677,7 @@ export interface IosDeviceReleaseVerification {
 export async function verifyIosDeviceReleaseLaunch({
   udid,
   appName,
-  waitMs = 3000,
+  waitMs = RELEASE_VERIFY_WAIT_MS,
   probe,
   now = Date.now,
   sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
