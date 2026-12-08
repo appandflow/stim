@@ -494,6 +494,43 @@ describe('android: install and launch', () => {
     expect(exec.calls.at(-1)?.slice(4, 8)).toEqual(['am', 'start', '-S', '-a']);
   });
 
+  test.each([
+    [
+      'starts the first launcher activity of the package',
+      [
+        '2 activities found:',
+        '  Activity #0:',
+        '    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false',
+        '    org.wikipedia.dev/org.wikipedia.main.MainActivity',
+        '  Activity #1:',
+        '    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false',
+        '    org.wikipedia.dev/leakcanary.internal.activity.LeakLauncherActivity',
+        '',
+      ].join('\n'),
+      ['am', 'start', '-n', 'org.wikipedia.dev/org.wikipedia.main.MainActivity'],
+    ],
+    [
+      'falls back to monkey when the package lists none',
+      'No activities found\n',
+      ['monkey', '-p', 'org.wikipedia.dev'],
+    ],
+  ])('a launcher lookup that resolves to the system chooser %s', async (_case, activities, launch) => {
+    const exec = recordingExec({
+      outputs: {
+        'resolve-activity':
+          'priority=0 preferredOrder=0 match=0x0 specificIndex=-1 isDefault=false\nandroid/com.android.internal.app.ResolverActivity\n',
+        'query-activities': activities,
+      },
+    });
+    const result: LaunchResult = await launchAndroidApp(
+      { serial: 'emulator-5554', packageName: 'org.wikipedia.dev', metroPort: 8082 },
+      { exec },
+    );
+    expect(result.ok).toBe(true);
+    expect(exec.calls.at(-1)?.slice(4, 4 + launch.length)).toEqual(launch);
+    expect(exec.calls.some((call) => call.includes('android/com.android.internal.app.ResolverActivity'))).toBe(false);
+  });
+
   test('an unreadable process list without a launcher activity tries a force-stop and still runs monkey', async () => {
     const exec = recordingExec({
       fail: ['pidof', 'ps -A', 'force-stop'],
