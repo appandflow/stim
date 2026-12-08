@@ -585,7 +585,10 @@ its build path before Exact moves.
   every marker of a plugin in `known-plugins.ts` that no accepted entry turns
   on, the `STIM_NO_PROJECT` refusal and `stim doctor` name the plugin's
   package and print `stim plugin add <package>`. The folder otherwise stays an unknown
-  folder, as the design revision on #6599 (section 7) proposed.
+  folder, as the design revision on #6599 (section 7) proposed. A native Xcode
+  or Gradle project found in such a folder or below it, such as the app's
+  `ios/` or `android/`, refuses `ios`, `android` and the dev server the same
+  way, unless a plugin serves a folder between them.
 - No plugin code runs for any of this. A plugin's declared output beside its
   project is listed as build output. For a plugin `plugins` does not name, or
   one whose manifest names no module, that output is kept whole by the whole

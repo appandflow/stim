@@ -23,6 +23,7 @@ import { upsertProject } from '../workspace/config.ts';
 import { getExecutor } from '../exec.ts';
 import { testContext } from './_context.ts';
 import { installKnownPlugin } from './_plugin-fixture.ts';
+import { writeNativeXcodeProject } from './_native-xcode-project.ts';
 
 const NITRO_UI_DIR = fileURLToPath(new URL('../../../plugin-nitro-ui', import.meta.url));
 
@@ -805,6 +806,30 @@ test('a NitroUI app whose plugin is not installed refuses with its stim plugin a
 
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
   expect(projectRegistry.projectProblem(app, 'ios')?.message).not.toContain('NitroUI');
+});
+
+test('the ios/ and android/ projects of a NitroUI app refuse as its root does until a plugin serves it', () => {
+  const app = join(dir, 'app');
+  write(join(app, 'app.json'), '{}');
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  mkdirSync(join(app, 'ios'));
+  writeNativeXcodeProject(join(app, 'ios'), 'NitroUI');
+  for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
+  const off = projectRegistry.projectProblem(app, 'ios');
+  expect(off?.remedy).toBe('Install it with stim plugin add @stim-cli/plugin-nitro-ui, then run this again.');
+  for (const [folder, operation] of [
+    ['ios', 'ios'],
+    ['ios', 'dev-server'],
+    ['android', 'android'],
+  ] as const)
+    expect(projectRegistry.projectProblem(join(app, folder), operation)).toEqual(off);
+
+  const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
+  setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
+  setPlugins();
+  write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
+  expect(projectRegistry.projectProblem(join(app, 'ios'), 'ios')).toBeNull();
 });
 
 test.each([

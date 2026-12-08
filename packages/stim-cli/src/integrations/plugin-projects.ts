@@ -298,6 +298,22 @@ export function knownPluginOffRefusal(
   return null;
 }
 
+/**
+ * `knownPluginOffRefusal` for a native project found at `root`: the walk up from it ends at the first folder a plugin
+ * serves, so only a known plugin's folder that nothing serves refuses.
+ */
+export function knownPluginOffAbove(
+  root: string,
+  bundled: ReadonlyMap<string, string>,
+): { message: string; remedy: string } | null {
+  for (const dir of projectRootDirectories(root)) {
+    if (pluginProjectAt(dir, bundled)) return null;
+    const refusal = knownPluginOffAt(dir, bundled);
+    if (refusal) return refusal;
+  }
+  return null;
+}
+
 /** `knownPluginOffRefusal` for the folder `root` alone. */
 export function knownPluginOffAt(
   root: string,
