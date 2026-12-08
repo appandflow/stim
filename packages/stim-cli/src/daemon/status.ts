@@ -255,7 +255,7 @@ export function daemonFindings(
       level: 'cost',
       title: "stimd runs inside Codex's sandbox",
       detail: sandboxedStimdRemedy(status.running.pid),
-      fix: 'Ask the user to stop that stimd from a shell outside the sandbox once no other command uses it.',
+      fix: 'Do not stop that stimd yourself: it serves every workspace in this Stim home. Ask the user to stop it from a shell outside the sandbox once no other command uses it.',
     });
   // compat C32 until 2.1.0
   if (status.older)

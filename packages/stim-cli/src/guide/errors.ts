@@ -1039,7 +1039,8 @@ emulator process <pid> is still running"
   A stimd that a sandboxed command starts stays in the sandbox and serves every
   later command and workspace of the home, run outside it or not. Under Codex,
   status, doctor and each command that uses stimd say so. Run commands outside
-  the sandbox, and ask the user to stop that stimd from outside it once no other
+  the sandbox. Do not stop that stimd yourself, since it serves every workspace
+  of the home; ask the user to stop it from outside the sandbox once no other
   command uses it.
 
   A git credential helper is often blocked too. It prints \`failed to store\`
