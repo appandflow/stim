@@ -458,14 +458,17 @@ When `stim doctor` checks Android for a React Native or Expo project whose real
 path is under the real path of `/tmp`, and `/tmp` is a symlink (on macOS it
 resolves to `/private/tmp`), it reports a "costs time" finding: native Android
 builds there can fail, and the fix is to clone or move the project outside
-`/tmp`. Doctor reports it whether or not `android/` exists yet, since an Expo
-project generates it on its first `stim android`. `stim android` does not
-refuse to build there.
+`/tmp`. With `--platform android`, or for an Expo project, doctor reports it
+whether or not `android/` exists yet, since an Expo project generates it on its
+first `stim android`; a bare React Native project without `android/` gets no
+finding unless `--platform android` is given. `stim android` does not refuse to
+build there.
 
 Reason: CMake reports the library paths of a tree under `/private/tmp` with
-the `/tmp` spelling, and the Android Gradle plugin compares them lexically with
-the real build folder, so it never copies a library to the
-`intermediates/cmake` folder another native module links from. The build then
+the `/tmp` spelling, and the library is then never copied to the
+`intermediates/cmake` folder another native module links from. Reading the
+Android Gradle plugin's source, it compares those paths lexically with the real
+build folder; that part was not instrumented. The build then
 fails in ninja with "missing and no known rule to make it", which points at
 the library rather than the location
 ([#7169](https://github.com/appandflow/stim/issues/7169)). Opening the project

@@ -1331,7 +1331,7 @@ export async function reactNativeDoctorFindings({
       ? []
       : await androidCcacheFindings(projectRoot, platform, lookupCcache, androidLayout)),
     checkAndroidPathRoom(projectRoot, platform, host),
-    checkAndroidUnderTmp(projectRoot, platform),
+    checkAndroidUnderTmp(projectRoot, platform, androidLayout, isExpo),
     checkAndroidSdk(projectRoot, platform, androidLayout),
     checkAndroidSystemImage(androidImageDecision(platform, androidLayout, projectSettings, remoteEnv), remoteEnv),
     checkChrome({
@@ -1375,13 +1375,18 @@ function checkAndroidPathRoom(
 }
 
 // @ref LLP 0014#doctor-warns-about-an-android-project-under-tmp -- a warning, never a refusal
-function checkAndroidUnderTmp(projectRoot: string, platform: DoctorPlatform | undefined): Finding | null {
-  if (platform === 'ios') return null;
+function checkAndroidUnderTmp(
+  projectRoot: string,
+  platform: DoctorPlatform | undefined,
+  layout: AndroidLayout,
+  isExpo: boolean,
+): Finding | null {
+  if (platform === 'ios' || (platform !== 'android' && !isExpo && !hasAndroidProject(layout))) return null;
   let tmp: string;
   let real: string;
   try {
-    tmp = realpathSync('/tmp');
-    real = realpathSync(projectRoot);
+    tmp = realpathSync.native('/tmp');
+    real = realpathSync.native(projectRoot);
   } catch {
     return null;
   }
@@ -1391,7 +1396,7 @@ function checkAndroidUnderTmp(projectRoot: string, platform: DoctorPlatform | un
     ...finding(
       'cost',
       'The project is under /tmp, where Android native builds can fail',
-      `${real} is under /tmp, which resolves to ${tmp}. CMake reports the native library paths of a project there under /tmp while the Android Gradle plugin compares them with ${tmp}, so a native module that links another module's library through its build folder can fail with a ninja error that the library is "missing and no known rule to make it". Opening the project through ${tmp} does not avoid it.`,
+      `${real} is under /tmp, which resolves to ${tmp}. CMake reports the native library paths of a project there under /tmp rather than ${tmp}, and a native module that links another module's library through its build folder can then fail with a ninja error that the library is "missing and no known rule to make it". Opening the project through ${tmp} does not avoid it.`,
       'Clone or move the project outside /tmp, for example under your home folder, and run `stim android` there.',
     ),
   };
