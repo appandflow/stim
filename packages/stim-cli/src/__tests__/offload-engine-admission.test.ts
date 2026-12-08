@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuildHost } from '../job/offload/host.ts';
 import { FINGERPRINT_SCHEMA, fingerprintInputsRow } from '../fingerprint/key.ts';
-import { installKnownPlugin } from './_plugin-fixture.ts';
+import { installKnownPlugin, knownPluginVersion } from './_plugin-fixture.ts';
 
 const fixture = vi.hoisted((): { root: string; release: (() => void) | undefined } => ({
   root: '',
@@ -143,8 +143,8 @@ test.each(['', 'apps/\u5e97'])('build.start admits Exact project %j without fing
         plugin: {
           id: 'exact',
           package: '@stim-cli/plugin-exact',
-          version: '1.0.0',
-          integrity: 'sha512-@stim-cli/plugin-exact@1.0.0',
+          version: knownPluginVersion('exact'),
+          integrity: `sha512-@stim-cli/plugin-exact@${knownPluginVersion('exact')}`,
           pins: { exact2: 'b'.repeat(40), bun: '1.4.2', rust: '1.97.0', checkout: 'exact2', url: null },
           payload: { env: {} },
           checkout: { name: project ? 'app' : 'shop-app', sibling: null },

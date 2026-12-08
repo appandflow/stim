@@ -212,6 +212,36 @@ test.each<'measure' | 'plan' | 'action'>(['measure', 'plan', 'action'])(
   },
 );
 
+test('a pass records why it kept each action, and status counts them with the most common reason', async () => {
+  capFixture();
+  vi.spyOn(measurements, 'measureSizes').mockResolvedValue([]);
+  vi.spyOn(maintenancePreview, 'plannedMaintenance').mockResolvedValue({
+    actions: ['/a', '/b', '/c', '/d'].map((target) => ({
+      kind: 'would-clear-outputs' as const,
+      target,
+      bytes: 8192,
+      reason: 'test',
+    })),
+    blocked: [],
+    skips: [],
+    byCheck: {},
+  });
+  vi.spyOn(maintenanceActions, 'executeAction').mockImplementation(async (action) =>
+    action.target === '/d'
+      ? { status: 'done', bytes: 8192, detail: '' }
+      : { status: 'kept', bytes: 0, detail: action.target === '/c' ? 'it is pinned' : 'a build uses it' },
+  );
+  await runMaintenance('test');
+  expect(readMaintenanceState()?.plan.map(({ target, held }) => [target, held])).toEqual([
+    ['/a', 'a build uses it'],
+    ['/b', 'a build uses it'],
+    ['/c', 'it is pinned'],
+  ]);
+  expect(maintenanceLine(maintenanceStatus())).toContain(
+    '1 actions, 0.0 GB freed; 3 planned actions held: a build uses it',
+  );
+});
+
 test('a maintenance pass retains a zero-byte partial total in state, log and status', async () => {
   capFixture();
   vi.spyOn(measurements, 'measureSizes').mockResolvedValue([]);

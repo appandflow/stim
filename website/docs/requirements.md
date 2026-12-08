@@ -39,6 +39,14 @@ nvm exec --silent <version> stim <command>
 per Node version, so use the version you installed Stim under, or install Stim
 again under a supported one. The tools Stim starts inherit the override.
 
+A React Native or Expo build runs the project's Node code with the Node on
+your shell's `PATH`. When the project pins a Node of 22.12.0 or later that is
+installed through nvm, Volta, mise, asdf, fnm or Homebrew on macOS or Linux,
+and the `PATH` Node does not satisfy the pin, `stim ios` and `stim android`
+print a warning before building here and continue. If the build
+then fails, switch that shell first, for example with `nvm use <version>`, and
+run the command again. An older pin, as above, is not checked.
+
 ## iOS
 
 - Local builds and simulators need macOS, Xcode and an installed iOS Simulator

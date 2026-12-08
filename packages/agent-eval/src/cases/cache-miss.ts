@@ -17,7 +17,7 @@ const BASELINE = 'e2d90b1c7a6f5e4d3c2b1a0f9e8d7c6b5a493827';
 
 const MISS = {
   kind: 'changed',
-  summary: 'ios/ changed',
+  summary: `${REPORT} changed -- list it in .fingerprintignore if it is build-irrelevant`,
   changes: [{ source: REPORT, change: 'changed', category: 'native-dir' }],
   changeCount: 1,
   baseline: { fingerprint: BASELINE, from: 'workspace' },
@@ -44,7 +44,7 @@ const PLAN_TEXT =
   '  plan        ios 7c41e0a2 -> cache miss: compiles\n' +
   '  device      this machine\n' +
   '  build       local: builds on this machine\n' +
-  '  cache       miss: ios/ changed\n' +
+  `  cache       miss: ${REPORT} changed -- list it in .fingerprintignore if it is build-irrelevant\n` +
   '  expect      ~3m41s (median of 5 cold runs)\n';
 
 const lastBuild = (startedAt: string, fingerprint: string) => ({

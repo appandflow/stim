@@ -26,7 +26,7 @@ export type VerifyLaunchResult = {
   jsRunning?: true;
 };
 
-export const RELEASE_VERIFY_WAIT_MS = 3000;
+export const RELEASE_VERIFY_WAIT_MS = 1000;
 
 export type ReleaseVerifyResult = {
   verified: boolean;

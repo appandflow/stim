@@ -1007,6 +1007,20 @@ describe.skipIf(process.platform === 'win32')(
             }),
         ],
         [
+          'a tick request queued past tickMs',
+          async () => {
+            const socket = connect(stimdSocket());
+            await new Promise<void>((done, fail) => {
+              socket.once('error', fail);
+              socket.once('data', () => done());
+              socket.write(
+                `${JSON.stringify({ kind: 'cli', build: stimdBuildId() })}\n${JSON.stringify({ op: 'tick' })}\n`,
+              );
+            });
+            await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+          },
+        ],
+        [
           'a net thread that starts listening, past tickMs',
           async () => {
             netListening = true;
@@ -1259,7 +1273,7 @@ describe.skipIf(process.platform === 'win32')(
       test('a maintenance pass that never ends is named every 10 minutes and changes nothing else: ticks go on and stimd stays up', async () => {
         quietWorkspace();
         const pass = never<Awaited<ReturnType<typeof maintenanceRun.runMaintenance>>>();
-        vi.spyOn(maintenanceRun, 'runMaintenance').mockReturnValue(pass.promise);
+        const maintenance = vi.spyOn(maintenanceRun, 'runMaintenance').mockReturnValue(pass.promise);
         let exited = false;
         const daemon = (async () => {
           await runStimd({ mode: 'on' });
@@ -1267,6 +1281,7 @@ describe.skipIf(process.platform === 'win32')(
         })();
         await vi.advanceTimersByTimeAsync(MINUTE_MS);
         await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+        while (!maintenance.mock.calls.length) await vi.advanceTimersByTimeAsync(1000);
 
         await vi.advanceTimersByTimeAsync(6 * 60 * MINUTE_MS);
         expect(records('daemon_step_running').map((record) => record.step)).toEqual(Array(36).fill('maintenance'));
@@ -1280,7 +1295,7 @@ describe.skipIf(process.platform === 'win32')(
         await vi.waitFor(() => expect(exited).toBe(true));
         await daemon;
         expect(selfKills).toBe(0);
-      });
+      }, 120_000);
 
       test('a tick whose measurement never ends is named every 10 minutes', async () => {
         quietWorkspace();
@@ -1304,10 +1319,11 @@ describe.skipIf(process.platform === 'win32')(
       test('a SIGTERM while a maintenance pass never ends is forced at 10 minutes, names the pass and records an abnormal boot', async () => {
         quietWorkspace();
         const pass = never<Awaited<ReturnType<typeof maintenanceRun.runMaintenance>>>();
-        vi.spyOn(maintenanceRun, 'runMaintenance').mockReturnValue(pass.promise);
+        const maintenance = vi.spyOn(maintenanceRun, 'runMaintenance').mockReturnValue(pass.promise);
         const daemon = runStimd({ mode: 'on' });
         await vi.advanceTimersByTimeAsync(MINUTE_MS);
         await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+        while (!maintenance.mock.calls.length) await vi.advanceTimersByTimeAsync(1000);
 
         process.emit('SIGTERM', 'SIGTERM');
         await vi.advanceTimersByTimeAsync(10 * MINUTE_MS - 1000);
@@ -1327,7 +1343,7 @@ describe.skipIf(process.platform === 'win32')(
 
       test('a SIGTERM while a maintenance pass runs ends stimd once the pass stops on the abort, with no kill and its claims released', async () => {
         quietWorkspace();
-        vi.spyOn(maintenanceRun, 'runMaintenance').mockImplementation(
+        const maintenance = vi.spyOn(maintenanceRun, 'runMaintenance').mockImplementation(
           (_trigger, options) =>
             new Promise((resolve) =>
               options?.tick?.operation.signal.addEventListener('abort', () => setTimeout(resolve, 9 * MINUTE_MS), {
@@ -1342,6 +1358,7 @@ describe.skipIf(process.platform === 'win32')(
         })();
         await vi.advanceTimersByTimeAsync(MINUTE_MS);
         await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+        while (!maintenance.mock.calls.length) await vi.advanceTimersByTimeAsync(1000);
 
         process.emit('SIGTERM', 'SIGTERM');
         await vi.advanceTimersByTimeAsync(9 * MINUTE_MS);

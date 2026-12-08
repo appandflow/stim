@@ -1049,7 +1049,7 @@ async function unownedRung(context: RungContext): Promise<void> {
         target: `${entry.label} (${entry.path})`,
         outcome: 'kept',
         bytes: 0,
-        detail: `${bytes === null ? 'size unknown' : formatBytes(bytes)}; Stim only reports it: ${entry.command}`,
+        detail: `${bytes === null ? 'size unknown' : formatBytes(bytes)}; Stim only reports it${entry.note ? `; clear it ${entry.note} with` : ''}: ${entry.command}`,
       },
       context.why,
     );

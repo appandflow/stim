@@ -170,7 +170,7 @@ import {
   recordLostPredecessors,
   updateBoot,
 } from './crash-hold.ts';
-import { ASKED_MS, autoUpdateOn, checkForUpdate, DAILY_MS, lastUpdateCheck, updateDue } from './auto-update.ts';
+import { ASKED_MS, autoUpdateOn, checkForUpdate, lastUpdateCheck, updateCheckMs, updateDue } from './auto-update.ts';
 import { ownStoreEngine, requireCurrentEngine, type StoreEngine } from '../daemon/engine-switch.ts';
 import { readRecords } from '../engine-store/store.ts';
 import {
@@ -1084,15 +1084,17 @@ async function runStimdInner(
   };
   let netTurns: Promise<unknown> = Promise.resolve();
   let updating: Promise<void> | null = null;
-  const maybeUpdate = (why: string, everyMs: number) => {
+  const maybeUpdate = (why: string, everyMs?: number) => {
     if (!follower || updating || closing) return;
     try {
+      const config = loadConfig();
       const on = autoUpdateOn(
-        loadConfig()?.engine?.autoUpdate,
+        config?.engine?.autoUpdate,
         readRecords(follower.engine.root).state.installedBy,
         service || serviceListening,
       );
-      if (!on || !updateDue(lastUpdateCheck(follower.engine.root), Date.now(), everyMs)) return;
+      const due = updateDue(lastUpdateCheck(follower.engine.root), Date.now(), everyMs ?? updateCheckMs(config));
+      if (!on || !due) return;
     } catch {
       return;
     }
@@ -1429,7 +1431,8 @@ async function runStimdInner(
   };
   let heldSwitch = false;
   const hasActiveCommands = () => ops.size > 0 || gcRequests.size > 0;
-  const contactedOrBusy = () => hasActiveCommands() || net.running() !== null || Date.now() - lastContact < tickMs;
+  const contactedOrBusy = () =>
+    hasActiveCommands() || net.running() !== null || tickReplies.length > 0 || Date.now() - lastContact < tickMs;
   const pinned = (): boolean =>
     Boolean(backgroundFailure) ||
     cleanups.pending() ||
@@ -1439,6 +1442,22 @@ async function runStimdInner(
     gcRequests.size > 0 ||
     listBuildSlots().some((slot) => slot.alive && slot.client !== null) ||
     (net.running() !== null && readHostedSessions().some(hostedNativeWork));
+  const pinnedBy = (): string[] => {
+    const devServers = metroRootsEndingWithStimd();
+    const why = [
+      ...(backgroundFailure ? ['a background failure'] : []),
+      ...(cleanups.pending() ? ['a pending cleanup'] : []),
+      ...(metroCleanupPending() ? ['a pending dev server cleanup'] : []),
+      ...(devServers.length > 0 ? [`dev servers in ${devServers.join(', ')}`] : []),
+      ...[...ops].filter(([, state]) => state === 'pinned').map(([socket]) => opCommands.get(socket) ?? 'a command'),
+      ...(gcRequests.size > 0 ? [gcRequests.size === 1 ? 'a gc request' : `${gcRequests.size} gc requests`] : []),
+    ];
+    if (why.length > 0) return why;
+    const offloaded = listBuildSlots()
+      .filter((slot) => slot.alive && slot.client !== null)
+      .map((slot) => `an offloaded build for ${slot.client}`);
+    return offloaded.length > 0 ? offloaded : ['hosted native work'];
+  };
   const failBackground = (error: unknown, why: string) => {
     backgroundFailure = error;
     if (attached === undefined) recordBoot(why, error);
@@ -1501,7 +1520,12 @@ async function runStimdInner(
     if (!follower || switchedTo || closing) return;
     let next: Awaited<ReturnType<typeof follower.check>>;
     try {
-      follower.record(pinned(), [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()]);
+      const isPinned = pinned();
+      follower.record(
+        isPinned,
+        [...engineDirs, ...metroEngineDirs(), ...logs.engineDirs()],
+        isPinned ? pinnedBy() : [],
+      );
       next = await follower.check(pinned);
     } catch (error) {
       log('warn', 'engine_check_failed', error instanceof Error ? error.message : String(error));
@@ -1956,7 +1980,7 @@ async function runStimdInner(
           ops.set(socket, 'pinned');
           opControllers.set(socket, new AbortController());
           opCommands.set(socket, typeof message.command === 'string' ? message.command : 'a command');
-          void (follower?.admit() ?? Promise.resolve(null))
+          void (follower?.admit(pinnedBy()) ?? Promise.resolve(null))
             .catch((error: unknown) => {
               log('warn', 'engine_admit_failed', error instanceof Error ? error.message : String(error));
               return null;
@@ -2695,7 +2719,7 @@ async function runStimdInner(
       await checkEngine();
       lapTail('engineCheckMs');
       markSegment('tick update check');
-      maybeUpdate('daily check', DAILY_MS);
+      maybeUpdate('scheduled check');
       lapTail('updateMs');
       markSegment('tick ended');
     } catch (error) {
