@@ -30,8 +30,8 @@ the app reuses it. The key holds the native project's files and the folders
 of `app.json` `modules`, gitignored files included, such as a secrets
 `xcconfig`, `google-services.json` or `local.properties`, but not the outputs
 builds write there (`build`, `.build`, `.cxx`, `.gradle`, `.kotlin`,
-`.swiftpm`, `xcuserdata`, `nitrogen/generated`, `node_modules` and
-`.DS_Store`). It also holds `app.json`, `package.json`, `bun.lock`, each
+`.swiftpm`, `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`,
+`node_modules` and `.DS_Store`). It also holds `app.json`, `package.json`, `bun.lock`, each
 NitroUI package the build compiles, the Bun version, the SDK version,
 `ORG_GRADLE_PROJECT_nitroUIAbis`, the SVGs the build packages and, on iOS,
 the Swift package pins of

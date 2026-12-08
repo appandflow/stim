@@ -856,7 +856,8 @@ Limits:
   `app.json` `modules` names, gitignored files such as an `xcconfig` with
   secrets or `google-services.json` included, but not the outputs builds write
   there: `build`, `.build`, `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`,
-  `xcuserdata`, `nitrogen/generated`, `node_modules` and `.DS_Store`. Of
+  `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`, `node_modules`
+  and `.DS_Store`. Of
   `ios/NitroUI.xcodeproj/project.xcworkspace` it keys only the Swift package
   pins of `Package.resolved`, so a worktree whose SwiftPM `originHash` differs
   reuses the app.

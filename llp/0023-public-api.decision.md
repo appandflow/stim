@@ -841,7 +841,8 @@ excluded:
   `google-services.json`, changes the app, so it is keyed. The plugin lists
   ignored entries with `git status --ignored=matching`, which names an ignored
   folder once, and drops those under an output name (`build`, `.build`,
-  `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `node_modules`,
+  `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `DerivedData`,
+  `.idea`, `node_modules`,
   `.DS_Store`) or `nitrogen/generated`, since builds and `nitro-ui prepare`
   rewrite them.
 - An absent `Package.resolved` keys as no pins, distinct from a file with
