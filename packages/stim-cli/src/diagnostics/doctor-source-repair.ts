@@ -185,9 +185,9 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
   const clean = plan === 'regenerate' && regeneratesClean(root, platform);
   if (!clean) await recordPrebuildAsync(root, platform, null);
   const generated = await fenced(context, async () => {
-    const prebuilt = await runPrebuild(root, platform, null, { clean, keepPods: true });
+    const prebuilt = await runPrebuild(root, platform, null, { clean, keepLocal: true });
     if (prebuilt.failed) {
-      if (prebuilt.podsNote) note(phaseLine('pods', prebuilt.podsNote));
+      if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
       return fail(
         prebuilt.reason ?? 'expo prebuild failed.',
         prebuilt.diagnosticLines?.length ? prebuilt.diagnosticLines : (prebuilt.lastLines ?? []).slice(-5),
@@ -200,7 +200,7 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
         `${platform}/ ${plan === 'generate' ? 'generated' : clean ? 'has no Stim prebuild record -> regenerated clean' : 'updated in place'} (${formatDuration(prebuilt.durationMs ?? 0)})`,
       ),
     );
-    if (prebuilt.podsNote) note(phaseLine('pods', prebuilt.podsNote));
+    if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
 
     if (platform === 'ios') {
       const iosDir = resolveIosProjectDir(settings, root).dir;

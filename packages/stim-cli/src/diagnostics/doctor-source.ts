@@ -152,7 +152,7 @@ function podsAnnouncement(clean: boolean, updates: boolean): string {
 }
 
 function cleanNote(platform: NativePlatform): string {
-  return ` Stim has no record of generating ${platform}/, so it deletes and regenerates it, with any edits made there${platform === 'ios' ? '; ios/Pods and ios/Podfile.lock are kept' : ''}.`;
+  return ` Stim has no record of generating ${platform}/, so it deletes and regenerates it, with any edits made there${platform === 'ios' ? '; ios/Pods and ios/Podfile.lock are kept' : '; android/local.properties is kept'}.`;
 }
 
 export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[] {

@@ -5834,7 +5834,9 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
         },
         runPrebuild: async (...args) => {
           prebuildArgs = args;
-          recordDuringPrebuild = (readWorkspaceState(root)?.prebuild as Record<string, unknown> | undefined)?.ios;
+          const prebuild = readWorkspaceState(root)?.prebuild;
+          recordDuringPrebuild =
+            prebuild && typeof prebuild === 'object' && 'ios' in prebuild ? prebuild.ios : undefined;
           return { ok: true, durationMs: 42000 };
         },
         readPodState: () => ({ hasPodfile: true, lockText: 'A', manifestText: 'A' }),
@@ -5844,7 +5846,7 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
     expect(exitCode).toBe(null);
     expect(calls.order.includes('runPodInstall')).toBe(true);
     expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
-    expect(prebuildArgs[3]).toEqual({ clean: !recorded, keepPods: true });
+    expect(prebuildArgs[3]).toEqual({ clean: !recorded, keepLocal: true });
     expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
     expect(errs.join('\n')).toMatch(new RegExp(`prebuild +ios/ ${prebuildLine.source}`));
     expect(errs.join('\n')).toMatch(/pods +prebuild updated ios\/ -> installed/);

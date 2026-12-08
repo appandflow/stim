@@ -253,17 +253,30 @@ The clean run must not cost a full `pod install`: Maintainer decision: "Would
 really want ot not regress on running pod install when bot needed", 2026-12-08,
 [on the cost of the clean
 run](https://github.com/appandflow/stim/issues/7064#issuecomment-7519862585).
-Before it, Stim renames `ios/Pods` and `ios/Podfile.lock` into
-`.stim-pods-aside` beside `ios/`, on the same volume, and renames them back
-after the prebuild, whether it succeeded or failed. The `pod install` that
-follows then only re-integrates, as after an in-place update. When they cannot
-be put back, because `ios/` is gone or the prebuild wrote its own copy, Stim
-drops the moved copy, prints a dim `pods` line, and that install starts from
-scratch. A run killed during the prebuild leaves `.stim-pods-aside` behind; the
-next clean run puts it back or removes it. A build worker does not do this; it
-always regenerates with `--clean` and a full install. On Android the clean run
-deletes `android/.gradle` and the build directories, which Gradle rebuilds from
-its shared build cache, so nothing is kept there.
+Before it, Stim renames `ios/Pods` and `ios/Podfile.lock` into `.stim-ios-aside`
+beside `ios/`, on the same volume, and renames them back after the prebuild,
+whether it succeeded or failed. The directory sits in the project tree, not
+under `$STIM_HOME`, because only a rename on the same volume avoids copying
+Pods. The `pod install` that follows then only re-integrates, as after an
+in-place update. When they cannot be put back, because `ios/` is gone or the
+prebuild wrote its own copy, Stim drops the moved copy, prints a dim `pods`
+line, and that install starts from scratch. A run killed during the prebuild
+leaves `.stim-ios-aside` behind; the next prebuild of `ios/`, clean or into a
+missing directory, puts it back or removes it. Stim treats that name as its own
+only when it holds nothing but those two entries, and otherwise leaves it alone
+and installs from scratch. A build worker does not do this; it always
+regenerates with `--clean` and a full install. On Android the clean run deletes
+`android/.gradle` and the build directories, which Gradle rebuilds from its
+shared build cache; Stim keeps `android/local.properties` the same way, in
+`.stim-android-aside`, because it can name the Android SDK that Android Studio
+found.
+
+A directory loses its record, and so takes the clean path once, also when its
+workspace state goes away while the directory stays: the checkout moved to
+another path, another `STIM_HOME`, or `stim worktree remove` run on the source
+checkout. Hand edits under it are then lost, as they are on any delete; the
+lifecycle guide tells users to keep such changes in the app config or a config
+plugin.
 
 Every other record keeps the in-place update: `moved`, `unfinished`, and
 `earlier` (below). An `earlier` record proves Stim generated the directory, as

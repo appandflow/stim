@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
 import { git, gitAsync, gitQuiet } from '../workspace/git.ts';
@@ -462,36 +462,50 @@ function prebuildRefusal({
   };
 }
 
-const POD_STATE = ['Pods', 'Podfile.lock'];
+const KEPT_ACROSS_CLEAN: Record<string, readonly string[]> = {
+  ios: ['Pods', 'Podfile.lock'],
+  android: ['local.properties'],
+};
 
-function podsAsideDir(root: string): string {
-  return join(root, '.stim-pods-aside');
+function asideDir(root: string, platform: string): string {
+  return join(root, `.stim-${platform}-aside`);
 }
 
-function setPodsAside(root: string): string | null {
-  const ios = nativeDir(root, 'ios');
-  const aside = podsAsideDir(root);
-  if (existsSync(aside)) restorePods(root, aside);
-  const present = POD_STATE.filter((name) => existsSync(join(ios, name)));
+function ownAside(root: string, platform: string): string | null {
+  const aside = asideDir(root, platform);
+  try {
+    const kept = KEPT_ACROSS_CLEAN[platform] ?? [];
+    return statSync(aside).isDirectory() && readdirSync(aside).every((name) => kept.includes(name)) ? aside : null;
+  } catch {
+    return null;
+  }
+}
+
+function setAside(root: string, platform: string): string | null {
+  const dir = nativeDir(root, platform);
+  const leftover = ownAside(root, platform);
+  if (leftover) restoreAside(root, platform, leftover);
+  const present = (KEPT_ACROSS_CLEAN[platform] ?? []).filter((name) => existsSync(join(dir, name)));
   if (!present.length) return null;
+  const aside = asideDir(root, platform);
   mkdirSync(aside);
   try {
-    for (const name of present) renameSync(join(ios, name), join(aside, name));
+    for (const name of present) renameSync(join(dir, name), join(aside, name));
   } catch (error) {
-    restorePods(root, aside);
+    restoreAside(root, platform, aside);
     throw error;
   }
   return aside;
 }
 
-function restorePods(root: string, aside: string): string[] {
-  const ios = nativeDir(root, 'ios');
+function restoreAside(root: string, platform: string, aside: string): string[] {
+  const dir = nativeDir(root, platform);
   const lost: string[] = [];
-  for (const name of POD_STATE) {
+  for (const name of KEPT_ACROSS_CLEAN[platform] ?? []) {
     if (!existsSync(join(aside, name))) continue;
     try {
-      if (!existsSync(ios) || existsSync(join(ios, name))) throw new Error('taken');
-      renameSync(join(aside, name), join(ios, name));
+      if (!existsSync(dir) || existsSync(join(dir, name))) throw new Error('taken');
+      renameSync(join(aside, name), join(dir, name));
     } catch {
       lost.push(name);
     }
@@ -500,7 +514,9 @@ function restorePods(root: string, aside: string): string[] {
   return lost;
 }
 
-function lostPodsNote(lost: readonly string[]): string {
+function lostNote(platform: string, lost: readonly string[]): string {
+  if (platform === 'android')
+    return 'could not keep android/local.properties across expo prebuild --clean; set ANDROID_HOME if the build cannot find the Android SDK';
   return lost.includes('Pods')
     ? 'could not keep ios/Pods across expo prebuild --clean, so pod install installs every pod'
     : 'could not keep ios/Podfile.lock across expo prebuild --clean, so pod install resolves pod versions from the Podfile again';
@@ -517,7 +533,7 @@ export type RunPrebuildResult = {
   diagnosticLines?: string[];
   lastLines?: string[];
   durationMs?: number;
-  podsNote?: string;
+  keepNote?: string;
 };
 
 function prebuildFailure(logWriter: NdjsonWriter | null | undefined, result: RunPrebuildResult): RunPrebuildResult {
@@ -539,33 +555,37 @@ export async function runPrebuild(
     now = Date.now,
     isExpo = null,
     clean = false,
-    keepPods = false,
+    keepLocal = false,
   }: {
     spawnFn?: SpawnFn | null;
     now?: () => number;
     isExpo?: boolean | null;
     clean?: boolean;
-    keepPods?: boolean;
+    keepLocal?: boolean;
   } = {},
 ): Promise<RunPrebuildResult> {
+  const dirExists = existsSync(nativeDir(root, platform));
   let aside: string | null = null;
   let lost: string[] = [];
-  if (clean && keepPods && platform === 'ios' && existsSync(nativeDir(root, platform))) {
+  if (keepLocal) {
     try {
-      aside = setPodsAside(root);
+      aside = clean && dirExists ? setAside(root, platform) : dirExists ? null : ownAside(root, platform);
     } catch {
-      lost = ['Pods'];
+      lost = [...(KEPT_ACROSS_CLEAN[platform] ?? [])];
     }
   }
   let result: RunPrebuildResult;
   try {
     result = await runExpoPrebuild(root, platform, logWriter, { spawnFn, now, isExpo, clean });
   } catch (error) {
-    if (aside) restorePods(root, aside);
+    if (aside) restoreAside(root, platform, aside);
     throw error;
   }
-  if (aside) lost = restorePods(root, aside);
-  return lost.length ? { ...result, podsNote: lostPodsNote(lost) } : result;
+  if (aside) {
+    const notKept = restoreAside(root, platform, aside);
+    if (clean) lost = notKept;
+  }
+  return lost.length ? { ...result, keepNote: lostNote(platform, lost) } : result;
 }
 
 async function runExpoPrebuild(

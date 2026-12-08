@@ -417,10 +417,10 @@ function reactNativeIosArtifact(
         step('prebuild');
         const clean = prebuild === 'regenerate' && regeneratesClean(root, PLATFORM);
         if (!clean) await recordPrebuildAsync(root, PLATFORM, null);
-        const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepPods: true });
+        const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepLocal: true });
         if (result?.failed) {
           phase('prebuild', 'FAILED');
-          if (result.podsNote) phase('pods', chalk.dim(result.podsNote));
+          if (result.keepNote) phase('pods', chalk.dim(result.keepNote));
           fail({
             code: result.code || 'STIM_PREBUILD_FAILED',
             message: result.reason || 'expo prebuild failed.',
@@ -435,7 +435,7 @@ function reactNativeIosArtifact(
               ? 'ios/ has no Stim prebuild record -> regenerated clean'
               : 'ios/ not generated from this fingerprint -> updated in place';
         phase('prebuild', `${outcome} (${formatDuration(result?.durationMs ?? 0)})`);
-        if (result?.podsNote) phase('pods', chalk.dim(result.podsNote));
+        if (result?.keepNote) phase('pods', chalk.dim(result.keepNote));
         mutatingSteps.push('prebuild');
       }
 

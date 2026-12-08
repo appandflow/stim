@@ -49,7 +49,7 @@ import {
 } from '../engine/build-progress.ts';
 import { ensureOwnedDevice } from '../engine/device.ts';
 import { EventEmitter, once } from 'node:events';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -123,7 +123,7 @@ import {
 } from '../engine/app-install.ts';
 import { LAUNCH_UNVERIFIED, verifyLaunch } from '../engine/launch-verify.ts';
 import type { AssetManifest } from '../engine/asset-manifest.ts';
-import { PREBUILD_ERROR } from '../engine/prebuild.ts';
+import { PREBUILD_ERROR, recordPrebuild } from '../engine/prebuild.ts';
 import type { recordCapacityRefusal as recordRefusal, RecordStatsResult, StatsRun } from '../engine/stats.ts';
 import { collectorProcessTitle, asProcessExit, makeError, makeExecutor, writeCasToolchain } from './_factories.ts';
 import { listLeaseFiles, takeLease } from '../engine/device-lease.ts';
@@ -3157,6 +3157,40 @@ describe('the other refusals', () => {
     expect(h.stderr.some((l) => /boom/.test(l))).toBeTruthy();
     expect(readState().lastBuild.status).toBe('failed');
     expect(readState().lastBuild.errorCode).toBe(PREBUILD_ERROR);
+  });
+
+  test.each([
+    [
+      'with no Stim prebuild record is regenerated clean',
+      false,
+      /android\/ has no Stim prebuild record -> regenerated clean/,
+    ],
+    [
+      'generated from another fingerprint is updated in place',
+      true,
+      /android\/ not generated from this fingerprint -> updated in place/,
+    ],
+  ])('a gitignored CNG android/ %s', async (_name, recorded, line) => {
+    execFileSync('git', ['init', '-q', root]);
+    writeFileSync(join(root, '.gitignore'), '/android\n');
+    mkdirSync(join(root, 'android'), { recursive: true });
+    if (recorded) recordPrebuild(root, 'android', 'older-fingerprint');
+    let options: unknown;
+    let recordDuringPrebuild: unknown = 'unread';
+    const h = harness({
+      planPrebuildFor: () => 'regenerate',
+      prebuild: async (_root: string, _platform: string, _writer: unknown, opts: unknown) => {
+        options = opts;
+        const prebuild = readWorkspaceState(root)?.prebuild;
+        recordDuringPrebuild =
+          prebuild && typeof prebuild === 'object' && 'android' in prebuild ? prebuild.android : undefined;
+        return { ok: true, durationMs: 0 };
+      },
+    });
+    await h.run();
+    expect(options).toMatchObject({ clean: !recorded, keepLocal: true });
+    expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
+    expect(h.stderr.join('\n')).toMatch(line);
   });
 
   test.each([false, true])('an install failure preserves completed cache statistics (json: %s)', async (json) => {

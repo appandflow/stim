@@ -397,7 +397,7 @@ describe('runPrebuild', () => {
     const result = await runPrebuild(root, 'ios', collectingWriter(), {
       isExpo: true,
       clean: true,
-      keepPods: true,
+      keepLocal: true,
       spawnFn: () =>
         fakeExpoChild({
           code,
@@ -415,23 +415,65 @@ describe('runPrebuild', () => {
     expect(existsSync(join(root, 'ios', 'Old.swift'))).toBe(false);
     expect(existsSync(join(root, 'ios', 'Pods', 'Manifest.lock'))).toBe(writes !== 'ios');
     expect(existsSync(join(root, 'ios', 'Podfile.lock'))).toBe(writes !== 'ios');
-    expect(result.podsNote ?? null).toEqual(note);
-    expect(existsSync(join(root, '.stim-pods-aside'))).toBe(false);
+    expect(result.keepNote ?? null).toEqual(note);
+    expect(existsSync(join(root, '.stim-ios-aside'))).toBe(false);
   });
 
-  test('a clean prebuild puts back Pods that a killed run left aside', async () => {
+  test.each([
+    ['a clean prebuild', true],
+    ['a prebuild into a missing ios/', false],
+  ])('%s puts back Pods that a killed run left aside', async (_name, clean) => {
     installFakeExpoBin();
-    mkdirSync(join(root, '.stim-pods-aside', 'Pods'), { recursive: true });
-    writeFileSync(join(root, '.stim-pods-aside', 'Pods', 'Manifest.lock'), 'installed');
-    mkdirSync(join(root, 'ios'));
-    await runPrebuild(root, 'ios', collectingWriter(), {
+    mkdirSync(join(root, '.stim-ios-aside', 'Pods'), { recursive: true });
+    writeFileSync(join(root, '.stim-ios-aside', 'Pods', 'Manifest.lock'), 'installed');
+    if (clean) mkdirSync(join(root, 'ios'));
+    const result = await runPrebuild(root, 'ios', collectingWriter(), {
+      isExpo: true,
+      clean,
+      keepLocal: true,
+      spawnFn: () =>
+        fakeExpoChild({ code: 0, onExitSideEffect: () => mkdirSync(join(root, 'ios'), { recursive: true }) }),
+    });
+    expect(result.ok).toBe(true);
+    expect(readFileSync(join(root, 'ios', 'Pods', 'Manifest.lock'), 'utf8')).toBe('installed');
+    expect(existsSync(join(root, '.stim-ios-aside'))).toBe(false);
+  });
+
+  test('a path Stim did not create under the aside name is left alone', async () => {
+    installFakeExpoBin();
+    mkdirSync(join(root, '.stim-ios-aside'));
+    writeFileSync(join(root, '.stim-ios-aside', 'notes.txt'), 'mine');
+    mkdirSync(join(root, 'ios', 'Pods'), { recursive: true });
+    const result = await runPrebuild(root, 'ios', collectingWriter(), {
       isExpo: true,
       clean: true,
-      keepPods: true,
+      keepLocal: true,
       spawnFn: () => fakeExpoChild({ code: 0 }),
     });
-    expect(readFileSync(join(root, 'ios', 'Pods', 'Manifest.lock'), 'utf8')).toBe('installed');
-    expect(existsSync(join(root, '.stim-pods-aside'))).toBe(false);
+    expect(readFileSync(join(root, '.stim-ios-aside', 'notes.txt'), 'utf8')).toBe('mine');
+    expect(result.keepNote).toMatch(/could not keep ios\/Pods/);
+  });
+
+  test('a clean Android prebuild keeps android/local.properties', async () => {
+    installFakeExpoBin();
+    mkdirSync(join(root, 'android'));
+    writeFileSync(join(root, 'android', 'local.properties'), 'sdk.dir=/sdk');
+    const result = await runPrebuild(root, 'android', collectingWriter(), {
+      isExpo: true,
+      clean: true,
+      keepLocal: true,
+      spawnFn: () =>
+        fakeExpoChild({
+          code: 0,
+          onExitSideEffect: () => {
+            expect(existsSync(join(root, 'android', 'local.properties'))).toBe(false);
+            rmSync(join(root, 'android'), { recursive: true });
+            mkdirSync(join(root, 'android'));
+          },
+        }),
+    });
+    expect(result.keepNote).toBeUndefined();
+    expect(readFileSync(join(root, 'android', 'local.properties'), 'utf8')).toBe('sdk.dir=/sdk');
   });
 
   test.each([0, 1])('a fresh prebuild exiting %s without a native directory fails with a remedy', async (code) => {

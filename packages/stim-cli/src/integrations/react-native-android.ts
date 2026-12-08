@@ -356,7 +356,8 @@ function reactNativeAndroidArtifact(
       step('prebuild');
       const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
       if (!clean) await recordPrebuildAsync(root, 'android', null);
-      const pre = await prebuild(root, 'android', writer, { isExpo, clean });
+      const pre = await prebuild(root, 'android', writer, { isExpo, clean, keepLocal: true });
+      if (pre.failed && pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
       if (pre.failed)
         throw new AndroidRecipeRefusal({
           code: pre.code,
@@ -375,6 +376,7 @@ function reactNativeAndroidArtifact(
             ? 'android/ has no Stim prebuild record -> regenerated clean'
             : 'android/ not generated from this fingerprint -> updated in place';
       phase('prebuild', `${outcome} (${formatDuration(pre.durationMs)})`);
+      if (pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
     },
     async reconcile() {
       const rekeyedBy: string[] = [];

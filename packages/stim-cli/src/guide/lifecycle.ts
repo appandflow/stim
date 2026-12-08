@@ -2039,8 +2039,8 @@ A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
 
   A gitignored directory with no Stim prebuild record (the project's own
   \`expo prebuild\` made it) is regenerated with --clean instead, so config
-  plugins do not run over their own output. ios/Pods and ios/Podfile.lock
-  are kept; hand edits there are lost:
+  plugins do not run over their own output. ios/Pods, ios/Podfile.lock and
+  android/local.properties are kept; hand edits there are lost:
 
     prebuild    ios/ has no Stim prebuild record -> regenerated clean (9s)
 
