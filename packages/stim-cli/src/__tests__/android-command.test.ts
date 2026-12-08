@@ -2900,14 +2900,15 @@ describe('the other refusals', () => {
     expect(h.stdout).toEqual([]);
   });
 
-  test('an uncertain fingerprint builds without looking up or storing a cached artifact', async () => {
+  test('an uncertain fingerprint builds without looking up or storing a cached artifact, and prints the evaluator stderr', async () => {
     const h = harness({
-      fingerprint: async () => ({ uncertain: 'fixture' }),
+      fingerprint: async () => ({ uncertain: 'fixture', stderrTail: ['FUZZ_REQUIRED_KEY is not set'] }),
       resolveCached: never('the cache lookup'),
       storeCached: never('the cache store'),
     });
     expect((await h.run()).ok).toBe(true);
     expect(h.calls.build).toHaveLength(1);
+    expect(h.stderr.join('\n')).toMatch(/unavailable: fixture\n.*FUZZ_REQUIRED_KEY is not set/);
   });
 
   test('a fingerprint error is reported and the build continues uncached', async () => {

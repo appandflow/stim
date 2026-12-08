@@ -6,7 +6,13 @@ import { backgroundPassesAvailable } from '../daemon/client.ts';
 import { shortHash } from '../command-output.ts';
 import { processContext } from '../cli-operation.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
-import { fingerprint, fingerprintRuntime, type Fingerprint, type FingerprintRuntime } from './evaluate.ts';
+import {
+  fingerprint,
+  fingerprintRuntime,
+  type EvalUncertain,
+  type Fingerprint,
+  type FingerprintRuntime,
+} from './evaluate.ts';
 import { fingerprintJobEnv } from './env.ts';
 import { installRoot, targetLayout, type StaticTarget } from './inputs.ts';
 import { isUncertain, OUTSIDE_LINKS_REASON, type Input, type Layout, type NativeMode, type Uncertain } from './key.ts';
@@ -44,7 +50,7 @@ export async function fingerprintForBuild(
     consult?: boolean;
     onDisagreement?: (line: string) => void;
   },
-): Promise<{ fingerprint: Fingerprint; check: FingerprintCheck | null } | { uncertain: string }> {
+): Promise<{ fingerprint: Fingerprint; check: FingerprintCheck | null } | EvalUncertain> {
   operation ??= processContext(root);
   const env = operation.env;
   const runSignal = runCancellationSignal(operation);

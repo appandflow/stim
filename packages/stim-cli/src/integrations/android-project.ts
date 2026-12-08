@@ -44,7 +44,8 @@ export interface AndroidArtifactRecipe {
   providerCache?(provider: CacheProvider): BuildCacheCapability | undefined;
   /** The APK is cached only in this machine's store: no cache provider and no peer's artifact. */
   localCacheOnly?: true;
-  identity(): Promise<AndroidArtifactIdentity | { cacheIneligible: string }>;
+  /** `stderrTail` is the last stderr lines of a fingerprint evaluator that failed. */
+  identity(): Promise<AndroidArtifactIdentity | { cacheIneligible: string; stderrTail?: string[] }>;
   /** The background check of a memoized fingerprint that identity() used, if any. */
   fingerprintCheck?(): FingerprintCheck | null;
   cache(compiled?: boolean): LocalBuildCache;
