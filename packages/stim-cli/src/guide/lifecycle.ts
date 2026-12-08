@@ -1320,8 +1320,8 @@ pulled from that Mac during the launch check, and each window waits up to 10
 seconds for the copy to cover it.
 
 The app declares readiness; Stim does not inspect a rendered frame. This does
-not change launched JSON semantics or the need to inspect the expected UI and
-stim logs --errors. A reload request does not run this launch check.`,
+not change launched JSON semantics or the need to inspect the expected UI. A
+reload request does not run this launch check.`,
     },
     verification: {
       summary: 'reproduce the affected behavior, verify the change on the reported device, and retain proof',
