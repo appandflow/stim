@@ -41,7 +41,7 @@ file, whose `originHash` differs in each checkout, plus the other shared
 workspace files such as the SwiftPM registry configuration. A Debug app
 reads SVGs only from its own resources, and the bundler packages only the
 ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
-into `.nitro/stim-svgs-<platform>` to find them. A JavaScript change that renders no new
+into a `.nitro/stim-svgs-*` folder of its own to find them. A JavaScript change that renders no new
 SVG keeps the cached app, since the app loads its JavaScript, bitmaps and
 fonts from the dev server. Release builds and other Android variants are not
 cached, because they compile the app's JavaScript into the app, and neither

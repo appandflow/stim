@@ -4,9 +4,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -725,12 +727,17 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     expect(await key()).not.toBe(before);
   });
 
-  test('the bundle folder a cancelled call left in .nitro is cleared, so its SVGs are not keyed, and none is left after', async () => {
-    const leftover = join(app, '.nitro', 'stim-svgs-ios', 'assets', 'svg');
-    mkdirSync(leftover, { recursive: true });
-    writeFileSync(join(leftover, 'nitro_image_stale.svg'), '');
+  test('each plan bundles into its own folder in .nitro, removes the ones a cancelled call left, and keeps a running one', async () => {
+    const left = join(app, '.nitro', 'stim-svgs-left');
+    const running = join(app, '.nitro', 'stim-svgs-running');
+    for (const dir of [left, running]) {
+      mkdirSync(join(dir, 'assets', 'svg'), { recursive: true });
+      writeFileSync(join(dir, 'assets', 'svg', 'nitro_image_other.svg'), '');
+    }
+    const old = new Date(Date.now() - 11 * 60_000);
+    utimesSync(left, old, old);
     expect(await iosPlan()).toMatchObject({ parameters: { svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'] } });
-    expect(existsSync(join(app, '.nitro', 'stim-svgs-ios'))).toBe(false);
+    expect(readdirSync(join(app, '.nitro'))).toEqual(['stim-svgs-running']);
   });
 
   test('an app whose bundle fails is not cached, with the bundler line', async () => {
