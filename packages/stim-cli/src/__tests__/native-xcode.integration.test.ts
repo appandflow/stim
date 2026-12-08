@@ -23,7 +23,7 @@ import { buildIosOperation } from '../commands/ios/build.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import { selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
-import { nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
+import { nativeXcodeHasPackages, nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
 import { nativeXcodeDoctor, nativeXcodeIosProject, xcodeToolchain } from '../integrations/native-xcode-ios.ts';
 import { IosRecipeRefusal, type IosArtifactContext } from '../integrations/ios-project.ts';
 import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
@@ -323,15 +323,96 @@ test('a scheme named after the project that runs another project does not win', 
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
 });
 
-test('a project with only the Xcode 27 project.xcproj file refuses naming the format instead of asking for a repair', () => {
+function jsonProject(document = ''): string {
   const project = writeNativeXcodeProject(root);
   rmSync(join(project, 'project.pbxproj'));
-  write(join(project, 'project.xcproj'), '{ "organization": "Example" }');
-  const message = 'Native.xcodeproj uses the Xcode 27 project.xcproj format, which Stim does not read yet.';
+  write(
+    join(project, 'project.xcproj'),
+    document ||
+      `{
+  // Xcode writes JSON5: comments and trailing commas.
+  "default-configuration": "Debug",
+  "configurations": [
+    "Debug",
+    { "name": "Release", "file": "Configs/Release.xcconfig" },
+  ],
+  "localizations": { "development": "en" },
+  "packages": [
+    { "kind": "remote", "repository": "https://example.com/package", "version": { "version": "1.0.0" } },
+  ],
+  "files": [
+    { "path": "Native.swift" },
+    { "kind": "group", "path": "Configs", "children": [ { "path": "Release.xcconfig" }, ] },
+  ],
+  "targets": [
+    {
+      "name": "Native",
+      "id": "APP",
+      "product-type": "application",
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.Native",
+        "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+        "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O", /* per configuration */
+      },
+    },
+    { "name": "Kit", "id": "KIT", "product-type": "framework" },
+  ],
+  "build-settings": { "SDKROOT[config=Debug]": "iphoneos", },
+}
+`,
+  );
+  write(join(root, 'Configs', 'Release.xcconfig'), 'SDKROOT = macosx\n');
+  return project;
+}
+
+test('a project.xcproj project selects its scheme, configurations, settings, xcconfig and packages', async () => {
+  jsonProject();
+  expect(projectRegistry.projectProblem(root, 'ios')).toBeNull();
+  const selection = selectNativeXcodeProject(root);
+  expect(selection).toMatchObject({ scheme: 'Native', targetId: 'APP', targetName: 'Native', platform: 'ios' });
+  expect(selection.settings).toMatchObject({ SDKROOT: 'iphoneos', SWIFT_OPTIMIZATION_LEVEL: '-Onone' });
+  expect(nativeXcodeHasPackages(selection)).toBe(true);
+  expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
+  expect(await fingerprint()).toMatchObject({ cacheIneligible: expect.stringContaining('project.xcproj') });
+});
+
+test.each([
+  {
+    label: 'both project files',
+    setup: () => (jsonProject(), writeNativeXcodeProject(root)),
+    message: 'holds both project.pbxproj and project.xcproj',
+    remedy: /Delete the project file/,
+    unsupported: false,
+  },
+  {
+    label: 'an unparseable project.xcproj',
+    setup: () => jsonProject('{ "files": [ }'),
+    message: 'Cannot parse Native.xcodeproj/project.xcproj',
+    remedy: /save it/,
+    unsupported: false,
+  },
+  {
+    label: 'an unknown required capability',
+    setup: () => jsonProject('{ "required-capabilities": ["glow in the dark files"], "files": [] }'),
+    message: 'requires glow in the dark files',
+    remedy: /cannot build the project/,
+    unsupported: true,
+  },
+])('$label refuses with its remedy, and only an unsupported format is not a doctor fix', (row) => {
+  row.setup();
   const problem = projectRegistry.projectProblem(root, 'ios');
-  expect(problem).toMatchObject({ kind: 'unreadable', message });
-  expect(problem?.remedy).not.toMatch(/repair/i);
-  expect(() => selectNativeXcodeProject(root)).toThrow(message);
+  expect(problem).toMatchObject({ kind: 'unreadable', message: expect.stringContaining(row.message) });
+  expect(problem?.remedy).toMatch(row.remedy);
+  expect(problem?.unsupported).toBe(row.unsupported || undefined);
+  const findings = nativeXcodeDoctor(root).inspect({
+    root,
+    options: {},
+    settings: {},
+    optimizations: null,
+    platforms: ['ios'],
+    repoRoot: null,
+  });
+  expect(findings).toMatchObject([{ level: row.unsupported ? 'note' : 'cost', title: 'Native Xcode selection' }]);
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { DOMParser, type Element } from '@xmldom/xmldom';
 import { parseNativeXcodeSyntax } from './native-xcode-syntax.ts';
+import { readXcproj, XcprojError } from './native-xcode-xcproj.ts';
 import type { XcodeProject } from '../engine/xcode.ts';
 import { hasXcodeContainer } from './project-folder.ts';
 import type { ProjectIntegration } from './project-registry.ts';
@@ -12,6 +13,7 @@ type PbxObject = Record<string, unknown>;
 export interface NativeXcodeModel {
   path: string;
   directory: string;
+  format: 'pbxproj' | 'xcproj';
   objects: Map<string, PbxObject>;
   project: PbxObject;
 }
@@ -49,9 +51,11 @@ interface NativeContainer {
 export class NativeXcodeError extends Error {
   readonly code = 'STIM_BAD_ARG';
   readonly remedy: string;
-  constructor(message: string, remedy: string) {
+  readonly unsupported: boolean;
+  constructor(message: string, remedy: string, unsupported = false) {
     super(message);
     this.remedy = remedy;
+    this.unsupported = unsupported;
   }
 }
 
@@ -82,13 +86,25 @@ export function pbxReferences(value: unknown): string[] {
     : [];
 }
 
+// @ref LLP 0014#native-xcode-projects-in-either-file-format -- both files refuse; project.xcproj maps to the pbxproj graph
 function readNativeXcodeModel(path: string): NativeXcodeModel {
   const file = join(path, 'project.pbxproj');
-  if (!existsSync(file) && existsSync(join(path, 'project.xcproj')))
-    throw new NativeXcodeError(
-      `${basename(path)} uses the Xcode 27 project.xcproj format, which Stim does not read yet.`,
-      'Stim cannot build or run this project until it reads that format. Tell the user; support is tracked in https://github.com/appandflow/stim/issues/7152.',
-    );
+  const json = join(path, 'project.xcproj');
+  const location = { path: realpathSync(path), directory: realpathSync(dirname(path)) };
+  if (existsSync(json)) {
+    if (existsSync(file))
+      throw new NativeXcodeError(
+        `${basename(path)} holds both project.pbxproj and project.xcproj, which Xcode refuses to open.`,
+        'Delete the project file the project no longer uses, keeping the one its Xcode version writes, then retry.',
+      );
+    try {
+      const { root, objects } = readXcproj(readFileSync(json, 'utf8'), basename(path));
+      return { ...location, format: 'xcproj', project: root, objects };
+    } catch (error) {
+      if (error instanceof XcprojError) throw new NativeXcodeError(error.message, error.remedy, error.unsupported);
+      throw error;
+    }
+  }
   const project = object(parseNativeXcodeSyntax(readFileSync(file, 'utf8')));
   const objects = new Map<string, PbxObject>();
   const collect = (value: unknown) => {
@@ -103,7 +119,7 @@ function readNativeXcodeModel(path: string): NativeXcodeModel {
   const root = objects.get(pbxString(project?.rootObject) ?? '');
   if (!root || root.isa !== 'PBXProject')
     throw new NativeXcodeError(`No Xcode project object in ${path}.`, 'Repair the project in Xcode.');
-  return { path: realpathSync(path), directory: realpathSync(dirname(path)), project: root, objects };
+  return { ...location, format: 'pbxproj', project: root, objects };
 }
 
 function xml(path: string): Element {
@@ -433,7 +449,8 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
     } catch {
       return null;
     }
-    let problem: { kind: 'not-an-app' | 'unreadable'; message: string; remedy: string } | null = null;
+    let problem: { kind: 'not-an-app' | 'unreadable'; message: string; remedy: string; unsupported?: true } | null =
+      null;
     try {
       if (!hasXcodeContainer(root, entries)) return null;
       if (!containers(root).some((container) => container.schemes.length))
@@ -445,7 +462,12 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
     } catch (error) {
       problem =
         error instanceof NativeXcodeError
-          ? { kind: 'unreadable', message: error.message, remedy: error.remedy }
+          ? {
+              kind: 'unreadable',
+              message: error.message,
+              remedy: error.remedy,
+              ...(error.unsupported ? { unsupported: true as const } : {}),
+            }
           : {
               kind: 'unreadable',
               message: `Could not read Xcode project inputs: ${(error as Error).message}`,

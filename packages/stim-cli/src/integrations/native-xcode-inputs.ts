@@ -128,6 +128,8 @@ export async function nativeXcodeInputSnapshot(
   sourceRoot: string = root,
   signal?: AbortSignal,
 ): Promise<NativeInputSnapshot | { cacheIneligible: string }> {
+  if (selection.projects.some((project) => project.format === 'xcproj'))
+    return { cacheIneligible: 'Stim does not resolve the build inputs of a project.xcproj project yet' };
   if (selection.platform === 'unknown')
     return { cacheIneligible: 'The selected application platform cannot be resolved from its project configuration' };
   const visibility = await gitVisibility(sourceRoot, env, signal);

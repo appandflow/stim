@@ -221,6 +221,27 @@ lists its account changes and asks before applying them.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
 
+## Native Xcode projects in either file format
+
+A native Xcode project is read from its `project.pbxproj` or from the JSON
+`project.xcproj` that Xcode 27.2 writes. Stim reads the JSON file itself,
+without a third-party library: no JavaScript library reads the format, the
+Swift ones (apple/xcode-project-format, tuist/XcodeProj) would ship a compiled
+binary, and `xcodebuild -list` and `-showBuildSettings` take seconds per call
+and cannot tell application schemes from package schemes. Its reader accepts
+what Xcode writes (JSON with trailing commas and comments) and translates the
+document into the same object graph as a `project.pbxproj`, so selection,
+platform, configurations and Swift package detection are shared. Per-configuration
+build settings are the flat settings split by their `[config=Name]` condition.
+
+A bundle with both files refuses, as Xcode does. A `project.xcproj` that lists
+`required-capabilities` refuses as a format this Stim version does not read;
+doctor reports that as a note, since the project needs no fix. A
+`project.xcproj` project builds without artifact caching until Stim resolves
+its build inputs.
+
+Maintainer decision: "Can we support both formats? Would a 3rd party lib makes sense here if it performs well?", 2026-12-08, choosing to support both formats and to weigh a third-party parser ([comment](https://github.com/appandflow/stim/issues/7152#issuecomment-7531948045)).
+
 ## Release cache hits use current JavaScript
 
 A release
@@ -457,3 +478,4 @@ it differs.
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
 - [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).
+- [Native Xcode project selection](../packages/stim-cli/src/integrations/native-xcode-project.ts) and [the project.xcproj reader](../packages/stim-cli/src/integrations/native-xcode-xcproj.ts).

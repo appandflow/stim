@@ -543,7 +543,14 @@ export function nativeXcodeDoctor(root: string): ProjectDoctor {
         ];
       } catch (error) {
         const problem = refusal(error);
-        return [{ level: 'cost', title: 'Native Xcode selection', detail: problem.message, fix: problem.remedy }];
+        return [
+          {
+            level: error instanceof NativeXcodeError && error.unsupported ? 'note' : 'cost',
+            title: 'Native Xcode selection',
+            detail: problem.message,
+            fix: problem.remedy,
+          },
+        ];
       }
     },
   };
