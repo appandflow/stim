@@ -129,6 +129,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   remote: 'remote',
   'remote.build': 'builds',
   'remote.easFallback': 'eas',
+  'remote.easBuildFallback': 'eas',
   'remote.easMaxDurationMinutes': 'eas',
   server: 'worker',
   services: 'project',
@@ -936,6 +937,11 @@ export { parseIosRemote as parseAndroidRemote };
 
 export function remoteEasFallbackSetting(settings: SettingsObject): boolean {
   return settingValueAt(settings, 'remote.easFallback') === true;
+}
+
+export function remoteEasBuildFallbackSetting(settings: SettingsObject): string | null {
+  const profile = settingValueAt(settings, 'remote.easBuildFallback');
+  return typeof profile === 'string' ? profile : null;
 }
 
 export function remoteAndroidSetting(settings: SettingsObject): IosRemoteTarget | null {

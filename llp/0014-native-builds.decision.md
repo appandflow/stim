@@ -123,12 +123,41 @@ The explicit `ios|android --eas-profile <name>` path downloads a compatible
 completed EAS development build instead of compiling locally. Delegate profile
 resolution, fingerprinting and artifact caching to fixed EAS CLI invocations.
 Coordinate downloads by EAS project and build ID. A miss prints the EAS build
-command; Stim never starts a cloud build. Physical devices use the existing
+command; `--eas-profile` never starts a cloud build. Physical devices use the existing
 lease and iOS provisioning gates. EAS device failures print EAS registration
 and rebuild remedies; they never register devices or change signing accounts.
 Preserve Stim device ownership, Metro and launch semantics.
 
 EAS knows the profile, its resolved environment and the fingerprint of the artifact. Delegating matching to EAS keeps Stim on the same compatibility rules and leaves cloud build creation to the person or pipeline that requested it. [EAS development builds](https://github.com/appandflow/stim/pull/760).
+
+## Fall back to EAS Build when no build slot is free
+
+`remote.easBuildFallback` names an eas.json development profile and is unset
+by default. A run whose placement is `auto`, that misses every cache and
+reaches build admission with no free build slot here, after no remote machine
+took the build, builds on EAS Build with that profile instead of waiting. It
+first looks for a finished EAS build of the same EAS fingerprint, which costs
+nothing; otherwise it starts one with `eas build --no-wait`, polls
+`build:view`, and downloads the result the way `--eas-profile` does. An
+interrupt, a SIGTERM or Stim giving up on polling cancels a build it started. A
+profile that sets `autoIncrement` never starts one, and neither does an
+`expo-updates` project whose `ios` or `android` native project Git does not
+ignore, because `eas build` would edit version or native config files in the
+checkout. On Android, EAS
+creates a keystore for an app that has none, as a manual `eas build` does. Release builds, physical devices, explicit
+selectors, `--no-build-cache`, `--eas-profile` and any placement other than
+`auto` never fall back; when eas-cli cannot build it, the run says why and
+waits. The fallback never stores into Stim's build cache, and the disk hard
+floor still refuses the whole run first.
+
+Maintainer decision: "can we implement automatic fallback to eas build, where it would build on eas when full", 2026-12-07 ([#7057](https://github.com/appandflow/stim/issues/7057)).
+
+Admission is the single point where a build is known to compile here, so the
+probe there sees the real queue, and a slot that is free is taken at once.
+EAS Build is billed per build, so the fallback stays opt-in and the first step
+reuses a finished build of the same fingerprint before starting another. The
+disk hard floor guards the whole run, including the install of an EAS
+artifact, so it is not a trigger.
 
 ## Select the build and its target
 

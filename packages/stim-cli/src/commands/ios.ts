@@ -15,7 +15,7 @@ import {
 import { nativeRunCommand } from '../engine/slot-launch.ts';
 import { artifactErrorCode, settleArtifactCleanup, unresolvedCleanup } from '../engine/acquire-artifact.ts';
 import { lookupRecordedBuild, type RecordedBuildRefusal } from '../engine/recorded-build.ts';
-import { isEasBuildFailure } from '../engine/eas-build.ts';
+import { easBuildFallbackProfile, isEasBuildFailure } from '../engine/eas-build.ts';
 import { deviceSlotFileKey, parseDeviceSlotOption, validateDeviceSlot } from '../devices/device-slots.ts';
 import {
   isProjectPluginFailure,
@@ -62,6 +62,7 @@ import {
   SETTING_SHAPE_REMEDY,
   metroPortSetting,
   projectSettingsContextAsync,
+  remoteEasBuildFallbackSetting,
   tunnelModeSetting,
 } from '../workspace/settings.ts';
 import type { IosCommandOptions, IosBootLike, FailArgs, BuildFailureFields } from './ios/types.ts';
@@ -1389,6 +1390,18 @@ async function runIos(
                   disabledByFlag: opts.buildCache === false,
                 },
                 easBuild,
+                easFallbackProfile: easBuildFallbackProfile({
+                  profile: remoteEasBuildFallbackSetting(settings),
+                  buildMachine,
+                  easProfile: opts.easProfile,
+                  eas: integration.eas,
+                  isExpo,
+                  release,
+                  physical,
+                  selectors: [buildScheme],
+                  configuration,
+                  buildCache: opts.buildCache,
+                }),
                 maxBuilds: limits.maxBuilds,
                 progress: {
                   phase,

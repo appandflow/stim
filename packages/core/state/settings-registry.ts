@@ -1242,6 +1242,13 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'When ios.remote or android.remote is auto or remote, this machine is at a device cap (concurrency.maxDevices or a per-platform cap) and no remote.machines entry takes the run, run the simulator or emulator on a billed EAS Simulator instead of waiting or refusing, when eas-cli can; remote-only never uses it',
   },
   {
+    key: 'remote.easBuildFallback',
+    type: { kind: 'string', pattern: '^[A-Za-z0-9_.-]+$', patternHelp: 'an eas.json build profile name' },
+    scopes: EVERY,
+    description:
+      'An eas.json development build profile. When remote.build is auto, an Expo Debug simulator or emulator build misses every cache, no build slot is free here (concurrency.maxBuilds) and no remote.machines entry takes it, build it on billed EAS Build with this profile instead of waiting: download a finished build of the same fingerprint when EAS has one, else start one. Unset never falls back',
+  },
+  {
     key: 'remote.easMaxDurationMinutes',
     type: { kind: 'number', integer: true, minimum: 1 },
     scopes: MACHINE,
