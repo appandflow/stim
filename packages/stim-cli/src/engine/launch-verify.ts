@@ -27,6 +27,7 @@ export type VerifyLaunchResult = {
 };
 
 export const RELEASE_VERIFY_WAIT_MS = 1000;
+export const ANDROID_PROCESS_APPEAR_MS = 10_000;
 
 export type ReleaseVerifyResult = {
   verified: boolean;
@@ -60,24 +61,32 @@ export async function verifyAndroidReleaseLaunch({
   waitMs = RELEASE_VERIFY_WAIT_MS,
   exec = null,
   now = Date.now,
-  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+  signal,
+  sleep = (ms: number) => cancellableSleep(ms, { signal, what: 'launch readiness check' }),
 }: {
   serial: string;
   packageName: string;
   waitMs?: number;
   exec?: Executor | null;
   now?: () => number;
+  signal?: AbortSignal;
   sleep?: (ms: number) => Promise<unknown>;
 }): Promise<ReleaseVerifyResult & { pid?: number | null }> {
   const e = exec || getExecutor();
   const startedAt = now();
   await sleep(Math.max(0, waitMs));
-  const running = await androidAppProcess(serial, packageName, { exec: e });
-  const waitedMs = now() - startedAt;
-  if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
-  return running.state === 'running'
-    ? { verified: true, waitedMs, pid: running.pid }
-    : { verified: false, reason: 'exited', waitedMs, pid: null };
+  let latePid: number | null = null;
+  for (let firstProbe = true; ; firstProbe = false) {
+    const running = await androidAppProcess(serial, packageName, { exec: e });
+    const waitedMs = now() - startedAt;
+    if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
+    if (running.state === 'running' && (firstProbe || running.pid === latePid))
+      return { verified: true, waitedMs, pid: running.pid };
+    if (latePid !== null || (running.state !== 'running' && waitedMs + VERIFY_POLL_MS > ANDROID_PROCESS_APPEAR_MS))
+      return { verified: false, reason: 'exited', waitedMs, pid: null };
+    if (running.state === 'running') latePid = running.pid;
+    await sleep(VERIFY_POLL_MS);
+  }
 }
 
 function isProcessAlive(pid: number): boolean {
@@ -830,6 +839,23 @@ export function readMetroRecords(logsDir: string | undefined): NdjsonRecord[] {
 
 export function readCollectorRecords(logsDir: string | undefined): NdjsonRecord[] {
   return readNdjson(logsDir, 'device.ndjson');
+}
+
+// @ref LLP 0023#project-plugin-device-log-errors -- a process launch reports the app errors recorded since it started
+/** The device records of `platform` and `slot` since `since` that a plugin's `deviceLogErrors` recorded as app errors. */
+export function appErrorRecords(
+  logsDir: string | undefined,
+  platform: 'ios' | 'android',
+  since: number,
+  slot: string | undefined,
+): NdjsonRecord[] {
+  return readCollectorRecords(logsDir).filter(
+    (record) =>
+      record.event === 'app_error' &&
+      record.platform === platform &&
+      Number(record.ts) >= since &&
+      (record.slot ?? 'default') === (slot ?? 'default'),
+  );
 }
 
 function readNdjson(logsDir: string | undefined, name: string): NdjsonRecord[] {

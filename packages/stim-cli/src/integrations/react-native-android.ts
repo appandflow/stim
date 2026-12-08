@@ -47,6 +47,7 @@ import {
   prebuildPlanRefusal,
   planUnfingerprintedPrebuild,
   recordPrebuildAsync,
+  regeneratesClean,
 } from '../engine/prebuild.ts';
 import { loadProjectProvider } from '../engine/remote-cache.ts';
 import { androidRequirements, androidToolchainAsync } from '../engine/toolchain.ts';
@@ -308,7 +309,11 @@ function reactNativeAndroidArtifact(
           consult: buildPlan.cache.read,
           onDisagreement: (line) => phase('fingerprint', chalk.yellow(line)),
         });
-        if ('uncertain' in computed) return { cacheIneligible: computed.uncertain };
+        if ('uncertain' in computed)
+          return {
+            cacheIneligible: computed.uncertain,
+            ...(computed.stderrTail ? { stderrTail: computed.stderrTail } : {}),
+          };
         lookupFingerprint = storeFingerprint = computed.fingerprint;
         fingerprintCheck = computed.check;
         hash = computed.fingerprint.hash;
@@ -353,8 +358,10 @@ function reactNativeAndroidArtifact(
       beforePrepare();
       beforeProjectNode?.();
       step('prebuild');
+      const clean = plan === 'regenerate' && regeneratesClean(root, 'android');
       await recordPrebuildAsync(root, 'android', null);
-      const pre = await prebuild(root, 'android', writer, { isExpo });
+      const pre = await prebuild(root, 'android', writer, { isExpo, clean, keepLocal: true });
+      if (pre.failed && pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
       if (pre.failed)
         throw new AndroidRecipeRefusal({
           code: pre.code,
@@ -367,8 +374,13 @@ function reactNativeAndroidArtifact(
           },
         });
       const outcome =
-        plan === 'generate' ? 'android/ generated' : 'android/ not generated from this fingerprint -> updated in place';
+        plan === 'generate'
+          ? 'android/ generated'
+          : clean
+            ? 'android/ not generated from this fingerprint -> regenerated clean'
+            : 'android/ not generated from this fingerprint -> updated in place';
       phase('prebuild', `${outcome} (${formatDuration(pre.durationMs)})`);
+      if (pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
     },
     async reconcile() {
       const rekeyedBy: string[] = [];

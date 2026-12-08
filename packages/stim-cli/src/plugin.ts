@@ -75,6 +75,7 @@ export {
   type ProjectPluginCachePlan,
   type ProjectPluginCommand,
   type ProjectPluginDevServer,
+  type ProjectPluginDeviceLogErrors,
   type ProjectPluginFinding,
   type ProjectPluginHost,
   type ProjectPluginIos,

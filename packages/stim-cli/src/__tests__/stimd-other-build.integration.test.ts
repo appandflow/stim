@@ -62,13 +62,20 @@ test.each([
     stimd: 'of another installation',
     reply: { version: '1.0.0-other' },
     message: '1.0.0-other',
-    remedy: 'kill 4242',
+    remedy: 'Run the command with Stim 1.0.0-other. Do not stop that stimd',
   },
   {
     stimd: 'of another build of this version',
     reply: { version: STIM_VERSION },
     message: `Stim ${STIM_VERSION} build aaaaaaaaaaaa, not this stim's build `,
-    remedy: 'Run the command with the stim of build aaaaaaaaaaaa, or stop that stimd with `kill 4242`',
+    remedy: 'Run the command with the stim of build aaaaaaaaaaaa. Do not stop that stimd',
+  },
+  {
+    stimd: 'whose stim is on disk',
+    reply: { version: '1.0.0-other' },
+    cliOnDisk: true,
+    message: '1.0.0-other',
+    remedy: "Run the command with that stimd's stim: `node ",
   },
   {
     stimd: 'that hands over once the dev servers it stops on exit end',
@@ -80,18 +87,23 @@ test.each([
     stimd: 'that hands over once its live shares end',
     reply: { version: '1.0.0-other', handover: true, heldBy: 'shares' },
     message: 'serves live web shares',
-    remedy: 'kill 4242',
+    remedy: 'Do not stop that stimd',
   },
   {
     stimd: 'that waits for a child whose cleanup it could not verify',
     reply: { version: '1.0.0-other' },
     waiting: 5150,
     message: 'waits for child 5150',
-    remedy: 'kill 4242',
+    remedy: 'Do not stop that stimd',
   },
 ])(
-  'share list names a stimd $stimd and how to replace it, not that no stimd runs',
-  async ({ reply, message, remedy, waiting }) => {
+  'share list names a stimd $stimd and what to do without stopping it, not that no stimd runs',
+  async ({ reply, message, remedy, waiting, cliOnDisk }) => {
+    const cli = join(home, 'other-stim', 'cli.mjs');
+    if (cliOnDisk) {
+      mkdirSync(dirname(cli), { recursive: true });
+      writeFileSync(cli, '');
+    }
     const socket = stimdSocket();
     mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
     mkdirSync(stimdRunDir(), { recursive: true, mode: 0o700 });
@@ -108,7 +120,7 @@ test.each([
         }).acquired ?? null;
     server = createServer((connection) => {
       connection.resume();
-      connection.end(`${JSON.stringify({ op: 'engine-changed', build: 'aaaaaaaaaaaa', pid: 4242, ...reply })}\n`);
+      connection.end(`${JSON.stringify({ op: 'engine-changed', build: 'aaaaaaaaaaaa', pid: 4242, cli, ...reply })}\n`);
     });
     await new Promise<void>((done) => server?.listen(socket, done));
     vi.resetModules();
@@ -138,6 +150,7 @@ test.each([
         remedy: expect.stringContaining(remedy),
       },
     });
+    expect(result.ok === false && result.error.remedy).not.toMatch(/\bkill\b|taskkill/);
   },
 );
 

@@ -179,6 +179,27 @@ configurations and Android variants ending in `Release` skip Metro.
 Target overrides apply to one invocation so a build or simulator selection
 does not change the workspace's defaults.
 
+When a React Native or Expo app's scheme cannot be selected, the STIM_NO_SCHEME
+refusal leaves out the schemes CocoaPods generated under `Pods/Pods.xcodeproj`,
+keeps any name the workspace or an app project shares, and says how many it left out. Its
+remedy then names the `xcodebuild -list` command that prints the full list,
+since the filter can miss a layout such as a nested app project.
+
+Maintainer decision: "Ok", 2026-12-08, choosing to merge the CocoaPods filter with one remedy line pointing at `xcodebuild -list` ([comment](https://github.com/appandflow/stim/issues/7058#issuecomment-7519849885)).
+
+Without `--scheme` or `ios.scheme`, a native Xcode app whose directory has one
+`.xcodeproj` and several runnable schemes uses the shared scheme with exactly
+that project's name, when that scheme runs a target of that project. Stim
+refuses and lists the candidates when no candidate or more than one has the
+name, when the match is a target's automatic scheme (Xcode may not create it
+once the project shares others), or when the directory has more than one
+`.xcodeproj`. A name that matches only in another case does not count, so the
+default always agrees with what `--scheme <name>` selects. `stim device provision ios`
+selects through the same rule, as React Native provisioning does, and still
+lists its account changes and asks before applying them.
+
+Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
+
 ## Release cache hits use current JavaScript
 
 A release
@@ -192,6 +213,12 @@ A release app has no Metro to supply new JS. Native reuse is only valid if Stim 
 
 A Release launch, a plugin launch and a hosted device launch with no bundle to
 observe wait one second after the launch, then require a live app process.
+For an Android app on this machine's emulator or device, when no process
+carries the package name at that check, Stim probes again every half second
+until 10 seconds after the launch, and a process first seen on a later probe
+must still have the same pid on the next one. No probe starts after the 10
+seconds other than that confirming one, and a probe in flight runs to adb's
+own timeout, as the first probe does.
 
 Reason: the wait is what keeps an exit code for an app that crashes at start,
 but the app keeps starting during it, so every second is added to the
@@ -201,6 +228,12 @@ of them", 2026-12-07
 ([comment](https://github.com/appandflow/stim/issues/6946#issuecomment-7489369964)),
 which chose the one second wait now and a plugin readiness signal once the
 dev-server protocol exists.
+
+On a loaded emulator the forked app process can take longer than a second to
+carry the package name, so one probe reported a running app as exited
+([#7125](https://github.com/appandflow/stim/issues/7125)). The probes until 10
+seconds cost only an Android app that crashes at start, which is reported
+later.
 
 ## Provisioning is an explicit operation
 
@@ -223,37 +256,143 @@ distribution remain out of scope.
 
 An ordinary build must not create profiles or register devices in an Apple Developer account. The install gate verifies the exact app and hardware, and the separate provisioning command shows account changes before applying them. [Device signing design](../docs/specs/2026-09-01-ios-device-release-design.md), [Explicit provisioning](https://github.com/appandflow/stim/pull/3841).
 
+## Stim regenerates a gitignored native directory clean
+
+On a cache miss, a gitignored Expo `ios/` or `android/` that Git tracks nothing
+under, and whose workspace prebuild record is not current, is regenerated with
+`expo prebuild --clean`, and Stim prints `ios/ not generated from this
+fingerprint -> regenerated clean`. That covers every record kind the plan calls
+`regenerate`: a record of another fingerprint, `unrecorded`, `moved`,
+`unfinished` and `earlier` (below). Maintainer decision: "Always clean, keep
+Pods (Recommended)", 2026-12-08,
+[on #7136](https://github.com/appandflow/stim/issues/7136#issuecomment-7524580068).
+
+Reason: running the project's config plugins a second time over a directory
+they already edited breaks plugins that are not idempotent. On
+bluesky-social/social-app the widget, share and App Clip plugins add their Xcode
+targets again and `pod install` fails, whether the directory came from the
+project's own `expo prebuild` (#7064) or from an earlier Stim run before an
+`app.config.js` change (#7136); on Android a plugin throws on its second pass.
+The CNG fingerprint does not read the gitignored directory, so `--clean` leaves
+the cache key unchanged. Maintainer decision: "If not i am fine using clean",
+2026-12-08, [in reply to whether `expo prebuild --clean` changes the
+fingerprint](https://github.com/appandflow/stim/issues/7064#issuecomment-7519620084).
+
+The in-place update this replaces, `expo prebuild --no-clean`, came from #4063
+and #4064: `--clean` deletes the directory with `ios/Pods`, so every fingerprint
+change reinstalled every pod. That reason no longer holds, because the clean run
+keeps the Pods. Maintainer decision: "Would really want ot not regress on
+running pod install when bot needed", 2026-12-08, [on the cost of the clean
+run](https://github.com/appandflow/stim/issues/7064#issuecomment-7519862585).
+Before it, Stim renames `ios/Pods` and `ios/Podfile.lock` into `.stim-ios-aside`
+beside `ios/`, on the same volume, and renames them back after the prebuild,
+whether it succeeded or failed. The directory sits in the project tree, not
+under `$STIM_HOME`, because only a rename on the same volume avoids copying
+Pods. The `pod install` that follows then only re-integrates. When they cannot
+be put back, because `ios/` is gone or the prebuild wrote its own copy, Stim
+drops the moved copy, prints a dim `pods` line, and that install starts from
+scratch. A run killed during the prebuild leaves `.stim-ios-aside` behind; the
+next prebuild of `ios/`, clean or into a missing directory, puts it back or
+removes it. Stim treats that name as its own only when it holds nothing but
+those two entries, and otherwise leaves it alone and installs from scratch. A
+build worker does not do this; it always regenerates with `--clean` and a full
+install. On Android the clean run deletes `android/.gradle` and the build
+directories, which Gradle rebuilds from its shared build cache; Stim keeps
+`android/local.properties` the same way, in `.stim-android-aside`, because it
+can name the Android SDK that Android Studio found.
+
+Before every local prebuild Stim replaces the record with the unfinished
+marker, so a run that fails or is killed before its record is written cleans
+again on the next run, even when the app config was reverted to the fingerprint
+the old record named.
+
+Hand edits under a gitignored `ios/` or `android/` are lost on every
+regeneration, so on every fingerprint change and once after a fingerprint schema
+bump or a checkout move. The lifecycle guide tells users to keep such changes in
+the app config or a config plugin.
+
+An untracked directory that Git does not report as ignored, in a project with no
+Git repository or one whose ignore rule is `ios/*` rather than `ios`, keeps the
+in-place update: `expo prebuild --no-clean` on Expo SDK 57 and later, plain
+`expo prebuild` before it. Stim cannot
+tell such a directory from one the user keeps by hand, so it does not delete it.
+
 ## A prebuild record of an earlier Stim does not block a build
 
 A generated, untracked Expo `ios/` or `android/` whose workspace prebuild record
 an earlier Stim wrote is regenerated: the record is the bare hash string of Stim
 1.40 (compat C31, ends 2.1.0) or an object with a lower fingerprint schema. Such a
 record proves that Stim generated the directory, but its hash cannot be compared
-with the current one, so Stim treats it like a record of another fingerprint: it
-runs `expo prebuild` over the directory without deleting anything, then records
-the result. A directory Git tracks is never regenerated. A record this Stim cannot
-read, a higher schema or a shape no Stim wrote, still refuses with
-`STIM_PREBUILD_FAILED`, and the remedy names a move to a dated name, `mv ios ios-<date>`, that cannot nest
-inside an existing directory.
+with the current one, so Stim treats it like a record of another fingerprint and
+regenerates it as the section above describes: clean with the Pods kept when Git
+ignores it, in place otherwise. A directory Git tracks is never regenerated. A
+record this Stim cannot read, a higher schema or a shape no Stim wrote, still
+refuses with `STIM_PREBUILD_FAILED`, and the remedy names a move to a dated name,
+`mv ios ios-<date>`, that cannot nest inside an existing directory.
 
 Only shapes a Stim wrote read as `earlier`: the bare 40-digit hash, and an integer
 `schema` from 2, the first that wrote records, below the current one. Any other
 string or number is unreadable.
 
-Local runs delete nothing. The offload worker is different: it runs
-`expo prebuild --clean` on its own staged copy of the project when the plan is
-`regenerate` (`packages/stim-cli/src/job/offload/worker.ts`), as it already did for a
-`moved` or missing record. And because an `earlier` hash cannot be compared, the
-regeneration fires on the first run after an upgrade in every generated, untracked
-worktree, whether or not anything changed, so hand edits to a git-ignored `ios/`
-can be overwritten there.
+Because an `earlier` hash cannot be compared, the regeneration fires on the
+first run after an upgrade in every generated, untracked worktree, whether or
+not anything changed, so hand edits under a gitignored `ios/` or `android/` are
+lost there once.
 
 Reason: a schema bump, or the move from Stim 1.40, would otherwise refuse every
 Expo worktree once, with advice that did not fit an upgrade (#5623). The
 coordinator chose this in the lane brief for #5623 on 2026-11-12, not the
-maintainer; the issue left it as a product decision. A prebuild over an existing
-directory keeps what earlier config plugins wrote, which `staleNativeDirRemedy`
-already explains.
+maintainer; the issue left it as a product decision. The maintainer decision on
+#7136 above covers how the directory is regenerated.
+
+## Pods follow the Podfile and autolinking
+
+Before a React Native or Expo iOS build, Stim runs `pod install` when Pods is
+absent, when `Podfile.lock` and `Pods/Manifest.lock` differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
+`pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
+rows differ from the ones recorded for the checkout's Pods. Stim records those
+rows in workspace state, per iOS directory, after each `pod install` it runs;
+after a prebuild, it records the rows the prebuild left. A checkout with
+installed Pods that pass the other checks and no record adopts the rows of its
+first iOS fingerprint, on a cache hit too, without running `pod install`. A
+build worker applies the same rule, except that it compares the `autolinking`
+rows only for a client that leaves `pod install` to it, and it adopts nothing:
+for such a client, Pods it finds with no record get one `pod install`. When
+that install changes `Podfile.lock`, for instance by adding the pod of a new
+package, the next sync restores the client's lock, so each later build on that
+worker installs again until a Mac commits the new lock. Those builds stay
+correct; a client lock that the worker's `pod install` rewrites already repeats
+the install the same way without this rule.
+A `pod install` that runs outside a build, by hand, from `stim worktree warm
+--refresh` or from `stim doctor --fix`, leaves the record as it was, so the next
+build whose rows differ installs once more. A record that cannot be written
+costs the same single extra install, and so does an Android-only package that
+the React Native config lists, since the `autolinking:rn` row hashes every
+dependency.
+A native Xcode build computes no fingerprint, so it compares only the Podfile
+checksum. `stim worktree warm --refresh` keeps its own rule, Podfile.lock moved
+or Pods/Manifest.lock differs: a `pod install` there would rewrite the source
+checkout's tracked `Podfile.lock`, and later refreshes refuse a dirty source
+checkout. The first build in each worktree applies the rest.
+
+Reason: adding a native package or editing the Podfile changes neither lock, so
+builds compiled against the old Pods and reported OK while the new module was
+missing at runtime ([#7076](https://github.com/appandflow/stim/issues/7076)).
+Both signals cost one file read and a hash, and the fingerprint already holds
+the autolinking rows, so a build with no native change runs no `pod install`.
+Adoption keeps a warmed worktree, whose carried Pods have no record, from
+reinstalling them and rewriting the path-dependent checksums of its tracked
+`Podfile.lock`. It leaves two cases uncovered: a native package added before a
+checkout's first iOS fingerprint, over Pods Stim did not install, and a cache
+entry an earlier Stim stored from stale Pods, whose hit adopts the same state.
+A client with Xcode runs its own `pod install` before it sends the build, so the
+`Podfile.lock` it syncs already reflects its autolinking, and the worker refuses
+any `pod install` of its own that rewrites that lock, for instance the
+`COCOAPODS` line when the worker's CocoaPods version differs. Comparing the rows
+there would only add refusals. A client without Xcode never moves its lock, and
+the worker accepts a rekey that changes only `Podfile.lock`, so the rows are the
+only signal there, and only the worker's own runs install its Pods, which is why
+it does not adopt.
 
 ## A React Native build warns when the PATH Node misses the installed pin
 
@@ -296,3 +435,4 @@ it differs.
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
+- [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).

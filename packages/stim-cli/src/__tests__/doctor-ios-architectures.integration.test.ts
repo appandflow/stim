@@ -64,6 +64,25 @@ test('metadata inspection stops at its total deadline and keeps partial findings
   }
 });
 
+test('the project probes share a 20 second budget, which leaves the 60 second doctor report time for its other checks', async () => {
+  mkdirSync(join(project, 'ios', 'Pods', 'Pods.xcodeproj'), { recursive: true });
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+  const limits: (number | undefined)[] = [];
+  try {
+    setExecutor({
+      async runFileAsync(_file, _args, options) {
+        limits.push(options?.timeoutMs);
+        clock.mockReturnValue(1_000 + (options?.timeoutMs ?? 0));
+        throw new Error('timed out');
+      },
+    });
+    await inspectIosDebugArchitectures(project);
+    expect(limits).toEqual([20_000]);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 test('a slow metadata child leaves the event loop responsive while preserving its findings', async () => {
   const executor = getExecutor();
   let finished = false;
