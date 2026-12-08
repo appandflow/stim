@@ -25,7 +25,6 @@ version from `stim <command> --help` and `stim guide <topic>`.
 code={`stim doctor
 stim start
 stim ios                 # or: stim android, or: stim web
-stim logs --errors
 stim stop`}
 />
 

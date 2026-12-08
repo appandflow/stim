@@ -18,7 +18,6 @@ steps: warm a new worktree, start your dev server, then run stim web.
   stim web                 # headless, the default
   stim web --headed        # show the Chrome window
   stim web --json          # one payload on stdout; progress on stderr
-  stim logs --errors       # page errors land here with platform "web"
   stim reload web          # Page.reload on the owned page
   stim stop                # closes Chrome with the rest; the profile stays
 
@@ -84,7 +83,6 @@ the same as for any web project.
   stim settings set web.ignoreCertificateErrors true --scope repo
   pnpm dev --port "$(stim ports get web)" --strictPort   # keep it running
   stim web
-  stim logs --errors
   stim reload web
   stim stop               # closes Chrome; stim ports stop web stops Vite
   stim worktree remove    # in a linked worktree: Chrome and profile, not Vite

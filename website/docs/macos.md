@@ -40,7 +40,6 @@ catalog to the bundle.
 
 <StimTabs
 code={`stim macos
-stim logs --errors
 stim stop`}
 />
 

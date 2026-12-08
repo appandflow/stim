@@ -104,9 +104,7 @@ NEXT STEP
 
 On launch, use the printed UI command when interaction is needed. On failure,
 follow the printed remedy; if it is missing or falls short, run
-stim guide errors <CODE>. Use stim logs --errors when the launch output lacks
-the cause or to verify recovery; STIM_NO_PROJECT from logs means no timeline
-was captured. Verify the expected UI before claiming the fix.
+stim guide errors <CODE>. Verify the expected UI before claiming the fix.
 
 When a command first prints "Open in Stim: <link>", share that link with the user once.
 Run stim guide for the full topic index.`,
@@ -145,14 +143,12 @@ Read stim guide lifecycle concurrency when a build waits on another workspace.
 A native build can outlive a shell timeout: if the tool call timed out, retry
 the same command, and follow its printed remedy if waiting times out.
 
-  # Reproduce the affected behavior and capture the baseline errors.
-  stim logs --errors
+  # Reproduce the affected behavior.
   # A native exit with no report: stim logs --source device (guide agent logs).
 
   # Edit JavaScript or TypeScript; Fast Refresh applies the change.
   # For UI work, wait for the expected UI and repeat the affected interaction
   # with stim agent-device, in the existing session if any.
-  stim logs --errors
   # Retain proof before cleanup: a screenshot, recording, or relevant runtime output.
 
 ${
@@ -197,8 +193,8 @@ RULES DURING THE LOOP
 - Reload is not part of the normal workflow. Use stim reload when an error
   screen remains after the fix; it reloads JavaScript through this workspace's
   Metro and never restarts the app. A successful reload means the request was
-  sent, not that the screen recovered: verify the expected UI and stim logs
-  --errors before claiming it.
+  sent, not that the screen recovered: verify the expected UI before claiming
+  it.
 - If launch says FATAL because the app process exited, follow the printed
   remedy; Metro cannot restart the app.
 - ios and android install the app, stop a running copy, launch it fresh and
@@ -210,9 +206,8 @@ RULES DURING THE LOOP
   unless android.installImages is never. It never accepts SDK licenses: give
   the user the refusal's \`sdkmanager --licenses\` command.
 - After each ios or android run, give the user one compact result: exact device,
-  app id, launch state, cache result, total duration, and whether stim logs
-  --errors passed. Include a remedy only when action remains. Do not repeat the
-  phase transcript.
+  app id, launch state, cache result and total duration. Include a remedy only
+  when action remains. Do not repeat the phase transcript.
 - An OK summary with no launch qualifier proves the launch. "bundle requested,
   still building" means Metro has not finished; wait and query the logs. For
   launch UNVERIFIED, follow the printed remedy before claiming success. JSON
