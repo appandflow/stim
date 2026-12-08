@@ -315,8 +315,18 @@ type Refusal = 'unverified' | 'did_not_close' | 'descendants';
 const MAX_LEFT_LISTINGS = 8;
 let leftListings = 0;
 
-const isListing = (program: string, claims: readonly unknown[], report: AbortSignal | undefined): boolean =>
-  report !== undefined && process.platform === 'darwin' && program === 'ps' && claims.length === 0;
+const LISTINGS = new Map([
+  ['ps', '/bin/ps'],
+  ['/bin/ps', '/bin/ps'],
+  ['/usr/bin/top', '/usr/bin/top'],
+]);
+
+const listingPath = (
+  program: string,
+  claims: readonly unknown[],
+  report: AbortSignal | undefined,
+): string | undefined =>
+  report !== undefined && process.platform === 'darwin' && claims.length === 0 ? LISTINGS.get(program) : undefined;
 
 function reportChild(
   child: ChildProcess,
@@ -870,13 +880,12 @@ const defaultExecutor: Executor = {
               retainDeclaration = rejectDeclaration;
             })
           : undefined;
-      const listing = !cleanupOnExit && isListing(file, claims, report);
+      const listing = cleanupOnExit ? undefined : listingPath(file, claims, report);
       const contained = startsInReportJob(file, opts, containProcessTree || Boolean(report), context);
       const base =
         contained && timeout !== undefined ? join(tmpdir(), `stim-report-${process.pid}-${randomUUID()}`) : null;
       const markers = base ? { started: `${base}.started`, closed: `${base}.closed` } : undefined;
-      const start = () =>
-        contained ? spawnReportJob(file, args, opts, markers) : spawn(listing ? '/bin/ps' : file, args, opts);
+      const start = () => (contained ? spawnReportJob(file, args, opts, markers) : spawn(listing ?? file, args, opts));
       const observed = opts.detached ? detachedObserver : null;
       const watch = observed?.begin();
       let child: ChildProcess;
@@ -931,7 +940,7 @@ const defaultExecutor: Executor = {
           context,
           describeReportCommand(file, args, redact),
           timeout,
-          listing,
+          listing !== undefined,
         );
         cancel = lifetime?.cancel;
         if (cleanupOnExit && cancel)
@@ -1089,13 +1098,13 @@ const defaultExecutor: Executor = {
     if (report && process.platform !== 'win32') childOpts.detached = true;
     refuseUnsafeBatchArguments(cmd, args, childOpts.env ?? ambientEnv(), childOpts.cwd);
     const claims = report ? [...operationState(context).declaring] : [];
-    const listing = isListing(cmd, claims, report);
+    const listing = listingPath(cmd, claims, report);
     const contained = startsInReportJob(cmd, childOpts, false);
     const observed = childOpts.detached ? detachedObserver : null;
     const watch = observed?.begin();
     let child: ChildProcess;
     try {
-      child = spawnReportProbe(listing ? '/bin/ps' : cmd, args, childOpts);
+      child = spawnReportProbe(listing ?? cmd, args, childOpts);
     } catch (error) {
       if (observed && watch !== undefined) quietly(() => observed.settled(watch));
       throw error;
@@ -1123,7 +1132,7 @@ const defaultExecutor: Executor = {
       undefined,
       describeReportCommand(cmd, args),
       undefined,
-      listing,
+      listing !== undefined,
     );
     if (observed && watch !== undefined && child.pid !== undefined)
       void lifetime?.closed.then(

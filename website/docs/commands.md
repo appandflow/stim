@@ -118,8 +118,11 @@ Flags: `stim ios --help` and `stim guide lifecycle options`.
 #### Native Xcode apps
 
 Run `stim ios` from the directory that holds the `.xcodeproj` or
-`.xcworkspace`. No `package.json` is needed. Use `--scheme` and
-`--configuration` when the automatic choice is wrong. See
+`.xcworkspace`. No `package.json` is needed. With several runnable schemes,
+Stim picks the shared one with the exact name of the only `.xcodeproj`, when it
+runs that project, and otherwise asks for
+`--scheme`. Use `--scheme` and `--configuration` when the automatic choice is
+wrong. See
 `stim guide lifecycle native-ios`.
 
 #### Exact apps
@@ -216,11 +219,14 @@ stim agent-device snapshot
 Runs [agent-device](https://github.com/callstack/agent-device) on this
 workspace's device, so your agent never passes device ids. Stim revives an idle
 workspace first and shows each action to Stim Desktop and phone viewers. The
-arguments are agent-device's own. When a single-action command such as
-`snapshot` or `press` finds no agent-device session on the workspace's
-simulator, emulator or hosted session, Stim opens the app it last launched
-there and runs the command once more. On a simulator or emulator it does this
-only while that app is still running. After `--remote eas`, it drives the recorded
+arguments are agent-device's own. It also drives the page in the owned Chrome
+of `stim web`: with `--platform web`, or without it when the workspace has no
+iOS or Android device. See [Web in an owned Chrome](./web.md#drive-the-page).
+When a single-action command such as `snapshot` or `press` finds no
+agent-device session on the workspace's simulator, emulator or hosted session,
+Stim opens the app it last launched there and runs the command once more. On a
+simulator or emulator it does this only while that app is still running. After
+`--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 

@@ -98,7 +98,7 @@ export function withAnswer(status: DaemonStatus, answer: Pick<DaemonStatus, 'una
 
 export function stuckStimdRemedy(status: DaemonStatus, now: number): string | null {
   const { unanswered, running } = status;
-  if (!unanswered || !running || !ticksLate(status, now)) return null;
+  if (!unanswered || !running || status.sandbox || !ticksLate(status, now)) return null;
   let serviceUnit: unknown;
   try {
     serviceUnit = readClaimSet(stimdClaimRoot()).live.find((holder) => holder.owner.pid === running.pid)?.details

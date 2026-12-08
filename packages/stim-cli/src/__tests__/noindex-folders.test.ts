@@ -131,10 +131,15 @@ test('an old folder beside its new name is left alone and reported as a leftover
   expect(leftoverNoindexCaches()).toEqual([{ dir: join(home, 'compilation-cache'), category: 'compilation-cache' }]);
 });
 
-test('an agent-device daemon that may still run keeps its state directory until it stops', () => {
+test.each([
+  { daemonIn: 'the state directory', sub: '' },
+  { daemonIn: 'its web state directory', sub: 'web' },
+])('an agent-device daemon in $daemonIn that may still run keeps the state directory until it stops', ({ sub }) => {
   const old = oldFolder(join(workspaceDir(root), 'agent-device'));
+  const daemonDir = join(old, sub);
+  mkdirSync(daemonDir, { recursive: true });
   writeFileSync(
-    join(old, 'daemon.json'),
+    join(daemonDir, 'daemon.json'),
     JSON.stringify({ pid: process.pid, processStartTime: '2026-11-01T05:50:03Z' }),
   );
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({
@@ -153,13 +158,13 @@ test('an agent-device daemon that may still run keeps its state directory until 
   expect(workspaceAgentDeviceDir(root)).toBe(old);
 
   vi.spyOn(identity, 'inspectProcessStart').mockReturnValue({ status: 'gone' });
-  writeFileSync(join(old, 'daemon.lock'), '');
+  writeFileSync(join(daemonDir, 'daemon.lock'), '');
   expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
 
-  rmSync(join(old, 'daemon.json'));
+  rmSync(join(daemonDir, 'daemon.json'));
   expect(migrateNoindexFolders()[0]).toMatchObject({ moved: false, kept: 'its agent-device daemon may be starting' });
 
-  rmSync(join(old, 'daemon.lock'));
+  rmSync(join(daemonDir, 'daemon.lock'));
   expect(moved().map((rename) => rename.from)).toEqual([old]);
   expect(existsSync(join(workspaceDir(root), 'agent-device.noindex', 'entry'))).toBe(true);
 });

@@ -53,6 +53,20 @@ describe('planSourceRepairs', () => {
     expect(step).toMatchObject({ id: 'prebuild:ios', cleanPods: false, mayUpdatePods: true });
   });
 
+  test('a prebuild repair over a directory Stim has no record of says it deletes it before asking', () => {
+    const steps = planSourceRepairs(
+      facts({
+        prebuild: [
+          { platform: 'ios', status: { kind: 'unrecorded' } },
+          { platform: 'android', status: { kind: 'unrecorded' } },
+        ],
+      }),
+    );
+    for (const step of steps) expect(step.announce).toMatch(/`expo prebuild --clean`.*deletes and regenerates it/);
+    for (const step of planSourceRepairs(facts({ prebuild: [IOS_UNFINISHED, ANDROID_MOVED] })))
+      expect(step.announce).not.toMatch(/--clean|deletes/);
+  });
+
   test('a git-tracked ios/ never gets pod update', () => {
     const [step] = planSourceRepairs(facts({ pods: { ...PODS, iosTracked: true } }));
     expect(step?.mayUpdatePods).toBe(false);

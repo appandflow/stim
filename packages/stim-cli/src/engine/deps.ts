@@ -1,8 +1,10 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { clearTimeout as clearDrainTimeout, setTimeout as setDrainTimeout } from 'node:timers';
+import { isDeepStrictEqual } from 'node:util';
 import { getExecutor, spawnManagedCapture } from '../exec.ts';
 import type { NdjsonWriter } from '../ndjson.ts';
 import { createLineReader, stripAnsi, waitForChild } from '../process-output.ts';
@@ -10,7 +12,9 @@ import { spawnDeclared } from './spawn-claims.ts';
 import { bundlerPin } from './bundler.ts';
 import { HEARTBEAT_INTERVAL_MS, startBuildHeartbeat } from './xcode.ts';
 import { ambientContext, ambientEnv, type StimContext } from '@stim-cli/core';
+import type { Input } from '../fingerprint/key.ts';
 import { killOnAbort } from '../workspace/git-read.ts';
+import { readWorkspaceState, updateWorkspaceStateAsync } from '../workspace/workspace-state.ts';
 
 type SpawnFn = (cmd: string, args: string[], opts: Record<string, unknown>) => ChildProcess;
 
@@ -115,10 +119,17 @@ function extractRubyHead(lines: string[]): PodDiagnostics | null {
   return null;
 }
 
+const PODFILE_CHECKSUM = /^PODFILE CHECKSUM: ([0-9a-f]{40})[ \t]*$/m;
+
+/**
+ * `podfileChecksum` is the sha1 of the Podfile that `readPodState` read. Without it the Podfile is not compared with
+ * the `PODFILE CHECKSUM` that `pod install` wrote into Podfile.lock.
+ */
 export function podsAreStale(
   lockText: unknown,
   manifestText: unknown,
   dir = 'ios/',
+  podfileChecksum?: string | null,
 ): { noPods?: boolean; stale: boolean; reason?: string } {
   const lock = normalize(lockText);
   const manifest = normalize(manifestText);
@@ -132,7 +143,58 @@ export function podsAreStale(
   if (lock !== manifest) {
     return { stale: true, reason: `${dir}Podfile.lock and ${dir}Pods/Manifest.lock differ` };
   }
+  const recorded = PODFILE_CHECKSUM.exec(lock)?.[1];
+  if (recorded && podfileChecksum && podfileChecksum !== recorded) {
+    return { stale: true, reason: `${dir}Podfile changed since pod install wrote ${dir}Podfile.lock` };
+  }
   return { stale: false };
+}
+
+function readPodfileChecksum(file: string): string | null {
+  try {
+    return createHash('sha1').update(readFileSync(file)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+const PODS_RECORD = 'pods';
+
+function autolinkingRows(inputs: readonly Input[]): Record<string, string> | null {
+  const rows = inputs.filter((input) => input.kind === 'autolinking');
+  return rows.length ? Object.fromEntries(rows.map((row) => [row.name, row.hash])) : null;
+}
+
+function recordedPods(state: Record<string, unknown> | null): Record<string, unknown> {
+  const recorded = state?.[PODS_RECORD];
+  return typeof recorded === 'object' && recorded !== null ? Object.fromEntries(Object.entries(recorded)) : {};
+}
+
+/**
+ * Whether the fingerprint's autolinking rows differ from the ones recorded for the Pods in `dir` (`readPodState`'s
+ * `dir`), or none are recorded. False for a fingerprint with no autolinking rows.
+ */
+export function podsAutolinkingChanged(root: string, dir: string, inputs: readonly Input[]): boolean {
+  const rows = autolinkingRows(inputs);
+  return rows !== null && !isDeepStrictEqual(recordedPods(readWorkspaceState(root))[dir], rows);
+}
+
+/**
+ * Records the fingerprint's autolinking rows as the ones the Pods in `dir` were installed with. `adopt` writes only
+ * when nothing is recorded for `dir` yet.
+ */
+export async function recordPodsAutolinking(
+  root: string,
+  dir: string,
+  inputs: readonly Input[],
+  { adopt = false }: { adopt?: boolean } = {},
+): Promise<void> {
+  const rows = autolinkingRows(inputs);
+  if (!rows || (adopt && recordedPods(readWorkspaceState(root))[dir] !== undefined)) return;
+  await updateWorkspaceStateAsync(root, (state) => {
+    const recorded = recordedPods(state);
+    return adopt && recorded[dir] !== undefined ? state : { ...state, [PODS_RECORD]: { ...recorded, [dir]: rows } };
+  });
 }
 
 function normalize(text: unknown) {
@@ -147,11 +209,13 @@ export function readPodState(
   hasPodfile: boolean;
   lockText: string | null;
   manifestText: string | null;
+  podfileChecksum: string | null;
   dir: string;
 } {
   const rel = relative(root, directory);
   return {
     hasPodfile: existsSync(join(directory, 'Podfile')),
+    podfileChecksum: readPodfileChecksum(join(directory, 'Podfile')),
     lockText: readOrNull(join(directory, 'Podfile.lock')),
     manifestText: readOrNull(join(directory, 'Pods', 'Manifest.lock')),
     dir: rel ? `${rel}/` : '',

@@ -643,7 +643,7 @@ export async function warmWorktreeTarget(opts: {
                       chalk.yellow(
                         phaseLine(
                           'carry',
-                          `could not record that ${rel} was generated from ${shortHash(fingerprint)}: ${error instanceof Error ? error.message : String(error)}. stim ${basename(rel)} updates it in place`,
+                          `could not record that ${rel} was generated from ${shortHash(fingerprint)}: ${error instanceof Error ? error.message : String(error)}. stim ${basename(rel)} regenerates it`,
                         ),
                       ),
                     ),

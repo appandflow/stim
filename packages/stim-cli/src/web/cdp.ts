@@ -127,6 +127,15 @@ export async function connectOwnedBrowser(
   chromePid: number,
   signal?: AbortSignal,
 ): Promise<CdpConnection> {
+  return (await openOwnedBrowser(port, chromePid, signal)).cdp;
+}
+
+/** `connectOwnedBrowser` with the browser WebSocket URL it reached, which names one Chrome launch. */
+export async function openOwnedBrowser(
+  port: number,
+  chromePid: number,
+  signal?: AbortSignal,
+): Promise<{ cdp: CdpConnection; url: string }> {
   throwIfCancelled(signal, 'browser operation');
   const response = await fetch(`http://127.0.0.1:${port}/json/version`, {
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000),
@@ -147,7 +156,7 @@ export async function connectOwnedBrowser(
         `port ${port} is served by browser pid ${browser ?? 'unknown'}, not the owned Chrome ${chromePid}`,
       );
     }
-    return cdp;
+    return { cdp, url: webSocketDebuggerUrl };
   } catch (error) {
     cdp.close();
     throw error;
