@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
 import { LOG_ROTATE_BYTES, ambientEnv, type StimContext } from '@stim-cli/core';
-import { exitCli, processContext, runProcessOperation } from '../cli-operation.ts';
+import { processContext, runProcessOperation } from '../cli-operation.ts';
 import {
   placementWord,
   validHostedAppArguments,
@@ -596,7 +596,7 @@ function macosOp(): Op {
         return;
       }
       if (!root) throw noMacosProject();
-      const { value: record, interrupted } = await runProcessOperation(root, (context) =>
+      const { value: record } = await runProcessOperation(root, (context) =>
         runMacos(context, root, console.error, options.remote, options.remoteBuild),
       ).catch((error) => {
         const remedy = (error as { remedy?: unknown }).remedy;
@@ -611,7 +611,6 @@ function macosOp(): Op {
       else console.log(`Started ${record.product} (pid ${record.app?.pid}).`);
       if (!options.json)
         console.log(phaseLine('agent-device', `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`));
-      if (interrupted !== null) exitCli(interrupted);
     },
   });
 }

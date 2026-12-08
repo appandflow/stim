@@ -271,7 +271,6 @@ export function iosOp(deps: Partial<IosDeps> = {}): Op {
         }
       });
       if (!completion) exitCli(interrupted ?? 1);
-      else if (interrupted !== null) exitCli(interrupted);
       else if (completion.uploadsAbandoned) exitCli(0);
     },
   });

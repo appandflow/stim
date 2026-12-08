@@ -2,8 +2,6 @@ import type { PreparedIosArtifact } from './artifact.ts';
 import type { StimContext, StimOutput } from '@stim-cli/core';
 import { launchSlotScope, nativeRunCommand, siblingPlatformSlots } from '../../engine/slot-launch.ts';
 import { withDrainingCancellation } from '../../engine/operation-state.ts';
-import { runCancellationSignal } from '../../engine/native-run.ts';
-import { throwIfCancelled } from '../../cancellation.ts';
 import { basename } from 'node:path';
 import chalk from 'chalk';
 import type { BuildPhase, BuildProgress } from '../../engine/build-progress.ts';
@@ -1171,12 +1169,7 @@ export async function finishIosRun({
     const installTimer = stepTimer(d.now);
     const installed = await d.installIosDeviceApp(
       { udid, appPath: appPath!, bundleId, wireless: overWifi },
-      {
-        beforeStep: () => {
-          throwIfCancelled(runCancellationSignal(operation), 'device install');
-          raiseLeaseFor(bounds.installMs, false);
-        },
-      },
+      { beforeStep: () => raiseLeaseFor(bounds.installMs, false) },
     );
     if (installed?.failed) {
       dropSwapDir();

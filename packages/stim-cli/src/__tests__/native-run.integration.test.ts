@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -102,15 +102,17 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     const admission = new URL('../engine/device-capacity.ts', import.meta.url).href;
     const cliOperation = new URL('../cli-operation.ts', import.meta.url).href;
     const operationStateUrl = new URL('../engine/operation-state.ts', import.meta.url).href;
+    const fingerprintOwnership = new URL('../engine/fingerprint-ownership.ts', import.meta.url).href;
     writeFileSync(
       script,
       [
         `const { cancelledFailure, runCancellation, runCancellationSignal, withNativeBuildRun } = await import(${JSON.stringify(nativeRun)});`,
-        `const { fenceDeclaredSpawns, spawnDeclared } = await import(${JSON.stringify(spawnClaims)});`,
-        `const { getExecutor, spawnManagedCapture } = await import(${JSON.stringify(exec)});`,
+        `const { spawnDeclared } = await import(${JSON.stringify(spawnClaims)});`,
+        `const { getExecutor } = await import(${JSON.stringify(exec)});`,
         `const { withDeviceBootAdmission } = await import(${JSON.stringify(admission)});`,
         `const { processContext, runProcessOperation } = await import(${JSON.stringify(cliOperation)});`,
         `const { operationState } = await import(${JSON.stringify(operationStateUrl)});`,
+        `const { withFingerprintOwnership } = await import(${JSON.stringify(fingerprintOwnership)});`,
         'const { once } = await import("node:events");',
         'const [root, command, slot, tool] = process.argv.slice(2);',
         'const embedded = async (root, fn) => {',
@@ -141,25 +143,20 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '    await once(child, "exit");',
         '    return runCancellation(context);',
         '  }',
-        '  if (tool === "compile") {',
-        '    const run = await spawnManagedCapture(context, process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });',
-        '    console.log(`tool:${run.child.pid}`);',
-        '    try { await run.result; } catch {} finally { await run.finish(); }',
-        '    return "drained";',
-        '  }',
-        '  if (tool === "fence") {',
-        '    const fence = fenceDeclaredSpawns(context);',
-        '    try {',
-        '      const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", ""], { stdio: "ignore" }));',
-        '      await once(child, "exit");',
+        '  if (tool.startsWith("fingerprint")) {',
+        '    await withFingerprintOwnership(context, root, async () => {',
+        '      const body = tool === "fingerprint-running" ? "setInterval(() => {}, 1000)" : "";',
+        '      const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", body], { stdio: "ignore" }));',
+        '      const exited = once(child, "exit");',
+        '      if (tool === "fingerprint") await exited;',
         '      console.log(`tool:${child.pid}`);',
         '      const keep = setInterval(() => {}, 1000);',
         '      if (!context.signal.aborted) await once(context.signal, "abort");',
         '      clearInterval(keep);',
-        '    } finally {',
-        '      await fence.finish();',
-        '    }',
-        '    return "drained";',
+        '      child.kill("SIGTERM");',
+        '      await exited;',
+        '    });',
+        '    console.log("after the fingerprint");',
         '  }',
         '  await new Promise((resolve) => setTimeout(resolve, 20_000));',
         '  return "finished";',
@@ -186,8 +183,8 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       | 'sleep'
       | 'stubborn'
       | 'queue'
-      | 'compile'
-      | 'fence',
+      | 'fingerprint'
+      | 'fingerprint-running',
   ) {
     const child = getExecutor().spawn(process.execPath, [script, root, command, slot, tool], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -195,7 +192,6 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     });
     children.push(child);
     const exited = once(child, 'exit');
-    const closed = once(child, 'close');
     let out = '';
     let err = '';
     child.stdout?.on('data', (chunk) => (out += chunk));
@@ -203,14 +199,14 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     const ready =
       tool === 'queue'
         ? 'queued'
-        : tool.endsWith('tool') || tool === 'embedded' || tool === 'compile' || tool === 'fence'
+        : tool.endsWith('tool') || tool === 'embedded' || tool.startsWith('fingerprint')
           ? 'tool:'
           : 'holding';
     while (!out.includes(ready)) {
       if (child.exitCode !== null) throw new Error(`holder exited early: ${err}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
-    return { child, exited, closed, output: () => ({ out, err }) };
+    return { child, exited, output: () => ({ out, err }) };
   }
 
   const stopped = async () => ({
@@ -278,22 +274,22 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     },
   );
 
-  describe.skipIf(process.platform === 'win32')('a first signal', () => {
+  describe.skipIf(process.platform === 'win32')('a signal inside a fingerprint fence', () => {
     test.each([
-      ['SIGTERM', 'a managed compiler', 'compile', '{"result":"drained"}'],
-      ['SIGINT', 'a managed compiler', 'compile', '{"result":"drained"}'],
-      ['SIGTERM', 'a spawn fence whose child already exited', 'fence', '{"result":"drained"}'],
-      ['SIGTERM', 'a wait on the run signal', 'queue', '"code":"STIM_CANCELLED"'],
-    ] as const)('%s during %s drains the native run and leaves no claim', async (signal, _during, tool, result) => {
+      ['SIGTERM', 'whose child already exited', 'fingerprint', { code: null, by: 'SIGTERM' }],
+      ['SIGTERM', 'whose child still runs', 'fingerprint-running', { code: null, by: 'SIGTERM' }],
+      ['SIGINT', 'whose child already exited', 'fingerprint', { code: 130, by: null }],
+    ] as const)('%s inside a fence %s ends the run once the fence closes', async (signal, _child, tool, end) => {
       const holder = await startHolder('ios', 'default', tool);
       holder.child.kill(signal);
-      const [code] = await holder.closed;
-      expect(code).toBe(0);
-      expect(holder.output().out).toContain(result);
-      const leftover = readdirSync(join(dir, 'home'), { recursive: true }).filter((entry) =>
-        /\.(claim|child)$/.test(String(entry)),
-      );
-      expect(leftover).toEqual([]);
+      const [code, by] = await holder.exited;
+      expect({ code, by }).toEqual(end);
+      expect(holder.output().out).not.toContain('after the fingerprint');
+      const records = readdirSync(join(dir, 'home'), { recursive: true })
+        .map(String)
+        .filter((entry) => entry.endsWith('.child'))
+        .map((entry) => readFileSync(join(dir, 'home', entry), 'utf8'));
+      expect(records).not.toContainEqual(expect.stringContaining('"record":null'));
     });
   });
 

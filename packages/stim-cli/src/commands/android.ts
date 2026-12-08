@@ -331,7 +331,6 @@ export function androidOp(): Op {
         }
       });
       if (!result?.ok) exitCli(interrupted ?? 1);
-      else if (interrupted !== null) exitCli(interrupted);
       else if (result.uploadsAbandoned) exitCli(0);
     },
   });

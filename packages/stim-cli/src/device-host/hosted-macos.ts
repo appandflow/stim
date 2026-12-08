@@ -33,7 +33,7 @@ import {
   type HostConnection,
   type HostedSession,
 } from './hosted-client.ts';
-import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
+import { cancellableSleep } from '../cancellation.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { ambientContext, ambientEnv, ambientWrite } from '@stim-cli/core';
 export {
@@ -163,11 +163,9 @@ export async function placeHostedMacos(
     manifest: { sha256: sha256(manifest), size: manifest.length },
   };
   note(`Delivering ${files.length} files to ${host.machine} (macOS ${device.macosVersion}, ${device.architecture})`);
-  const cancellation = runCancellationSignal(ambientContext());
-  await upload(host, ids, (await call(host, 'device-host.app.offer', offer)).missing, content, cancellation);
+  await upload(host, ids, (await call(host, 'device-host.app.offer', offer)).missing, content);
   let missing = (await call(host, 'device-host.app.offer', offer)).missing;
   if (handoff && handoff.serverKey === host.credential.serverKey && Array.isArray(missing) && missing.length) {
-    throwIfCancelled(cancellation, 'hosted macOS launch');
     try {
       const taken = await call(
         host,
@@ -179,11 +177,9 @@ export async function placeHostedMacos(
     } catch (error) {
       note(`${error instanceof Error ? error.message : String(error)}; uploading the app instead`);
     }
-    throwIfCancelled(cancellation, 'hosted macOS launch');
     missing = (await call(host, 'device-host.app.offer', offer)).missing;
   }
-  await upload(host, ids, missing, content, cancellation);
-  throwIfCancelled(cancellation, 'hosted macOS launch');
+  await upload(host, ids, missing, content);
   note(`Launching on ${host.machine}`);
   let delivery = await call(host, 'device-host.app.launch', ids);
   const deadline = Date.now() + INSTALL_TIMEOUT_MS;

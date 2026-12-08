@@ -88,6 +88,16 @@ export function processOperation(
   state.abortOperation = (reason) => {
     if (!controller.signal.aborted) controller.abort(reason);
   };
+  const end = (interrupt: Interrupt) => {
+    if (state.handled) return exitNow(EXIT_CODES[interrupt]);
+    operation.dispose();
+    process.kill(process.pid, interrupt);
+  };
+  state.resumeExit = () => {
+    if (!received || state.draining) return false;
+    end(received);
+    return true;
+  };
   const operation: ProcessOperation = {
     context,
     cancel(interrupt) {
@@ -98,10 +108,8 @@ export function processOperation(
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());
-      if (state.draining) return;
-      if (state.handled) return exitNow(EXIT_CODES[interrupt]);
-      operation.dispose();
-      process.kill(process.pid, interrupt);
+      if (state.draining || state.fingerprintFences > 0) return;
+      end(interrupt);
     },
     interrupted: () => (received ? EXIT_CODES[received] : null),
     listen() {
@@ -136,22 +144,9 @@ export async function runProcessOperation<T>(
   try {
     const value = await withAmbientContext(operation.context, () => fn(operation.context));
     return { value, interrupted: operation.interrupted() };
-  } catch (error) {
-    const interrupted = operation.interrupted();
-    if (interrupted === null) throw error;
-    if (error === operation.context.signal.reason) throw new CliExit(interrupted);
-    if (typeof error === 'object' && error !== null) interruptedFailures.set(error, interrupted);
-    throw error;
   } finally {
     operation.dispose();
   }
-}
-
-const interruptedFailures = new WeakMap<object, number>();
-
-/** The exit code of the signal that interrupted the operation `error` ended, or null. */
-export function interruptedExitCode(error: unknown): number | null {
-  return (typeof error === 'object' && error !== null && interruptedFailures.get(error)) || null;
 }
 
 export class CliExit extends Error {

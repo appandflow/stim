@@ -9,7 +9,7 @@ import {
   updateWorkspaceState,
   withWorkspaceStateLockAsync,
 } from '../workspace/workspace-state.ts';
-import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
+import { isTermination, operationState } from './operation-state.ts';
 import { allowDeclaredSpawns, refuseDeclaredSpawns, signalDeclaredSpawns } from './spawn-claims.ts';
 import { withWorkspaceProcessLock } from './workspace-process-lock.ts';
 
@@ -193,11 +193,7 @@ function cancelOnAbort({
   const cancel = () => {
     if (controller.signal.aborted) return;
     const request = cancelRequestFor(root, claim.claimId);
-    const cancelled = request
-      ? `cancelled by \`stim stop\` (pid ${request.pid})`
-      : isTermination(context.signal.reason)
-        ? 'terminated by SIGTERM'
-        : 'cancelled by an interrupt';
+    const cancelled = request ? `cancelled by \`stim stop\` (pid ${request.pid})` : 'cancelled by an interrupt';
     state.cancelled = cancelled;
     state.handled = true;
     controller.abort();
@@ -212,20 +208,23 @@ function cancelOnAbort({
           : cancelled,
     );
   };
+  const onAbort = () => {
+    if (!isTermination(context.signal.reason)) cancel();
+  };
   const onRequest = () => {
     if (controller.signal.aborted || !cancelRequestFor(root, claim.claimId)) return;
     cancel();
     state.abortOperation?.('stop');
   };
-  context.signal.addEventListener('abort', cancel);
-  if (context.signal.aborted) cancel();
+  context.signal.addEventListener('abort', onAbort);
+  if (context.signal.aborted) onAbort();
   requestListeners.set(claim.claimId, onRequest);
   const watch = setInterval(onRequest, REQUEST_POLL_MS);
   watch.unref();
   return async () => {
     clearInterval(watch);
     requestListeners.delete(claim.claimId);
-    context.signal.removeEventListener('abort', cancel);
+    context.signal.removeEventListener('abort', onAbort);
     allowDeclaredSpawns(context);
     await withWorkspaceStateLockAsync(root, () => clearNativeRunCancel(root, claim.claimId)).catch(() => {});
   };
@@ -235,8 +234,7 @@ function cancelOnAbort({
  * Run an `ios`, `android` or `macos` invocation under the workspace's native-run lock: the claim records the
  * command, platform and slot, and a wait for another holder is reported on `write`. An abort of `context.signal`
  * forwards an interrupt to the running declared build tool and refuses any later one; a run `stim stop` cancelled
- * stops before its next build tool or install. The process stays up on its first interrupt or `SIGTERM` until the
- * run has settled.
+ * stops before its next build tool or install. A `SIGTERM` abort reason is left to the caller.
  */
 export function withNativeBuildRun<T>(
   context: StimContext,
@@ -256,8 +254,7 @@ export function withNativeBuildRun<T>(
       state.runSignal = controller.signal;
       const dispose = cancelOnAbort({ context, root, claim, write, controller });
       try {
-        // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- a native run drains on its first signal
-        return await withDrainingCancellation(context, context.signal, () => fn(claim), { drainTermination: true });
+        return await fn(claim);
       } finally {
         await dispose();
         state.runSignal = undefined;

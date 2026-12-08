@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runOperation, type ApiOperation } from '../run-operation.ts';
-import { CliExit, interruptedExitCode, processOperation, runProcessOperation } from '../cli-operation.ts';
+import { processOperation } from '../cli-operation.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -62,33 +62,6 @@ it.each([false, true])('SIGTERM drains pending work only with the start opt-in %
     settle();
     await pending;
     operation.dispose();
-    exit.mockRestore();
-  }
-});
-
-it('an operation that rejects after a drained SIGTERM keeps its error and exits with 143', async () => {
-  const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
-  const fail = (thrown: (reason: unknown) => unknown) =>
-    runProcessOperation(dir, (context) =>
-      withDrainingCancellation(
-        context,
-        context.signal,
-        async () => {
-          process.emit('SIGTERM', 'SIGTERM');
-          throw thrown(context.signal.reason);
-        },
-        { drainTermination: true },
-      ),
-    );
-  try {
-    const failure = new Error('swift build failed');
-    await expect(fail(() => failure)).rejects.toBe(failure);
-    expect(interruptedExitCode(failure)).toBe(143);
-    const bare = await fail((reason) => reason).catch((error: unknown) => error);
-    expect(bare).toBeInstanceOf(CliExit);
-    expect((bare as CliExit).exitCode).toBe(143);
-    expect(exit).not.toHaveBeenCalled();
-  } finally {
     exit.mockRestore();
   }
 });

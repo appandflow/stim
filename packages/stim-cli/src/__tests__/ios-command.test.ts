@@ -7973,30 +7973,6 @@ describe('ios --device: the lease on the phone', () => {
     ]);
   });
 
-  test('a signal during a signer-conflict install stops it before the uninstall', async () => {
-    reserve();
-    const { lease } = fakeLease();
-    let refused: unknown;
-    const { exitCode } = await run(
-      { device: true },
-      {
-        ...leaseDeps(lease),
-        installIosDeviceApp: (args: { appPath: string }, opts?: { beforeStep?: () => void }) => {
-          process.emit('SIGTERM', 'SIGTERM');
-          try {
-            opts?.beforeStep?.();
-          } catch (error) {
-            refused = error;
-            return { failed: true, reason: 'cancelled before the uninstall' };
-          }
-          return { ok: true, appPath: args.appPath, uninstalled: true, note: 'reinstalled' };
-        },
-      },
-    );
-    expect(refused).toMatchObject({ code: 'STIM_CANCELLED' });
-    expect(exitCode).toBe(143);
-  });
-
   test('a release build raises for the release probe instead of the bundle deadline', async () => {
     reserve();
     const { lease, raises } = fakeLease();

@@ -94,15 +94,22 @@ async function withWorkspaceOwnership<T>(
   const nativeRoot = workspaceProcessLockPath(workspace, NATIVE_RUN_LOCK, true);
   const run = async (): Promise<T> => {
     signal.throwIfAborted();
-    const fence = fenceDeclaredSpawns(context);
-    let failure: unknown;
+    const state = operationState(context);
+    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- a first signal waits for the fence to close
+    state.fingerprintFences++;
     try {
-      return await work(fence.claims);
-    } catch (error) {
-      if (typeof error === 'object' && error !== null && 'reportCleanup' in error) failure = error;
-      throw error;
+      const fence = fenceDeclaredSpawns(context);
+      let failure: unknown;
+      try {
+        return await work(fence.claims);
+      } catch (error) {
+        if (typeof error === 'object' && error !== null && 'reportCleanup' in error) failure = error;
+        throw error;
+      } finally {
+        await fence.finish(failure);
+      }
     } finally {
-      await fence.finish(failure);
+      if (--state.fingerprintFences === 0 && state.resumeExit?.()) await new Promise<never>(() => {});
     }
   };
   if ([...operationState(context).declaring].some((claim) => claim.root === nativeRoot)) return run();

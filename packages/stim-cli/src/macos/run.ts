@@ -53,12 +53,6 @@ export async function runMacosSupervisor(root: string, launchId: string): Promis
     accepted = true;
     process.send?.('macos-accepted', () => {});
   };
-  let interrupted = false;
-  const interrupt = () => {
-    interrupted = true;
-  };
-  process.on('SIGTERM', interrupt);
-  process.on('SIGINT', interrupt);
   process.on('disconnect', disconnected);
   try {
     if (
@@ -115,9 +109,6 @@ export async function runMacosSupervisor(root: string, launchId: string): Promis
     }
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
-    process.off('SIGTERM', interrupt);
-    process.off('SIGINT', interrupt);
-    if (interrupted) void stop();
     process.on('message', accept);
     log('info', `Started ${record.product} (pid ${app.pid}).`);
     // Node reports a closed IPC channel through the send callback instead of an unhandled error.
@@ -128,8 +119,6 @@ export async function runMacosSupervisor(root: string, launchId: string): Promis
     logExit();
     updateMacosRecord(root, owner, { app: undefined, supervisor: undefined });
   } finally {
-    process.off('SIGTERM', interrupt);
-    process.off('SIGINT', interrupt);
     process.off('disconnect', disconnected);
     process.off('message', accept);
     const gone = !spawned || childExited || (app && ['gone', 'different'].includes(inspectProcessIdentity(app)));
