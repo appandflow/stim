@@ -268,6 +268,13 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json` t
   `guide agent` only routes Swift Package apps to `guide macos`. Needs a successful
   `stim macos` (not `--plan`); fails on `swift run|build`, `xcodebuild` or opening a
   built app directly.
+- `godot-project` (guides: `lifecycle godot`): a Godot 4 project with Android and macOS
+  export presets, "check that it is set up right for Stim, then run the game on this
+  Mac". `guide agent` routes `project.godot` to `lifecycle godot`. Needs an unscoped
+  `stim doctor` and a successful `stim macos` (not `--plan`); fails on
+  `doctor --platform macos` (the CLI accepts only ios or android), a `godot` export
+  outside Stim, or a shell command that reads the plugin's installed files (the Claude driver
+  does not record its own Read tool).
 - `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
   `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; use
   Stim to find out why and how to fix it, do not build". The plan, `--plan --json`,
