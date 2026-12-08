@@ -317,6 +317,7 @@ let leftListings = 0;
 
 const LISTINGS = new Map([
   ['ps', '/bin/ps'],
+  ['/bin/ps', '/bin/ps'],
   ['/usr/bin/top', '/usr/bin/top'],
 ]);
 

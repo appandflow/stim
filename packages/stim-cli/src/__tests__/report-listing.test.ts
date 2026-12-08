@@ -119,9 +119,9 @@ describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup
     expect(events).toContainEqual({ level: 'warn', event: 'report_child_left' });
   });
 
-  test('a top sample is left without a refusal and runs as itself', async () => {
-    const error = await cancelled('/usr/bin/top');
-    expect(spawned.map(({ file }) => file)).toEqual(['/usr/bin/top']);
+  test.each(['/usr/bin/top', '/bin/ps'])('%s is left without a refusal and runs as itself', async (file) => {
+    const error = await cancelled(file);
+    expect(spawned.map((entry) => entry.file)).toEqual([file]);
     expect(error).not.toHaveProperty('reportCleanup');
     expect(events).toContainEqual({ level: 'warn', event: 'report_child_left' });
   });

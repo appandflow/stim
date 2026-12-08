@@ -64,7 +64,7 @@ test('metadata inspection stops at its total deadline and keeps partial findings
   }
 });
 
-test('both project probes share a budget that leaves the 60 second doctor report time for its other checks', async () => {
+test('the project probes share a 20 second budget, which leaves the 60 second doctor report time for its other checks', async () => {
   mkdirSync(join(project, 'ios', 'Pods', 'Pods.xcodeproj'), { recursive: true });
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
   const limits: (number | undefined)[] = [];
