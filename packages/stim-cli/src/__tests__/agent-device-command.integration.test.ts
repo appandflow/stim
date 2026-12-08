@@ -38,6 +38,11 @@ if (args[0] === 'tap' || args[0] === 'batch') {
   process.exit(0);
 }
 if (args[0] === 'snapshot') {
+  if (process.env.LOSE_SNAPSHOT && !existsSync(join(process.env.STIM_HOME, 'opened'))) {
+    process.stdout.write(JSON.stringify({ success: false, error: { code: 'SESSION_NOT_FOUND' } }) + '\\n');
+    process.stderr.write('Error (SESSION_NOT_FOUND): iOS snapshot requires an active app session on the target device. Run open first\\n');
+    process.exit(1);
+  }
   process.stdout.write(JSON.stringify({ nodes: [{ ref: 'e2', rect: { x: 100, y: 200, width: 200, height: 100 } }], viewport: { width: 400, height: 800 } }) + '\\n');
   process.exit(0);
 }
@@ -309,7 +314,52 @@ test.skipIf(process.platform === 'win32')(
   60_000,
 );
 
-test('a local device that answers the same error is not reopened', () => {
+const recordLaunch = (deviceId: string) => {
+  mkdirSync(workspaceStateDir(app), { recursive: true });
+  writeFileSync(
+    join(workspaceStateDir(app), 'state.json'),
+    JSON.stringify({
+      launches: {
+        ios: {
+          appId: 'com.example.app',
+          deviceId,
+          metroPort: 8082,
+          release: false,
+          launchedAt: '2026-12-08T00:00:00.000Z',
+        },
+      },
+    }),
+  );
+};
+
+test('a first local snapshot with no session opens the app the workspace launched there and runs again', () => {
+  recordLaunch('SIM-1');
+  const result = run(['snapshot', '-i', '--json'], app, { LOSE_SNAPSHOT: '1' });
+  expect(result.status).toBe(0);
+  const snapshot = {
+    nodes: [{ ref: 'e2', rect: { x: 100, y: 200, width: 200, height: 100 } }],
+    viewport: { width: 400, height: 800 },
+  };
+  expect(result.stdout).toBe(`${JSON.stringify(snapshot)}\n`);
+  expect(result.stderr).toContain('opening com.example.app');
+  expect(JSON.parse(readFileSync(join(home, 'opens'), 'utf8'))).toEqual([
+    'open',
+    'com.example.app',
+    '--platform',
+    'ios',
+    '--udid',
+    'SIM-1',
+    '--session',
+    'stim-default-ios',
+  ]);
+  expect(readAgentSnapshot(app, 'stim-default-ios')).toEqual({ viewport: snapshot.viewport, nodes: snapshot.nodes });
+});
+
+test.each([
+  ['no launch is recorded', null],
+  ['the recorded launch was on another simulator', 'SIM-OLD'],
+])('a local device is not reopened when %s', (_case, deviceId) => {
+  if (deviceId) recordLaunch(deviceId);
   const result = run(['tap', '@e1']);
   expect(result.status).toBe(1);
   expect(existsSync(join(home, 'opens'))).toBe(false);
