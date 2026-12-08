@@ -1816,11 +1816,11 @@ WHAT .FINGERPRINTIGNORE IS FOR
   embed machine paths; ignoring a path any project might read turns a slow
   build into a wrong one. Not \`ios/Podfile.lock\`: its checksum of a podspec
   that names the checkout's path (the precompiled ExpoModulesCore) changes
-  with the path, and the fingerprint counts that checksum as the checksum of
-  the podspec with the path left out, so checkouts of one commit that each ran
-  \`pod install\` get one key. It does so only for a checksum that equals the
-  sha1 of the pod's file in ios/Pods/Local Podspecs, so any other change to
-  the podspec, or to the lock, still changes the key.
+  with the path, and the fingerprint counts the checksum of the podspec with
+  the path left out, so checkouts of one commit get one key. It does so only
+  for a checksum equal to the sha1 of the pod's file in ios/Pods/Local
+  Podspecs, or of it with the source checkout's path in a worktree whose Pods
+  warm moved, so any other change still changes the key.
 
   Gitignored signing files under ios/ or android/ count too, so one that
   differs per machine splits the cache key between developers and CI. List
