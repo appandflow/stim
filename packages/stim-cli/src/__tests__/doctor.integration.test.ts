@@ -671,6 +671,38 @@ test('an iOS-only checkout is not told about the Android C++ cache', async () =>
   }
 });
 
+test.skipIf(process.platform !== 'darwin')(
+  'a project under /tmp is warned about when doctor checks Android, through either spelling, and one elsewhere is not',
+  async () => {
+    const project = mkdtempSync('/tmp/stim-doc-tmp-');
+    const outside = mkdtempSync('/private/var/tmp/stim-doc-tmp-');
+    try {
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
+      const options = { concurrency: { maxBuilds: 0, maxDevices: 0 }, lookupCcache: () => true };
+      const underTmp = (findings: Finding[]) => findings.find((f) => f.code === 'android-project-under-tmp');
+      expect(underTmp(await runDoctor(project, { ...options, platform: 'android' }))).toMatchObject({
+        level: 'cost',
+        detail: expect.stringContaining(realpathSync(project)),
+      });
+      expect(underTmp(await runDoctor(realpathSync(project), { ...options, platform: 'android' }))).toBeDefined();
+      expect(underTmp(await runDoctor(project, { ...options, platform: 'ios' }))).toBeUndefined();
+      expect(underTmp(await runDoctor(project, options))).toBeUndefined();
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { expo: '~57.0.0' } }));
+      writeFileSync(join(project, 'app.json'), JSON.stringify({ expo: { name: 'fixture' } }));
+      expect(underTmp(await runDoctor(project, options))).toBeDefined();
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
+      rmSync(join(project, 'app.json'));
+      mkdirSync(join(project, 'android'));
+      expect(underTmp(await runDoctor(project, options))).toBeDefined();
+      mkdirSync(join(outside, 'android'));
+      expect(underTmp(await runDoctor(outside, { ...options, platform: 'android' }))).toBeUndefined();
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(outside, { recursive: true, force: true });
+    }
+  },
+);
+
 test.each(['ios', 'android'] as const)('doctor does not require an Expo dev client for %s', async (platform) => {
   const project = mkdtempSync(join(tmpdir(), 'stim-doc-expo-native-'));
   try {
