@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import type { StatusPayload } from '@stim-cli/core/state';
 import type { MainContext } from '../../bin/cli.ts';
 import { currentOnly } from '../status-current.ts';
+import { STIM_VERSION } from '../stim-version.ts';
 
 const ANSWER_MS = 5000;
 const FRESH_ANSWER_MS = 30_000;
@@ -79,7 +80,7 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
     });
     socket.once('connect', () =>
       socket.write(
-        `${JSON.stringify({ kind: 'cli', build })}\n${JSON.stringify({ op: 'status', params: { cwd: process.cwd(), fresh, env: stimEnv() } })}\n`,
+        `${JSON.stringify({ kind: 'cli', build, version: STIM_VERSION })}\n${JSON.stringify({ op: 'status', params: { cwd: process.cwd(), fresh, env: stimEnv() } })}\n`,
       ),
     );
   });

@@ -27,7 +27,12 @@ import type { FailArgs } from '../commands/ios/types.ts';
 import { runCancellationSignal } from '../engine/native-run.ts';
 import { easDeviceBuildRemedy } from '../engine/eas-build.ts';
 import { copyAppAside, writeIpTxt } from '../engine/ios-lan.ts';
-import { prebuildPlanRefusal, planUnfingerprintedPrebuild, recordPrebuildAsync } from '../engine/prebuild.ts';
+import {
+  prebuildPlanRefusal,
+  planUnfingerprintedPrebuild,
+  recordPrebuildAsync,
+  regeneratesClean,
+} from '../engine/prebuild.ts';
 import { bundlerPin } from '../engine/bundler.ts';
 import { podsAutolinkingChanged, recordPodsAutolinking } from '../engine/deps.ts';
 import { buildsOnlyOnWorker, iosToolchainAsync } from '../engine/toolchain.ts';
@@ -430,10 +435,12 @@ function reactNativeIosArtifact(
       if (prebuild === 'generate' || prebuild === 'regenerate') {
         beforeProjectNode?.();
         step('prebuild');
-        await recordPrebuildAsync(root, PLATFORM, null);
-        const result = await d.runPrebuild(root, PLATFORM, logWriter());
+        const clean = prebuild === 'regenerate' && regeneratesClean(root, PLATFORM);
+        if (!clean) await recordPrebuildAsync(root, PLATFORM, null);
+        const result = await d.runPrebuild(root, PLATFORM, logWriter(), { clean, keepLocal: true });
         if (result?.failed) {
           phase('prebuild', 'FAILED');
+          if (result.keepNote) phase('pods', chalk.dim(result.keepNote));
           fail({
             code: result.code || 'STIM_PREBUILD_FAILED',
             message: result.reason || 'expo prebuild failed.',
@@ -444,8 +451,11 @@ function reactNativeIosArtifact(
         const outcome =
           prebuild === 'generate'
             ? 'ios/ absent -> generated'
-            : 'ios/ not generated from this fingerprint -> updated in place';
+            : clean
+              ? 'ios/ has no Stim prebuild record -> regenerated clean'
+              : 'ios/ not generated from this fingerprint -> updated in place';
         phase('prebuild', `${outcome} (${formatDuration(result?.durationMs ?? 0)})`);
+        if (result?.keepNote) phase('pods', chalk.dim(result.keepNote));
         mutatingSteps.push('prebuild');
       }
 

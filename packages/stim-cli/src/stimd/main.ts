@@ -1414,14 +1414,38 @@ async function runStimdInner(
   let restartWhy: string | null = null;
   let switchedTo: { build: string; version: string; job?: true } | null = null;
   let updatedInPlace: { build: string; version: string } | null = null;
+  let buildGone = false;
+  const goneHeld = (): boolean => {
+    if (!buildGone) return false;
+    const listener = net.running();
+    return (listener !== null && !listener.shareOnly) || metroRootsEndingWithStimd().length > 0;
+  };
+  let cliCheck: { stamp: string; cli?: string } | null = null;
+  const ownCli = (): { cli?: string } => {
+    const stamp = distStamp();
+    if (cliCheck?.stamp !== stamp)
+      cliCheck = { stamp, ...(installedNow()?.build === build ? { cli: spawnEntry('cli') } : {}) };
+    return cliCheck.cli ? { cli: cliCheck.cli } : {};
+  };
   const checkedClients = new Map<string, string>();
-  const noteClientBuild = (client: unknown) => {
+  const noteClientBuild = (client: unknown, clientVersion: unknown) => {
     if (follower || attached || service || updatedInPlace || typeof client !== 'string') return;
     const stamp = distStamp();
     if (checkedClients.get(client) === stamp) return;
     checkedClients.set(client, stamp);
     const now = installedNow();
-    if (now?.build !== client) return;
+    if (now?.build !== client) {
+      // @ref LLP 0021#a-stimd-whose-build-left-the-disk -- it leaves the home to the next client build once idle
+      if (existsSync(ownDist())) return;
+      buildGone = true;
+      updatedInPlace = { build: client, version: typeof clientVersion === 'string' ? clientVersion : client };
+      log(
+        'info',
+        'stimd_build_gone',
+        `this stimd's build is no longer on disk; leaving the home to build ${client} once the commands it serves end`,
+      );
+      return;
+    }
     updatedInPlace = now;
     log(
       'info',
@@ -1468,9 +1492,9 @@ async function runStimdInner(
     else shutdown(why, 'error');
   };
   const refuseClient = (socket: Socket, message: Record<string, unknown>) => {
-    if (message.kind !== 'desktop') noteClientBuild(message.build);
+    if (message.kind !== 'desktop') noteClientBuild(message.build, message.version);
     const handover =
-      updatedInPlace?.build === message.build
+      updatedInPlace?.build === message.build && !goneHeld()
         ? {
             handover: true,
             ...(net.running()?.shareOnly
@@ -1481,7 +1505,7 @@ async function runStimdInner(
           }
         : {};
     socket.end(
-      `${JSON.stringify({ op: 'engine-changed', build, ...lifetime.refusal, pid: process.pid, ...handover, ...switchedTo })}\n`,
+      `${JSON.stringify({ op: 'engine-changed', build, ...lifetime.refusal, pid: process.pid, ...(switchedTo ? {} : ownCli()), ...handover, ...switchedTo })}\n`,
     );
     void checkEngine();
   };
@@ -1506,6 +1530,12 @@ async function runStimdInner(
       else shutdown(restartWhy);
       return;
     }
+    if (buildGone && !switchedTo && existsSync(ownDist())) {
+      buildGone = false;
+      updatedInPlace = null;
+      checkedClients.clear();
+      log('info', 'stimd_build_back', "this stimd's build is on disk again; it keeps the home");
+    }
     if (
       !follower &&
       updatedInPlace &&
@@ -1513,9 +1543,11 @@ async function runStimdInner(
       !closing &&
       !hasActiveCommands() &&
       !pinned() &&
-      !net.running()?.shareOnly
+      !net.running()?.shareOnly &&
+      !(buildGone && netBusy > 0) &&
+      !goneHeld()
     ) {
-      relaunchDone = relaunch(updatedInPlace, spawnEntry('cli')).catch(relaunchFailed);
+      relaunchDone = relaunch(updatedInPlace, buildGone ? null : spawnEntry('cli')).catch(relaunchFailed);
     }
     if (!follower || switchedTo || closing) return;
     let next: Awaited<ReturnType<typeof follower.check>>;
@@ -1545,8 +1577,8 @@ async function runStimdInner(
     }
   };
   // @ref LLP 0021#a-handover-with-no-successor -- log it and leave the marker a client starts a stimd for
-  const successorMissing = (next: { build: string; version: string }, reason: string) => {
-    log('error', 'successor_missing', `no stimd of ${next.version} (${next.build}) took this Stim home: ${reason}`);
+  const successorMissing = (next: { build: string; version: string }, reason: string, level: Level = 'error') => {
+    log(level, 'successor_missing', `no stimd of ${next.version} (${next.build}) took this Stim home: ${reason}`);
     try {
       writeAtomic(stimdSuccessorMissingFile(), { at: Date.now(), pid: process.pid, build: next.build, reason });
     } catch {}
@@ -1558,7 +1590,7 @@ async function runStimdInner(
       `the handover failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
     );
   };
-  const relaunch = async (next: { build: string; version: string }, entry: string) => {
+  const relaunch = async (next: { build: string; version: string }, entry: string | null) => {
     switchedTo = next;
     // @ref LLP 0009#service-and-engine-updates -- a service unit's stimd hands over through the unit's job
     const waiter = [...jobWaiters].find(([socket]) => !socket.destroyed)?.[1];
@@ -1585,6 +1617,12 @@ async function runStimdInner(
     }
     const missing = (reason: string) => successorMissing(next, reason);
     if (keepOwn) return missing('its cleanup was not verified, so no successor was started');
+    if (entry === null)
+      return successorMissing(
+        next,
+        "this stimd's build is no longer on disk, so the waiting command starts one",
+        'info',
+      );
     try {
       launchStimd(process.env, startMode, process.platform, entry, serveArgs(carried, service || serviceNet, unit));
     } catch (error) {
