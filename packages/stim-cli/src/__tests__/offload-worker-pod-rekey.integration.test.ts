@@ -36,7 +36,10 @@ const CHANGES = [
   'node-lock',
   'node-other',
   'node-config',
+  'autolinking',
 ] as const;
+
+const POD_LOCK = 'PODS:\n  - Fixture (1.0.0)\n\nCOCOAPODS: 1.16.2\n';
 
 describe.skipIf(process.platform === 'win32')('post-pods worker rekey', () => {
   test.each(CHANGES)(
@@ -94,6 +97,7 @@ describe.skipIf(process.platform === 'win32')('post-pods worker rekey', () => {
           'ios/Fixture.xcodeproj/project.pbxproj': '// fixture\n',
           ...(change === 'workspace' ? { 'ios/Fixture.xcworkspace/contents.xcworkspacedata': '<Workspace/>\n' } : {}),
           ...(change === 'declared' ? { 'native-extra/kept.txt': 'kept\n' } : {}),
+          ...(change === 'autolinking' ? { 'ios/Podfile.lock': POD_LOCK } : {}),
         };
         const write = (path: string, text: string) => {
           mkdirSync(dirname(path), { recursive: true });
@@ -109,7 +113,7 @@ describe.skipIf(process.platform === 'win32')('post-pods worker rekey', () => {
         script('pnpm', `[ -e node_modules ] || ln -s ${JSON.stringify(modules)} node_modules`);
         script(
           'pod',
-          `mkdir -p Pods\nprintf 'PODS:\\n  - Fixture (1.0.0)\\n\\nCOCOAPODS: 1.16.2\\n' > Podfile.lock\ncp Podfile.lock Pods/Manifest.lock\n${pods === 'other' ? "printf '\\n# changed by pod install\\n' >> Podfile" : change === 'added' ? "mkdir -p Fixture; printf '// generated\\n' > Fixture/Generated.swift" : change === 'workspace' ? "mkdir -p Fixture.xcworkspace/xcshareddata/swiftpm; printf '{}\\n' > Fixture.xcworkspace/xcshareddata/swiftpm/Package.resolved" : change === 'declared' ? "printf 'added\\n' > ../native-extra/added.txt" : ':'}`,
+          `printf ran > ${JSON.stringify(join(temp, 'pod-ran'))}\nmkdir -p Pods\nprintf 'PODS:\\n  - Fixture (1.0.0)\\n\\nCOCOAPODS: 1.16.2\\n' > Podfile.lock\ncp Podfile.lock Pods/Manifest.lock\n${pods === 'other' ? "printf '\\n# changed by pod install\\n' >> Podfile" : change === 'added' ? "mkdir -p Fixture; printf '// generated\\n' > Fixture/Generated.swift" : change === 'workspace' ? "mkdir -p Fixture.xcworkspace/xcshareddata/swiftpm; printf '{}\\n' > Fixture.xcworkspace/xcshareddata/swiftpm/Package.resolved" : change === 'declared' ? "printf 'added\\n' > ../native-extra/added.txt" : ':'}`,
         );
         const simulator = join(temp, 'created-simulator');
         const simctlLog = join(temp, 'simctl-log');
@@ -177,6 +181,7 @@ esac`
         const mirror = join(host.clientDir('client'), 'repos', 'repo', 'src');
         mkdirSync(mirror, { recursive: true });
         symlinkSync(modules, join(mirror, 'node_modules'), 'junction');
+        if (change === 'autolinking') write(join(mirror, 'ios', 'Pods', 'Manifest.lock'), POD_LOCK);
         const started = await session.start({
           repo: 'repo',
           project: '',
@@ -231,6 +236,7 @@ esac`
           },
           declared: { ok: false, code: 'no-fingerprint', message: expect.stringContaining('native-extra/added.txt') },
           'node-lock': { ok: true, fingerprint: expect.any(String), artifact: { sha256: expect.any(String) } },
+          autolinking: { ok: true, fingerprint: initial.hash, artifact: { sha256: expect.any(String) } },
           'node-other': {
             ok: false,
             code: 'fingerprint-mismatch',
@@ -251,7 +257,10 @@ esac`
         if (result && typeof result === 'object' && 'ok' in result && result.ok !== expected[change].ok)
           console.error('Unexpected worker outcome:', JSON.stringify(result));
         expect(result).toMatchObject(expected[change]);
-        expect(existsSync(join(temp, 'compiled'))).toBe(pods === 'lock' || change === 'after-build');
+        expect(existsSync(join(temp, 'compiled'))).toBe(
+          pods === 'lock' || change === 'after-build' || change === 'autolinking',
+        );
+        expect(existsSync(join(temp, 'pod-ran'))).toBe(change !== 'node-config');
         const simctl = change === 'no-simulator' ? readFileSync(simctlLog, 'utf8') : null;
         expect(
           simctl === null
