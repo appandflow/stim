@@ -177,13 +177,14 @@ function schemeFiles(dirs: string[]): Set<string> {
 }
 
 function cocoaPodsSchemes(project: XcodeProject): Set<string> {
-  const root = dirname(project.path as string);
+  if (!project.path) return new Set();
+  const root = dirname(project.path);
   const pods = join(root, 'Pods', 'Pods.xcodeproj');
   const podDirs = [join(pods, 'xcshareddata', 'xcschemes')];
   try {
     for (const user of readdirSync(join(pods, 'xcuserdata'))) podDirs.push(join(pods, 'xcuserdata', user, 'xcschemes'));
   } catch {}
-  const appDirs = [join(project.path as string, 'xcshareddata', 'xcschemes')];
+  const appDirs = [join(project.path, 'xcshareddata', 'xcschemes')];
   try {
     for (const entry of readdirSync(root))
       if (entry.endsWith('.xcodeproj')) appDirs.push(join(root, entry, 'xcshareddata', 'xcschemes'));
