@@ -1,8 +1,9 @@
-import { statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   getConfigPath,
+  isPathPrefix,
   isPluginPathEntry,
   loadConfig,
   machineSettingValue,
@@ -306,14 +307,25 @@ export function knownPluginOffOwning(
   root: string,
   bundled: ReadonlyMap<string, string>,
 ): { message: string; remedy: string } | null {
-  for (const dir of projectRootDirectories(root)) {
-    const app = dirname(dir);
-    const off = knownPluginsOff(bundled).find(
-      (known) => known.ownedDirs?.includes(basename(dir)) && holdsMarkers(app, known),
+  const owning = knownPluginsOff(bundled).filter((known) => known.ownedDirs?.length);
+  if (!owning.length) return null;
+  const own = canonicalPath(root);
+  for (const app of projectRootDirectories(dirname(own))) {
+    const off = owning.find(
+      (known) =>
+        holdsMarkers(app, known) && known.ownedDirs?.some((dir) => isPathPrefix(canonicalPath(join(app, dir)), own)),
     );
     if (off) return pluginProjectAt(app, bundled) ? null : knownPluginRefusal(app, off, bundled);
   }
   return null;
+}
+
+function canonicalPath(path: string): string {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return resolve(path);
+  }
 }
 
 /** `knownPluginOffRefusal` for the folder `root` alone. */

@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -830,6 +831,9 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
   write(join(app, 'ios', 'Vendor', '.git'));
   writeNativeXcodeProject(join(app, 'ios', 'Vendor'), 'Vendor');
   expect(projectRegistry.projectProblem(join(app, 'ios', 'Vendor'), 'ios')).toEqual(off);
+  renameSync(join(app, 'android'), join(app, 'native-android'));
+  symlinkSync(join(app, 'native-android'), join(app, 'android'), 'junction');
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toEqual(off);
 
   const nitro = { id: 'nitro-ui', name: 'NitroUI', markers: ['app.json'], packageDependencies: ['nitro-ui-core'] };
   setPlugins(projectPlugin('stim-plugin-nitro-ui', nitro, { project: 3 }));
