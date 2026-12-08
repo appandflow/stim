@@ -81,7 +81,13 @@ export function pbxReferences(value: unknown): string[] {
 }
 
 function readNativeXcodeModel(path: string): NativeXcodeModel {
-  const project = object(parseNativeXcodeSyntax(readFileSync(join(path, 'project.pbxproj'), 'utf8')));
+  const file = join(path, 'project.pbxproj');
+  if (!existsSync(file) && existsSync(join(path, 'project.xcproj')))
+    throw new NativeXcodeError(
+      `${basename(path)} uses the Xcode 27 project.xcproj format, which Stim does not read yet.`,
+      'Build and run this project with Xcode or xcodebuild. Stim reads only project.pbxproj; support for project.xcproj is tracked in https://github.com/appandflow/stim/issues/7152.',
+    );
+  const project = object(parseNativeXcodeSyntax(readFileSync(file, 'utf8')));
   const objects = new Map<string, PbxObject>();
   const collect = (value: unknown) => {
     for (const [id, entry] of Object.entries(object(value) ?? {})) {
@@ -429,11 +435,14 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
           remedy: 'Use an iOS application target and shared Run scheme.',
         };
     } catch (error) {
-      problem = {
-        kind: 'unreadable',
-        message: `Could not read Xcode project inputs: ${(error as Error).message}`,
-        remedy: 'Repair the project/workspace and its references in Xcode.',
-      };
+      problem =
+        error instanceof NativeXcodeError
+          ? { kind: 'unreadable', message: error.message, remedy: error.remedy }
+          : {
+              kind: 'unreadable',
+              message: `Could not read Xcode project inputs: ${(error as Error).message}`,
+              remedy: 'Repair the project/workspace and its references in Xcode.',
+            };
     }
     return {
       root: 'candidate',
