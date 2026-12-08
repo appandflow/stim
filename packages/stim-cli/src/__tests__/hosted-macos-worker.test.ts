@@ -147,7 +147,13 @@ function receipt(args?: string[]) {
   );
 }
 
-test.each(['identity', 'architecture', 'platform', 'executable'])(
+test('accepts an executable whose minimum OS is in the older LC_VERSION_MIN_MACOSX command', async () => {
+  receipt();
+  build = 'Load command 9\n      cmd LC_VERSION_MIN_MACOSX\n  cmdsize 16\n  version 10.13\n      sdk 26.1';
+  expect(await runHostedMacosApp('install', request, { attempt: 'app' })).toMatchObject({ state: 'installed' });
+});
+
+test.each(['identity', 'architecture', 'platform', 'legacy minimum', 'executable'])(
   'refuses incompatible macOS %s before signing or launching',
   async (failure) => {
     receipt();
@@ -155,6 +161,7 @@ test.each(['identity', 'architecture', 'platform', 'executable'])(
     if (failure === 'architecture') arch = 'x86_64';
     if (failure === 'minos') build = 'platform MACOS\n minos 27.0.1';
     if (failure === 'platform') build = 'platform IOSSIMULATOR\n minos 26.0';
+    if (failure === 'legacy minimum') build = '      cmd LC_VERSION_MIN_MACOSX\n  version 27.1\n      sdk 27.1';
     if (failure === 'plist minimum') plist.LSMinimumSystemVersion = '28';
     if (failure === 'URL schemes') plist.CFBundleURLTypes = [];
     if (failure === 'update feed') plist.SUFeedURL = 'https://example.test';
