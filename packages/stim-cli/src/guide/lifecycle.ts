@@ -1309,7 +1309,8 @@ When Android reports queued JavaScript loading, Stim waits for a device
 JavaScript log before starting stability, bounded by the bundle timeout.
 Pending must be observed before the stability window closes, so log it
 before the root component renders. It opts into
-waiting for ready until 30 seconds after the same completion signal.
+waiting for ready until 30 seconds after bundle delivery, or after the
+Android JavaScript log when Stim waited for one.
 Repeated pending messages never extend the deadline. Ready can end the wait
 early; an app error or process exit interrupts it. No ready means readiness
 not confirmed, not a crash or successful readiness.

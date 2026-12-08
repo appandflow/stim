@@ -567,7 +567,7 @@ export async function verifyLaunch({
             pendingAt !== null
               ? readinessDeadline
               : jsRunningAt !== null
-                ? Math.max(bundleDeadline, coveredHorizon + COVERAGE_GRACE_MS)
+                ? Math.max(bundleDeadline, coveredHorizon) + COVERAGE_GRACE_MS
                 : bundleDeadline;
           const coverage = readCoverage(coveredWhenRead, coverageDeadline);
           if (coverage === 'reread') continue;

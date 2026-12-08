@@ -229,3 +229,33 @@ test('a window that closes past the bundle timeout still waits for device log co
   await vi.advanceTimersByTimeAsync(40_000);
   expect(await verification).toMatchObject({ verified: true, jsRunning: true });
 });
+
+test('device log coverage after a Running window gets at least the time it had before the longer window', async () => {
+  mock.onWrite = (_request, reply) =>
+    void setTimeout(() => reply({ op: 'readiness.changed', revision: 1, coverage: 'covered' }), 3500);
+  const wait = await readinessWait();
+  const { verifyLaunch } = await import('../engine/launch-verify.ts');
+  const since = Date.now();
+  const delivery = { src: 'metro', platform: 'ios', requestId: 'r1' };
+  const metro = [
+    { ...delivery, ts: since + 13_800, event: 'bundle_response_started' },
+    { ...delivery, ts: since + 14_000, event: 'bundle_response_finished', statusCode: 200 },
+  ];
+  const device: NdjsonRecord[] = [
+    { ts: since + 15_000, src: 'device', platform: 'ios', level: 'info', streamId: 'stream', msg: 'Running "main"' },
+  ];
+  const verification = verifyLaunch({
+    since,
+    platform: 'ios',
+    metroPort: 8081,
+    requireBundleResponse: true,
+    readRecords: () => metro.filter((record) => record.ts <= Date.now()),
+    readDeviceRecords: () => device.filter((record) => Number(record.ts) <= Date.now()),
+    readClientRecords: () => [],
+    deviceStreamId: 'stream',
+    processAlive: async () => true,
+    sleep: wait,
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(await verification).toMatchObject({ verified: true, jsRunning: true });
+});
