@@ -828,23 +828,34 @@ answering Q7, "Keys scoped to the project root unless the plugin declares
 `relocatable: true`?" The same comment adds: "NitroUI declares
 `relocatable: true` from the first pass."
 
+Choices of the pull request that added the member, not the maintainer's
+words: the limits on the plan, the name rule, the worker of its own for each
+`cache` call, the Stim parameters beyond
+those the design listed (the build's selectors and, on Android, the Gradle
+user files, debug keystores and JVM option variables), the `--plan` reason,
+and building with no cache when the toolchain identity cannot be read.
+
 NitroUI's plan keys its native folder and `app.json` `modules` folders with
 their gitignored entries, less the outputs builds write there, and keys
-`Package.resolved` by its pins alone, with the rest of `project.xcworkspace`
-excluded:
+`Package.resolved` by its pins alone, with the other files of
+`project.xcworkspace` keyed by digest:
 
 - SwiftPM's `originHash` covers the package references, which hold each
   checkout's local package paths, so the whole file differs between
   worktrees and the key never matched across them. The pins, each package's
-  identity and resolved state, are the same.
+  identity and resolved state, are the same. The workspace's other shared
+  files, such as the SwiftPM registry and mirror configuration, can change
+  what a pin resolves to, so their digests stay in the key.
 - A gitignored file the Debug build reads, such as a secrets `xcconfig` or
   `google-services.json`, changes the app, so it is keyed. The plugin lists
   ignored entries with `git status --ignored=matching`, which names an ignored
   folder once, and drops those under an output name (`build`, `.build`,
   `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `DerivedData`,
-  `.idea`, `node_modules`,
-  `.DS_Store`) or `nitrogen/generated`, since builds and `nitro-ui prepare`
-  rewrite them.
+  `.idea`, `node_modules`, `.DS_Store`) or `nitrogen/generated`, since builds
+  and `nitro-ui prepare` rewrite them. Inside an ignored folder those outputs
+  are excluded, and a module folder git ignores whole is keyed by its ignored
+  entry alone. A git that `GIT_DIR` or a related variable points elsewhere
+  builds uncached, since the plugin cannot unset it for its own `git`.
 - An absent `Package.resolved` keys as no pins, distinct from a file with
   pins, so a fresh resolution is never served an app built with other
   versions. An app that does not commit the file builds once in each new
@@ -856,15 +867,11 @@ choosing to key the NitroUI build on the resolved Swift package pins
 (package and version) only, not the whole `Package.resolved` file, and to fix
 the listed gaps where the key misses real inputs in the same pass. Choices of
 the pull request that implemented it, not the maintainer's words: the list of
-output names, one input for each gitignored entry, and keying an absent file
-as no pins.
-
-Choices of the pull request that added the member, not the maintainer's
-words: the limits on the plan, the name rule, the worker of its own for each
-`cache` call, the Stim parameters beyond
-those the design listed (the build's selectors and, on Android, the Gradle
-user files, debug keystores and JVM option variables), the `--plan` reason,
-and building with no cache when the toolchain identity cannot be read.
+output names, one input for each gitignored entry, keying an absent file as no
+pins, keying the pin's whole resolved state, keying the other workspace files
+by digest, and building uncached when a gitignored path has a name the plan
+cannot carry, when there are more ignored entries than the plan holds, or when
+git is redirected.
 
 ## Project plugin output members
 

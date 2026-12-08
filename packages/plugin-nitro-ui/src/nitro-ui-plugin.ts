@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -257,17 +258,21 @@ async function cachePlan(
   const bytecode = [...packages.values()]
     .filter((dir) => existsSync(join(dir, MBEDTLS, 'scripts', 'config.py')))
     .flatMap((dir) => MBEDTLS_BYTECODE.map((each) => join(dir, MBEDTLS, each)));
-  // Stim takes at most 16 excluded folders; a nested node_modules past that is hashed with its package.
-  const excluded = [
+  const outputs = [
     '.nitro',
     ...(own.excluded ?? []),
     ...['.gradle', '.kotlin', 'build'].map((dir) => join(cli, GRADLE_PLUGIN, dir)),
     ...bytecode,
-    ...nested,
-  ].slice(0, 16);
+  ];
   const visibleModules = modules.filter((folder) => !folder.split('/').includes('node_modules'));
-  const ignored = await ignoredInputs(host, root, [native, ...visibleModules], excluded, env);
-  if (!Array.isArray(ignored)) return ignored;
+  const listed = await ignoredInputs(host, root, [native, ...visibleModules], [...outputs, ...nested], env);
+  if (!('inputs' in listed)) return listed;
+  const ignored = listed.inputs;
+  // Stim takes at most 16 excluded folders; a nested node_modules or an output inside an ignored folder past that is
+  // hashed with its folder.
+  const excluded = [...outputs, ...listed.outputs, ...nested].slice(0, 16);
+  const covered = (folder: string) =>
+    ignored.some((input) => folder === input.path || folder.startsWith(`${input.path}/`));
   const bun = onPath('bun', env);
   const found = bun ? await bunVersion(host, bun) : null;
   if (!bun || !found) return { ineligible: 'no Bun on PATH runs, so the build cannot be keyed by its version' };
@@ -282,12 +287,14 @@ async function cachePlan(
     { name: 'package.json', path: 'package.json' },
     { name: 'bun.lock', path: 'bun.lock', optional: true },
     ...[...packages].map(([name, path]) => ({ name: `pkg/${name}`, path })),
-    ...modules.map((folder) => ({
-      name: `module/${folder}`,
-      path: folder,
-      optional: true,
-      gitVisible: visibleModules.includes(folder),
-    })),
+    ...modules
+      .filter((folder) => !covered(folder))
+      .map((folder) => ({
+        name: `module/${folder}`,
+        path: folder,
+        optional: true,
+        gitVisible: visibleModules.includes(folder),
+      })),
     ...ignored,
   ];
   if (inputs.length > MAX_INPUTS)
@@ -308,7 +315,8 @@ async function cachePlan(
 
 /**
  * The gitignored files and folders under `folders` that a build reads, each an input of its own: what git lists as
- * ignored, less the outputs builds write and anything under `excluded`.
+ * ignored, less the outputs builds write and anything under `excluded`. `outputs` are the output folders inside an
+ * ignored folder, which the plan excludes.
  */
 async function ignoredInputs(
   host: ProjectPluginHost,
@@ -316,9 +324,12 @@ async function ignoredInputs(
   folders: string[],
   excluded: string[],
   env: NodeJS.ProcessEnv,
-): Promise<ProjectPluginCacheInput[] | { ineligible: string }> {
+): Promise<{ inputs: ProjectPluginCacheInput[]; outputs: string[] } | { ineligible: string }> {
   const git = onPath('git', env);
   if (!git) return { ineligible: 'no git is on PATH to list the gitignored files the build reads' };
+  // Stim's host.exec can add environment variables but not remove them, and these point git at another repository.
+  const redirect = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'].find((name) => env[name]);
+  if (redirect) return { ineligible: `${redirect} is set, so git cannot list the gitignored files of this checkout` };
   const run = async (args: string[]) => {
     try {
       const ran = await host.exec(git, ['-C', root, '--no-optional-locks', ...args], { timeoutMs: PROBE_TIMEOUT_MS });
@@ -347,8 +358,9 @@ async function ignoredInputs(
   if (prefix === null || listing === null)
     return { ineligible: 'git could not list the gitignored files of the native project' };
   const top = prefix.replace(/\n$/, '');
-  const outputs = excluded.map((path) => resolve(root, path));
+  const skipped = excluded.map((path) => resolve(root, path));
   const inputs: ProjectPluginCacheInput[] = [];
+  const outputs: string[] = [];
   for (const entry of listing.split('\0')) {
     if (!entry.startsWith(`!! ${top}`)) continue;
     const path = entry.slice(3 + top.length).replace(/\/$/, '');
@@ -358,14 +370,26 @@ async function ignoredInputs(
       !path ||
       segments.some((segment) => IGNORED_OUTPUTS.has(segment)) ||
       `/${path}/`.includes(`/${GENERATED}/`) ||
-      outputs.some((output) => absolute === output || absolute.startsWith(`${output}${sep}`))
+      skipped.some((output) => absolute === output || absolute.startsWith(`${output}${sep}`))
     )
       continue;
     if (segments.length > 15 || !segments.every((segment) => NAME_SEGMENT.test(segment) && segment !== '@target'))
       return { ineligible: `the gitignored ${path} has a name the cache plan cannot key` };
     inputs.push({ name: `ignored/${path}`, path });
+    if (entry.endsWith('/')) outputs.push(...outputsIn(path, root));
   }
-  return inputs;
+  return { inputs, outputs };
+}
+
+/** The output folders at most three levels into `folder`, a path from `root`. */
+function outputsIn(folder: string, root: string, depth = 3): string[] {
+  return readdirSync(join(root, folder), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => {
+      const path = `${folder}/${entry.name}`;
+      if (IGNORED_OUTPUTS.has(entry.name) || path.endsWith(`/${GENERATED}`)) return [path];
+      return depth > 1 ? outputsIn(path, root, depth - 1) : [];
+    });
 }
 
 /**
@@ -385,6 +409,25 @@ function swiftPins(project: string): unknown[] | null | { ineligible: string } {
   return pins
     .map((pin) => ({ identity: pin.identity ?? pin.package ?? null, state: pin.state ?? null }))
     .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+/**
+ * A digest of each file of the project's shared workspace other than `Package.resolved`, by path, such as the SwiftPM
+ * registry and mirror configuration, which can change what a pin resolves to.
+ */
+function workspaceFiles(workspace: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const walk = (dir: string) => {
+    for (const entry of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
+      const path = join(dir, entry.name);
+      const name = relative(workspace, path).split(sep).join('/');
+      if (name === 'xcuserdata' || name === 'xcshareddata/swiftpm/Package.resolved') continue;
+      if (entry.isDirectory()) walk(path);
+      else if (entry.isFile()) files[name] = createHash('sha256').update(readFileSync(path)).digest('hex');
+    }
+  };
+  walk(workspace);
+  return Object.fromEntries(Object.entries(files).toSorted(([a], [b]) => a.localeCompare(b)));
 }
 
 /**
@@ -558,7 +601,7 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
       if (pins !== null && !Array.isArray(pins)) return pins;
       return cachePlan(host, root, 'ios', nativeFolder(root, dirname(project)), env, {
         excluded: [nativeFolder(root, join(project, 'project.xcworkspace'))],
-        parameters: { swiftPins: pins },
+        parameters: { swiftPins: pins, workspaceFiles: workspaceFiles(join(project, 'project.xcworkspace')) },
       });
     },
     async build({ root, configuration, simulator, arch, env }) {

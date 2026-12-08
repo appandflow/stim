@@ -858,9 +858,10 @@ Limits:
   there: `build`, `.build`, `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`,
   `xcuserdata`, `DerivedData`, `.idea`, `nitrogen/generated`, `node_modules`
   and `.DS_Store`. Of
-  `ios/NitroUI.xcodeproj/project.xcworkspace` it keys only the Swift package
-  pins of `Package.resolved`, so a worktree whose SwiftPM `originHash` differs
-  reuses the app.
+  `ios/NitroUI.xcodeproj/project.xcworkspace` it keys the Swift package pins
+  of `Package.resolved`, not the whole file, and the other shared workspace
+  files, so a worktree whose SwiftPM `originHash` differs reuses the app.
+  A build run with `GIT_DIR` set is not cached.
 - A new app's first iOS build writes `Package.resolved` and prints
   `not stored:`. Commit that file, or the first build of each new worktree
   builds again.

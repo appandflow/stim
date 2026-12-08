@@ -506,6 +506,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
         sdkVersion: '0.3.0',
         svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'],
         swiftPins: null,
+        workspaceFiles: {},
       },
       environment: [],
       relocatable: true,
@@ -584,6 +585,34 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
     ]);
   });
 
+  test('a module folder git ignores whole is keyed as one input without the outputs builds write in it', async () => {
+    writeFileSync(join(app, 'app.json'), JSON.stringify({ name: 'Shop', modules: ['Modules/*'] }));
+    for (const dir of ['Modules/Camera/nitrogen/generated', 'Modules/Camera/.build', 'Modules/Camera/ios'])
+      mkdirSync(join(app, dir), { recursive: true });
+    writeFileSync(join(app, '.gitignore'), 'Modules/\n');
+    writeFileSync(join(app, 'Modules', 'Camera', 'ios', 'Camera.swift'), 'x');
+    const plan = await iosPlan();
+    expect(plan && 'inputs' in plan && plan.inputs.filter((input) => input.path.startsWith('Modules'))).toEqual([
+      { name: 'ignored/Modules', path: 'Modules' },
+    ]);
+    expect(plan).toMatchObject({
+      excluded: expect.arrayContaining(['Modules/Camera/.build', 'Modules/Camera/nitrogen/generated']),
+    });
+  });
+
+  test('a git that another repository is pointed at builds uncached', async () => {
+    expect(
+      await ios().cache?.({
+        root: app,
+        scheme: undefined,
+        configuration: null,
+        simulator: null,
+        arch: 'arm64',
+        env: { ...env(), GIT_DIR: join(app, '.git') },
+      }),
+    ).toEqual({ ineligible: 'GIT_DIR is set, so git cannot list the gitignored files of this checkout' });
+  });
+
   test('a gitignored file whose name the cache plan cannot key builds uncached', async () => {
     writeFileSync(join(app, '.gitignore'), 'ios/Secret Config.xcconfig\n');
     writeFileSync(join(app, 'ios', 'Secret Config.xcconfig'), 'x');
@@ -630,6 +659,27 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       expect(await iosPlan()).toEqual(first);
       resolved({ originHash: 'checkout-b', version: '1.2.0' });
       expect(await iosPlan()).not.toEqual(first);
+    });
+
+    test('keys the other shared workspace files, such as the registry a pin resolves from', async () => {
+      resolved({ originHash: 'checkout-a', version: '1.1.0' });
+      const first = await iosPlan();
+      const configuration = join(
+        app,
+        'ios',
+        'NitroUI.xcodeproj',
+        'project.xcworkspace',
+        'xcshareddata',
+        'swiftpm',
+        'configuration',
+      );
+      mkdirSync(configuration);
+      expect(await iosPlan()).toEqual(first);
+      writeFileSync(join(configuration, 'registries.json'), '{"registries":{"[default]":{"url":"https://a"}}}');
+      const second = await iosPlan();
+      expect(second).not.toEqual(first);
+      writeFileSync(join(configuration, 'registries.json'), '{"registries":{"[default]":{"url":"https://b"}}}');
+      expect(await iosPlan()).not.toEqual(second);
     });
 
     test('one Stim cannot read builds uncached', async () => {
