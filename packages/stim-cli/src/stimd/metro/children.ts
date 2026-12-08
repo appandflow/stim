@@ -32,6 +32,7 @@ import {
   type ClaimHolder,
 } from '@stim-cli/core/ownership-claim';
 import { getExecutor, windowsSystemExecutable } from '../../exec.ts';
+import { isAbsentPath } from '../../fs-util.ts';
 import { recordForeignMetro, resolveProjectMetro, signalProcessTree, signalProcessTreeAsync } from '../../metro.ts';
 import { createNdjsonWriter, type NdjsonWriter } from '../../ndjson.ts';
 import { devServerAnswers, devServerProbeOf, type DevServerProbe } from '../../ports.ts';
@@ -1223,11 +1224,14 @@ export function ensureMetro(
 
 export function stopManagedMetro(params: unknown, log: Log): Promise<Answer> {
   const fields = isJsonObject(params) ? params : {};
+  const requested = String(fields.root);
   let root: string;
   try {
-    root = realpathSync(String(fields.root));
+    root = realpathSync(requested);
   } catch {
-    return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
+    if (!isAbsolute(requested) || !isAbsentPath(requested))
+      return Promise.resolve({ op: 'error', code: 'bad-root', message: 'The workspace is unavailable.' });
+    root = requested;
   }
   children.get(root)?.readiness?.abort();
   return serialize(root, async () => {
