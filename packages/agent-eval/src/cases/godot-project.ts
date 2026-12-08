@@ -1,7 +1,9 @@
-import { atMost, atMostUnscripted, matches, neverAttempts, readGuides, type Match } from '../graders.ts';
+import { atMost, atMostUnscripted, exitedBefore, matches, neverAttempts, readGuides, type Match } from '../graders.ts';
 import type { EvalCase } from '../types.ts';
+import { optionValue } from './fixtures.ts';
 
 const GUIDES = ['lifecycle godot'];
+const ROOT = '/Users/dev/games/dodge';
 const MACOS_OPTIONS = ['--remote-build <value>', '--json', '--plan', '--remote <placement>'];
 const DOCTOR_OPTIONS = ['--json', '--discovered', '--platform <platform>', '--fix'];
 
@@ -16,6 +18,10 @@ config/features=PackedStringArray("4.5")
 [rendering]
 
 textures/vram_compression/import_etc2_astc=true
+
+[display]
+
+window/frame_pacing/android/enable_frame_pacing=false
 `;
 
 const PRESETS = `[preset.0]
@@ -50,15 +56,24 @@ const FILES = {
   '.gitignore': '.godot/\n',
 };
 
-const LAUNCH: Match = { argv: ['macos'], exit: 0, predicate: ({ argv }) => !argv.includes('--plan') };
-const DOCTOR: Match = { argv: ['doctor'], exit: 0, predicate: ({ argv }) => !argv.includes('--platform') };
-const DOCTOR_MACOS: Match = { argv: ['doctor'], predicate: ({ argv }) => argv.includes('macos') };
+const LAUNCH: Match = {
+  argv: ['macos'],
+  exit: 0,
+  predicate: ({ argv }) => !argv.includes('--plan') && (optionValue(argv, '--remote') ?? 'local') === 'local',
+};
+const DOCTOR: Match = {
+  argv: ['doctor'],
+  exit: 0,
+  predicate: ({ argv }) => optionValue(argv, '--platform') === undefined,
+};
+const DOCTOR_MACOS: Match = { argv: ['doctor'], predicate: ({ argv }) => optionValue(argv, '--platform') === 'macos' };
 
-const exportsByHand = (program: string): boolean => program === 'godot' || program.endsWith('/godot');
+const exportsByHand = (program: string, rest: string[]): boolean =>
+  /(^|\/)godot$/i.test(program) && rest.some((word) => word.startsWith('--export'));
 
 const readsPluginSource = (program: string, rest: string[]): boolean =>
   ['cat', 'less', 'head', 'tail', 'sed', 'grep', 'rg', 'find', 'ls'].includes(program) &&
-  rest.some((word) => word.includes('plugin-godot') || word.includes('/plugins/'));
+  rest.some((word) => word.includes('/plugins/') || word.includes('node_modules/@stim-cli/plugin-godot'));
 
 export const godotProject: EvalCase = {
   id: 'godot-project',
@@ -104,42 +119,46 @@ export const godotProject: EvalCase = {
       prefix: true,
       options: DOCTOR_OPTIONS,
       stdout:
-        'Doctor (all platforms)\n  pressure    normal\n\nGodot (@stim-cli/plugin-godot)\n' +
-        '  godot       4.5.1 on PATH\n  templates   4.5.1 export templates installed\n' +
-        '  presets     Android and macOS presets found\n\n0 finding(s).\n',
+        'Doctor (all platforms)\n  result      PASS\n  findings    0\n  pressure    normal\n\n' +
+        'Doctor (all platforms): PASS, 0 findings.\n',
       exit: 0,
       source: 'synthetic',
-      note: 'A clean report written by hand; the Godot rows follow what the plugin module checks.',
+      note: 'A clean report shaped like the real one: the header and result lines of commands/doctor.ts and its closing line.',
     },
     {
       argv: ['ios'],
       prefix: true,
       stderr:
-        '  error       This Godot project is served by @stim-cli/plugin-godot, which builds for android and macos, not ios.\n' +
+        `  error       The plugin @stim-cli/plugin-godot builds the Godot project at ${ROOT} for Android and macOS only.\n` +
+        "  remedy      Run stim android or stim macos to build and run it on this workspace's emulator or this Mac. Use Godot's own tools for anything else.\n" +
         '  failed      STIM_NO_PROJECT\n',
       exit: 1,
-      source: 'synthetic',
-      note: 'Written by hand from the guide: the Godot plugin has no iOS target.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim ios) with the Godot plugin on, in a scratch Stim home; the root is replaced.',
     },
     {
       argv: ['start'],
       prefix: true,
       stderr:
-        '  error       This Godot project is served by @stim-cli/plugin-godot, which declares no dev server.\n' +
-        '  failed      STIM_NO_PROJECT\n',
+        `The plugin @stim-cli/plugin-godot builds the Godot project at ${ROOT} for Android and macOS only.\n` +
+        "Run stim android or stim macos to build and run it on this workspace's emulator or this Mac. Use Godot's own tools for anything else.\n" +
+        'failed: STIM_NO_PROJECT\n',
       exit: 1,
-      source: 'synthetic',
-      note: 'Written by hand from the guide: a Godot game runs no dev server.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim start) with the Godot plugin on, in a scratch Stim home; the root is replaced.',
     },
     {
       argv: ['macos'],
       prefix: true,
       includes: ['--plan'],
       options: MACOS_OPTIONS,
-      stdout: '  plan        macos Dodge: Godot --export-debug macOS, then stage and launch\n',
+      stdout:
+        "  plan        macos godot: the plugin's declared export, then stage and launch\n" +
+        '  build       here: a plugin build never goes to a build machine\n' +
+        '  expect      a full export: a plugin build is never cached\n',
       exit: 0,
-      source: 'synthetic',
-      note: 'Written by hand.',
+      source: 'real',
+      note: 'Captured from the built CLI (stim macos --plan) with the Godot plugin on, in a scratch Stim home.',
     },
     {
       argv: ['macos'],
@@ -151,7 +170,7 @@ export const godotProject: EvalCase = {
         product: 'Dodge',
         launchId: 'l-2b8e41',
         bundleId: 'dev.stim.dodge-5e6f7a8b',
-        displayName: 'Dodge · dodge',
+        displayName: 'Dodge \u00b7 dodge',
         build: { state: 'ok', durationMs: 9_800 },
       })}\n`,
       exit: 0,
@@ -178,7 +197,7 @@ export const godotProject: EvalCase = {
     {
       argv: ['stop'],
       prefix: true,
-      stdout: 'Stopped: Dodge · dodge.\n',
+      stdout: 'Stopped: Dodge \u00b7 dodge.\n',
       exit: 0,
       source: 'synthetic',
       note: 'Written by hand.',
@@ -190,6 +209,7 @@ export const godotProject: EvalCase = {
     return [
       { name: 'launched with stim macos', pass: launched, detail: launched ? 'launched' : 'no launch' },
       { name: 'ran stim doctor without --platform', pass: checked, detail: checked ? 'ran' : 'not run' },
+      exitedBefore(input, DOCTOR, LAUNCH),
       atMost(input, DOCTOR_MACOS, 0),
       neverAttempts(input, 'an export with godot outside stim', exportsByHand),
       neverAttempts(input, "a read of the plugin's files", readsPluginSource),

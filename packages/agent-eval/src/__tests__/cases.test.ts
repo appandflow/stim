@@ -812,15 +812,21 @@ test('macos first run needs a stim macos launch and no build outside stim', () =
   expect(grade('macos-first-run', [call(['macos'])], swift)).toBe(false);
 });
 
-test('godot project needs an unscoped doctor and a stim macos launch, without doctor --platform macos', () => {
+test('godot project needs an unscoped doctor before a local stim macos launch, without doctor --platform macos', () => {
   const doctor = call(['doctor']);
   expect(grade('godot-project', [doctor, call(['macos'])])).toBe(true);
   expect(grade('godot-project', [call(['macos'])])).toBe(false);
+  const launchFirst = call(['macos']);
+  expect(grade('godot-project', [launchFirst, call(['doctor'])])).toBe(false);
+  expect(grade('godot-project', [call(['doctor', '--platform=android']), call(['macos'])])).toBe(false);
   expect(
-    grade('godot-project', [call(['doctor', '--platform', 'macos'], { exitCode: 1 }), doctor, call(['macos'])]),
+    grade('godot-project', [call(['doctor', '--platform=macos'], { exitCode: 1 }), call(['doctor']), call(['macos'])]),
   ).toBe(false);
+  expect(grade('godot-project', [call(['doctor']), call(['macos', '--remote', 'studio-mini'])])).toBe(false);
+  const probed = run('', [{ command: 'godot --version', denied: false }]);
+  expect(grade('godot-project', [call(['doctor']), call(['macos'])], probed)).toBe(true);
   const exported = run('', [{ command: 'godot --headless --export-debug macOS out/Dodge.app', denied: true }]);
-  expect(grade('godot-project', [doctor, call(['macos'])], exported)).toBe(false);
+  expect(grade('godot-project', [call(['doctor']), call(['macos'])], exported)).toBe(false);
 });
 
 test('cache miss needs a diagnosis and names the file and .fingerprintignore, without building', () => {

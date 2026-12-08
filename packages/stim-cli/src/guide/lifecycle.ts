@@ -545,7 +545,7 @@ with STIM_NO_PROJECT and print that command. stim status names the folder a
 NitroUI project. Run Stim from that root; its ios/ and android/ folders
 resolve to it. The plugin needs the app's dependencies installed with
 bun install, a bun on PATH that has Bun.JSONC, and Xcode 27 or later for iOS;
-stim doctor reports each one missing.
+stim doctor reports each one that is missing or too old.
 
   stim worktree warm   # once in a new worktree
   stim ios --json      # or stim android --json
@@ -554,7 +554,10 @@ stim doctor reports each one missing.
 A Debug run (iOS Debug, the default, or an Android debug variant) starts
 nitro-ui start on the workspace's dev server port and passes its URL to the
 app, which loads its JavaScript from it: a JavaScript edit reaches the
-running app through Fast Refresh, with no new build. The launch prints
+running app through Fast Refresh, with no new build, except an edit that
+renders an SVG the app did not render before, since a Debug app reads SVGs
+only from its own resources; run stim ios or stim android again for that one.
+The launch prints
 "dev server answers on port <n>", yet reports the runtime as "native process
 (no Metro)" with metroPort null, because Stim sees no bundle fetch to verify;
 stim status lists that same dev server as metro. stim start runs only the
@@ -563,13 +566,17 @@ refuse.
 
 --configuration Release on iOS, or --variant release on Android, compiles the
 JavaScript into the app and launches it without a dev server, so each edit
-needs a new build. Release builds are never cached and compile from scratch.
+needs a new build. Release builds are not cached, so the first Release build
+of each worktree compiles in full.
 
 Debug builds go in this machine's build cache, and other worktrees of the app
 reuse them, but only when the app is in a git repository: the key holds the
 files git lists under ios/ and android/, so outside git every run builds.
 After changing a gitignored file the build reads, such as an xcconfig with
-secrets, build once with --no-build-cache. Commit the Package.resolved that
+secrets, build once with --no-build-cache. When worktrees need different
+values of such a file, turn the cache off in each of them:
+stim settings set optimizations.buildCache false --scope workspace.
+Commit the Package.resolved that
 the first iOS build writes under ios/NitroUI.xcodeproj, or each new worktree
 builds once more.`,
     },
@@ -587,15 +594,22 @@ not found from the repository root. stim status names it a Godot project.
 The plugin builds for Android and macOS only:
 
   stim android --json   # Godot --export-debug Android, run on the workspace's emulator
-  stim macos --json     # Godot --export-debug macOS, run on this Mac
+  stim macos --json     # Godot --export-debug macOS, then run it
   stim stop
 
-stim ios refuses, because the plugin has no iOS target, and so does
-stim start, because a Godot game runs no dev server. Each run exports the
-project again with Godot's own command, with no build cache, so an edit
-reaches the game on the next stim android or stim macos.
-stim android --variant release runs --export-release and needs a release
-keystore in GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and _PASSWORD.
+stim macos runs the game where the macos.remote setting places it; add
+--remote local to keep it on this Mac. stim ios and stim start
+refuse with STIM_NO_PROJECT: the plugin has no iOS target and runs no dev
+server. Each run exports the project again with Godot's own command, with no
+build cache, so an edit reaches the game on the next stim android or
+stim macos. stim android --variant release runs --export-release and needs a
+release keystore; the GODOT_ANDROID_KEYSTORE_RELEASE_PATH, _USER and
+_PASSWORD environment variables work in every checkout.
+
+Before the first stim macos, check codesign/entitlements/custom_file in the
+macOS preset: with App Sandbox off, Godot's macOS export deletes the file it
+names when that is an absolute path, as the editor's file picker writes it.
+Set it to a res:// path instead.
 
 Run stim doctor with no --platform in the project: it checks godot on PATH,
 its export templates, the Android and macOS export presets, and the Android
