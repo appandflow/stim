@@ -216,14 +216,24 @@ export function readXcproj(source: string, bundle: string): { root: PbxObject; o
   const configurationList = (settings: unknown, files: Map<string, unknown>): string => {
     const byName = new Map([...names].map((name): [string, PbxObject] => [name, {}]));
     const entries = Object.entries(record(settings));
-    // xcodebuild 27.1 resolves a key without a [config=Name] condition over the same key with one.
+    // xcodebuild 27.1 resolves a key without a [config=...] condition over the same key with one.
     for (const [key, value] of entries.toSorted(
-      ([a], [b]) => Number(names.has(specific(b) ?? '\0')) - Number(names.has(specific(a) ?? '\0')),
+      ([a], [b]) => Number(specific(b) !== undefined) - Number(specific(a) !== undefined),
     )) {
-      const configuration = specific(key);
-      const only = configuration === undefined ? undefined : byName.get(configuration);
-      if (only) only[key.replace(`[config=${configuration}]`, '')] = setting(value);
-      else for (const resolved of byName.values()) resolved[key] = setting(value);
+      const pattern = specific(key);
+      const matches =
+        pattern === undefined
+          ? null
+          : new RegExp(
+              `^${pattern
+                .split('*')
+                .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+                .join('.*')}$`,
+            );
+      for (const [name, resolved] of byName) {
+        if (!matches) resolved[key] = setting(value);
+        else if (matches.test(name)) resolved[key.replace(`[config=${pattern}]`, '')] = setting(value);
+      }
     }
     return add({
       isa: 'XCConfigurationList',

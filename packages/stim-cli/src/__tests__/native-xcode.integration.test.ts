@@ -353,6 +353,8 @@ function jsonProject(document = ''): string {
         "PRODUCT_BUNDLE_IDENTIFIER": "org.example.Native",
         "SWIFT_VERSION[config=Debug]": "5.0",
         "SWIFT_VERSION": "6.0",
+        "SWIFT_COMPILATION_MODE[config=Deb*]": "singlefile",
+        "SWIFT_COMPILATION_MODE[config=Rel*]": "wholemodule",
         "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
         "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O", /* per configuration */
       },
@@ -376,6 +378,7 @@ test('a project.xcproj project selects its scheme, configurations, settings, xcc
     SDKROOT: 'iphoneos',
     SWIFT_OPTIMIZATION_LEVEL: '-Onone',
     SWIFT_VERSION: '6.0',
+    SWIFT_COMPILATION_MODE: 'singlefile',
   });
   expect(nativeXcodeHasPackages(selection)).toBe(true);
   expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
