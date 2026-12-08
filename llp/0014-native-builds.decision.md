@@ -155,6 +155,27 @@ floor still refuses the whole run first.
 
 Maintainer decision: "can we implement automatic fallback to eas build, where it would build on eas when full", 2026-12-07 ([#7057](https://github.com/appandflow/stim/issues/7057)).
 
+Before it submits, the fallback records the build in a machine ledger,
+`~/.stim/machine/eas/builds.json` (outside `STIM_HOME`, like the EAS session
+ledger), with its owner process identity, EAS project ID, platform and profile,
+and puts the entry key in the EAS build message. It starts no build when it
+cannot record one or read its own process identity. The entry gets the identity
+of the `eas build` child once it starts and the build ID once `eas build`
+prints it, and is dropped when the build ends or Stim cancels it. A later
+fallback run of the same EAS project and platform, from any checkout, settles
+the entries whose owner is gone: it cancels a build with a recorded ID if EAS
+still runs it and drops the entry, printing the cancel command when that
+fails; it keeps an entry whose `eas build` still runs; otherwise it looks for
+the key among the running builds' messages, listed once per sweep after it has
+read every submit's state, cancels what it finds, and drops the entry when it
+found the build or the list was complete. This covers a crash, a SIGKILL, or a
+supervisor that kills Stim's process group while the submit, which runs in its
+own session, keeps uploading. The fallback reads the build ID from `eas build`'s
+stdout pipe, so a submit that outlives Stim cannot report its ID; the key in the
+message is how a later run finds that build without a second output channel.
+
+Maintainer decision: "Use recs", 2026-12-08 ([comment](https://github.com/appandflow/stim/issues/7070#issuecomment-7521337094)): no fallback for an explicit `--remote`, not on by default, `stim ios build` and `stim android build` later, one profile per platform only on request, and a ledger of started EAS builds.
+
 Admission is the single point where a build is known to compile here, so the
 probe there sees the real queue, and a slot that is free is taken at once.
 EAS Build is billed per build, so the fallback stays opt-in and the first step
