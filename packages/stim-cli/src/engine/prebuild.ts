@@ -521,7 +521,7 @@ export async function runPrebuild(
     const msg = stripAnsi(String(line)).trimEnd();
     if (!msg.trim()) return;
     tail.push(msg);
-    if (/^\w*Error: /.test(msg)) diagnostic = [msg];
+    if (/^\w*Error(?: \[\w+\])?: /.test(msg)) diagnostic = [msg];
     else if (diagnostic.length && diagnostic.length < DIAGNOSTIC_LINES) diagnostic.push(msg);
     if (tail.length > LAST_LINES) tail.shift();
     logWriter?.write?.({ src: 'build', level: 'debug', msg, raw: true, event: 'prebuild' });
