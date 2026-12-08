@@ -687,6 +687,11 @@ test.skipIf(process.platform !== 'darwin')(
       expect(underTmp(await runDoctor(realpathSync(project), { ...options, platform: 'android' }))).toBeDefined();
       expect(underTmp(await runDoctor(project, { ...options, platform: 'ios' }))).toBeUndefined();
       expect(underTmp(await runDoctor(project, options))).toBeUndefined();
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { expo: '~57.0.0' } }));
+      writeFileSync(join(project, 'app.json'), JSON.stringify({ expo: { name: 'fixture' } }));
+      expect(underTmp(await runDoctor(project, options))).toBeDefined();
+      writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'x' }));
+      rmSync(join(project, 'app.json'));
       mkdirSync(join(project, 'android'));
       expect(underTmp(await runDoctor(project, options))).toBeDefined();
       mkdirSync(join(outside, 'android'));

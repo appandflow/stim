@@ -1397,7 +1397,7 @@ function checkAndroidUnderTmp(
       'cost',
       'The project is under /tmp, where Android native builds can fail',
       `${real} is under /tmp, which resolves to ${tmp}. CMake reports the native library paths of a project there under /tmp rather than ${tmp}, and a native module that links another module's library through its build folder can then fail with a ninja error that the library is "missing and no known rule to make it". Opening the project through ${tmp} does not avoid it.`,
-      'Clone or move the project outside /tmp, for example under your home folder, and run `stim android` there.',
+      'Clone or move the project outside /tmp, for example under your home folder, and run Stim there.',
     ),
   };
 }
