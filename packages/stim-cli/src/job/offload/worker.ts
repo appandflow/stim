@@ -1059,7 +1059,7 @@ async function prepareReplayNative(
         runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
       );
       if (result?.failed) return { code: 'pods-failed', message: result.reason ?? 'pod install failed.' };
-      await recordPodsAutolinking(root, podState.dir, initial.inputs);
+      await recordPodsAutolinking(root, podState.dir, initial.inputs).catch(() => {});
       mutations.push('pod install');
     }
   }
@@ -1221,6 +1221,8 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       fingerprint = after.hash;
       sources = after.inputs;
       if (mutations.includes('expo prebuild')) recordPrebuild(realRoot, platform, after.hash);
+      if (mutations.includes('expo prebuild') && mutations.includes('pod install'))
+        await recordPodsAutolinking(realRoot, readPodState(realRoot, iosProject.dir).dir, after.inputs).catch(() => {});
     }
     const refused = fingerprintRefusal(
       job,

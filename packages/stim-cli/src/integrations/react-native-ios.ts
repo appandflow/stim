@@ -175,6 +175,7 @@ function reactNativeIosArtifact(
   let storeFingerprint: Fingerprint | null = null;
   let storeHash: string | null = null;
   let mutatingSteps: string[] = [];
+  let podsInstalledIn: string | null = null;
   let fingerprintCheck: FingerprintCheck | null = null;
   const identity = () => (storeHash ? { hash: storeHash, key: buildCacheKey(PLATFORM, storeHash, keyOptions) } : null);
   const podsPlan = (
@@ -399,6 +400,7 @@ function reactNativeIosArtifact(
     materialize,
     async prepare(beforePrepare, beforeProjectNode) {
       mutatingSteps = [];
+      podsInstalledIn = null;
 
       const prebuild = storeFingerprint
         ? await d.planPrebuild(root, PLATFORM, {
@@ -473,7 +475,8 @@ function reactNativeIosArtifact(
             lines: result.diagnosticLines?.length ? result.diagnosticLines : (result.lastLines || []).slice(-5),
           });
         }
-        if (storeFingerprint) await recordPodsAutolinking(root, podState.dir, storeFingerprint.inputs);
+        if (storeFingerprint) await recordPodsAutolinking(root, podState.dir, storeFingerprint.inputs).catch(() => {});
+        podsInstalledIn = podState.dir;
         setPodsMs(result?.durationMs ?? 0);
         phase(
           'pods',
@@ -487,6 +490,8 @@ function reactNativeIosArtifact(
       if (mutatingSteps.length && lookupFingerprint && storeFingerprint) {
         const after = await computeFresh();
         const prebuildRan = mutatingSteps.includes('prebuild');
+        if (after && prebuildRan && podsInstalledIn !== null)
+          await recordPodsAutolinking(root, podsInstalledIn, after.inputs).catch(() => {});
         const editedConfig = after ? configInputsChanged(lookupFingerprint, after, { prebuildRan }) : [];
         if (after && !editedConfig.length && prebuildRan) await recordPrebuildAsync(root, PLATFORM, after.hash);
         if (!after || editedConfig.length) {

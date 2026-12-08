@@ -3241,6 +3241,25 @@ describe('pods', () => {
     expect((await run({}, autolinked('b'))).calls.order).not.toContain('runPodInstall');
   });
 
+  test('pods installed after a prebuild record the autolinking rows the prebuild left (#7076)', async () => {
+    reserve();
+    let rows = 'a';
+    const withPrebuild = (plan: 'regenerate' | 'none'): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [{ name: 'autolinking:rn', kind: 'autolinking', hash: rows.repeat(64) }],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+      planPrebuild: () => plan,
+      runPrebuild: async () => {
+        rows = 'b';
+        return { ok: true, durationMs: 1 };
+      },
+    });
+    expect((await run({}, withPrebuild('regenerate'))).calls.order).toContain('runPodInstall');
+    expect((await run({}, withPrebuild('none'))).calls.order).not.toContain('runPodInstall');
+  });
+
   test('a machine without Xcode leaves pod install to the Mac that builds', async () => {
     reserve();
     const { calls, errs } = await run(

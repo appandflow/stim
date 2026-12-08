@@ -259,10 +259,17 @@ Before a React Native or Expo iOS build, here or on a build worker, Stim runs
 differ, when the Podfile's sha1 differs from the `PODFILE CHECKSUM` that
 `pod install` wrote into `Podfile.lock`, or when the fingerprint's `autolinking`
 rows differ from the ones recorded for the checkout's Pods. Stim records those
-rows in workspace state, per iOS directory, after each `pod install` it runs. A checkout with
+rows in workspace state, per iOS directory, after each `pod install` it runs;
+after a prebuild, it records the rows the prebuild left. A checkout with
 installed Pods that pass the other checks and no record adopts the rows of its
 first iOS fingerprint, on a cache hit too, without running `pod install`. A
 build worker adopts nothing: Pods it finds with no record get one `pod install`.
+A `pod install` that runs outside a build, by hand, from `stim worktree warm
+--refresh` or from `stim doctor --fix`, leaves the record as it was, so the next
+build whose rows differ installs once more. A record that cannot be written
+costs the same single extra install, and so does an Android-only package that
+the React Native config lists, since the `autolinking:rn` row hashes every
+dependency.
 A native Xcode build computes no fingerprint, so it compares only the Podfile
 checksum. `stim worktree warm --refresh` keeps its own rule, Podfile.lock moved
 or Pods/Manifest.lock differs: a `pod install` there would rewrite the source
