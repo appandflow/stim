@@ -933,8 +933,26 @@ test('agentDevice.installed follows the executable on PATH and is cached for a s
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(true);
     vi.setSystemTime(new Date('2031-01-01T00:00:31Z'));
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(false);
-    expect(lookup).toHaveBeenCalledTimes(2);
-    expect(lookup).toHaveBeenCalledWith('agent-device');
+    expect(lookup.mock.calls.filter(([name]) => name === 'agent-device')).toHaveLength(2);
+  } finally {
+    vi.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('argent.installed follows the argent executable on PATH, apart from agent-device', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-proj-'));
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-1', platforms: {} } } }));
+    const lookup = vi.fn<(name: string) => string | null>((name) =>
+      name === 'argent' ? '/usr/local/bin/argent' : null,
+    );
+    setExecutor({ ...getExecutor(), findExecutable: lookup });
+    vi.setSystemTime(new Date('2032-01-01T00:00:00Z'));
+    const [environment] = (await runStatusJson()).environments;
+    expect(environment.argent).toEqual({ installed: true });
+    expect(environment.agentDevice?.installed).toBe(false);
   } finally {
     vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });

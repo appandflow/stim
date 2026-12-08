@@ -126,6 +126,7 @@ it('classifies each environment-named setting by the process that makes its deci
     'remote.build',
     'caches.buildCache',
     'tempDir',
+    'updateCheck.disabled',
   ];
   const classified = [...operation, ...background, ...cli];
   expect(new Set(classified).size).toBe(classified.length);

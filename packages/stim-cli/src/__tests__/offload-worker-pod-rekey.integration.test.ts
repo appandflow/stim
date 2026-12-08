@@ -106,7 +106,7 @@ describe.skipIf(process.platform === 'win32')('post-pods worker rekey', () => {
           writeFileSync(path, `#!/bin/sh\nset -eu\n${body}\n`);
           chmodSync(path, 0o755);
         };
-        script('pnpm', ':');
+        script('pnpm', `[ -e node_modules ] || ln -s ${JSON.stringify(modules)} node_modules`);
         script(
           'pod',
           `mkdir -p Pods\nprintf 'PODS:\\n  - Fixture (1.0.0)\\n\\nCOCOAPODS: 1.16.2\\n' > Podfile.lock\ncp Podfile.lock Pods/Manifest.lock\n${pods === 'other' ? "printf '\\n# changed by pod install\\n' >> Podfile" : change === 'added' ? "mkdir -p Fixture; printf '// generated\\n' > Fixture/Generated.swift" : change === 'workspace' ? "mkdir -p Fixture.xcworkspace/xcshareddata/swiftpm; printf '{}\\n' > Fixture.xcworkspace/xcshareddata/swiftpm/Package.resolved" : change === 'declared' ? "printf 'added\\n' > ../native-extra/added.txt" : ':'}`,

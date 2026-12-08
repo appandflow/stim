@@ -107,7 +107,7 @@ the worktree a removal candidate. A linked worktree that is neither registered n
 discovered is reported `not-registered` before any git, device or pull
 request read.
 
-`stim doctor` reports a `note` finding, `auto-discover-suggested`, when the setting is
+`stim doctor --discovered` reports a `note` finding, `auto-discover-suggested`, when the setting is
 off, the census is current for the last scan and the settings, and the untracked
 groups' measured build output totals at least 10 GiB. It names both remedies with
 exact commands: `stim settings set maintenance.autoDiscover true --scope machine`, and
@@ -191,7 +191,7 @@ tools' folders such as `~/.codex/worktrees`, are report-only at every
 `maintenance.autoDiscover` setting: no pass or `stim gc` selects a checkout
 because the scan found it or because it sits in such a folder; only another route
 (a registered workspace, a sibling, a `maintenance.managedFolders` child) brings
-one under the cleanup rules. `stim doctor` lists the scan's finds that no route
+one under the cleanup rules. `stim doctor --discovered` lists the scan's finds that no route
 reaches and the command that adds their folder to `maintenance.managedFolders`,
 which is how a folder gets managed. A worktree in another tool's folder is outside
 the folders Stim manages (see "Scope"); `stim gc --dry-run` lists it as such when
@@ -545,6 +545,24 @@ maintainer:
   suggestion to turn automatic discovery on is a finding (see "Automatic discovery
   is off by default"). Doctor
   runs only inside a project, so the section does too.
+- Plain `stim doctor` prints only how many such checkouts there are and points at
+  `stim doctor --discovered`, which prints the section and the
+  `auto-discover-suggested` finding; `--json` always carries both. The low-disk
+  line and that finding name the flag.
+
+  Maintainer decision: "use ur recs for all of them", 2026-12-07, quoted on
+  [#6810](https://github.com/appandflow/stim/issues/6810), choosing project scope
+  by default first, with discovered checkouts behind a flag or moved to gc or
+  `stim worktree list`; splitting findings into agent and human groups comes later.
+
+  Chosen by the implementing agent, not the maintainer: a `--discovered` flag on
+  doctor rather than a move to `stim gc` or `stim worktree list`. The listing is
+  built from the daemon's census and carries the `maintenance.managedFolders`
+  commands that doctor's `auto-discover-suggested` finding already points to.
+  `stim worktree list` lists linked worktrees, while the scan finds checkouts of
+  any kind; `stim gc` reports what cleanup would act on, and no pass or gc acts
+  on these.
+
 - The worktrees in `~/.codex/worktrees` are not scan finds, so they are not
   listed here; `stim gc --dry-run` lists them as outside the folders Stim manages.
 

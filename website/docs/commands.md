@@ -610,6 +610,9 @@ stim engine rollback
 
 The engine is the one Stim build every copy on the machine runs. `status`
 shows it and its previous build, and names a newer release when one is known.
+When a build is staged, it names each process that holds the switch and what
+that process runs (`stagedWaitsFor` in `--json`; an empty list means nothing
+holds it).
 `update` moves it to the newest version on its channel, a new major included. `use <version|path>` pins a version or a built checkout, with
 `--channel latest|next` to pick a channel. `rollback` runs the previous build,
 and `--restore-state` also puts back the state snapshot taken before a newer

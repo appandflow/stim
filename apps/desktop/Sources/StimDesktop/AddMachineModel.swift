@@ -93,7 +93,7 @@ final class AddMachineModel {
         health: { await Tailnet.health(dnsName: $0, port: $1) },
         journal: Self.fetchJournal,
         doctor: { cwd, ask, ticket in
-          try await reader.report(cwd: cwd, ask: ask, ticket: ticket)
+          try await reader.report(cwd: cwd, ask: ask, ticket: ticket, fresh: true)
         },
         readSettings: {
           try await readServerSettings(
@@ -115,7 +115,7 @@ final class AddMachineModel {
         toolsDoctor: { cwd, platform in
           try await readPlatformDoctor(
             stimHome: StimHome.path(environment: await environment.value), connection: ServerSession.shared.statsConnection,
-            cwd: cwd, platform: platform)
+            cwd: cwd, platform: platform, fresh: true)
         },
         tailscaleInstall: {
           let environment = await environment.value
