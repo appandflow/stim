@@ -197,7 +197,7 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
     note(
       phaseLine(
         'prebuild',
-        `${platform}/ ${plan === 'generate' ? 'generated' : clean ? 'has no Stim prebuild record -> regenerated clean' : 'updated in place'} (${formatDuration(prebuilt.durationMs ?? 0)})`,
+        `${platform}/ ${plan === 'generate' ? 'generated' : clean ? 'regenerated clean' : 'updated in place'} (${formatDuration(prebuilt.durationMs ?? 0)})`,
       ),
     );
     if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));

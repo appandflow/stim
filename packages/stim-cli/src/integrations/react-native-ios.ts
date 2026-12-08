@@ -452,7 +452,7 @@ function reactNativeIosArtifact(
           prebuild === 'generate'
             ? 'ios/ absent -> generated'
             : clean
-              ? 'ios/ has no Stim prebuild record -> regenerated clean'
+              ? 'ios/ not generated from this fingerprint -> regenerated clean'
               : 'ios/ not generated from this fingerprint -> updated in place';
         phase('prebuild', `${outcome} (${formatDuration(result?.durationMs ?? 0)})`);
         if (result?.keepNote) phase('pods', chalk.dim(result.keepNote));

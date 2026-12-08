@@ -2119,42 +2119,30 @@ THE KEY CAN MOVE MID-RUN
 A GENERATED (CNG) ios/ OR android/ IS NOT IN THE KEY
   Stim hashes the app config instead, so the directory must come from that
   config, and it records the fingerprint each of its prebuilds produced. On a
-  miss, an existing CNG directory with a current-schema record whose inputs
-  changed is updated in place with \`expo prebuild --no-clean\` (plain
-  \`expo prebuild\` before Expo SDK 57; with an unreadable expo version no
-  flag is passed, and SDK 57+ then regenerates it) before pods and the
-  compile. On iOS, \`pod install\` then always runs and reuses the existing
-  ios/Pods, so only changed pods are reinstalled:
+  miss, an existing gitignored CNG directory whose record is not current (its
+  inputs changed, it has no Stim record, or an earlier Stim or another path
+  wrote it) is regenerated with \`expo prebuild --clean\` before pods and the
+  compile, so config plugins never run over their own output. ios/Pods,
+  ios/Podfile.lock and android/local.properties are kept, so \`pod install\`
+  only reinstalls changed pods:
 
-    prebuild    ios/ not generated from this fingerprint -> updated in place (9s)
+    prebuild    ios/ not generated from this fingerprint -> regenerated clean (9s)
     pods        prebuild updated ios/ -> installed with \`pod install\` (14s)
 
-  A gitignored directory with no Stim prebuild record (the project's own
-  \`expo prebuild\` made it) is regenerated with --clean instead, so config
-  plugins do not run over their own output. ios/Pods, ios/Podfile.lock and
-  android/local.properties are kept; hand edits there are lost:
-
-    prebuild    ios/ has no Stim prebuild record -> regenerated clean (9s)
-
-  An offloaded build still regenerates the other machine's copy with --clean
-  and a full \`pod install\`, because deleting your local directory does not
-  reach it.
-
-  An in-place prebuild does not undo what earlier config wrote. Delete the
-  gitignored directory (\`rm -rf ios\` or \`rm -rf android\` in the workspace)
-  before the next build after removing a config plugin or an app config entry
-  a plugin turned into native settings, upgrading the Expo SDK or React
-  Native, renaming the app (expo.name), or when a config plugin fails or
-  duplicates its edit when run twice. The next build prints
-  \`ios/ absent -> generated\` and runs a full \`pod install\`. If you already
-  built after such a change, also pass --no-build-cache on that next build so
-  it stores over the stale artifact. A STIM_PREBUILD_FAILED over an existing
-  directory names this remedy. Hand edits under a gitignored ios/ or android/
-  survive an in-place prebuild unless a plugin rewrites them and are lost on
-  delete; put them in the app config (such as ios.appleTeamId) or a config
-  plugin. A committed native directory is hashed and never regenerated. After
-  a manual \`expo prebuild\` with a different config, delete the directory so
-  the next build generates it.
+  Hand edits under a gitignored ios/ or android/ are lost on each
+  regeneration; put them in the app config (such as ios.appleTeamId) or a
+  config plugin, or commit the directory. An untracked directory Git does not
+  report as ignored (no Git repository, or an \`ios/*\` ignore rule) is updated
+  in place instead, with \`expo prebuild --no-clean\` (plain \`expo prebuild\`
+  before Expo SDK 57), which keeps what earlier config wrote: delete it before
+  the next build after removing a config plugin, upgrading the Expo SDK or
+  React Native, renaming the app (expo.name), or when a config plugin fails or
+  duplicates its edit when run twice, and pass --no-build-cache if you already
+  built after that change. A STIM_PREBUILD_FAILED over an existing
+  directory names this remedy. An offloaded build regenerates the other
+  machine's copy with --clean and a full \`pod install\`. A committed native
+  directory is hashed and never regenerated. After a manual \`expo prebuild\`
+  with a different config, the next build regenerates the directory clean.
 
 IOS SCHEME SELECTION
   \`stim ios --scheme "App Staging"\` selects an exact shared Xcode app

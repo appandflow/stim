@@ -377,7 +377,7 @@ function reactNativeAndroidArtifact(
         plan === 'generate'
           ? 'android/ generated'
           : clean
-            ? 'android/ has no Stim prebuild record -> regenerated clean'
+            ? 'android/ not generated from this fingerprint -> regenerated clean'
             : 'android/ not generated from this fingerprint -> updated in place';
       phase('prebuild', `${outcome} (${formatDuration(pre.durationMs)})`);
       if (pre.keepNote) phase('prebuild', chalk.dim(pre.keepNote));
