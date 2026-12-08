@@ -7,6 +7,7 @@ import {
 } from '@stim-cli/core/ownership-claim';
 import type { UnverifiedCleanup } from '@stim-cli/core/state';
 import { reportChildOf, WorkspaceProcessCleanupError } from '../engine/workspace-process-error.ts';
+import { inCodexSandbox } from '../diagnostics/sandbox.ts';
 
 const MAX_CONTAINED_CLEANUPS = 8;
 
@@ -94,11 +95,14 @@ export function createCleanupWatch(log: Log): CleanupWatch {
       unsettled.map((entry) => {
         const child = reportChildOf(entry.error)?.pid ?? 0;
         const stop = process.platform === 'win32' ? `taskkill /PID ${process.pid} /F` : `kill ${process.pid}`;
+        const restart = inCodexSandbox()
+          ? ''
+          : ` Stopping this stimd is also safe: run \`${stop}\`, and the next stim command starts a new one.`;
         return {
           since: entry.since,
           child,
           message: entry.error.message,
-          remedy: `${entry.error.remedy ?? 'Check that the child and its descendants have stopped.'} The wait ends once child ${child} and its process group have stopped. Stopping this stimd is also safe: run \`${stop}\`, and the next stim command starts a new one.`,
+          remedy: `${entry.error.remedy ?? 'Check that the child and its descendants have stopped.'} The wait ends once child ${child} and its process group have stopped.${restart}`,
         };
       }),
   };

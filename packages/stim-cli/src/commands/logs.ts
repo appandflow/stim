@@ -204,7 +204,7 @@ const logsOp: Op = defineOp({
     errors: {
       flags: '--errors',
       description:
-        'Errors and fatals since the last marker, from metro, client and build, plus confirmed native app-crash reports and stim web browser errors. Add --source maintenance for maintenance failures, or --source device or --source all for general device errors.',
+        'Errors and fatals since the last marker, from metro, client and build, plus confirmed native app-crash reports, device lines a project plugin declares app errors, and stim web browser errors. Add --source maintenance for maintenance failures, or --source device or --source all for general device errors.',
     },
     follow: { flags: '--follow', description: 'Keep streaming new records until interrupted' },
     json: {

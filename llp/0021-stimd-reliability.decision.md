@@ -234,6 +234,32 @@ instead of waiting out the handover wait. The next stimd removes the marker. A s
 Desktop poll already starts a stimd when `run/stimd.json` is missing, so it needs no
 marker.
 
+## A stimd whose build left the disk
+
+A stimd hands the home over at idle only to a client of the build its own
+installation now holds. When its `dist` directory is gone, as after an npx cache
+or a checkout's build output is deleted, no stim can run that build again, so no
+command could ever match it. The first client of another build that it refuses
+makes it leave the home: once the commands it serves end and no network listener
+runs (a listener's settings would not reach the successor), it shuts down without
+starting a successor, logs `successor_missing` at info level and writes
+`run/successor-missing.json`, so the waiting client starts a stimd of its own
+build. It cannot start the successor itself because its own CLI entry is gone. A
+`dist` that is back before then, as after a rebuild that cleans it first, cancels
+the handover.
+
+## A shared stimd is not stopped for one command
+
+A stimd serves every workspace in its Stim home, and stopping it ends their
+builds and shares. The STIM_DAEMON_UNAVAILABLE remedy for a stimd of another
+build never tells the agent to stop or kill it. The refusal carries the CLI entry
+of the stimd's build while that entry still holds the stimd's build, and the
+remedy names `node <entry>` when that file exists, so the agent can run its
+command with the matching build. Otherwise it names the
+build or version, and says to ask the user to stop that stimd once no other
+command uses it. An overnight run with six agents in one home showed the cost: an
+agent that followed a printed `kill <pid>` ended another agent's `stim android`.
+
 ## A stimd that does not answer is reported
 
 `stim status` and `stim doctor` send a stimd that holds the daemon claim a probe
@@ -277,6 +303,21 @@ a silent stimd adds one more line when the 3 s end. `status` and `doctor` run th
 probe beside the rest of their read, so a healthy stimd adds no measurable time and
 a silent one adds the 3 s. Through the `status --json` shortcut that asks stimd
 first, which already waits 5 s, a silent stimd takes about 8 s.
+
+## A stimd started inside Codex's sandbox is named
+
+A command that Codex confines cannot bootstrap a launchd job, so the stimd it
+starts runs as its direct child, inside the sandbox, and keeps serving the home
+after the command ends. Every later command and workspace then inherits the
+sandbox's limits: simctl loses CoreSimulatorService, and a Metro it starts can
+hit EMFILE. Codex marks a confined command with `CODEX_SANDBOX`; stimd keeps that
+variable, records `sandbox: "codex"` in its daemon claim and its
+`daemon_started` line, and drops it when launchd started it. `stim status`,
+`stim doctor` and the commands that start that stimd or wait for it then name
+the sandbox, and a
+failed simulator listing says the process runs inside it. The remedy runs Stim
+outside the sandbox and asks the user to stop that stimd, since it serves every
+workspace of the home. Stim does not replace it automatically.
 
 ## stimd runs at the priority of an app
 

@@ -119,6 +119,13 @@ describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup
     expect(events).toContainEqual({ level: 'warn', event: 'report_child_left' });
   });
 
+  test.each(['/usr/bin/top', '/bin/ps'])('%s is left without a refusal and runs as itself', async (file) => {
+    const error = await cancelled(file);
+    expect(spawned.map((entry) => entry.file)).toEqual([file]);
+    expect(error).not.toHaveProperty('reportCleanup');
+    expect(events).toContainEqual({ level: 'warn', event: 'report_child_left' });
+  });
+
   test('fails the left call with its own abort error', async () => {
     await cancelled('ps');
     await expect(call).rejects.toMatchObject({ name: 'AbortError' });
@@ -142,6 +149,7 @@ describe.skipIf(process.platform !== 'darwin')('a macOS ps listing whose cleanup
 
   test.each([
     ['a ps named by path', '/usr/local/bin/ps', false],
+    ['a top on PATH', 'top', false],
     ['another program', 'lsof', false],
     ['a ps under declared claims', 'ps', true],
   ])('%s is refused as before', async (_name, file, claimed) => {

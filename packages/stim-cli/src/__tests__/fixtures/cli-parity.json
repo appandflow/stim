@@ -57,7 +57,7 @@
     "error": "error: unknown option '--json=true'"
   },
   "[\"status\",\"--bogus\",\"--help\"]": {
-    "out": "Usage: stim status [options]\n\nShow every environment on this machine: devices, ports, what is actually\nrunning, and anything stuck.\n\nOptions:\n  --json      print the state as JSON\n  --watch     keep running and print the state again each time it changes\n  --fresh     with --json, read the state now instead of answering from stimd's\n              last snapshot\n  -h, --help  display help for command\n",
+    "out": "Usage: stim status [options]\n\nShow every environment on this machine: devices, ports, what is actually\nrunning, and anything stuck.\n\nOptions:\n  --json      print the state as JSON\n  --watch     keep running and print the state again each time it changes\n  --fresh     with --json, read the state now instead of answering from stimd's\n              last snapshot\n  --current   show only the workspace this directory belongs to, beside the\n              machine-wide sections\n  -h, --help  display help for command\n",
     "err": "",
     "exitCode": 0
   },

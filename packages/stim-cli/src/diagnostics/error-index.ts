@@ -12,7 +12,7 @@ import {
   sortByTs,
 } from '@stim-cli/core/state';
 
-const INDEX_VERSION = 7;
+const INDEX_VERSION = 8;
 const HEAD_BYTES = 1024;
 const TAIL_BYTES = 256;
 const CHUNK_BYTES = 4 * 1024 * 1024;

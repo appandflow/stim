@@ -312,6 +312,7 @@
 [*] interface DaemonStatus { @@1 pressure?: DaemonPressure;
 [*] interface DaemonStatus { @@1 recent?: DaemonRecentAction[];
 [*] interface DaemonStatus { @@1 running: {
+[*] interface DaemonStatus { @@1 sandbox?: "codex";
 [*] interface DaemonStatus { @@1 setting?: DaemonMode;
 [*] interface DaemonStatus { @@1 testWaiting?: DaemonTestWaiter[];
 [*] interface DaemonStatus { @@1 unanswered?: {

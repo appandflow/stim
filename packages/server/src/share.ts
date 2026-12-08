@@ -248,6 +248,16 @@ function closeServer(server: Server): void {
   server.close();
 }
 
+/** Runs a share listener callback; a throw out of it would end stimd's net thread, a worker with no handler. */
+function guarded(connection: { destroy(): void }, handle: () => void): void {
+  try {
+    handle();
+  } catch (cause) {
+    console.error(`stim-server: web share request failed: ${cause instanceof Error ? cause.message : String(cause)}`);
+    connection.destroy();
+  }
+}
+
 function token(): string {
   return randomBytes(32).toString('base64url');
 }
@@ -910,11 +920,11 @@ export class ShareHub {
     }
     const server = createServer(
       { headersTimeout: HEADERS_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS },
-      (request, response) => this.serve(request, response),
+      (request, response) => guarded(response, () => this.serve(request, response)),
     );
     server.maxConnections = MAX_CONNECTIONS;
     server.on('connection', (socket) => socket.setTimeout(IDLE_SOCKET_MS, () => socket.destroy()));
-    server.on('upgrade', (request, socket, head) => this.upgrade(request, socket, head));
+    server.on('upgrade', (request, socket, head) => guarded(socket, () => this.upgrade(request, socket, head)));
     await new Promise<void>((resolve, reject) => {
       const refused = (error: NodeJS.ErrnoException) =>
         reject(
@@ -1196,7 +1206,7 @@ export class ShareHub {
 
   private asset(request: IncomingMessage, response: ServerResponse): boolean {
     const asset = /^\/s\/assets\/([\w.]+)$/.exec(request.url ?? '');
-    const file = asset?.[1] ? SHARE_ASSETS[asset[1]] : undefined;
+    const file = asset?.[1] && Object.hasOwn(SHARE_ASSETS, asset[1]) ? SHARE_ASSETS[asset[1]] : undefined;
     if (!file || (request.method !== 'GET' && request.method !== 'HEAD')) return false;
     response.writeHead(200, {
       'content-type': file.type,
@@ -1253,7 +1263,9 @@ export class ShareHub {
       }
       chunks.push(chunk);
     });
-    request.on('end', () => this.login(share, request, response, Buffer.concat(chunks).toString('utf8')));
+    request.on('end', () =>
+      guarded(response, () => this.login(share, request, response, Buffer.concat(chunks).toString('utf8'))),
+    );
   }
 
   private login(share: Share, request: IncomingMessage, response: ServerResponse, body: string): void {

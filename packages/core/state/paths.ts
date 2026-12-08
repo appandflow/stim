@@ -22,6 +22,11 @@ export function workspaceAgentDeviceDir(projectRoot: string): string {
   return noindexDir(join(workspaceDir(projectRoot), AGENT_DEVICE_DIR));
 }
 
+/** The agent-device state directory of the workspace's web commands, whose daemon reaches only the owned Chrome. */
+export function workspaceAgentDeviceWebDir(projectRoot: string): string {
+  return join(workspaceAgentDeviceDir(projectRoot), 'web');
+}
+
 /**
  * Both agent-device state directories a workspace directory can hold, `agent-device.noindex` first: an agent that kept
  * the path Stim printed before the rename can still start a daemon under the old name.
@@ -216,6 +221,15 @@ export function easSessionLedgerFile(root: string = easMachineStateRoot()): stri
 
 export function easSessionLedgerLock(root: string = easMachineStateRoot()): string {
   return join(root, 'ledger.lock');
+}
+
+/** EAS builds the EAS Build fallback started, kept until they end so a run that died with one running can be cancelled. */
+export function easBuildLedgerFile(root: string = easMachineStateRoot()): string {
+  return join(root, 'builds.json');
+}
+
+export function easBuildLedgerLock(root: string = easMachineStateRoot()): string {
+  return join(root, 'builds.lock');
 }
 
 /** The machine-level list of Stim homes lives under the real home directory, never under STIM_HOME. */

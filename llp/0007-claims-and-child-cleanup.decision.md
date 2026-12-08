@@ -46,6 +46,12 @@ never reaped, whatever its owner's liveness, and Stim refuses with the claim's
 path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
 
+So a first signal that a CLI operation turns into its cancellation (SIGINT,
+SIGTERM, and SIGHUP where the command listens for it) waits while one of that
+operation's fingerprint spawn fences is open, then ends the process as it would
+have; a second signal ends it at once
+([#7065](https://github.com/appandflow/stim/issues/7065)).
+
 A reboot ends every process, so such a claim reads as free when its owner is
 gone and the owner's process token records an earlier boot
 ([#6618](https://github.com/appandflow/stim/issues/6618)). Both the token's boot
@@ -185,10 +191,21 @@ the pid and command), stops reading the child and lets the cancelled call fail
 with its own abort or timeout error. No refusal reaches stimd, so the child
 does not pin stimd, hold idle exit or an engine switch, or keep a claim. At most
 eight such children are left at once in each process or thread, counted until
-each one exits; the ninth is refused as before. A `ps` named by a path, any
-other program, a `ps` with declared claims and every other platform keep the
-refusal. A `ps` with declared claims keeps it because its claim must stay held
-until the child stops.
+each one exits; the ninth is refused as before. A claimless report child
+named as `/bin/ps` or `/usr/bin/top` is left the same way and runs as itself:
+doctor's memory sample runs both. Any other `ps` or `top` path, any other program,
+a listing with declared claims and every other platform keep the refusal. A
+listing with declared claims keeps it because its claim must stay held until
+the child stops.
+
+`/usr/bin/top` is setuid root too, and writes nothing. On 2026-12-08 the
+maintainer saw `stim doctor` fail on Desktop's Connections page twice in two
+minutes with this refusal: the `top -l 1` sample on a loaded Mac reached its
+10 second limit, its kill was not observed within a second, and the refusal
+failed the whole report. The `/bin/ps` that the same sample runs for Java
+command lines could fail it the same way. The coordinator asked that this
+sample never fail doctor; leaving it fails only the sample, which doctor
+already skips.
 
 `/bin/ps` is setuid root, so its identity is never captured. It is sent SIGKILL
 after its cancel (below), and some take minutes to exit. In this Mac's daemon

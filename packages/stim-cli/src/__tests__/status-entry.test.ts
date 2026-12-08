@@ -62,7 +62,7 @@ test('--json prints the snapshot stimd answers for this directory, with its age,
   await main(['node', 'stim', 'status', '--json']);
   expect(printed()).toEqual({ environments: [], daemon: { running: true }, ageMs: 4200 });
   expect(requests).toEqual([
-    { kind: 'cli', build: expect.stringMatching(/^[0-9a-f]{12}$/) },
+    { kind: 'cli', build: expect.stringMatching(/^[0-9a-f]{12}$/), version: expect.any(String) },
     { op: 'status', params: { cwd: process.cwd(), fresh: false, env: expect.any(Object) } },
   ]);
   expect(cli.main).not.toHaveBeenCalled();
@@ -81,6 +81,30 @@ test('--fresh asks stimd to read the state first and prints what it read', async
   expect(printed()).toEqual({ environments: [], ageMs: 0 });
   expect(requests[1]).toMatchObject({ op: 'status', params: { cwd: process.cwd(), fresh: true } });
   expect(cli.main).not.toHaveBeenCalled();
+});
+
+test('--current narrows the snapshot to the current workspace, and runs the CLI when none is current', async () => {
+  const status = {
+    environments: [{ path: '/a' }, { path: '/b', current: true }],
+    archived: [{ id: 'old' }],
+    unprovisionedWorktrees: [{ path: '/c' }],
+    daemon: { running: true },
+  };
+  await stimd({ op: 'status', ageMs: 7, status });
+  await main(['node', 'stim', 'status', '--json', '--current']);
+  expect(printed()).toEqual({
+    environments: [{ path: '/b', current: true }],
+    unprovisionedWorktrees: [],
+    daemon: { running: true },
+    ageMs: 7,
+  });
+  expect(cli.main).not.toHaveBeenCalled();
+  await new Promise((done) => server?.close(done));
+  stdout = [];
+  await stimd({ op: 'status', ageMs: 7, status: { ...status, environments: [{ path: '/a' }] } });
+  await main(['node', 'stim', 'status', '--json', '--current']);
+  expect(stdout).toEqual([]);
+  expect(cli.main).toHaveBeenCalledWith(['node', 'stim', 'status', '--json', '--current'], {});
 });
 
 test.each([
