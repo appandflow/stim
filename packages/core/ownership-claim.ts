@@ -329,13 +329,21 @@ function readRecord(path: string, what: string): string | null | Unreadable {
   }
 }
 
-function readChild(claimPath: string): { record: ClaimOwner | null; pending: boolean } | null | Unreadable {
+function readChild(
+  claimPath: string,
+): { record: ClaimOwner | null; pending: boolean; children?: ClaimOwner[] } | null | Unreadable {
   const text = readRecord(childPath(claimPath), 'child record');
   if (text === null || text instanceof Unreadable) return text;
   try {
     const value: unknown = JSON.parse(text);
     const record = value && typeof value === 'object' && 'record' in value ? value.record : undefined;
-    return { record: asOwner(record), pending: record === null };
+    const listed =
+      record === null && value && typeof value === 'object' && 'children' in value && Array.isArray(value.children)
+        ? value.children.map(asOwner)
+        : [];
+    const children =
+      listed.length > 0 && listed.every((child): child is ClaimOwner => child !== null) ? listed : undefined;
+    return { record: asOwner(record), pending: record === null, ...(children ? { children } : {}) };
   } catch {
     return NOT_JSON;
   }
@@ -385,14 +393,22 @@ export function processGroupAlive(pid: number): boolean {
 
 type Liveness = 'live' | 'dead' | 'unknown';
 
+function recordedChildLiveness(child: ClaimOwner): Liveness {
+  const status = inspectProcessIdentity(child);
+  if (status === 'same') return 'live';
+  if (status === 'gone') return processGroupAlive(child.pid) ? 'live' : 'dead';
+  return 'unknown';
+}
+
 function childLiveness(claimPath: string): Liveness | 'none' {
   const child = readChild(claimPath);
   if (child === null) return 'none';
-  if (child instanceof Unreadable || !child.record) return 'unknown';
-  const status = inspectProcessIdentity(child.record);
-  if (status === 'same') return 'live';
-  if (status === 'gone') return processGroupAlive(child.record.pid) ? 'live' : 'dead';
-  return 'unknown';
+  if (child instanceof Unreadable) return 'unknown';
+  if (child.record) return recordedChildLiveness(child.record);
+  // @ref LLP 0007#a-fence-records-every-child-it-starts -- a pending marker that lists its children is as dead as they are
+  if (!child.children) return 'unknown';
+  const each = child.children.map(recordedChildLiveness);
+  return each.includes('live') ? 'live' : each.includes('unknown') ? 'unknown' : 'dead';
 }
 
 export function claimLiveness(holder: ClaimHolder): Liveness {
@@ -872,11 +888,24 @@ export function setClaimChild(handle: ClaimHandle, record: ProcessRecord): void 
   writeChild(handle, { record: child });
 }
 
+/**
+ * Record every process a pending fence on this claim started, each spawned with `detached: true` as for `setClaimChild`.
+ * The claim keeps its pending marker, so a reader that does not know the list still reads it as unresolvable; one that
+ * does reads it as held while any listed child or its process group is alive. List only when every child the fence
+ * started is in `records`; otherwise use `markClaimChildPending`.
+ */
+export function setClaimChildren(handle: ClaimHandle, records: readonly ProcessRecord[]): void {
+  const children = records.map(asOwner);
+  if (children.length === 0 || !children.every((child): child is ClaimOwner => child !== null))
+    throw new ClaimUnavailableError('a child process identity was not a pid and token pair');
+  writeChild(handle, { record: null, children });
+}
+
 export function clearClaimChild(handle: ClaimHandle): void {
   rmSync(childPath(handle.path), { force: true });
 }
 
-function writeChild(handle: ClaimHandle, body: { record: ClaimOwner | null }): void {
+function writeChild(handle: ClaimHandle, body: { record: ClaimOwner | null; children?: ClaimOwner[] }): void {
   const staging = join(handle.root, `${STAGING_PREFIX}child-${handle.claimId}`);
   try {
     writeFileSync(staging, JSON.stringify(body));

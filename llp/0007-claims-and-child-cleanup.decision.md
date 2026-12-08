@@ -40,8 +40,8 @@ A process ID can be reused after a crash, and a busy build can outlive any age l
 
 ## A null child is never recovered within one boot
 
-A claim whose child file reads `{"record":null}` means an unidentified child may
-still run. Within the boot in which its owner took it, a claim in that state is
+A claim whose child file reads `{"record":null}`, with no `children` list (next
+section), means an unidentified child may still run. Within the boot in which its owner took it, a claim in that state is
 never reaped, whatever its owner's liveness, and Stim refuses with the claim's
 path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
@@ -63,7 +63,39 @@ The unresolved-claim reason in `stim status`, `stim gc` and maintenance names
 the claim path, its owner (pid and claim time, and whether it still runs) and the
 command that removes the claim and child files.
 
-Exception: the hosted device agent-device daemon claim (next section) records no child.
+Exception: the hosted device agent-device daemon claim (the section after next) records no child.
+
+## A fence records every child it starts
+
+A fence (`fenceDeclaredSpawns`) lets one operation run several declared
+children at once on the same claims. While it is open, each claim's child file
+keeps `"record": null` and, once every child the fence has started is
+identified, adds `"children"`: the process records of all of them, including
+those that already exited. A dead owner's claim with such a list reads as held
+while any listed child or its process group is alive, and as dead once all are
+gone, the same way a single recorded child is judged. So a `SIGTERM`, a
+`SIGKILL` or a crash of the owner after its children exited no longer leaves
+the claim unresolved for the rest of the boot
+([#7065](https://github.com/appandflow/stim/issues/7065)).
+
+The file goes back to the bare `{"record":null}` whenever a child may run
+that the list does not name:
+
+- before each spawn, until the child's identity is captured and listed;
+- when an identity capture fails;
+- for activity followed without a process record (`trackClaimActivity`, the
+  warm installer);
+- when the fence has started no child yet;
+- after a child's cleanup could not be verified, or the fence failed;
+- for the fingerprint child, whose evaluators run in process groups the list
+  cannot name (`keepFencesPending`).
+
+A bare marker keeps the rule above: it is never recovered within one boot.
+A reader that predates the list sees `"record": null` and refuses as before.
+
+The maintainer chose this option for #7065 over settling open fences in the
+`SIGTERM` handler, because it also covers `SIGKILL` and crashes. The choice was
+relayed to the implementing agent; the issue holds no comment quoting it.
 
 ## A hosted device daemon launch shares nothing with the next
 
@@ -256,7 +288,9 @@ child started.
 
 A child killed before its bootstrap writes `observing.json` keeps the claim
 as `{"record":null}`. A dead owner with a pending child also keeps
-the claim within one boot.
+the claim within one boot: its fence stays a bare pending marker while the
+fingerprint child runs, since a listed child that exited would not cover its
+evaluators.
 
 The child answers a SIGTERM during its module load itself, because a signal
 before its handler exists would kill it unacknowledged.
@@ -327,6 +361,7 @@ Related: #5766, #5769, #5771.
 ## Code
 
 - [Ownership claims](../packages/core/ownership-claim.ts) and [short transactions](../packages/core/dir-lock.ts).
+- `packages/stim-cli/src/engine/spawn-claims.ts`: fences and the children they record.
 - `packages/stim-cli/src/fingerprint-precompute.ts`: the release decision.
 - `packages/stim-cli/src/fingerprint/detached-groups.ts`: the ledger and the
   owner's check.

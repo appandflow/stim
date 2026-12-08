@@ -1,7 +1,14 @@
 import type { ChildProcess } from 'node:child_process';
 import type { StimContext } from '@stim-cli/core';
 import { captureProcessIdentity } from '../process-identity.ts';
-import { clearClaimChild, markClaimChildPending, setClaimChild, type ClaimHandle } from '../ownership-claim.ts';
+import {
+  clearClaimChild,
+  markClaimChildPending,
+  setClaimChild,
+  setClaimChildren,
+  type ClaimHandle,
+  type ClaimOwner,
+} from '../ownership-claim.ts';
 import { operationState } from './operation-state.ts';
 import { soleReportChild, WorkspaceProcessCleanupError } from './workspace-process-error.ts';
 
@@ -12,6 +19,8 @@ interface PendingFence {
   peers: Set<PendingFence>;
   failure: unknown;
   unverified: unknown[];
+  records: ClaimOwner[];
+  unrecorded: boolean;
   done: Promise<void>;
   resolve: () => void;
   reject: (error: unknown) => void;
@@ -19,7 +28,31 @@ interface PendingFence {
 
 const fences = new Map<string, PendingFence>();
 const declaredChildren = new Map<string, Set<Promise<void>>>();
+const childRecords = new WeakMap<Promise<void>, ClaimOwner>();
 const claimKey = (claim: ClaimHandle) => `${claim.path}\0${claim.claimId}`;
+
+function openPeers(claims: Iterable<ClaimHandle>): Set<PendingFence> {
+  const peers = new Set<PendingFence>();
+  for (const claim of claims)
+    for (const peer of fences.get(claimKey(claim))?.peers ?? [])
+      if (fences.get(claimKey(peer.claim)) === peer) peers.add(peer);
+  return peers;
+}
+
+// @ref LLP 0007#a-fence-records-every-child-it-starts -- the list is written only once every child the fence started is in it
+function recordFence(state: PendingFence): void {
+  if (state.unrecorded || state.records.length === 0) markClaimChildPending(state.claim);
+  else setClaimChildren(state.claim, state.records);
+}
+
+function holdPending(state: PendingFence): void {
+  for (const peer of openPeers([state.claim])) {
+    peer.unrecorded = true;
+    try {
+      markClaimChildPending(peer.claim);
+    } catch {}
+  }
+}
 
 function finishFence(state: PendingFence): void {
   const peers = [...state.peers].filter((peer) => fences.get(claimKey(peer.claim)) === peer);
@@ -66,6 +99,12 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
   for (const peer of state?.peers ?? []) {
     if (fences.get(claimKey(peer.claim)) !== peer || peer.children.has(settled)) continue;
     peer.children.add(settled);
+    const record = childRecords.get(settled);
+    if (record) peer.records.push(record);
+    else peer.unrecorded = true;
+    try {
+      recordFence(peer);
+    } catch {}
     void settled.then(
       () => {
         peer.children.delete(settled);
@@ -76,6 +115,7 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
         peer.children.delete(settled);
         peer.unverified.push(error);
         peer.failure ??= error;
+        holdPending(peer);
         finishFence(peer);
         return undefined;
       },
@@ -95,6 +135,17 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
   );
 }
 
+/**
+ * Keep every fence open on `claims` unresolvable for a dead owner until the fence finishes, for a child whose descendants
+ * can run outside its process group, where its record cannot see them.
+ */
+export function keepFencesPending(claims: readonly ClaimHandle[]): void {
+  for (const peer of openPeers(claims)) {
+    peer.unrecorded = true;
+    markClaimChildPending(peer.claim);
+  }
+}
+
 export function claimIsFenced(claim: ClaimHandle): boolean {
   return fences.has(claimKey(claim));
 }
@@ -106,6 +157,7 @@ export function trackClaimActivity(claim: ClaimHandle): { settle: (error?: unkno
     resolve = yes;
     reject = no;
   });
+  for (const peer of openPeers([claim])) markClaimChildPending(peer.claim);
   followChild(claim, settled);
   return { settle: (error) => (error ? reject(error) : resolve()) };
 }
@@ -143,6 +195,8 @@ export function fenceDeclaredSpawns(context: StimContext): {
           peers: new Set(),
           failure: null,
           unverified: [],
+          records: [],
+          unrecorded: false,
           done,
           resolve,
           reject,
@@ -160,7 +214,11 @@ export function fenceDeclaredSpawns(context: StimContext): {
         Array.from(state.children).concat(Array.from(declaredChildren.get(claimKey(state.claim)) ?? [])),
       ),
     );
-    for (const child of children) followChild(states[0]!.claim, child);
+    if (children.size) {
+      for (const state of peers) markClaimChildPending(state.claim);
+      for (const child of children) followChild(states[0]!.claim, child);
+      for (const state of peers) recordFence(state);
+    }
   } catch (error) {
     const failure = Object.assign(
       new WorkspaceProcessCleanupError(
@@ -173,6 +231,7 @@ export function fenceDeclaredSpawns(context: StimContext): {
     );
     for (const state of states) {
       state.failure ??= failure;
+      holdPending(state);
       state.fences--;
       finishFence(state);
     }
@@ -185,7 +244,10 @@ export function fenceDeclaredSpawns(context: StimContext): {
       if (!finished) {
         finished = true;
         for (const state of states) {
-          if (failure) state.unverified.push(failure);
+          if (failure) {
+            state.unverified.push(failure);
+            holdPending(state);
+          }
           state.failure ??= failure;
           state.fences--;
           finishFence(state);
@@ -249,6 +311,7 @@ export function spawnDeclared(
   if (refusal !== null) throw new Error(refusal);
   const claims = [...declaring];
   if (claims.length === 0) return spawn();
+  const fenced = openPeers(claims);
   const forget = () => {
     for (const claim of claims) {
       if (fences.has(claimKey(claim))) continue;
@@ -257,17 +320,26 @@ export function spawnDeclared(
       } catch {}
     }
   };
+  const unspawned = () => {
+    forget();
+    for (const peer of fenced) {
+      try {
+        recordFence(peer);
+      } catch {}
+    }
+  };
   let child: ChildProcess;
   try {
     for (const claim of claims) if (!fences.has(claimKey(claim))) markClaimChildPending(claim);
+    for (const peer of fenced) markClaimChildPending(peer.claim);
     child = spawn();
   } catch (error) {
-    forget();
+    unspawned();
     throw error;
   }
   const pid = child.pid;
   if (pid === undefined) {
-    forget();
+    unspawned();
     return child;
   }
   if (forwardInterrupt) running.add(child);
@@ -285,6 +357,7 @@ export function spawnDeclared(
     forget();
   };
   const completion = typeof until === 'string' ? new Promise<void>((resolve) => child.once(until, resolve)) : until;
+  if (captured.ok) childRecords.set(completion, { pid, processToken: captured.token });
   for (const claim of claims) followChild(claim, completion);
   if (typeof until === 'string') child.once(until, settled);
   else void completion.then(settled, () => {});

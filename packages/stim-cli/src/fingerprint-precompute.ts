@@ -12,6 +12,7 @@ import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts
 import type { ClaimHandle } from './ownership-claim.ts';
 import { trackReportResource } from './report-runtime.ts';
 import { withFingerprintOwnership } from './engine/fingerprint-ownership.ts';
+import { keepFencesPending } from './engine/spawn-claims.ts';
 import { settleDetachedGroups } from './fingerprint/detached-groups.ts';
 import { groupExitBudgetMs } from './process-group-exit.ts';
 import { captureProcessIdentity, inspectProcessIdentity } from './process-identity.ts';
@@ -50,6 +51,8 @@ async function runFingerprintChild(
   const cleanupFailure = Object.assign(timeoutFailure(), { reportCleanup: true });
   const running = withFingerprintOwnership(operation, request.root, async (owned) => {
     claims.push(...owned);
+    // @ref LLP 0007#releasing-a-claim-after-a-killed-fingerprint-child -- the evaluators run in groups the claim cannot list
+    keepFencesPending(owned);
     const updatedFailure = timeoutFailure();
     cleanupFailure.message = updatedFailure.message;
     Object.assign(cleanupFailure, { remedy: updatedFailure.remedy });
