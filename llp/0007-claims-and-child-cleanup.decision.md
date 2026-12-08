@@ -46,6 +46,11 @@ never reaped, whatever its owner's liveness, and Stim refuses with the claim's
 path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
 
+So a native run (`stim ios`, `android` or `macos`) drains on its first SIGTERM
+or SIGINT, settling its build tool and open spawn fences before it exits, and a
+second signal exits at once
+([#7065](https://github.com/appandflow/stim/issues/7065)).
+
 A reboot ends every process, so such a claim reads as free when its owner is
 gone and the owner's process token records an earlier boot
 ([#6618](https://github.com/appandflow/stim/issues/6618)). Both the token's boot

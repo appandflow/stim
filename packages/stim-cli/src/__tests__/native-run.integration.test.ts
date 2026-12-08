@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChildProcess } from 'node:child_process';
@@ -106,8 +106,8 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       script,
       [
         `const { cancelledFailure, runCancellation, runCancellationSignal, withNativeBuildRun } = await import(${JSON.stringify(nativeRun)});`,
-        `const { spawnDeclared } = await import(${JSON.stringify(spawnClaims)});`,
-        `const { getExecutor } = await import(${JSON.stringify(exec)});`,
+        `const { fenceDeclaredSpawns, spawnDeclared } = await import(${JSON.stringify(spawnClaims)});`,
+        `const { getExecutor, spawnManagedCapture } = await import(${JSON.stringify(exec)});`,
         `const { withDeviceBootAdmission } = await import(${JSON.stringify(admission)});`,
         `const { processContext, runProcessOperation } = await import(${JSON.stringify(cliOperation)});`,
         `const { operationState } = await import(${JSON.stringify(operationStateUrl)});`,
@@ -141,6 +141,26 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '    await once(child, "exit");',
         '    return runCancellation(context);',
         '  }',
+        '  if (tool === "compile") {',
+        '    const run = await spawnManagedCapture(context, process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });',
+        '    console.log(`tool:${run.child.pid}`);',
+        '    try { await run.result; } catch {} finally { await run.finish(); }',
+        '    return "drained";',
+        '  }',
+        '  if (tool === "fence") {',
+        '    const fence = fenceDeclaredSpawns(context);',
+        '    try {',
+        '      const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", ""], { stdio: "ignore" }));',
+        '      await once(child, "exit");',
+        '      console.log(`tool:${child.pid}`);',
+        '      const keep = setInterval(() => {}, 1000);',
+        '      if (!context.signal.aborted) await once(context.signal, "abort");',
+        '      clearInterval(keep);',
+        '    } finally {',
+        '      await fence.finish();',
+        '    }',
+        '    return "drained";',
+        '  }',
         '  await new Promise((resolve) => setTimeout(resolve, 20_000));',
         '  return "finished";',
         '}, { write: (line) => console.error(line) }));',
@@ -158,7 +178,16 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
   async function startHolder(
     command: string,
     slot: string,
-    tool: 'tool' | 'stubborn-tool' | 'embedded' | 'embedded-sleep' | 'sleep' | 'stubborn' | 'queue',
+    tool:
+      | 'tool'
+      | 'stubborn-tool'
+      | 'embedded'
+      | 'embedded-sleep'
+      | 'sleep'
+      | 'stubborn'
+      | 'queue'
+      | 'compile'
+      | 'fence',
   ) {
     const child = getExecutor().spawn(process.execPath, [script, root, command, slot, tool], {
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -170,7 +199,12 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     let err = '';
     child.stdout?.on('data', (chunk) => (out += chunk));
     child.stderr?.on('data', (chunk) => (err += chunk));
-    const ready = tool === 'queue' ? 'queued' : tool.endsWith('tool') || tool === 'embedded' ? 'tool:' : 'holding';
+    const ready =
+      tool === 'queue'
+        ? 'queued'
+        : tool.endsWith('tool') || tool === 'embedded' || tool === 'compile' || tool === 'fence'
+          ? 'tool:'
+          : 'holding';
     while (!out.includes(ready)) {
       if (child.exitCode !== null) throw new Error(`holder exited early: ${err}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -242,6 +276,25 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       expect(await secondRun).toBe(null);
     },
   );
+
+  describe.skipIf(process.platform === 'win32')('a first signal', () => {
+    test.each([
+      ['SIGTERM', 'a managed compiler', 'compile', '{"result":"drained"}'],
+      ['SIGINT', 'a managed compiler', 'compile', '{"result":"drained"}'],
+      ['SIGTERM', 'a spawn fence whose child already exited', 'fence', '{"result":"drained"}'],
+      ['SIGTERM', 'a wait on the run signal', 'queue', '"code":"STIM_CANCELLED"'],
+    ] as const)('%s during %s drains the native run and leaves no claim', async (signal, _during, tool, result) => {
+      const holder = await startHolder('ios', 'default', tool);
+      holder.child.kill(signal);
+      const [code] = await holder.exited;
+      expect(code).toBe(0);
+      expect(holder.output().out).toContain(result);
+      const leftover = readdirSync(join(dir, 'home'), { recursive: true }).filter((entry) =>
+        /\.(claim|child)$/.test(String(entry)),
+      );
+      expect(leftover).toEqual([]);
+    });
+  });
 
   test('a cancelled native run preserves the EAS cleanup remedy', async () => {
     const controller = new AbortController();
