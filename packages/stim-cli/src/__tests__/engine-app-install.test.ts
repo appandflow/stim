@@ -24,6 +24,7 @@ import {
 import {
   ANDROID_PROCESS_APPEAR_MS,
   MANIFEST_GRACE_MS,
+  RELEASE_VERIFY_WAIT_MS,
   VERIFY_TIMEOUT_MS,
   isBundleProof,
   isBundleRequestProof,
@@ -1291,6 +1292,30 @@ describe('the android release process proof', () => {
       },
     });
     expect(result).toMatchObject(expected);
+  });
+
+  test('a cancelled run stops probing for a process that has not appeared', async () => {
+    const controller = new AbortController();
+    const exec = recordingExec({ outputs: { 'ps -A': 'USER PID\n' } });
+    const result = verifyAndroidReleaseLaunch({
+      serial: 'emulator-5584',
+      packageName: 'com.example.app',
+      exec: {
+        ...exec,
+        runFileAsync: async (file: string, args: string[], opts: ExecOptions) => {
+          controller.abort();
+          return exec.runFile(file, args, opts);
+        },
+      },
+      signal: controller.signal,
+    });
+    const outcome = result.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(RELEASE_VERIFY_WAIT_MS);
+    expect(await outcome).toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(exec.calls.filter((call) => call.includes('pidof'))).toHaveLength(1);
   });
 
   test('a failed process probe is unverified without claiming the app exited', async () => {

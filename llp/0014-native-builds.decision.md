@@ -200,8 +200,9 @@ observe wait one second after the launch, then require a live app process.
 For an Android app on this machine's emulator or device, when no process
 carries the package name at that check, Stim probes again every half second
 until 10 seconds after the launch, and a process first seen on a later probe
-must still have the same pid on the next one. A probe in flight when the 10
-seconds end runs to adb's own timeout, as the first probe does.
+must still have the same pid on the next one. No probe starts after the 10
+seconds other than that confirming one, and a probe in flight runs to adb's
+own timeout, as the first probe does.
 
 Reason: the wait is what keeps an exit code for an app that crashes at start,
 but the app keeps starting during it, so every second is added to the

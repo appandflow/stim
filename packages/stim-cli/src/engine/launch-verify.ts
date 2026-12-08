@@ -61,13 +61,15 @@ export async function verifyAndroidReleaseLaunch({
   waitMs = RELEASE_VERIFY_WAIT_MS,
   exec = null,
   now = Date.now,
-  sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)),
+  signal,
+  sleep = (ms: number) => cancellableSleep(ms, { signal, what: 'launch readiness check' }),
 }: {
   serial: string;
   packageName: string;
   waitMs?: number;
   exec?: Executor | null;
   now?: () => number;
+  signal?: AbortSignal;
   sleep?: (ms: number) => Promise<unknown>;
 }): Promise<ReleaseVerifyResult & { pid?: number | null }> {
   const e = exec || getExecutor();
@@ -80,7 +82,7 @@ export async function verifyAndroidReleaseLaunch({
     if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
     if (running.state === 'running' && (firstProbe || running.pid === latePid))
       return { verified: true, waitedMs, pid: running.pid };
-    if (latePid !== null || (running.state !== 'running' && waitedMs >= ANDROID_PROCESS_APPEAR_MS))
+    if (latePid !== null || (running.state !== 'running' && waitedMs + VERIFY_POLL_MS > ANDROID_PROCESS_APPEAR_MS))
       return { verified: false, reason: 'exited', waitedMs, pid: null };
     if (running.state === 'running') latePid = running.pid;
     await sleep(VERIFY_POLL_MS);

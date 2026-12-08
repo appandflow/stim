@@ -9583,7 +9583,9 @@ describe('registered Android project recipes', () => {
       expect(h.calls.launchRelease).toEqual([
         { serial: 'emulator-5584', packageName: 'org.example.native', launchExtras: {} },
       ]);
-      expect(h.calls.verifyRelease).toEqual([{ serial: 'emulator-5584', packageName: 'org.example.native' }]);
+      expect(h.calls.verifyRelease).toEqual([
+        { serial: 'emulator-5584', packageName: 'org.example.native', signal: expect.any(AbortSignal) },
+      ]);
       for (const calls of [
         h.calls.metro,
         h.calls.fingerprint,
