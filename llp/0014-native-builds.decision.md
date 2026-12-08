@@ -452,8 +452,31 @@ tells those projects to run Stim on a newer one. A `PATH` Node that Stim cannot
 read, or a pin Stim fails to read, gets no warning, since nothing shows that
 it differs.
 
+## Doctor warns about an Android project under /tmp
+
+When `stim doctor` checks Android for a React Native or Expo project whose real
+path is under the real path of `/tmp`, and `/tmp` is a symlink (on macOS it
+resolves to `/private/tmp`), it reports a "costs time" finding: native Android
+builds there can fail, and the fix is to clone or move the project outside
+`/tmp`. Doctor reports it whether or not `android/` exists yet, since an Expo
+project generates it on its first `stim android`. `stim android` does not
+refuse to build there.
+
+Reason: CMake reports the library paths of a tree under `/private/tmp` with
+the `/tmp` spelling, and the Android Gradle plugin compares them lexically with
+the real build folder, so it never copies a library to the
+`intermediates/cmake` folder another native module links from. The build then
+fails in ninja with "missing and no known rule to make it", which points at
+the library rather than the location
+([#7169](https://github.com/appandflow/stim/issues/7169)). Opening the project
+through `/private/tmp` does not help. Stacks that link through prefab build
+fine there, which is why this is a warning and not a refusal.
+
+Maintainer decision: "Sure", 2026-12-08 ([#7169](https://github.com/appandflow/stim/issues/7169)).
+
 ## Code
 
 - [Exact invocation](../packages/plugin-exact/src/exact-plugin.ts), [EAS build selection](../packages/stim-cli/src/engine/eas-build.ts), and [iOS profile validation](../packages/stim-cli/src/engine/ios-profile.ts).
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
 - [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).
+- [The doctor finding for a project under /tmp](../packages/stim-cli/src/diagnostics/doctor.ts).
