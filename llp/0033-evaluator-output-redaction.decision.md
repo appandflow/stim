@@ -8,8 +8,11 @@
 **Related:** LLP 0024
 
 [#7075](https://github.com/appandflow/stim/issues/7075) records the
-maintainer's choice of option C:
-Maintainer decision: "C", 2026-12-08.
+maintainer's choice of option C, "Redact the values of secret-looking names
+(TOKEN, KEY, SECRET, PASSWORD and similar) at any length, and other environment
+values only at 8 characters or more":
+Maintainer decision: "C", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/7075#issuecomment-7519869596)).
 
 ## Evaluator output masks secret names and long values
 
