@@ -107,8 +107,8 @@ build, waits for it and installs it. `stim status` shows the build as built on
 
 If EAS CLI is missing or logged out, or the profile is not an internal
 development profile for the target or sets `autoIncrement`, or the project
-uses `expo-updates` with an `ios` or `android` native project that EAS CLI does
-not ignore (by `.easignore` when the repository has one, else by Git), the run says
+uses `expo-updates` with an `ios` or `android` native project that Git does
+not ignore, or with a `.easignore`, the run says
 why and waits as before; `eas build` would otherwise edit files in your
 checkout. On Android, EAS creates a keystore for an app that has none, as a
 manual `eas build` does. Interrupting or terminating the run cancels an EAS build

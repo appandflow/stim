@@ -467,10 +467,10 @@ export type EasFallbackBuild =
   | { ok: true; path: string; fingerprint: string; cacheKey: string; buildId: string; started: boolean };
 
 /**
- * The first native project marker eas build would treat as a bare project and rewrite: eas-cli syncs expo-updates
+ * The first native project marker eas build could treat as a bare project and rewrite: eas-cli syncs expo-updates
  * config into a native project when any marker of its platform is not ignored (eas-cli project/workflow
- * resolveWorkflowAsync), and when the repository root has a .easignore it reads that file instead of .gitignore
- * (eas-cli vcs/clients/git isFileIgnoredAsync).
+ * resolveWorkflowAsync). With a .easignore it decides with the ignore package's matcher, which Git cannot reproduce
+ * (eas-cli vcs/clients/git isFileIgnoredAsync), so any present marker counts as not ignored.
  */
 async function syncedNativeProject(root: string, platform: Platform): Promise<{ file: string; rules: string } | null> {
   const dir = join(root, platform);
@@ -491,26 +491,10 @@ async function syncedNativeProject(root: string, platform: Platform): Promise<{ 
           .map((name) => `ios/${name}/project.pbxproj`)
   ).filter((file) => existsSync(join(root, file)));
   const top = (await gitQuietAsync(root, ['rev-parse', '--show-toplevel']))?.trim();
-  const easignore = top && existsSync(join(top, '.easignore')) ? join(top, '.easignore') : null;
-  // eas-cli matches .easignore with the ignore package, which keeps a leading UTF-8 BOM in the first rule; Git drops it.
-  const bom = easignore !== null && readFileSync(easignore, 'utf8').startsWith('\uFEFF');
+  const easignore = [root, top].some((dir) => dir && existsSync(join(dir, '.easignore')));
   for (const file of markers) {
-    if (!easignore) {
-      if ((await gitQuietAsync(root, ['check-ignore', '-q', file])) === null) return { file, rules: 'Git' };
-      continue;
-    }
-    const listed = bom
-      ? null
-      : await gitQuietAsync(root, [
-          'ls-files',
-          '--cached',
-          '--others',
-          '--ignored',
-          `--exclude-from=${easignore}`,
-          '--',
-          file,
-        ]);
-    if (!listed?.trim()) return { file, rules: '.easignore' };
+    if (easignore) return { file, rules: '.easignore' };
+    if ((await gitQuietAsync(root, ['check-ignore', '-q', file])) === null) return { file, rules: 'Git' };
   }
   return null;
 }
@@ -619,10 +603,12 @@ export async function buildOnEas(
           const stopSubmit = () => {
             const child = submit;
             submit = null;
-            if (child?.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-            try {
-              process.kill(-child.pid, 'SIGINT');
-            } catch {}
+            if (!child) return;
+            if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
+              try {
+                process.kill(-child.pid, 'SIGINT');
+              } catch {}
+            }
             note(mayExist);
           };
           if (process.platform !== 'win32') signal?.addEventListener('abort', waitForId, { once: true });

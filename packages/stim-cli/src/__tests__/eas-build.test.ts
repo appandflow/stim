@@ -446,55 +446,39 @@ describe('remote.easBuildFallback', () => {
 
   test.each([
     {
-      case: 'ignored by Git but not by .easignore',
+      case: 'whose native project Git ignores starts a build',
       gitignore: 'android/\n',
-      easignore: 'node_modules/\n',
-      tracked: false,
-      expected: {
-        ok: false,
-        code: 'STIM_BAD_ARG',
-        message: expect.stringContaining('android/app/build.gradle is not ignored by .easignore'),
-      },
-    },
-    {
-      case: 'tracked by Git but listed in .easignore',
-      gitignore: '',
-      easignore: 'android/\n',
-      tracked: true,
+      easignore: null,
       expected: { ok: true },
     },
     {
-      case: 'whose manifest .easignore leaves out',
-      gitignore: '',
-      easignore: 'android/app/build.gradle\n',
-      tracked: true,
+      case: 'whose manifest Git does not ignore never starts a build',
+      gitignore: 'android/app/build.gradle\n',
+      easignore: null,
       expected: {
         ok: false,
         code: 'STIM_BAD_ARG',
-        message: expect.stringContaining('android/app/src/main/AndroidManifest.xml is not ignored by .easignore'),
+        message: expect.stringContaining('android/app/src/main/AndroidManifest.xml is not ignored by Git'),
       },
     },
     {
-      case: 'listed after a byte order mark eas-cli keeps',
-      gitignore: '',
-      easignore: '\uFEFFandroid/\n',
-      tracked: true,
+      case: 'with a .easignore never starts a build, even when it lists the native project',
+      gitignore: 'android/\n',
+      easignore: 'android/\n',
       expected: {
         ok: false,
         code: 'STIM_BAD_ARG',
         message: expect.stringContaining('android/app/build.gradle is not ignored by .easignore'),
       },
     },
-  ])('with a .easignore, an expo-updates native project $case', async ({ gitignore, easignore, tracked, expected }) => {
+  ])('an expo-updates native project $case', async ({ gitignore, easignore, expected }) => {
     mkdirSync(join(root, 'android', 'app', 'src', 'main'), { recursive: true });
     writeFileSync(join(root, 'android', 'app', 'build.gradle'), '');
     writeFileSync(join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), '');
     writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { 'expo-updates': '1.0.0' } }));
     writeFileSync(join(root, '.gitignore'), gitignore);
-    writeFileSync(join(root, '.easignore'), easignore);
-    const git = (...args: string[]) => getExecutor().runFile('git', args, { cwd: root, timeoutMs: 30_000 });
-    git('init', '-q');
-    git('add', '.gitignore', '.easignore', 'package.json', ...(tracked ? ['android'] : []));
+    if (easignore !== null) writeFileSync(join(root, '.easignore'), easignore);
+    getExecutor().runFile('git', ['init', '-q'], { cwd: root, timeoutMs: 30_000 });
     const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
     expect(await fallBack()).toMatchObject(expected);
     expect(calls.map(([command]) => command).includes('build')).toBe(expected.ok);

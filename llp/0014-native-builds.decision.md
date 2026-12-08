@@ -144,9 +144,9 @@ On POSIX, `eas build` and `eas build:cancel` run in their own process group, so
 a terminal Ctrl-C reaches only Stim, which lets the submit print its build ID and
 then cancels it; a second Ctrl-C or a terminal hangup interrupts the submit and exits. A
 profile that sets `autoIncrement` never starts one, and neither does an
-`expo-updates` project whose `ios` or `android` native project eas-cli does not
-ignore (by `.easignore` when the repository root has one, else by Git), because `eas build` would edit version or native config files in the
-checkout. On Android, EAS
+`expo-updates` project with an `ios` or `android` native project file that Git does not
+ignore, or with a `.easignore` at the project or repository root, because `eas build` would edit version or native config files in the
+checkout. eas-cli matches `.easignore` with its own matcher, which Git cannot reproduce, so Stim refuses rather than guess. On Android, EAS
 creates a keystore for an app that has none, as a manual `eas build` does. Release builds, physical devices, explicit
 selectors, `--no-build-cache`, `--eas-profile` and any placement other than
 `auto` never fall back; when eas-cli cannot build it, the run says why and
