@@ -39,7 +39,7 @@ import type { VerifyLaunchResultLike, DeviceLike, IosBootLike, FailArgs } from '
 import { PLATFORM, deviceLabel, deviceShortName, appNameFromPath } from './support.ts';
 import { type RunLease, DEBUG_VERIFY_STEP_MS, lostLine, lostRefusal } from '../../engine/device-lease-run.ts';
 import type { CacheHitLevel, IosFacts } from '../../engine/build-facts.ts';
-import type { NdjsonWriter } from '../../ndjson.ts';
+import type { NdjsonRecord, NdjsonWriter } from '../../ndjson.ts';
 import { type ReportIosResultArgs, reportIosResult } from './result.ts';
 import { workspaceLinks } from '../../devices/stim-desktop.ts';
 import {
@@ -54,12 +54,14 @@ import {
   bundleBindFailure,
   captureNativeCrashes,
   IOS_CRASH_REPORT_RETRY,
+  noSceneLifecycleTrap,
   printNativeCrashReport,
   simulatorConsolePaths,
 } from '../../diagnostics/native-crash.ts';
 import { errorDiagnostics } from '../../diagnostics/error-diagnostics.ts';
 import type { HostedLaunchLogs } from '../../device-host/hosted-logs-sync.ts';
 import { deviceLogReadinessWait } from '../../daemon/client.ts';
+import { pickDefaultIosCreation } from '../../devices/ios.ts';
 import { shellQuoted } from '../../workspace/git.ts';
 
 interface VerifyIosRunArgs {
@@ -228,7 +230,17 @@ async function verifyIosProcessRun({
     );
     return { state: true };
   }
+  const noSceneLifecycle = [
+    ...crashes,
+    ...readCollectorRecords(logsDir).filter(
+      (entry) => Number(entry.ts) >= launchedAt && (entry.slot ?? 'default') === (slot ?? 'default'),
+    ),
+  ].some(noSceneLifecycleTrap);
   for (const line of launchErrorPreview(crashes, root)) note(chalk.red(phaseLine('launch', line)));
+  if (noSceneLifecycle) {
+    phase('verify', chalk.yellow('FATAL: UIKit refused the launch: the app does not adopt the UIScene lifecycle'));
+    return { state: LAUNCH_FATAL, noSceneLifecycle };
+  }
   if (!crashes.length)
     note(
       phaseLine(
@@ -288,7 +300,7 @@ export async function verifyIosMetroRun({
   enterActivity,
   hostedLogs,
   deviceStreamId,
-}: VerifyIosRunArgs): Promise<{ state: boolean | string; warning?: string; unattributed?: boolean }> {
+}: VerifyIosRunArgs): Promise<RuntimeReadiness> {
   const runCommand = nativeRunCommand('ios', slot, { physical, deviceId: udid });
   const readNativeCrashes = () =>
     hostedLogs
@@ -371,6 +383,8 @@ export async function verifyIosMetroRun({
     for (const line of launchErrorPreview(verification.errors ?? [], root)) note(chalk.red(phaseLine('', line)));
     if (verification.processAlive === false && !verification.errors?.some((record) => record.event === 'native_crash'))
       note(phaseLine('logs', missingCrashReportHint({ physical, remote: Boolean(remoteDevice), crashed: true })));
+    const noSceneLifecycle = verification.errors?.some(noSceneLifecycleTrap) === true;
+    if (noSceneLifecycle) return { state: LAUNCH_FATAL, noSceneLifecycle };
     if (nativeFatal || verification.processAlive === false) {
       note(
         chalk.yellow(
@@ -801,6 +815,79 @@ async function evictUnbindableCacheHit({
       "If the fresh app crashes the same way, the project's own native code is the cause.",
     logPath: logsDir,
     build: logFields,
+  };
+}
+
+async function failedLaunch({
+  crashes,
+  launched,
+  remedy,
+  reason,
+  build,
+}: {
+  crashes: NdjsonRecord[];
+  launched: { code?: string; reason?: string };
+  remedy: string;
+  reason: Omit<Parameters<typeof launchFatalReason>[0], 'noSceneLifecycle'>;
+  build: FailArgs['build'];
+}): Promise<FailArgs> {
+  if ([...crashes, { msg: launched.reason }].some(noSceneLifecycleTrap))
+    return {
+      code: 'STIM_LAUNCH_FAILED',
+      ...(await launchFatalReason({ ...reason, noSceneLifecycle: true })),
+      logPath: reason.logsDir,
+      build,
+    };
+  return { code: launched.code || 'STIM_LAUNCH_FAILED', message: launched.reason, remedy, build };
+}
+
+export async function launchFatalReason({
+  noSceneLifecycle,
+  d,
+  physical,
+  remoteDevice,
+  operation,
+  logsDir,
+}: {
+  noSceneLifecycle?: boolean;
+  d: IosDeps;
+  physical: boolean;
+  remoteDevice: unknown;
+  operation?: StimContext;
+  logsDir: string;
+}): Promise<{ message: string; remedy: string }> {
+  if (!noSceneLifecycle)
+    return {
+      message: 'The app failed its launch readiness check.',
+      remedy: `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
+    };
+  const message =
+    'iOS stopped the app at launch because it does not adopt the UIScene lifecycle, which iOS 27 requires.';
+  const adopt =
+    'Adopt the UIScene lifecycle: a scene delegate and UIApplicationSceneManifest in Info.plist (React Native 0.88 and later templates have them).';
+  if (physical || remoteDevice) return { message, remedy: adopt };
+  let runtimes: Awaited<ReturnType<IosDeps['listIosRuntimes']>> = [];
+  try {
+    runtimes = (await d.listIosRuntimes({ signal: operation?.signal })).filter(
+      (runtime) => Number(runtime.version.split('.')[0]) < 27,
+    );
+  } catch {}
+  const versions = runtimes
+    .map((runtime) => runtime.version)
+    .toSorted((x, y) => y.localeCompare(x, undefined, { numeric: true }));
+  const newest = versions[0];
+  const pick = newest ? pickDefaultIosCreation([], runtimes, { runtime: newest }) : null;
+  const model = runtimes
+    .flatMap((runtime) => runtime.supportedDeviceTypes)
+    .find((type) => type.identifier === pick?.deviceTypeId)?.name;
+  const retry = newest
+    ? `stim ios --remote local --runtime ${newest}${model ? ` --device-type "${model}"` : ''} --slot ios${newest.replaceAll('.', '-')}`
+    : null;
+  return {
+    message,
+    remedy: retry
+      ? `${adopt} Or, if its deployment target allows, run it on an installed iOS ${versions.join(', ')} simulator, keeping this run's other flags such as --scheme or --configuration: \`${retry}\`.`
+      : `${adopt} Or install an iOS 26 or earlier simulator runtime and run on it, keeping this run's other flags: \`stim ios --remote local --runtime <version> --install-runtime --slot <name>\`.`,
   };
 }
 
@@ -1296,7 +1383,7 @@ export async function finishIosRun({
     });
     if ('error' in launched) return fail(launched.error);
     if (launched.failed) {
-      await printNativeCrashReport(
+      const crashes = await printNativeCrashReport(
         { root, slot, platform: 'ios', deviceId: udid, appId: bundleId!, since: launchedAt, appPath },
         logsDir,
         (line) => note(chalk.red(phaseLine('launch', line))),
@@ -1306,12 +1393,15 @@ export async function finishIosRun({
       );
       const evicted = await evictUnbound();
       if (evicted) return fail(evicted);
-      return fail({
-        code: launched.code || 'STIM_LAUNCH_FAILED',
-        message: launched.reason,
-        remedy: launchFailureRemedy(remoteDevice, udid, bundleId!, logFile, launched.reason, runtime.launchArguments),
-        build: { ...buildFailure, appPath, bundleId },
-      });
+      return fail(
+        await failedLaunch({
+          crashes,
+          launched,
+          remedy: launchFailureRemedy(remoteDevice, udid, bundleId!, logFile, launched.reason, runtime.launchArguments),
+          reason: { d, physical, remoteDevice, operation, logsDir },
+          build: { ...buildFailure, appPath, bundleId },
+        }),
+      );
     }
     phase('launch', `${bundleId!}${restartedAppNote(launched.restartedPid)} ${launchTimer()}`);
   }
@@ -1369,6 +1459,7 @@ export async function finishIosRun({
     state: launchState,
     warning: launchWarning,
     unattributed,
+    noSceneLifecycle,
   } = await runtime.verify(runtimePreparation, {
     operation,
     root,
@@ -1400,8 +1491,7 @@ export async function finishIosRun({
     if (evicted) return fail(evicted);
     return fail({
       code: 'STIM_LAUNCH_FAILED',
-      message: 'The app failed its launch readiness check.',
-      remedy: `Read the launch error above or run \`stim logs --errors\`. The full timeline is in ${logsDir}.`,
+      ...(await launchFatalReason({ noSceneLifecycle, d, physical, remoteDevice, operation, logsDir })),
       logPath: logsDir,
       build: { ...buildFailure, appPath, bundleId },
     });
