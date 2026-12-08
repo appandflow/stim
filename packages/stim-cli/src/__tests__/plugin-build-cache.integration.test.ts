@@ -245,7 +245,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test.skipIf(process.platform === 'win32')(
-  'a link in a git-visible input hashes the files git lists at its target, not the ones git ignores',
+  'a link in a git-visible input hashes the files git lists at its target, and a target git lists nothing in whole',
   async () => {
     plugin(`() => ({ inputs: [{ name: 'native', path: 'native', gitVisible: true }], relocatable: true })`);
     const root = project();
@@ -262,5 +262,19 @@ test.skipIf(process.platform === 'win32')(
     writeFileSync(join(root, 'shared', 'Code.swift'), 'let b = 2\n');
     await build(root);
     expect(builds()).toBe(2);
+    mkdirSync(join(root, 'gen'));
+    writeFileSync(join(root, 'gen', 'Gen.swift'), 'let g = 1\n');
+    writeFileSync(join(root, '.gitignore'), 'shared/build/\ngen/\nout/\n');
+    symlinkSync('../gen', join(root, 'native', 'Gen'));
+    await build(root);
+    writeFileSync(join(root, 'gen', 'Gen.swift'), 'let g = 2\n');
+    await build(root);
+    expect(builds()).toBe(4);
+    plugin(`() => ({ inputs: [{ name: 'native', path: 'linked', gitVisible: true }], relocatable: true })`);
+    symlinkSync('native', join(root, 'linked'));
+    await build(root);
+    writeFileSync(join(root, 'native', 'App.swift'), 'let a = 2\n');
+    await build(root);
+    expect(builds()).toBe(6);
   },
 );

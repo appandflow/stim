@@ -12,8 +12,8 @@ interface NativeInput {
   optional?: boolean;
   admit?: (relative: string) => boolean;
   /**
-   * Whether `admit` also filters what a link points to, given the target's path from the input with `/` separators,
-   * which starts with `../` for a target outside it. Otherwise a link's target is walked whole.
+   * Whether `admit` also filters what a link points to, given the target's real path from the input's real path with
+   * `/` separators. A target `admit` rejects, and every target without this option, is walked whole.
    */
   admitLinks?: boolean;
 }
@@ -114,8 +114,13 @@ export async function fingerprintNativeInputs(
       if (ancestors.has(absolute)) throw new NativeInputError(`Native input ${logical} contains a link cycle.`);
       record(logical, 'link', target);
       const linked =
-        relative !== null && linkRoot !== null ? relativePath(linkRoot, resolved).split(sep).join('/') : null;
-      await walk(resolved, `${logical}/@target`, new Set([...ancestors, absolute]), false, linked);
+        relative !== null && linkRoot !== null
+          ? relativePath(linkRoot, await realpath(resolved))
+              .split(sep)
+              .join('/')
+          : null;
+      const filtered = linked !== null && (linked === '' || admit?.(linked) === true);
+      await walk(resolved, `${logical}/@target`, new Set([...ancestors, absolute]), false, filtered ? linked : null);
     } else if (stat.isDirectory()) {
       const canonical = await realpath(absolute);
       if (ancestors.has(canonical)) throw new NativeInputError(`Native input ${logical} contains a directory cycle.`);
@@ -165,7 +170,7 @@ export async function fingerprintNativeInputs(
       const path = resolve(input.path);
       if (isExcluded(path)) throw new NativeInputError(`Native input ${input.name} is also an excluded output.`);
       admit = input.admit;
-      linkRoot = input.admit && input.admitLinks ? path : null;
+      linkRoot = input.admit && input.admitLinks ? await realpath(path).catch(() => null) : null;
       await walk(path, input.name, new Set(), input.optional, '');
     }
   } catch (error) {

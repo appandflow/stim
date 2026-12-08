@@ -779,8 +779,9 @@ store, and the miss explanation.
   `relocatable` is true, a digest of the project root's real path.
 - A `gitVisible` input hashes only the files git lists in the project's
   repository (tracked, and untracked but not ignored), as the native Xcode
-  build hashes its repository. A link in it is followed, and at its target
-  too only what git lists is hashed; a target outside the repository is
+  build hashes its repository. A link in it is followed, and at a target
+  where git lists files only those are hashed; a target where git lists
+  nothing, such as an ignored folder or one outside the repository, is
   hashed whole. A git-visible input outside the repository,
   or one in which git lists no file, the repository root included, builds
   uncached.

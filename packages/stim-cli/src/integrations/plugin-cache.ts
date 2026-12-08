@@ -254,10 +254,7 @@ export async function pluginCacheIdentity({
       name: input.name,
       path,
       optional: input.optional,
-      admit: (child) => {
-        const listed = posix.normalize(prefix ? `${prefix}/${child}` : child);
-        return listed === '..' || listed.startsWith('../') || repo.admit(listed);
-      },
+      admit: (child) => repo.admit(posix.normalize(prefix ? `${prefix}/${child}` : child)),
       admitLinks: true,
     });
   }
