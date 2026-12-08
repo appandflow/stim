@@ -533,7 +533,8 @@ cache: ({ root, configuration }) =>
 - `inputs` are 1 to 256 files or folders, each under a name of plain
   segments joined by `/`. A path is absolute or relative to the root. A
   missing input builds uncached unless it is `optional`. A `gitVisible`
-  input hashes only the files git lists in the project's repository.
+  input hashes only the files git lists in the project's repository, at the
+  target of a link inside it too.
 - `excluded` lists up to 16 folders the walk skips, `parameters` holds plain
   JSON values, at most 16 KB, that change the build, and `environment` names
   up to 32 variables the build reads; a path of the project root in a value is

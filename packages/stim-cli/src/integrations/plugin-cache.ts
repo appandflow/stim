@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { isAbsolute, posix, relative, resolve, sep } from 'node:path';
 import { isJsonObject, workspaceInputMemoFile, workspaceMetadataFile } from '@stim-cli/core/state';
 import { phaseLine } from '../command-output.ts';
 import { unresolvedCleanup } from '../engine/acquire-artifact.ts';
@@ -210,7 +210,13 @@ export async function pluginCacheIdentity({
     visibility = top && listed ? { top: await realpath(top), admit: listed.admit } : null;
     return visibility;
   };
-  const inputs: { name: string; path: string; optional: boolean; admit?: (path: string) => boolean }[] = [];
+  const inputs: {
+    name: string;
+    path: string;
+    optional: boolean;
+    admit?: (path: string) => boolean;
+    admitLinks?: boolean;
+  }[] = [];
   for (const input of checked.inputs) {
     const path = resolve(root, input.path);
     const exists = await lstat(path).then(
@@ -248,13 +254,17 @@ export async function pluginCacheIdentity({
       name: input.name,
       path,
       optional: input.optional,
-      admit: (child) => repo.admit(prefix ? `${prefix}/${child}` : child),
+      admit: (child) => {
+        const listed = posix.normalize(prefix ? `${prefix}/${child}` : child);
+        return listed === '..' || listed.startsWith('../') || repo.admit(listed);
+      },
+      admitLinks: true,
     });
   }
 
   const roots = [...new Set([realRoot, resolve(root)])].toSorted((a, b) => b.length - a.length);
   const stim: Record<string, unknown> = {
-    schema: member === 'android.cache' ? 'stim-plugin-cache-v2' : 'stim-plugin-cache-v1',
+    schema: member === 'android.cache' ? 'stim-plugin-cache-v3' : 'stim-plugin-cache-v2',
     plugin: { package: source.package, version: source.version, integrity: source.integrity },
     projectType: source.id,
     build,

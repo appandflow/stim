@@ -768,7 +768,7 @@ cache, through the same lifecycle: lookup, build, the check after the build,
 store, and the miss explanation.
 
 - A plugin's own declared inputs are never the whole key. Stim adds a schema
-  tag for plugin keys (`stim-plugin-cache-v1` on iOS, `stim-plugin-cache-v2` on Android), the plugin's package, version
+  tag for plugin keys (`stim-plugin-cache-v2` on iOS, `stim-plugin-cache-v3` on Android), the plugin's package, version
   and lockfile integrity from its install record, the project type id, the
   build's own selectors, the toolchain rows (on iOS the Xcode, SDK, Swift,
   clang and developer folder identity of the native Xcode build; on Android
@@ -779,7 +779,9 @@ store, and the miss explanation.
   `relocatable` is true, a digest of the project root's real path.
 - A `gitVisible` input hashes only the files git lists in the project's
   repository (tracked, and untracked but not ignored), as the native Xcode
-  build hashes its repository. A git-visible input outside the repository,
+  build hashes its repository. A link in it is followed, and at its target
+  too only what git lists is hashed; a target outside the repository is
+  hashed whole. A git-visible input outside the repository,
   or one in which git lists no file, the repository root included, builds
   uncached.
 - Every fault builds uncached, and the miss line names the reason: a throw,

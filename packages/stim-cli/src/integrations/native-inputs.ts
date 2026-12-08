@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, type BigIntStats } from 'node:fs';
 import { lstat, open, readdir, readFile, readlink, realpath } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, relative as relativePath, resolve, sep } from 'node:path';
 import { writeCacheFile } from '../cache-file.ts';
 import { racy, startedAt } from '../fingerprint/index-store.ts';
 import { manifestDigest } from '../offload/manifest.ts';
@@ -11,6 +11,11 @@ interface NativeInput {
   path: string;
   optional?: boolean;
   admit?: (relative: string) => boolean;
+  /**
+   * Whether `admit` also filters what a link points to, given the target's path from the input with `/` separators,
+   * which starts with `../` for a target outside it. Otherwise a link's target is walked whole.
+   */
+  admitLinks?: boolean;
 }
 
 interface NativeInputEntry {
@@ -80,6 +85,7 @@ export async function fingerprintNativeInputs(
   const isExcluded = (path: string) =>
     exclusions.some((output) => path === output || path.startsWith(`${output}${sep}`));
   let admit: NativeInput['admit'];
+  let linkRoot: string | null = null;
   const record = (path: string, kind: string, content: string | Buffer = '') => {
     entries.push({ path, kind, sha256: createHash('sha256').update(content).digest('hex') });
   };
@@ -107,7 +113,9 @@ export async function fingerprintNativeInputs(
       if (isExcluded(resolved)) throw new NativeInputError(`Native input ${logical} links into an excluded output.`);
       if (ancestors.has(absolute)) throw new NativeInputError(`Native input ${logical} contains a link cycle.`);
       record(logical, 'link', target);
-      await walk(resolved, `${logical}/@target`, new Set([...ancestors, absolute]));
+      const linked =
+        relative !== null && linkRoot !== null ? relativePath(linkRoot, resolved).split(sep).join('/') : null;
+      await walk(resolved, `${logical}/@target`, new Set([...ancestors, absolute]), false, linked);
     } else if (stat.isDirectory()) {
       const canonical = await realpath(absolute);
       if (ancestors.has(canonical)) throw new NativeInputError(`Native input ${logical} contains a directory cycle.`);
@@ -157,6 +165,7 @@ export async function fingerprintNativeInputs(
       const path = resolve(input.path);
       if (isExcluded(path)) throw new NativeInputError(`Native input ${input.name} is also an excluded output.`);
       admit = input.admit;
+      linkRoot = input.admit && input.admitLinks ? path : null;
       await walk(path, input.name, new Set(), input.optional, '');
     }
   } catch (error) {

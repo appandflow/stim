@@ -243,3 +243,24 @@ test.skipIf(process.platform === 'win32')(
     expect(builds()).toBe(4);
   },
 );
+
+test.skipIf(process.platform === 'win32')(
+  'a link in a git-visible input hashes the files git lists at its target, not the ones git ignores',
+  async () => {
+    plugin(`() => ({ inputs: [{ name: 'native', path: 'native', gitVisible: true }], relocatable: true })`);
+    const root = project();
+    mkdirSync(join(root, 'shared'));
+    writeFileSync(join(root, 'shared', 'Code.swift'), 'let b = 1\n');
+    symlinkSync('../shared', join(root, 'native', 'Shared'));
+    writeFileSync(join(root, '.gitignore'), 'shared/build/\nout/\n');
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    await build(root);
+    mkdirSync(join(root, 'shared', 'build'));
+    writeFileSync(join(root, 'shared', 'build', 'Derived.o'), 'object');
+    await build(root);
+    expect(builds()).toBe(1);
+    writeFileSync(join(root, 'shared', 'Code.swift'), 'let b = 2\n');
+    await build(root);
+    expect(builds()).toBe(2);
+  },
+);
