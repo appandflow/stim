@@ -812,8 +812,9 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
   const app = join(dir, 'app');
   write(join(app, 'app.json'), '{}');
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui-core': '1.0.0' } }));
+  write(join(app, '.git'));
   mkdirSync(join(app, 'ios'));
-  writeNativeXcodeProject(join(app, 'ios'), 'NitroUI');
+  writeNativeXcodeProject(join(app, 'ios'), 'NitroUI', 'iphoneos', 'framework');
   for (const name of ['settings.gradle.kts', 'gradlew']) write(join(app, 'android', name));
   const off = projectRegistry.projectProblem(app, 'ios');
   expect(off?.remedy).toBe('Install it with stim plugin add @stim-cli/plugin-nitro-ui, then run this again.');
@@ -823,8 +824,8 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
     ['android', 'android'],
   ] as const)
     expect(projectRegistry.projectProblem(join(app, folder), operation)).toEqual(off);
-  const resolved = { context: { projectPath: join(app, 'ios'), gitCommonDir: null, repoRoot: null }, settings: {} };
-  expect(projectRegistry.detectProject(join(app, 'ios'), resolved).platforms).toEqual([]);
+  const resolved = { context: { projectPath: join(app, 'android'), gitCommonDir: null, repoRoot: null }, settings: {} };
+  expect(projectRegistry.detectProject(join(app, 'android'), resolved).platforms).toEqual([]);
   write(join(app, 'ios', 'Vendor', '.git'));
   writeNativeXcodeProject(join(app, 'ios', 'Vendor'), 'Vendor');
   expect(projectRegistry.projectProblem(join(app, 'ios', 'Vendor'), 'ios')).toBeNull();
@@ -834,7 +835,7 @@ test('the ios/ and android/ projects of a NitroUI app refuse as its root does un
   expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
   setPlugins();
   write(join(app, 'package.json'), JSON.stringify({ dependencies: { 'nitro-ui': '1.0.0' } }));
-  expect(projectRegistry.projectProblem(join(app, 'ios'), 'ios')).toBeNull();
+  expect(projectRegistry.projectProblem(join(app, 'android'), 'android')).toBeNull();
 });
 
 test.each([

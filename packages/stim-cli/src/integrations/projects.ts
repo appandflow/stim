@@ -156,14 +156,16 @@ function refusedBelowKnownPluginOff(integration: ProjectIntegration): ProjectInt
     inspect(root, lexicalStart) {
       const match = integration.inspect(root, lexicalStart);
       if (!match) return null;
-      const off = () => knownPluginOffAbove(root, bundledProjectIds());
+      const off = knownPluginOffAbove(root, bundledProjectIds());
+      if (!off) return match;
       return {
         ...match,
-        platforms: (resolved) => (off() ? [] : match.platforms(resolved)),
-        validate: (operation) => {
-          const refusal = operation === 'ios' || operation === 'android' || operation === 'dev-server' ? off() : null;
-          return refusal ? { kind: 'not-an-app', ...refusal } : match.validate?.(operation);
-        },
+        application: true,
+        platforms: () => [],
+        validate: (operation) =>
+          operation === 'ios' || operation === 'android' || operation === 'dev-server'
+            ? { kind: 'not-an-app', ...off }
+            : match.validate?.(operation),
       };
     },
   };
