@@ -218,6 +218,15 @@ export function easSessionLedgerLock(root: string = easMachineStateRoot()): stri
   return join(root, 'ledger.lock');
 }
 
+/** EAS builds the EAS Build fallback started, kept until they end so a run that died with one running can be cancelled. */
+export function easBuildLedgerFile(root: string = easMachineStateRoot()): string {
+  return join(root, 'builds.json');
+}
+
+export function easBuildLedgerLock(root: string = easMachineStateRoot()): string {
+  return join(root, 'builds.lock');
+}
+
 /** The machine-level list of Stim homes lives under the real home directory, never under STIM_HOME. */
 export function stimHomesRoot(): string {
   return join(homedir(), '.stim', 'machine', 'homes');

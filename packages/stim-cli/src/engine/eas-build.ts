@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { getExecutor } from '../exec.ts';
@@ -10,7 +10,9 @@ import { acquireBuildLock, releaseBuildLock, waitForBuild } from './build-lock.t
 import { checkEasAuth, resolveEasCliBin, type EasAuthResult } from './remote-cache.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
-import { placementWord } from '@stim-cli/core/state';
+import { easMachineStateRoot, placementWord, readEasBuildLedger, type EasBuildClaim } from '@stim-cli/core/state';
+import { captureProcessToken, inspectProcessIdentity } from '@stim-cli/core/process-identity';
+import { changeEasBuildLedger } from './eas-build-ledger.ts';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
 import { gitQuietAsync } from '../workspace/git.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
@@ -537,6 +539,61 @@ async function waitForEasBuild(
   }
 }
 
+const EAS_RUNNING = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS']);
+const EAS_ORPHAN_SUBMIT_MS = 24 * 60 * 60_000;
+
+/**
+ * Cancels the EAS builds this project's fallback started with `profile` under a run that ended without settling them,
+ * as after a crash or a SIGKILL. A build whose ID the run never read is found by the ledger key in its EAS message; an
+ * entry with no such build is kept for a day in case its `eas build` is still uploading.
+ */
+async function cancelOrphanedEasBuilds(
+  found: EasLookup,
+  {
+    root,
+    platform,
+    profile,
+    ledgerRoot,
+    note,
+  }: { root: string; platform: Platform; profile: string; ledgerRoot: string; note: (line: string) => void },
+): Promise<void> {
+  const orphans = [...readEasBuildLedger(ledgerRoot).claims.values()].filter((claim) => {
+    if (claim.projectRoot !== root || claim.platform !== platform || claim.profile !== profile) return false;
+    const owner = inspectProcessIdentity({ pid: claim.ownerPid, processToken: claim.ownerToken });
+    return owner === 'gone' || owner === 'different';
+  });
+  let listed: JsonObject[] | null = null;
+  for (const claim of orphans) {
+    let running: string[];
+    let settled = true;
+    if (claim.buildId) {
+      const view = object(await found.run(['build:view', claim.buildId], 60_000, false));
+      running = EAS_RUNNING.has(String(view.status)) ? [claim.buildId] : [];
+    } else {
+      if (!listed) {
+        const list = await found.run([
+          'build:list',
+          '--platform',
+          platform,
+          '--build-profile',
+          profile,
+          '--limit',
+          '50',
+        ]);
+        listed = Array.isArray(list) ? list.map(object) : [];
+      }
+      const matches = listed.filter((build) => String(build.message).includes(`(${claim.key})`));
+      running = matches.filter((build) => EAS_RUNNING.has(String(build.status))).map((build) => String(build.id));
+      settled = matches.length > 0 || Date.now() - Date.parse(claim.startedAt) > EAS_ORPHAN_SUBMIT_MS;
+    }
+    for (const id of running) {
+      note(`eas   cancelling EAS build ${id}, which a Stim run that has ended started`);
+      await found.runDetached(['build:cancel', id]);
+    }
+    if (settled) await changeEasBuildLedger(ledgerRoot, (claims) => claims.delete(claim.key));
+  }
+}
+
 /**
  * Builds this run's app on EAS Build with `profile` because no build slot is free here: it downloads a finished build of
  * the same EAS fingerprint when EAS has one, else starts a billed build, waits for it and downloads it. A build it
@@ -550,6 +607,7 @@ export async function buildOnEas(
     profile: string;
     auth?: () => Promise<EasAuthResult>;
     sleep?: (ms: number) => Promise<void>;
+    easLedgerRoot?: string;
   },
 ): Promise<EasFallbackBuild> {
   const { root, platform, profile, note } = args;
@@ -560,6 +618,12 @@ export async function buildOnEas(
   let found: EasLookup | null = null;
   let pending: string | null = null;
   let submitting = false;
+  let claimKey: string | null = null;
+  const ledgerRoot = args.easLedgerRoot ?? easMachineStateRoot();
+  const ledger = (change: (claims: Map<string, EasBuildClaim>) => void) =>
+    changeEasBuildLedger(ledgerRoot, change).catch((error: unknown) =>
+      note(`eas   could not update the EAS builds ledger: ${error instanceof Error ? error.message : String(error)}`),
+    );
   const mayExist = `eas   EAS may have accepted the build before eas build ended; check npx eas-cli build:list --platform ${platform} and cancel it with npx eas-cli build:cancel <id>`;
   return withDrainingCancellation(
     args.context,
@@ -574,6 +638,14 @@ export async function buildOnEas(
             auth.remedy ?? 'Run eas login, then retry.',
           );
         found = await lookUpEasBuild({ ...args, ...(signal ? { signal } : {}) });
+        try {
+          await cancelOrphanedEasBuilds(found, { root, platform, profile, ledgerRoot, note });
+        } catch (error) {
+          throwIfCancelled(signal, 'EAS build');
+          note(
+            `eas   could not check for EAS builds a stopped run left: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
         let buildId = found.buildId;
         if (!buildId) {
           if (found.autoIncrement)
@@ -592,6 +664,20 @@ export async function buildOnEas(
           throwIfCancelled(signal, 'EAS build');
           note(`eas   starting an EAS build with profile ${profile} for fingerprint ${found.fingerprint.slice(0, 8)}`);
           submitting = true;
+          const key = randomUUID().replaceAll('-', '').slice(0, 12);
+          claimKey = key;
+          await ledger((claims) =>
+            claims.set(key, {
+              key,
+              ownerPid: process.pid,
+              ownerToken: captureProcessToken(process.pid),
+              projectRoot: root,
+              platform,
+              profile,
+              startedAt: new Date().toISOString(),
+              buildId: null,
+            }),
+          );
           let id: unknown = null;
           let submit: ChildProcess | null = null;
           const waitForId = () => {
@@ -625,7 +711,7 @@ export async function buildOnEas(
                   '--no-wait',
                   '--json',
                   '--message',
-                  'Stim: no build slot was free',
+                  `Stim: no build slot was free (${key})`,
                 ],
                 EAS_BUILD_START_TIMEOUT_MS,
                 (child) => {
@@ -647,6 +733,10 @@ export async function buildOnEas(
             );
           submitting = false;
           pending = buildId = id;
+          await ledger((claims) => {
+            const claim = claims.get(key);
+            if (claim) claim.buildId = id;
+          });
           note(`eas   build ${id} queued`);
           const { status, error } = await waitForEasBuild(found, id, {
             note,
@@ -654,6 +744,7 @@ export async function buildOnEas(
             sleep: args.sleep ?? ((ms) => cancellableSleep(ms, { signal, what: 'EAS build' })),
           });
           pending = null;
+          await ledger((claims) => claims.delete(key));
           if (status !== 'FINISHED')
             throw new EasFailure(
               'STIM_EAS_UNAVAILABLE',
@@ -682,9 +773,11 @@ export async function buildOnEas(
         const started = pending;
         if (started) {
           note(`eas   cancelling EAS build ${started}`);
-          await found
-            ?.runDetached(['build:cancel', started])
-            .catch(() => note(`eas   could not cancel EAS build ${started}; run npx eas-cli build:cancel ${started}`));
+          const key = claimKey;
+          await found?.runDetached(['build:cancel', started]).then(
+            () => (key ? ledger((claims) => claims.delete(key)) : undefined),
+            () => note(`eas   could not cancel EAS build ${started}; run npx eas-cli build:cancel ${started}`),
+          );
         }
         throwIfCancelled(signal, 'EAS build');
         return easFailure(error, 'the same Stim command');

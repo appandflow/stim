@@ -2,6 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
+import { readEasBuildLedger, type EasBuildClaim } from '@stim-cli/core/state';
+import { captureProcessToken } from '@stim-cli/core/process-identity';
 import { withAmbientContext, type StimContext } from '@stim-cli/core';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { testContext } from './_context.ts';
@@ -16,6 +18,15 @@ import { operationState } from '../engine/operation-state.ts';
 import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { ClaimUnavailableError } from '../ownership-claim.ts';
+
+vi.mock('@stim-cli/core/process-identity', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@stim-cli/core/process-identity')>();
+  return {
+    ...actual,
+    inspectProcessIdentity: (record: Parameters<typeof actual.inspectProcessIdentity>[0]) =>
+      record?.pid === 999_999 ? 'gone' : actual.inspectProcessIdentity(record),
+  };
+});
 
 const fingerprint = 'a'.repeat(40);
 const projectId = 'project-1';
@@ -59,6 +70,7 @@ function fixture({
   easCliVersion = 'eas-cli/24.8.0 darwin-arm64 node-v22.22.2',
   viewStatuses = ['FINISHED'],
   onBuild = () => {},
+  listed = [],
 }: {
   platform?: 'ios' | 'android';
   builds?: unknown;
@@ -68,7 +80,8 @@ function fixture({
   physical?: boolean;
   easCliVersion?: string | null;
   viewStatuses?: string[];
-  onBuild?: () => void;
+  onBuild?: (args: string[]) => void;
+  listed?: unknown[];
 } = {}) {
   const calls: string[][] = [];
   const real = getExecutor();
@@ -98,11 +111,13 @@ function fixture({
             throw new Error('Fingerprint would be uploaded to the wrong project');
           return JSON.stringify({ hash: fingerprint, sources: [] });
         case 'build:list':
+          if (!args.includes('--status')) return JSON.stringify(listed);
           return JSON.stringify(projectFromEnv && options.env?.APP_VARIANT !== 'development' ? [] : builds);
         case 'build':
-          onBuild();
+          onBuild(args);
           return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
         case 'build:view': {
+          if (args[1]?.startsWith('orphan')) return JSON.stringify({ id: args[1], status: 'IN_PROGRESS' });
           const status = viewStatuses.shift() ?? 'FINISHED';
           const error =
             status === 'ERRORED'
@@ -154,6 +169,7 @@ function fixture({
           ? { failed: true, code: 'logged-out', reason: 'eas-cli is not logged in', remedy: 'Run eas login.' }
           : { ok: true },
       sleep: options.sleep ?? (async () => {}),
+      easLedgerRoot: join(home, 'eas-ledger'),
       ...(options.signal ? { signal: options.signal } : {}),
     });
   return { calls, resolve, fallBack };
@@ -482,6 +498,60 @@ describe('remote.easBuildFallback', () => {
     const { fallBack, calls } = fixture({ platform: 'android', builds: [] });
     expect(await fallBack()).toMatchObject(expected);
     expect(calls.map(([command]) => command).includes('build')).toBe(expected.ok);
+  });
+
+  test('a started EAS build stays in the EAS builds ledger, keyed in its message, until it ends', async () => {
+    let during: EasBuildClaim[] = [];
+    let message = '';
+    const { fallBack } = fixture({
+      builds: [],
+      onBuild: (args) => {
+        during = [...readEasBuildLedger(join(home, 'eas-ledger')).claims.values()];
+        message = args[args.indexOf('--message') + 1] ?? '';
+      },
+    });
+    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'started-1' });
+    expect(during).toEqual([
+      expect.objectContaining({ projectRoot: root, profile, buildId: null, ownerPid: process.pid }),
+    ]);
+    expect(message).toBe(`Stim: no build slot was free (${during[0]?.key})`);
+    expect(readEasBuildLedger(join(home, 'eas-ledger')).claims.size).toBe(0);
+  });
+
+  test('a run cancels the EAS builds that runs which have ended left running, and only those', async () => {
+    const claim = (key: string, ownerPid: number, buildId: string | null): EasBuildClaim => ({
+      key,
+      ownerPid,
+      ownerToken: ownerPid === process.pid ? captureProcessToken(process.pid) : 'dead',
+      projectRoot: root,
+      platform: 'ios',
+      profile,
+      startedAt: new Date().toISOString(),
+      buildId,
+    });
+    const claims = [
+      claim('withid', 999_999, 'orphan-1'),
+      claim('noid', 999_999, null),
+      claim('uploading', 999_999, null),
+      claim('live', process.pid, 'live-1'),
+    ];
+    mkdirSync(join(home, 'eas-ledger'), { recursive: true });
+    writeFileSync(
+      join(home, 'eas-ledger', 'builds.json'),
+      JSON.stringify({ version: 1, claims: Object.fromEntries(claims.map((entry) => [entry.key, entry])) }),
+    );
+    const { fallBack, calls } = fixture({
+      listed: [
+        { id: 'orphan-2', status: 'IN_QUEUE', message: 'Stim: no build slot was free (noid)' },
+        { id: 'other', status: 'IN_QUEUE', message: 'Stim: no build slot was free (someone-else)' },
+      ],
+    });
+    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1' });
+    expect(calls.filter(([command]) => command === 'build:cancel').map(([, id]) => id)).toEqual([
+      'orphan-1',
+      'orphan-2',
+    ]);
+    expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.keys()].toSorted()).toEqual(['live', 'uploading']);
   });
 
   test('a run that finds other runs downloading the same EAS build waits until it holds the download', async () => {

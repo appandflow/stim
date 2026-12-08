@@ -4,6 +4,7 @@ import { workspaceName } from '../index.ts';
 import { isJsonObject, readStateFile } from './json-file.ts';
 import {
   createdDevicesFile,
+  easBuildLedgerFile,
   easMachineStateRoot,
   easSessionLedgerFile,
   stimHomesFile,
@@ -113,6 +114,57 @@ export function readEasSessionLedger(root: string = easMachineStateRoot()): EasS
     claims.set(id, claim);
   }
   return { claims, notice: null, safe: true };
+}
+
+/**
+ * An EAS build the EAS Build fallback started: `key` is in its EAS build message, so the build can be found before
+ * `eas build` prints its ID. `buildId` is null until then.
+ */
+export interface EasBuildClaim {
+  key: string;
+  ownerPid: number;
+  ownerToken: string | null;
+  projectRoot: string;
+  platform: 'ios' | 'android';
+  profile: string;
+  startedAt: string;
+  buildId: string | null;
+}
+
+function validEasBuildClaim(key: string, value: unknown): EasBuildClaim | null {
+  if (!isJsonObject(value)) return null;
+  const { ownerPid, ownerToken, projectRoot, platform, profile, startedAt, buildId } = value;
+  if (value.key !== key || typeof ownerPid !== 'number' || !Number.isInteger(ownerPid)) return null;
+  if (ownerToken !== null && typeof ownerToken !== 'string') return null;
+  if (typeof projectRoot !== 'string' || !isAbsolute(projectRoot)) return null;
+  if (platform !== 'ios' && platform !== 'android') return null;
+  if (typeof profile !== 'string' || typeof startedAt !== 'string' || Number.isNaN(Date.parse(startedAt))) return null;
+  if (buildId !== null && typeof buildId !== 'string') return null;
+  return { key, ownerPid, ownerToken, projectRoot, platform, profile, startedAt, buildId };
+}
+
+/** The EAS builds ledger; an unreadable or malformed file reads as unsafe, never as empty. */
+export function readEasBuildLedger(root: string = easMachineStateRoot()): {
+  claims: Map<string, EasBuildClaim>;
+  safe: boolean;
+} {
+  const file = easBuildLedgerFile(root);
+  if (!existsSync(file)) return { claims: new Map(), safe: true };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf-8'));
+  } catch {
+    return { claims: new Map(), safe: false };
+  }
+  if (!isJsonObject(parsed) || parsed.version !== 1 || !isJsonObject(parsed.claims))
+    return { claims: new Map(), safe: false };
+  const claims = new Map<string, EasBuildClaim>();
+  for (const [key, value] of Object.entries(parsed.claims)) {
+    const claim = validEasBuildClaim(key, value);
+    if (!claim) return { claims: new Map(), safe: false };
+    claims.set(key, claim);
+  }
+  return { claims, safe: true };
 }
 
 /** One Stim home that created a workspace or a device, as the machine-level list records it. */
