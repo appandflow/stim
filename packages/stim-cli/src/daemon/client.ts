@@ -48,6 +48,7 @@ import { engineRoot, readRecords } from '../engine-store/store.ts';
 import { installKind } from '../../bin/route.mjs';
 import { getExecutor } from '../exec.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
+import { STIM_VERSION } from '../stim-version.ts';
 import { daemonMode, spawnsDaemon } from './mode.ts';
 import { systemdDaemonArgs } from './systemd-launch.ts';
 import { STIMD_LAUNCHD_ROOT } from './launchd-jobs.ts';
@@ -393,7 +394,7 @@ function openStimd(
   socket.setEncoding('utf8');
   socket.once('connect', () => {
     // compat C26 permanent
-    const lines = [{ kind: 'cli', build: stimdBuildId(), version: stimBuild().version }, ...messages];
+    const lines = [{ kind: 'cli', build: stimdBuildId(), version: STIM_VERSION }, ...messages];
     // compat end
     socket.write(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
   });
@@ -1998,7 +1999,7 @@ function openNet(timeoutMs: number): Promise<Socket | null> {
     socket.once('close', () => finish(false));
     socket.once('connect', () => {
       // compat C26 permanent
-      const first = { kind: 'cli', build: stimdBuildId(), version: stimBuild().version, net: true };
+      const first = { kind: 'cli', build: stimdBuildId(), version: STIM_VERSION, net: true };
       // compat end
       socket.write(`${JSON.stringify(first)}\n${JSON.stringify({ op: 'net.connect' })}\n`);
     });

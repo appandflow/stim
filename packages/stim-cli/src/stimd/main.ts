@@ -1415,6 +1415,11 @@ async function runStimdInner(
   let switchedTo: { build: string; version: string; job?: true } | null = null;
   let updatedInPlace: { build: string; version: string } | null = null;
   let buildGone = false;
+  const goneHeld = (): boolean => {
+    if (!buildGone) return false;
+    const listener = net.running();
+    return (listener !== null && !listener.shareOnly) || metroRootsEndingWithStimd().length > 0;
+  };
   let cliCheck: { stamp: string; cli?: string } | null = null;
   const ownCli = (): { cli?: string } => {
     const stamp = distStamp();
@@ -1489,7 +1494,7 @@ async function runStimdInner(
   const refuseClient = (socket: Socket, message: Record<string, unknown>) => {
     if (message.kind !== 'desktop') noteClientBuild(message.build, message.version);
     const handover =
-      updatedInPlace?.build === message.build
+      updatedInPlace?.build === message.build && !goneHeld()
         ? {
             handover: true,
             ...(net.running()?.shareOnly
@@ -1539,7 +1544,8 @@ async function runStimdInner(
       !hasActiveCommands() &&
       !pinned() &&
       !net.running()?.shareOnly &&
-      !(buildGone && (netBusy > 0 || net.running()))
+      !(buildGone && netBusy > 0) &&
+      !goneHeld()
     ) {
       relaunchDone = relaunch(updatedInPlace, buildGone ? null : spawnEntry('cli')).catch(relaunchFailed);
     }
