@@ -155,6 +155,17 @@ export function bundleBindFailure(record: NdjsonRecord): string | null {
   }
 }
 
+/**
+ * Whether a crash report or device log record shows UIKit stopping the app at launch because it does not adopt the
+ * UIScene lifecycle, which iOS 27 requires: the trap's frame, or the error UIKit logs from that function.
+ */
+export function noSceneLifecycleTrap(record: Record<string, unknown>): boolean {
+  const frames = Array.isArray(record.stack) ? record.stack.map((frame) => String(frame?.fn ?? '')) : [];
+  return [...frames, String(record.msg ?? ''), String(record.rawReport ?? '')].some((text) =>
+    text.includes('UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption'),
+  );
+}
+
 /** Extracts crash-buffer groups only when their own process header names the target app. */
 export function parseAndroidCrashes(text: string, target: CrashTarget, clockOffsetMs: number): NdjsonRecord[] {
   const entries = text
