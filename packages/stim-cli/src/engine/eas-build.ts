@@ -608,9 +608,11 @@ export async function buildOnEas(
               'eas   waiting for eas build to print the build ID so Stim can cancel it; interrupt again to stop now',
             );
           const stopSubmit = () => {
-            if (submit?.pid === undefined || submit.exitCode !== null || submit.signalCode !== null) return;
+            const child = submit;
+            submit = null;
+            if (child?.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
             try {
-              process.kill(-submit.pid, 'SIGINT');
+              process.kill(-child.pid, 'SIGINT');
             } catch {}
             note(mayExist);
           };
