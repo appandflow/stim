@@ -219,7 +219,9 @@ stim agent-device snapshot
 Runs [agent-device](https://github.com/callstack/agent-device) on this
 workspace's device, so your agent never passes device ids. Stim revives an idle
 workspace first and shows each action to Stim Desktop and phone viewers. The
-arguments are agent-device's own. After `--remote eas`, it drives the recorded
+arguments are agent-device's own. It also drives the page in the owned Chrome
+of `stim web`: with `--platform web`, or without it when the workspace has no
+iOS or Android device. See [Web in an owned Chrome](./web.md#drive-the-page). After `--remote eas`, it drives the recorded
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 

@@ -308,7 +308,11 @@ function reactNativeAndroidArtifact(
           consult: buildPlan.cache.read,
           onDisagreement: (line) => phase('fingerprint', chalk.yellow(line)),
         });
-        if ('uncertain' in computed) return { cacheIneligible: computed.uncertain };
+        if ('uncertain' in computed)
+          return {
+            cacheIneligible: computed.uncertain,
+            ...(computed.stderrTail ? { stderrTail: computed.stderrTail } : {}),
+          };
         lookupFingerprint = storeFingerprint = computed.fingerprint;
         fingerprintCheck = computed.check;
         hash = computed.fingerprint.hash;
