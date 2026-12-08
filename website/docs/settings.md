@@ -227,6 +227,25 @@ never automatic: run `stim engine update` to move to it.
 stim settings set engine.autoUpdate on --scope machine
 ```
 
+A project that pins its `stim` version, for example as a dev dependency behind
+a minimum-age rule, can turn off that check and the update line for everyone
+who checks it out with `updateCheck.disabled` in the repository-root
+`.stim.json`. Any nonempty `STIM_NO_UPDATE_CHECK` also turns it off:
+
+```bash
+stim settings set updateCheck.disabled true --scope committed
+```
+
+While `engine.autoUpdate` is `on` or `auto`, stimd checks for a newer engine
+once a day. `updateCheck.disabled` does not change that check.
+`engine.updateCheckMinutes` (default `1440`, at least `15`) sets how often, for
+example to pick up `next` builds soon after they publish. stimd reads it at
+each tick, so a change needs no restart:
+
+```bash
+stim settings set engine.updateCheckMinutes 30 --scope machine
+```
+
 ### Runaway Apple background services
 
 On macOS, `stim service install --helper` registers an optional root helper in
@@ -288,12 +307,11 @@ These override a setting and win over every layer:
 
 Stim also reads these, which have no setting:
 
-| Variable                | Purpose                                                           |
-| ----------------------- | ----------------------------------------------------------------- |
-| `STIM_HOME`             | Runtime state root, an absolute path. Default: `~/.stim`          |
-| `STIM_METRO_PUBLIC_URL` | Public Metro URL for remote use                                   |
-| `STIM_NO_UPDATE_CHECK`  | Turn off the daily check for a newer Stim release in `stim guide` |
-| `STIM_RUN_ID`           | Id stamped on every log record of one `stim` invocation           |
-| `STIM_TRACE`            | Write the command's timeline to this path as a Chrome trace       |
+| Variable                | Purpose                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| `STIM_HOME`             | Runtime state root, an absolute path. Default: `~/.stim`    |
+| `STIM_METRO_PUBLIC_URL` | Public Metro URL for remote use                             |
+| `STIM_RUN_ID`           | Id stamped on every log record of one `stim` invocation     |
+| `STIM_TRACE`            | Write the command's timeline to this path as a Chrome trace |
 
 For every rule, layer and interaction, run `stim guide settings`.

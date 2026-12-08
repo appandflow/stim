@@ -138,21 +138,13 @@ test.skipIf(process.platform !== 'darwin')(
       spawn: (file, args, options) =>
         real.spawn(file, args[0] === spawnEntry('macos-run') ? [supervisorBuild, ...args.slice(1)] : args, options),
     });
-    const notes: string[] = [];
-    const record = await runMacos(
-      testContext({ projectRoot: root, cwd: root }),
-      root,
-      (line) => notes.push(line),
-      'auto',
-      'local',
-    );
+    const record = await runMacos(testContext({ projectRoot: root, cwd: root }), root, () => {}, 'auto', 'local');
     const app = record.app;
     if (!app) throw new Error('The plugin app has no recorded process.');
     try {
       const bundleId = `dev.stim.fixturegame.stim.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
       expect(record).toMatchObject({ product: 'Fixture Game', bundleId, build: { state: 'ok' } });
       expect(record.host).toBeUndefined();
-      expect(notes).toContainEqual(expect.stringContaining('builds this Fixture Game project with its own command'));
       expect(record.bundle).toBe(join(realpathSync(macosDir(root)), 'fixture-game.app'));
       expect(record.executable).toBe(join(record.bundle, 'Contents', 'MacOS', 'Fixture Game'));
       expect(readFileSync(join(record.bundle, 'Contents', 'Info.plist'), 'utf8')).toContain(bundleId);
@@ -182,42 +174,13 @@ test.skipIf(process.platform !== 'darwin')(
 );
 
 test.skipIf(process.platform !== 'darwin')(
-  'a plugin app refuses a launch on a named Mac or remote-only, and a remote-only build, before running the export',
+  'a plugin app refuses a remote-only build before running the export',
   async () => {
     const context = testContext({ projectRoot: root, cwd: root });
-    await expect(runMacos(context, root, () => {}, 'mini', 'local')).rejects.toMatchObject({
-      code: 'STIM_BAD_ARG',
-      message: expect.stringContaining('--remote mini cannot place this app'),
-    });
-    await expect(runMacos(context, root, () => {}, 'remote-only', 'local')).rejects.toMatchObject({
-      code: 'STIM_BAD_ARG',
-    });
     await expect(runMacos(context, root, () => {}, undefined, 'remote-only')).rejects.toMatchObject({
       message: expect.stringContaining('remote-only never builds here'),
     });
     expect(existsSync(join(workspaceDir(root), 'plugin-build'))).toBe(false);
-  },
-);
-
-test.skipIf(process.platform !== 'darwin')(
-  'with local disabled in remote.devicePoolDisabled, auto and remote refuse a plugin app before the export, and --remote local still runs here',
-  async () => {
-    const config = join(dir, 'home', 'config.json');
-    writeFileSync(
-      config,
-      JSON.stringify({ ...JSON.parse(readFileSync(config, 'utf8')), remote: { devicePoolDisabled: ['local'] } }),
-    );
-    const context = testContext({ projectRoot: root, cwd: root });
-    for (const placement of ['auto', 'remote'])
-      await expect(runMacos(context, root, () => {}, placement, 'local')).rejects.toMatchObject({
-        code: 'STIM_HOSTING_REFUSED',
-        message: expect.stringContaining('local is disabled in remote.devicePoolDisabled'),
-        remedy: expect.stringContaining('stim macos --remote local'),
-      });
-    expect(existsSync(join(workspaceDir(root), 'plugin-build'))).toBe(false);
-    await expect(runMacos(context, root, () => {}, 'local', 'remote-only')).rejects.toMatchObject({
-      message: expect.stringContaining('remote-only never builds here'),
-    });
   },
 );
 

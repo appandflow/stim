@@ -7,7 +7,7 @@ browser, the app already running on this workspace's Stim-owned simulator or
 emulator, or on the physical device it leases. With no booted device it refuses
 with STIM_SHARE_REFUSED; stim ios or stim android boots one.
 
-  stim share ios
+  stim share ios        # or stim share android
 
 prints the share, its link, a generated password and how to stop it:
 
@@ -19,7 +19,7 @@ prints the share, its link, a generated password and how to stop it:
 
 Give the user the URL and the password. --json prints one payload with url,
 auth (generated, set or none), password (only when generated), expiresAt,
-control and the target.
+control, and the platform, slot and physical of the shared device.
 
 Choosing the share (stim share --help lists every flag):
 - Watch only by default. --control lets viewers tap, type and press the
@@ -50,10 +50,11 @@ Leave a share running until the user wants it ended:
 - Viewers see where each other taps, a PIN pad included. Say so when you share
   a device that shows secrets.
 
-A refusal prints its remedy. STIM_SHARE_REFUSED, STIM_SERVER_NOT_RUNNING and
-STIM_DAEMON_UNAVAILABLE name a missing requirement: macOS or Linux, a
-stim-server, and Tailscale Funnel or your own reverse proxy (stim guide share
-needs). Without Tailscale, the machine settings share.exposure proxy,
+A refusal prints its remedy. STIM_SHARE_REFUSED and STIM_SERVER_NOT_RUNNING
+name a missing requirement: macOS or Linux, a stim-server, and Tailscale Funnel
+or your own reverse proxy (stim guide share needs). STIM_DAEMON_UNAVAILABLE
+means a stimd of another Stim build, or one another command started, holds
+this Stim home; its remedy says what to do. Without Tailscale, the machine settings share.exposure proxy,
 share.publicUrl and share.port serve shares through a proxy to
 127.0.0.1:7790 (stim guide share proxy).`,
   sections: {

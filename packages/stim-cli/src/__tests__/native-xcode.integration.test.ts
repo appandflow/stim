@@ -24,7 +24,7 @@ import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-
 import { projectRegistry } from '../integrations/projects.ts';
 import { selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
 import { nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
-import { nativeXcodeDoctor, nativeXcodeIosProject } from '../integrations/native-xcode-ios.ts';
+import { nativeXcodeDoctor, nativeXcodeIosProject, xcodeToolchain } from '../integrations/native-xcode-ios.ts';
 import { IosRecipeRefusal, type IosArtifactContext } from '../integrations/ios-project.ts';
 import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
 import { makeExecutor } from './_factories.ts';
@@ -632,19 +632,17 @@ test.each(['identity', 'validate', 'api-plan'] as const)(
       setExecutor(makeExecutor({ runFileAsync: async () => 'Tool identity' }));
       await recipe.identity();
     }
-    let child: ChildProcess | undefined;
-    let probes = 0;
+    const children: ChildProcess[] = [];
     setExecutor(
       makeExecutor({
         runFileAsync: (file, _args, options) => {
           if (file === 'git') return Promise.reject(new Error('Fixture is not a Git checkout.'));
-          probes++;
           return executor.runFileAsync(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {
             ...options,
             onSpawn(spawned) {
-              child = spawned;
+              children.push(spawned);
               options.onSpawn?.(spawned);
-              setTimeout(() => controller.abort(reason), 10);
+              if (children.length === 5) setTimeout(() => controller.abort(reason), 10);
             },
           });
         },
@@ -660,10 +658,35 @@ test.each(['identity', 'validate', 'api-plan'] as const)(
     );
     const actual = method === 'api-plan' && failure instanceof Error && 'code' in failure ? failure.code : failure;
     expect(actual).toBe(method === 'api-plan' ? 'STIM_CANCELLED' : reason);
-    expect(child?.signalCode).toBe('SIGKILL');
-    expect(probes).toBe(1);
+    expect(children).toHaveLength(5);
+    expect(children.map((child) => child.signalCode)).toEqual(Array(5).fill('SIGKILL'));
   },
 );
+
+test('a failed toolchain probe reports the first failing probe in order once every probe has exited', async () => {
+  const executor = getExecutor();
+  const children: ChildProcess[] = [];
+  setExecutor(
+    makeExecutor({
+      runFileAsync: (file, args, options) => {
+        if (file === 'xcrun')
+          return new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`no ${args[0]}`)), args[0] === 'swift' ? 100 : 0),
+          );
+        return executor.runFileAsync(process.execPath, ['-e', 'setTimeout(() => console.log("Tool identity"), 300)'], {
+          ...options,
+          onSpawn(spawned) {
+            children.push(spawned);
+            options.onSpawn?.(spawned);
+          },
+        });
+      },
+    }),
+  );
+  await expect(xcodeToolchain('iphonesimulator', testContext({ cwd: root }))).rejects.toThrow('no swift');
+  expect(children).toHaveLength(3);
+  expect(children.map((child) => child.exitCode)).toEqual([0, 0, 0]);
+});
 
 test('an idle native iOS build checks peers before taking a compile slot, then stores and reports the reused artifact', async () => {
   writeNativeXcodeProject(root);

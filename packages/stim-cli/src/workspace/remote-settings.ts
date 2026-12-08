@@ -169,7 +169,7 @@ export async function writeRemoteSetting(
   switch (outcome.state) {
     case 'approved':
       if (outcome.credential.serverKey)
-        return written(machine, version, await io.write(target, outcome.credential.serverKey, params));
+        return written(machine, await io.write(target, outcome.credential.serverKey, params));
       break;
     case 'pending':
       throw refuse(
@@ -199,11 +199,8 @@ export async function writeRemoteSetting(
   );
 }
 
-function written(machine: string, version: string, reply: Reply): SettingWriteResult {
-  if ('error' in reply) {
-    if (reply.error.code === 'unknown-method') throw outdated(machine, version);
-    throw refuse(`${machine} refused the settings write: ${reply.error.message}`, null);
-  }
+function written(machine: string, reply: Reply): SettingWriteResult {
+  if ('error' in reply) throw refuse(`${machine} refused the settings write: ${reply.error.message}`, null);
   const { result } = reply;
   if (!isRpcResult('settings.write', result))
     throw refuse(`${machine} answered the settings write with a reply this Stim does not read.`, null);

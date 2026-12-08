@@ -172,6 +172,43 @@ test('guideStatus in a linked worktree keeps its own older-major doctor run as a
   expect(status).toContain('doctor last ran with stim 1.40.0');
 });
 
+test.each<[string, unknown, string | undefined, boolean]>([
+  ['the committed setting', true, undefined, false],
+  ['STIM_NO_UPDATE_CHECK=1', undefined, '1', false],
+  ['STIM_NO_UPDATE_CHECK=0, which any value turns off', undefined, '0', false],
+  ['a committed false', false, undefined, true],
+])('guideStatus honors updateCheck.disabled from %s', async (_name, committed, variable, checks) => {
+  const root = appRoot();
+  upsertProject(root, { doctorRuns: { ios: run('1.4.0'), android: run('1.4.0') } });
+  if (committed !== undefined)
+    writeFileSync(join(root, '.stim.json'), JSON.stringify({ updateCheck: { disabled: committed } }));
+  if (variable !== undefined) process.env.STIM_NO_UPDATE_CHECK = variable;
+  const registry = fakeFetch('1.5.0');
+  const status = await guideStatus({ projectRoot: root, running: '1.4.0', now: NOW, fetch: registry.fetch });
+  expect(registry.calls.length > 0).toBe(checks);
+  expect(status?.includes('stim 1.5.0 is available') ?? false).toBe(checks);
+});
+
+test('guideStatus in a nested app honors updateCheck.disabled in the repository root .stim.json', async () => {
+  const app = linkedWorktreeApp();
+  writeFileSync(join(home, 'feature', '.stim.json'), JSON.stringify({ updateCheck: { disabled: true } }));
+  upsertProject(app.worktree, { doctorRuns: { ios: run('1.4.0'), android: run('1.4.0') } });
+  const registry = fakeFetch('1.5.0');
+  expect(await guideStatus({ projectRoot: app.worktree, running: '1.4.0', now: NOW, fetch: registry.fetch })).toBe(
+    null,
+  );
+  expect(registry.calls).toEqual([]);
+});
+
+test('guideStatus honors a committed updateCheck.disabled when the machine config does not parse', async () => {
+  const root = appRoot();
+  writeFileSync(join(root, '.stim.json'), JSON.stringify({ updateCheck: { disabled: true } }));
+  writeFileSync(join(home, 'config.json'), '{not json');
+  const registry = fakeFetch('1.5.0');
+  await guideStatus({ projectRoot: root, running: '1.4.0', now: NOW, fetch: registry.fetch });
+  expect(registry.calls).toEqual([]);
+});
+
 test('checkForUpdate treats an error status or a body without a version as no answer', async () => {
   for (const response of [
     { ok: false, json: async () => ({ version: '9.0.0' }) },
@@ -228,6 +265,45 @@ test.each<[string, string, unknown, RegExp, boolean]>([
     expect(status).not.toContain('stim settings set');
   },
 );
+
+test('an engine pinned to a checkout by stim engine use gets one pin line instead of the npm update hint, without the update command when update checks are off', async () => {
+  mkdirSync(join(home, 'engine'));
+  const pinReason = 'set by stim engine use /src/stim/packages/stim-cli';
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({ format: 1, version: '2.4.0', dir: 'aaaaaaaaaaaa', pinned: true, pinReason }),
+  );
+  const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
+  expect(status).toContain(`The engine is pinned at 2.4.0 (${pinReason}); stim engine update resumes latest updates.`);
+  expect(status).not.toContain('is available');
+
+  const quiet = await guideStatus({
+    projectRoot: null,
+    running: '2.4.0',
+    now: NOW,
+    fetch: fakeFetch('2.5.0').fetch,
+    env: { ...process.env, STIM_NO_UPDATE_CHECK: '1' },
+  });
+  expect(quiet).toContain(`The engine is pinned at 2.4.0 (${pinReason}).`);
+  expect(quiet).not.toContain('stim engine update');
+});
+
+test('an engine pinned to a version by stim engine use keeps the npm update hint', async () => {
+  mkdirSync(join(home, 'engine'));
+  writeFileSync(
+    join(home, 'engine', 'current.json'),
+    JSON.stringify({
+      format: 1,
+      version: '2.4.0',
+      dir: 'aaaaaaaaaaaa',
+      pinned: true,
+      pinReason: 'set by stim engine use 2.4.0',
+    }),
+  );
+  const status = await guideStatus({ projectRoot: null, running: '2.4.0', now: NOW, fetch: fakeFetch('2.5.0').fetch });
+  expect(status).toContain('stim 2.5.0 is available on public npm');
+  expect(status).not.toContain('The engine is pinned');
+});
 
 test('a next engine discovers and caches a same-major release for offline engine status', async () => {
   const running = '2.2.0-rc.1';

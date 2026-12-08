@@ -248,6 +248,7 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'metro.publicUrl': { valid: 'https://metro.example', invalid: false, expected: 'a string' },
   'metro.port': { valid: 25062, invalid: '25062', expected: 'a whole number from 1024 through 65535' },
   'web.url': { valid: 'http://localhost:{port:web}/', invalid: 8080, expected: 'a string' },
+  'updateCheck.disabled': { valid: true, invalid: 'yes', expected: 'true or false' },
   'web.ignoreCertificateErrors': { valid: true, invalid: 'yes', expected: 'true or false' },
   'web.viewport': { valid: 'phone', invalid: 'tablet', expected: 'one of: desktop, phone' },
   'metro.warmupUrl': { valid: {}, invalid: '/index.bundle', expected: 'an object' },

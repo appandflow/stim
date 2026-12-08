@@ -20,6 +20,7 @@ import { findCommandWorkspaceAsync } from './project.ts';
 import {
   readCommittedSettings,
   removedMachineSettings,
+  settingsGuide,
   unknownMachineEntries,
   unknownSettingKeys,
 } from './settings.ts';
@@ -146,6 +147,7 @@ export function settingExample(setting: SettingDefinition): string {
 }
 
 function envSettingValue(setting: SettingDefinition, raw: string): unknown {
+  if (setting.envPresence) return true;
   const value = coerceSettingText(setting, raw);
   const error = settingValueError(setting, value);
   if (error) {
@@ -181,7 +183,7 @@ export function configSettingRefusal(key: string, value: unknown): SettingsRefus
   return new SettingsRefusal(
     'STIM_BAD_ARG',
     `Invalid ${key} setting ${JSON.stringify(value)}. Expected ${error}.`,
-    `Replace it with \`stim settings set ${key} <value>\`; \`stim guide settings\` lists the values it takes.`,
+    `Replace it with \`stim settings set ${key} <value>\`; \`${settingsGuide(key)}\` lists the values it takes.`,
   );
 }
 
