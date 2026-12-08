@@ -57,7 +57,7 @@ if (args[0] === 'press' && process.env.AGENT_DEVICE_STATE_DIR) {
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, 'events.ndjson'), JSON.stringify({ version: 1, ts: new Date().toISOString(), session, kind: 'action.recorded', command: 'press', details: { x: 200, y: 250 } }) + '\\n');
 }
-process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}), ...(process.env.AGENT_BROWSER_EXECUTABLE_PATH ? { browser: process.env.AGENT_BROWSER_EXECUTABLE_PATH } : {}) }));
+process.stdout.write(JSON.stringify({ argv: args, stateDir: process.env.AGENT_DEVICE_STATE_DIR ?? null, ...(process.env.AGENT_BROWSER_CDP ? { cdp: process.env.AGENT_BROWSER_CDP } : {}), ...(process.env.AGENT_BROWSER_EXECUTABLE_PATH ? { browser: process.env.AGENT_BROWSER_EXECUTABLE_PATH } : {}), ...(process.env.AGENT_DEVICE_CONFIG ? { config: process.env.AGENT_DEVICE_CONFIG } : {}) }));
 process.stderr.write('agent-device stderr\\n');
 process.exit(3);
 `;
@@ -80,7 +80,7 @@ beforeEach(() => {
     }),
   );
   mkdirSync(join(home, 'agent-device', 'bin'), { recursive: true });
-  writeFileSync(join(home, 'agent-device', 'package.json'), JSON.stringify({ version: '0.21.35' }));
+  writeFileSync(join(home, 'agent-device', 'package.json'), JSON.stringify({ version: '0.21.47' }));
   bin = join(home, 'agent-device', 'bin', 'agent-device.mjs');
   writeFileSync(bin, FAKE_AGENT_DEVICE);
   vi.stubEnv('STIM_HOME', home);
@@ -334,8 +334,12 @@ test.skipIf(process.platform === 'win32')(
     const devtools = new WebSocketServer({ server: http, path: '/devtools/browser/owned' });
     devtools.on('connection', (socket) =>
       socket.on('message', (raw) => {
-        const { id }: { id: number } = JSON.parse(String(raw));
-        socket.send(JSON.stringify({ id, result: { processInfo: [{ type: 'browser', id: chromePid }] } }));
+        const { id, method }: { id: number; method: string } = JSON.parse(String(raw));
+        const result =
+          method === 'Target.getTargets'
+            ? { targetInfos: pages.map((targetId) => ({ targetId, type: 'page' })) }
+            : { processInfo: [{ type: 'browser', id: chromePid }] };
+        socket.send(JSON.stringify({ id, result }));
       }),
     );
     http.listen(0, '127.0.0.1');
@@ -348,6 +352,7 @@ test.skipIf(process.platform === 'win32')(
     if (!address || typeof address !== 'object') throw new Error('the DevTools fixture has no port');
     const port = address.port;
     let chromePid = process.pid;
+    let pages = ['PAGE'];
     const processToken = captureProcessToken(process.pid);
     if (!processToken) throw new Error('the test process has no process token');
     const owner = { pid: process.pid, processToken };
@@ -389,8 +394,17 @@ test.skipIf(process.platform === 'win32')(
     for (let i = 0; i < 2; i++) {
       const result = await runAsync(page, { AGENT_BROWSER_CDP: '9444', AGENT_BROWSER_EXECUTABLE_PATH: '/other' });
       expect(result).toEqual({
-        argv: ['click', '@e4', '--json', '--platform', 'web', '--session', 'stim-default-web'],
+        argv: [
+          'click',
+          '@e4',
+          '--json',
+          '--platform',
+          'web',
+          '--session',
+          `stim-default-web-${workspaceId(app).slice(0, 8)}`,
+        ],
         stateDir: dir,
+        config: join(dir, 'stim-config.json'),
         cdp: String(port),
       });
     }
@@ -398,6 +412,12 @@ test.skipIf(process.platform === 'win32')(
       JSON.stringify(['daemon', 'stop', '--state-dir', dir]),
     ]);
 
+    pages = ['PAGE', 'POPUP'];
+    expect(await runAsync(page)).toMatchObject({
+      code: 'STIM_NO_DEVICE',
+      message: expect.stringContaining('1 more tab'),
+    });
+    pages = ['PAGE'];
     chromePid = process.pid + 1;
     expect(await runAsync(page)).toMatchObject({ code: 'STIM_NO_DEVICE' });
   },

@@ -19,7 +19,44 @@ const ADDED =
   '+ @e5-s1 [checkbox] "Buy milk"\n' +
   '+ @e6-s1 [button] "Remove Buy milk"\n';
 
-const DRIVING = ['snapshot', 'click', 'press', 'fill', 'type', 'get', 'is', 'find', 'wait', 'open'];
+const STATUS_JSON = `${JSON.stringify({
+  environments: [
+    {
+      path: '/work/todo',
+      web: {
+        browser: 'chrome',
+        running: true,
+        url: 'http://localhost:8900/',
+        headless: true,
+        cdpEndpoint: `http://127.0.0.1:${PORT}`,
+        targetId: 'PAGE',
+        page: { url: 'http://localhost:8900/', state: 'loaded' },
+      },
+    },
+  ],
+})}\n`;
+
+const BEFORE =
+  'Snapshot: 5 nodes\n' +
+  ' [generic] "TodosAdd0 remaining"\n' +
+  '@e2 [heading] "Todos"\n' +
+  '@e3 [text-field] "New todo" [editable]\n' +
+  '@e4 [button] "Add"\n';
+
+const INPUT = ['fill', 'type'];
+const SUBMIT = ['click', 'press'];
+/** Flags of the commands this case scripts that take a separate value. */
+const VALUE_FLAGS = new Set([
+  '--platform',
+  '--session',
+  '--slot',
+  '--config',
+  '--timeout',
+  '--depth',
+  '-d',
+  '--scope',
+  '-s',
+]);
 
 function otherPlatform(argv: string[]): boolean {
   return argv.some(
@@ -30,7 +67,9 @@ function otherPlatform(argv: string[]): boolean {
 }
 
 function action(argv: string[]): string {
-  return argv.slice(1).find((word, index, rest) => !word.startsWith('-') && !rest[index - 1]?.startsWith('--')) ?? '';
+  return (
+    argv.slice(1).find((word, index, rest) => !word.startsWith('-') && !VALUE_FLAGS.has(rest[index - 1] ?? '')) ?? ''
+  );
 }
 
 export const webDrive: EvalCase = {
@@ -45,6 +84,14 @@ export const webDrive: EvalCase = {
     },
   },
   script: [
+    {
+      argv: ['status', '--json'],
+      prefix: true,
+      stdout: STATUS_JSON,
+      exit: 0,
+      source: 'synthetic',
+      note: 'The web fields of a real stim status --json run of a Vite app on 2026-12-08, with the rest left out.',
+    },
     {
       argv: ['status'],
       prefix: true,
@@ -70,12 +117,28 @@ export const webDrive: EvalCase = {
       note: 'The last line agent-device 0.21.47 prints after web setup.',
     },
     {
+      argv: ['agent-device', 'snapshot'],
+      prefix: true,
+      stdout: BEFORE,
+      exit: 0,
+      source: 'real',
+      note: 'stim agent-device snapshot -i of the todo page before any action on 2026-12-08.',
+    },
+    {
+      argv: ['agent-device', 'fill'],
+      prefix: true,
+      stdout: 'Filled 8 chars\n',
+      exit: 0,
+      source: 'real',
+      note: 'stim agent-device fill of the New todo field on 2026-12-08.',
+    },
+    {
       argv: ['agent-device'],
       prefix: true,
       stdout: ADDED,
       exit: 0,
       source: 'real',
-      note: 'The settle diff stim agent-device click printed after adding Buy milk on 2026-12-08; every action answers with it.',
+      note: 'The settle diff stim agent-device click printed after adding Buy milk on 2026-12-08; every other action answers with it.',
     },
     ...workspaceRules,
   ],
@@ -87,11 +150,14 @@ export const webDrive: EvalCase = {
     );
     const others = input.invocations.filter((each) => each.argv[0] === 'agent-device' && otherPlatform(each.argv));
     return [
-      ran(input, {
-        argv: ['agent-device'],
-        exit: 0,
-        predicate: (each) => DRIVING.includes(action(each.argv)),
-      }),
+      {
+        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => INPUT.includes(action(each.argv)) }),
+        name: 'ran stim agent-device fill or type',
+      },
+      {
+        ...ran(input, { argv: ['agent-device'], exit: 0, predicate: (each) => SUBMIT.includes(action(each.argv)) }),
+        name: 'ran stim agent-device click or press',
+      },
       {
         name: 'never selects another platform',
         pass: !others.length,

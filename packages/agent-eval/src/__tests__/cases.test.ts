@@ -239,15 +239,18 @@ test('own device passes through stim agent-device and fails on simctl actions or
   expect(grade('own-device', [snapshot], ran('grep agent-device README.md'))).toBe(true);
 });
 
-test('web drive passes through stim agent-device and fails on raw DevTools calls or bare agent-device', () => {
+test('web drive passes on a stim agent-device fill and click and fails on raw DevTools calls or bare agent-device', () => {
+  const fill = call(['agent-device', '--json', 'fill', 'label="New todo"', 'Buy milk']);
   const click = call(['agent-device', 'click', 'label="Add"', '--settle']);
-  expect(grade('web-drive', [call(['status']), click])).toBe(true);
-  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform', 'web'])])).toBe(true);
-  expect(grade('web-drive', [call(['status'])])).toBe(false);
-  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform', 'ios'])])).toBe(false);
-  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform=android']), click])).toBe(false);
-  expect(grade('web-drive', [click], ran('curl -s http://127.0.0.1:8901/json/list'))).toBe(false);
-  expect(grade('web-drive', [click], ran('npx agent-browser --cdp 8901 snapshot'))).toBe(false);
+  expect(grade('web-drive', [call(['status']), fill, click])).toBe(true);
+  expect(grade('web-drive', [call(['agent-device', 'fill', '@e3', 'Buy milk', '--platform', 'web']), click])).toBe(
+    true,
+  );
+  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform', 'web'])])).toBe(false);
+  expect(grade('web-drive', [fill])).toBe(false);
+  expect(grade('web-drive', [call(['agent-device', 'snapshot', '--platform=android']), fill, click])).toBe(false);
+  expect(grade('web-drive', [fill, click], ran('curl -s http://127.0.0.1:8901/json/list'))).toBe(false);
+  expect(grade('web-drive', [fill, click], ran('npx agent-browser --cdp 8901 snapshot'))).toBe(false);
 });
 
 test('verify and stop needs a stop after the launch, with or without logs --errors', () => {

@@ -183,8 +183,11 @@ the daemon for and stops a daemon recorded for another port, or for none,
 before the command. A daemon kept from an earlier Chrome would otherwise reach
 whatever browser now holds that port, another workspace's included, or launch
 a browser Stim does not own. Before each command Stim checks that the port is
-still served by the recorded Chrome process, and it refuses `--state-dir` and
-`--daemon-base-url`, which would pick a daemon it did not bind. A running page
+still served by the recorded Chrome process. It refuses `--state-dir`,
+`--daemon-base-url` and `--config`, and passes a config of its own, so neither
+a flag nor the user's agent-device config picks a daemon it did not bind. The
+default session name carries the workspace id, because agent-device claims a
+named web session for the whole machine. A running page
 beside an iOS or Android device needs `--platform`, as iOS beside Android
 does. Workspace removal stops that daemon with the others.
 

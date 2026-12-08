@@ -147,7 +147,15 @@ describe('planAgentDevice', () => {
   test('drives the owned Chrome page when asked for web or when it is the only target, refusing a running page beside a native device without --platform', () => {
     const page: WorkspaceDevice = { platform: 'web', slot: 'default', kind: 'owned', id: 'PAGE', name: null };
     expect(args([page], ['click', '@e4', '--settle'])).toEqual({
-      args: ['click', '@e4', '--settle', '--platform', 'web', '--session', 'stim-default-web'],
+      args: [
+        'click',
+        '@e4',
+        '--settle',
+        '--platform',
+        'web',
+        '--session',
+        `stim-default-web-${workspaceId('/work/app').slice(0, 8)}`,
+      ],
       session: null,
     });
     expect(planAgentDevice([sim, page], ['snapshot'])).toMatchObject({
@@ -160,6 +168,9 @@ describe('planAgentDevice', () => {
     });
     expect(args([page], ['snapshot', '--state-dir', '/elsewhere'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG', remedy: 'Leave out --state-dir.' },
+    });
+    expect(args([page], ['snapshot', '--config=/elsewhere.json'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG', remedy: 'Leave out --config.' },
     });
     expect(args([{ ...page, id: null }], ['snapshot'])).toMatchObject({
       refusal: { code: 'STIM_NO_DEVICE', remedy: 'Run `stim web` to open the page in it.' },
