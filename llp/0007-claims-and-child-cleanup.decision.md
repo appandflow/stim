@@ -87,21 +87,30 @@ that the list does not name:
 - while a child that shares the owner's process group runs, and until the fence
   finishes once one has run, since its descendants cannot be told apart from
   the owner's;
-- while the process group of a child whose identity could not be captured is
-  alive, for example one that exited before Stim read it;
-- for activity followed without a process record (`trackClaimActivity`, the
-  warm installer);
+- after a child whose identity could not be captured, for example one that
+  exited before Stim read it, until the fence finishes, unless that child led
+  its own process group and the group is gone when the child settles;
+- after activity followed without a process record (`trackClaimActivity`, the
+  warm installer), until the fence finishes;
+- when a claim joins a fence that already ran a child it cannot name: the
+  joining claim takes the list of the fence it joins, and stays bare when any
+  peer still counts an unidentified child;
 - when the fence has started no child yet;
 - after a child's cleanup could not be verified, or the fence failed, except
   that a fence whose only unverified child is one identified report child
   records that child alone, as before;
 - for the fingerprint child, whose evaluators run in process groups the list
   cannot name (`keepFencesPending`);
+- for a managed compiler (`spawnManagedCapture`), since its daemons, such as
+  the Gradle daemon, run outside its process group;
 - on Windows, which has no process groups: a listed child there would free the
   claim when it exits, before its descendants do.
 
 A bare marker keeps the rule above: it is never recovered within one boot. A
-listed marker still counts as pending for the reboot rule, so it reads as free
+listed marker is judged only when the owner's token records this boot and
+this PID namespace, since a pid from another Linux PID namespace names a
+different process here; otherwise it stays unresolved. A listed marker still
+counts as pending for the reboot rule, so it reads as free
 once its owner's token records an earlier boot. A reader that predates the
 list sees `"record": null` and refuses as before.
 

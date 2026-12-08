@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ambientEnv, ambientContext, type StimContext } from '@stim-cli/core';
-import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
+import { fenceDeclaredSpawns, keepFencesPending, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
 import { groupExitBudgetMs, waitForGroupExit } from './process-group-exit.ts';
@@ -624,6 +624,8 @@ export async function spawnManagedCapture(
   void settled.catch(() => {});
   let child: ChildProcess;
   try {
+    // @ref LLP 0007#a-fence-records-every-child-it-starts -- a compiler's daemons run outside its process group
+    if (fence) keepFencesPending(fence.claims);
     child = spawnDeclared(
       context,
       () => (contained ? spawnReportJob(file, args, childOpts) : spawn(file, args, childOpts)),

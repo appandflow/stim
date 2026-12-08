@@ -108,8 +108,8 @@ function followChild(claim: ClaimHandle, settled: Promise<void>): void {
     if (fences.get(claimKey(peer.claim)) !== peer || peer.children.has(settled)) continue;
     peer.children.add(settled);
     const record = childRecords.get(settled);
-    if (record) peer.records.push(record);
-    else peer.unrecorded++;
+    if (!record) peer.unrecorded++;
+    else if (!peer.records.includes(record)) peer.records.push(record);
     if (!peer.failure) {
       try {
         recordFence(peer);
@@ -226,17 +226,20 @@ export function fenceDeclaredSpawns(context: StimContext): {
       states.push(state);
     }
     const peers = new Set(states.flatMap((state) => [...state.peers]));
-    const held = [...peers].some((state) => state.held);
+    const grew = [...peers].some((state) => state.peers.size !== peers.size);
+    const records = [...new Set([...peers].flatMap((state) => state.records))];
+    const held = [...peers].some((state) => state.held || (grew && state.unrecorded > 0));
     for (const state of peers) {
       state.peers = peers;
       state.held ||= held;
+      if (grew) state.records = [...records];
     }
     const children = new Set(
       [...peers].flatMap((state) =>
         Array.from(state.children).concat(Array.from(declaredChildren.get(claimKey(state.claim)) ?? [])),
       ),
     );
-    if (children.size) {
+    if (children.size || grew) {
       const unfailed = [...peers].filter((state) => !state.failure);
       for (const state of unfailed) markClaimChildPending(state.claim);
       for (const child of children) followChild(states[0]!.claim, child);

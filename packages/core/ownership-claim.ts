@@ -17,8 +17,10 @@ import { debuglog } from 'node:util';
 import { quotedPath } from './quoted-path.ts';
 import {
   captureProcessIdentity,
+  captureProcessToken,
   fromEarlierBoot,
   inspectProcessIdentity,
+  processTokenBootId,
   type ProcessRecord,
 } from './process-identity.ts';
 
@@ -400,13 +402,19 @@ function recordedChildLiveness(child: ClaimOwner): Liveness {
   return 'unknown';
 }
 
-function childLiveness(claimPath: string): Liveness | 'none' {
+/** Whether `owner` ran in this boot and, on Linux, this PID namespace, where a missing pid means a gone process. */
+function sameBootAndPidNamespace(owner: ClaimOwner): boolean {
+  const recorded = processTokenBootId(owner.processToken);
+  return recorded !== null && recorded === processTokenBootId(captureProcessToken(process.pid));
+}
+
+function childLiveness(claimPath: string, owner: ClaimOwner): Liveness | 'none' {
   const child = readChild(claimPath);
   if (child === null) return 'none';
   if (child instanceof Unreadable) return 'unknown';
   if (child.record) return recordedChildLiveness(child.record);
   // @ref LLP 0007#a-fence-records-every-child-it-starts -- a pending marker that lists its children is as dead as they are
-  if (!child.children) return 'unknown';
+  if (!child.children || !sameBootAndPidNamespace(owner)) return 'unknown';
   const each = child.children.map(recordedChildLiveness);
   return each.includes('live') ? 'live' : each.includes('unknown') ? 'unknown' : 'dead';
 }
@@ -417,7 +425,7 @@ export function claimLiveness(holder: ClaimHolder): Liveness {
   if (status === 'unknown') return 'unknown';
   // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- no process outlives a reboot
   if (holder.childPending && fromEarlierBoot(holder.owner)) return 'dead';
-  const child = childLiveness(holder.path);
+  const child = childLiveness(holder.path, holder.owner);
   return child === 'none' ? 'dead' : child;
 }
 

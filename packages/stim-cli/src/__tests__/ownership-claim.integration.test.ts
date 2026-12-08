@@ -216,6 +216,17 @@ describe('refusing instead of guessing', () => {
     },
   );
 
+  test.skipIf(process.platform !== 'linux')(
+    'a listed child marker from another PID namespace of this boot refuses',
+    () => {
+      plantClaim(root, 'exclusive', otherPidNamespaceClaimOwner(), {
+        claimId: 'listed',
+        child: { record: null, children: [goneClaimOwner()] },
+      });
+      expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toContain('listed.claim');
+    },
+  );
+
   test.skipIf(!bootIdReadable)('an earlier boot does not release a child marker that is not an explicit null', () => {
     plantClaim(root, 'exclusive', earlierBootClaimOwner(), { claimId: 'garbled', child: { record: { pid: 1 } } });
     expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toContain('garbled.claim');

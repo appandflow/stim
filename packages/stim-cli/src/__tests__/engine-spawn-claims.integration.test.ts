@@ -132,6 +132,30 @@ describe.skipIf(process.platform === 'win32')(
       expect(readClaimSet(root).unresolved.length).toBe(1);
     });
 
+    test('a claim that joins the fence later stays unresolved for a child the fence ran before it joined', async () => {
+      await runOwner([
+        ...fencedOwner,
+        'await once(spawnDeclared(context, () => spawn(process.execPath, ["-e", ""], { stdio: "ignore" })), "exit");',
+        'declareSpawnsOn(context, tryAcquireClaim({ root: `${root}-joined`, mode: "exclusive" }).acquired);',
+        'fenceDeclaredSpawns(context);',
+        'await once(start(context, runsPastCapture), "exit");',
+        die,
+      ]);
+      expect(readClaimSet(`${root}-joined`).unresolved.length).toBe(1);
+    });
+
+    test('stays unresolved after a managed compiler exited, since its daemons leave its group', async () => {
+      await runOwner([
+        `const { spawnManagedCapture } = await import(${JSON.stringify(url('../exec.ts'))});`,
+        'const context = { signal: new AbortController().signal, env: process.env };',
+        'declareSpawnsOn(context, tryAcquireClaim({ root, mode: "exclusive" }).acquired);',
+        'const { child } = await spawnManagedCapture(context, process.execPath, ["-e", runsPastCapture], { stdio: ["ignore", "pipe", "pipe"] });',
+        'await once(child, "exit");',
+        die,
+      ]);
+      expect(readClaimSet(root).unresolved.length).toBe(1);
+    });
+
     test('stays unresolved when it died before recording any child', async () => {
       await runOwner([...fencedOwner, die]);
       const survey = readClaimSet(root);
