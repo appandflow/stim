@@ -37,8 +37,8 @@ NitroUI package the build compiles, the Bun version, the SDK version,
 the Swift package pins of
 `ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`:
 each package and the version or revision it resolved to, not the rest of the
-file, whose `originHash` differs in each checkout, plus the other shared
-workspace files such as the SwiftPM registry configuration. A Debug app
+file, whose `originHash` differs in each checkout, plus the SwiftPM
+registry and mirror configuration files next to it. A Debug app
 reads SVGs only from its own resources, and the bundler packages only the
 ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
 into a temporary folder to find them. A JavaScript change that renders no new

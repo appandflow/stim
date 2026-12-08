@@ -415,23 +415,20 @@ function swiftPins(project: string): unknown[] | null | { ineligible: string } {
 }
 
 /**
- * A digest of each file of the project's shared workspace other than `Package.resolved`, by path, such as the SwiftPM
- * registry and mirror configuration, which can change what a pin resolves to.
+ * A digest of each file of the SwiftPM configuration in the project's shared workspace, by name, such as the registry
+ * and mirror files, which can change what a pin resolves to. Xcode's own workspace files are left out: opening the
+ * project in Xcode writes them, and they do not change the build.
  */
-function workspaceFiles(workspace: string): Record<string, string> {
+function swiftConfiguration(workspace: string): Record<string, string> {
+  const dir = join(workspace, 'xcshareddata', 'swiftpm', 'configuration');
   const files: Record<string, string> = {};
-  const walk = (dir: string) => {
-    for (const entry of existsSync(dir) ? readdirSync(dir) : []) {
-      const path = join(dir, entry);
-      const name = relative(workspace, path).split(sep).join('/');
-      if (IGNORED_OUTPUTS.has(entry) || name === 'xcshareddata/swiftpm/Package.resolved') continue;
-      const stat = statSync(path, { throwIfNoEntry: false });
-      if (stat?.isDirectory()) walk(path);
-      else files[name] = stat?.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'unreadable';
-    }
-  };
-  walk(workspace);
-  return Object.fromEntries(Object.entries(files).toSorted(([a], [b]) => a.localeCompare(b)));
+  for (const entry of existsSync(dir) ? readdirSync(dir).toSorted() : []) {
+    if (IGNORED_OUTPUTS.has(entry)) continue;
+    const path = join(dir, entry);
+    const stat = statSync(path, { throwIfNoEntry: false });
+    files[entry] = stat?.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'unreadable';
+  }
+  return files;
 }
 
 /**
@@ -605,7 +602,7 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
       if (pins !== null && !Array.isArray(pins)) return pins;
       return cachePlan(host, root, 'ios', nativeFolder(root, dirname(project)), env, {
         excluded: [nativeFolder(root, join(project, 'project.xcworkspace'))],
-        parameters: { swiftPins: pins, workspaceFiles: workspaceFiles(join(project, 'project.xcworkspace')) },
+        parameters: { swiftPins: pins, swiftConfiguration: swiftConfiguration(join(project, 'project.xcworkspace')) },
       });
     },
     async build({ root, configuration, simulator, arch, env }) {

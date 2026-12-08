@@ -507,7 +507,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
         sdkVersion: '0.3.0',
         svgs: ['nitro_image_a.svg', 'nitro_image_b.svg'],
         swiftPins: null,
-        workspaceFiles: {},
+        swiftConfiguration: {},
       },
       environment: [],
       relocatable: true,
@@ -673,7 +673,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       expect(await iosPlan()).not.toEqual(first);
     });
 
-    test('keys the other shared workspace files, such as the registry a pin resolves from', async () => {
+    test('keys the SwiftPM configuration a pin resolves from, not the files Xcode writes', async () => {
       resolved({ originHash: 'checkout-a', version: '1.1.0' });
       const first = await iosPlan();
       const configuration = join(
@@ -694,6 +694,7 @@ describe.skipIf(process.platform === 'win32')('the NitroUI cache plan', () => {
       const third = await iosPlan();
       expect(third).not.toEqual(second);
       writeFileSync(join(configuration, '.DS_Store'), 'finder');
+      writeFileSync(join(configuration, '..', '..', 'IDEWorkspaceChecks.plist'), 'xcode');
       expect(await iosPlan()).toEqual(third);
       writeFileSync(join(root, 'mirrors.json'), '{"object":[]}');
       symlinkSync(join(root, 'mirrors.json'), join(configuration, 'mirrors.json'));
