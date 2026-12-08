@@ -37,7 +37,13 @@ import { createGzip } from 'node:zlib';
 
 import { buildIos, buildAndroid, gradlewPath } from '../../integrations/react-native-build.ts';
 import { clearCorruptCompilationCache, COMPILATION_CACHE_CORRUPT } from '../../cache/compilation-cache-corruption.ts';
-import { readPodState, podsAreStale, runPodInstall } from '../../engine/deps.ts';
+import {
+  podsAreStale,
+  podsAutolinkingChanged,
+  readPodState,
+  recordPodsAutolinking,
+  runPodInstall,
+} from '../../engine/deps.ts';
 import { planPrebuild, prebuildPlanRefusal, recordPrebuild, runPrebuild } from '../../engine/prebuild.ts';
 import type { CcacheActivity, CompilationCacheActivity } from '../../engine/build-facts.ts';
 import { CCACHE_UNAVAILABLE, resolveCcache } from '../../engine/ccache.ts';
@@ -1041,7 +1047,11 @@ async function prepareReplayNative(
   if (platform === 'ios') {
     useXcodeNode(iosProject.dir);
     const podState = readPodState(root, iosProject.dir);
-    const pods = podAction(podState, podsAreStale(podState.lockText, podState.manifestText, podState.dir));
+    const pods = podAction(
+      podState,
+      podsAreStale(podState.lockText, podState.manifestText, podState.dir, podState.podfileChecksum),
+      { autolinkingChanged: job.podsOnWorker === true && podsAutolinkingChanged(root, podState.dir, initial.inputs) },
+    );
     if (pods.install) {
       note('pods', `${pods.reason ?? 'Pods are stale'} -> pod install`);
       // CocoaPods refuses an external-source pod such as hermes-engine whose version differs from the one stored here
@@ -1050,6 +1060,7 @@ async function prepareReplayNative(
         runPodInstall(root, log, { directory: iosProject.dir, onHeartbeat: (line) => note('pods', line) }),
       );
       if (result?.failed) return { code: 'pods-failed', message: result.reason ?? 'pod install failed.' };
+      await recordPodsAutolinking(root, podState.dir, initial.inputs).catch(() => {});
       mutations.push('pod install');
     }
   }
@@ -1216,6 +1227,8 @@ async function build(job: WorkerJob): Promise<WorkerResult> {
       fingerprint = after.hash;
       sources = after.inputs;
       if (mutations.includes('expo prebuild')) recordPrebuild(realRoot, platform, after.hash);
+      if (mutations.includes('expo prebuild') && mutations.includes('pod install'))
+        await recordPodsAutolinking(realRoot, readPodState(realRoot, iosProject.dir).dir, after.inputs).catch(() => {});
     }
     const refused = fingerprintRefusal(
       job,

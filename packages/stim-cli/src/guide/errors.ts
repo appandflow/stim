@@ -85,8 +85,11 @@ the code, never on the message.`,
       summary: 'pod install or gradle sync failed; the bundler ladder and BUNDLE_FROZEN',
       body: () => `STIM_DEPS_FAILED
   \`pod install\` (iOS) or the gradle dependency sync (Android) failed. On iOS
-  this runs only when Podfile.lock and Pods/Manifest.lock disagree, or Pods is
-  absent -- which is exactly what a carried worktree produces.
+  this runs only when Pods is absent or Podfile.lock and Pods/Manifest.lock
+  disagree (exactly what a carried worktree produces), when the Podfile no
+  longer matches the PODFILE CHECKSUM in Podfile.lock, or when the
+  fingerprint's autolinked native modules changed since Stim last ran pod
+  install for this checkout.
   WHICH POD COMMAND: Stim takes the nearest Gemfile from the directory pod
   install runs in (ios/) up to the project root, as Bundler finds it. When its
   Gemfile.lock resolves cocoapods, pods go through bundler -- \`bundle check --dry-run\`,
