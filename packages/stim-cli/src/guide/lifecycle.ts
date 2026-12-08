@@ -418,7 +418,7 @@ Expo support.
 Copyable agent request:
   Run this native Xcode app with stim ios --scheme MyApp --configuration Debug
   --json. Verify its expected screen and interaction on the reported device,
-  inspect stim logs --errors, then stop only this workspace with stim stop.`,
+  then stop only this workspace with stim stop.`,
     },
     'exact-ios': {
       summary:

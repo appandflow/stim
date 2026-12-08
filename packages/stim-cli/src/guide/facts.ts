@@ -492,7 +492,7 @@ leased until <time>" for each one.`,
   Exit 0 and this payload confirm that the reload request was sent. They do
   not prove that new JavaScript loaded or that the screen recovered. The
   command does not observe completion. Verify the expected UI on deviceId
-  and inspect stim logs --errors before claiming recovery.
+  before claiming recovery.
 
   platform        "ios" | "android" | "web"
   deviceId        the exact owned simulator UDID or emulator serial targeted;

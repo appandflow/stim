@@ -113,8 +113,8 @@ its `Sources` ASCII-only, with `\u{XXXX}` escapes; `node apps/desktop/scripts/ch
 Every Desktop change must build and launch the worktree's `apps/desktop` through
 `stim macos` from that directory. Follow `stim guide macos` for the
 version-matched workflow. When verification needs interaction, use agent-device
-with `AGENT_DEVICE_MACOS_APP_BACKEND=native`. Then run `stim stop` from that
-directory to stop the workspace's owned app.
+with `AGENT_DEVICE_MACOS_APP_BACKEND=native`. After verifying, run `stim stop`
+from that directory to stop the workspace's owned app.
 
 The read-only phone app lives in `apps/mobile`, an Expo app in the pnpm
 workspace named `stim-mobile`; see its README. Of the root checks above, only
