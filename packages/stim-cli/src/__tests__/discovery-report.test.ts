@@ -490,7 +490,7 @@ describe('lowDiskLine', () => {
       home,
     );
     expect(line).toBe(
-      'Stim: checkouts it does not fully manage hold at least 5.0 GB of build output; stim doctor lists them.',
+      'Stim: checkouts it does not fully manage hold at least 5.0 GB of build output; stim doctor --discovered lists them.',
     );
   });
 

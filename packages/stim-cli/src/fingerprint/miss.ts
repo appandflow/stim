@@ -148,6 +148,17 @@ function describeChange({ name, kind, change }: InputChange): { category: BuildM
   }
 }
 
+/**
+ * The `.fingerprintignore` hint for a lone changed file under ios/ or android/. Rows the config evaluation records,
+ * such as `.env.local`, share the file name form but never pass through `.fingerprintignore`, and `ios/Podfile.lock`
+ * is a real native input the guide says never to list. A native file that app config also reads still gets the hint
+ * although ignoring it leaves the miss: the rows do not record which pass read them, and the case is rare.
+ */
+const ignoreHint = (name: string) =>
+  /^(?:ios|android)\//.test(name) && name !== 'ios/Podfile.lock'
+    ? ' -- list it in .fingerprintignore if it is build-irrelevant'
+    : '';
+
 function missReasonFromChanges({
   changes,
   baseline,
@@ -186,10 +197,15 @@ function missReasonFromChanges({
     .toSorted((a, b) => CATEGORY_RANK[a.category] - CATEGORY_RANK[b.category] || a.index - b.index);
   const labels = [...new Set(described.map((entry) => entry.label))];
   const more = labels.length > 1 ? ` (+${labels.length - 1} more)` : '';
+  const [only] = changes;
+  const summary =
+    changes.length === 1 && only?.kind === 'file' && !/^(?:<|[^/]*:)|\p{Cc}/u.test(only.name)
+      ? `${only.name} ${only.change}${ignoreHint(only.name)}`
+      : `${labels[0]}${more}`;
   return {
     ...base,
     kind: 'changed',
-    summary: `${prefix}${labels[0]}${more}`,
+    summary: `${prefix}${summary}`,
     changes: described
       .slice(0, MISS_CHANGE_CAP)
       .map(({ change, category }): BuildMissChange => ({ source: change.name, change: change.change, category })),

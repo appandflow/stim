@@ -1322,7 +1322,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let read = Task {
       try await readPlatformDoctor(
         stimHome: StimHome.path(environment: environment), connection: (client, directory.path), cwd: "/workspace",
-        platform: platform)
+        platform: platform, fresh: true)
     }
     await settle()
     #expect(socket.sent.last?["method"] == .string("desktop.reports.invalidate"))
@@ -1349,7 +1349,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let failed = Task {
       try await readPlatformDoctor(
         stimHome: StimHome.path(environment: environment), connection: (client, directory.path), cwd: "/workspace",
-        platform: platform)
+        platform: platform, fresh: true)
     }
     await settle()
     socket.refuse("desktop.reports.invalidate", code: "forbidden")
@@ -1359,7 +1359,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let cancelled = Task {
       try await readPlatformDoctor(
         stimHome: StimHome.path(environment: environment), connection: (client, directory.path), cwd: "/workspace",
-        platform: platform)
+        platform: platform, fresh: true)
     }
     await settle()
     cancelled.cancel()
@@ -1383,7 +1383,8 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
       state == "off" ? nil : (client, state == "wrong-home" ? directory.appendingPathComponent("other").path : directory.path)
     let error = await #expect(throws: ServerError.self) {
       try await readPlatformDoctor(
-        stimHome: StimHome.path(environment: environment), connection: connection, cwd: directory.path, platform: "ios")
+        stimHome: StimHome.path(environment: environment), connection: connection, cwd: directory.path, platform: "ios",
+        fresh: true)
     }
     #expect(error?.code == "not-connected")
     #expect(!socket.sent.contains { $0["method"] == .string("desktop.reports.invalidate") })
@@ -1533,6 +1534,23 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
   }
 
+  @Test func backgroundDoctorReadsTakeTheServersReportWithoutInvalidating() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let environment = try statsEnvironment(in: directory)
+    let (client, socket) = try await openConnection()
+    defer { client.stop() }
+    let reader = MachineAccessReader(environment: Task { environment }) { (client, directory.path) }
+    let access = Task { try await reader.report(cwd: "/workspace", ask: false, fresh: false) }
+    await settle()
+    #expect(socket.sent.last?["params"] == .object(["report": .string("doctor"), "cwd": .string("/workspace")]))
+    socket.answer(
+      "desktop.reports.get",
+      .object(["pending": .bool(false), "value": .object(["project": .string("/workspace"), "findings": .array([])])]))
+    _ = try await access.value
+    #expect(!socket.sent.contains { $0["method"] == .string("desktop.reports.invalidate") })
+  }
+
   @Test func machineAccessReadsFreshBuildAndHostStatesWithoutCLIAndPropagatesFailures() async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -1540,7 +1558,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let (client, socket) = try await openConnection()
     defer { client.stop() }
     let reader = MachineAccessReader(environment: Task { environment }) { (client, directory.path) }
-    let read = Task { try await reader.report(cwd: "/workspace", ask: false) }
+    let read = Task { try await reader.report(cwd: "/workspace", ask: false, fresh: true) }
     await settle()
     #expect(socket.sent.last?["method"] == .string("desktop.reports.invalidate"))
     #expect(!socket.sent.contains { $0["method"] == .string("desktop.reports.get") })
@@ -1561,7 +1579,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     #expect(report.remoteMachines?.first?.state == .approved)
     #expect(report.deviceHosts?.first?.state == .pending)
 
-    let failed = Task { try await reader.report(cwd: "/workspace", ask: false) }
+    let failed = Task { try await reader.report(cwd: "/workspace", ask: false, fresh: true) }
     await settle()
     socket.answer("desktop.reports.invalidate", .object([:]))
     await settle()
@@ -1569,7 +1587,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let error = await #expect(throws: ServerError.self) { try await failed.value }
     #expect(error?.code == "stim-failed")
     let gets = socket.sent.filter { $0["method"] == .string("desktop.reports.get") }.count
-    let cancelled = Task { try await reader.report(cwd: "/workspace", ask: false) }
+    let cancelled = Task { try await reader.report(cwd: "/workspace", ask: false, fresh: true) }
     await settle()
     cancelled.cancel()
     await #expect(throws: CancellationError.self) { try await cancelled.value }
@@ -1591,7 +1609,7 @@ private let target = ReplayTarget(workspace: "/work/app", platform: "ios", slot:
     let reader = MachineAccessReader(environment: Task { environment }) {
       state == "off" ? nil : (client, state == "wrong-home" ? directory.appendingPathComponent("other").path : directory.path)
     }
-    let error = await #expect(throws: ServerError.self) { try await reader.report(cwd: directory.path, ask: false) }
+    let error = await #expect(throws: ServerError.self) { try await reader.report(cwd: directory.path, ask: false, fresh: true) }
     #expect(error?.code == "not-connected")
     #expect(!socket.sent.contains { $0["method"] == .string("desktop.reports.invalidate") })
     #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("calls").path))
