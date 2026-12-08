@@ -46,6 +46,8 @@ export interface RuntimeReadiness {
   state: boolean | string;
   warning?: string;
   unattributed?: boolean;
+  /** iOS stopped the app at launch because it does not adopt the UIScene lifecycle. */
+  noSceneLifecycle?: boolean;
 }
 
 export type DevServerGate =
