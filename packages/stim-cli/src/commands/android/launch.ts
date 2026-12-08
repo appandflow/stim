@@ -297,7 +297,11 @@ async function verifyAndroidProcessRun({
     phase('verify', chalk.yellow('UNVERIFIED: remote adapter launch accepted; process verification is unavailable'));
     return { state: LAUNCH_UNVERIFIED };
   }
-  const processCheck = await verifyReleaseLaunched({ serial, packageName: androidPackage });
+  const processCheck = await verifyReleaseLaunched({
+    serial,
+    packageName: androidPackage,
+    signal: operation?.signal,
+  });
   const crashes = await readNativeCrashes();
   if (processCheck?.verified && !crashes.length) {
     phase(

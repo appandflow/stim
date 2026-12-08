@@ -1535,7 +1535,9 @@ REMOTE EAS SESSIONS
   can prove is stale.
 
   A fixed ownership record and lock live under ~/.stim/machine/eas,
-  independent of STIM_HOME.
+  independent of STIM_HOME, next to builds.json, the EAS builds that
+  remote.easBuildFallback started; the next fallback run of the same EAS
+  project cancels those a stopped run left.
 
 THE MIRROR IMAGE: A STALE DEVICE RECORD
   A device deleted out from under a LIVE project (by hand, or by Xcode) leaves

@@ -425,6 +425,15 @@ dependencies {
     assert.notEqual(partial.status, 0);
     assert.match(partial.text, /configuration-on-demand enabled/);
     assert.match(partial.text, /org.gradle.configureondemand=false/);
+    const isolated = command(
+      'shim-isolated-projects',
+      join(fixture, 'gradlew'),
+      [...args, '-Dorg.gradle.unsafe.isolated-projects=true'],
+      { allowFailure: true },
+    );
+    assert.notEqual(isolated.status, 0);
+    assert.match(isolated.text, /Isolated Projects enabled/);
+    assert.match(isolated.text, /org.gradle.unsafe.isolated-projects=false in gradle.properties/);
     command('shim-cold', join(fixture, 'gradlew'), args);
     const warm = command('shim-warm', join(fixture, 'gradlew'), args);
     assert.match(warm.text, /Reusing configuration cache/);

@@ -323,6 +323,17 @@ test('a scheme named after the project that runs another project does not win', 
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
 });
 
+test('a project with only the Xcode 27 project.xcproj file refuses naming the format instead of asking for a repair', () => {
+  const project = writeNativeXcodeProject(root);
+  rmSync(join(project, 'project.pbxproj'));
+  write(join(project, 'project.xcproj'), '{ "organization": "Example" }');
+  const message = 'Native.xcodeproj uses the Xcode 27 project.xcproj format, which Stim does not read yet.';
+  const problem = projectRegistry.projectProblem(root, 'ios');
+  expect(problem).toMatchObject({ kind: 'unreadable', message });
+  expect(problem?.remedy).not.toMatch(/repair/i);
+  expect(() => selectNativeXcodeProject(root)).toThrow(message);
+});
+
 test('macOS applications and libraries do not become runnable iOS projects', () => {
   writeNativeXcodeProject(root, 'Desktop', 'macosx');
   writeNativeXcodeProject(root, 'Library', 'iphoneos', 'framework');

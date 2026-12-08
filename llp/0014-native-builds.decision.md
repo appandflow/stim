@@ -139,11 +139,14 @@ took the build, builds on EAS Build with that profile instead of waiting. It
 first looks for a finished EAS build of the same EAS fingerprint, which costs
 nothing; otherwise it starts one with `eas build --no-wait`, polls
 `build:view`, and downloads the result the way `--eas-profile` does. An
-interrupt, a SIGTERM or Stim giving up on polling cancels a build it started. A
+interrupt, a SIGTERM or Stim giving up on polling cancels a build it started.
+On POSIX, `eas build` and `eas build:cancel` run in their own process group, so
+a terminal Ctrl-C reaches only Stim, which lets the submit print its build ID and
+then cancels it; a second Ctrl-C or a terminal hangup interrupts the submit and exits. A
 profile that sets `autoIncrement` never starts one, and neither does an
-`expo-updates` project whose `ios` or `android` native project Git does not
-ignore, because `eas build` would edit version or native config files in the
-checkout. On Android, EAS
+`expo-updates` project with an `ios` or `android` native project file that Git does not
+ignore, or with a `.easignore` at the project or repository root, because `eas build` would edit version or native config files in the
+checkout. eas-cli matches `.easignore` with its own matcher, which Git cannot reproduce, so Stim refuses rather than guess. On Android, EAS
 creates a keystore for an app that has none, as a manual `eas build` does. Release builds, physical devices, explicit
 selectors, `--no-build-cache`, `--eas-profile` and any placement other than
 `auto` never fall back; when eas-cli cannot build it, the run says why and
@@ -151,6 +154,27 @@ waits. The fallback never stores into Stim's build cache, and the disk hard
 floor still refuses the whole run first.
 
 Maintainer decision: "can we implement automatic fallback to eas build, where it would build on eas when full", 2026-12-07 ([#7057](https://github.com/appandflow/stim/issues/7057)).
+
+Before it submits, the fallback records the build in a machine ledger,
+`~/.stim/machine/eas/builds.json` (outside `STIM_HOME`, like the EAS session
+ledger), with its owner process identity, EAS project ID, platform and profile,
+and puts the entry key in the EAS build message. It starts no build when it
+cannot record one or read its own process identity. The entry gets the identity
+of the `eas build` child once it starts and the build ID once `eas build`
+prints it, and is dropped when the build ends or Stim cancels it. A later
+fallback run of the same EAS project and platform, from any checkout, settles
+the entries whose owner is gone: it cancels a build with a recorded ID if EAS
+still runs it and drops the entry, printing the cancel command when that
+fails; it keeps an entry whose `eas build` still runs; otherwise it looks for
+the key among the running builds' messages, listed once per sweep after it has
+read every submit's state, cancels what it finds, and drops the entry when it
+found the build or the list was complete. This covers a crash, a SIGKILL, or a
+supervisor that kills Stim's process group while the submit, which runs in its
+own session, keeps uploading. The fallback reads the build ID from `eas build`'s
+stdout pipe, so a submit that outlives Stim cannot report its ID; the key in the
+message is how a later run finds that build without a second output channel.
+
+Maintainer decision: "Use recs", 2026-12-08 ([comment](https://github.com/appandflow/stim/issues/7070#issuecomment-7521337094)): no fallback for an explicit `--remote`, not on by default, `stim ios build` and `stim android build` later, one profile per platform only on request, and a ledger of started EAS builds.
 
 Admission is the single point where a build is known to compile here, so the
 probe there sees the real queue, and a slot that is free is taken at once.
@@ -210,6 +234,12 @@ A release app has no Metro to supply new JS. Native reuse is only valid if Stim 
 
 A Release launch, a plugin launch and a hosted device launch with no bundle to
 observe wait one second after the launch, then require a live app process.
+For an Android app on this machine's emulator or device, when no process
+carries the package name at that check, Stim probes again every half second
+until 10 seconds after the launch, and a process first seen on a later probe
+must still have the same pid on the next one. No probe starts after the 10
+seconds other than that confirming one, and a probe in flight runs to adb's
+own timeout, as the first probe does.
 
 Reason: the wait is what keeps an exit code for an app that crashes at start,
 but the app keeps starting during it, so every second is added to the
@@ -219,6 +249,12 @@ of them", 2026-12-07
 ([comment](https://github.com/appandflow/stim/issues/6946#issuecomment-7489369964)),
 which chose the one second wait now and a plugin readiness signal once the
 dev-server protocol exists.
+
+On a loaded emulator the forked app process can take longer than a second to
+carry the package name, so one probe reported a running app as exited
+([#7125](https://github.com/appandflow/stim/issues/7125)). The probes until 10
+seconds cost only an Android app that crashes at start, which is reported
+later.
 
 ## Provisioning is an explicit operation
 
