@@ -73,17 +73,16 @@ export async function verifyAndroidReleaseLaunch({
   const e = exec || getExecutor();
   const startedAt = now();
   await sleep(Math.max(0, waitMs));
-  let seenLate = false;
+  let latePid: number | null = null;
   for (let firstProbe = true; ; firstProbe = false) {
     const running = await androidAppProcess(serial, packageName, { exec: e });
     const waitedMs = now() - startedAt;
     if (running.state === 'unknown') return { verified: false, reason: 'probe-failed', waitedMs };
-    if (running.state === 'running') {
-      if (firstProbe || seenLate) return { verified: true, waitedMs, pid: running.pid };
-      seenLate = true;
-    } else if (seenLate || waitedMs >= ANDROID_PROCESS_APPEAR_MS) {
+    if (running.state === 'running' && (firstProbe || running.pid === latePid))
+      return { verified: true, waitedMs, pid: running.pid };
+    if (latePid !== null || (running.state !== 'running' && waitedMs >= ANDROID_PROCESS_APPEAR_MS))
       return { verified: false, reason: 'exited', waitedMs, pid: null };
-    }
+    if (running.state === 'running') latePid = running.pid;
     await sleep(VERIFY_POLL_MS);
   }
 }

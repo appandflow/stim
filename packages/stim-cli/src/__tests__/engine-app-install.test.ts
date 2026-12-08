@@ -1264,6 +1264,11 @@ describe('the android release process proof', () => {
       expected: { verified: false, reason: 'exited', waitedMs: 2000 },
     },
     {
+      name: 'a process that appears after the first probe and is replaced by another pid is exited',
+      pidof: ['', '2776', '2801'],
+      expected: { verified: false, reason: 'exited', waitedMs: 2000 },
+    },
+    {
       name: 'no process by the deadline is exited',
       pidof: [''],
       expected: { verified: false, reason: 'exited', waitedMs: ANDROID_PROCESS_APPEAR_MS },

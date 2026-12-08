@@ -197,23 +197,25 @@ A release app has no Metro to supply new JS. Native reuse is only valid if Stim 
 
 A Release launch, a plugin launch and a hosted device launch with no bundle to
 observe wait one second after the launch, then require a live app process.
-On Android, when no process carries the package name at that check, Stim
-probes again every half second until 10 seconds after the launch, and a
-process first seen on a later probe must still be there on the next one.
+For an Android app on this machine's emulator or device, when no process
+carries the package name at that check, Stim probes again every half second
+until 10 seconds after the launch, and a process first seen on a later probe
+must still have the same pid on the next one.
 
 Reason: the wait is what keeps an exit code for an app that crashes at start,
 but the app keeps starting during it, so every second is added to the
 command's run time only. An app that crashes between one and three seconds
-after launch is reported as launched. On a loaded emulator the forked app
-process can take longer than a second to carry the package name, so one probe
-reported a running app as exited
-([#7125](https://github.com/appandflow/stim/issues/7125)); the probes until 10
-seconds cost only an Android app that crashes at start, which is reported
-later. Maintainer decision: "use ur recs for all
+after launch is reported as launched. Maintainer decision: "use ur recs for all
 of them", 2026-12-07
 ([comment](https://github.com/appandflow/stim/issues/6946#issuecomment-7489369964)),
 which chose the one second wait now and a plugin readiness signal once the
 dev-server protocol exists.
+
+On a loaded emulator the forked app process can take longer than a second to
+carry the package name, so one probe reported a running app as exited
+([#7125](https://github.com/appandflow/stim/issues/7125)). The probes until 10
+seconds cost only an Android app that crashes at start, which is reported
+later.
 
 ## Provisioning is an explicit operation
 
