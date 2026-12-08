@@ -1,9 +1,9 @@
 import type { Platform, Uncertain } from './key.ts';
 
 // @ref LLP 0035#sourceskips-apply-to-the-config-rows -- only the ExpoConfig flags have a row to skip
-// Bit values of @expo/fingerprint's `SourceSkips` enum (build/sourcer/SourceSkips.js, 0.22). ExpoConfigVersions (1) is
-// left out because Stim removes the version fields from every key.
+// Bit values of @expo/fingerprint's `SourceSkips` enum (build/sourcer/SourceSkips.js, 0.22).
 const FLAGS = {
+  ExpoConfigVersions: 1,
   ExpoConfigRuntimeVersionIfString: 2,
   ExpoConfigNames: 4,
   ExpoConfigAndroidPackage: 8,
@@ -12,7 +12,13 @@ const FLAGS = {
   ExpoConfigEASProject: 64,
   ExpoConfigAssets: 128,
   ExpoConfigAll: 256,
+  PackageJsonAndroidAndIosScriptsIfNotContainRun: 512,
+  PackageJsonScriptsAll: 1024,
+  GitIgnore: 2048,
   ExpoConfigExtraSection: 4096,
+  EasJson: 8192,
+  Easignore: 16384,
+  AutolinkingConfigPaths: 32768,
 } as const;
 const BITS = new Map<string, number>(Object.entries(FLAGS));
 
@@ -24,7 +30,7 @@ const isRecord = (value: unknown): value is Config =>
  * `fingerprint.config.js` `sourceSkips` as a bitmask, read like @expo/fingerprint's `normalizeSourceSkips`: a number,
  * or an array whose unknown names and non-string entries are ignored.
  */
-export function sourceSkips(value: unknown): number | Uncertain {
+function sourceSkips(value: unknown): number | Uncertain {
   if (value === undefined || value === null) return 0;
   if (typeof value === 'number') return value;
   if (!Array.isArray(value))

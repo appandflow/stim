@@ -43,8 +43,10 @@ config, not the code that computes them.
 
 A skipped section can still reach the app: `expo-constants` embeds the config,
 `extra` included, so a cached build carries the `extra` of the build that
-filled the cache. A project that skips a section accepts that, as it does with
-`@expo/fingerprint`.
+filled the cache. Likewise, under `ExpoConfigRuntimeVersionIfString` a cached
+build carries the runtime version of the build that filled the cache, which a
+release build with `expo-updates` uses to ask for updates. A project that skips
+a section accepts that, as it does with `@expo/fingerprint`.
 
 ## Code
 

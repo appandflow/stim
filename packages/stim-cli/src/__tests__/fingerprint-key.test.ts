@@ -14,7 +14,7 @@ import {
   type Preimage,
 } from '../fingerprint/key.ts';
 import { staticInputs, type StaticContext, type StaticTarget } from '../fingerprint/inputs.ts';
-import { skipConfig, skipsRuntimeVersion, sourceSkips } from '../fingerprint/source-skips.ts';
+import { appliedSourceSkips, skipConfig, skipsRuntimeVersion } from '../fingerprint/source-skips.ts';
 
 /**
  * One entry per schema, never edited once released: a change to the preimage format or to which rows the static
@@ -215,9 +215,11 @@ describe('fingerprint key', () => {
   });
 
   test('sourceSkips reads names and bitmasks like @expo/fingerprint and drops the sections they name', () => {
-    expect(sourceSkips(['ExpoConfigExtraSection', 'NotAFlag', 7, 'EasJson'])).toBe(4096);
-    expect(sourceSkips(null)).toBe(0);
-    expect(sourceSkips('ExpoConfigExtraSection')).toMatchObject({ uncertain: expect.any(String) });
+    const skipsOf = (sourceSkips: unknown) =>
+      appliedSourceSkips({ fingerprintConfig: { sourceSkips }, config: {} }, true);
+    expect(skipsOf(['ExpoConfigExtraSection', 'NotAFlag', 7, 'EasJson'])).toMatchObject({ skips: 4096 | 8192 });
+    expect(skipsOf(null)).toMatchObject({ skips: 0 });
+    expect(skipsOf('ExpoConfigExtraSection')).toMatchObject({ uncertain: expect.any(String) });
     const config = {
       name: 'App',
       slug: 'app',

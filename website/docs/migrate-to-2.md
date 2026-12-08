@@ -98,9 +98,9 @@ stim gc --dry-run --json`}
   generated is prebuilt again once. Save manual edits first. If
   `STIM_PREBUILD_FAILED` says the record is unreadable, move only the named
   directory aside and rerun.
-- **`fingerprint.config.js`.** 2.0 reads only `extraSources` (not when
-  `cache.fingerprintInputs` is set) and the `ExpoConfig` flags of
-  `sourceSkips` from it. Other options such as
+- **`fingerprint.config.js`.** 2.0 reads only `extraSources` from it (and not
+  when `cache.fingerprintInputs` is set); releases after 2.4.0 also apply the
+  `ExpoConfig` flags of `sourceSkips`. Other options such as
   `preset: 'strict'` are ignored without a warning at build time, so a native
   dependency edited in place in `node_modules` can reuse a cached build.
   `stim doctor` lists ignored options. Move inputs to `extraSources` or

@@ -130,6 +130,8 @@ describe.skipIf(!existsSync(MOBILE_MODULES))('fingerprint evaluators on the inst
     expect(await hashOf()).not.toBe(await hashOf());
     write(join(root, 'fingerprint.config.js'), "module.exports = { sourceSkips: ['ExpoConfigExtraSection'] };\n");
     expect(await hashOf()).toBe(await hashOf());
+    write(join(root, 'fingerprint.config.js'), "module.exports = { sourceSkips: ['ExpoConfigAll'] };\n");
+    expect(await hashOf()).toBe(await hashOf());
     write(join(root, 'fingerprint.config.js'), "module.exports = { sourceSkips: 'ExpoConfigExtraSection' };\n");
     const refused = await fingerprint(root, { platform: 'ios' }, { env: baseEnv(), embedMode: 'development' });
     expect(isUncertain(refused) && refused.uncertain).toMatch(/sourceSkips is neither a number nor an array/);
