@@ -10,9 +10,9 @@
   "topics": {
     "agent": 4407,
     "errors": 4754,
-    "api": 34850,
+    "api": 35010,
     "metro": 28130,
-    "logs": 52230,
+    "logs": 52240,
     "lifecycle": 20906,
     "cleanup": 30407,
     "settings": 8572,

@@ -119,8 +119,9 @@ export function launchErrorReport(
   records: readonly LaunchErrorRecord[],
   root?: string,
 ): { summary: string | null; lines: string[] } {
-  const fromDevice = records.filter((record) => record.src === 'device' && !isAppLaunchError(record));
-  const lines = launchErrorPreview(records.filter(isAppLaunchError), root);
+  const reported = (record: LaunchErrorRecord) => isAppLaunchError(record) || record.event === 'app_error';
+  const fromDevice = records.filter((record) => record.src === 'device' && !reported(record));
+  const lines = launchErrorPreview(records.filter(reported), root);
   const summary =
     fromDevice.length === 0
       ? null

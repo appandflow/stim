@@ -85,7 +85,7 @@ function readNativeXcodeModel(path: string): NativeXcodeModel {
   if (!existsSync(file) && existsSync(join(path, 'project.xcproj')))
     throw new NativeXcodeError(
       `${basename(path)} uses the Xcode 27 project.xcproj format, which Stim does not read yet.`,
-      'Build and run this project with Xcode or xcodebuild. Stim reads only project.pbxproj; support for project.xcproj is tracked in https://github.com/appandflow/stim/issues/7152.',
+      'Stim cannot build or run this project until it reads that format. Tell the user; support is tracked in https://github.com/appandflow/stim/issues/7152.',
     );
   const project = object(parseNativeXcodeSyntax(readFileSync(file, 'utf8')));
   const objects = new Map<string, PbxObject>();
