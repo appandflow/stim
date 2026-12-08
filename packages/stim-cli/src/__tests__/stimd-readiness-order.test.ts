@@ -159,7 +159,7 @@ test('a launch that stimd never answers ends unverified and closes its readiness
 
 test.each([
   ['no JavaScript start', false],
-  ['an earlier JavaScript start', true],
+  ['a JavaScript start at the bundle response', true],
 ])(
   'coverage proven during a probe that ends past the deadline verifies the launch, read again with %s',
   async (_, running) => {
@@ -172,7 +172,7 @@ test.each([
         running && proven
           ? [
               {
-                ts: since + 1000,
+                ts: since + 400,
                 src: 'device',
                 platform: 'ios',
                 level: 'info',
@@ -199,3 +199,33 @@ test.each([
     expect(result).toMatchObject({ verified: true, ...(running ? { jsRunning: true } : {}) });
   },
 );
+
+test('a window that closes past the bundle timeout still waits for device log coverage', async () => {
+  mock.onWrite = (_request, reply) =>
+    void setTimeout(() => reply({ op: 'readiness.changed', revision: 1, coverage: 'covered' }), 100);
+  const wait = await readinessWait();
+  const { verifyLaunch } = await import('../engine/launch-verify.ts');
+  const since = Date.now();
+  const delivery = { src: 'metro', platform: 'ios', requestId: 'r1' };
+  const metro = [
+    { ...delivery, ts: since + 15_800, event: 'bundle_response_started' },
+    { ...delivery, ts: since + 16_000, event: 'bundle_response_finished', statusCode: 200 },
+  ];
+  const device: NdjsonRecord[] = [
+    { ts: since + 17_500, src: 'device', platform: 'ios', level: 'info', streamId: 'stream', msg: 'Running "main"' },
+  ];
+  const verification = verifyLaunch({
+    since,
+    platform: 'ios',
+    metroPort: 8081,
+    requireBundleResponse: true,
+    readRecords: () => metro.filter((record) => record.ts <= Date.now()),
+    readDeviceRecords: () => device.filter((record) => Number(record.ts) <= Date.now()),
+    readClientRecords: () => [],
+    deviceStreamId: 'stream',
+    processAlive: async () => true,
+    sleep: wait,
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(await verification).toMatchObject({ verified: true, jsRunning: true });
+});

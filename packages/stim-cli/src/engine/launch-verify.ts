@@ -99,6 +99,7 @@ export const VERIFY_TIMEOUT_MS = 20000;
 export const MANIFEST_GRACE_MS = 15000;
 export const MANIFEST_VERIFY_TIMEOUT_MS = 60000;
 const STABILITY_WINDOW_MS = 3000;
+const COVERAGE_GRACE_MS = 3000;
 const VERIFY_POLL_MS = 500;
 const DEVICE_LOG_LAG_LIMIT_MS = 10_000;
 
@@ -382,17 +383,14 @@ export async function verifyLaunch({
     return 'reread';
   };
   let coveredRest: string | null = null;
-  let coveredWindowEnd = Infinity;
   let coveredHorizon = -Infinity;
   const coverWindow = (windowEnd: number, rest: string) => {
     const candidate = `${windowEnd}:${rest}`;
     if (candidate === coverageCandidate) return;
-    const shortened =
-      coverageCandidate !== null && rest === coveredRest && windowEnd < coveredWindowEnd && windowEnd <= coveredHorizon;
+    const covered = coverageCandidate !== null && rest === coveredRest && windowEnd <= coveredHorizon;
     coverageCandidate = candidate;
     coveredRest = rest;
-    coveredWindowEnd = windowEnd;
-    if (shortened) return;
+    if (covered) return;
     coveredHorizon = now();
     sleep.coverThrough?.(coveredHorizon);
   };
@@ -565,7 +563,12 @@ export async function verifyLaunch({
         const appErrors = actionableErrors.some(isAppLaunchError);
         if ((!runtimeWaiting && pendingAt === null) || appErrors || ready || deviceNow() >= readinessDeadline) {
           coverWindow(windowEnd, `${pendingAt}:${ready}:${appErrors}:${runtimeWaiting}`);
-          const coverageDeadline = pendingAt !== null ? readinessDeadline : bundleDeadline;
+          const coverageDeadline =
+            pendingAt !== null
+              ? readinessDeadline
+              : jsRunningAt !== null
+                ? Math.max(bundleDeadline, coveredHorizon + COVERAGE_GRACE_MS)
+                : bundleDeadline;
           const coverage = readCoverage(coveredWhenRead, coverageDeadline);
           if (coverage === 'reread') continue;
           if (
