@@ -397,6 +397,9 @@ test('the build.start wire schema accepts every BuildStartParams field, includin
     fingerprintLayout: { projectPath: null, gradleRoot: 'android', module: ':app' },
     fingerprintRuntime: { node: '22.22', evaluator: 'b'.repeat(64), packages: { expo: '58.0.0' } },
     fingerprintInputs: ['native-extra'],
+    fingerprintPodspecs: {
+      ExpoModulesCore: { neutral: '{"source":"file://<stim-checkout>/node_modules"}', paths: ['/Users/me/app'] },
+    },
     native: {
       provider: 'xcode',
       sourceDigest: 'a'.repeat(64),
