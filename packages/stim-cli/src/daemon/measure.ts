@@ -15,6 +15,7 @@ import { readHostMemoryPressureAsync } from '../host-memory.ts';
 import type { Config } from '../workspace/config.ts';
 import { updateWorkspaceStateAsync } from '../workspace/workspace-state.ts';
 import { readParked } from '../devices/sim-pool.ts';
+import { inCodexSandbox } from '../diagnostics/sandbox.ts';
 import { ownedHere } from './idle.ts';
 import { probeFocusedDeviceUse, type FocusedDeviceUse } from './probe.ts';
 
@@ -185,6 +186,7 @@ export async function measureTick(
       signal?.throwIfAborted();
       sims = null;
       simsError = error instanceof Error ? error.message : String(error);
+      if (inCodexSandbox()) simsError = `stimd runs inside Codex's sandbox: ${simsError}`;
     }
   }
   signal?.throwIfAborted();

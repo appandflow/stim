@@ -188,6 +188,8 @@ export interface DaemonStatus {
   /** The mode `daemon.mode` resolves to here, when the running daemon started in another one. */
   setting?: DaemonMode;
   running: { pid: number; since: string } | null;
+  /** Set when the running stimd started inside Codex's sandbox, which confines it for every workspace it serves. */
+  sandbox?: 'codex';
   /**
    * Set by `stim status` and `stim doctor` when a stimd holds the claim and sent no reply to a probe within
    * `waitedMs`; `socketMissing` when its socket file does not exist. Absent when it answered.

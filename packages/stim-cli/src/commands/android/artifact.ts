@@ -289,6 +289,7 @@ export async function acquireAndroidArtifact(
       record.cacheHit = false;
       record.cacheSkipped = true;
       phase('fingerprint', `unavailable: ${cacheIneligible}`);
+      for (const line of computed.stderrTail ?? []) phase('', chalk.dim(line));
       return true;
     }
     hash = computed.hash;

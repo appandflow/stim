@@ -49,6 +49,19 @@ describe('what is recognized', () => {
     expect(diagnostics.some((d) => d.message === 'failed linking references.')).toBeTruthy();
   });
 
+  test('the native Android init script refusal carries its gradle.properties change as the remedy', () => {
+    const diagnostics = extractGradleDiagnostics(
+      'FAILURE: Build failed with an exception.\n\n' +
+        '* What went wrong:\n' +
+        'Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Configuration cache remains supported.\n\n' +
+        '* Try:\n' +
+        '> Run with --stacktrace option to get the stack trace.\n',
+    );
+    expect(diagnostics[0]?.remedy).toBe(
+      'Set org.gradle.isolated-projects=false and org.gradle.configureondemand=false in gradle.properties. Then run stim android again.',
+    );
+  });
+
   test('dependency resolution failures come back with a remedy', () => {
     const diagnostics = extractGradleDiagnostics(`
 FAILURE: Build failed with an exception.

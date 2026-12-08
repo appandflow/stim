@@ -21,10 +21,12 @@ test('the logs worker decodes, attributes and flushes lines before closing a str
         platform: 'ios',
 
         attribution: { slot: 'tablet', deviceId: 'U1' },
+        deviceLogErrors: { patterns: ['Renderer (Caught )?Error:'] },
       },
       flow,
     );
     sink.line(JSON.stringify({ eventType: 'logEvent', eventMessage: 'app ready' }), null);
+    sink.line(JSON.stringify({ eventType: 'logEvent', eventMessage: 'Renderer Error: boom' }), null);
     sink.line(JSON.stringify({ eventType: 'logEvent', eventMessage: 'x'.repeat(1024 * 1024) }), null);
     await sink.addAlias('ios:phone', { slot: 'phone', deviceId: 'U1' });
     sink.line(JSON.stringify({ eventType: 'logEvent', eventMessage: 'shared' }), null);
@@ -36,6 +38,10 @@ test('the logs worker decodes, attributes and flushes lines before closing a str
     const records = parseNdjsonText(readFileSync(join(workspaceLogsDir(root), 'device.ndjson'), 'utf8'));
     expect(records.filter((record) => record.msg === 'app ready')).toMatchObject([
       { src: 'device', platform: 'ios', slot: 'tablet', deviceId: 'U1' },
+    ]);
+    expect(records.find((record) => record.msg === 'app ready')?.event).toBeUndefined();
+    expect(records.filter((record) => record.msg === 'Renderer Error: boom')).toMatchObject([
+      { src: 'device', event: 'app_error', level: 'error', slot: 'tablet' },
     ]);
     expect(records.filter((record) => record.msg === 'shared')).toMatchObject([
       { slot: 'tablet', deviceId: 'U1' },

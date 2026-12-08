@@ -4,6 +4,7 @@ import { spawnEntry } from '../../spawn-entry.ts';
 import type { NdjsonWriter } from '../../ndjson.ts';
 import { workspaceLogsDir } from '../../workspace/paths.ts';
 import { trackWorker } from '../workers.ts';
+import type { ProjectPluginDeviceLogErrors } from '../../project-plugin.ts';
 
 export interface LogSink {
   writer: NdjsonWriter;
@@ -30,6 +31,7 @@ export interface LogWriters {
       runId?: string;
       slotKey: string;
       attribution: Record<string, unknown>;
+      deviceLogErrors?: ProjectPluginDeviceLogErrors | null;
     },
     onFlow: (paused: boolean) => void,
   ): Promise<LogSink>;

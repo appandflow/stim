@@ -104,8 +104,9 @@ function inspectWorkspaceResidue(dir: string, held: readonly string[] = []): Wor
     }
     if (RESIDUE_LOCKS.includes(lockOf(entry)) || RESIDUE_FILES.includes(entry)) continue;
     if (agentDeviceStateDirsIn(dir).includes(join(dir, entry))) {
-      const daemon = agentDeviceDaemon(join(dir, entry));
-      if (daemon !== 'none' && daemon !== 'dead') return blocked('its agent-device daemon may be running');
+      const daemons = [join(dir, entry), join(dir, entry, 'web')].map((each) => agentDeviceDaemon(each));
+      if (daemons.some((daemon) => daemon !== 'none' && daemon !== 'dead'))
+        return blocked('its agent-device daemon may be running');
       continue;
     }
     if (entry === 'logs') {

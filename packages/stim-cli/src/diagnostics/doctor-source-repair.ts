@@ -9,7 +9,13 @@ import { podAction } from '../commands/ios/support.ts';
 import { formatDuration, phaseLine, quotedPath } from '../command-output.ts';
 import { dependencyState } from '../dependency-state.ts';
 import { podsAreStale, readPodState, runPodInstall, type PodInstallResult } from '../engine/deps.ts';
-import { planPrebuildAsync, recordPrebuildAsync, runPrebuild, prebuildPlanRefusal } from '../engine/prebuild.ts';
+import {
+  planPrebuildAsync,
+  recordPrebuildAsync,
+  regeneratesClean,
+  runPrebuild,
+  prebuildPlanRefusal,
+} from '../engine/prebuild.ts';
 import { withWarmClaim, type WarmClaimHold } from '../engine/warm-claim.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
@@ -176,21 +182,25 @@ async function repairPrebuild(context: RunContext, platform: NativePlatform, ste
     return true;
   }
 
+  const clean = plan === 'regenerate' && regeneratesClean(root, platform);
   await recordPrebuildAsync(root, platform, null);
   const generated = await fenced(context, async () => {
-    const prebuilt = await runPrebuild(root, platform, null);
-    if (prebuilt.failed)
+    const prebuilt = await runPrebuild(root, platform, null, { clean, keepLocal: true });
+    if (prebuilt.failed) {
+      if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
       return fail(
         prebuilt.reason ?? 'expo prebuild failed.',
         prebuilt.diagnosticLines?.length ? prebuilt.diagnosticLines : (prebuilt.lastLines ?? []).slice(-5),
         prebuilt.remedy ?? null,
       );
+    }
     note(
       phaseLine(
         'prebuild',
-        `${platform}/ ${plan === 'generate' ? 'generated' : 'updated in place'} (${formatDuration(prebuilt.durationMs ?? 0)})`,
+        `${platform}/ ${plan === 'generate' ? 'generated' : clean ? 'regenerated clean' : 'updated in place'} (${formatDuration(prebuilt.durationMs ?? 0)})`,
       ),
     );
+    if (prebuilt.keepNote) note(phaseLine(platform === 'ios' ? 'pods' : 'prebuild', prebuilt.keepNote));
 
     if (platform === 'ios') {
       const iosDir = resolveIosProjectDir(settings, root).dir;

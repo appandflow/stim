@@ -8,7 +8,7 @@ import { getProject } from '../../workspace/config.ts';
 import type { StreamSpec } from './streams.ts';
 
 export interface LastWritten {
-  /** The newest device line (a record without an `event`) this stream wrote, in ms. */
+  /** The newest device line (a record without an `event`, or an `app_error`) this stream wrote, in ms. */
   line: number | null;
   /** The newest record of any kind this stream wrote, in ms. */
   record: number | null;
@@ -29,7 +29,7 @@ export async function lastWrittenFor(file: string, streamId: string): Promise<La
     const record = parseNdjsonLine(raw);
     if (!record || record.streamId !== streamId || typeof record.ts !== 'number') return;
     found.record = Math.max(found.record ?? 0, record.ts);
-    if (record.event === undefined) found.line = Math.max(found.line ?? 0, record.ts);
+    if (record.event === undefined || record.event === 'app_error') found.line = Math.max(found.line ?? 0, record.ts);
   };
   for (const path of [file, rotatedLogPath(file)]) {
     let handle;
