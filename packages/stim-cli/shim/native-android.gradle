@@ -5,6 +5,9 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Provider
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.Internal
@@ -12,6 +15,8 @@ import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.util.GradleVersion
+import java.util.concurrent.ConcurrentLinkedQueue
 
 abstract class StimExportApk extends DefaultTask {
     @InputDirectory @PathSensitive(PathSensitivity.ABSOLUTE)
@@ -46,63 +51,87 @@ abstract class StimExportApk extends DefaultTask {
     }
 }
 
-// https://docs.gradle.org/current/userguide/init_scripts.html: init scripts also apply to buildSrc and included builds.
-if (gradle.parent != null) return
+// https://docs.gradle.org/current/javadoc/org/gradle/api/IsolatedAction.html: each project gets its own copy of a
+// gradle.lifecycle action, so state shared between projects lives in a build service.
+abstract class StimNativeAndroidModules implements BuildService<BuildServiceParameters.None> {
+    final Collection<String> modules = new ConcurrentLinkedQueue<String>()
+    final Collection<String> variants = new ConcurrentLinkedQueue<String>()
+    final Collection<String> selected = new ConcurrentLinkedQueue<String>()
+    final Collection<Provider<String>> buildDirectories = new ConcurrentLinkedQueue<Provider<String>>()
 
-gradle.rootProject { root ->
-    def configureOnDemand = gradle.startParameter.configureOnDemand
-    // https://docs.gradle.org/current/userguide/isolated_projects.html forbids root.allprojects below. Init scripts cannot
-    // inject the public BuildFeatures flag, so this reads internal StartParameterInternal.getIsolatedProjects, present since Gradle 7.1.
-    // Gradle 9.7 renamed org.gradle.unsafe.isolated-projects to org.gradle.isolated-projects; a false value under either name wins.
-    if (gradle.startParameter.hasProperty("isolatedProjects") && gradle.startParameter.isolatedProjects.get()) {
-        def isolatedProperty = org.gradle.util.GradleVersion.current() >= org.gradle.util.GradleVersion.version("9.7") ? "org.gradle.isolated-projects" : "org.gradle.unsafe.isolated-projects"
-        throw new GradleException("Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set " + isolatedProperty + "=false" + (configureOnDemand ? " and org.gradle.configureondemand=false" : "") + " in gradle.properties. Configuration cache remains supported.")
+    static Provider<StimNativeAndroidModules> of(Project project) {
+        project.gradle.sharedServices.registerIfAbsent("stimNativeAndroidModules", StimNativeAndroidModules) {}
     }
-    def requested = root.providers.gradleProperty("stim.native.variant").get()
-    def output = root.providers.gradleProperty("stim.native.model").get()
-    def modules = []
-    def variants = []
-    def selected = []
-    root.tasks.register("stimExportAndroidApk") {
-        dependsOn(root.providers.provider {
-            // https://docs.gradle.org/current/userguide/configuration_on_demand.html: subprojects may remain unconfigured.
-            if (configureOnDemand) {
-                throw new GradleException("Stim native Android cannot enumerate application modules with configuration-on-demand enabled. Set org.gradle.configureondemand=false in gradle.properties. Configuration cache remains supported.")
-            }
-            if (modules.size() != 1) {
-                throw new GradleException("Stim requires one Android application module; found: " + (modules ? modules.join(", ") : "none") + ".")
-            }
-            if (selected.size() != 1) {
-                throw new GradleException("Stim could not select variant '" + requested + "'. Available variants: " + variants.join(", ") + ". Pass --variant with an exact variant name.")
-            }
-            selected
-        })
-    }
-    root.allprojects { project ->
+
+    static void register(Project project) {
+        def registry = of(project)
+        registry.get().buildDirectories.add(project.layout.buildDirectory.map { it.asFile.absolutePath })
         project.pluginManager.withPlugin("com.android.application") {
-            modules.add(project.path)
+            registry.get().modules.add(project.path)
+            def requested = project.providers.gradleProperty("stim.native.variant").get()
+            def output = project.providers.gradleProperty("stim.native.model").get()
             def components = project.extensions.getByName("androidComponents")
             // AGP's public APK provider carries producer dependencies; the loader handles its metadata.
             // https://github.com/android/gradle-recipes/tree/agp-8.13/listenToArtifacts
             def apkType = project.plugins.getPlugin("com.android.application").class.classLoader
                 .loadClass('com.android.build.api.artifact.SingleArtifact$APK').getField("INSTANCE").get(null)
             components.onVariants(components.selector().all(), { variant ->
-                variants.add(variant.name)
+                registry.get().variants.add(variant.name)
                 if (variant.name != requested) return
                 def module = project.path
                 def sdk = components.sdkComponents.sdkDirectory.map { it.asFile.absolutePath }
-                selected.add(project.tasks.register("stimExport${variant.name.capitalize()}Apk", StimExportApk) {
+                def name = "stimExport${variant.name.capitalize()}Apk"
+                project.tasks.register(name, StimExportApk) {
                     apkDirectory.set(variant.artifacts.get(apkType))
                     artifactLoader.set(variant.artifacts.getBuiltArtifactsLoader())
                     modulePath.set(module)
                     variantName.set(requested)
                     sdkDirectory.set(sdk)
-                    root.allprojects.each { owner ->
-                        buildDirectories.add(owner.layout.buildDirectory.map { it.asFile.absolutePath })
-                    }
+                    buildDirectories.set(project.providers.provider { registry.get().buildDirectories.collect { it.get() }.sort() })
                     modelFile.set(new File(output))
-                })
+                }
+                registry.get().selected.add((module == ":" ? "" : module) + ":" + name)
             } as org.gradle.api.Action)
         }
     }
+}
+
+// https://docs.gradle.org/current/userguide/init_scripts.html: init scripts also apply to buildSrc and included builds.
+if (gradle.parent != null) return
+
+// Init scripts cannot inject the public BuildFeatures flag, so this reads internal StartParameterInternal.getIsolatedProjects,
+// present since Gradle 7.1. https://docs.gradle.org/current/userguide/isolated_projects.html forbids root.allprojects under
+// Isolated Projects; gradle.lifecycle.beforeProject is its replacement. Gradle 8.8 to 8.10 configure only the projects the
+// requested task needs under Isolated Projects, so the root cannot find the application module there.
+def isolated = gradle.startParameter.hasProperty("isolatedProjects") && gradle.startParameter.isolatedProjects.get()
+if (isolated && GradleVersion.current() >= GradleVersion.version("8.11")) {
+    gradle.lifecycle.beforeProject { project -> StimNativeAndroidModules.register(project) }
+}
+
+gradle.rootProject { root ->
+    def configureOnDemand = gradle.startParameter.configureOnDemand
+    if (isolated && GradleVersion.current() < GradleVersion.version("8.11")) {
+        throw new GradleException("Stim native Android cannot enumerate application modules with Isolated Projects enabled. Set org.gradle.unsafe.isolated-projects=false" + (configureOnDemand ? " and org.gradle.configureondemand=false" : "") + " in gradle.properties. Gradle 8.11 and later run Isolated Projects builds with Stim.")
+    }
+    def registry = StimNativeAndroidModules.of(root)
+    def requested = root.providers.gradleProperty("stim.native.variant").get()
+    root.tasks.register("stimExportAndroidApk") {
+        dependsOn(root.providers.provider {
+            // https://docs.gradle.org/current/userguide/configuration_on_demand.html: subprojects may remain unconfigured.
+            // Isolated Projects ignores configuration-on-demand from Gradle 8.11.
+            if (configureOnDemand && !isolated) {
+                throw new GradleException("Stim native Android cannot enumerate application modules with configuration-on-demand enabled. Set org.gradle.configureondemand=false in gradle.properties. Configuration cache remains supported.")
+            }
+            def modules = registry.get().modules.toList().sort()
+            def selected = registry.get().selected.toList()
+            if (modules.size() != 1) {
+                throw new GradleException("Stim requires one Android application module; found: " + (modules ? modules.join(", ") : "none") + ".")
+            }
+            if (selected.size() != 1) {
+                throw new GradleException("Stim could not select variant '" + requested + "'. Available variants: " + registry.get().variants.join(", ") + ". Pass --variant with an exact variant name.")
+            }
+            selected
+        })
+    }
+    if (!isolated) root.allprojects { project -> StimNativeAndroidModules.register(project) }
 }
