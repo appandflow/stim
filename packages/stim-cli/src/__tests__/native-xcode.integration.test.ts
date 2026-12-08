@@ -419,6 +419,18 @@ test('local Swift packages do not get a partial key that omits their transitive 
   });
 });
 
+test('a local Swift package referenced only by the workspace also keeps the build out of the artifact cache', async () => {
+  writeNativeXcodeProject(root);
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Native.xcodeproj" /><FileRef location="group:Packages/Local" /></Workspace>',
+  );
+  write(join(root, 'Packages', 'Local', 'Package.swift'), 'import PackageDescription\n');
+  expect(await fingerprint()).toMatchObject({
+    cacheIneligible: expect.stringContaining('transitive local dependencies'),
+  });
+});
+
 test('native planning refuses unresolved source closure without dependency preparation or builds', async () => {
   const project = writeNativeXcodeProject(root);
   const pbx = join(project, 'project.pbxproj');

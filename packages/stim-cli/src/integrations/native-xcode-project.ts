@@ -28,6 +28,7 @@ export interface NativeXcodeSelection {
   platform: 'ios' | 'unknown';
   schemePath: string | null;
   schemeBuildScripts: boolean;
+  workspacePackages?: boolean;
 }
 
 interface NativeScheme {
@@ -41,6 +42,7 @@ interface NativeScheme {
 interface NativeContainer {
   path: string;
   projects: NativeXcodeModel[];
+  packages?: boolean;
   schemes: NativeScheme[];
 }
 
@@ -108,8 +110,9 @@ function xml(path: string): Element {
   return document.documentElement;
 }
 
-function workspaceProjects(path: string): string[] {
+function workspaceReferences(path: string): { projects: string[]; packages: boolean } {
   const projects: string[] = [];
+  let packages = false;
   const walk = (node: Element, base: string) => {
     const location = node.getAttribute('location');
     const fileRef = node.tagName === 'FileRef';
@@ -126,6 +129,7 @@ function workspaceProjects(path: string): string[] {
     }
     if (fileRef) {
       if (location && here.endsWith('.xcodeproj')) projects.push(here);
+      else if (location && existsSync(join(here, 'Package.swift'))) packages = true;
       return;
     }
     for (let i = 0; i < node.childNodes.length; i++) {
@@ -134,7 +138,7 @@ function workspaceProjects(path: string): string[] {
     }
   };
   walk(xml(join(path, 'contents.xcworkspacedata')), dirname(path));
-  return [...new Set(projects)];
+  return { projects: [...new Set(projects)], packages };
 }
 
 function configurations(project: NativeXcodeModel, owner: PbxObject): PbxObject[] {
@@ -320,13 +324,14 @@ function containers(root: string): NativeContainer[] {
   const claimed = new Set<string>();
   for (const file of workspaces) {
     const path = join(root, file);
-    const models = workspaceProjects(path).flatMap((project) => {
+    const references = workspaceReferences(path);
+    const models = references.projects.flatMap((project) => {
       if (!existsSync(project) && existsSync(join(root, 'Podfile')) && project === join(root, 'Pods', 'Pods.xcodeproj'))
         return [];
       return [readNativeXcodeModel(project)];
     });
     for (const model of models) claimed.add(model.path);
-    result.push({ path, projects: models, schemes: sharedSchemes(path, models) });
+    result.push({ path, projects: models, packages: references.packages, schemes: sharedSchemes(path, models) });
   }
   for (const file of projects) {
     const path = join(root, file);
@@ -399,6 +404,7 @@ export function selectNativeXcodeProject(root: string, scheme?: string, configur
       name: basename(container.path, workspace ? '.xcworkspace' : '.xcodeproj'),
     },
     projects: container.projects,
+    workspacePackages: container.packages,
     scheme: candidate.name,
     targetId: candidate.target,
     targetName: pbxString(target.name)!,
