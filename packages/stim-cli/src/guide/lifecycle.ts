@@ -635,7 +635,9 @@ one signed universal or matching-ABI APK on an owned emulator or leased phone.
 Use \`--remote <approved-mac>\` or \`--remote auto\` for a hosted emulator; the host
 must support native Android process mode. Multiple application modules,
 density/split APK sets and EAS/proxy targets are unsupported. Set
-org.gradle.configureondemand=false; configuration cache remains supported.
+org.gradle.configureondemand=false and org.gradle.isolated-projects=false
+(org.gradle.unsafe.isolated-projects before Gradle 9.7); configuration cache
+remains supported.
 Stim verifies the existing APK signature; it does not sign it.
 
   stim worktree warm   # once in a new worktree
