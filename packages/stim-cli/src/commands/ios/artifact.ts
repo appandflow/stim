@@ -78,6 +78,8 @@ import {
 import { cancelledFailure, runCancellationSignal } from '../../engine/native-run.ts';
 import type { BuildFailureFields, FailArgs, RemoteUploadLike, WaitedForBuild } from './types.ts';
 import type { StimContext } from '@stim-cli/core';
+import { nodePinBuildWarning } from '../../stimd/metro/project-node.ts';
+import { repositoryRoot } from '../../stimd/metro/server-expo.ts';
 
 const PROVIDER_SKIPPED_ON_DEVICE =
   'a device build is local-tier only: its cache key names the iphoneos slice, and a remote or provider entry is keyed for the simulator';
@@ -881,8 +883,24 @@ export async function acquireIosArtifact(
     return true;
   }
 
+  let nodePinChecked = false;
+  const warnNodePin = () => {
+    if (nodePinChecked || !recipe.runsProjectNode) return;
+    nodePinChecked = true;
+    const warning = nodePinBuildWarning(root, context.env, { top: repositoryRoot(root) ?? root });
+    if (warning)
+      note(
+        chalk.yellow(
+          phaseLine(
+            'build',
+            `${warning}, and if .xcode.env.local beside the Podfile sets NODE_BINARY, set it to the node in that directory`,
+          ),
+        ),
+      );
+  };
+
   async function prepareSource(): Promise<IosSourcePreparation> {
-    await recipe.prepare(() => miss(reasonForMiss([]).reason, true));
+    await recipe.prepare(() => miss(reasonForMiss([]).reason, true), warnNodePin);
     return recipe.reconcile();
   }
 
@@ -938,6 +956,7 @@ export async function acquireIosArtifact(
   }
 
   async function compileHere(offload: Candidate | null, { rekeyedBy }: IosSourcePreparation): Promise<string> {
+    warnNodePin();
     if (!offload) explainMiss(rekeyedBy);
     step('compile');
     if (offload && !offload.cacheOnly) {
