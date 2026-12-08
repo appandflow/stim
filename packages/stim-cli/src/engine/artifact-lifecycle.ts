@@ -16,7 +16,8 @@ export interface ArtifactLifecycle<Artifact, Preparation, Placement = never> {
       select(): Placement | null | Promise<Placement | null>;
       acquire(placement: Placement, preparation: Preparation): Promise<ReadyArtifact<Artifact> | null>;
     };
-    admit(): Promise<void>;
+    /** Takes a local build slot; a ready artifact instead means the build ran elsewhere and nothing compiles here. */
+    admit(): Promise<ReadyArtifact<Artifact> | void>;
     prepare(): Promise<Preparation>;
     revalidate(preparation: Preparation): Promise<ReadyArtifact<Artifact> | null>;
     compile(placement: Placement | null, preparation: Preparation): Promise<Artifact>;
@@ -42,7 +43,10 @@ export async function runArtifactLifecycle<Artifact, Preparation, Placement>(
 
     const { build } = phases;
     const placement = (await build.placement?.select()) ?? null;
-    if (placement === null) await build.admit();
+    if (placement === null) {
+      const admitted = await build.admit();
+      if (admitted) return admitted.ready;
+    }
     const preparation = await build.prepare();
     const late = await build.revalidate(preparation);
     if (late !== null) return late.ready;
@@ -50,7 +54,8 @@ export async function runArtifactLifecycle<Artifact, Preparation, Placement>(
     if (build.placement && placement !== null) {
       const offloaded = await build.placement.acquire(placement, preparation);
       if (offloaded !== null) return offloaded.ready;
-      await build.admit();
+      const admitted = await build.admit();
+      if (admitted) return admitted.ready;
     }
     const artifact = await build.compile(placement, preparation);
     if ((await build.validate(preparation)) === 'cacheable') await build.store(artifact);

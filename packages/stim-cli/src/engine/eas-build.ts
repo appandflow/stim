@@ -5,8 +5,9 @@ import type { StimContext } from '@stim-cli/core';
 import { remoteCliInvocation } from './node-cli.ts';
 import { claimFailure } from '../ownership-claim.ts';
 import { acquireBuildLock, releaseBuildLock } from './build-lock.ts';
-import { resolveEasCliBin } from './remote-cache.ts';
-import { throwIfCancelled } from '../cancellation.ts';
+import { checkEasAuth, resolveEasCliBin, type EasAuthResult } from './remote-cache.ts';
+import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
+import { placementWord } from '@stim-cli/core/state';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
 import { easCliSupport, easCliUpgradeRemedy } from './eas-simulator.ts';
 
@@ -119,10 +120,13 @@ interface EasLookupArgs {
 
 interface EasLookup {
   fingerprint: string;
+  projectId: string;
   buildId: string | null;
   cacheKey: string | null;
   missing: Refusal;
-  run: (args: string[], timeoutMs?: number) => Promise<unknown>;
+  run: (args: string[], timeoutMs?: number, nonInteractive?: boolean) => Promise<unknown>;
+  /** Runs without the run's signal, for a call that must still reach EAS after a cancel. */
+  runDetached: (args: string[]) => Promise<void>;
 }
 
 async function lookUpEasBuild({
@@ -147,8 +151,8 @@ async function lookUpEasBuild({
       'Install eas-cli, run eas login, then retry.',
     );
   let profileEnv: Record<string, string> = {};
-  const command = async (args: string[], timeoutMs = 120_000): Promise<string> => {
-    throwIfCancelled(signal, 'EAS development build');
+  const command = async (args: string[], timeoutMs = 120_000, detached = false): Promise<string> => {
+    if (!detached) throwIfCancelled(signal, 'EAS development build');
     try {
       const environment = env ? childEnvironment({ ...env, ...profileEnv }) : { env: profileEnv, omitEnv: [] };
       const invocation = remoteCliInvocation(cli.file, args, 'eas-cli');
@@ -160,13 +164,13 @@ async function lookUpEasBuild({
           ...environment.omitEnv,
           ...(args[0] === '--version' ? ['AGENT_DEVICE_DAEMON_BASE_URL', 'AGENT_DEVICE_DAEMON_AUTH_TOKEN'] : []),
         ],
-        onSpawn: killOnAbort(signal),
+        ...(detached ? {} : { onSpawn: killOnAbort(signal) }),
         declareFor: context,
       });
-      throwIfCancelled(signal, 'EAS development build');
+      if (!detached) throwIfCancelled(signal, 'EAS development build');
       return output;
     } catch (error) {
-      throwIfCancelled(signal, 'EAS development build');
+      if (!detached) throwIfCancelled(signal, 'EAS development build');
       throw error;
     }
   };
@@ -187,9 +191,9 @@ async function lookUpEasBuild({
         : `Could not read an eas-cli version from \`${cli.file} --version\`; --eas-profile needs eas-cli ${MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION} or later.`,
       `${easCliUpgradeRemedy(MIN_EAS_CLI_BUILD_DOWNLOAD_VERSION)}, then retry ${retry}.`,
     );
-  const run = async (args: string[], timeoutMs = 120_000): Promise<unknown> => {
+  const run = async (args: string[], timeoutMs = 120_000, nonInteractive = true): Promise<unknown> => {
     try {
-      return JSON.parse(await command([...args, '--json', '--non-interactive'], timeoutMs));
+      return JSON.parse(await command([...args, '--json', ...(nonInteractive ? ['--non-interactive'] : [])], timeoutMs));
     } catch {
       throwIfCancelled(signal, 'EAS development build');
       throw new EasFailure(
@@ -274,10 +278,22 @@ async function lookUpEasBuild({
     message: `No compatible EAS ${platform} build exists for profile ${profile} and fingerprint ${fingerprint}.`,
     remedy: `A cloud build may incur charges. With approval to run it, use ${buildCommand}, then retry ${retry}.`,
   };
-  const cacheKey = buildId
-    ? `eas-${createHash('sha256').update(JSON.stringify({ projectId, buildId })).digest('hex')}-debug-${physical && platform === 'ios' ? 'device' : 'sim'}`
-    : null;
-  return { fingerprint, buildId, cacheKey, missing, run };
+  const cacheKey = buildId ? easCacheKey(projectId, buildId, physical && platform === 'ios') : null;
+  return {
+    fingerprint,
+    projectId,
+    buildId,
+    cacheKey,
+    missing,
+    run,
+    runDetached: async (args) => {
+      await command([...args, '--non-interactive'], 60_000, true);
+    },
+  };
+}
+
+function easCacheKey(projectId: string, buildId: string, device: boolean): string {
+  return `eas-${createHash('sha256').update(JSON.stringify({ projectId, buildId })).digest('hex')}-debug-${device ? 'device' : 'sim'}`;
 }
 
 function easFailure(error: unknown, retry: string): { ok: false } & Refusal {
@@ -338,6 +354,34 @@ export async function planEasDevelopmentBuild(args: EasLookupArgs & { profile: s
   }
 }
 
+async function downloadEasBuild(
+  { platform, note }: Pick<EasLookupArgs, 'platform' | 'note'>,
+  lock: ReturnType<typeof acquireBuildLock>,
+  buildId: string,
+  run: EasLookup['run'],
+): Promise<string> {
+  if (!lock.acquired) {
+    throw new EasFailure(
+      'STIM_EAS_UNAVAILABLE',
+      `Another run holds the EAS artifact claim at ${lock.path}.`,
+      'Wait for that run to finish, then retry the same Stim command.',
+    );
+  }
+  note(`eas   resolving artifact for build ${buildId}`);
+  const result = object(await run(['build:download', '--build-id', buildId], 10 * 60_000));
+  if (typeof result.path !== 'string' || !existsSync(result.path))
+    throw new Error('EAS returned no downloaded artifact.');
+  const path = realpathSync(result.path);
+  if (
+    platform === 'ios'
+      ? !path.endsWith('.app') || !statSync(path).isDirectory()
+      : !path.endsWith('.apk') || !statSync(path).isFile()
+  ) {
+    throw new Error('EAS returned an unexpected artifact path or type.');
+  }
+  return path;
+}
+
 export async function resolveEasDevelopmentBuild(args: EasLookupArgs): Promise<EasBuildResult | null> {
   const { root, platform, profile, isExpo = true, selectors = [], buildCache } = args;
   if (profile === undefined) return null;
@@ -354,30 +398,150 @@ export async function resolveEasDevelopmentBuild(args: EasLookupArgs): Promise<E
     const { fingerprint, buildId, cacheKey, missing, run } = await lookUpEasBuild({ ...args, profile });
     if (!buildId || !cacheKey) throw new EasFailure(missing.code, missing.message, missing.remedy);
     lock = acquireBuildLock({ platform, key: cacheKey, root });
-    if (!lock.acquired) {
-      throw new EasFailure(
-        'STIM_EAS_UNAVAILABLE',
-        `Another run holds the EAS artifact claim at ${lock.path}.`,
-        `Wait for that run to finish, then retry ${retry}.`,
-      );
-    }
-    args.note(`eas   resolving artifact for build ${buildId}`);
-    const result = object(await run(['build:download', '--build-id', buildId], 10 * 60_000));
-    if (typeof result.path !== 'string' || !existsSync(result.path))
-      throw new Error('EAS returned no downloaded artifact.');
-    const path = realpathSync(result.path);
-    if (
-      platform === 'ios'
-        ? !path.endsWith('.app') || !statSync(path).isDirectory()
-        : !path.endsWith('.apk') || !statSync(path).isFile()
-    ) {
-      throw new Error('EAS returned an unexpected artifact path or type.');
-    }
+    const path = await downloadEasBuild({ ...args, platform }, lock, buildId, run);
     args.note(`eas   artifact ready ${fingerprint.slice(0, 8)}`);
     return { ok: true, path, fingerprint, cacheKey, cacheHit: 'remote' };
   } catch (error) {
     throwIfCancelled(args.signal, 'EAS development build');
     return easFailure(error, retry);
+  } finally {
+    releaseBuildLock(lock);
+  }
+}
+
+/**
+ * The eas.json profile a cache-missed build of this run builds with on EAS Build when no build slot is free here and no
+ * remote machine takes it (remote.easBuildFallback), or null when the run waits for a slot as before: the setting is
+ * unset, --eas-profile already names a build, the placement is not auto, the project is not an Expo app an EAS profile
+ * builds, or the build is a release, a physical device or a --scheme, --configuration, --variant or --no-build-cache
+ * selection that an EAS development profile cannot reproduce.
+ */
+export function easBuildFallbackProfile({
+  profile,
+  buildMachine,
+  easProfile,
+  eas,
+  isExpo,
+  release,
+  physical,
+  selectors,
+  configuration = null,
+  buildCache,
+}: {
+  profile: string | null;
+  buildMachine: string;
+  easProfile?: string;
+  eas: boolean;
+  isExpo: boolean;
+  release: boolean;
+  physical: boolean;
+  selectors: (string | null | undefined)[];
+  /** The iOS configuration the run builds; anything but Debug is a selection. */
+  configuration?: string | null;
+  buildCache?: boolean;
+}): string | null {
+  const name = profile?.trim();
+  if (!name || easProfile !== undefined || placementWord(buildMachine) !== 'auto') return null;
+  if (!eas || !isExpo || release || physical) return null;
+  if (selectors.some((value) => value != null) || buildCache === false) return null;
+  return configuration === null || configuration === 'Debug' ? name : null;
+}
+
+export type EasFallbackBuild =
+  | ({ ok: false } & Refusal)
+  | { ok: true; path: string; fingerprint: string; cacheKey: string; buildId: string; started: boolean };
+
+const EAS_BUILD_POLL_MS = 30_000;
+const EAS_BUILD_VIEW_FAILURES = 3;
+const EAS_BUILD_START_TIMEOUT_MS = 15 * 60_000;
+
+async function waitForEasBuild(
+  found: EasLookup,
+  id: string,
+  { note, signal, sleep }: { note: (line: string) => void; signal?: AbortSignal; sleep: (ms: number) => Promise<void> },
+): Promise<void> {
+  let last: unknown = null;
+  let failures = 0;
+  for (;;) {
+    await sleep(EAS_BUILD_POLL_MS);
+    throwIfCancelled(signal, 'EAS build');
+    let status: unknown;
+    try {
+      status = object(await found.run(['build:view', id], 60_000, false)).status;
+      failures = 0;
+    } catch (error) {
+      throwIfCancelled(signal, 'EAS build');
+      if (++failures >= EAS_BUILD_VIEW_FAILURES) throw error;
+      continue;
+    }
+    if (status === 'FINISHED') return;
+    if (status === 'ERRORED' || status === 'CANCELED')
+      throw new EasFailure(
+        'STIM_EAS_UNAVAILABLE',
+        `EAS build ${id} ended ${String(status).toLowerCase()}.`,
+        `Run npx eas-cli build:view ${id} to read why.`,
+      );
+    if (status !== last) note(`eas   build ${id} ${String(status).toLowerCase().replaceAll('_', ' ')}`);
+    last = status;
+  }
+}
+
+/**
+ * Builds this run's app on EAS Build with `profile` because no build slot is free here: it downloads a finished build of
+ * the same EAS fingerprint when EAS has one, else starts a billed build, waits for it and downloads it. Cancelling the
+ * run cancels a build it started. Two runs with different Stim cache keys but the same EAS fingerprint that fall back
+ * at once can each start a build; the Stim single-flight lock only joins runs with the same key.
+ */
+export async function buildOnEas(
+  args: EasLookupArgs & {
+    profile: string;
+    auth?: () => Promise<EasAuthResult>;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<EasFallbackBuild> {
+  const { root, platform, profile, note, signal } = args;
+  let lock: ReturnType<typeof acquireBuildLock> | null = null;
+  let found: EasLookup | null = null;
+  let pending: string | null = null;
+  try {
+    const auth = await (args.auth ?? (() => checkEasAuth({ context: args.context, projectRoot: root })))();
+    if (auth.failed)
+      throw new EasFailure(
+        'STIM_EAS_UNAVAILABLE',
+        auth.reason ?? 'eas-cli is not logged in',
+        auth.remedy ?? 'Run eas login, then retry.',
+      );
+    found = await lookUpEasBuild(args);
+    let buildId = found.buildId;
+    if (!buildId) {
+      note(`eas   starting an EAS build with profile ${profile} for fingerprint ${found.fingerprint.slice(0, 8)}`);
+      const queued = await found.run(
+        ['build', '--platform', platform, '--profile', profile, '--no-wait', '--message', 'Stim: no build slot was free'],
+        EAS_BUILD_START_TIMEOUT_MS,
+      );
+      const id = object(Array.isArray(queued) ? queued[0] : queued).id;
+      if (typeof id !== 'string' || !id) throw new Error('EAS build printed no build ID.');
+      pending = buildId = id;
+      note(`eas   build ${id} queued`);
+      await waitForEasBuild(found, id, {
+        note,
+        signal,
+        sleep: args.sleep ?? ((ms) => cancellableSleep(ms, { signal, what: 'EAS build' })),
+      });
+      pending = null;
+    }
+    const cacheKey = easCacheKey(found.projectId, buildId, false);
+    lock = acquireBuildLock({ platform, key: cacheKey, root });
+    const path = await downloadEasBuild(args, lock, buildId, found.run);
+    note(`eas   artifact ready ${found.fingerprint.slice(0, 8)}`);
+    return { ok: true, path, fingerprint: found.fingerprint, cacheKey, buildId, started: found.buildId === null };
+  } catch (error) {
+    if (pending && signal?.aborted) {
+      note(`eas   cancelling EAS build ${pending}`);
+      await found?.runDetached(['build:cancel', pending]).catch(() => {});
+    }
+    throwIfCancelled(signal, 'EAS build');
+    return easFailure(error, 'the same Stim command');
   } finally {
     releaseBuildLock(lock);
   }

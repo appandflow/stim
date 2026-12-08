@@ -82,6 +82,10 @@ review a committed value the way you review a build script.
 - `remote.easMaxDurationMinutes` (default `30`): EAS stops each EAS Simulator
   session Stim creates after this many minutes, which bounds the bill for a
   session nobody ended. `stim stop` and `stim gc` end it sooner.
+- `remote.easBuildFallback` (unset by default): an `eas.json` development
+  profile. When no build slot is free here and no remote machine takes a
+  cache-missed Expo debug build, Stim builds it on billed EAS Build with that
+  profile instead of waiting. See [EAS development builds](./eas-builds.md).
 - `remote.easFallback` (default `false`): when this machine is at its device
   cap and no remote machine takes the run, run on a billed EAS Simulator
   instead of waiting. See [EAS development builds](./eas-builds.md).

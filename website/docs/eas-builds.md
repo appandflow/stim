@@ -39,8 +39,10 @@ variant.
 - When no build matches, Stim stops with `STIM_EAS_BUILD_MISSING` and prints
   the build command, for example
   `npx eas-cli build --platform ios --profile ios-simulator`. A cloud build may
-  be billed. Stim never starts one itself and never falls back to a local
-  build. The agent runs that command only when you authorize it.
+  be billed. With `--eas-profile`, Stim never starts one itself and never falls
+  back to a local build. The agent runs that command only when you authorize it.
+- `remote.easBuildFallback` is the one setting that lets Stim start a billed
+  cloud build on its own. See [Fall back to EAS Build](#fall-back-to-eas-build).
 - `--remote eas` is a different feature: it runs the app on an
   [EAS-hosted simulator](./owned-devices.md). That session is
   billable while it runs. EAS stops it after `remote.easMaxDurationMinutes`
@@ -74,13 +76,47 @@ device profiles omit it:
 ```
 
 Having `eas.json` does not change anything. Stim uses EAS only when the command
-names a profile:
+names a profile, or when `remote.easBuildFallback` is set:
 
 <StimTabs
 code={`stim ios --eas-profile ios-simulator
 stim android --eas-profile development
 stim ios --eas-profile development --device`}
 />
+
+## Fall back to EAS Build
+
+When this machine has no free build slot (`concurrency.maxBuilds`) and no
+remote machine takes the build, `stim ios` and `stim android` wait in the build
+queue. Set `remote.easBuildFallback` to a development profile to build on EAS
+instead:
+
+<StimTabs code={`stim settings set remote.easBuildFallback ios-simulator --scope machine`} />
+
+The run prints one line with the reason and the profile, then downloads a
+finished EAS build of the same fingerprint when there is one, or starts a cloud
+build, waits for it and installs it. `stim status` shows the build as built on
+`eas`. Each started build is billed by EAS. It applies only when:
+
+- `remote.build` is `auto` (the default) and no `--remote-build` names another
+  placement,
+- the run is an Expo Debug build for a simulator or emulator, without
+  `--scheme`, `--configuration`, `--variant`, `--no-build-cache` or
+  `--eas-profile`,
+- the build missed every cache.
+
+If EAS CLI is missing or logged out, or the profile is not an internal
+development profile for the target, the run says why and waits as before.
+
+<PromptBox
+title="Turn on the EAS Build fallback"
+response={`remote.easBuildFallback starts a billed EAS build whenever this Mac has no free build slot.
+To enable it: stim settings set remote.easBuildFallback ios-simulator --scope machine`}
+
+>
+
+{`Builds on this Mac often wait for a build slot. Explain what remote.easBuildFallback costs, pick the eas.json development profile it should use, and give me the stim settings command to enable it; I will run it myself.`}
+</PromptBox>
 
 ## Limits
 

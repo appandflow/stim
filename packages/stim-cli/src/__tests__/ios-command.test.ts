@@ -28,6 +28,8 @@ import { approvableSchemes } from '../engine/app-schemes.ts';
 import { workerFailureReason } from '../build-placement.ts';
 import { POD_MISSING_REASON } from '../engine/deps.ts';
 import * as offloadClient from '../offload/client.ts';
+import * as easBuild from '../engine/eas-build.ts';
+import { BuildSlotCapacityError } from '../engine/build-slots.ts';
 import * as planPlacement from '../device-host/plan-placement.ts';
 import * as iosDevices from '../devices/ios.ts';
 import * as tailnet from '../offload/tailnet.ts';
@@ -12038,4 +12040,93 @@ test('a linux host with no Mac refuses a local simulator before any work, and th
   const plan = await run({ plan: true, json: true }, { hostPlatform: () => 'linux' });
   expect(plan.exitCode ?? 0).toBe(0);
   expect(parseFirst(plan.logs)).toMatchObject({ platform: 'ios', outcome: null, refusal });
+});
+
+describe('remote.easBuildFallback', () => {
+  const easApp = () => join(root, 'Eas.app');
+  const fullSlots = vi.fn<NonNullable<IosDeps['acquireBuildSlot']>>(async (args) => {
+    if (args.ceilingMs === 0) throw new BuildSlotCapacityError('all 1 build slots are taken', 'retry');
+    return { acquired: true, unlimited: true, slotWaitMs: 1000 };
+  });
+  const runFull = (opts: Record<string, unknown>, overrides: LooseDeps = {}) =>
+    run(
+      { json: true, ...opts },
+      {
+        detectIsExpo: () => true,
+        devClientScheme: () => 'exp+fixture',
+        resolveSettings: () => ({ remote: { easBuildFallback: 'development-simulator' } }),
+        getConcurrencyLimits: () => ({ maxBuilds: 1, maxDevices: 0 }),
+        acquireBuildSlot: fullSlots,
+        ...overrides,
+      },
+    );
+  const easBuilt = (started: boolean) =>
+    vi.spyOn(easBuild, 'buildOnEas').mockResolvedValue({
+      ok: true,
+      path: easApp(),
+      fingerprint: 'eas-fingerprint',
+      cacheKey: 'eas-key',
+      buildId: 'eas-build-1',
+      started,
+    });
+
+  beforeEach(() => {
+    fullSlots.mockClear();
+    reserve();
+  });
+
+  test('a full machine with no remote machine builds on EAS, says so once, installs it and records it', async () => {
+    const buildOnEas = easBuilt(true);
+    const { logs, calls, stderr } = await runFull({});
+    expect(buildOnEas).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: 'ios', profile: 'development-simulator', root }),
+    );
+    expect(stderr).toContain(
+      'no free build slot here (concurrency.maxBuilds 1); no remote machine is paired -> building on EAS Build with profile development-simulator (remote.easBuildFallback)',
+    );
+    expect(calls.order).not.toContain('buildIos');
+    expect(calls.args.installIosApp.appPath).toBe(easApp());
+    const payload = parseFirst(logs);
+    expect(payload).toMatchObject({ cacheHit: false, builtOn: 'eas', offloadedTo: 'eas', launched: true });
+    expect(payload.offloadReason).toContain('EAS build eas-build-1 of profile development-simulator');
+    expect(readWorkspaceState(root)?.lastBuild).toMatchObject({ status: 'ok', offloadedTo: 'eas', builtOn: 'eas' });
+  });
+
+  test('an EAS build of the same fingerprint installs as a remote hit with no build recorded', async () => {
+    easBuilt(false);
+    const { logs } = await runFull({});
+    const payload = parseFirst(logs);
+    expect(payload).toMatchObject({ cacheHit: 'remote' });
+    expect(payload.offloadedTo).toBeUndefined();
+  });
+
+  test('a free build slot builds here without asking EAS', async () => {
+    const buildOnEas = easBuilt(true);
+    const { calls } = await runFull({}, { acquireBuildSlot: async () => ({ acquired: true, unlimited: true }) });
+    expect(buildOnEas).not.toHaveBeenCalled();
+    expect(calls.order).toContain('buildIos');
+  });
+
+  test.each([{ remoteBuild: 'local' }, { configuration: 'Release' }, { scheme: 'Other' }])(
+    'an explicit choice never falls back: %j',
+    async (opts) => {
+      const buildOnEas = easBuilt(true);
+      await runFull(opts);
+      expect(buildOnEas).not.toHaveBeenCalled();
+      expect(fullSlots.mock.calls.every(([args]) => args.ceilingMs === undefined)).toBe(true);
+    },
+  );
+
+  test('when EAS cannot build it, the run says why and waits for a slot here', async () => {
+    vi.spyOn(easBuild, 'buildOnEas').mockResolvedValue({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: 'eas-cli is not logged in',
+      remedy: 'Run eas login.',
+    });
+    const { calls, stderr } = await runFull({});
+    expect(stderr).toContain('EAS Build fallback stopped: eas-cli is not logged in -> waiting for a build slot here');
+    expect(fullSlots).toHaveBeenLastCalledWith(expect.not.objectContaining({ ceilingMs: 0 }));
+    expect(calls.order).toContain('buildIos');
+  });
 });

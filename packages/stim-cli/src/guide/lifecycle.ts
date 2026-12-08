@@ -1241,14 +1241,29 @@ On STIM_EAS_BUILD_MISSING, Stim stops before acquiring a device and prints:
   npx eas-cli build --platform ios --profile ios-simulator
 
 Run that command only when the session authorizes the potentially billable
-cloud build. Once it completes, retry the same Stim command. No build-on-miss
-flag exists, and Stim never starts a cloud build or falls back to local
-compilation in this mode. Authentication, network, invalid output or download
+cloud build. Once it completes, retry the same Stim command. With
+--eas-profile Stim never starts a cloud build or falls back to local
+compilation. Authentication, network, invalid output or download
 failures produce STIM_EAS_UNAVAILABLE, with the failed EAS command to inspect.
 An eas-cli older than 18.9.0 cannot run build:download --build-id; Stim reads
 eas --version first and refuses with STIM_EAS_UNAVAILABLE and the upgrade
 command before any EAS lookup. stim doctor reports it in a project with eas.json.
-If another run holds the artifact claim, wait for it to finish and retry.`,
+If another run holds the artifact claim, wait for it to finish and retry.
+
+EAS BUILD FALLBACK: remote.easBuildFallback names a profile (guide settings
+eas). A run without --eas-profile that misses every cache, finds no free build
+slot here and no remote machine that takes the build prints
+
+  build       no free build slot here (concurrency.maxBuilds 1); <why no
+              remote machine> -> building on EAS Build with profile <name>
+              (remote.easBuildFallback)
+
+then runs the lookup above. A finished build of the fingerprint installs as
+cacheHit "remote". Otherwise Stim runs eas build --no-wait (billed), polls
+build:view and downloads the result; builtOn and offloadedTo are "eas" and
+offloadReason names the reason and the EAS build. Cancelling the run cancels
+that build. Nothing is stored in Stim's build cache. If EAS cannot build it,
+one line says why and the run waits for a local slot.`,
     },
 
     readiness: {
@@ -2430,6 +2445,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   critical, or warning with under 2 GB available. A boot that needs a new
   simulator or emulator creates it inside its slot, and the shutdown and boot
   that change a simulator's slimming stay in that slot.
+
+  remote.easBuildFallback sends a missed build past maxBuilds to EAS Build
+  instead of the queue (guide lifecycle eas).
 
   A run past a cap WAITS in arrival order per resource: builds in
   $STIM_HOME/build-waits, boots in $STIM_HOME/device-waits. A waiter takes a

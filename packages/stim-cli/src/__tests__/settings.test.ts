@@ -264,6 +264,11 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   },
   'archive.enabled': { valid: false, invalid: 'false', expected: 'true or false' },
   'remote.easFallback': { valid: true, invalid: 'yes', expected: 'true or false' },
+  'remote.easBuildFallback': {
+    valid: 'development-simulator',
+    invalid: 'two words',
+    expected: 'an eas.json build profile name',
+  },
   'worktree.exclude': { valid: ['node_modules'], invalid: ['ok', 7], expected: 'an array of strings' },
   'worktree.defaultBranch': { valid: 'main', invalid: ['main'], expected: 'a string' },
   'cache.fingerprintInputs': { valid: ['shared'], invalid: [7], expected: 'an array of strings' },
