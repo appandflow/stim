@@ -53,6 +53,14 @@ function applyMode(expoEnv, mode) {
   expoEnv.loadProjectEnv(root, { mode, silent: true });
 }
 
+// Keeps what @expo/fingerprint's normalizeSourceSkips reads through JSON: a value of another type becomes its type
+// name, a string the parent refuses, and non-string array entries, which it ignores, are left out.
+function portableSourceSkips(value) {
+  if (value === null || typeof value === 'number') return value;
+  if (Array.isArray(value)) return value.filter((entry) => typeof entry === 'string');
+  return typeof value;
+}
+
 function fingerprintConfig() {
   const file = path.join(root, 'fingerprint.config.js');
   if (!fs.existsSync(file)) return null;
@@ -63,7 +71,7 @@ function fingerprintConfig() {
   return Object.assign(
     { keys },
     extraSources === undefined ? {} : { extraSources },
-    sourceSkips === undefined ? {} : { sourceSkips },
+    sourceSkips === undefined ? {} : { sourceSkips: portableSourceSkips(sourceSkips) },
   );
 }
 

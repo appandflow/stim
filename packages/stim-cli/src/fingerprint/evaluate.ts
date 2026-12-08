@@ -99,7 +99,10 @@ export interface Fingerprint {
   inputs: Input[];
   nativePackages: string[];
   configModules: string[];
+  /** The evaluated app config, before `sourceSkips` removes the sections it names. */
   config: Record<string, unknown> | null;
+  /** The `sourceSkips` bitmask that shaped the `config` rows. */
+  sourceSkips: number;
   portable: boolean;
   /** The project links whose target lies outside the project and install root, which make the key non-portable. */
   outsideLinks: string[];
@@ -1099,6 +1102,8 @@ async function evaluate(
   return {
     rows,
     config: keyed ? record(keyed) : null,
+    appConfig: isRecord(output.config) ? output.config : null,
+    sourceSkips: skips,
     fingerprintConfig: output.fingerprintConfig,
     contentPackages: [...contentPackages],
     namedNativePaths,
@@ -1269,7 +1274,8 @@ async function fingerprintOwned(
     inputs,
     nativePackages: evaluated.nativePackages,
     configModules: evaluated.configModules,
-    config: evaluated.config,
+    config: evaluated.appConfig,
+    sourceSkips: evaluated.sourceSkips,
     portable,
     outsideLinks: [...new Set([...statics.outsideLinks, ...evaluated.outsideLinks])],
     opaque: evaluated.opaque,

@@ -16,6 +16,7 @@ function value(config: Record<string, unknown>, rows: Fingerprint['inputs']): Fi
     outsideLinks: [],
     opaque: [],
     from: 'evaluated',
+    sourceSkips: 0,
     fingerprintConfigKeys: [],
   };
 }
@@ -33,6 +34,19 @@ describe('native fingerprint changes', () => {
     if (!generated.config) throw new Error('The generated fixture has no config.');
     const edited = value(generated.config, [row('config', 'b'), row('plugin.js', 'b')]);
     expect(configInputsChanged(before, edited, { prebuildRan: true })).toEqual(['plugin.js']);
+  });
+
+  test('compares the config sourceSkips keys, so a skipped section that changes does not hide an added bundle identifier', () => {
+    const skipping = (config: Record<string, unknown>, hash: string) => ({
+      ...value(config, [row('config', hash)]),
+      sourceSkips: 4096,
+    });
+    const before = skipping({ name: 'app', extra: { builtAt: '1' } }, 'a');
+    const generated = skipping({ name: 'app', extra: { builtAt: '2' }, ios: { bundleIdentifier: 'dev.app' } }, 'b');
+    expect(configInputsChanged(before, generated, { prebuildRan: true })).toEqual([]);
+    expect(configInputsChanged(value(before.config ?? {}, before.inputs), generated, { prebuildRan: true })).toEqual([
+      'config',
+    ]);
   });
 
   test('reports a native input changed during compilation', () => {

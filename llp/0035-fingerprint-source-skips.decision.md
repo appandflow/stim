@@ -20,7 +20,9 @@ leaves the project without a key. The `ExpoConfig*` flags remove the same parts
 of the evaluated app config that `@expo/fingerprint`'s `normalizeExpoConfig`
 removes, before Stim hashes it into the `config` and `config@embed` rows:
 `ExpoConfigExtraSection` drops `extra`, `ExpoConfigNames` blanks `name`, and so
-on. Files named only by a skipped section stop being inputs too. Under
+on. A section the skip leaves empty is dropped too, so `expo prebuild` writing a
+skipped `ios.bundleIdentifier` into a config without an `ios` section leaves
+the key as it was. Files named only by a skipped section stop being inputs too. Under
 `ExpoConfigRuntimeVersionIfString`, a string `runtimeVersion` for the platform
 also drops the `runtimeVersion` row, and `ExpoConfigAll` drops both config rows
 and that row.

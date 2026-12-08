@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Fingerprint } from './evaluate.ts';
 import { diffInputs } from './key.ts';
+import { skipConfig } from './source-skips.ts';
 
 function onlyPrebuildIdsAdded(before: Fingerprint['config'], after: Fingerprint['config']): boolean {
   if (!before || !after) return false;
@@ -26,6 +27,14 @@ function onlyPrebuildIdsAdded(before: Fingerprint['config'], after: Fingerprint[
   return isDeepStrictEqual(before, stripped);
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const keyed = (fingerprint: Fingerprint): Fingerprint['config'] => {
+  const config = skipConfig(fingerprint.config, fingerprint.sourceSkips);
+  return isRecord(config) ? config : null;
+};
+
 export function configInputsChanged(
   before: Fingerprint,
   after: Fingerprint,
@@ -34,7 +43,7 @@ export function configInputsChanged(
   const modules = new Set([...before.configModules, ...after.configModules]);
   return diffInputs(before.inputs, after.inputs)
     .filter((change) => change.name === 'config' || modules.has(change.name))
-    .filter((change) => !(prebuildRan && change.name === 'config' && onlyPrebuildIdsAdded(before.config, after.config)))
+    .filter((change) => !(prebuildRan && change.name === 'config' && onlyPrebuildIdsAdded(keyed(before), keyed(after))))
     .map((change) => change.name);
 }
 

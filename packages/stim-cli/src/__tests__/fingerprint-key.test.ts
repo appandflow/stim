@@ -244,6 +244,7 @@ describe('fingerprint key', () => {
     expect(skipConfig(config, 4096 | 8 | 16)).not.toHaveProperty('extra');
     expect(config.extra.eas).toEqual({ projectId: 'x' });
     expect(skipConfig(config, 256)).toBeNull();
+    expect(skipConfig({ slug: 'app', ios: { bundleIdentifier: 'com.app' } }, 16)).toEqual({ slug: 'app' });
     expect(skipsRuntimeVersion(config, 'android', 2)).toBe(true);
     expect(skipsRuntimeVersion(config, 'ios', 2)).toBe(false);
     expect(skipsRuntimeVersion(config, 'android', 0)).toBe(false);
