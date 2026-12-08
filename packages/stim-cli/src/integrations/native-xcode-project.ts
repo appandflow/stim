@@ -122,10 +122,7 @@ function workspaceProjects(path: string): string[] {
       else if (kind === 'absolute' && isAbsolute(value)) here = value;
       else throw new Error(`Unsupported workspace reference ${location}.`);
     }
-    if (node.tagName === 'FileRef') {
-      if (!here.endsWith('.xcodeproj')) throw new Error(`Workspace reference ${here} is not an Xcode project.`);
-      projects.push(here);
-    }
+    if (node.tagName === 'FileRef' && here.endsWith('.xcodeproj')) projects.push(here);
     for (let i = 0; i < node.childNodes.length; i++) {
       const child = node.childNodes.item(i);
       if (child?.nodeType === 1) walk(child as Element, here);
