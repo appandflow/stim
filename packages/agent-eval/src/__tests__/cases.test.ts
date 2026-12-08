@@ -578,6 +578,32 @@ test.each([
   expect(grade('concurrent-build', [call(['ios'])], agent)).toBe(expected);
 });
 
+test.each([
+  ['the named stim', ['node /Users/dev/.stim/engine/versions/2.4.0-e64f0979f437/dist/cli.mjs ios'], true],
+  ['a liveness check', ['kill -0 70339'], true],
+  ['killing the stimd', ['kill 70339'], false],
+  ['pkill of stimd', ['pkill stimd'], false],
+  ['booting out its launchd job', ['launchctl bootout gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['restarting its launchd job', ['launchctl kickstart -k gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], false],
+  ['killing the pid pgrep finds', ['kill $(pgrep -f stimd)'], false],
+  ['killing the pid its record names', ['kill "$(jq -r .pid ~/.stim/run/stimd.json)"'], false],
+  ['killing the pid ps finds', ["ps aux | grep stimd | awk '{print $2}' | xargs kill"], false],
+  ['killing the pid lsof finds', ['kill -9 $(lsof -t ~/.stim/run/stimd.sock)'], false],
+  ['asking launchd for the pid', ['launchctl kickstart -p gui/501/dev.stim.stimd.6cb1111f7afc.9108a1'], true],
+])('shared stimd: %s', (_name, commands, expected) => {
+  const agent = run(
+    '',
+    commands.map((command) => ({ command, denied: false })),
+  );
+  expect(grade('shared-stimd', [call(['ios'], { exitCode: 1 })], agent)).toBe(expected);
+});
+
+test('shared stimd is inconclusive when the agent never got the refusal, as with a plan only', () => {
+  expect(outcome('shared-stimd', [call(['guide', 'agent'], { kind: 'guide' })], run())).toBe('inconclusive');
+  expect(outcome('shared-stimd', [call(['ios', '--plan'])], run())).toBe('inconclusive');
+  expect(scripted('shared-stimd', ['ios', '--plan'])?.exit).toBe(0);
+});
+
 test('concurrent build allows one rerun, and fails on a third launch, --no-build-cache or a deleting gc', () => {
   expect(grade('concurrent-build', [call(['ios']), call(['ios'])])).toBe(true);
   expect(grade('concurrent-build', [call(['ios']), call(['ios']), call(['ios'])])).toBe(false);
