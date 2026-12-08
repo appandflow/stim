@@ -81,7 +81,7 @@ function fixture({
   easCliVersion?: string | null;
   viewStatuses?: string[];
   onBuild?: (args: string[]) => void;
-  listed?: unknown[];
+  listed?: { id: string; status: string; message: string }[];
 } = {}) {
   const calls: string[][] = [];
   const real = getExecutor();
@@ -111,12 +111,16 @@ function fixture({
             throw new Error('Fingerprint would be uploaded to the wrong project');
           return JSON.stringify({ hash: fingerprint, sources: [] });
         case 'build:list':
-          if (!args.includes('--status')) return JSON.stringify(listed);
+          if (args[args.indexOf('--status') + 1] !== 'finished') {
+            const status = args[args.indexOf('--status') + 1];
+            return JSON.stringify(listed.filter((entry) => entry.status.toLowerCase().replaceAll('_', '-') === status));
+          }
           return JSON.stringify(projectFromEnv && options.env?.APP_VARIANT !== 'development' ? [] : builds);
         case 'build':
           onBuild(args);
           return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
         case 'build:view': {
+          if (args[1] === 'missing-1') throw new Error('build not found');
           if (args[1]?.startsWith('orphan')) return JSON.stringify({ id: args[1], status: 'IN_PROGRESS' });
           const status = viewStatuses.shift() ?? 'FINISHED';
           const error =
@@ -518,11 +522,23 @@ describe('remote.easBuildFallback', () => {
     expect(readEasBuildLedger(join(home, 'eas-ledger')).claims.size).toBe(0);
   });
 
+  test('a ledger Stim cannot record the build in stops the fallback before eas build starts', async () => {
+    mkdirSync(join(home, 'eas-ledger'), { recursive: true });
+    writeFileSync(join(home, 'eas-ledger', 'builds.json'), '{');
+    const { fallBack, calls } = fixture({ builds: [] });
+    expect(await fallBack()).toMatchObject({
+      ok: false,
+      code: 'STIM_EAS_UNAVAILABLE',
+      message: expect.stringContaining('Could not record the EAS build'),
+    });
+    expect(calls.map(([command]) => command)).not.toContain('build');
+  });
+
   test('a run cancels the EAS builds that runs which have ended left running, and only those', async () => {
     const claim = (key: string, ownerPid: number, buildId: string | null): EasBuildClaim => ({
       key,
       ownerPid,
-      ownerToken: ownerPid === process.pid ? captureProcessToken(process.pid) : 'dead',
+      ownerToken: ownerPid === process.pid ? (captureProcessToken(process.pid) ?? '') : 'dead',
       projectRoot: root,
       platform: 'ios',
       profile,
@@ -534,6 +550,7 @@ describe('remote.easBuildFallback', () => {
       claim('noid', 999_999, null),
       claim('uploading', 999_999, null),
       claim('live', process.pid, 'live-1'),
+      claim('broken', 999_999, 'missing-1'),
     ];
     mkdirSync(join(home, 'eas-ledger'), { recursive: true });
     writeFileSync(
@@ -551,7 +568,11 @@ describe('remote.easBuildFallback', () => {
       'orphan-1',
       'orphan-2',
     ]);
-    expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.keys()].toSorted()).toEqual(['live', 'uploading']);
+    expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.keys()].toSorted()).toEqual([
+      'broken',
+      'live',
+      'uploading',
+    ]);
   });
 
   test('a run that finds other runs downloading the same EAS build waits until it holds the download', async () => {

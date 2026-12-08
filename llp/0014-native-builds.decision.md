@@ -158,11 +158,12 @@ Maintainer decision: "can we implement automatic fallback to eas build, where it
 Before it submits, the fallback records the build in a machine ledger,
 `~/.stim/machine/eas/builds.json` (outside `STIM_HOME`, like the EAS session
 ledger), with its owner process identity, project, platform and profile, and
-puts the entry key in the EAS build message; it adds the build ID once
+puts the entry key in the EAS build message, and starts no build when it cannot
+record one or read its own process identity; it adds the build ID once
 `eas build` prints it and drops the entry when the build ends or Stim cancels
 it. A later fallback run with the same project, platform and profile cancels the
 running builds of entries whose owner is gone, finding a build with no recorded
-ID by the key in its message, and keeps such an entry for a day in case its
+ID by the key in its message among the running builds, and keeps such an entry for a day in case its
 upload is still running. This covers a crash, a SIGKILL, or a supervisor that
 kills Stim's process group while the submit, which runs in its own session,
 keeps uploading.

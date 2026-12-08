@@ -123,7 +123,7 @@ export function readEasSessionLedger(root: string = easMachineStateRoot()): EasS
 export interface EasBuildClaim {
   key: string;
   ownerPid: number;
-  ownerToken: string | null;
+  ownerToken: string;
   projectRoot: string;
   platform: 'ios' | 'android';
   profile: string;
@@ -135,7 +135,7 @@ function validEasBuildClaim(key: string, value: unknown): EasBuildClaim | null {
   if (!isJsonObject(value)) return null;
   const { ownerPid, ownerToken, projectRoot, platform, profile, startedAt, buildId } = value;
   if (value.key !== key || typeof ownerPid !== 'number' || !Number.isInteger(ownerPid)) return null;
-  if (ownerToken !== null && typeof ownerToken !== 'string') return null;
+  if (typeof ownerToken !== 'string') return null;
   if (typeof projectRoot !== 'string' || !isAbsolute(projectRoot)) return null;
   if (platform !== 'ios' && platform !== 'android') return null;
   if (typeof profile !== 'string' || typeof startedAt !== 'string' || Number.isNaN(Date.parse(startedAt))) return null;

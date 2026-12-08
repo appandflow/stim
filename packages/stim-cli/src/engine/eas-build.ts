@@ -10,7 +10,13 @@ import { acquireBuildLock, releaseBuildLock, waitForBuild } from './build-lock.t
 import { checkEasAuth, resolveEasCliBin, type EasAuthResult } from './remote-cache.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
 import { isTermination, operationState, withDrainingCancellation } from './operation-state.ts';
-import { easMachineStateRoot, placementWord, readEasBuildLedger, type EasBuildClaim } from '@stim-cli/core/state';
+import {
+  easBuildLedgerFile,
+  easMachineStateRoot,
+  placementWord,
+  readEasBuildLedger,
+  type EasBuildClaim,
+} from '@stim-cli/core/state';
 import { captureProcessToken, inspectProcessIdentity } from '@stim-cli/core/process-identity';
 import { changeEasBuildLedger } from './eas-build-ledger.ts';
 import { childEnvironment, killOnAbort } from '../workspace/git-read.ts';
@@ -539,13 +545,14 @@ async function waitForEasBuild(
   }
 }
 
-const EAS_RUNNING = new Set(['NEW', 'IN_QUEUE', 'IN_PROGRESS']);
+const EAS_RUNNING = ['new', 'in-queue', 'in-progress'];
 const EAS_ORPHAN_SUBMIT_MS = 24 * 60 * 60_000;
 
 /**
  * Cancels the EAS builds this project's fallback started with `profile` under a run that ended without settling them,
- * as after a crash or a SIGKILL. A build whose ID the run never read is found by the ledger key in its EAS message; an
- * entry with no such build is kept for a day in case its `eas build` is still uploading.
+ * as after a crash or a SIGKILL. A build whose ID the run never read is found by the ledger key in its EAS message among
+ * the running builds; an entry with no such build is kept for a day in case its `eas build` is still uploading. A
+ * failure on one entry leaves it for a later run and moves on to the next.
  */
 async function cancelOrphanedEasBuilds(
   found: EasLookup,
@@ -555,42 +562,63 @@ async function cancelOrphanedEasBuilds(
     profile,
     ledgerRoot,
     note,
-  }: { root: string; platform: Platform; profile: string; ledgerRoot: string; note: (line: string) => void },
+    signal,
+  }: {
+    root: string;
+    platform: Platform;
+    profile: string;
+    ledgerRoot: string;
+    note: (line: string) => void;
+    signal: AbortSignal | undefined;
+  },
 ): Promise<void> {
   const orphans = [...readEasBuildLedger(ledgerRoot).claims.values()].filter((claim) => {
     if (claim.projectRoot !== root || claim.platform !== platform || claim.profile !== profile) return false;
     const owner = inspectProcessIdentity({ pid: claim.ownerPid, processToken: claim.ownerToken });
     return owner === 'gone' || owner === 'different';
   });
-  let listed: JsonObject[] | null = null;
+  let running: JsonObject[] | null = null;
   for (const claim of orphans) {
-    let running: string[];
-    let settled = true;
-    if (claim.buildId) {
-      const view = object(await found.run(['build:view', claim.buildId], 60_000, false));
-      running = EAS_RUNNING.has(String(view.status)) ? [claim.buildId] : [];
-    } else {
-      if (!listed) {
-        const list = await found.run([
-          'build:list',
-          '--platform',
-          platform,
-          '--build-profile',
-          profile,
-          '--limit',
-          '50',
-        ]);
-        listed = Array.isArray(list) ? list.map(object) : [];
+    try {
+      let ids: string[];
+      let settled = true;
+      if (claim.buildId) {
+        const view = object(await found.run(['build:view', claim.buildId], 60_000, false));
+        ids = EAS_RUNNING.includes(String(view.status).toLowerCase().replaceAll('_', '-')) ? [claim.buildId] : [];
+      } else {
+        if (!running) {
+          running = [];
+          for (const status of EAS_RUNNING) {
+            const list = await found.run([
+              'build:list',
+              '--platform',
+              platform,
+              '--build-profile',
+              profile,
+              '--status',
+              status,
+              '--limit',
+              '50',
+            ]);
+            if (Array.isArray(list)) running.push(...list.map(object));
+          }
+        }
+        ids = running
+          .filter((build) => String(build.message).includes(`(${claim.key})`))
+          .map((build) => String(build.id));
+        settled = ids.length > 0 || Date.now() - Date.parse(claim.startedAt) > EAS_ORPHAN_SUBMIT_MS;
       }
-      const matches = listed.filter((build) => String(build.message).includes(`(${claim.key})`));
-      running = matches.filter((build) => EAS_RUNNING.has(String(build.status))).map((build) => String(build.id));
-      settled = matches.length > 0 || Date.now() - Date.parse(claim.startedAt) > EAS_ORPHAN_SUBMIT_MS;
+      for (const id of ids) {
+        note(`eas   cancelling EAS build ${id}, which a Stim run that has ended started`);
+        await found.runDetached(['build:cancel', id]);
+      }
+      if (settled) await changeEasBuildLedger(ledgerRoot, (claims) => claims.delete(claim.key));
+    } catch (error) {
+      throwIfCancelled(signal, 'EAS build');
+      note(
+        `eas   could not settle EAS build entry ${claim.key} that a stopped run left: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
-    for (const id of running) {
-      note(`eas   cancelling EAS build ${id}, which a Stim run that has ended started`);
-      await found.runDetached(['build:cancel', id]);
-    }
-    if (settled) await changeEasBuildLedger(ledgerRoot, (claims) => claims.delete(claim.key));
   }
 }
 
@@ -638,14 +666,7 @@ export async function buildOnEas(
             auth.remedy ?? 'Run eas login, then retry.',
           );
         found = await lookUpEasBuild({ ...args, ...(signal ? { signal } : {}) });
-        try {
-          await cancelOrphanedEasBuilds(found, { root, platform, profile, ledgerRoot, note });
-        } catch (error) {
-          throwIfCancelled(signal, 'EAS build');
-          note(
-            `eas   could not check for EAS builds a stopped run left: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+        await cancelOrphanedEasBuilds(found, { root, platform, profile, ledgerRoot, note, signal });
         let buildId = found.buildId;
         if (!buildId) {
           if (found.autoIncrement)
@@ -662,22 +683,36 @@ export async function buildOnEas(
               'Build here, or start the EAS build yourself with eas build.',
             );
           throwIfCancelled(signal, 'EAS build');
+          const key = randomUUID().replaceAll('-', '').slice(0, 12);
+          const ownerToken = captureProcessToken(process.pid);
+          try {
+            if (!ownerToken) throw new Error('Stim could not read its own process identity');
+            await changeEasBuildLedger(ledgerRoot, (claims) =>
+              claims.set(key, {
+                key,
+                ownerPid: process.pid,
+                ownerToken,
+                projectRoot: root,
+                platform,
+                profile,
+                startedAt: new Date().toISOString(),
+                buildId: null,
+              }),
+            );
+          } catch (error) {
+            throw new EasFailure(
+              'STIM_EAS_UNAVAILABLE',
+              `Could not record the EAS build Stim would start, so a crash could leave it running: ${error instanceof Error ? error.message : String(error)}`,
+              `Check or remove ${easBuildLedgerFile(ledgerRoot)}, then retry the same Stim command.`,
+            );
+          }
+          if (signal?.aborted) {
+            await ledger((claims) => claims.delete(key));
+            throwIfCancelled(signal, 'EAS build');
+          }
+          claimKey = key;
           note(`eas   starting an EAS build with profile ${profile} for fingerprint ${found.fingerprint.slice(0, 8)}`);
           submitting = true;
-          const key = randomUUID().replaceAll('-', '').slice(0, 12);
-          claimKey = key;
-          await ledger((claims) =>
-            claims.set(key, {
-              key,
-              ownerPid: process.pid,
-              ownerToken: captureProcessToken(process.pid),
-              projectRoot: root,
-              platform,
-              profile,
-              startedAt: new Date().toISOString(),
-              buildId: null,
-            }),
-          );
           let id: unknown = null;
           let submit: ChildProcess | null = null;
           const waitForId = () => {
