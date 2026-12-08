@@ -200,23 +200,29 @@ test.each([
     'machine' as const,
     { maintenance: { mode: 'off' } },
     'Run `stim settings set daemon.mode off`, then `stim settings unset maintenance.mode --scope machine`.',
+    true,
   ],
   [
     'metro.idleStopMinutes 0 in .stim.json',
     'committed' as const,
     { metro: { idleStopMinutes: 0 } },
     'Run `stim settings set idle.minutes 0 --scope committed`, then `stim settings unset metro.idleStopMinutes --scope committed`.',
+    false,
   ],
-])('%s costs: the commands that act refuse while it is there', (_, scope, settings, fix) => {
-  const findings = checkMachineSettings({
-    settings,
-    layers: [{ scope, file: MACHINE, settings }],
-    projectRoot: '/app',
-    exists: () => false,
-    env: {},
-  });
-  expect(findings).toEqual([expect.objectContaining({ level: 'cost', fix: `${fix}${UPGRADE}` })]);
-});
+])(
+  '%s costs, and refuses the commands that act only when it can lead to deletion',
+  (_, scope, settings, fix, refuses) => {
+    const findings = checkMachineSettings({
+      settings,
+      layers: [{ scope, file: MACHINE, settings }],
+      projectRoot: '/app',
+      exists: () => false,
+      env: {},
+    });
+    expect(findings).toEqual([expect.objectContaining({ level: 'cost', fix: `${fix}${UPGRADE}` })]);
+    expect(findings[0]?.detail.includes('refuse')).toBe(refuses);
+  },
+);
 
 test('an old value that turned nothing off, or sits in a layer it was never read from, stays a note', () => {
   expect(check({ maintenance: { mode: 'on' } })).toEqual([expect.objectContaining({ level: 'note' })]);

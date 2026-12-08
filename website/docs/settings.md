@@ -258,9 +258,10 @@ helper newer than 0.2.0 restarts on the new version by itself.
 
 ## Old setting names
 
-Stim 2.0 removed some settings and refuses while a config file or the
-environment still sets them. The refusal prints the commands that fix it. See
-[Upgrade to Stim 2.0](./migrate-to-2.md).
+Stim 2.0 removed some settings. `stim doctor` reports the ones a config file or
+the environment still sets and prints the commands that fix them; the few that
+could lead to deletion before you migrate also refuse `start` and the other
+commands that act. See [Upgrade to Stim 2.0](./migrate-to-2.md).
 
 ## All settings
 

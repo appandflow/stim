@@ -215,7 +215,7 @@ export function checkMachineSettings({
         ? `${name} is not read by Stim, so ${replaced.key} applies, at its default until you set it.${refusal}`
         : `${name} sets ${key}, which is no longer read by Stim: ${replaced.replacement}.${refusal}`,
       fix: replaced.key
-        ? `${advice?.command ? `Run \`${advice.command}\`` : `Set ${replaced.key}`}${replaced.refuses && instead ? ` or set ${instead}` : ''}, then unset ${name}.`
+        ? `${advice?.command ? `Run \`${advice.command}\`` : `Set ${replaced.key}`}${instead ? ` or set ${instead}` : ''}, then unset ${name}.`
         : `Unset ${name}.`,
     });
   }

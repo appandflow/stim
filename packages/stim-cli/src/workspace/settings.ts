@@ -1075,7 +1075,7 @@ export function removedSettingFindings(
         {
           key,
           file: layer.file,
-          refuses: !rule.kept,
+          refuses: rule.refuses === true,
           set,
           unset,
           title: rule.kept ? `${key} ${rule.kept}` : `${key} in the config turned off what Stim now does by default`,
