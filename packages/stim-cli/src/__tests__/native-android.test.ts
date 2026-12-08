@@ -161,6 +161,10 @@ test('native plan and doctor never execute Gradle or probe a dev server', async 
       '# org.gradle.configureondemand=true\norg.gradle.isolated-projects true\n',
       'Set org.gradle.isolated-projects=false in gradle.properties.',
     ],
+    [
+      'org.gradle.configureondemand=true\norg.gradle.unsafe.isolated-projects=true\norg.gradle.isolated-projects=false\n',
+      'Set org.gradle.configureondemand=false in gradle.properties.',
+    ],
   ]) {
     write(join(root, 'gradle.properties'), properties);
     const modes = await nativeAndroidDoctor(root).inspect({
