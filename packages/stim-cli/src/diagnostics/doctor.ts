@@ -7,8 +7,19 @@ import { reportSignal, reportTimeRemainingMs, trackReportResource } from '../rep
 import { sizeScanDeferred } from '../stimd/passes/measure.ts';
 import { workspaceName, type StimContext } from '@stim-cli/core';
 import { resolveOptimizations, type Optimizations } from '../optimizations.ts';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from 'fs';
 import { rm, rmdir } from 'fs/promises';
+import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { plural, quotedPath } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
@@ -21,6 +32,7 @@ import {
   LAST_BUILD_KEYS,
   readBuildHistory,
   readStats,
+  mayRunHere,
   type StatsPlacement,
   type SettingsObject,
   type WorkspaceState,
@@ -61,6 +73,7 @@ import { parseSlimProfile } from '../engine/simslim.ts';
 import { readHostMemoryPressureAsync, hostMemoryPressureAdvice, type HostMemoryPressure } from '../host-memory.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
 import { parkedMaxSetting, POOL_SETTING_REMEDY } from '../devices/sim-pool.ts';
+import { argentCallLogPath } from '../devices/argent-actions.ts';
 import { COMPILATION_CACHE_MIN_XCODE } from '../engine/xcode.ts';
 import { androidHome, hostSystemImageArch, listInstalledSystemImages } from '../devices/android.ts';
 import {
@@ -1032,6 +1045,7 @@ export interface DoctorInspectionOptions {
   remoteEnv?: NodeJS.ProcessEnv;
   operation?: StimContext;
   lookupAgentDevice?: (() => boolean) | null;
+  lookupArgent?: (() => boolean) | null;
   lookupEasCli?: (() => boolean) | null;
   lookupSigningIdentities?: () => Promise<readonly SigningIdentity[] | null>;
   memoryPressure?: () => HostMemoryPressure | null | Promise<HostMemoryPressure | null>;
@@ -1067,6 +1081,7 @@ export async function runDoctor(
     lookupSigningIdentities = () => probeSigningIdentities({ env: options.operation?.env ?? process.env }),
     memoryPressure = readHostMemoryPressureAsync,
     lookupChrome,
+    lookupArgent = null,
     platform,
     host = process.platform,
     platforms = ['ios', 'android'],
@@ -1177,6 +1192,9 @@ export async function runDoctor(
         )
       : null,
     simslimFinding,
+    localIos && localSimulatorPossible(remoteIosSetting(projectSettings))
+      ? argentFinding(projectRoot, lookupArgent, options.operation?.env ?? options.remoteEnv ?? process.env)
+      : null,
     localIos && deviceWorkflowPlausible(readWorkspaceState(projectRoot), projectSettings)
       ? checkDeviceSigning(await lookupSigningIdentities())
       : null,
@@ -1523,6 +1541,45 @@ function agentDeviceIsOnPath(): boolean {
   } catch {
     return true;
   }
+}
+
+function localSimulatorPossible(remote: ReturnType<typeof remoteIosSetting>): boolean {
+  return (
+    remote === null ||
+    (remote.kind === 'machine' && remote.machine === 'auto' && mayRunHere(remote.placement ?? 'auto'))
+  );
+}
+
+function argentIsOnPath(): boolean {
+  try {
+    return Boolean(getExecutor().findExecutable('argent'));
+  } catch {
+    return false;
+  }
+}
+
+function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env: NodeJS.ProcessEnv): Finding | null {
+  const home = env.HOME || homedir();
+  const callLog = argentCallLogPath(env, home);
+  const argentHome = env.ARGENT_HOME_DIR?.trim() ? resolve(env.ARGENT_HOME_DIR.trim()) : join(home, '.argent');
+  try {
+    if (statSync(callLog).isFile()) return null;
+  } catch {}
+  if (
+    !existsSync(argentHome) &&
+    !(lookup ?? argentIsOnPath)() &&
+    !isPackageResolvable(projectRoot, '@swmansion/argent')
+  )
+    return null;
+  return {
+    code: 'argent-call-log',
+    ...finding(
+      'note',
+      'Stim finds no Argent MCP call log',
+      `Argent is set up on this machine or in this project, but ${callLog} is not a file. Argent's MCP server writes it once an editor connects, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
+      "If an editor has connected Argent's MCP server and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same location, as an absolute path, in the environment Stim runs in.",
+    ),
+  };
 }
 
 function countActiveBuilds(): number {

@@ -49,13 +49,14 @@ import { COMPILATION_CACHE_NOT_RUN, compilationCacheActivityLine } from '../../e
 import type { NdjsonWriter } from '../../ndjson.ts';
 import { artifactCachePolicy } from '../../optimizations.ts';
 import { claimFailure } from '../../ownership-claim.ts';
-import type { OffloadChoice, BuildHandoff } from '../../offload/client.ts';
+import type { OffloadChoice, BuildHandoff, OffloadOutcome } from '../../offload/client.ts';
 import type { pairedMachines } from '../../offload/build-machines.ts';
 import {
   busyBuildMachineRemedy,
   fingerprintMismatchRemedy,
   missingPackageManagerRemedy,
   prebuildFailedRemedy,
+  workerBuildFailedRemedy,
   automaticBuild,
   podsFailedRemedy,
   namedBuildMachine,
@@ -240,7 +241,7 @@ export async function acquireIosArtifact(
     );
     if (namedBuildMachine(buildMachine) || hostRefusal)
       throw new OffloadRefusal(buildMachine, reason, info.remedy ?? hostRefusal?.remedy);
-    requireLocalBuild(buildMachine, reason);
+    requireLocalBuild(buildMachine, reason, info.remedy);
     offloadFallback = reason;
     buildFailure = { ...buildFailure, offloadFallback: reason };
     phase('build', `${line} -> building here`);
@@ -585,6 +586,13 @@ export async function acquireIosArtifact(
   }
 
   let localCocoapods: string | null = null;
+  const workerFailureRemedy = (machine: string, outcome: Extract<OffloadOutcome, { ok: false }>) =>
+    fingerprintMismatchRemedy(outcome.reason) ??
+    missingPackageManagerRemedy(machine, outcome.reason) ??
+    podsFailedRemedy(machine, outcome.reason, localCocoapods) ??
+    prebuildFailedRemedy(machine, outcome.reason) ??
+    workerBuildFailedRemedy(machine, outcome.reason, !hostRefusal) ??
+    busyBuildMachineRemedy(machine, [], outcome.refusalReason);
   let preflightInputs:
     | ReturnType<NonNullable<NonNullable<IosArtifactRecipe['offload']>['fingerprintInputs']>>
     | undefined;
@@ -714,6 +722,7 @@ export async function acquireIosArtifact(
       fallBack(`${choice.machine}: ${why}`, `offload failed: ${why}`, {
         code: 'offload-failed',
         machine: choice.machine,
+        remedy: outcome.ok ? undefined : workerFailureRemedy(choice.machine, outcome),
       });
       logWriter().write({ src: 'build', level: 'warn', event: 'offload_failed', msg: why, machine: choice.machine });
       return false;
@@ -837,13 +846,7 @@ export async function acquireIosArtifact(
       fallBack(`${choice.machine}: ${why}`, `offload failed: ${why}`, {
         code: corrupt === undefined ? 'offload-failed' : COMPILATION_CACHE_CORRUPT,
         machine: choice.machine,
-        remedy: outcome.ok
-          ? undefined
-          : (fingerprintMismatchRemedy(outcome.reason) ??
-            missingPackageManagerRemedy(choice.machine, outcome.reason) ??
-            podsFailedRemedy(choice.machine, outcome.reason, localCocoapods) ??
-            prebuildFailedRemedy(choice.machine, outcome.reason) ??
-            busyBuildMachineRemedy(choice.machine, [], outcome.refusalReason)),
+        remedy: outcome.ok ? undefined : workerFailureRemedy(choice.machine, outcome),
       });
       logWriter().write({ src: 'build', level: 'warn', event: 'offload_failed', msg: reason, machine: choice.machine });
       return false;
