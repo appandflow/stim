@@ -1372,7 +1372,9 @@ RULES
               otherwise, and for a folder on a volume that is not mounted.
               phase is then never warming or ready. status only reports it:
               the entry stays registered until stim gc or
-              stim worktree remove <path> removes it.
+              stim worktree remove <path> removes it. Until then, the idle
+              stop or Desktop's Stop ends its dev server and devices; stim
+              stop needs the folder.
 
   Each environment also carries stage, where the workspace is as Stim
   Desktop and the phone app show it: { kind, since, platform, closedApps }.

@@ -40,7 +40,7 @@ import type {
   VideoCodec,
   Methods,
 } from '../protocol.ts';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { StatusFeed, type StatusWorkerRequest } from '../status-feed.ts';
 import type { JsonObject } from '../feed.ts';
 import type { StartupState } from '../startup.ts';
@@ -269,9 +269,22 @@ export function send(socket: ServerSocket, message: ServerMessage | string): voi
   if (socket.readyState === socket.OPEN) socket.send(typeof message === 'string' ? message : JSON.stringify(message));
 }
 
-type ResolvedWorkspace = { dir: string } | { code: ErrorCode; message: string };
+type ResolvedWorkspace = { dir: string; missing?: true } | { code: ErrorCode; message: string };
 
-export function registeredWorkspace(workspace: unknown): ResolvedWorkspace {
+function absent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (cause) {
+    return cause instanceof Error && 'code' in cause && (cause.code === 'ENOENT' || cause.code === 'ENOTDIR');
+  }
+}
+
+/** The registry key equal to `workspace`; with `missingFolder`, also one whose folder is absent, marked `missing`. */
+export function registeredWorkspace(
+  workspace: unknown,
+  { missingFolder = false }: { missingFolder?: boolean } = {},
+): ResolvedWorkspace {
   if (typeof workspace !== 'string') {
     return { code: 'bad-request', message: 'params.workspace must be an environment path from a status payload.' };
   }
@@ -285,6 +298,7 @@ export function registeredWorkspace(workspace: unknown): ResolvedWorkspace {
   if (dir === undefined)
     return { code: 'unknown-workspace', message: `${workspace} is not a Stim workspace on this machine.` };
   if (!existsSync(dir)) {
+    if (missingFolder && absent(dir)) return { dir, missing: true };
     return { code: 'unknown-workspace', message: `${dir} is registered but no longer exists on this machine.` };
   }
   return { dir };

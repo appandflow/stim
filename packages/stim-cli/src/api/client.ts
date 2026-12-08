@@ -99,6 +99,8 @@ import type {
   StimReloadResult,
   StimStartOptions,
   StimStartResult,
+  StimStopOptions,
+  StimStopResult,
   StimWorktreeAddOptions,
   StimWorktreeWarmOptions,
   StimWorktreeRemoveOptions,
@@ -638,26 +640,9 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
         request,
       )) as EngineClient['run'],
     stop: ({ signal, ...request } = {}) =>
-      read(begin('stop', signal), async (operation) => {
-        const root = findStartRoot(operation.projectRoot) ?? operation.projectRoot;
-        request.beforeStop?.(root);
-        const logs = workspaceLogsDir(root);
-        let result: Awaited<ReturnType<typeof stopWorkspaceNow>>;
-        try {
-          result = await stopWorkspaceNow({ root, slot: request.slot, report: note(operation), operation });
-        } catch (error) {
-          if (operation.signal.aborted) throw error;
-          const failure = error as Partial<StimFailure>;
-          throw new StimError({
-            code: failure.code ?? 'STIM_RUN_FAILED',
-            message: error instanceof Error ? error.message : String(error),
-            remedy: failure.remedy ?? null,
-            details: { logs, cause: failure.details },
-          });
-        }
-        if ('refusal' in result) throw new StimError({ ...result.refusal, details: { logs, cause: result.remote } });
-        return result;
-      }),
+      read(begin('stop', signal), (operation) =>
+        stopAt(operation, findStartRoot(operation.projectRoot) ?? operation.projectRoot, request),
+      ),
     reload: async ({ signal, ...request }: StimReloadOptions = {}) => {
       const requestOperation = begin('reload', signal, true);
       try {
@@ -706,6 +691,56 @@ export function createLocalStim(options: EngineOptions, requirePathEvidence = fa
       });
     },
   };
+}
+
+async function stopAt(
+  operation: StimContext,
+  root: string,
+  request: Omit<StimStopOptions, 'signal'>,
+): Promise<StimStopResult> {
+  request.beforeStop?.(root);
+  const logs = workspaceLogsDir(root);
+  let result: Awaited<ReturnType<typeof stopWorkspaceNow>>;
+  try {
+    result = await stopWorkspaceNow({ root, slot: request.slot, report: note(operation), operation });
+  } catch (error) {
+    if (operation.signal.aborted) throw error;
+    const failure = error as Partial<StimFailure>;
+    throw new StimError({
+      code: failure.code ?? 'STIM_RUN_FAILED',
+      message: error instanceof Error ? error.message : String(error),
+      remedy: failure.remedy ?? null,
+      details: { logs, cause: failure.details },
+    });
+  }
+  if ('refusal' in result) throw new StimError({ ...result.refusal, details: { logs, cause: result.remote } });
+  return result;
+}
+
+/**
+ * Stops the registered workspace `root` whose folder no longer exists, by its registry path, as `stop` does. Its
+ * child processes run in the Stim home, since a missing folder cannot be their working directory.
+ */
+export function stopMissingWorkspace(
+  root: string,
+  { signal, env = process.env, onProgress, ...request }: StimStopOptions & Pick<EngineOptions, 'env' | 'onProgress'>,
+): Promise<StimStopResult> {
+  const home = env.STIM_HOME || join(userHome(env), '.stim');
+  const callback: Operation['callback'] = {};
+  const output: StimContext['output'] = (stream, message) => {
+    if ('error' in callback) return;
+    try {
+      onProgress?.({ stream, message: stripVTControlCharacters(message) });
+    } catch (error) {
+      callback.error = error;
+    }
+  };
+  const context = operationContext({ env: { ...env, FORCE_COLOR: '0' }, projectRoot: root }, home, output, signal);
+  context.cwd = home;
+  return read(
+    { name: 'stop', platform: undefined, admission: 'none', context, callback, dispose: () => {} },
+    (operation) => stopAt(operation, root, request),
+  );
 }
 
 /** Pins an existing daemon for the duration of a CI job. */

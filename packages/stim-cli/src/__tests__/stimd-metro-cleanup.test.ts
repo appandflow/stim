@@ -78,6 +78,7 @@ import {
   metroTick,
   openMetroChildren,
   stopManagedMetro,
+  stopManagedTunnel,
 } from '../stimd/metro/children.ts';
 import { getExecutor } from '../exec.ts';
 import { makeChildProcess } from './_factories.ts';
@@ -215,6 +216,20 @@ test.skipIf(process.platform === 'win32')(
     });
   },
 );
+
+test.skipIf(process.platform === 'win32')('managed stop still stops Metro after its folder was deleted', async () => {
+  expect(await ensureMetro({ root, port: 8181 }, log)).toMatchObject({ op: 'metro' });
+  rmSync(root, { recursive: true });
+  expect(
+    await stopManagedMetro({ root: 'relative/project', pid: SERVER, processToken: 'test-token' }, log),
+  ).toMatchObject({ op: 'error', code: 'bad-root' });
+  const stopping = stopManagedMetro({ root, pid: SERVER, processToken: 'test-token' }, log);
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(stopping).resolves.toMatchObject({ op: 'metro.stopped', state: 'stopped' });
+  expect(fixtures.kills).toEqual(['SIGTERM']);
+  expect(claims().live).toEqual([]);
+  expect(await stopManagedTunnel({ root }, log)).toMatchObject({ op: 'tunnel.stopped', state: 'missing' });
+});
 
 test.skipIf(process.platform !== 'win32')(
   'managed Metro stop releases its claim when the leader exits before taskkill finishes unsuccessfully',
