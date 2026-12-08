@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { projectNodeBin } from '@stim-cli/core/toolchain';
 import type { StimContext } from '@stim-cli/core';
-import { isSecretName } from '@stim-cli/core/state';
+import { SECRET_ENV_NAME } from '@stim-cli/core/state';
 import type { BuildFingerprintSource } from '@stim-cli/core/protocol';
 import { getExecutor, isTimeoutError } from '../exec.ts';
 import { makeTemporaryDirectory, removeTemporaryEntry } from '../temporary.ts';
@@ -196,7 +196,12 @@ async function run(
       cwd: root,
       env: {
         ...env,
-        STIM_FP_CONTROL: JSON.stringify({ result: resultPath, trace: tracePath, original: env.STIM_FP_CONTROL }),
+        STIM_FP_CONTROL: JSON.stringify({
+          result: resultPath,
+          trace: tracePath,
+          original: env.STIM_FP_CONTROL,
+          secretName: SECRET_ENV_NAME.source,
+        }),
       },
       omitEnv: Object.keys(operation?.env ?? processContext(root).env).filter(
         (name) => !(name in env) && name !== 'STIM_FP_CONTROL',
@@ -241,12 +246,15 @@ async function run(
   }
 }
 
-// @ref LLP 0033#evaluator-output-masks-secret-names-and-long-values -- the child masks the values .env files load
-/** The env values masked in evaluator output: any value of a secret-looking name, and other values of 8 characters or more. */
+// @ref LLP 0033#evaluator-output-masks-secret-names-and-long-values -- fp-eval.cjs applies the same rule in the child
+/**
+ * The env values masked in evaluator output, longest first so a short value cannot split a longer one: any value of a
+ * secret-looking name, and other values of 8 characters or more.
+ */
 function redactedEnvValues(env: Record<string, string | undefined>): string[] {
-  return Object.entries(env).flatMap(([name, value]) =>
-    value && (value.length >= 8 || isSecretName(name)) ? [value] : [],
-  );
+  return Object.entries(env)
+    .flatMap(([name, value]) => (value && (value.length >= 8 || SECRET_ENV_NAME.test(name)) ? [value] : []))
+    .toSorted((a, b) => b.length - a.length);
 }
 
 function parse(part: PartName, text: string): unknown {

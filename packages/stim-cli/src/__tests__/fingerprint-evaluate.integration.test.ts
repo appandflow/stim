@@ -1069,14 +1069,29 @@ describe('fingerprint evaluators on a bare React Native app', () => {
 });
 
 test(
-  'an app config error prints short values, and masks secret-looking names and long values from the env and .env',
+  'an app config error prints short values, and masks secret-looking names and long values from the env and .env on every stderr line',
   SLOW,
   async () => {
     const root = expoApp({
       '.env': 'DOTENV_API_KEY=dot5\nDOTENV_PLAIN=dotenv-plain-value\nDOTENV_SHORT=ok\n',
-      'app.config.js': `const e = process.env; throw new Error(['FUZZ_REQUIRED_KEY is not set', e.SHORT_FLAG, e.MY_API_TOKEN, e.LONG_VALUE, e.DOTENV_API_KEY, e.DOTENV_PLAIN, e.DOTENV_SHORT].join(' | '));`,
+      'app.config.js': [
+        'const e = process.env;',
+        "console.error('logged ' + e.DOTENV_PLAIN);",
+        "throw new Error(['FUZZ_REQUIRED_KEY is not set', e.SHORT_FLAG, e.MY_API_TOKEN, e.SIGNING_KEY, e.LONG_VALUE, e.DOTENV_API_KEY, e.DOTENV_PLAIN, e.DOTENV_SHORT].join(' | '));",
+      ].join('\n'),
     });
-    const result = await refusal(root, baseEnv({ SHORT_FLAG: '1', MY_API_TOKEN: 'abc12', LONG_VALUE: 'long-value-1' }));
-    expect(result.stderrTail?.join('\n')).toContain('FUZZ_REQUIRED_KEY is not set | 1 | *** | *** | *** | *** | ok');
+    const result = await refusal(
+      root,
+      baseEnv({
+        SHORT_FLAG: '1',
+        MY_API_TOKEN: 'abc12',
+        SIGNING_KEY: 'k3y',
+        LONG_VALUE: 'long-abc12-value',
+        OTP_DIGITS: '6',
+      }),
+    );
+    const tail = result.stderrTail?.join('\n');
+    expect(tail).toContain('logged ***');
+    expect(tail).toContain('FUZZ_REQUIRED_KEY is not set | 1 | *** | *** | *** | *** | *** | ok');
   },
 );

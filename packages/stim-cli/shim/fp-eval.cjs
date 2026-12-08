@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 
-const resultFile = globalThis[Symbol.for('stim.fingerprint.outputs')]?.result;
-const spawnEnv = { ...process.env };
+const outputs = globalThis[Symbol.for('stim.fingerprint.outputs')];
+const resultFile = outputs?.result;
 const [kind, root, platform, embedMode, constantsDir] = process.argv.slice(2);
 const fromRoot = createRequire(path.join(root, 'package.json'));
 const requireFrom = (dir, id) => require(createRequire(path.join(dir, 'package.json')).resolve(id));
@@ -110,22 +110,33 @@ async function rn() {
   return { config, fingerprintConfig: fingerprintConfig() };
 }
 
-// The parent masks the env it spawned this child with (redactedEnvValues in evaluate.ts); values .env files loaded
-// here follow the same rule: any value of a secret-looking name (SECRET_WORDS in core/state/trace.ts), others from 8
-// characters.
-const SECRET_NAME =
-  /token|secret|ticket|pass|pwd|otp|credential|cookie|api[-_]?key|access[-_]?key|private[-_]?key|auth/i;
-function redactLoadedEnv(text) {
-  const loaded = Object.entries(process.env).filter(
-    ([name, value]) =>
-      value &&
-      spawnEnv[name] !== value &&
-      name !== 'NODE_ENV' &&
-      name !== 'BABEL_ENV' &&
-      (value.length >= 8 || SECRET_NAME.test(name)),
-  );
-  return loaded.reduce((acc, [, value]) => acc.split(value).join('***'), text);
+// Stderr reaches the user, so every write masks the env values by the parent's rule (LLP 0033), including those .env
+// files load here, which the parent never sees. fp-trace.cjs hands over the unproxied env, so masking records no reads.
+const realEnv = outputs?.env ?? process.env;
+const spawnNames = new Set(Object.keys(realEnv));
+const secretName = new RegExp(outputs?.secretName ?? '(?!)', 'i');
+function mask(text) {
+  const values = Object.entries(realEnv)
+    .filter(
+      ([name, value]) =>
+        value &&
+        (spawnNames.has(name) || (name !== 'NODE_ENV' && name !== 'BABEL_ENV')) &&
+        (value.length >= 8 || secretName.test(name)),
+    )
+    .map(([, value]) => value)
+    // oxlint-disable-next-line unicorn/no-array-sort -- this runs on the project's Node, and toSorted needs Node 20
+    .sort((a, b) => b.length - a.length);
+  return values.reduce((acc, value) => acc.split(value).join('***'), text);
 }
+const writeStderr = process.stderr.write.bind(process.stderr);
+process.stderr.write = (chunk, ...rest) =>
+  writeStderr(typeof chunk === 'string' || Buffer.isBuffer(chunk) ? mask(String(chunk)) : chunk, ...rest);
+const fail = (error) => {
+  process.stderr.write(`${error && error.stack ? error.stack : String(error)}\n`);
+  process.exit(1);
+};
+process.on('uncaughtException', fail);
+process.on('unhandledRejection', fail);
 
 const modes = { expo, embed, rn };
 Promise.resolve()
@@ -133,13 +144,7 @@ Promise.resolve()
     if (!modes[kind]) throw new Error(`unknown evaluator ${kind}`);
     return modes[kind]();
   })
-  .then(
-    (result) => {
-      write(result);
-      process.exit(0);
-    },
-    (error) => {
-      process.stderr.write(`${redactLoadedEnv(error && error.stack ? error.stack : String(error))}\n`);
-      process.exit(1);
-    },
-  );
+  .then((result) => {
+    write(result);
+    process.exit(0);
+  }, fail);

@@ -22,23 +22,29 @@ fingerprint evaluator that failed, so an agent can see why, such as an
 replaces with `***`:
 
 - the value of every environment variable whose name looks like a secret
-  (`TOKEN`, `SECRET`, `PASS`, `AUTH`, `CREDENTIAL`, `API_KEY` and the other
-  words of `isSecretName` in `core/state/trace.ts`), at any length;
+  (`SECRET_ENV_NAME` in `core/state/trace.ts`: the trace redaction words such
+  as `TOKEN`, `SECRET`, `PASS`, `AUTH`, `CREDENTIAL`, `API_KEY`, plus `KEY` as
+  a name segment), at any length;
 - every other environment value of 8 characters or more.
 
-Masking every value, as Stim did before, turned values such as `1` or `:`
-into `***` throughout paths and messages.
+Longer values are replaced first, so a short value cannot split a longer one
+and leave part of it readable. Masking every value, as Stim did before, turned
+values such as `1` or `:` into `***` throughout paths and messages. Long values
+such as `PWD` and `HOME` are still masked, so a path in the project prints as
+`***/app.config.js`.
 
-The rule covers the environment the evaluator was spawned with and the values
-the evaluator loads from the project's `.env` files, which the parent never
-sees; the child masks those itself. Variables the evaluator sets for the mode
-(`NODE_ENV`, `BABEL_ENV`) are not masked.
+The evaluator child masks every write to its stderr, including the error it
+exits with and lines the app config logs before it fails, by the same rule and
+with the name pattern the parent passes in its control variable. It covers the
+values the project's `.env` files load, which the parent never sees. Variables
+the evaluator sets for the mode (`NODE_ENV`, `BABEL_ENV`) are not masked unless
+the parent's environment had them. The parent masks its spawn environment again.
 
-A secret shorter than 8 characters under a name that does not look like a
-secret is printed. A short value that also appears in ordinary text is masked
-there too, when its name looks like a secret.
+Limits: a secret shorter than 8 characters under a name that does not look like
+a secret is printed, and a value split across two writes to stderr is not
+masked.
 
 ## Code
 
 - [`redactedEnvValues`](../packages/stim-cli/src/fingerprint/evaluate.ts).
-- [The child's `.env` masking](../packages/stim-cli/shim/fp-eval.cjs).
+- [The child stderr masking](../packages/stim-cli/shim/fp-eval.cjs).

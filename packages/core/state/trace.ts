@@ -14,8 +14,8 @@ const SECRET_WORDS =
   'token|secret|ticket|pass|pwd|otp|credential|cookie|api[-_]?key|access[-_]?key|private[-_]?key|auth';
 const SECRET_NAME = new RegExp(SECRET_WORDS, 'i');
 
-/** Whether a variable or flag name looks like it holds a secret, such as `API_TOKEN` or `DB_PASSWORD`. */
-export const isSecretName = (name: string): boolean => SECRET_NAME.test(name);
+/** Variable names that look like they hold a secret, such as `API_TOKEN`, `DB_PASSWORD` or `SIGNING_KEY`. */
+export const SECRET_ENV_NAME: RegExp = new RegExp(String.raw`${SECRET_WORDS}|(?:^|_)key(?:_|$)`, 'i');
 const SECRET_FLAG = String.raw`--?[A-Za-z0-9_.-]*(?:${SECRET_WORDS})[A-Za-z0-9_.-]*`;
 const SECRET_FLAG_VALUE = new RegExp(String.raw`(${SECRET_FLAG})(=|\s+)(?:'[^']*'|"[^"]*"|\S+)`, 'gi');
 const SECRET_ASSIGNMENT = new RegExp(
