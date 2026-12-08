@@ -269,12 +269,8 @@ export function planAgentDevice(
   const where = slot === 'default' ? '' : ` in slot ${slot}`;
   const listed = devices.map(describe).join(', ') || 'none';
   const inSlot = devices.filter((device) => device.slot === slot);
-  const running = inSlot.filter((device) => device.platform !== 'web' || device.id !== null);
-  let candidates = platform
-    ? inSlot.filter((device) => device.platform === platform)
-    : running.length
-      ? running
-      : inSlot;
+  const native = inSlot.filter((device) => device.platform !== 'web');
+  let candidates = platform ? inSlot.filter((device) => device.platform === platform) : native.length ? native : inSlot;
   const named = flags['--udid'] ?? flags['--serial'];
   if (named !== undefined) {
     candidates = candidates.filter((device) => device.id === named);
@@ -306,15 +302,7 @@ export function planAgentDevice(
         : `Run \`stim ${platform ?? 'ios|android|web'}${slot === 'default' ? '' : ` --slot ${slot}`}\` first.`,
     );
   }
-  const platforms = new Set(candidates.map((device) => device.platform));
-  if (platforms.has('web') && platforms.size > 1) {
-    return refusal(
-      'STIM_BAD_ARG',
-      `This workspace has both a running owned Chrome page and an iOS or Android device${where}.`,
-      'Pass --platform web, or --platform ios or android.',
-    );
-  }
-  if (platforms.size > 1) {
+  if (new Set(candidates.map((device) => device.platform)).size > 1) {
     return refusal(
       'STIM_BAD_ARG',
       `This workspace has both an iOS and an Android device${where}.`,
@@ -773,7 +761,9 @@ async function bindWebDaemon(
     };
   }
   const file = join(dir, WEB_PORT_FILE);
-  writeFileSync(join(dir, WEB_CONFIG_FILE), '{}\n');
+  const config = join(dir, WEB_CONFIG_FILE);
+  writeFileSync(`${config}.${process.pid}.tmp`, '{}\n');
+  renameSync(`${config}.${process.pid}.tmp`, config);
   return withDirLockTransaction(
     `${file}.lock`,
     async (): Promise<AgentDeviceRefusal | null> => {

@@ -187,9 +187,8 @@ still served by the recorded Chrome process. It refuses `--state-dir`,
 `--daemon-base-url` and `--config`, and passes a config of its own, so neither
 a flag nor the user's agent-device config picks a daemon it did not bind. The
 default session name carries the workspace id, because agent-device claims a
-named web session for the whole machine. A running page
-beside an iOS or Android device needs `--platform`, as iOS beside Android
-does. Workspace removal stops that daemon with the others.
+named web session for the whole machine. Without `--platform`, an iOS or
+Android device in the slot stays the target, as before web support. Workspace removal stops that daemon with the others.
 
 Maintainer decision: "A", 2026-12-08, choosing: Route `stim agent-device` to the web target, using agent-device's web support, so iOS, Android and web share one command set.
 
