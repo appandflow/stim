@@ -4,6 +4,7 @@ import { configDir } from '@stim-cli/core';
 import { compareVersions, installKind } from '../../bin/route.mjs';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { processContext } from '../cli-operation.ts';
+import { drainWaits } from '../engine-store/claims.ts';
 import { collectStore } from '../engine-store/gc.ts';
 import { takeLock } from '../engine-store/locks.ts';
 import { migrateHomes, promote, type Promotion } from '../engine-store/promote.ts';
@@ -46,7 +47,17 @@ const status = defineOp({
       home: readSchema(configDir())?.schema,
       machine: readSchema(machineRoot())?.schema,
     };
-    const report = { root, current, previous, staged, installed: state.installed, bad: state.bad, schemas };
+    const waits = staged && current ? drainWaits(root, current.dir) : [];
+    const report = {
+      root,
+      current,
+      previous,
+      staged,
+      ...(staged && current ? { stagedWaitsFor: waits } : {}),
+      installed: state.installed,
+      bad: state.bad,
+      schemas,
+    };
     if (opts.json) return console.log(JSON.stringify(report));
     if (!current) {
       console.log(`No engine is installed at ${root}; run stim engine install to install one.`);
@@ -60,6 +71,7 @@ const status = defineOp({
     console.log(
       `previous ${previous ?? 'none'}, staged ${staged?.version ?? 'none'}, schema ${JSON.stringify(schemas)}`,
     );
+    for (const wait of waits) console.log(`staged ${staged?.version} waits for ${wait}`);
     const release = observedEngineRelease(root, current);
     for (const line of await updateSuggestions(current.version, release, { engine: current, host: true }))
       console.log(line);

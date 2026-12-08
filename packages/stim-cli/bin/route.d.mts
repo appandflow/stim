@@ -2,6 +2,7 @@ export type InstallKind = 'store' | 'development' | 'npx' | 'machine' | 'project
 
 export function compareVersions(left: string, right: string): number | null;
 export function installKind(dir: string, root: string): InstallKind;
+export function pinnedToCheckout(current: { pinned?: boolean; pinReason?: string | null } | null | undefined): boolean;
 
 export interface RouteInput {
   args: readonly string[];

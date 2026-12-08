@@ -6,6 +6,7 @@ import type { PlacementCandidate, PlacementSetting, SettingSource } from './plac
 import { loadConfig } from './workspace/config.ts';
 import { POD_MISSING_REASON } from './engine/deps.ts';
 import { cocoapodsInstall } from './engine/toolchain.ts';
+import { OUTSIDE_LINKS_REASON } from './fingerprint/key.ts';
 
 const FINGERPRINT_MISMATCH_REMEDY =
   "The build Mac fingerprints the synced checkout differently; the message names the sources that differ. Stim sends tracked and untracked files and the gitignored files the fingerprint reads, except under node_modules. A source still differs when the build Mac's dependency install or pod install writes it differently, or when the app config reads an environment variable or file that differs. Make that input agree on both Macs, for example by committing the lockfile pod install rewrote there, or rerun with --remote-build auto or --remote-build local.";
@@ -32,7 +33,7 @@ const SIGNING_FAILURE = /\bsign(?:ing|ed)?\b|keystore|store_?file/i;
 
 /** The remedy for an offloaded release build stopped by its signing; undefined for any other reason. */
 export function androidReleaseRemedy(reason: string): string | undefined {
-  return SIGNING_FAILURE.test(reason)
+  return SIGNING_FAILURE.test(reason) && !reason.includes(OUTSIDE_LINKS_REASON)
     ? "A remote machine builds a project's real release signing as an unsigned APK and this machine signs it. If the build failed there, the project's Gradle scripts read the key or password while configuring: guard those reads with hasProperty or a file check, or build here with --remote-build local. If the APK could not be signed here, install the Android SDK build-tools, and set android.keystore or keep android/app/debug.keystore."
     : undefined;
 }
@@ -60,6 +61,20 @@ export function podsFailedRemedy(machine: string, reason: string, localCocoapods
 export function prebuildFailedRemedy(machine: string, reason: string): string | undefined {
   if (!reason.startsWith('prebuild-failed: ')) return undefined;
   return `\`stim logs --source build\` shows the \`expo prebuild\` output from ${machine}. Fix what it reports, then run the same command again, or rerun with --remote-build local.`;
+}
+
+const WORKER_BUILD_FAILED = /^(?:STIM_BUILD_FAILED|[a-z0-9-]+-build-failed|swift-failed): /;
+
+/**
+ * The remedy for a build that ran on `machine` and failed there, or whose native directory it refused; undefined for
+ * any other reason. `local` false leaves out the local rerun, for a host that cannot build the app.
+ */
+export function workerBuildFailedRemedy(machine: string, reason: string, local = true): string | undefined {
+  const retry = `run the same command again${local ? ', or rerun with --remote-build local' : ''}.`;
+  if (reason.startsWith('prebuild-refused: '))
+    return `Make the change the message from ${machine} names, then ${retry}`;
+  if (!WORKER_BUILD_FAILED.test(reason)) return undefined;
+  return `Fix what the message reports, or what \`stim logs --source build\` shows from ${machine} when the build wrote output there, then ${retry}`;
 }
 
 export function busyBuildMachineRemedy(
@@ -112,14 +127,16 @@ export function automaticBuild(selected: string): boolean {
   return word !== null && word !== 'local';
 }
 
-export function requireLocalBuild(selected: string, reason?: string): void {
+export function requireLocalBuild(selected: string, reason?: string, remedy?: string): void {
   const word = placementWord(selected);
   const lead = reason ? `${reason}; ` : '';
-  if (word === 'remote-only') throw new OffloadRefusal(selected, `${lead}remote-only never builds on this machine`);
+  if (word === 'remote-only')
+    throw new OffloadRefusal(selected, `${lead}remote-only never builds on this machine`, remedy);
   if ((word === 'auto' || word === 'remote') && !automaticMachineEnabled('build', 'local'))
     throw new OffloadRefusal(
       selected,
       `${lead}local is disabled in remote.buildPoolDisabled; enable it or select a machine explicitly`,
+      remedy,
     );
 }
 

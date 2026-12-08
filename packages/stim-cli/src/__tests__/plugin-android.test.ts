@@ -295,10 +295,13 @@ export const createProjectPlugin = () => ({
     const fake = getExecutor();
     resetExecutor();
     const real = getExecutor();
+    let inspections = 0;
     setExecutor({
       ...fake,
-      runFileAsync: (file, args, options) =>
-        (/apksigner|aapt2/.test(file) ? fake : real).runFileAsync(file, args, options),
+      runFileAsync: (file, args, options) => {
+        if (args.includes('--print-certs')) inspections++;
+        return (/apksigner|aapt2/.test(file) ? fake : real).runFileAsync(file, args, options);
+      },
     });
   }
 
@@ -310,8 +313,10 @@ export const createProjectPlugin = () => ({
       cacheSkipped: false,
       cacheKey: expect.stringMatching(/-debug-sim-arm64-v8a$/),
     });
+    expect(inspections).toBe(1);
     const second = await build();
     expect(second).toMatchObject({ cacheHit: 'local', cacheKey: first.cacheKey, androidPackage: 'dev.example.game' });
+    expect(inspections).toBe(2);
     expect(readFileSync(join(root, 'ran'), 'utf8')).toBe(`${root} assemble\n`);
   });
 

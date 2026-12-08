@@ -332,7 +332,8 @@ export function environmentState(
             healthy: Boolean(supervisor.healthy),
           }
         : null,
-    agentDevice: { stateDir: workspaceAgentDeviceDir(project.__path), installed: agentDeviceInstalled() },
+    agentDevice: { stateDir: workspaceAgentDeviceDir(project.__path), installed: executableInstalled('agent-device') },
+    argent: { installed: executableInstalled('argent') },
     logs: logs ? { dir: logs.dir, errorsSinceMarker: logs.errorsSinceMarker ?? 0 } : null,
     worktree: enclosingWorktree(worktrees, project.__path),
     remoteDevices: remote ? [remote] : [],
@@ -772,19 +773,20 @@ export function deviceLeaseLines(states: readonly DeviceLeaseState[], now: numbe
   return lines;
 }
 
-const AGENT_DEVICE_CACHE_MS = 30_000;
-let agentDeviceCache: { at: number; installed: boolean } | undefined;
+const EXECUTABLE_CACHE_MS = 30_000;
+const executableCache = new Map<string, { at: number; installed: boolean }>();
 
-function agentDeviceInstalled(): boolean {
+function executableInstalled(name: string): boolean {
   const now = Date.now();
-  const age = agentDeviceCache ? now - agentDeviceCache.at : -1;
-  if (agentDeviceCache && age >= 0 && age < AGENT_DEVICE_CACHE_MS) return agentDeviceCache.installed;
+  const cached = executableCache.get(name);
+  const age = cached ? now - cached.at : -1;
+  if (cached && age >= 0 && age < EXECUTABLE_CACHE_MS) return cached.installed;
   let installed = false;
   try {
-    installed = Boolean(getExecutor().findExecutable('agent-device'));
+    installed = Boolean(getExecutor().findExecutable(name));
   } catch {
     installed = false;
   }
-  agentDeviceCache = { at: now, installed };
+  executableCache.set(name, { at: now, installed });
   return installed;
 }
