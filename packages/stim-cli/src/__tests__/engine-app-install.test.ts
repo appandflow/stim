@@ -1259,6 +1259,12 @@ describe('the android release process proof', () => {
       expected: { verified: true, pid: 2776, waitedMs: 2500 },
     },
     {
+      name: 'a process first seen by ps -A and confirmed by pidof is alive',
+      pidof: ['', '', '2776'],
+      ps: ['USER PID\n', 'USER PID\nu0_a1 2776 310 1 1 0 0 S com.example.app\n'],
+      expected: { verified: true, pid: 2776, waitedMs: 2000 },
+    },
+    {
       name: 'a process that appears after the first probe and then goes is exited',
       pidof: ['', '2776', ''],
       expected: { verified: false, reason: 'exited', waitedMs: 2000 },
@@ -1273,12 +1279,12 @@ describe('the android release process proof', () => {
       pidof: [''],
       expected: { verified: false, reason: 'exited', waitedMs: ANDROID_PROCESS_APPEAR_MS },
     },
-  ])('$name', async ({ pidof, expected }) => {
+  ])('$name', async ({ pidof, ps = 'USER PID\n', expected }) => {
     let clock = 0;
     const result = await verifyAndroidReleaseLaunch({
       serial: 'emulator-5584',
       packageName: 'com.example.app',
-      exec: recordingExec({ outputs: { pidof, 'ps -A': 'USER PID\n' } }),
+      exec: recordingExec({ outputs: { pidof, 'ps -A': ps } }),
       now: () => clock,
       sleep: async (ms) => {
         clock += ms;
