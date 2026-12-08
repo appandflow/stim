@@ -1803,7 +1803,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
       })();
       const outcome = await Promise.race([
         running.then(() => 'exited'),
-        new Promise((done) => setTimeout(() => done('running'), 20_000)),
+        new Promise((done) => setTimeout(() => done('running'), 30_000)),
       ]);
       expect(outcome).toBe(exits ? 'exited' : 'running');
       contacting.abort();

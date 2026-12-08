@@ -929,9 +929,10 @@ run waiting to boot, and automatic maintenance.
           anything runs there or the pressure level is above normal, and
           every 5 minutes otherwise or once its last ladder pass in a quiet
           home freed nothing. Started under disk pressure, it ticks at once.
-          It exits after 15 minutes in which nothing runs, disk pressure is
-          normal, no maintenance pass runs and no workspace waits for its
-          dormant stage, so the stage fires in a quiet home. A workspace waits until its idle.dormantDays have passed
+          It exits once the home has been quiet for 15 minutes: no command,
+          nothing running, disk pressure normal, no maintenance pass and no
+          workspace waiting for its dormant stage, so the stage fires in a
+          quiet home. A workspace waits until its idle.dormantDays have passed
           plus one slow tick, and never while maintenance.keep, idle.minutes
           0, idle.dormantDays 0, a hosted placement, an unreadable state or a
           failing device listing keeps it out, nor with no activity recorded

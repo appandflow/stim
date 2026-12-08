@@ -1265,6 +1265,62 @@ describe.skipIf(process.platform === 'win32')(
       ]);
     });
 
+    test('disk pressure does not hold up a stimd whose home has no config, where no ladder can run', async () => {
+      vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
+      vi.stubEnv('STIM_DISK_CRITICAL_FREE_GB', '5');
+      freeMb = 10 * 1024;
+      const started = Date.now();
+      let exited = false;
+      const daemon = (async () => {
+        await runStimd({ mode: 'on' });
+        exited = true;
+      })();
+      await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+      expect(ticks()[0]?.msg).not.toContain('disk pressure');
+      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
+      await vi.waitFor(() => expect(exited).toBe(true));
+      await daemon;
+      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([0, 5, 10, 15, 20]);
+    });
+
+    test('a stimd that starts under disk pressure in daemon.mode off waits its first interval before it ends', async () => {
+      saveConfig({ version: 2, projects: {}, repos: {} });
+      vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
+      freeMb = 10 * 1024;
+      let exited = false;
+      const daemon = (async () => {
+        await runStimd({ mode: 'off' });
+        exited = true;
+      })();
+      await vi.advanceTimersByTimeAsync(MINUTE_MS - 1000);
+      expect(exited).toBe(false);
+      await vi.advanceTimersByTimeAsync(2000);
+      await vi.waitFor(() => expect(exited).toBe(true));
+      await daemon;
+    });
+
+    test("a command's contact restarts the 15 idle minutes", async () => {
+      saveConfig({ version: 2, projects: {}, repos: {} });
+      const started = Date.now();
+      let exited = false;
+      const daemon = (async () => {
+        await runStimd({ mode: 'on' });
+        exited = true;
+      })();
+      await vi.advanceTimersByTimeAsync(MINUTE_MS + 2 * 5 * MINUTE_MS);
+      await vi.waitFor(() => expect(ticks()).toHaveLength(3));
+      expect(await ensureStimd({ ...process.env, STIM_DAEMON: 'on' })).toBe(true);
+      const contacted = Date.now();
+      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      expect(exited).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * 5 * MINUTE_MS);
+      await vi.waitFor(() => expect(exited).toBe(true));
+      await daemon;
+      const last = ticks().at(-1)?.at ?? 0;
+      expect(last - contacted).toBeGreaterThanOrEqual(15 * MINUTE_MS);
+      expect(Math.round((last - started) / MINUTE_MS)).toBe(27);
+    });
+
     test("a higher gc sent while a stimd started under disk pressure runs its first tick runs its ladder after the tick's", async () => {
       saveConfig({ version: 2, projects: {}, repos: {} });
       vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
