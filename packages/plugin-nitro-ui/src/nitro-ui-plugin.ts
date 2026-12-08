@@ -2,6 +2,8 @@ import {
   accessSync,
   constants,
   existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -9,9 +11,10 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   ProjectPluginAndroid,
   ProjectPluginCacheInput,
@@ -47,8 +50,30 @@ const MBEDTLS_BYTECODE = [
   join('framework', 'scripts', 'mbedtls_framework', '__pycache__'),
 ];
 const BUNDLE_TIMEOUT_MS = 20_000;
+const STALE_BUNDLE_MS = 10 * 60_000;
 const DEBUG_VARIANT = /^(debug|[A-Za-z0-9]+Debug)$/;
 const BUN_INSTALL = 'curl -fsSL https://bun.sh/install | bash';
+/**
+ * Gitignored folders and files the app template, the module template (nitro-ui-cli 0.4.0 createModule.ts) and Finder
+ * write. Every other gitignored entry under a keyed folder, such as a secrets xcconfig or google-services.json, is keyed.
+ */
+const IGNORED_OUTPUTS = new Set([
+  '.DS_Store',
+  '.build',
+  '.cxx',
+  '.gradle',
+  '.idea',
+  '.kotlin',
+  '.swiftpm',
+  'DerivedData',
+  'build',
+  'node_modules',
+  'xcuserdata',
+]);
+const GENERATED = 'nitrogen/generated';
+const NAME_SEGMENT = /^[A-Za-z0-9._+@-]+$/;
+const EDITOR_FILE = /~$|^#.*#$|^\..*\.sw[a-p]$/;
+const MAX_INPUTS = 256;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -179,8 +204,7 @@ async function cachePlan(
   platform: 'ios' | 'android',
   native: string,
   env: NodeJS.ProcessEnv,
-  extra: ProjectPluginCacheInput[] = [],
-  environment: string[] = [],
+  own: { excluded?: string[]; parameters?: Record<string, unknown>; environment?: string[] } = {},
 ): Promise<ProjectPluginCachePlan> {
   const cli = packageDir('nitro-ui-cli', root);
   if (cli === null) return { ineligible: 'nitro-ui-cli is not installed; run bun install' };
@@ -230,6 +254,32 @@ async function cachePlan(
     (folder, index) =>
       folders.indexOf(folder) === index && !folders.some((other) => other !== folder && folder.startsWith(`${other}/`)),
   );
+  const nested = [
+    ...new Set(
+      [...packages.values(), ...modules.map((folder) => join(root, folder))].map((dir) => join(dir, 'node_modules')),
+    ),
+  ].filter((dir) => existsSync(dir));
+  const bytecode = [...packages.values()]
+    .filter((dir) => existsSync(join(dir, MBEDTLS, 'scripts', 'config.py')))
+    .flatMap((dir) => MBEDTLS_BYTECODE.map((each) => join(dir, MBEDTLS, each)));
+  const outputs = [
+    '.nitro',
+    ...(own.excluded ?? []),
+    ...['.gradle', '.kotlin', 'build'].map((dir) => join(cli, GRADLE_PLUGIN, dir)),
+    ...bytecode,
+  ];
+  const visibleModules = modules.filter((folder) => !folder.split('/').includes('node_modules'));
+  if (native === '..' || native.startsWith('../'))
+    return { ineligible: `${native} is outside the app folder, so the plan cannot list its gitignored files` };
+  const listed = await ignoredInputs(host, root, [native, ...visibleModules], [...outputs, ...nested], env);
+  if (!('inputs' in listed)) return listed;
+  const ignored = listed.inputs;
+  // Stim takes at most 16 excluded folders; a nested node_modules past that is hashed with its package.
+  if (outputs.length + listed.outputs.length > 16)
+    return { ineligible: 'the gitignored folders the build reads hold more build outputs than a cache plan excludes' };
+  const excluded = [...outputs, ...listed.outputs, ...nested].slice(0, 16);
+  const covered = (folder: string) =>
+    ignored.some((input) => folder === input.path || folder.startsWith(`${input.path}/`));
   const bun = onPath('bun', env);
   const found = bun ? await bunVersion(host, bun) : null;
   if (!bun || !found) return { ineligible: 'no Bun on PATH runs, so the build cannot be keyed by its version' };
@@ -243,42 +293,155 @@ async function cachePlan(
     { name: 'app.json', path: 'app.json' },
     { name: 'package.json', path: 'package.json' },
     { name: 'bun.lock', path: 'bun.lock', optional: true },
-    ...extra,
     ...[...packages].map(([name, path]) => ({ name: `pkg/${name}`, path })),
-    ...modules.map((folder) => ({
-      name: `module/${folder}`,
-      path: folder,
-      optional: true,
-      gitVisible: !folder.split('/').includes('node_modules'),
-    })),
+    ...modules
+      .filter((folder) => !covered(folder))
+      .map((folder) => ({
+        name: `module/${folder}`,
+        path: folder,
+        optional: true,
+        gitVisible: visibleModules.includes(folder),
+      })),
+    ...ignored,
   ];
-  const nested = [
-    ...new Set(
-      [...packages.values(), ...modules.map((folder) => join(root, folder))].map((dir) => join(dir, 'node_modules')),
-    ),
-  ].filter((dir) => existsSync(dir));
-  const bytecode = [...packages.values()]
-    .filter((dir) => existsSync(join(dir, MBEDTLS, 'scripts', 'config.py')))
-    .flatMap((dir) => MBEDTLS_BYTECODE.map((each) => join(dir, MBEDTLS, each)));
+  if (inputs.length > MAX_INPUTS)
+    return { ineligible: `the build reads ${ignored.length} gitignored entries, more than a cache plan holds` };
   return {
     inputs,
-    // Stim takes at most 16 excluded folders; a nested node_modules past that is hashed with its package.
-    excluded: [
-      '.nitro',
-      ...['.gradle', '.kotlin', 'build'].map((dir) => join(cli, GRADLE_PLUGIN, dir)),
-      ...bytecode,
-      ...nested,
-    ].slice(0, 16),
-    parameters: { bun: found.version, sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null, svgs },
-    environment,
+    excluded,
+    parameters: {
+      bun: found.version,
+      sdkVersion: isObject(sdk) ? (sdk.sdkVersion ?? null) : null,
+      svgs,
+      ...own.parameters,
+    },
+    environment: own.environment ?? [],
     relocatable: true,
   };
 }
 
 /**
+ * The gitignored files and folders under `folders` that a build reads, each an input of its own: what git lists as
+ * ignored, less the outputs builds write and anything under `excluded`. `outputs` are the output folders inside an
+ * ignored folder, which the plan excludes.
+ */
+async function ignoredInputs(
+  host: ProjectPluginHost,
+  root: string,
+  folders: string[],
+  excluded: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<{ inputs: ProjectPluginCacheInput[]; outputs: string[] } | { ineligible: string }> {
+  const git = onPath('git', env);
+  if (!git) return { ineligible: 'no git is on PATH to list the gitignored files the build reads' };
+  // Stim's host.exec can add environment variables but not remove them, and these point git at another repository.
+  const redirect = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'].find((name) => env[name]);
+  if (redirect) return { ineligible: `${redirect} is set, so git cannot list the gitignored files of this checkout` };
+  const run = async (args: string[]) => {
+    try {
+      const ran = await host.exec(git, ['-C', root, '--no-optional-locks', ...args], { timeoutMs: PROBE_TIMEOUT_MS });
+      return ran.code === 0 ? ran.stdout : null;
+    } catch {
+      host.signal.throwIfAborted();
+      return null;
+    }
+  };
+  const prefix = await run(['rev-parse', '--show-prefix']);
+  // git status --porcelain names paths from the repository root, and lists an ignored folder as one "dir/" entry,
+  // without its contents, only with --ignored=matching, which refuses --untracked-files=no.
+  const listing =
+    prefix === null
+      ? null
+      : await run([
+          'status',
+          '--porcelain=v1',
+          '-z',
+          '--no-renames',
+          '--ignored=matching',
+          '--untracked-files=normal',
+          '--',
+          ...folders,
+        ]);
+  if (prefix === null || listing === null)
+    return { ineligible: 'git could not list the gitignored files of the native project' };
+  const top = prefix.replace(/\n$/, '');
+  const skipped = excluded.map((path) => resolve(root, path));
+  const inputs: ProjectPluginCacheInput[] = [];
+  const outputs: string[] = [];
+  for (const entry of listing.split('\0')) {
+    if (!entry.startsWith(`!! ${top}`)) continue;
+    const path = entry.slice(3 + top.length).replace(/\/$/, '');
+    const segments = path.split('/');
+    const absolute = resolve(root, path);
+    if (
+      !path ||
+      segments.some((segment) => IGNORED_OUTPUTS.has(segment)) ||
+      EDITOR_FILE.test(segments.at(-1)!) ||
+      `/${path}/`.includes(`/${GENERATED}/`) ||
+      skipped.some((output) => absolute === output || absolute.startsWith(`${output}${sep}`))
+    )
+      continue;
+    if (segments.length > 15 || !segments.every((segment) => NAME_SEGMENT.test(segment) && segment !== '@target'))
+      return { ineligible: `the gitignored ${path} has a name the cache plan cannot key` };
+    inputs.push({ name: `ignored/${path}`, path });
+    if (entry.endsWith('/')) outputs.push(...outputsIn(path, root));
+  }
+  return { inputs, outputs };
+}
+
+/** The output folders anywhere in `folder`, a path from `root`. */
+function outputsIn(folder: string, root: string): string[] {
+  return readdirSync(join(root, folder), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .flatMap((entry) => {
+      const path = `${folder}/${entry.name}`;
+      if (IGNORED_OUTPUTS.has(entry.name) || path.endsWith(`/${GENERATED}`)) return [path];
+      return outputsIn(path, root);
+    });
+}
+
+/**
+ * The pins of the Swift package resolution Xcode keeps in the project's shared workspace, as package identity and
+ * resolved state, or null when there is no file. SwiftPM's `originHash` covers the package references, which hold this
+ * checkout's local package paths, so the whole file differs between worktrees of one app.
+ */
+function swiftPins(project: string): unknown[] | null | { ineligible: string } {
+  const file = join(project, 'project.xcworkspace', 'xcshareddata', 'swiftpm', 'Package.resolved');
+  if (!existsSync(file)) return null;
+  const parsed = readJson(file);
+  const pins = isObject(parsed)
+    ? (parsed.pins ?? (isObject(parsed.object) ? parsed.object.pins : undefined))
+    : undefined;
+  if (!Array.isArray(pins) || !pins.every(isObject))
+    return { ineligible: `${basename(file)} holds no pins Stim can read` };
+  return pins
+    .map((pin) => ({ identity: pin.identity ?? pin.package ?? null, state: pin.state ?? null }))
+    .toSorted((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+}
+
+/**
+ * A digest of each file of the SwiftPM configuration in the project's shared workspace, by name, such as the registry
+ * and mirror files, which can change what a pin resolves to. Xcode's own workspace files are left out: opening the
+ * project in Xcode writes them, and they do not change the build.
+ */
+function swiftConfiguration(workspace: string): Record<string, string> {
+  const dir = join(workspace, 'xcshareddata', 'swiftpm', 'configuration');
+  const files: Record<string, string> = {};
+  for (const entry of existsSync(dir) ? readdirSync(dir).toSorted() : []) {
+    if (IGNORED_OUTPUTS.has(entry)) continue;
+    const path = join(dir, entry);
+    const stat = statSync(path, { throwIfNoEntry: false });
+    files[entry] = stat?.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'unreadable';
+  }
+  return files;
+}
+
+/**
  * The SVGs a Debug build of the app packages, by name. nitro-ui-bundler 0.3.0 packages only the SVGs the bundle renders,
  * named by their contents, and a Debug app loads them only from there (nativeAssets.ts), so the plan bundles the app
- * the way the build does and keys the names. Bitmaps and fonts come from the dev server.
+ * the way the build does and keys the names. Bitmaps and fonts come from the dev server. Each plan bundles into a
+ * folder of its own in `.nitro` and removes the ones older than any bundle can run, since Stim ends a cancelled `cache`
+ * call's worker without running its `finally`.
  */
 async function packagedSvgs(
   host: ProjectPluginHost,
@@ -287,7 +450,15 @@ async function packagedSvgs(
   root: string,
   platform: 'ios' | 'android',
 ): Promise<string[] | { ineligible: string }> {
-  const out = mkdtempSync(join(tmpdir(), 'nitro-ui-svgs-'));
+  const scratch = join(root, '.nitro');
+  mkdirSync(scratch, { recursive: true });
+  const sweep = lstatSync(scratch).isDirectory() ? readdirSync(scratch) : [];
+  for (const entry of sweep.filter((name) => name.startsWith('stim-svgs-'))) {
+    const left = join(scratch, entry);
+    const modified = lstatSync(left, { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
+    if (Date.now() - modified > STALE_BUNDLE_MS) rmSync(left, { recursive: true, force: true });
+  }
+  const out = mkdtempSync(join(scratch, 'stim-svgs-'));
   try {
     const assets = join(out, 'assets');
     const args = ['bundle', '--root', root, '--output', join(out, 'main.js'), '--platform', platform];
@@ -441,7 +612,13 @@ function nitroIos(host: ProjectPluginHost): ProjectPluginIos {
         return {
           ineligible: `a ${configuration} build compiles the app JavaScript into the app, which the plan leaves out`,
         };
-      return cachePlan(host, root, 'ios', nativeFolder(root, dirname(iosConfig(root).project)), env);
+      const { project } = iosConfig(root);
+      const pins = swiftPins(project);
+      if (pins !== null && !Array.isArray(pins)) return pins;
+      return cachePlan(host, root, 'ios', nativeFolder(root, dirname(project)), env, {
+        excluded: [nativeFolder(root, join(project, 'project.xcworkspace'))],
+        parameters: { swiftPins: pins, swiftConfiguration: swiftConfiguration(join(project, 'project.xcworkspace')) },
+      });
     },
     async build({ root, configuration, simulator, arch, env }) {
       const xcodebuild = onPath('xcodebuild', env);
@@ -561,24 +738,11 @@ function nitroAndroid(host: ProjectPluginHost): ProjectPluginAndroid {
         return {
           ineligible: `${nativeFolder(root, properties)} names the Android SDK ${sdkDir}, and the build is keyed by ${sdk ?? 'no SDK'}`,
         };
-      // The app template signs debug builds with <module>/debug.keystore, and nitro-ui-cli 0.3.0's Gradle plugin
-      // reads the ABI list from the nitroUIAbis Gradle property, which the environment can set.
-      return cachePlan(
-        host,
-        root,
-        'android',
-        nativeFolder(root, config.project),
-        env,
-        [
-          { name: 'local.properties', path: nativeFolder(root, properties), optional: true },
-          {
-            name: 'debug.keystore',
-            path: nativeFolder(root, join(config.project, config.module, 'debug.keystore')),
-            optional: true,
-          },
-        ],
-        ['ORG_GRADLE_PROJECT_nitroUIAbis'],
-      );
+      // nitro-ui-cli 0.3.0's Gradle plugin reads the ABI list from the nitroUIAbis Gradle property, which the
+      // environment can set.
+      return cachePlan(host, root, 'android', nativeFolder(root, config.project), env, {
+        environment: ['ORG_GRADLE_PROJECT_nitroUIAbis'],
+      });
     },
     async build({ root, variant, release, abi, env }) {
       if (process.platform === 'win32')

@@ -452,6 +452,8 @@ stim start and debug launches run it in stimd's command-child mode ({root} and
 when GET path answers 2xx. A debug launch passes launch.devServerArguments or
 devServerExtras with {devServerUrl}, after adb reverse on Android; a hosted
 simulator refuses it. stim reload and --reset-cache refuse.
+Under 3, deviceLogErrors { patterns (1 to 8 regexes), level? } marks matching
+device log lines event app_error, shown by stim logs --errors and a launch.
 Under 3, a targets.android without build is built by the module, as iOS is:
 the factory returns { android } with build({ root, variant, release, abi,
 env }) and result({ lines, exitCode, error }) giving { apk, diagnostics };

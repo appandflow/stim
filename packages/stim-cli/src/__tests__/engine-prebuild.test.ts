@@ -96,7 +96,7 @@ describe('the decision', () => {
 
 test.each([
   ['a gitignored ios/ Stim has no record of', null, 'ignored', 'regenerate', true],
-  ['a gitignored ios/ Stim recorded from another fingerprint', 'older-fingerprint', 'ignored', 'regenerate', false],
+  ['a gitignored ios/ Stim recorded from another fingerprint', 'older-fingerprint', 'ignored', 'regenerate', true],
   ['an untracked ios/ git does not ignore', null, 'untracked', 'regenerate', false],
   ['an ios/ git tracks', null, 'tracked', 'none', false],
   ['an ios/ git tracks but the fingerprint leaves out', null, 'tracked', 'refuse', false],
@@ -254,9 +254,11 @@ test('warm carry skips while a build holding native-run waits for the warm claim
   }
 });
 
-test('a record of an earlier Stim regenerates an untracked directory and a record Stim cannot read refuses', async () => {
+test('a record of an earlier Stim regenerates a gitignored directory clean and a record Stim cannot read refuses', async () => {
   process.env.STIM_HOME = join(root, 'stim-home');
   try {
+    execFileSync('git', ['init', '-q', root]);
+    writeFileSync(join(root, '.gitignore'), '/ios\n');
     mkdirSync(join(root, 'ios'));
     const options = { isExpo: true, fingerprint: 'new-fingerprint', native: 'generated' as const };
     for (const earlier of [
@@ -265,7 +267,7 @@ test('a record of an earlier Stim regenerates an untracked directory and a recor
     ]) {
       writeWorkspaceState(root, { prebuild: { ios: earlier } });
       expect(await planPrebuildAsync(root, 'ios', options)).toBe('regenerate');
-      expect(regeneratesClean(root, 'ios')).toBe(false);
+      expect(regeneratesClean(root, 'ios')).toBe(true);
       expect(await planPrebuildAsync(root, 'ios', { ...options, native: 'tracked' })).toBe('none');
     }
     writeWorkspaceState(root, { prebuild: { ios: { schema: FINGERPRINT_SCHEMA + 1, hash: 'future-fingerprint' } } });

@@ -118,7 +118,10 @@ export function bundleMarkerPlatform(record: NdjsonRecord): string | null {
 function isAppDeviceRecord(record: NdjsonRecord): boolean {
   return (
     record.src === 'device' &&
-    (record.event === 'native_crash' || record.event === 'anr_kill' || record.platform === 'web')
+    (record.event === 'native_crash' ||
+      record.event === 'anr_kill' ||
+      record.event === 'app_error' ||
+      record.platform === 'web')
   );
 }
 

@@ -56,7 +56,7 @@ export interface ProcessOperation {
   interrupted(): number | null;
   /**
    * Route this process's `SIGINT` and `SIGTERM`, and `SIGHUP` when the operation was created with `hangup`, to `cancel`,
-   * and run its exit cleanups on any exit, until `dispose`.
+   * and run its exit cleanups on any exit, a `SIGHUP` without `hangup` included, until `dispose`.
    */
   listen(): void;
   dispose(): void;
@@ -82,11 +82,26 @@ export function processOperation(
   };
   const onInterrupt = () => operation.cancel('SIGINT');
   const onTerminate = () => operation.cancel('SIGTERM');
-  const onHangup = () => operation.cancel('SIGHUP');
+  const onHangup = () => {
+    if (hangup) return operation.cancel('SIGHUP');
+    operation.dispose();
+    runExitCleanups();
+    process.kill(process.pid, 'SIGHUP');
+  };
   const state = operationState(context);
   state.takesSignals = true;
   state.abortOperation = (reason) => {
     if (!controller.signal.aborted) controller.abort(reason);
+  };
+  const end = (interrupt: Interrupt) => {
+    if (state.handled) return exitNow(EXIT_CODES[interrupt]);
+    operation.dispose();
+    process.kill(process.pid, interrupt);
+  };
+  state.resumeExit = () => {
+    if (!received || state.draining) return false;
+    end(received);
+    return true;
   };
   const operation: ProcessOperation = {
     context,
@@ -98,16 +113,14 @@ export function processOperation(
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());
-      if (state.draining) return;
-      if (state.handled) return exitNow(EXIT_CODES[interrupt]);
-      operation.dispose();
-      process.kill(process.pid, interrupt);
+      if (state.draining || state.fingerprintFences > 0) return;
+      end(interrupt);
     },
     interrupted: () => (received ? EXIT_CODES[received] : null),
     listen() {
       process.on('SIGINT', onInterrupt);
       process.on('SIGTERM', onTerminate);
-      if (hangup) process.on('SIGHUP', onHangup);
+      if (hangup || process.platform !== 'win32') process.on('SIGHUP', onHangup);
       process.on('exit', runExitCleanups);
     },
     dispose() {

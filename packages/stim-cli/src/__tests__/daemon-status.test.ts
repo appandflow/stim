@@ -258,6 +258,29 @@ test("status reports the running daemon's tick and mode, and the setting when th
   expect(daemonStatus({})).toMatchObject({ running: null, recent });
 });
 
+test("a stimd that started inside Codex's sandbox is named by status and doctor, without a kill", () => {
+  const home = mkdtempSync(join(tmpdir(), 'stim-daemon-status-'));
+  process.env.STIM_HOME = home;
+  const claim = tryAcquireClaim({
+    root: daemonClaimRoot(),
+    mode: 'shared',
+    label: 'stimd',
+    details: { mode: 'on', sandbox: 'codex' },
+  }).acquired;
+  onTestFinished(() => {
+    if (claim) releaseClaim(claim);
+    delete process.env.STIM_HOME;
+    rmSync(home, { recursive: true, force: true });
+  });
+  const value = daemonStatus({});
+  expect(value).toMatchObject({ sandbox: 'codex', running: { pid: process.pid } });
+  const finding = daemonFindings(value, { now: NOW, serving: () => [] }).find((each) =>
+    each.title.includes("Codex's sandbox"),
+  );
+  expect(finding?.detail).toContain(`stimd (pid ${process.pid}) started inside Codex's sandbox`);
+  expect(`${finding?.detail} ${finding?.fix}`).not.toMatch(/\bkill\b/);
+});
+
 describe('an exclusive holder of the daemon claim', () => {
   const home = () => {
     const dir = mkdtempSync(join(tmpdir(), 'stim-daemon-status-'));

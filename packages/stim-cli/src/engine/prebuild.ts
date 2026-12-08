@@ -182,14 +182,10 @@ export async function planPrebuildAsync(
 }
 
 /**
- * Whether a `regenerate` plan runs `expo prebuild --clean`: true when `root` has no prebuild record for `platform` and
- * git ignores the directory, so the project's own `expo prebuild` generated it. Read it before the run writes its
- * unfinished marker.
- * @ref LLP 0014#stim-updates-a-generated-native-directory-in-place-unless-it-has-no-record-of-it -- an unrecorded directory is regenerated clean
+ * Whether a `regenerate` plan runs `expo prebuild --clean`: true when git ignores the directory.
+ * @ref LLP 0014#stim-regenerates-a-gitignored-native-directory-clean -- a record that is not current regenerates clean
  */
 export function regeneratesClean(root: string, platform: string): boolean {
-  if (prebuildRecordStatus(prebuildRecord(readWorkspaceState(root))[platform], null).kind !== 'unrecorded')
-    return false;
   return gitQuiet(root, ['check-ignore', '-q', '--', nativeDirName(platform)]) !== null;
 }
 
@@ -304,8 +300,8 @@ export async function readPrebuildRecord(
 
 /**
  * Whether a worktree may carry `appRoot`'s gitignored native directory: only when Stim's prebuild record there equals
- * the app's current native fingerprint. A directory Stim did not generate, or generated from other inputs, may come
- * from an older Expo or React Native template that a prebuild without --clean keeps.
+ * the app's current native fingerprint. A directory Stim did not generate, or generated from other inputs, may hold
+ * what an older Expo or React Native template or config wrote.
  */
 export async function nativeDirCarry(
   appRoot: string,

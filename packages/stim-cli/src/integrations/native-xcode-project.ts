@@ -28,6 +28,7 @@ export interface NativeXcodeSelection {
   platform: 'ios' | 'unknown';
   schemePath: string | null;
   schemeBuildScripts: boolean;
+  workspacePackages?: boolean;
 }
 
 interface NativeScheme {
@@ -41,6 +42,7 @@ interface NativeScheme {
 interface NativeContainer {
   path: string;
   projects: NativeXcodeModel[];
+  packages?: boolean;
   schemes: NativeScheme[];
 }
 
@@ -81,7 +83,13 @@ export function pbxReferences(value: unknown): string[] {
 }
 
 function readNativeXcodeModel(path: string): NativeXcodeModel {
-  const project = object(parseNativeXcodeSyntax(readFileSync(join(path, 'project.pbxproj'), 'utf8')));
+  const file = join(path, 'project.pbxproj');
+  if (!existsSync(file) && existsSync(join(path, 'project.xcproj')))
+    throw new NativeXcodeError(
+      `${basename(path)} uses the Xcode 27 project.xcproj format, which Stim does not read yet.`,
+      'Stim cannot build or run this project until it reads that format. Tell the user; support is tracked in https://github.com/appandflow/stim/issues/7152.',
+    );
+  const project = object(parseNativeXcodeSyntax(readFileSync(file, 'utf8')));
   const objects = new Map<string, PbxObject>();
   const collect = (value: unknown) => {
     for (const [id, entry] of Object.entries(object(value) ?? {})) {
@@ -108,10 +116,12 @@ function xml(path: string): Element {
   return document.documentElement;
 }
 
-function workspaceProjects(path: string): string[] {
+function workspaceReferences(path: string): { projects: string[]; packages: boolean } {
   const projects: string[] = [];
+  let packages = false;
   const walk = (node: Element, base: string) => {
     const location = node.getAttribute('location');
+    const fileRef = node.tagName === 'FileRef';
     let here = base;
     if (location) {
       const colon = location.indexOf(':');
@@ -119,12 +129,14 @@ function workspaceProjects(path: string): string[] {
       const value = location.slice(colon + 1);
       if (kind === 'group') here = resolve(base, value);
       else if (kind === 'container' || kind === 'self') here = resolve(dirname(path), value);
-      else if (kind === 'absolute' && isAbsolute(value)) here = value;
+      else if (kind === 'absolute' && isAbsolute(value)) here = resolve(value);
+      else if (fileRef && !resolve('/', value).endsWith('.xcodeproj')) return;
       else throw new Error(`Unsupported workspace reference ${location}.`);
     }
-    if (node.tagName === 'FileRef') {
-      if (!here.endsWith('.xcodeproj')) throw new Error(`Workspace reference ${here} is not an Xcode project.`);
-      projects.push(here);
+    if (fileRef) {
+      if (location && here.endsWith('.xcodeproj')) projects.push(here);
+      else if (location && existsSync(join(here, 'Package.swift'))) packages = true;
+      return;
     }
     for (let i = 0; i < node.childNodes.length; i++) {
       const child = node.childNodes.item(i);
@@ -132,7 +144,7 @@ function workspaceProjects(path: string): string[] {
     }
   };
   walk(xml(join(path, 'contents.xcworkspacedata')), dirname(path));
-  return [...new Set(projects)];
+  return { projects: [...new Set(projects)], packages };
 }
 
 function configurations(project: NativeXcodeModel, owner: PbxObject): PbxObject[] {
@@ -318,13 +330,14 @@ function containers(root: string): NativeContainer[] {
   const claimed = new Set<string>();
   for (const file of workspaces) {
     const path = join(root, file);
-    const models = workspaceProjects(path).flatMap((project) => {
+    const references = workspaceReferences(path);
+    const models = references.projects.flatMap((project) => {
       if (!existsSync(project) && existsSync(join(root, 'Podfile')) && project === join(root, 'Pods', 'Pods.xcodeproj'))
         return [];
       return [readNativeXcodeModel(project)];
     });
     for (const model of models) claimed.add(model.path);
-    result.push({ path, projects: models, schemes: sharedSchemes(path, models) });
+    result.push({ path, projects: models, packages: references.packages, schemes: sharedSchemes(path, models) });
   }
   for (const file of projects) {
     const path = join(root, file);
@@ -397,6 +410,7 @@ export function selectNativeXcodeProject(root: string, scheme?: string, configur
       name: basename(container.path, workspace ? '.xcworkspace' : '.xcodeproj'),
     },
     projects: container.projects,
+    workspacePackages: container.packages,
     scheme: candidate.name,
     targetId: candidate.target,
     targetName: pbxString(target.name)!,
@@ -429,11 +443,14 @@ export const nativeXcodeProjectIntegration: ProjectIntegration = {
           remedy: 'Use an iOS application target and shared Run scheme.',
         };
     } catch (error) {
-      problem = {
-        kind: 'unreadable',
-        message: `Could not read Xcode project inputs: ${(error as Error).message}`,
-        remedy: 'Repair the project/workspace and its references in Xcode.',
-      };
+      problem =
+        error instanceof NativeXcodeError
+          ? { kind: 'unreadable', message: error.message, remedy: error.remedy }
+          : {
+              kind: 'unreadable',
+              message: `Could not read Xcode project inputs: ${(error as Error).message}`,
+              remedy: 'Repair the project/workspace and its references in Xcode.',
+            };
     }
     return {
       root: 'candidate',

@@ -15,7 +15,7 @@ to the workspace's state directory reported as agentDevice.stateDir in the
 stim ios, android and macos output and in status. Read it once from status,
 run from the app root:
 
-  STATE_DIR="$(stim status --json | jq -r '.environments[] | select(.path=="'"$(pwd -P)"'") | .agentDevice.stateDir')"
+  STATE_DIR="$(stim status --json --current | jq -r '.environments[0].agentDevice.stateDir // empty')"
 
 Then prefix each agent-device command, so the choice survives shells that do
 not keep exports:
@@ -115,7 +115,8 @@ serve bounded log queries.
 --ERRORS, PRECISELY
   Level error or fatal, from metro, client and build, plus device records with
   event native_crash (app/device/time-correlated OS reports or fatal app console
-  output) or anr_kill (Android killed the launched app for an ANR), and device records with platform web (the owned page's failed requests and
+  output), anr_kill (Android killed the launched app for an ANR) or app_error
+  (plugin deviceLogErrors), and device records with platform web (the owned page's failed requests and
   browser errors, from stim web), timestamped after the
   marker that closes their window. Three rules, and a field test
   caught all three wrong at once -- it returned 3,004 iOS syslog lines on a

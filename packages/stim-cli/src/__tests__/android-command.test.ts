@@ -3162,20 +3162,20 @@ describe('the other refusals', () => {
 
   test.each([
     [
-      'with no Stim prebuild record is regenerated clean',
-      false,
-      /android\/ has no Stim prebuild record -> regenerated clean/,
+      'a gitignored CNG android/ generated from another fingerprint is regenerated clean',
+      true,
+      /android\/ not generated from this fingerprint -> regenerated clean/,
     ],
     [
-      'generated from another fingerprint is updated in place',
-      true,
+      'an untracked CNG android/ git does not ignore is updated in place',
+      false,
       /android\/ not generated from this fingerprint -> updated in place/,
     ],
-  ])('a gitignored CNG android/ %s', async (_name, recorded, line) => {
+  ])('%s', async (_name, ignored, line) => {
     execFileSync('git', ['init', '-q', root]);
-    writeFileSync(join(root, '.gitignore'), '/android\n');
+    if (ignored) writeFileSync(join(root, '.gitignore'), '/android\n');
     mkdirSync(join(root, 'android'), { recursive: true });
-    if (recorded) recordPrebuild(root, 'android', 'older-fingerprint');
+    recordPrebuild(root, 'android', 'older-fingerprint');
     let options: unknown;
     let recordDuringPrebuild: unknown = 'unread';
     const h = harness({
@@ -3189,8 +3189,8 @@ describe('the other refusals', () => {
       },
     });
     await h.run();
-    expect(options).toMatchObject({ clean: !recorded, keepLocal: true });
-    expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
+    expect(options).toMatchObject({ clean: ignored, keepLocal: true });
+    expect(recordDuringPrebuild).toEqual(null);
     expect(h.stderr.join('\n')).toMatch(line);
   });
 
@@ -9617,7 +9617,9 @@ describe('registered Android project recipes', () => {
       expect(h.calls.launchRelease).toEqual([
         { serial: 'emulator-5584', packageName: 'org.example.native', launchExtras: {} },
       ]);
-      expect(h.calls.verifyRelease).toEqual([{ serial: 'emulator-5584', packageName: 'org.example.native' }]);
+      expect(h.calls.verifyRelease).toEqual([
+        { serial: 'emulator-5584', packageName: 'org.example.native', signal: expect.any(AbortSignal) },
+      ]);
       for (const calls of [
         h.calls.metro,
         h.calls.fingerprint,

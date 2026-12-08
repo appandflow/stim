@@ -758,6 +758,50 @@ Choices of the pull request that added the block, not the maintainer's words:
   interface, as NitroUI's does and as Metro's does by default, is reachable
   from the network the Mac is on; the plugin's command decides that.
 
+## Project plugin device log errors
+
+Under `kinds.project` 3, `stimPlugin.project.deviceLogErrors` declares which
+lines of the app's device log are app errors: `patterns`, 1 to 8 regular
+expressions of at most 256 characters each, and `level`, `"error"` (the
+default) or `"fatal"`. A plugin app's runtime reports its errors only as
+device console lines, which `stim logs --errors` and the launch result do not
+read, so a broken app launched as `OK`. It is data and not a module member
+because stimd writes the device log with no plugin code loaded.
+
+- When stimd opens a device log stream for a workspace, it reads the
+  patterns of the plugin that serves the folder on that platform. Each line
+  whose message matches one is written with `event: "app_error"` and the
+  declared level, or at `fatal` when the line already was. A manifest edit
+  applies to the next stream stimd opens. The streams of simulators, emulators and Android devices are tagged; the
+  console of a physical iPhone and a hosted device's log are not. A pattern
+  is tested on the first 1024 characters of a message, in the logs worker
+  every workspace shares, with no deadline: Stim trusts a plugin it loads,
+  and a pattern with a nested quantifier can stall every workspace's device
+  log, so the plugin's author keeps patterns linear.
+- `stim logs --errors` includes these records, as it includes native crashes.
+  Other device error-level lines stay out.
+- A verified plugin launch prints each `app_error` record of the launch, leaves
+  it out of the general device record count, and ends in a warning, as a
+  React Native launch with a JavaScript error does. `launched` stays `true`,
+  and the launch does not wait for these records: it reads those written by
+  the time it verified the process. Whether it should wait is not decided.
+- A 1 or 2 manifest that declares the block is rejected. An unknown key inside
+  it is rejected with the `stim engine update` remedy. An older engine, which
+  does not know the key, rejects a 3 manifest that holds it the same way, so a
+  plugin release that adds patterns needs a Stim that knows them.
+
+Maintainer decision: "Manifest error pattern (Recommended)", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/7067#issuecomment-7525713923)).
+
+Choices of the pull request that added the block, not the maintainer's words:
+
+- The shape (`patterns` and `level`), the limits, and the event name
+  `app_error`.
+- NitroUI declares `NitroUI Renderer (Caught )?Error:`, the prefix its renderer
+  logs for an error that reaches the root. Godot and Exact declare nothing:
+  their manifests speak `kinds.project` 2, which cannot hold the block, and
+  no error line of either has been captured from a real run to match.
+
 ## Project plugin build cache
 
 A module's `ios` and `android` may give `cache(input)`, called with the
@@ -842,6 +886,47 @@ words: the limits on the plan, the name rule, the worker of its own for each
 those the design listed (the build's selectors and, on Android, the Gradle
 user files, debug keystores and JVM option variables), the `--plan` reason,
 and building with no cache when the toolchain identity cannot be read.
+
+NitroUI's plan keys its native folder and `app.json` `modules` folders with
+their gitignored entries, less the outputs builds write there, and keys
+`Package.resolved` by its pins alone, with the SwiftPM configuration files of
+`project.xcworkspace` keyed by digest and the rest of it left out:
+
+- SwiftPM's `originHash` covers the package references, which hold each
+  checkout's local package paths, so the whole file differs between
+  worktrees and the key never matched across them. The pins, each package's
+  identity and resolved state, are the same. The SwiftPM registry and
+  mirror configuration can change what a pin resolves to, so their digests
+  stay in the key. The workspace files Xcode writes when the project is opened
+  do not change the build, and would keep a fresh worktree from matching.
+- A gitignored file the Debug build reads, such as a secrets `xcconfig` or
+  `google-services.json`, changes the app, so it is keyed. The plugin lists
+  ignored entries with `git status --ignored=matching`, which names an ignored
+  folder once, and drops those under an output name (`build`, `.build`,
+  `.cxx`, `.gradle`, `.kotlin`, `.swiftpm`, `xcuserdata`, `DerivedData`,
+  `.idea`, `node_modules`, `.DS_Store`) or `nitrogen/generated`, since builds
+  and `nitro-ui prepare` rewrite them, and editor backup and swap files. Inside an ignored folder those outputs
+  are excluded, and a module folder git ignores whole is keyed by its ignored
+  entry alone. A git that `GIT_DIR` or a related variable points elsewhere
+  builds uncached, since the plugin cannot unset it for its own `git`.
+- An absent `Package.resolved` keys as no pins, distinct from a file with
+  pins, so a fresh resolution is never served an app built with other
+  versions. An app that does not commit the file builds once in each new
+  worktree.
+
+Maintainer decision: "Ok", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/6933#issuecomment-7520042365)),
+choosing to key the NitroUI build on the resolved Swift package pins
+(package and version) only, not the whole `Package.resolved` file, and to fix
+the listed gaps where the key misses real inputs in the same pass. Choices of
+the pull request that implemented it, not the maintainer's words: the list of
+output names, one input for each gitignored entry, keying an absent file as no
+pins, keying the pin's whole resolved state, keying the SwiftPM configuration
+files by digest and leaving the rest of `project.xcworkspace` out, skipping
+editor backup and swap files, and building uncached when a gitignored path has a name the plan
+cannot carry, when there are more ignored entries or outputs in them than the
+plan holds, when the native project is outside the app folder, or when git is
+redirected.
 
 ## Project plugin output members
 

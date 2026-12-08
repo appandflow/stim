@@ -695,7 +695,9 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   daemon.mode (\`guide settings removed\`).
   A working directory with no supported project above it gets the same
   STIM_NO_PROJECT refusal from \`start\`, \`ios\`, \`android\`, \`stop\`,
-  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`. With \`--json\` the { code, message, remedy } object
+  \`reload\`, \`logs\`, \`doctor\`, \`macos\` and \`device lock|unlock\`, and
+  \`status --current\` also refuses in a project no workspace is registered
+  for. With \`--json\` the { code, message, remedy } object
   is on stdout, except \`logs --json\`, whose stdout stays empty NDJSON; the
   refusal is on stderr. \`stop\` outside a project refuses rather than
   reporting that nothing was running.
@@ -914,9 +916,8 @@ emulator process <pid> is still running"
   copy it, so the first \`stim <platform>\` in this worktree generates it
   fresh. For ios that includes a fresh \`pod install\`, so the worktree's
   Pods are a private copy rather than a clone. Nothing to fix. To let later
-  warms copy it, delete <platform>/ in
-  the source checkout and run \`stim <platform>\` there, so Stim generates it
-  fresh and records that.
+  warms copy it, run \`stim <platform>\` in the source checkout, so Stim
+  regenerates it clean and records that.
 
 "carry       left out <app>/target: <reason>"
   The app is an Exact app (exact.mjs sits beside target/). Exact refuses a
@@ -1038,6 +1039,14 @@ emulator process <pid> is still running"
 
   In Codex the sandbox is one flag, \`codex -s\`, with no per-path allowance:
   workspace-write still refuses STIM_HOME.
+
+  A stimd that a sandboxed command starts stays in the sandbox and serves every
+  later command and workspace of the home, run outside it or not. Under Codex on
+  macOS, status and doctor say so, and so do the commands that start stimd or
+  wait for it before they run. Run commands outside
+  the sandbox. Do not stop that stimd yourself, since it serves every workspace
+  of the home; ask the user to stop it from outside the sandbox once no other
+  command uses it.
 
   A git credential helper is often blocked too. It prints \`failed to store\`
   on a fetch that otherwise succeeded, and is safe to ignore.`,

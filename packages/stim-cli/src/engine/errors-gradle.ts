@@ -31,7 +31,11 @@ const BUILD_TAIL =
 
 const MAX_CAUSE_LINES = 6;
 
-const REMEDIES: Array<[RegExp, string]> = [
+const REMEDIES: Array<[RegExp, string | ((match: RegExpExecArray) => string)]> = [
+  [
+    /Stim native Android cannot enumerate application modules with .+ enabled\. (Set .+ in gradle\.properties\.)/,
+    (match) => `${match[1]} Then run stim android again.`,
+  ],
   [
     /JAVA_HOME is (?:set to an invalid directory|not set)/i,
     'Point JAVA_HOME at a JDK 17 install (`export JAVA_HOME=$(/usr/libexec/java_home -v 17)`) and run again.',
@@ -65,7 +69,8 @@ const REMEDIES: Array<[RegExp, string]> = [
 function remedyFor(message: string): string | null {
   const text = String(message || '');
   for (const [pattern, remedy] of REMEDIES) {
-    if (pattern.test(text)) return remedy;
+    const match = pattern.exec(text);
+    if (match) return typeof remedy === 'string' ? remedy : remedy(match);
   }
   return null;
 }
