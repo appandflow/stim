@@ -183,7 +183,9 @@ refuses and lists the candidates when no candidate or more than one has the
 name, when the match is a target's automatic scheme (Xcode may not create it
 once the project shares others), or when the directory has more than one
 `.xcodeproj`. A name that matches only in another case does not count, so the
-default always agrees with what `--scheme <name>` selects.
+default always agrees with what `--scheme <name>` selects. `stim device provision ios`
+selects through the same rule, as React Native provisioning does, and still
+lists its account changes and asks before applying them.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
 
