@@ -125,22 +125,53 @@ export interface EasBuildClaim {
   ownerPid: number;
   ownerToken: string;
   projectRoot: string;
+  /** The EAS project the build belongs to; any checkout of that project settles the entry. */
+  easProjectId: string;
   platform: 'ios' | 'android';
   profile: string;
   startedAt: string;
+  /** The `eas build` child, recorded once it has started; null before that. */
+  submitPid: number | null;
+  submitToken: string | null;
   buildId: string | null;
 }
 
 function validEasBuildClaim(key: string, value: unknown): EasBuildClaim | null {
   if (!isJsonObject(value)) return null;
-  const { ownerPid, ownerToken, projectRoot, platform, profile, startedAt, buildId } = value;
+  const {
+    ownerPid,
+    ownerToken,
+    projectRoot,
+    easProjectId,
+    platform,
+    profile,
+    startedAt,
+    submitPid,
+    submitToken,
+    buildId,
+  } = value;
   if (value.key !== key || typeof ownerPid !== 'number' || !Number.isInteger(ownerPid)) return null;
   if (typeof ownerToken !== 'string') return null;
   if (typeof projectRoot !== 'string' || !isAbsolute(projectRoot)) return null;
+  if (typeof easProjectId !== 'string' || !easProjectId) return null;
+  if (submitPid !== null && (typeof submitPid !== 'number' || !Number.isInteger(submitPid))) return null;
+  if (submitToken !== null && typeof submitToken !== 'string') return null;
   if (platform !== 'ios' && platform !== 'android') return null;
   if (typeof profile !== 'string' || typeof startedAt !== 'string' || Number.isNaN(Date.parse(startedAt))) return null;
   if (buildId !== null && typeof buildId !== 'string') return null;
-  return { key, ownerPid, ownerToken, projectRoot, platform, profile, startedAt, buildId };
+  return {
+    key,
+    ownerPid,
+    ownerToken,
+    projectRoot,
+    easProjectId,
+    platform,
+    profile,
+    startedAt,
+    submitPid,
+    submitToken,
+    buildId,
+  };
 }
 
 /** The EAS builds ledger; an unreadable or malformed file reads as unsafe, never as empty. */

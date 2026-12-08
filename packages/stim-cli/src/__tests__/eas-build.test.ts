@@ -1,3 +1,4 @@
+import { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,12 +20,26 @@ import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import { ClaimUnavailableError } from '../ownership-claim.ts';
 
+const hooks = vi.hoisted(() => ({ ownTokenFails: false, afterLedgerWrite: () => {} }));
+
 vi.mock('@stim-cli/core/process-identity', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@stim-cli/core/process-identity')>();
   return {
     ...actual,
+    captureProcessToken: (pid: number) =>
+      hooks.ownTokenFails && pid === process.pid ? null : actual.captureProcessToken(pid),
     inspectProcessIdentity: (record: Parameters<typeof actual.inspectProcessIdentity>[0]) =>
       record?.pid === 999_999 ? 'gone' : actual.inspectProcessIdentity(record),
+  };
+});
+
+vi.mock('../engine/eas-build-ledger.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../engine/eas-build-ledger.ts')>();
+  return {
+    changeEasBuildLedger: async (...args: Parameters<typeof actual.changeEasBuildLedger>) => {
+      await actual.changeEasBuildLedger(...args);
+      hooks.afterLedgerWrite();
+    },
   };
 });
 
@@ -54,6 +69,8 @@ beforeEach(() => {
   vi.spyOn(locks, 'releaseBuildLock').mockReturnValue(true);
 });
 afterEach(() => {
+  hooks.ownTokenFails = false;
+  hooks.afterLedgerWrite = () => {};
   resetExecutor();
   vi.restoreAllMocks();
   rmSync(home, { recursive: true, force: true });
@@ -71,6 +88,7 @@ function fixture({
   viewStatuses = ['FINISHED'],
   onBuild = () => {},
   listed = [],
+  listFails = '',
 }: {
   platform?: 'ios' | 'android';
   builds?: unknown;
@@ -82,6 +100,7 @@ function fixture({
   viewStatuses?: string[];
   onBuild?: (args: string[]) => void;
   listed?: { id: string; status: string; message: string }[];
+  listFails?: string;
 } = {}) {
   const calls: string[][] = [];
   const real = getExecutor();
@@ -113,15 +132,18 @@ function fixture({
         case 'build:list':
           if (args[args.indexOf('--status') + 1] !== 'finished') {
             const status = args[args.indexOf('--status') + 1];
+            if (status === listFails) throw new Error('EAS is unavailable');
             return JSON.stringify(listed.filter((entry) => entry.status.toLowerCase().replaceAll('_', '-') === status));
           }
           return JSON.stringify(projectFromEnv && options.env?.APP_VARIANT !== 'development' ? [] : builds);
         case 'build':
+          options.onSpawn?.(Object.assign(new ChildProcess(), { pid: process.pid }));
           onBuild(args);
           return JSON.stringify([{ id: 'started-1', status: 'IN_QUEUE' }]);
         case 'build:view': {
           if (args[1] === 'missing-1') throw new Error('build not found');
           if (args[1]?.startsWith('orphan')) return JSON.stringify({ id: args[1], status: 'IN_PROGRESS' });
+          if (args[1]?.startsWith('done')) return JSON.stringify({ id: args[1], status: 'FINISHED' });
           const status = viewStatuses.shift() ?? 'FINISHED';
           const error =
             status === 'ERRORED'
@@ -505,74 +527,144 @@ describe('remote.easBuildFallback', () => {
   });
 
   test('a started EAS build stays in the EAS builds ledger, keyed in its message, until it ends', async () => {
-    let during: EasBuildClaim[] = [];
+    let submitting: EasBuildClaim[] = [];
+    let polling: EasBuildClaim[] = [];
     let message = '';
+    const entries = () => [...readEasBuildLedger(join(home, 'eas-ledger')).claims.values()];
     const { fallBack } = fixture({
       builds: [],
+      viewStatuses: ['IN_PROGRESS', 'FINISHED'],
       onBuild: (args) => {
-        during = [...readEasBuildLedger(join(home, 'eas-ledger')).claims.values()];
+        submitting = entries();
         message = args[args.indexOf('--message') + 1] ?? '';
       },
     });
-    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'started-1' });
-    expect(during).toEqual([
-      expect.objectContaining({ projectRoot: root, profile, buildId: null, ownerPid: process.pid }),
+    expect(
+      await fallBack({
+        sleep: async () => {
+          polling = entries();
+        },
+      }),
+    ).toMatchObject({ ok: true, buildId: 'started-1' });
+    expect(submitting).toEqual([
+      expect.objectContaining({ easProjectId: projectId, profile, buildId: null, ownerPid: process.pid }),
     ]);
-    expect(message).toBe(`Stim: no build slot was free (${during[0]?.key})`);
+    expect(message).toBe(`Stim: no build slot was free (${submitting[0]?.key})`);
+    expect(polling).toEqual([expect.objectContaining({ submitPid: process.pid, buildId: 'started-1' })]);
     expect(readEasBuildLedger(join(home, 'eas-ledger')).claims.size).toBe(0);
   });
 
-  test('a ledger Stim cannot record the build in stops the fallback before eas build starts', async () => {
+  test.each([
+    { why: 'an unreadable ledger', ledger: '{', ownTokenFails: false },
+    { why: 'no process identity of its own', ledger: null, ownTokenFails: true },
+  ])('with $why, the fallback starts no EAS build', async ({ ledger, ownTokenFails }) => {
     mkdirSync(join(home, 'eas-ledger'), { recursive: true });
-    writeFileSync(join(home, 'eas-ledger', 'builds.json'), '{');
+    if (ledger !== null) writeFileSync(join(home, 'eas-ledger', 'builds.json'), ledger);
+    hooks.ownTokenFails = ownTokenFails;
     const { fallBack, calls } = fixture({ builds: [] });
-    expect(await fallBack()).toMatchObject({
-      ok: false,
-      code: 'STIM_EAS_UNAVAILABLE',
-      message: expect.stringContaining('Could not record the EAS build'),
-    });
+    expect(await fallBack()).toMatchObject({ ok: false, code: 'STIM_CLAIM_UNAVAILABLE' });
     expect(calls.map(([command]) => command)).not.toContain('build');
   });
 
-  test('a run cancels the EAS builds that runs which have ended left running, and only those', async () => {
-    const claim = (key: string, ownerPid: number, buildId: string | null): EasBuildClaim => ({
-      key,
-      ownerPid,
-      ownerToken: ownerPid === process.pid ? (captureProcessToken(process.pid) ?? '') : 'dead',
-      projectRoot: root,
-      platform: 'ios',
-      profile,
-      startedAt: new Date().toISOString(),
-      buildId,
-    });
-    const claims = [
-      claim('withid', 999_999, 'orphan-1'),
-      claim('noid', 999_999, null),
-      claim('uploading', 999_999, null),
-      claim('live', process.pid, 'live-1'),
-      claim('broken', 999_999, 'missing-1'),
-    ];
+  test('a cancel that lands while the ledger entry is written starts no build and leaves no entry', async () => {
+    const abort = new AbortController();
+    hooks.afterLedgerWrite = () => abort.abort();
+    const { fallBack, calls } = fixture({ builds: [] });
+    await expect(fallBack({ signal: abort.signal })).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(calls.map(([command]) => command)).not.toContain('build');
+    expect(readEasBuildLedger(join(home, 'eas-ledger')).claims.size).toBe(0);
+  });
+
+  test.each([
+    { cancel: 'succeeds', failCommand: '', left: [] },
+    { cancel: 'fails', failCommand: 'build:cancel', left: ['started-1'] },
+  ])(
+    'when Stim cancels the build it started and the cancel $cancel, the ledger keeps $left',
+    async ({ failCommand, left }) => {
+      const abort = new AbortController();
+      const { fallBack } = fixture({ builds: [], failCommand });
+      await expect(fallBack({ signal: abort.signal, sleep: async () => abort.abort() })).rejects.toMatchObject({
+        code: 'STIM_CANCELLED',
+      });
+      expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.values()].map((entry) => entry.buildId)).toEqual(
+        left,
+      );
+    },
+  );
+
+  const seed = (claims: EasBuildClaim[]) => {
     mkdirSync(join(home, 'eas-ledger'), { recursive: true });
     writeFileSync(
       join(home, 'eas-ledger', 'builds.json'),
       JSON.stringify({ version: 1, claims: Object.fromEntries(claims.map((entry) => [entry.key, entry])) }),
     );
+  };
+  const claim = (
+    key: string,
+    {
+      owner = 999_999,
+      submit = null,
+      buildId = null,
+      easProjectId = projectId,
+    }: Partial<{
+      owner: number;
+      submit: number | null;
+      buildId: string | null;
+      easProjectId: string;
+    }> = {},
+  ): EasBuildClaim => {
+    const token = (pid: number) => (pid === process.pid ? (captureProcessToken(process.pid) ?? '') : 'dead');
+    return {
+      key,
+      ownerPid: owner,
+      ownerToken: token(owner),
+      projectRoot: join(home, 'removed-worktree'),
+      easProjectId,
+      platform: 'ios',
+      profile,
+      startedAt: new Date().toISOString(),
+      submitPid: submit,
+      submitToken: submit === null ? null : token(submit),
+      buildId,
+    };
+  };
+
+  test('a run cancels the running EAS builds of its EAS project that ended runs left, and settles their entries', async () => {
+    seed([
+      claim('withid', { buildId: 'orphan-1' }),
+      claim('finished', { buildId: 'done-1' }),
+      claim('gone', { buildId: 'missing-1' }),
+      claim('noid', { submit: 999_999 }),
+      claim('unmatched'),
+      claim('uploading', { submit: process.pid }),
+      claim('live', { owner: process.pid, buildId: 'live-1' }),
+      claim('elsewhere', { easProjectId: 'project-2', buildId: 'orphan-3' }),
+    ]);
+    const notes: string[] = [];
     const { fallBack, calls } = fixture({
       listed: [
         { id: 'orphan-2', status: 'IN_QUEUE', message: 'Stim: no build slot was free (noid)' },
         { id: 'other', status: 'IN_QUEUE', message: 'Stim: no build slot was free (someone-else)' },
       ],
     });
-    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1' });
+    expect(await fallBack({ note: (line) => notes.push(line) })).toMatchObject({ ok: true, buildId: 'build-1' });
     expect(calls.filter(([command]) => command === 'build:cancel').map(([, id]) => id)).toEqual([
       'orphan-1',
       'orphan-2',
     ]);
+    expect(notes).toContainEqual(expect.stringContaining('run npx eas-cli build:cancel missing-1'));
     expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.keys()].toSorted()).toEqual([
-      'broken',
+      'elsewhere',
       'live',
       'uploading',
     ]);
+  });
+
+  test('a failed lookup of running builds keeps every entry without a build ID', async () => {
+    seed([claim('first'), claim('second')]);
+    const { fallBack } = fixture({ listFails: 'in-progress' });
+    expect(await fallBack()).toMatchObject({ ok: true, buildId: 'build-1' });
+    expect([...readEasBuildLedger(join(home, 'eas-ledger')).claims.keys()].toSorted()).toEqual(['first', 'second']);
   });
 
   test('a run that finds other runs downloading the same EAS build waits until it holds the download', async () => {
