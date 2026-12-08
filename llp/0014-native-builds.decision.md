@@ -176,6 +176,14 @@ configurations and Android variants ending in `Release` skip Metro.
 Target overrides apply to one invocation so a build or simulator selection
 does not change the workspace's defaults.
 
+When a React Native or Expo app's scheme cannot be selected, the STIM_NO_SCHEME
+refusal leaves out the schemes CocoaPods generated under `Pods/Pods.xcodeproj`,
+keeps any name an app project shares, and says how many it left out. Its
+remedy then names the `xcodebuild -list` command that prints the full list,
+since the filter can miss a layout such as a nested app project.
+
+Maintainer decision: "Ok", 2026-12-08, choosing to merge the CocoaPods filter with one remedy line pointing at `xcodebuild -list` ([comment](https://github.com/appandflow/stim/issues/7058#issuecomment-7519849885)).
+
 ## Release cache hits use current JavaScript
 
 A release

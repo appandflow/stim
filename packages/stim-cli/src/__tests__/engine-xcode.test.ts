@@ -205,11 +205,14 @@ describe('listSchemes and resolveScheme', () => {
       });
       expect(error?.code).toBe('STIM_NO_SCHEME');
       expect(error?.message).toContain(`(schemes: ${listed})`);
+      const fullList = `Run \`xcodebuild -workspace ${join(ios, 'Shop.xcworkspace')} -list\` for the full list.`;
+      expect(error?.remedy?.endsWith(fullList)).toBe(listed.includes('not shown'));
       const miss = await resolveScheme(
         { flag: '-workspace', path: join(ios, 'Shop.xcworkspace'), name: 'Shop', dir: ios },
         { scheme: 'Shop' },
       );
       expect(miss.error?.message).toContain(`Available schemes: ${listed}.`);
+      expect(miss.error?.remedy?.endsWith(fullList)).toBe(listed.includes('not shown'));
     },
   );
 
