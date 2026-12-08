@@ -46,9 +46,10 @@ never reaped, whatever its owner's liveness, and Stim refuses with the claim's
 path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
 
-So a first SIGINT, SIGTERM or SIGHUP that reaches a CLI while a fingerprint
-spawn fence is open waits for the fence to close, then ends the process as it
-would have; a second signal ends it at once
+So a first signal that a CLI operation turns into its cancellation (SIGINT,
+SIGTERM, and SIGHUP where the command listens for it) waits while one of that
+operation's fingerprint spawn fences is open, then ends the process as it would
+have; a second signal ends it at once
 ([#7065](https://github.com/appandflow/stim/issues/7065)).
 
 A reboot ends every process, so such a claim reads as free when its owner is
