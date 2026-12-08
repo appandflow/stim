@@ -191,7 +191,7 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
       }),
     async prepare(beforePrepare) {
       const pods = readPodState(root, root);
-      const state = podsAreStale(pods.lockText, pods.manifestText);
+      const state = podsAreStale(pods.lockText, pods.manifestText, pods.dir, pods.podfileChecksum);
       if (pods.hasPodfile && (state.stale || state.noPods)) {
         beforePrepare();
         context.step('pods');

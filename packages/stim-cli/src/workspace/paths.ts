@@ -17,6 +17,7 @@ export {
   workspaceLogsDir,
   workspaceAgentDeviceDir,
   workspaceAgentDeviceStateDirs,
+  workspaceAgentDeviceWebDir,
   workspaceStateFile,
   workspaceStateLock,
 } from '@stim-cli/core/state';

@@ -298,14 +298,17 @@ export function iosProviderRunOptions(
 export function podAction(
   podState: PodStateLike | null | undefined,
   verdict: PodVerdictLike | null | undefined,
-  { prebuildRan = false }: { prebuildRan?: boolean } = {},
+  { prebuildRan = false, autolinkingChanged = false }: { prebuildRan?: boolean; autolinkingChanged?: boolean } = {},
 ): { install: boolean; reason?: string } {
   if (verdict?.stale) return { install: true, reason: verdict.reason };
   if (verdict?.noPods && podState?.hasPodfile) {
     return { install: true, reason: 'ios/Podfile exists but no pods are installed' };
   }
   if (prebuildRan && podState?.hasPodfile) {
-    return { install: true, reason: 'prebuild updated ios/ in place' };
+    return { install: true, reason: 'prebuild updated ios/' };
+  }
+  if (autolinkingChanged && podState?.hasPodfile) {
+    return { install: true, reason: 'autolinked native modules changed since the last pod install' };
   }
   return { install: false };
 }

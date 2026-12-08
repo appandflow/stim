@@ -48,10 +48,12 @@ import { engineRoot, readRecords } from '../engine-store/store.ts';
 import { installKind } from '../../bin/route.mjs';
 import { getExecutor } from '../exec.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
+import { STIM_VERSION } from '../stim-version.ts';
 import { daemonMode, spawnsDaemon } from './mode.ts';
 import { systemdDaemonArgs } from './systemd-launch.ts';
 import { STIMD_LAUNCHD_ROOT } from './launchd-jobs.ts';
 import { sandboxedStimdRemedy } from '../diagnostics/sandbox.ts';
+import { shellQuoted } from '../workspace/git.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { withWorkspaceStateLock } from '../workspace/workspace-state.ts';
 import { clearManagedMetroTunnel, readMetroTunnel, type ManagedTunnelRecord } from '../stimd/metro/state.ts';
@@ -213,6 +215,8 @@ let refusal: {
   workspaces: string[];
   /** The refusing stimd leaves the home to a service unit's job, which starts no successor. */
   toJob: boolean;
+  /** The CLI entry of the refusing stimd's build. */
+  cli: string | null;
 } | null = null;
 let opSocket: Socket | null = null;
 let lostOpToken: string | undefined;
@@ -260,6 +264,7 @@ function noteRefusal(message: Record<string, unknown>): void {
       ? message.workspaces.filter((entry): entry is string => typeof entry === 'string')
       : [],
     toJob: message.job === true,
+    cli: typeof message.cli === 'string' ? message.cli : null,
   };
 }
 
@@ -312,14 +317,16 @@ function engineInstallable(): boolean {
  */
 export function otherBuildRefusal(): { code: 'STIM_DAEMON_UNAVAILABLE'; message: string; remedy: string } | null {
   if (!refusal) return null;
-  const { version, build, pid, handover, heldBy, workspaces } = refusal;
-  const kill =
-    process.platform === 'win32'
-      ? `run \`npx stim@${version} stop\` in each workspace whose dev server it runs, then stop that stimd${pid === null ? '' : ` with \`taskkill /PID ${pid} /F\``}, which also ends the builds and shares it serves`
-      : `stop that stimd${pid === null ? '' : ` with \`kill ${pid}\``}, which also ends the builds and shares it serves; its dev servers keep running and the next stimd takes them over`;
+  const { version, build, pid, handover, heldBy, workspaces, cli } = refusal;
+  const sameVersion = version === stimBuild().version;
+  // @ref LLP 0021#a-shared-stimd-is-not-stopped-for-one-command -- name that build's stim or ask the user, never kill
+  const other =
+    cli !== null && existsSync(cli)
+      ? `with that stimd's stim: \`node ${shellQuoted(cli)}\` followed by this command's arguments`
+      : `with ${sameVersion ? `the stim of build ${build}` : `Stim ${version}`}`;
+  const keep = `Do not stop that stimd: it serves every workspace in this Stim home, and stopping it ends their builds and shares. If you cannot run that stim, ask the user to stop it once no other command uses it.`;
   const stimd = `This Stim home's stimd${pid === null ? '' : ` (pid ${pid})`}`;
   const waiting = waitingChildren();
-  const sameVersion = version === stimBuild().version;
   const [why, remedy] = refusedByAttached
     ? [
         `${stimd} runs Stim ${version} as the child of another command.`,
@@ -333,12 +340,12 @@ export function otherBuildRefusal(): { code: 'STIM_DAEMON_UNAVAILABLE'; message:
       : heldBy === 'shares'
         ? [
             `${stimd} runs another Stim build and serves live web shares; it restarts on this build once they end.`,
-            `The shares end at their expiry. To end them now, ${kill}; the next stim command starts one of this build.`,
+            `The shares end at their expiry; run the command again then, or run it ${other}. ${keep}`,
           ]
         : waiting.length > 0
           ? [
               `${stimd} runs Stim ${version} and waits for ${waiting.length === 1 ? 'child' : 'children'} ${waiting.join(', ')}, whose cleanup it could not verify; it restarts on this build once ${waiting.length === 1 ? 'that child has' : 'they have'} stopped.`,
-              `Check ${waiting.length === 1 ? 'that child' : 'those children'} (\`stim status\` shows the remedy) and end ${waiting.length === 1 ? 'it' : 'them'}, or ${kill}; the next stim command starts one of this build.`,
+              `Check ${waiting.length === 1 ? 'that child' : 'those children'} (\`stim status\` shows the remedy) and end ${waiting.length === 1 ? 'it' : 'them'}, or run the command ${other}. ${keep}`,
             ]
           : handover
             ? [
@@ -349,7 +356,7 @@ export function otherBuildRefusal(): { code: 'STIM_DAEMON_UNAVAILABLE'; message:
                 sameVersion
                   ? `${stimd} runs Stim ${version} build ${build}, not this stim's build ${stimdBuildId()}, and has not restarted on this build.`
                   : `${stimd} runs Stim ${version}, not this stim's ${stimBuild().version}, and has not restarted on this build.`,
-                `Run the command with ${sameVersion ? `the stim of build ${build}` : `Stim ${version}`}, or ${kill}; the next stim command starts one of this build.${engineInstallable() ? ' To stop this recurring, stop stimd as above, then run `stim engine install`.' : ''}`,
+                `Run the command ${other}. ${keep}${engineInstallable() ? ' Once it has stopped, `stim engine install` keeps every stim command on one build.' : ''}`,
               ];
   return { code: 'STIM_DAEMON_UNAVAILABLE', message: why, remedy };
 }
@@ -389,7 +396,7 @@ function openStimd(
   socket.setEncoding('utf8');
   socket.once('connect', () => {
     // compat C26 permanent
-    const lines = [{ kind: 'cli', build: stimdBuildId() }, ...messages];
+    const lines = [{ kind: 'cli', build: stimdBuildId(), version: STIM_VERSION }, ...messages];
     // compat end
     socket.write(lines.map((line) => `${JSON.stringify(line)}\n`).join(''));
   });
@@ -2007,7 +2014,7 @@ function openNet(timeoutMs: number): Promise<Socket | null> {
     socket.once('close', () => finish(false));
     socket.once('connect', () => {
       // compat C26 permanent
-      const first = { kind: 'cli', build: stimdBuildId(), net: true };
+      const first = { kind: 'cli', build: stimdBuildId(), version: STIM_VERSION, net: true };
       // compat end
       socket.write(`${JSON.stringify(first)}\n${JSON.stringify({ op: 'net.connect' })}\n`);
     });

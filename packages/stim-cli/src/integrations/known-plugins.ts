@@ -14,6 +14,8 @@ export interface KnownPlugin {
   markers: readonly string[];
   /** The packages one of which the root's package.json must declare, `stimPlugin.project.packageDependencies`. */
   packageDependencies?: readonly string[];
+  /** The root folders its manifest declares as the project's, `stimPlugin.project.ownedDirs`, such as `ios`. */
+  ownedDirs?: readonly string[];
   /** The build-output folders its manifest declares, `stimPlugin.project.outputs`, which Stim keeps whole without it. */
   keepWhole: readonly ProjectPluginOutput[];
 }
@@ -63,6 +65,7 @@ export const KNOWN_PLUGINS: readonly KnownPlugin[] = [
     title: 'NitroUI',
     markers: ['app.json'],
     packageDependencies: ['nitro-ui-core'],
+    ownedDirs: ['ios', 'android'],
     keepWhole: [
       {
         dir: '.nitro',

@@ -10,6 +10,7 @@ import * as desktopLinks from '../devices/stim-desktop.ts';
 import { testContext } from './_context.ts';
 import { CliExit } from '../cli-operation.ts';
 import { recordBuild, recordedBuildKey } from '../engine/recorded-build.ts';
+import { recordPrebuild } from '../engine/prebuild.ts';
 import { createStim } from '../api.ts';
 import * as iosOperation from '../commands/ios.ts';
 import { operationState } from '../engine/operation-state.ts';
@@ -44,7 +45,7 @@ import { captureProcessToken } from '../process-identity.ts';
 import { ACTIVE_BUILD_KEY, buildReport, parseActiveBuild } from '../engine/build-progress.ts';
 import { ClaimUnavailableError, readClaimSet } from '../ownership-claim.ts';
 import { EventEmitter, once } from 'node:events';
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import {
   cpSync,
   existsSync,
@@ -1046,10 +1047,14 @@ describe('the simulator boot gate', () => {
     expect(out).toMatch(/CoreLocationMigrator failed/);
   });
 
-  test('an uncertain fingerprint builds and installs without caching', async () => {
+  test('an uncertain fingerprint builds and installs without caching, and prints the evaluator stderr', async () => {
     reserve();
-    const { exitCode, calls } = await run({}, { fingerprint: async () => ({ uncertain: 'fixture' }) });
+    const { exitCode, calls, errs } = await run(
+      {},
+      { fingerprint: async () => ({ uncertain: 'fixture', stderrTail: ['FUZZ_REQUIRED_KEY is not set'] }) },
+    );
     expect(exitCode).toBe(null);
+    expect(errs.join('\n')).toMatch(/unavailable: fixture\n.*FUZZ_REQUIRED_KEY is not set/);
     expect(calls.order).toContain('buildIos');
     expect(calls.order).toContain('installIosApp');
     expect(calls.order).not.toContain('storeBuild');
@@ -3315,6 +3320,57 @@ describe('pods', () => {
       },
     );
     expect(calls.order.includes('runPodInstall')).toBeTruthy();
+  });
+
+  test('autolinked native modules that changed since a cache hit or the last pod install are installed, and only then (#7076)', async () => {
+    reserve();
+    const autolinked = (rn: string): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [
+            { name: 'autolinking:expo', kind: 'autolinking', hash: 'e'.repeat(64) },
+            { name: 'autolinking:rn', kind: 'autolinking', hash: rn.repeat(64) },
+          ],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+    });
+    const hit = async (rn: string) => {
+      const { calls } = await run(
+        {},
+        { ...autolinked(rn), resolveBuild: () => join(tmpHome, 'build-cache', 'ios', 'k', 'Fixture.app') },
+      );
+      expect(calls.order).not.toContain('buildIos');
+      expect(calls.order).not.toContain('runPodInstall');
+    };
+    await hit('a');
+    expect((await run({}, autolinked('a'))).calls.order).not.toContain('runPodInstall');
+    await hit('b');
+    const added = await run({}, autolinked('b'));
+    expect(added.calls.order.indexOf('runPodInstall')).toBeGreaterThan(-1);
+    expect(added.calls.order.indexOf('runPodInstall')).toBeLessThan(added.calls.order.indexOf('buildIos'));
+    expect(added.stderr).toMatch(
+      /^ {2}pods +autolinked native modules changed since the last pod install -> installed/m,
+    );
+    expect((await run({}, autolinked('b'))).calls.order).not.toContain('runPodInstall');
+  });
+
+  test('pods installed after a prebuild record the autolinking rows the prebuild left (#7076)', async () => {
+    reserve();
+    let rows = 'a';
+    const withPrebuild = (plan: 'regenerate' | 'none'): LooseDeps => ({
+      fingerprint: async () =>
+        iosFingerprint(FINGERPRINT, {
+          inputs: [{ name: 'autolinking:rn', kind: 'autolinking', hash: rows.repeat(64) }],
+        }),
+      readPodState: () => ({ hasPodfile: true, lockText: 'PODS: A', manifestText: 'PODS: A' }),
+      planPrebuild: () => plan,
+      runPrebuild: async () => {
+        rows = 'b';
+        return { ok: true, durationMs: 1 };
+      },
+    });
+    expect((await run({}, withPrebuild('regenerate'))).calls.order).toContain('runPodInstall');
+    expect((await run({}, withPrebuild('none'))).calls.order).not.toContain('runPodInstall');
   });
 
   test('a machine without Xcode leaves pod install to the Mac that builds', async () => {
@@ -5906,9 +5962,31 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
     },
   );
 
-  test('a CNG ios/ generated from another fingerprint is updated in place and pod installed before the build is stored', async () => {
+  test.each([
+    [
+      'generated from another fingerprint is updated in place',
+      true,
+      /not generated from this fingerprint -> updated in place/,
+    ],
+    ['with no Stim prebuild record is regenerated clean', false, /has no Stim prebuild record -> regenerated clean/],
+  ])('a gitignored CNG ios/ %s and pod installed before the build is stored', async (_name, recorded, prebuildLine) => {
     reserve();
+    resetExecutor();
+    const realExecutor = getExecutor();
+    setExecutor(
+      makeExecutor({
+        runFile: (file, args, options) => (file === 'cp' ? realExecutor.runFile(file, args, options) : ''),
+        runFileQuiet: (file, args, options) =>
+          file === 'git' && args.includes('check-ignore') ? realExecutor.runFileQuiet(file, args, options) : null,
+      }),
+    );
+    execFileSync('git', ['init', '-q', root]);
+    writeFileSync(join(root, '.gitignore'), '/ios\n');
+    mkdirSync(join(root, 'ios'), { recursive: true });
+    if (recorded) recordPrebuild(root, 'ios', 'older-fingerprint');
     let planned: unknown[] = [];
+    let prebuildArgs: unknown[] = [];
+    let recordDuringPrebuild: unknown = 'unread';
     const { exitCode, errs, calls } = await run(
       {},
       {
@@ -5917,6 +5995,13 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
           planned = args;
           return 'regenerate';
         },
+        runPrebuild: async (...args) => {
+          prebuildArgs = args;
+          const prebuild = readWorkspaceState(root)?.prebuild;
+          recordDuringPrebuild =
+            prebuild && typeof prebuild === 'object' && 'ios' in prebuild ? prebuild.ios : undefined;
+          return { ok: true, durationMs: 42000 };
+        },
         readPodState: () => ({ hasPodfile: true, lockText: 'A', manifestText: 'A' }),
         fingerprint: shifting(),
       },
@@ -5924,8 +6009,10 @@ describe('re-fingerprint after the steps that rewrite fingerprinted files', () =
     expect(exitCode).toBe(null);
     expect(calls.order.includes('runPodInstall')).toBe(true);
     expect(planned).toEqual([root, 'ios', { isExpo: true, fingerprint: COLD, native: 'tracked' }]);
-    expect(errs.join('\n')).toMatch(/prebuild +ios\/ not generated from this fingerprint -> updated in place/);
-    expect(errs.join('\n')).toMatch(/pods +prebuild updated ios\/ in place -> installed/);
+    expect(prebuildArgs[3]).toEqual({ clean: !recorded, keepLocal: true });
+    expect(recordDuringPrebuild).toBe(recorded ? null : undefined);
+    expect(errs.join('\n')).toMatch(new RegExp(`prebuild +ios/ ${prebuildLine.source}`));
+    expect(errs.join('\n')).toMatch(/pods +prebuild updated ios\/ -> installed/);
     expect(readWorkspaceState(root)?.prebuild).toEqual({
       ios: { schema: FINGERPRINT_SCHEMA, hash: WARM },
     });

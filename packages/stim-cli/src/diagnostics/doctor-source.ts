@@ -151,6 +151,10 @@ function podsAnnouncement(clean: boolean, updates: boolean): string {
   return `Runs ${install} in ios/${update}. This rebuilds ios/Pods from Podfile.lock and takes a few minutes.`;
 }
 
+function cleanNote(platform: NativePlatform): string {
+  return ` Stim has no record of generating ${platform}/, so it deletes and regenerates it, with any edits made there${platform === 'ios' ? '; ios/Pods and ios/Podfile.lock are kept' : '; android/local.properties is kept'}.`;
+}
+
 export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[] {
   const steps: SourceRepairStep[] = [];
   const { deps, pods, prebuild } = facts;
@@ -171,7 +175,7 @@ export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[
   if (ios) {
     steps.push({
       id: 'prebuild:ios',
-      announce: `Runs \`expo prebuild\` for ios/, then \`pod install\`, and records the fingerprint. This does not compile, and takes a few minutes. It runs on the source checkout's own ios/, which git ignores.`,
+      announce: `Runs \`expo prebuild${ios.status.kind === 'unrecorded' ? ' --clean' : ''}\` for ios/, then \`pod install\`, and records the fingerprint. This does not compile, and takes a few minutes. It runs on the source checkout's own ios/, which git ignores.${ios.status.kind === 'unrecorded' ? cleanNote('ios') : ''}`,
       manual: `cd ${quotedPath(facts.root)} && stim ios`,
       cleanPods: pods?.broken ?? false,
       mayUpdatePods,
@@ -185,11 +189,11 @@ export function planSourceRepairs(facts: SourceCheckoutFacts): SourceRepairStep[
       mayUpdatePods,
     });
   }
-  if (prebuild.some((problem) => problem.platform === 'android')) {
+  const android = prebuild.find((problem) => problem.platform === 'android');
+  if (android) {
     steps.push({
       id: 'prebuild:android',
-      announce:
-        "Runs `expo prebuild` for android/ and records the fingerprint. This does not compile, and takes under a minute. It runs on the source checkout's own android/, which git ignores.",
+      announce: `Runs \`expo prebuild${android.status.kind === 'unrecorded' ? ' --clean' : ''}\` for android/ and records the fingerprint. This does not compile, and takes under a minute. It runs on the source checkout's own android/, which git ignores.${android.status.kind === 'unrecorded' ? cleanNote('android') : ''}`,
       manual: `cd ${quotedPath(facts.root)} && stim android`,
     });
   }
