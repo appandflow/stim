@@ -270,6 +270,10 @@ function isWorkspaceChangeMethod(method: string): method is 'workspace.files' | 
   return method === 'workspace.files' || method === 'workspace.diff';
 }
 
+function ownMethod<T>(table: Partial<Record<string, T>>, method: string): T | undefined {
+  return Object.hasOwn(table, method) ? table[method] : undefined;
+}
+
 const LOG_LIMITS: LogLimits = { maxBufferedBytes: 4 * 1024 * 1024, maxPendingRecords: 20_000 };
 const HELPER_RETRY_MS = 5 * 60_000;
 
@@ -1708,7 +1712,7 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
       }
       const approvedMachine = machineMethod(ctx, id, message.method, message.params, device);
       if (approvedMachine) return approvedMachine;
-      const localMethod = Object.hasOwn(localMethods, message.method) ? localMethods[message.method] : undefined;
+      const localMethod = ownMethod(localMethods, message.method);
       if (localMethod) return localMethod(id, message.params);
       const desktop = desktopMethod(ctx, id, message.method, message.params, device);
       if (desktop) return desktop;
@@ -1725,10 +1729,10 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
           'archive.detail': (...args) => archiveDetail(ctx, ...args),
           'replay.keyframe': (...args) => replayKeyframe(ctx, ...args),
         };
-        const read = reads[message.method];
+        const read = ownMethod(reads, message.method);
         if (read) return archiveRead(id, () => read(id, params));
       }
-      const statusMethod = statusMethods[message.method];
+      const statusMethod = ownMethod(statusMethods, message.method);
       if (statusMethod) return void statusMethod(id, message.params);
       if (message.method === 'logs.subscribe') return subscribeLogs(ctx, id, message.params);
       if (message.method === 'logs.query') return queryLogs(ctx, id, message.params);
