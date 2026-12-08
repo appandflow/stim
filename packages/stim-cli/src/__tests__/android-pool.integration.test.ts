@@ -16,6 +16,7 @@ import { recordCreatedDevice, readCreatedDevices } from '../devices/created-devi
 import { adoptParked, parkSim, readParked, removeParkedAfter } from '../devices/sim-pool.ts';
 import { avdPoolConfiguration, hostSystemImageArch, resetAdoptedAvd } from '../devices/android.ts';
 import * as iosDevices from '../devices/ios.ts';
+import * as hostMemory from '../host-memory.ts';
 import { teardownOwnedAvd, teardownParkedAvd } from '../devices/teardown.ts';
 import { collectParkedAvds, deleteParkedAvds, findOrphanedDevices } from '../commands/gc/devices.ts';
 import { IMPOSSIBLE_PID, makeExitingChild, writeAvdProcessLock } from './_factories.ts';
@@ -418,6 +419,33 @@ test('an AVD whose configured disk size changed is evicted rather than adopted',
   expect(result.created).toBe(true);
   expect(avds.has('stim-source')).toBe(false);
   expect(readParked('android')).toEqual([]);
+});
+
+test('a new AVD whose cold boot takes 141 s under normal memory pressure finishes booting', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(0);
+  vi.spyOn(hostMemory, 'readHostMemoryPressure').mockReturnValue('normal');
+  const exec = getExecutor();
+  setExecutor({
+    ...exec,
+    runFileQuiet: (file, args = [], options) =>
+      args.includes('sys.boot_completed') && Date.now() < 141000 ? '' : exec.runFileQuiet(file, args, options),
+  });
+  upsertProject('/adopter', {});
+  try {
+    const pending = ensureOwnedDevice({
+      platform: 'android',
+      projectPath: '/adopter',
+      label: 'new',
+      settings: {},
+      alive: () => true,
+    });
+    await vi.runAllTimersAsync();
+    expect(await pending).toMatchObject({ created: true, serial: 'emulator-5554' });
+    expect(Date.now()).toBeGreaterThanOrEqual(141000);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('adoption transport recovery', () => {
