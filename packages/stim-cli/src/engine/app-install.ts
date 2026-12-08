@@ -605,6 +605,7 @@ async function resolveLaunchActivity(
   { exec = null }: ExecOpt = {},
 ): Promise<{ component: string | null; error?: string }> {
   const e = exec || getExecutor();
+  const ownComponent = (component: string | null) => (component?.startsWith(`${packageName}/`) ? component : null);
   try {
     const out = await e.runFileAsync(
       'adb',
@@ -622,7 +623,28 @@ async function resolveLaunchActivity(
       ],
       ADB_SHELL_OPTIONS,
     );
-    return { component: parseResolvedActivity(out) };
+    const resolved = parseResolvedActivity(out);
+    if (!resolved || ownComponent(resolved)) return { component: resolved };
+    // Android resolves a package with several launcher activities to its chooser, android/com.android.internal.app.ResolverActivity.
+    const listed = await e.runFileAsync(
+      'adb',
+      [
+        '-s',
+        serial,
+        'shell',
+        'cmd',
+        'package',
+        'query-activities',
+        '--brief',
+        '-a',
+        'android.intent.action.MAIN',
+        '-c',
+        'android.intent.category.LAUNCHER',
+        packageName,
+      ],
+      ADB_SHELL_OPTIONS,
+    );
+    return { component: ownComponent(parseResolvedActivity(listed)) };
   } catch (err) {
     return { component: null, error: describe(err) };
   }
