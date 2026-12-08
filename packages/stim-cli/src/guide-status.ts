@@ -5,6 +5,7 @@ import { getConfigDir, loadConfig, upsertProject, withConfigLockAsync } from './
 import { mainCheckoutCounterpart, repoRoot } from './workspace/worktree.ts';
 import { readCommittedSettings } from './workspace/settings.ts';
 import { repositoryDoctorRuns } from './workspace/repository-doctor-runs.ts';
+import { pinnedToCheckout } from '../bin/route.mjs';
 import { PUBLIC_NPM_REGISTRY } from './engine-store/npm.ts';
 import { engineRoot, readRecords, type Current } from './engine-store/store.ts';
 import { loadServerCli } from './server-cli.ts';
@@ -209,14 +210,18 @@ const AUTO_UPDATE_ON = 'stim settings set engine.autoUpdate on --scope machine';
 export async function updateSuggestions(
   running: string,
   release: UpdateRelease | null,
-  { engine, host = false }: { engine: Current | null; host?: boolean },
+  { engine, host = false, pin = null }: { engine: Current | null; host?: boolean; pin?: 'state' | 'remedy' | null },
 ): Promise<string[]> {
   let setting: unknown;
   try {
     setting = loadConfig()?.engine?.autoUpdate;
   } catch {}
   const lines: string[] = [];
-  if (release) {
+  if (pin && engine && pinnedToCheckout(engine))
+    lines.push(
+      `The engine is pinned at ${engine.version} (${engine.pinReason})${pin === 'remedy' ? `; stim engine update resumes ${engine.channel ?? 'latest'} updates` : ''}.`,
+    );
+  else if (release) {
     const { version: latest, channel } = release;
     if (!engine) lines.push(`stim ${latest} is available (running ${running}):  npm install -g stim@${channel}`);
     else {
@@ -531,6 +536,9 @@ export async function guideStatus({
     running,
     leftovers,
     doctor,
-    updates: await updateSuggestions(engine?.version ?? running, release, { engine }),
+    updates: await updateSuggestions(engine?.version ?? running, release, {
+      engine,
+      pin: checkOff ? 'state' : 'remedy',
+    }),
   });
 }

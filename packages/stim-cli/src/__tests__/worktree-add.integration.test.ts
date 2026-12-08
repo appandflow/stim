@@ -1257,7 +1257,7 @@ test.skipIf(process.platform === 'win32')(
     git(root, 'config', 'filter.slow.clean', 'cat');
     git(root, 'add', '.gitattributes', 'slow.txt');
     git(root, 'commit', '-qm', 'slow');
-    git(root, 'config', 'filter.slow.smudge', `sh -c 'touch "${marker}"; sleep 60; cat'`);
+    git(root, 'config', 'filter.slow.smudge', `sh -c 'touch "${marker}"; exec sleep 60'`);
     git(root, 'update-index', '--assume-unchanged', 'package.json');
     git(root, 'branch', 'existing');
     const stim = createStim({ projectRoot: root, env: { ...process.env } });

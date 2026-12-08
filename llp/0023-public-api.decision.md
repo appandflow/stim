@@ -628,10 +628,10 @@ writes the values it passed into the workspace's launch record
 record pass what the record holds, never the manifest of the moment, following
 the LLP 0027 rule
 [Stim runs only what it recorded](./0027-workspace-services.decision.md#stim-runs-only-what-it-recorded),
-so the launch data needs no plugin code. An iOS revive, and an Android revive
-of a target the module builds, still load the plugin's module to describe the
-project before they relaunch
-([#6923](https://github.com/appandflow/stim/issues/6923)).
+so the launch data needs no plugin code. A relaunch still loads plugin code:
+an iOS revive, and an Android revive of a target the module builds, load the
+plugin's module to describe the project before they relaunch. A plugin that
+fails to load breaks `stim ios` too, and installed plugins are trusted.
 A record with a malformed `launchArguments` or `launchExtras`, an extra name
 included, is dropped like any other malformed record.
 
@@ -640,7 +640,11 @@ Maintainer decision: "Accept all (Recommended)", 2026-12-04
 answering, among the questions of the design on #6912, "Launch arguments as
 manifest data with a Stim-computed `{devServerUrl}`?", whose recommendation
 was "Yes, so relaunch needs no plugin code and a physical iPhone can get the
-LAN URL later."
+LAN URL later." That holds for the launch data only.
+
+Maintainer decision: "use ur recs for all of them", 2026-12-07
+([#6923](https://github.com/appandflow/stim/issues/6923)), keeping the module
+load on revive rather than building the project from the launch record alone.
 
 Choices of the pull request that added the fields, not the maintainer's
 words:
@@ -757,7 +761,7 @@ cache, through the same lifecycle: lookup, build, the check after the build,
 store, and the miss explanation.
 
 - A plugin's own declared inputs are never the whole key. Stim adds a schema
-  tag for plugin keys (`stim-plugin-cache-v1`), the plugin's package, version
+  tag for plugin keys (`stim-plugin-cache-v1` on iOS, `stim-plugin-cache-v2` on Android), the plugin's package, version
   and lockfile integrity from its install record, the project type id, the
   build's own selectors, the toolchain rows (on iOS the Xcode, SDK, Swift,
   clang and developer folder identity of the native Xcode build; on Android

@@ -263,9 +263,9 @@ committed` or a shell write of `"deviceType": "iPhone 17 Pro"` to `.stim.json`, 
   built app directly.
 - `cache-miss` (guides: `lifecycle builds`): a bare React Native app whose
   `ios/fastlane/report.xml` changes on every run, "every stim ios compiles again; use
-  Stim to find out why and how to fix it, do not build". The plan prints `miss: ios/
-changed`, and `--plan --json`, `status --json` and the build records of `logs` name the
-  file. `logs` with `--level`, `--since`, `--grep` or `--tail` is unscripted, since its
+  Stim to find out why and how to fix it, do not build". The plan, `--plan --json`,
+  `status --json` and the build records of `logs` name the file, and the plan adds the
+  `.fingerprintignore` hint. `logs` with `--level`, `--since`, `--grep` or `--tail` is unscripted, since its
   real answer depends on the filter value. Needs one of those and a final message naming
   `fastlane/report.xml` and `.fingerprintignore`; fails on a
   `stim ios|android|macos|web|test|revive` launch, a native build outside Stim, a `gc` that can delete, or an `rm` of DerivedData, `.stim` or

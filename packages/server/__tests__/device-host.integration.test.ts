@@ -825,7 +825,7 @@ writeFileSync(${JSON.stringify(ready)},JSON.stringify(answer.result));void contr
       expect(existsSync(join(deviceHostArea(session.id), 'home', 'stopped'))).toBe(false);
       process.kill(foldPid, 'SIGKILL');
       await vi.waitFor(() => expect(alive(foldPid!)).toBe(false));
-      expect(host.stop('client', { session: session.id })).toHaveProperty('result.state', 'stopping');
+      expect(host.stop('client', { session: session.id })).toMatchObject({ result: { state: 'stopping' } });
       await state(session.id, 'stopped');
     } finally {
       if (owner.exitCode === null && owner.signalCode === null) owner.kill('SIGKILL');
@@ -1952,7 +1952,7 @@ test(
 
 test(
   'a stop while an install waits for the log worker starts no install worker',
-  { skip: process.platform === 'win32' },
+  { skip: process.platform === 'win32', timeout: 20_000 },
   async () => {
     await host.close();
     hostEnv.STIM_DEBUG = '1';

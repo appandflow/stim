@@ -622,7 +622,7 @@ so a Debug run on one is wired to a LAN origin instead of localhost.`,
   stopped, or its device is away and it is stopped for now), or the machine runs Windows, which has no local
   stim-server socket (every
   stim share action refuses at once, starting nothing; run it from the macOS
-  or Linux host that runs the device). See stim guide share.`,
+  or Linux host that runs the device). See stim guide share needs.`,
     },
     STIM_BAD_ARG: {
       separator: '--- DEV-SERVER CODES (`stim start`) ---',

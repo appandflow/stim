@@ -146,11 +146,15 @@ function pluginProject(path: string, bundleId: string | null | undefined): Retur
   return bundleId || projectRegistry.isMobileProject(path) ? null : plugin;
 }
 
-function appLine(path: string, { bundleId, isExpo }: ProjectRecord): string {
+function appLine(path: string, { bundleId, isExpo }: ProjectRecord, state: EnvironmentState): string {
   const plugin = pluginProject(path, bundleId);
+  const id =
+    bundleId ??
+    [state.ios, ...(state.slots ?? []).map((slot) => slot.ios)].find((ios) => ios?.host && !ios.udid && ios.app)?.app
+      ?.id;
   return plugin
-    ? `  project: ${plugin.name} (plugin ${plugin.package})${bundleId ? `, app: ${bundleId}` : ''}`
-    : `  app: ${bundleId ?? '?'} (${appKind(path, isExpo)})`;
+    ? `  project: ${plugin.name} (plugin ${plugin.package})${id ? `, app: ${id}` : ''}`
+    : `  app: ${id ?? '?'} (${appKind(path, isExpo)})`;
 }
 
 function formatGb(mb: number): string {
@@ -349,7 +353,7 @@ export function renderStatus(
     out.push(
       labelOnlyRoots[i]
         ? chalk.dim('  worktree root (holds the label; the app registers its own entry)')
-        : chalk.dim(appLine(path, proj)),
+        : chalk.dim(appLine(path, proj, state)),
     );
 
     if (!labelOnlyRoots[i]) out.push(chalk.dim(stageLine(state, snapshot, now)));

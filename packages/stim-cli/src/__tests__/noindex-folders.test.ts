@@ -1,10 +1,12 @@
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -63,6 +65,7 @@ test('an existing home moves each old folder once, with its contents and its cac
     oldFolder(join(home, 'metro-cache', 'app')),
     oldFolder(join(workspaceDir(root), 'agent-device', 'sessions')),
   ];
+  writeFileSync(join(home, 'workspaces', '.DS_Store'), '');
   writeFileSync(
     join(home, 'caches.json'),
     JSON.stringify({
@@ -182,6 +185,37 @@ test('a build that holds the compilation cache and a dev server that holds its M
   releaseClaim(metro);
   expect(moved().map((rename) => rename.from)).toEqual([compilation, join(home, 'metro-cache')]);
 });
+
+test('a dev server that holds its Metro claim through a linked workspace folder keeps the Metro cache', () => {
+  oldFolder(join(home, 'metro-cache'));
+  const target = join(home, 'moved-workspace');
+  renameSync(workspaceDir(root), target);
+  symlinkSync(target, workspaceDir(root), 'junction');
+  const metro = tryAcquireClaim({
+    root: join(workspaceDir(root), 'metro.claim'),
+    mode: 'exclusive',
+    label: 'Metro',
+  }).acquired;
+
+  expect(moved()).toEqual([]);
+  releaseClaim(metro);
+  expect(moved().map((rename) => rename.from)).toEqual([join(home, 'metro-cache')]);
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a workspace folder Stim cannot look into keeps the Metro cache, since its claim is unresolved',
+  () => {
+    oldFolder(join(home, 'metro-cache'));
+    const workspaces = join(home, 'workspaces');
+    chmodSync(workspaces, 0o644);
+    try {
+      expect(moved()).toEqual([]);
+    } finally {
+      chmodSync(workspaces, 0o755);
+    }
+    expect(existsSync(join(home, 'metro-cache'))).toBe(true);
+  },
+);
 
 test('a running build keeps ccache, which no build claims, under its old name', () => {
   const ccache = oldFolder(join(home, 'ccache'));

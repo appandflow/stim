@@ -393,8 +393,8 @@ export function lowDiskLine(report: DiscoveryReport, home: string): string | nul
     .filter((group) => (group.kind === 'scan' || group.kind === 'untracked') && group.command && group.bytes > 0)
     .toSorted((a, b) => b.bytes - a.bytes)[0];
   const holding = `Stim: checkouts it does not fully manage hold ${qualifier}${gb(total)} of build output`;
-  if (!largest?.command) return `${holding}; stim doctor lists them.`;
-  return `${holding}. stim doctor lists them and what adopting each folder changes. Adding the largest folder, ${shorten(largest.folder, home)} (${qualifier}${gb(largest.bytes)}), lets Stim apply its full rules there, finished linked worktree removal included: ${largest.command}`;
+  if (!largest?.command) return `${holding}; stim doctor --discovered lists them.`;
+  return `${holding}. stim doctor --discovered lists them and what adopting each folder changes. Adding the largest folder, ${shorten(largest.folder, home)} (${qualifier}${gb(largest.bytes)}), lets Stim apply its full rules there, finished linked worktree removal included: ${largest.command}`;
 }
 
 // @ref LLP 0004#automatic-discovery-is-off-by-default -- doctor suggests it above 10 GiB of measured build output
@@ -431,7 +431,7 @@ export function autoDiscoverSuggestion(
   const command = folders.length ? adoptCommand(setting, ...folders) : null;
   const largest = groups.toSorted((a, b) => b.bytes - a.bytes)[0];
   return {
-    detail: `Automatic discovery (${AUTO_DISCOVER_KEY}) is off, so Maintenance and stim gc act only on registered workspaces and the folders in ${DISCOVER_ROOTS_KEY}. ${count(checkouts, 'checkout')} no stim command ran in hold ${report.complete ? '' : 'at least '}${gb(bytes)} of build output${largest ? `, the most in ${shorten(largest.folder, home)} (${gb(largest.bytes)})` : ''}; the section below lists them.`,
+    detail: `Automatic discovery (${AUTO_DISCOVER_KEY}) is off, so Maintenance and stim gc act only on registered workspaces and the folders in ${DISCOVER_ROOTS_KEY}. ${count(checkouts, 'checkout')} no stim command ran in hold ${report.complete ? '' : 'at least '}${gb(bytes)} of build output${largest ? `, the most in ${shorten(largest.folder, home)} (${gb(largest.bytes)})` : ''}; stim doctor --discovered lists them.`,
     fix: `${
       override === null
         ? `Turn automatic discovery on with \`${AUTO_DISCOVER_COMMAND}\``
