@@ -2908,7 +2908,7 @@ export async function runStimdEntry(argv: readonly string[]): Promise<void> {
   launchedByLaunchd = label !== undefined;
   delete process.env[LAUNCHD_LABEL_ENV];
   if (label) {
-    // launchd runs the job outside the sandbox of the command that bootstrapped it
+    // @ref LLP 0021#a-stimd-started-inside-codexs-sandbox-is-named -- launchd runs the job outside the sandbox of the command that bootstrapped it
     delete process.env.CODEX_SANDBOX;
     removeExitedJobs(label);
     void removeStaleHomeJobs().catch(() => {});

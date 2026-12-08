@@ -239,7 +239,7 @@ export async function deviceModelRefusal({
     return {
       code: 'STIM_NO_DEVICE',
       message: `Could not read the installed simulator runtimes: ${(error as Error)?.message || error}`,
-      remedy: simulatorToolchainRemedy(),
+      remedy: simulatorToolchainRemedy(error),
     };
   }
   const runtimeRefusal = unknownIosRuntimeRefusal(runtime, runtimes);
@@ -264,7 +264,7 @@ export function ownedSimFailure(error: unknown): { code: string; message: string
   return {
     code: 'STIM_NO_DEVICE',
     message: `Could not ensure an owned iOS simulator: ${(error as Error)?.message || error}`,
-    remedy: error instanceof IosDeviceMismatchError ? error.remedy : simulatorToolchainRemedy(),
+    remedy: error instanceof IosDeviceMismatchError ? error.remedy : simulatorToolchainRemedy(error),
   };
 }
 

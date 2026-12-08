@@ -1037,8 +1037,9 @@ emulator process <pid> is still running"
   workspace-write still refuses STIM_HOME.
 
   A stimd that a sandboxed command starts stays in the sandbox and serves every
-  later command and workspace of the home, run outside it or not. Under Codex,
-  status, doctor and each command that uses stimd say so. Run commands outside
+  later command and workspace of the home, run outside it or not. Under Codex on
+  macOS, status and doctor say so, and so do the commands that start stimd or
+  wait for it before they run. Run commands outside
   the sandbox. Do not stop that stimd yourself, since it serves every workspace
   of the home; ask the user to stop it from outside the sandbox once no other
   command uses it.

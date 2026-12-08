@@ -370,6 +370,7 @@ test("a simulator failure inside Codex's sandbox names the sandbox instead of th
     vi.unstubAllEnvs();
   });
   expect(failure()).toMatchObject({ code: 'STIM_NO_DEVICE', remedy: expect.stringContaining("Codex's sandbox") });
+  expect(ownedSimFailure(new Error('Unable to boot device in current state: Booted')).remedy).toContain('stim doctor');
   vi.stubEnv('CODEX_SANDBOX', undefined);
   expect(failure().remedy).toContain('stim doctor');
 });

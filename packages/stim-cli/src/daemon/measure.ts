@@ -186,7 +186,7 @@ export async function measureTick(
       signal?.throwIfAborted();
       sims = null;
       simsError = error instanceof Error ? error.message : String(error);
-      if (inCodexSandbox()) simsError = `this Stim process runs inside Codex's sandbox: ${simsError}`;
+      if (inCodexSandbox()) simsError = `stimd runs inside Codex's sandbox: ${simsError}`;
     }
   }
   signal?.throwIfAborted();

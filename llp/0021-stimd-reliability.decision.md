@@ -287,7 +287,8 @@ sandbox's limits: simctl loses CoreSimulatorService, and a Metro it starts can
 hit EMFILE. Codex marks a confined command with `CODEX_SANDBOX`; stimd keeps that
 variable, records `sandbox: "codex"` in its daemon claim and its
 `daemon_started` line, and drops it when launchd started it. `stim status`,
-`stim doctor` and each command that uses that stimd then name the sandbox, and a
+`stim doctor` and the commands that start that stimd or wait for it then name
+the sandbox, and a
 failed simulator listing says the process runs inside it. The remedy runs Stim
 outside the sandbox and asks the user to stop that stimd, since it serves every
 workspace of the home. Stim does not replace it automatically.

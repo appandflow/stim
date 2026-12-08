@@ -16,7 +16,7 @@ import { formatBytes } from '../fs-util.ts';
 import { claimRemoveCommand, readClaimSet } from '@stim-cli/core/ownership-claim';
 import { formatLongDuration } from '../command-output.ts';
 import type { Finding } from '../diagnostics/doctor.ts';
-import { sandboxedStimdRemedy } from '../diagnostics/sandbox.ts';
+import { SANDBOXED_STIMD_FIX, sandboxedStimdProblem, sandboxedStimdRemedy } from '../diagnostics/sandbox.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
 import { loadConfig } from '../workspace/config.ts';
 import { readWorkspaceState } from '../workspace/workspace-state.ts';
@@ -254,8 +254,8 @@ export function daemonFindings(
     findings.push({
       level: 'cost',
       title: "stimd runs inside Codex's sandbox",
-      detail: sandboxedStimdRemedy(status.running.pid),
-      fix: 'Do not stop that stimd yourself: it serves every workspace in this Stim home. Ask the user to stop it from a shell outside the sandbox once no other command uses it.',
+      detail: sandboxedStimdProblem(status.running.pid),
+      fix: SANDBOXED_STIMD_FIX,
     });
   // compat C32 until 2.1.0
   if (status.older)
