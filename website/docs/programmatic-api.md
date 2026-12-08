@@ -635,9 +635,10 @@ are app errors, for a runtime that reports errors only to the console:
   characters, matched against each device log message. `level` is `"error"`
   (the default) or `"fatal"`.
 - A matching line is recorded with `event: "app_error"`, so `stim logs
---errors` shows it and a verified launch prints it. The patterns are read
-  when Stim starts collecting the device log, so an edit applies after
-  `stim stop`.
+--errors` shows it, and a verified launch prints it and ends in a warning.
+  The patterns are read when Stim starts collecting the device log, so an
+  edit applies after `stim stop`. The console of a physical iPhone is not
+  matched.
 - A Stim that does not know the field rejects the manifest with the
   `stim engine update` remedy.
 

@@ -304,9 +304,9 @@ async function verifyAndroidProcessRun({
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${variant ?? 'debug'}: no bundle fetch to observe)`,
     );
-    for (const line of launchErrorReport(appErrorRecords(logsDir, launchedAt, slot), root).lines)
-      phase('launch', chalk.yellow(line));
-    return { state: true };
+    const { lines } = launchErrorReport(appErrorRecords(logsDir, launchedAt, slot), root);
+    for (const line of lines) phase('launch', chalk.yellow(line));
+    return lines.length ? { state: true, warning: 'app errors detected; inspect the error above' } : { state: true };
   }
   if (processCheck?.reason === 'probe-failed' && !crashes.length) {
     phase('verify', chalk.yellow('UNVERIFIED: the app process check failed'));

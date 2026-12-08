@@ -772,14 +772,17 @@ because stimd writes the device log with no plugin code loaded.
   patterns of the plugin that serves the folder on that platform. Each line
   whose message matches one is written with `event: "app_error"` and the
   declared level. A manifest edit applies to the next stream stimd opens.
+  The streams of simulators, emulators and Android devices are tagged; the
+  console of a physical iPhone and a hosted device's log are not.
 - `stim logs --errors` includes these records, as it includes native crashes.
   Other device error-level lines stay out.
-- A verified plugin launch prints each `app_error` record of the launch, and
-  leaves it out of the general device record count. Whether the launch's
-  readiness wait stops on one is not decided: it does not, and the launch
-  status is unchanged.
-- A 1 or 2 manifest that declares the block is rejected, and so is an unknown
-  key inside it, with the `stim engine update` remedy. An older engine, which
+- A verified plugin launch prints each `app_error` record of the launch, leaves
+  it out of the general device record count, and ends in a warning, as a
+  React Native launch with a JavaScript error does. `launched` stays `true`,
+  and the launch does not wait for these records: it reads those written by
+  the time it verified the process. Whether it should wait is not decided.
+- A 1 or 2 manifest that declares the block is rejected. An unknown key inside
+  it is rejected with the `stim engine update` remedy. An older engine, which
   does not know the key, rejects a 3 manifest that holds it the same way, so a
   plugin release that adds patterns needs a Stim that knows them.
 

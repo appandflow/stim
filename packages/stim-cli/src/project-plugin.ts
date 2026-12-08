@@ -191,7 +191,7 @@ export interface ProjectPluginManifest {
 
 /**
  * The device log lines of a project plugin's app that are app errors, such as a runtime's own error report. Stim tests
- * every line it records from the app's process on an owned simulator or emulator, and records a line that matches as
+ * every line it records from the app's process on a simulator, an emulator or an Android device, and records a line that matches as
  * an app error: `stim logs --errors` lists it and the launch prints it. Stim reads it from the manifest when it starts
  * the device log stream, with no plugin code loaded.
  */
