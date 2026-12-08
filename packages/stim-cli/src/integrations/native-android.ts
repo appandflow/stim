@@ -337,18 +337,6 @@ export function nativeAndroidDoctor(root: string): ProjectDoctor {
         localPropertiesPath: 'local.properties',
       });
       const wrapper = join(root, process.platform === 'win32' ? 'gradlew.bat' : 'gradlew');
-      let properties = '';
-      try {
-        properties = readFileSync(join(root, 'gradle.properties'), 'utf8');
-      } catch {}
-      const sets = (name: string, value: string) =>
-        new RegExp(`^\\s*${name.replaceAll('.', '\\.')}(?:\\s*[=:]\\s*|\\s+)${value}\\s*$`, 'im').test(properties);
-      const isolated = ['org.gradle.isolated-projects', 'org.gradle.unsafe.isolated-projects'];
-      // Gradle 9.7+ StartParameterBuildOptions.IsolatedProjectsOption: a false value under either name wins.
-      const modes = [
-        'org.gradle.configureondemand',
-        ...(isolated.some((name) => sets(name, 'false')) ? [] : isolated),
-      ].filter((name) => sets(name, 'true'));
       return [
         {
           level: 'note',
@@ -364,17 +352,6 @@ export function nativeAndroidDoctor(root: string): ProjectDoctor {
                 title: 'No Android SDK was found',
                 detail: sdk.reason,
                 fix: sdk.remedy,
-              },
-            ]
-          : []),
-        ...(modes.length
-          ? [
-              {
-                level: 'cost' as const,
-                code: 'android-gradle-mode-unsupported',
-                title: 'gradle.properties enables a Gradle mode Stim cannot build with',
-                detail: `gradle.properties sets ${modes.map((name) => `${name}=true`).join(' and ')}.`,
-                fix: `Set ${modes.map((name) => `${name}=false`).join(' and ')} in gradle.properties.`,
               },
             ]
           : []),
