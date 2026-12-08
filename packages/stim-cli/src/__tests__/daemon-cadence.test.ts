@@ -76,6 +76,8 @@ vi.mock('../stimd/logs/writer.ts', () => ({
 }));
 
 const MINUTE_MS = 60_000;
+/** A quiet tick, then the 15 idle minutes before a detached stimd exits. */
+const IDLE_EXIT_WAIT_MS = 4 * 5 * MINUTE_MS;
 let home: string;
 let freeMb: number;
 
@@ -804,7 +806,7 @@ describe.skipIf(process.platform === 'win32')(
       }
     });
 
-    test('a quiet home with a workspace not yet dormant keeps the daemon at the 5-minute cadence until dormancy, then it exits two slow ticks later', async () => {
+    test('a quiet home with a workspace not yet dormant keeps the daemon at the 5-minute cadence until dormancy, then it exits after 15 idle minutes', async () => {
       saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 0.01 } });
       const root = join(home, 'app');
       mkdirSync(root);
@@ -834,16 +836,16 @@ describe.skipIf(process.platform === 'win32')(
       expect(readDormantStage(readWorkspaceState(root))).toMatchObject({ dormantDays: 0.01 });
       expect(exited).toBe(false);
 
-      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
-      await vi.waitFor(() => expect(ticks()).toHaveLength(5));
+      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      await vi.waitFor(() => expect(ticks()).toHaveLength(7));
       expect(exited).toBe(false);
       await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
-      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21, 26]);
+      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21, 26, 31, 36]);
     });
 
-    test('a quiet home ticks every minute while the pressure level is high, and every 5 minutes once it clears', async () => {
+    test('a home under disk pressure ticks at once and every minute while the level is high, and every 5 minutes once it clears', async () => {
       saveConfig({ version: 2, projects: {}, repos: {} });
       const root = join(home, 'app');
       mkdirSync(root);
@@ -859,8 +861,9 @@ describe.skipIf(process.platform === 'win32')(
         await runStimd({ mode: 'on' });
         exited = true;
       })();
-      await vi.advanceTimersByTimeAsync(MINUTE_MS);
+      const started = Date.now();
       await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+      expect((ticks()[0]?.at ?? Infinity) - started).toBeLessThan(MINUTE_MS);
       expect(readDaemonSnapshot()).toMatchObject({ pressure: { level: 'high' }, intervalMs: MINUTE_MS });
       await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(2));
@@ -871,7 +874,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(readDaemonSnapshot()).toMatchObject({ pressure: { level: 'normal' }, intervalMs: 5 * MINUTE_MS });
 
       rmSync(workspaceLogsDir(root), { recursive: true, force: true });
-      await vi.advanceTimersByTimeAsync(2 * 5 * MINUTE_MS);
+      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
     });
@@ -912,8 +915,11 @@ describe.skipIf(process.platform === 'win32')(
       expect(readMaintenanceState()?.nextRemoval?.target).toBe('/w/merged');
     }
 
-    /** Runs a quiet daemon for its first tick and two slow ones; ends one still running and says whether it exited first. */
-    async function exitsAfterTwoQuietTicks(mode: DaemonMode = 'on'): Promise<boolean> {
+    /**
+     * Runs a quiet daemon for its first tick and the slow ones 15 minutes past it, where an idle daemon exits; ends one
+     * still running and says whether it exited first.
+     */
+    async function exitsAfterQuietWindow(mode: DaemonMode = 'on'): Promise<boolean> {
       const before = existsSync(daemonNdjsonFile()) ? ticks().length : 0;
       let exited = false;
       const daemon = (async () => {
@@ -922,13 +928,16 @@ describe.skipIf(process.platform === 'win32')(
       })();
       await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(before + 1));
+      await vi.advanceTimersByTimeAsync(2 * 5 * MINUTE_MS);
+      await vi.waitFor(() => expect(ticks()).toHaveLength(before + 3));
+      expect(exited).toBe(false);
       await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
-      await vi.waitFor(() => expect(ticks()).toHaveLength(before + 2));
+      await vi.waitFor(() => expect(ticks()).toHaveLength(before + 4));
       await vi.advanceTimersByTimeAsync(10);
       const result = exited;
       saveConfig({ version: 2, projects: {}, repos: {} });
       rmSync(join(home, 'maintenance'), { recursive: true, force: true });
-      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
       return result;
@@ -937,7 +946,7 @@ describe.skipIf(process.platform === 'win32')(
     describe('what keeps a quiet daemon alive', () => {
       test('a workspace not yet dormant does', async () => {
         quietWorkspace();
-        expect(await exitsAfterTwoQuietTicks()).toBe(false);
+        expect(await exitsAfterQuietWindow()).toBe(false);
       });
 
       test.each([
@@ -988,7 +997,7 @@ describe.skipIf(process.platform === 'win32')(
         ],
       ])('%s does not', async (_, setup) => {
         setup();
-        expect(await exitsAfterTwoQuietTicks()).toBe(true);
+        expect(await exitsAfterQuietWindow()).toBe(true);
       });
 
       let netListening = false;
@@ -1044,7 +1053,7 @@ describe.skipIf(process.platform === 'win32')(
           record: () => {},
           admit: async () => null,
           check: () =>
-            release || !existsSync(daemonNdjsonFile()) || ticks().length < 2
+            release || !existsSync(daemonNdjsonFile()) || ticks().length < 4
               ? Promise.resolve(null)
               : new Promise((resolve) => (release = resolve)),
           selecting: async () => undefined,
@@ -1058,12 +1067,13 @@ describe.skipIf(process.platform === 'win32')(
         try {
           await vi.advanceTimersByTimeAsync(MINUTE_MS);
           await vi.waitFor(() => expect(ticks()).toHaveLength(1));
-          await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+          await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
           await vi.waitFor(() => expect(release).toBeDefined());
           await during();
           release?.(null);
           await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
-          await vi.waitFor(() => expect(ticks()).toHaveLength(3));
+          await vi.waitFor(() => expect(ticks().length).toBeGreaterThanOrEqual(5));
+          expect(exited).toBe(false);
         } finally {
           netListening = false;
           release?.(null);
@@ -1081,7 +1091,7 @@ describe.skipIf(process.platform === 'win32')(
       ] as const)('a planned removal %s does not', async (_, maintenance, mode, kept) => {
         vi.stubEnv('STIM_DAEMON', maintenance);
         planRemoval({ kept });
-        expect(await exitsAfterTwoQuietTicks(mode)).toBe(true);
+        expect(await exitsAfterQuietWindow(mode)).toBe(true);
       });
 
       test('a finished worktree waiting for its grace period keeps it until a maintenance pass clears the record, and the exit tick starts no pass', async () => {
@@ -1103,17 +1113,17 @@ describe.skipIf(process.platform === 'win32')(
         await vi.advanceTimersByTimeAsync(MINUTE_MS);
         await vi.waitFor(() => expect(ticks()).toHaveLength(1));
         expect(ticks()[0]?.msg).toContain('the finished worktree /w/merged becomes removable at');
-        await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+        await vi.advanceTimersByTimeAsync(5 * 5 * MINUTE_MS);
         await vi.waitFor(() => expect(exited).toBe(true));
         await daemon;
-        expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16]);
-        expect(maintenance).toHaveBeenCalledTimes(3);
+        expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21, 26]);
+        expect(maintenance).toHaveBeenCalledTimes(5);
       });
 
       test('a finished worktree the last worktree check kept for its grace period does', async () => {
         vi.stubEnv('STIM_DAEMON', 'on');
         awaitRemoval();
-        expect(await exitsAfterTwoQuietTicks()).toBe(false);
+        expect(await exitsAfterQuietWindow()).toBe(false);
       });
 
       test.each([
@@ -1126,7 +1136,7 @@ describe.skipIf(process.platform === 'win32')(
           vi.stubEnv('STIM_DAEMON', maintenance);
           vi.stubEnv('STIM_MAINTENANCE_REMOVE_FINISHED_WORKTREES', removeFinished);
           awaitRemoval();
-          expect(await exitsAfterTwoQuietTicks(mode)).toBe(true);
+          expect(await exitsAfterQuietWindow(mode)).toBe(true);
         },
       );
     });
@@ -1145,7 +1155,7 @@ describe.skipIf(process.platform === 'win32')(
       await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(2));
       saveConfig({ version: 2, projects: {}, repos: {} });
-      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
     });
@@ -1187,7 +1197,8 @@ describe.skipIf(process.platform === 'win32')(
         tookMs: 8000,
         phases: { fingerprintMs: expect.any(Number), dependenciesMs: 3000, maintenanceMs: 5000 },
       });
-      await vi.advanceTimersByTimeAsync(2 * 5 * MINUTE_MS);
+      process.emit('SIGTERM', 'SIGTERM');
+      await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await daemon;
     });
 
@@ -1217,11 +1228,88 @@ describe.skipIf(process.platform === 'win32')(
       await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
       await vi.waitFor(() => expect(records('daemon_maintenance')).toHaveLength(1));
       expect(exited).toBe(false);
-      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
-      expect(maintenance).toHaveBeenCalledTimes(2);
-      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21]);
+      expect(maintenance).toHaveBeenCalledTimes(4);
+      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21, 26, 31]);
+    });
+
+    test('disk pressure keeps a quiet stimd up at the slow cadence once its ladder frees nothing, and the 15 idle minutes start once it is back to normal', async () => {
+      saveConfig({ version: 2, projects: {}, repos: {} });
+      vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
+      vi.stubEnv('STIM_DISK_CRITICAL_FREE_GB', '5');
+      freeMb = 10 * 1024;
+      vi.spyOn(ladder, 'runLadder').mockImplementation(async (_input, pressure) => ({ actions: [], pressure }));
+      const started = Date.now();
+      let exited = false;
+      const daemon = (async () => {
+        await runStimd({ mode: 'on' });
+        exited = true;
+      })();
+      await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+      expect(readDaemonSnapshot()).toMatchObject({ pressure: { disk: 'high' }, intervalMs: 5 * MINUTE_MS });
+      expect(ticks()[0]?.msg).toContain('the disk pressure level is high');
+
+      await vi.advanceTimersByTimeAsync(6 * 5 * MINUTE_MS);
+      expect(exited).toBe(false);
+      freeMb = 500_000;
+      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      await vi.waitFor(() => expect(ticks()).toHaveLength(10));
+      expect(exited).toBe(false);
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
+      await vi.waitFor(() => expect(exited).toBe(true));
+      await daemon;
+      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([
+        0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50,
+      ]);
+    });
+
+    test("a higher gc sent while a stimd started under disk pressure runs its first tick runs its ladder after the tick's", async () => {
+      saveConfig({ version: 2, projects: {}, repos: {} });
+      vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
+      vi.stubEnv('STIM_DISK_CRITICAL_FREE_GB', '5');
+      freeMb = 10 * 1024;
+      let open!: () => void;
+      const held = new Promise<void>((done) => (open = done));
+      let running = 0;
+      let most = 0;
+      const ladders = vi.spyOn(ladder, 'runLadder').mockImplementation(async (_input, pressure) => {
+        running += 1;
+        most = Math.max(most, running);
+        await held;
+        running -= 1;
+        return { actions: [], pressure };
+      });
+      const started = Date.now();
+      const daemon = runStimd({ mode: 'on' });
+      try {
+        await vi.waitFor(() => expect(ladders).toHaveBeenCalledTimes(1));
+        expect(Date.now() - started).toBeLessThan(MINUTE_MS);
+        const socket = connect(stimdSocket());
+        let answer = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk: string) => void (answer += chunk));
+        socket.write(
+          [
+            { kind: 'cli', build: stimdBuildId() },
+            { op: 'gc.run', params: { level: 'critical', client: 'manual' } },
+          ]
+            .map((line) => `${JSON.stringify(line)}\n`)
+            .join(''),
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(ladders).toHaveBeenCalledTimes(1);
+        expect(answer).not.toContain('"op":"gc.done"');
+        open();
+        await vi.waitFor(() => expect(answer).toContain('"op":"gc.done"'));
+        expect(ladders).toHaveBeenCalledTimes(2);
+        expect(most).toBe(1);
+      } finally {
+        open();
+        process.emit('SIGTERM', 'SIGTERM');
+        await daemon;
+      }
     });
 
     test('a tick serves boot waiters while its disk pass waits behind a long unit of the maintenance lane', async () => {
@@ -1238,15 +1326,14 @@ describe.skipIf(process.platform === 'win32')(
         exited = true;
       })();
 
-      await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(1));
-      await vi.advanceTimersByTimeAsync(MINUTE_MS);
+      await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
       await vi.waitFor(() => expect(reclaims).toHaveBeenCalledTimes(2));
       const ticksWhileWaiting = ticks().length;
 
       finishUnit([]);
       await vi.waitFor(() => expect(ticks()).toHaveLength(2));
-      await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+      process.emit('SIGTERM', 'SIGTERM');
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
       expect(ticksWhileWaiting).toBe(1);
@@ -1291,7 +1378,7 @@ describe.skipIf(process.platform === 'win32')(
 
         pass.end(undefined);
         saveConfig({ version: 2, projects: {}, repos: {} });
-        await vi.advanceTimersByTimeAsync(3 * 5 * MINUTE_MS);
+        await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
         await vi.waitFor(() => expect(exited).toBe(true));
         await daemon;
         expect(selfKills).toBe(0);

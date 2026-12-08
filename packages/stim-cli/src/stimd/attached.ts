@@ -416,8 +416,8 @@ export async function hostStimd(
 export interface StimdLifetime {
   /** Claim attempts after the first: none attached, where a held home is answered at once. */
   retries(detached: number): number;
-  /** Empty ticks before an idle exit: never attached, where its command ends it. */
-  idleTicks(detached: number): number;
+  /** Idle milliseconds before an idle exit: never attached, where its command ends it. */
+  idleExitMs(detached: number): number;
   /** The level of a failed listen: an attached stimd's denied socket is no abnormal boot. */
   failLevel: 'warn' | 'error';
   /** Whether it keeps serving under `daemon.mode` off, with no passes. */
@@ -444,7 +444,7 @@ export function stimdLifetime(attached: boolean, version: string): StimdLifetime
   if (!attached)
     return {
       retries: (detached) => detached,
-      idleTicks: (detached) => detached,
+      idleExitMs: (detached) => detached,
       failLevel: 'error',
       keepsServingWhenOff: false,
       detachedOnly: (make) => make(),
@@ -455,7 +455,7 @@ export function stimdLifetime(attached: boolean, version: string): StimdLifetime
     };
   return {
     retries: () => 0,
-    idleTicks: () => Infinity,
+    idleExitMs: () => Infinity,
     failLevel: 'warn',
     keepsServingWhenOff: true,
     detachedOnly: () => null,

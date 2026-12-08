@@ -5,7 +5,7 @@
 **Systems:** Stimd, Engine, Claims
 **Author:** Janic Duplessis / Claude
 **Date:** 2026-11-12
-**Related:** LLP 0007, LLP 0015
+**Related:** LLP 0001, LLP 0007, LLP 0015
 
 ## Every exit leaves a record
 
@@ -438,6 +438,49 @@ how to redact the excerpts before sharing.
 Maintainer decision: "start with a documented redacted diagnostic collection procedure. Proceed with the daemon logging fixes. Defer a public `stim doctor --bundle` flag.", 2026-11-13.
 
 [Decision on #5582](https://github.com/appandflow/stim/issues/5582#issuecomment-6864811705).
+
+## A detached stimd stays up 15 idle minutes and under disk pressure
+
+A detached stimd exits once its ticks have found, for 15 minutes since the
+first of them, nothing running in the home, no pending work, disk pressure at
+normal, no slow pass and no contact. The clock is the time of the first such
+tick, not a count of ticks: the interval moves between 60 s, 5 minutes and
+ticks on demand, so no count holds a fixed time. A tick that finds anything
+clears it, and so does a contact during the engine check before the exit. The
+clock is wall time, so a Mac asleep through the window exits on its first tick
+after waking if the home is still quiet. An attached stimd never exits idle;
+its command ends it. A test that passes a short `tickMs` gets a window of 15
+tick lengths.
+
+Disk pressure above normal is a reason stimd stays up, named in its
+`daemon_tick` record as `the disk pressure level is <level>`, so the 15 minutes
+start only once pressure is back to normal. Memory pressure does not hold it.
+While pressure is the only reason and the last ladder pass freed nothing, a
+tick runs every 5 minutes instead of every minute, so a stimd held by space it
+cannot free does not measure and pace the ladder every minute for nothing; a
+command's contact, or pressure with other work in the home, brings it back to
+the minute. In report mode the ladder never frees anything, so a stimd under
+pressure stays up at the 5-minute cadence until pressure ends.
+
+A stimd that starts while disk pressure is above normal runs its first tick at
+once instead of after one interval. That tick takes its disk turn like any
+other: every ladder pass, `stim gc` pass and build headroom run takes turns on
+the disk owner of stimd's passes thread (LLP 0001, One task runs every gc
+deletion), and a command under the hard floor asks stimd for a tick and runs no
+ladder of its own (LLP 0001, Queue ownership replaces the maintenance claim).
+So the first tick never runs a ladder beside a gc or headroom request from the
+command that started stimd.
+
+Maintainer decision: "Ok I think current design is ok, but lets keep it up just a bit longer when idle like 15 mins", 2026-12-08 (quoted on [#7177](https://github.com/appandflow/stim/issues/7177#issuecomment-7533198576)).
+
+Maintainer decision: "Lets do the stay up under disk pressure too", 2026-12-08 (quoted on [#7177](https://github.com/appandflow/stim/issues/7177#issuecomment-7533198995)).
+
+Maintainer decision: "Lets make it run immediatly under pressure, just make sure it doesnt conflict with commands that run it in process", 2026-12-08 (quoted on [#7177](https://github.com/appandflow/stim/issues/7177#issuecomment-7533199331)).
+
+Chosen by the implementing lane, not the maintainer: the clock from the first
+empty tick, wall time across sleep, holding for disk pressure and not memory,
+the 5-minute cadence after a ladder pass that freed nothing, and the same hold
+in report mode.
 
 ## Provenance
 

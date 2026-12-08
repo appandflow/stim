@@ -1707,7 +1707,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
     }
   }, 25_000);
 
-  test('exits after two ticks with nothing running in its home, releasing its claim and removing its socket', async () => {
+  test('exits once its ticks find nothing running in its home for 15 tick lengths, releasing its claim and removing its socket', async () => {
     const measureTick = measure.measureTick;
     const normal = vi.spyOn(measure, 'measureTick').mockImplementation(async (...args) => {
       const measured = await measureTick(...args);
@@ -1721,12 +1721,14 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
       };
     });
     onTestFinished(() => normal.mockRestore());
+    const disk = vi.spyOn(measure, 'measureDisk').mockResolvedValue([{ volume: '/', freeMb: 500_000 }]);
+    onTestFinished(() => disk.mockRestore());
     await runStimd({ tickMs: 50 });
     expect(readClaimSet(daemonClaimRoot()).live).toEqual([]);
     expect(readClaimSet(stimdClaimRoot()).live).toEqual([]);
     expect(existsSync(stimdSocket())).toBe(false);
     expect(existsSync(stimdRecordFile())).toBe(false);
-    expect(daemonLog().match(/"event":"daemon_tick"/g)).toHaveLength(2);
+    expect(daemonLog().match(/"event":"daemon_tick"/g)).toHaveLength(4);
     expect(readDaemonSnapshot()).toMatchObject({ mode: 'on', intervalMs: 250, workspaces: [] });
   }, 20_000);
 
@@ -1801,7 +1803,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
       })();
       const outcome = await Promise.race([
         running.then(() => 'exited'),
-        new Promise((done) => setTimeout(() => done('running'), 12_000)),
+        new Promise((done) => setTimeout(() => done('running'), 20_000)),
       ]);
       expect(outcome).toBe(exits ? 'exited' : 'running');
       contacting.abort();
