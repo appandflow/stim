@@ -268,11 +268,14 @@ async function cachePlan(
     ...bytecode,
   ];
   const visibleModules = modules.filter((folder) => !folder.split('/').includes('node_modules'));
+  if (native === '..' || native.startsWith('../'))
+    return { ineligible: `${native} is outside the app folder, so the plan cannot list its gitignored files` };
   const listed = await ignoredInputs(host, root, [native, ...visibleModules], [...outputs, ...nested], env);
   if (!('inputs' in listed)) return listed;
   const ignored = listed.inputs;
-  // Stim takes at most 16 excluded folders; a nested node_modules or an output inside an ignored folder past that is
-  // hashed with its folder.
+  // Stim takes at most 16 excluded folders; a nested node_modules past that is hashed with its package.
+  if (outputs.length + listed.outputs.length > 16)
+    return { ineligible: 'the gitignored folders the build reads hold more build outputs than a cache plan excludes' };
   const excluded = [...outputs, ...listed.outputs, ...nested].slice(0, 16);
   const covered = (folder: string) =>
     ignored.some((input) => folder === input.path || folder.startsWith(`${input.path}/`));
@@ -384,14 +387,14 @@ async function ignoredInputs(
   return { inputs, outputs };
 }
 
-/** The output folders at most three levels into `folder`, a path from `root`. */
-function outputsIn(folder: string, root: string, depth = 3): string[] {
+/** The output folders anywhere in `folder`, a path from `root`. */
+function outputsIn(folder: string, root: string): string[] {
   return readdirSync(join(root, folder), { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .flatMap((entry) => {
       const path = `${folder}/${entry.name}`;
       if (IGNORED_OUTPUTS.has(entry.name) || path.endsWith(`/${GENERATED}`)) return [path];
-      return depth > 1 ? outputsIn(path, root, depth - 1) : [];
+      return outputsIn(path, root);
     });
 }
 
@@ -421,12 +424,13 @@ function swiftPins(project: string): unknown[] | null | { ineligible: string } {
 function workspaceFiles(workspace: string): Record<string, string> {
   const files: Record<string, string> = {};
   const walk = (dir: string) => {
-    for (const entry of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
-      const path = join(dir, entry.name);
+    for (const entry of existsSync(dir) ? readdirSync(dir) : []) {
+      const path = join(dir, entry);
       const name = relative(workspace, path).split(sep).join('/');
-      if (name === 'xcuserdata' || name === 'xcshareddata/swiftpm/Package.resolved') continue;
-      if (entry.isDirectory()) walk(path);
-      else if (entry.isFile()) files[name] = createHash('sha256').update(readFileSync(path)).digest('hex');
+      if (IGNORED_OUTPUTS.has(entry) || name === 'xcshareddata/swiftpm/Package.resolved') continue;
+      const stat = statSync(path, { throwIfNoEntry: false });
+      if (stat?.isDirectory()) walk(path);
+      else files[name] = stat?.isFile() ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'unreadable';
     }
   };
   walk(workspace);

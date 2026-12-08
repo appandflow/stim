@@ -870,8 +870,9 @@ the pull request that implemented it, not the maintainer's words: the list of
 output names, one input for each gitignored entry, keying an absent file as no
 pins, keying the pin's whole resolved state, keying the other workspace files
 by digest, and building uncached when a gitignored path has a name the plan
-cannot carry, when there are more ignored entries than the plan holds, or when
-git is redirected.
+cannot carry, when there are more ignored entries or outputs in them than the
+plan holds, when the native project is outside the app folder, or when git is
+redirected.
 
 ## Project plugin output members
 
