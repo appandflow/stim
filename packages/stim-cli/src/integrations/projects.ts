@@ -171,14 +171,20 @@ function refusedInKnownPluginOff(integration: ProjectIntegration): ProjectIntegr
   };
 }
 
-export const projectIntegrations: readonly ProjectIntegration[] = [
+const offloadWorkerIntegrations: readonly ProjectIntegration[] = [
   reactNativeProject,
-  refusedInKnownPluginOff(nativeAndroidIntegration),
+  nativeAndroidIntegration,
   swiftPackage,
   pluginProjects,
   browserWeb,
-  refusedInKnownPluginOff(nativeXcodeProjectIntegration),
+  nativeXcodeProjectIntegration,
 ];
+
+export const projectIntegrations: readonly ProjectIntegration[] = offloadWorkerIntegrations.map((integration) =>
+  integration === nativeAndroidIntegration || integration === nativeXcodeProjectIntegration
+    ? refusedInKnownPluginOff(integration)
+    : integration,
+);
 
 let bundledIds: ReadonlyMap<string, string> | null = null;
 
@@ -212,6 +218,11 @@ export function projectPluginAt(root: string): { name: string; package: string }
   return { name: plugin.project.name, package: plugin.package };
 }
 export const projectRegistry: ProjectRegistry = createProjectRegistry(projectIntegrations);
+/**
+ * `projectRegistry` without the known-plugin refusal of native projects, for an offload worker: its job home names no
+ * plugins, so it would refuse a native project that the client's plugins admitted.
+ */
+export const offloadWorkerRegistry: ProjectRegistry = createProjectRegistry(offloadWorkerIntegrations);
 
 function nativeProjectIntegration(
   root: string,
