@@ -37,7 +37,8 @@ NitroUI package the build compiles, the Bun version, the SDK version,
 the Swift package pins of
 `ios/NitroUI.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`:
 each package and the version or revision it resolved to, not the rest of the
-file, whose `originHash` differs in each checkout. A Debug app
+file, whose `originHash` differs in each checkout, plus the other shared
+workspace files such as the SwiftPM registry configuration. A Debug app
 reads SVGs only from its own resources, and the bundler packages only the
 ones the bundle renders, so the plan bundles the app with `nitro-ui bundle`
 into `.nitro/stim-svgs-<platform>` to find them. A JavaScript change that renders no new
@@ -45,7 +46,7 @@ SVG keeps the cached app, since the app loads its JavaScript, bitmaps and
 fonts from the dev server. Release builds and other Android variants are not
 cached, because they compile the app's JavaScript into the app, and neither
 is an Android build whose `local.properties` names another SDK than
-`ANDROID_HOME`. Xcode writes `Package.resolved` on the first build of a new
+`ANDROID_HOME`, or a build run with `GIT_DIR` set. Xcode writes `Package.resolved` on the first build of a new
 app, so that build prints `not stored:` with its pins. Commit it, or the first
 build of each new worktree builds again instead of reusing the app.
 
