@@ -100,7 +100,8 @@ credentials are unreadable; the remote machine keeps
 its approval until a person there runs the \`stim pairings revoke\`
 command it prints. Each takes --json. \`stim settings set remote.machines\`
 replaces the whole list. When remote.machines is not a list, \`stim remote\` and
-every placement on a remote machine refuse; tell the user to run \`stim settings
+every device placement on a remote machine refuse, and build placement treats
+it as empty; tell the user to run \`stim settings
 set remote.machines '["<machine>"]'\` with their machines, and do not change it
 yourself: \`stim remote add\` refuses the same way until it is a list. Each machine in \`stim remote list --json\` carries
 serverKeyFingerprint (the pinned stim-server key, or null before the first
@@ -790,8 +791,8 @@ a build the manifest declares. \`stim guide api\` has the manifest and the rules
   stim plugin add @stim-cli/plugin-godot
 
 WEB SHARE EXPOSURE
-Three machine settings choose how \`stim share\` is reached; \`guide share\` has the
-reverse proxy setup:
+Three machine settings choose how \`stim share\` is reached; \`guide share proxy\` has
+the reverse proxy setup:
   share.exposure   auto (default), tailscale or proxy. auto uses a Tailscale
                    Funnel route when the tailscale command is installed and
                    logged in, else proxy. proxy never runs tailscale serve or
@@ -1553,8 +1554,6 @@ Android SDK build-tools and refuses without them. Gradle scripts that read a mis
 key or password while configuring fail there. The remote machine's stim-server must have this release's
 Android release support, and it always rebundles the JS of the synced checkout. Any of
 these falls back to a local build unless a machine was named.
-An offload sends tracked and untracked files and the gitignored files the fingerprint
-reads, signing files such as keystores, *.p8, *.p12 and provisioning profiles included.
 An APK built on a remote machine has no asset list, so its JS cannot be swapped: a
 later run with the same fingerprint builds again there.
 Invalid values, unlisted names and unpaired names refuse
@@ -1567,7 +1566,8 @@ and stim android check the machine's toolchain first. A refusal
 starts no local xcodebuild, Gradle or SwiftPM compile.
 A React Native offload sends the tracked and untracked files, and the gitignored
 files the native fingerprint hashes or the Expo config reads, such as .env.local
-and other Expo .env files, secrets included. It also sends the values of the
+and other Expo .env files, keystores, *.p8, *.p12 and provisioning profiles,
+secrets included. It also sends the values of the
 environment variables the build reads from this shell, and every variable when
 project code enumerates process.env, secrets included; only Stim's own secrets,
 toolchain and home paths, Stim settings overrides, and shell-session names stay
@@ -2054,7 +2054,7 @@ config file that is not a valid JSON object. It skips the \`projects\`
 registry, where an entry for a deleted checkout is normal and \`gc\` owns the
 cleanup.
 
-${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET or approve requests; see stim guide settings setup.`,
+${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide settings setup.`,
   sections: {
     ios: {
       summary:
