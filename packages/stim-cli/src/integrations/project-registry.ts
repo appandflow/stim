@@ -9,7 +9,7 @@ import type { MacosProject } from './macos-project.ts';
 import type { WebProject } from './web-project.ts';
 import type { ProjectDoctor } from './project-doctor.ts';
 import type { ResolvedProjectSettings, SettingsObject } from '../workspace/settings.ts';
-import type { ProjectPluginDevServer } from '../project-plugin.ts';
+import type { ProjectPluginDevServer, ProjectPluginDeviceLogErrors } from '../project-plugin.ts';
 
 /** The dev server a project plugin's manifest declares, with the plugin that declares it. */
 export interface PluginDevServerSource {
@@ -57,6 +57,8 @@ interface ProjectMatch {
   validate?(operation: ProjectOperation): ProjectProblem | null | undefined;
   /** The plugin dev server that serves `dev-server`, when this match serves it with one. */
   devServer?: PluginDevServerSource;
+  /** The device log lines of the plugin's app that are app errors, when a plugin match declares them. */
+  deviceLogErrors?: ProjectPluginDeviceLogErrors;
 }
 
 export interface ProjectIntegration {
@@ -108,6 +110,8 @@ export interface ProjectRegistry {
   detectProject(root: string, resolved: ResolvedProjectSettings): { platforms: ProjectPlatform[]; devServer: boolean };
   /** The plugin dev server of the integration selected for `dev-server` at `root`, or null for none or a built-in. */
   pluginDevServer(root: string): PluginDevServerSource | null;
+  /** The device log errors of the plugin selected for `platform` at `root`, or null for none or a built-in. */
+  pluginDeviceLogErrors(root: string, platform: 'ios' | 'android'): ProjectPluginDeviceLogErrors | null;
 }
 
 function canonicalPath(path: string): string {
@@ -455,6 +459,13 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     return 'match' in selected ? (selected.match.devServer ?? null) : null;
   }
 
+  function pluginDeviceLogErrors(from: string, platform: 'ios' | 'android'): ProjectPluginDeviceLogErrors | null {
+    const { root, matches } = inspectRoot(from);
+    if (ownedRootProblem(root, matches)) return null;
+    const selected = operationSelection(root, matches, platform);
+    return 'match' in selected ? (selected.match.deviceLogErrors ?? null) : null;
+  }
+
   function selectWeb(from: string): ReturnType<ProjectRegistry['selectWeb']> {
     const { root, matches } = inspectRoot(from);
     const problem = ownedRootProblem(root, matches);
@@ -555,5 +566,6 @@ export function createProjectRegistry(integrations: readonly ProjectIntegration[
     ownerOf: holdingAncestor,
     detectProject,
     pluginDevServer,
+    pluginDeviceLogErrors,
   };
 }

@@ -182,6 +182,27 @@ export interface ProjectPluginManifest {
   headroomGb?: { ios?: number; android?: number };
   /** `kinds.project` 3 only: the type's dev server. Default: none, so `stim start` refuses and launches pass no dev server. */
   devServer?: ProjectPluginDevServer;
+  /**
+   * `kinds.project` 3 only: which lines of the app's device log are app errors. Default: none, so only native crash
+   * reports count.
+   */
+  deviceLogErrors?: ProjectPluginDeviceLogErrors;
+}
+
+/**
+ * The device log lines of a project plugin's app that are app errors, such as a runtime's own error report. Stim tests
+ * every line it records from the app's process on an owned simulator or emulator, and records a line that matches as
+ * an app error: `stim logs --errors` lists it and the launch prints it. Stim reads it from the manifest when it starts
+ * the device log stream, with no plugin code loaded.
+ */
+export interface ProjectPluginDeviceLogErrors {
+  /**
+   * 1 to 8 JavaScript regular expressions, each at most 256 characters, compiled with no flags. A line is an app error
+   * when one of them matches somewhere in its message.
+   */
+  patterns: readonly string[];
+  /** The level Stim records a matching line at. Default: `error`. */
+  level?: 'error' | 'fatal';
 }
 
 /**
@@ -1071,6 +1092,7 @@ const BLOCK_KEYS = [
   'packageDependencies',
   'ownedDirs',
   'devServer',
+  'deviceLogErrors',
 ];
 
 // @ref LLP 0023#frozen-and-experimental-plugin-kinds -- under kinds.project 3 a key of the block this Stim does not know rejects the manifest
@@ -1080,6 +1102,44 @@ function blockKeyError(block: Record<string, unknown>, version: unknown): string
   return unknown === undefined
     ? null
     : `stimPlugin.project holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}`;
+}
+
+const MAX_ERROR_PATTERNS = 8;
+const MAX_ERROR_PATTERN = 256;
+
+// @ref LLP 0023#project-plugin-device-log-errors -- kinds.project 3 data that marks device log lines as app errors
+function readDeviceLogErrors(
+  value: unknown,
+  version: unknown,
+): { deviceLogErrors: ProjectPluginDeviceLogErrors } | { error: string } {
+  const at = 'stimPlugin.project.deviceLogErrors';
+  if (!speaks(version, 3)) return { error: `${at} needs "stimPlugin": { "kinds": { "project": 3 } }` };
+  if (!isJsonObject(value)) return { error: `${at} must be an object with patterns` };
+  const unknown = unknownKey(value, ['patterns', 'level']);
+  if (unknown !== undefined)
+    return { error: `${at} holds ${JSON.stringify(unknown)}, which this stim does not know${NEWER_STIM}` };
+  const { patterns, level } = value;
+  if (
+    !isStrings(patterns) ||
+    patterns.length < 1 ||
+    patterns.length > MAX_ERROR_PATTERNS ||
+    patterns.some((pattern) => pattern === '' || pattern.length > MAX_ERROR_PATTERN)
+  )
+    return {
+      error: `${at}.patterns must be an array of 1 to ${MAX_ERROR_PATTERNS} regular expressions of 1 to ${MAX_ERROR_PATTERN} characters`,
+    };
+  for (const pattern of patterns) {
+    try {
+      RegExp(pattern);
+    } catch (error) {
+      return {
+        error: `${at}.patterns holds ${JSON.stringify(pattern)}, which is not a regular expression: ${reason(error)}`,
+      };
+    }
+  }
+  if (level !== undefined && level !== 'error' && level !== 'fatal')
+    return { error: `${at}.level is ${JSON.stringify(level)}; it must be "error" or "fatal"` };
+  return { deviceLogErrors: { patterns, ...(level === undefined ? {} : { level }) } };
 }
 
 const MAX_PACKAGE_DEPENDENCIES = 8;
@@ -1165,6 +1225,8 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
   const version = isJsonObject(plugin.kinds) ? plugin.kinds.project : undefined;
   const declared = readTargets(block?.targets, version, block?.devServer !== undefined);
   const devServer = block?.devServer === undefined ? null : readDevServer(block.devServer, version);
+  const deviceLogErrors =
+    block?.deviceLogErrors === undefined ? null : readDeviceLogErrors(block.deviceLogErrors, version);
   const ios = 'targets' in declared && declared.targets?.ios !== undefined;
   const androidModule =
     'targets' in declared && declared.targets?.android !== undefined && declared.targets.android.build === undefined;
@@ -1232,6 +1294,14 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
                 },
               ]
             : []),
+          ...(deviceLogErrors
+            ? [
+                {
+                  name: 'stimPlugin.project.deviceLogErrors are patterns Stim can match',
+                  error: 'error' in deviceLogErrors ? deviceLogErrors.error : null,
+                },
+              ]
+            : []),
           ...(speaks(version, 2) && (ios || androidModule || block.module !== undefined)
             ? [
                 {
@@ -1267,6 +1337,9 @@ export function readProjectPlugin(dir: string, reserved: ReadonlyMap<string, str
           ...(isCaches(caches) ? { caches } : {}),
           ...(isHeadroom(headroomGb) ? { headroomGb } : {}),
           ...(devServer && 'devServer' in devServer ? { devServer: devServer.devServer } : {}),
+          ...(deviceLogErrors && 'deviceLogErrors' in deviceLogErrors
+            ? { deviceLogErrors: deviceLogErrors.deviceLogErrors }
+            : {}),
         }
       : null,
   };

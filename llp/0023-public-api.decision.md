@@ -758,6 +758,43 @@ Choices of the pull request that added the block, not the maintainer's words:
   interface, as NitroUI's does and as Metro's does by default, is reachable
   from the network the Mac is on; the plugin's command decides that.
 
+## Project plugin device log errors
+
+Under `kinds.project` 3, `stimPlugin.project.deviceLogErrors` declares which
+lines of the app's device log are app errors: `patterns`, 1 to 8 regular
+expressions of at most 256 characters each, and `level`, `"error"` (the
+default) or `"fatal"`. A plugin app's runtime reports its errors only as
+device console lines, which `stim logs --errors` and the launch result do not
+read, so a broken app launched as `OK`. It is data and not a module member
+because stimd writes the device log with no plugin code loaded.
+
+- When stimd opens a device log stream for a workspace, it reads the
+  patterns of the plugin that serves the folder on that platform. Each line
+  whose message matches one is written with `event: "app_error"` and the
+  declared level. A manifest edit applies to the next stream stimd opens.
+- `stim logs --errors` includes these records, as it includes native crashes.
+  Other device error-level lines stay out.
+- A verified plugin launch prints each `app_error` record of the launch, and
+  leaves it out of the general device record count. Whether the launch's
+  readiness wait stops on one is not decided: it does not, and the launch
+  status is unchanged.
+- A 1 or 2 manifest that declares the block is rejected, and so is an unknown
+  key inside it, with the `stim engine update` remedy. An older engine, which
+  does not know the key, rejects a 3 manifest that holds it the same way, so a
+  plugin release that adds patterns needs a Stim that knows them.
+
+Maintainer decision: "Manifest error pattern (Recommended)", 2026-12-08
+([comment](https://github.com/appandflow/stim/issues/7067#issuecomment-7525713923)).
+
+Choices of the pull request that added the block, not the maintainer's words:
+
+- The shape (`patterns` and `level`), the limits, and the event name
+  `app_error`.
+- NitroUI declares `NitroUI Renderer (Caught )?Error:`, the prefix its renderer
+  logs for an error that reaches the root. Godot and Exact declare nothing:
+  their manifests speak `kinds.project` 2, which cannot hold the block, and
+  no error line of either has been captured from a real run to match.
+
 ## Project plugin build cache
 
 A module's `ios` and `android` may give `cache(input)`, called with the

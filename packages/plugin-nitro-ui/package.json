@@ -65,6 +65,11 @@
           "path": "/client.js"
         }
       },
+      "deviceLogErrors": {
+        "patterns": [
+          "NitroUI Renderer (Caught )?Error:"
+        ]
+      },
       "outputs": [
         {
           "dir": ".nitro",

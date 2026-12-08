@@ -17,6 +17,7 @@ import {
   LAUNCH_FATAL,
   LAUNCH_UNVERIFIED,
   readCollectorRecords,
+  appErrorRecords,
   unattributedLaunchLines,
   unverifiedLaunchLines,
   RELEASE_VERIFY_WAIT_MS,
@@ -228,6 +229,7 @@ async function verifyIosProcessRun({
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${configuration}: no bundle fetch to observe)`,
     );
+    reportLaunchErrors(appErrorRecords(logsDir, launchedAt, slot), note, root);
     return { state: true };
   }
   const noSceneLifecycle = [

@@ -573,6 +573,30 @@ test.each([
     /devServer holds "stop", which this stim does not know; stim engine update moves to a newer stim/,
   ],
   [
+    'deviceLogErrors under kinds.project 2',
+    { ...godot, deviceLogErrors: { patterns: ['Error:'] } },
+    { project: 2 },
+    /stimPlugin\.project\.deviceLogErrors needs "stimPlugin": \{ "kinds": \{ "project": 3 \} \}/,
+  ],
+  [
+    'a deviceLogErrors pattern that is not a regular expression',
+    { ...godot, deviceLogErrors: { patterns: ['Error: ('] } },
+    { project: 3 },
+    /deviceLogErrors\.patterns holds "Error: \(", which is not a regular expression/,
+  ],
+  [
+    'more than 8 deviceLogErrors patterns',
+    { ...godot, deviceLogErrors: { patterns: Array(9).fill('Error:') } },
+    { project: 3 },
+    /deviceLogErrors\.patterns must be an array of 1 to 8 regular expressions/,
+  ],
+  [
+    'a deviceLogErrors level other than error or fatal',
+    { ...godot, deviceLogErrors: { patterns: ['Error:'], level: 'warn' } },
+    { project: 3 },
+    /deviceLogErrors\.level is "warn"; it must be "error" or "fatal"/,
+  ],
+  [
     'a devServer without ready',
     { ...godot, devServer: { command: ['srv'] } },
     { project: 3 },

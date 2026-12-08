@@ -31,6 +31,7 @@ import {
   RELEASE_VERIFY_WAIT_MS,
   VERIFY_TIMEOUT_MS,
   repackCompileRemedy,
+  appErrorRecords,
 } from '../../engine/launch-verify.ts';
 import {
   DEFAULT_METRO_PORT,
@@ -303,6 +304,8 @@ async function verifyAndroidProcessRun({
       'verify',
       `process alive ${formatDuration(processCheck.waitedMs ?? 0)} after launch (${variant ?? 'debug'}: no bundle fetch to observe)`,
     );
+    for (const line of launchErrorReport(appErrorRecords(logsDir, launchedAt, slot), root).lines)
+      phase('launch', chalk.yellow(line));
     return { state: true };
   }
   if (processCheck?.reason === 'probe-failed' && !crashes.length) {

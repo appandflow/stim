@@ -622,6 +622,25 @@ A `kinds.project` 3 manifest can declare the dev server of its type, which
   `--remote <machine>` and `auto` runs it on this Mac. `stim reload` and
   `stim start --reset-cache` refuse, and so does Windows.
 
+#### Device log errors
+
+A `kinds.project` 3 manifest can declare which lines of the app's device log
+are app errors, for a runtime that reports errors only to the console:
+
+```json
+"deviceLogErrors": { "patterns": ["MyEngine (Uncaught )?Error:"], "level": "error" }
+```
+
+- `patterns` holds 1 to 8 JavaScript regular expressions of at most 256
+  characters, matched against each device log message. `level` is `"error"`
+  (the default) or `"fatal"`.
+- A matching line is recorded with `event: "app_error"`, so `stim logs
+--errors` shows it and a verified launch prints it. The patterns are read
+  when Stim starts collecting the device log, so an edit applies after
+  `stim stop`.
+- A Stim that does not know the field rejects the manifest with the
+  `stim engine update` remedy.
+
 #### A doctor of its own
 
 A `kinds.project` 2 manifest may name a `module` without declaring
