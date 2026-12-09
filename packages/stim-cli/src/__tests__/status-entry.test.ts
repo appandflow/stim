@@ -164,6 +164,7 @@ test('--json sends the same build id as stimBuildId for a manifest-less tree and
   expect(requests[0]).toMatchObject({ kind: 'cli', build: hashed });
 
   const recorded = '0123456789ab';
+  vi.stubEnv('STIM_ENGINE_ROOT', home);
   const sealed = join(home, recorded);
   mkdirSync(join(sealed, 'dist'), { recursive: true });
   writeFileSync(join(sealed, 'dist', 'cli.mjs'), 'export const v = 1;\n');

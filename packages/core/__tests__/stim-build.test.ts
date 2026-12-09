@@ -23,7 +23,7 @@ test('returns the manifest build id without hashing dist when the tree is stored
     join(tree, '.stim-manifest.json'),
     JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
   );
-  expect(stimBuildId(dist)).toBe(recorded);
+  expect(stimBuildId(dist, temp)).toBe(recorded);
   expect(recorded).not.toBe(stimBuildDigest(dist)?.slice(0, 12));
 });
 
@@ -32,7 +32,19 @@ test('hashes dist when the manifest sits in a tree that is not stored under its 
   mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
   writeFileSync(join(temp, 'copied', '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
-  expect(stimBuildId(dist)).toBe(stimBuildDigest(dist)?.slice(0, 12));
+  expect(stimBuildId(dist, temp)).toBe(stimBuildDigest(dist)?.slice(0, 12));
+});
+
+test('hashes dist when a tree named by its recorded build id sits outside the engine store', () => {
+  const recorded = '0123456789ab';
+  const engine = join(temp, 'engine');
+  const tree = join(temp, 'copied', recorded);
+  const dist = join(tree, 'dist');
+  mkdirSync(engine);
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 2;\n');
+  writeFileSync(join(tree, '.stim-manifest.json'), JSON.stringify({ format: 1, build: recorded }));
+  expect(stimBuildId(dist, engine)).toBe(stimBuildDigest(dist)?.slice(0, 12));
 });
 
 test('hashes dist without a manifest so changing a dist file changes the id', () => {

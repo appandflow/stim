@@ -1,47 +1,17 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import type { StatusPayload } from '@stim-cli/core/state';
+import { type StatusPayload, stimBuildId } from '@stim-cli/core/state';
 import type { MainContext } from '../../bin/cli.ts';
 import { currentOnly } from '../status-current.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 
 const ANSWER_MS = 5000;
 const FRESH_ANSWER_MS = 30_000;
-const BUILD_ID = /^[0-9a-f]{12}$/;
-
-/**
- * This dist's build id, as `stimBuildId` computes it: the 12-hex build recorded in its engine-store manifest when
- * sealed, else the first 12 hex of the sha256 over its `*.mjs` names and bytes.
- */
-function buildId(dir: string): string | null {
-  if (!statSync(dir).isDirectory()) return null;
-  try {
-    const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
-    if (
-      typeof manifest === 'object' &&
-      manifest !== null &&
-      'build' in manifest &&
-      typeof manifest.build === 'string' &&
-      BUILD_ID.test(manifest.build) &&
-      basename(join(dir, '..')) === manifest.build
-    ) {
-      return manifest.build;
-    }
-  } catch {}
-  const hash = createHash('sha256');
-  for (const name of readdirSync(dir)
-    .filter((entry) => entry.endsWith('.mjs'))
-    .toSorted()) {
-    hash.update(name);
-    hash.update(readFileSync(join(dir, name)));
-  }
-  return hash.digest('hex').slice(0, 12);
-}
 
 /** This process's `STIM_` variables, each value as a short sha256, for stimd to compare with its own. */
 function stimEnv(): Record<string, string> {
@@ -65,7 +35,7 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
     socketPath = JSON.parse(
       readFileSync(join(configured || join(homedir(), '.stim'), 'run', 'stimd.json'), 'utf8'),
     ).socket;
-    build = buildId(dirname(fileURLToPath(import.meta.url)));
+    build = stimBuildId(dirname(fileURLToPath(import.meta.url)));
   } catch {
     return Promise.resolve(null);
   }

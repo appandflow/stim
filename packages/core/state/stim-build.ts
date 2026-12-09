@@ -1,8 +1,19 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 
 const BUILD_ID = /^[0-9a-f]{12}$/;
+
+/** Whether `tree` is the folder named `build` directly inside `engineRoot`, comparing canonical paths. */
+function inEngineStore(tree: string, build: string, engineRoot: string): boolean {
+  try {
+    const real = realpathSync(tree);
+    return basename(real) === build && dirname(real) === realpathSync(engineRoot);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A digest of Stim's built code: the first 16 hex characters of the sha256 over the sorted `*.mjs` names and
@@ -27,11 +38,16 @@ export function stimBuildDigest(dir: string, suffix = '.mjs'): string | null {
   }
 }
 
+function engineStoreRoot(): string {
+  return process.env.STIM_ENGINE_ROOT || join(homedir(), '.stim', 'engine');
+}
+
 /**
- * A build's id: the 12-hex build recorded in its engine-store manifest when sealed, else the first 12 hex characters
- * of its digest.
+ * A build's id: the 12-hex build recorded in its engine-store manifest when its tree is a folder of the engine store
+ * named by that id, else the first 12 hex characters of its digest. A copy of a store entry is hashed, so its
+ * rebuilt code gets its own id.
  */
-export function stimBuildId(dir: string): string | null {
+export function stimBuildId(dir: string, engineRoot: string = engineStoreRoot()): string | null {
   try {
     if (!statSync(dir).isDirectory()) return null;
   } catch {
@@ -45,7 +61,7 @@ export function stimBuildId(dir: string): string | null {
       'build' in manifest &&
       typeof manifest.build === 'string' &&
       BUILD_ID.test(manifest.build) &&
-      basename(join(dir, '..')) === manifest.build
+      inEngineStore(join(dir, '..'), manifest.build, engineRoot)
     ) {
       return manifest.build;
     }
