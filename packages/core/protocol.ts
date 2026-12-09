@@ -2133,7 +2133,7 @@ export type BuildRefusalReason = (typeof BUILD_REFUSAL_REASONS)[number];
 export interface ProtocolError {
   code: ErrorCode;
   message: string;
-  reason?: BuildRefusalReason;
+  reason?: string;
 }
 
 export type ServerResponse =

@@ -242,6 +242,8 @@ const protocolError: JsonSchema = {
 };
 
 const sha256: JsonSchema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
+const checkoutPathSegment = '(?![.]{1,2}(?:/|$))(?![.][gG][iI][tT](?:/|$))[^/\\u0000]+';
+const checkoutRelativePath = `^(?:|${checkoutPathSegment}(?:/${checkoutPathSegment})*)$`;
 const buildRepo: JsonSchema = { type: 'string', pattern: BUILD_REPO_PATTERN };
 const pluginPinProperties = {
   id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$' },
@@ -2490,7 +2492,7 @@ export function protocolJsonSchema(): JsonSchema {
             additionalProperties: false,
             properties: {
               repo: buildRepo,
-              dir: { type: 'string' },
+              dir: { type: 'string', pattern: checkoutRelativePath },
               argv: { type: 'array', minItems: 1, items: { type: 'string' } },
               script: { type: ['string', 'null'] },
               manager: { enum: ['pnpm', 'yarn', 'bun', 'npm'] },
@@ -2536,7 +2538,7 @@ export function protocolJsonSchema(): JsonSchema {
             type: 'object',
             required: ['repo'],
             additionalProperties: false,
-            properties: { repo: buildRepo },
+            properties: { repo: { ...buildRepo, not: { pattern: '[.][cC][lL][aA][iI][mM][sS]$' } } },
           }),
           request('engine.update.status'),
           request('device-host.sessions'),
