@@ -32,6 +32,7 @@ test('a shared core change checks consumers outside the root Vitest suite', () =
   const commands = plan(['packages/core/state/status.ts']);
   expect(commands).toContain('pnpm run test:unit --changed base --passWithNoTests');
   expect(commands).toContain('pnpm run rpc:check');
+  expect(commands).toContain('pnpm run protocol:check');
   expect(commands).toContain('pnpm --filter stim-mobile run test');
   expect(commands).toContain('pnpm --filter stim-demo-server test');
 });

@@ -29,7 +29,9 @@
     "release:prep": "node scripts/release-prep.mjs",
     "preinstall": "npx only-allow pnpm",
     "rpc:generate": "node scripts/generate-rpc-validators.mjs",
-    "rpc:check": "node scripts/generate-rpc-validators.mjs --check"
+    "rpc:check": "node scripts/generate-rpc-validators.mjs --check",
+    "protocol:generate": "node scripts/generate-protocol-schema.mjs",
+    "protocol:check": "node scripts/generate-protocol-schema.mjs --check"
   },
   "devDependencies": {
     "@types/node": "26.3.0",

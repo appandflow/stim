@@ -1,6 +1,5 @@
 import { isAbsolute } from 'node:path';
 import { isJsonObject } from './json-file.ts';
-import type { HostedAppDelivery } from './hosted-app.ts';
 
 /** App slots one host offers; a slot names the host-assigned bundle id `<bundleId>.hosted<slot>`. */
 export const HOSTED_MACOS_APP_SLOTS = 64;
@@ -26,25 +25,49 @@ export function hostedAgentDriverName(value: unknown): value is string {
 /** What a host reports in a macOS offer: no simulator is created, so the choice is the host itself. */
 export interface HostedMacosChoice {
   architecture: 'arm64' | 'x86_64';
+  /** @pattern ^\d+(\.\d+){0,2}$ */
   macosVersion: string;
 }
 
 /** A ready hosted macOS session's identity: the host it runs on and the app slot reserved for it. */
 export interface HostedMacosDevice extends HostedMacosChoice {
+  /**
+   * @asType integer
+   * @minimum 1
+   * @stimMaximum HOSTED_MACOS_APP_SLOTS
+   */
   appSlot: number;
+}
+
+/** @pattern ^[A-Za-z0-9._-]{1,128}$ */
+type HostedLeaseName = string;
+
+interface HostedAgentLeaseBase {
+  tenant: HostedLeaseName;
+  runId: HostedLeaseName;
+  clientId: HostedLeaseName;
 }
 
 /**
  * The agent-device lease owner scope a client names on every request. `deviceKey` is `<bundleId>@<pid>`
  * for a macOS app, or `ios:mobile:<udid>` with `backend: ios-instance` for a hosted simulator, or `android:mobile:<serial>` with `backend: android-instance` for a hosted emulator.
  */
-export interface HostedAgentLease {
-  tenant: string;
-  runId: string;
-  clientId: string;
-  deviceKey: string;
-  backend?: 'ios-instance' | 'android-instance';
-}
+export type HostedAgentLease =
+  | (HostedAgentLeaseBase & {
+      backend: 'ios-instance';
+      /** @pattern ^ios:mobile:[a-fA-F0-9-]{36}$ */
+      deviceKey: string;
+    })
+  | (HostedAgentLeaseBase & {
+      backend: 'android-instance';
+      /** @pattern ^android:mobile:emulator-[0-9]+$ */
+      deviceKey: string;
+    })
+  | (HostedAgentLeaseBase & {
+      backend?: never;
+      /** @pattern ^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$ */
+      deviceKey: string;
+    });
 
 /**
  * Agent control a driver issues for one installed hosted app. `path` is the session's base route on the host,
@@ -52,9 +75,16 @@ export interface HostedAgentLease {
  * the scope that pins the allocation.
  */
 export interface HostedAgentIssuedGrant {
+  /**
+   * @pattern ^[a-z][a-z0-9-]{0,31}$
+   * @stimNotConst none
+   */
   driver: string;
+  /** @pattern ^/device-host/agent/[a-f0-9-]{36}/$ */
   path: string;
+  /** @pattern ^[A-Za-z0-9_-]{32,256}$ */
   token: string;
+  /** @pattern ^[A-Za-z0-9._:-]{1,256}$ */
   scope: string;
   lease?: HostedAgentLease;
 }
@@ -64,9 +94,6 @@ export interface HostedAgentIssuedGrant {
  * device-host connection and never journaled. `none` means the host's `hosting.agentDriver` starts no driver.
  */
 export type HostedAgentGrant = { driver: 'none' } | HostedAgentIssuedGrant;
-
-/** `app.launch` and `app.attach` results; a host includes `agent` once the app is installed. */
-export type HostedAppLaunch = HostedAppDelivery & { agent?: HostedAgentGrant };
 
 /**
  * Agent control as the client hands it to a coding agent: secrets stay in files Stim writes with mode

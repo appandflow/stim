@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { isJsonObject } from '@stim-cli/core/state';
 import { METHODS, protocolJsonSchema } from '../src/protocol.ts';
+
+const generator = fileURLToPath(new URL('../../../scripts/generate-protocol-schema.mjs', import.meta.url));
+
+test('the checked-in generated protocol schema matches the core types', () => {
+  expect(() => execFileSync(process.execPath, [generator, '--check'], { encoding: 'utf8' })).not.toThrow();
+});
 
 test('the request schema has one branch for every protocol method', () => {
   const { $defs } = protocolJsonSchema();

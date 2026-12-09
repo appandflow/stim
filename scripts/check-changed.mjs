@@ -45,6 +45,7 @@ export function planChecks(files, base, platform, exists = () => true) {
   if (broad || rootSource || testFiles.some((file) => file.endsWith('.ts'))) pnpm('run', 'typecheck');
   if (broad || touches('packages/core/') || touches('packages/server/') || touches('apps/mobile/src/protocol/')) {
     pnpm('run', 'rpc:check');
+    pnpm('run', 'protocol:check');
   }
   for (const [stage, integration] of [
     ['test:unit', false],

@@ -354,7 +354,167 @@ export const ERROR_CODES = [
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
-export type RequestId = number | string;
+/** @asType integer */
+type Integer = number;
+
+/**
+ * @asType integer
+ * @minimum 0
+ */
+type NonNegativeInteger = number;
+
+/**
+ * @asType integer
+ * @minimum 1
+ */
+type PositiveInteger = number;
+
+/**
+ * @asType integer
+ * @minimum 0
+ * @maximum 4294967295
+ */
+type Uint32 = number;
+
+/**
+ * @asType integer
+ * @minimum 1
+ * @maximum 65535
+ */
+type TcpPort = number;
+
+/**
+ * @asType integer
+ * @minimum 1
+ * @stimMaximum FRAME_FPS.video
+ */
+type FrameFps = number;
+
+/**
+ * @asType integer
+ * @stimMinimum FRAME_EDGE.min
+ * @stimMaximum FRAME_EDGE.max
+ */
+type FrameEdge = number;
+
+/**
+ * @minimum 0
+ * @maximum 1
+ */
+type UnitFraction = number;
+
+/** @minimum 0 */
+type NonNegativeNumber = number;
+
+/** @minLength 1 */
+type NonEmptyString = string;
+
+/**
+ * @minLength 1
+ * @maxLength 4096
+ */
+type PathText = string;
+
+/**
+ * @minLength 1
+ * @maxLength 1024
+ */
+type ShortText = string;
+
+/**
+ * @minLength 1
+ * @maxLength 1024
+ * @pattern ^[^\u0000]+$
+ */
+type RunText = string;
+
+type RunSelector = RunText | boolean;
+
+/** @pattern ^[0-9a-f]{64}$ */
+type Sha256Hex = string;
+
+/** @contentEncoding base64 */
+type Base64Data = string;
+
+/** @format date-time */
+type IsoDateTime = string;
+
+/** @pattern ^[A-Za-z0-9_-]{43}$ */
+type Base64UrlToken = string;
+
+/** @pattern ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ */
+type SlotName = string;
+
+/**
+ * @pattern ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$
+ * @stimNotEnum __proto__,constructor,prototype
+ */
+type SafeSlotName = string;
+
+/**
+ * @minLength 1
+ * @pattern ^(?!.*\.\.)[^/\\\u0000]+$
+ */
+type ArchiveId = string;
+
+/** @pattern ^[^\u0000]*$ */
+type GrepPattern = string;
+
+/** @stimPattern BUILD_REPO_PATTERN */
+type BuildRepo = string;
+
+/**
+ * @stimPattern BUILD_REPO_PATTERN
+ * @stimNotPattern [.][cC][lL][aA][iI][mM][sS]$
+ */
+type BuildAreaDropRepo = string;
+
+/** @pattern ^[0-9]{1,3}$ */
+type BuildJdkMajor = string;
+
+/** @pattern ^[0-9a-f]{16}$ */
+type WarmthProjectId = string;
+
+/** @pattern ^[A-Za-z_][A-Za-z0-9_]*$ */
+type SwiftpmEnvVar = string;
+
+/** @pattern ^[A-Za-z0-9_.-]{1,100}$ */
+type SwiftpmProduct = string;
+
+/**
+ * @minLength 8
+ * @maxLength 128
+ */
+type SharePassword = string;
+
+/** @pattern ^[A-Za-z0-9_-]{1,128}$ */
+type PlanRequestId = string;
+
+/**
+ * @minLength 1
+ * @maxLength 256
+ */
+type SettingKey = string;
+
+/**
+ * @minLength 1
+ * @maxLength 256
+ */
+type StimBuildShort = string;
+
+/** @maxLength 2000 */
+type PluginSiblingPath = string;
+
+/**
+ * @asType integer
+ * @minimum 0
+ * @maximum 3
+ */
+type QuarterTurns = number;
+
+type DesktopSetupCapability = Extract<SetupCapability, 'build' | 'device-host'>;
+
+export type RequestId = Integer | string;
 
 /**
  * The first request on a connection, after the Noise handshake on a network connection or none on the local Unix
@@ -365,7 +525,15 @@ export interface HelloParams {
    * `runId` is the CLI invocation's id: letters, digits, `.`, `_`, `-`, at most 64. The server puts it on its log lines
    * for the connection. A CLI, daemon or server sends `peer`, Stim Mobile `phoneApi`, Stim Desktop `desktopApi`.
    */
-  client: { name: string; version: string; runId?: string; peer?: number; phoneApi?: number; desktopApi?: number };
+  client: {
+    name: string;
+    version: string;
+    /** @pattern ^[A-Za-z0-9._-]{1,64}$ */
+    runId?: string;
+    peer?: Integer;
+    phoneApi?: Integer;
+    desktopApi?: Integer;
+  };
   /**
    * Which of the key's own records this connection acts as: its `build`, `device-host`, `test` or `settings` approval.
    * Without it, the pairing in `devices.json`. It never widens what a record allows.
@@ -387,10 +555,10 @@ export interface HelloHost {
 
 export interface HelloResult {
   host: HelloHost;
-  protocol: number;
-  peer: number;
-  phoneApi: number;
-  desktopApi: number;
+  protocol: Integer;
+  peer: Integer;
+  phoneApi: Integer;
+  desktopApi: Integer;
   /**
    * The machine's name, this package's version, the version of the `stim` it runs, and the home directory of the
    * user it runs as, so clients can show paths under it as `~/...`.
@@ -402,7 +570,7 @@ export interface HelloResult {
     stim: string;
     home?: string;
     id?: string;
-    port?: number;
+    port?: Integer;
     channel?: 'latest' | 'next';
   };
   capabilities: Capability[];
@@ -416,8 +584,8 @@ export interface HelloResult {
 
 /** Per-connection nonce and HMAC-SHA256 proof under the parent's private key, with the `server:` domain. */
 export interface DesktopBootstrapChallenge {
-  nonce: string;
-  proof: string;
+  nonce: Base64UrlToken;
+  proof: Base64UrlToken;
 }
 
 export interface SubscribeResult {
@@ -439,11 +607,17 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 export const MAX_LOG_TAIL = 5000;
 
 export interface LogFilterBase {
+  /** @minItems 1 */
   sources?: LogSource[];
   level?: LogLevel;
-  slot?: string;
-  grep?: string;
+  slot?: SlotName;
+  grep?: GrepPattern;
   errors?: boolean;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @stimMaximum MAX_LOG_TAIL
+   */
   tail?: number;
 }
 
@@ -453,7 +627,7 @@ export interface WorkspaceLogFilter extends LogFilterBase {
 }
 
 export interface ArchiveLogFilter extends LogFilterBase {
-  archive: string;
+  archive: ArchiveId;
   workspace?: never;
 }
 
@@ -467,9 +641,10 @@ export type LogFilter = WorkspaceLogFilter | ArchiveLogFilter;
 /** Complete retained output on the private local Desktop connection; slot and time bounds are applied by Desktop. */
 export interface DesktopLogFilter {
   workspace: string;
+  /** @minItems 1 */
   sources?: LogSource[];
   level?: LogLevel;
-  grep?: string;
+  grep?: GrepPattern;
   errors?: boolean;
 }
 
@@ -492,13 +667,13 @@ export type StatsResult = Record<string, unknown>;
 export type SettingsResult = Record<string, unknown>;
 
 /** One settings mutation from the Desktop that started this server. Values use CLI text syntax. */
-export type DesktopSettingsWriteParams = { cwd: string; key: string; scope?: SettingScope } & (
+export type DesktopSettingsWriteParams = { cwd: PathText; key: SettingKey; scope?: SettingScope } & (
   | { action: 'set'; value: string }
   | { action: 'unset' }
 );
 
 /** One machine-layer settings mutation from another machine. Values use CLI text syntax. */
-export type SettingsWriteParams = { key: string } & ({ action: 'set'; value: string } | { action: 'unset' });
+export type SettingsWriteParams = { key: SettingKey } & ({ action: 'set'; value: string } | { action: 'unset' });
 
 /** A masked write result or the CLI's typed refusal; transport failures use the RPC error channel. */
 export type DesktopSettingsWriteResult = SettingWriteResult | { code: string; message: string; remedy: string | null };
@@ -510,7 +685,7 @@ export interface DesktopPlanRefusal {
 }
 
 export type DesktopReportTarget =
-  | { report: 'doctor'; cwd: string; platform?: 'ios' | 'android' }
+  | { report: 'doctor'; cwd: PathText; platform?: 'ios' | 'android' }
   | { report: 'gc' | 'gc-history' | 'builds' | 'remote' };
 
 /**
@@ -563,9 +738,9 @@ export interface FrameTargetBase {
   /** Requests a composed Duo image carrying the pose used to map its input. */
   duoFrame?: boolean;
   platform: Platform;
-  slot?: string;
-  fps?: number;
-  maxEdge?: number;
+  slot?: NonEmptyString;
+  fps?: FrameFps;
+  maxEdge?: FrameEdge;
   /** The codecs this client decodes. The server picks one when it can encode video; see {@link FramesSubscribeResult}. */
   video?: VideoCodec[];
   rate?: FramesSeekParams['rate'];
@@ -585,7 +760,7 @@ export interface WorkspaceFrameTarget extends FrameTargetBase {
 }
 
 export interface ArchiveFrameTarget extends FrameTargetBase {
-  archive: string;
+  archive: ArchiveId;
   workspace?: never;
   physical?: false;
   at: number;
@@ -647,7 +822,7 @@ export interface FramesLiveParams {
 
 export interface ReplayTargetBase {
   platform: ReloadPlatform;
-  slot?: string;
+  slot?: NonEmptyString;
 }
 
 export interface WorkspaceReplayTarget extends ReplayTargetBase {
@@ -656,7 +831,7 @@ export interface WorkspaceReplayTarget extends ReplayTargetBase {
 }
 
 export interface ArchiveReplayTarget extends ReplayTargetBase {
-  archive: string;
+  archive: ArchiveId;
   workspace?: never;
 }
 
@@ -705,7 +880,7 @@ export interface ReplayRange {
 
 /** A workspace path from the workspace list. */
 export interface WorkspaceRef {
-  workspace: string;
+  workspace: NonEmptyString;
 }
 
 /** The workspace list, all at once: every workspace's summary, the unprovisioned worktrees and the archives' summary. */
@@ -724,7 +899,7 @@ export interface WorkspacesSnapshot {
 export interface WorkspacesEvent {
   event: 'workspaces';
   subscription: string;
-  seq: number;
+  seq: NonNegativeInteger;
   snapshot?: WorkspacesSnapshot;
   workspaces?: KeyedDelta<WorkspaceSummary>;
   worktrees?: KeyedDelta<WorktreeRow>;
@@ -738,7 +913,7 @@ export interface WorkspacesEvent {
 export interface WorkspaceEvent {
   event: 'workspace';
   subscription: string;
-  seq: number;
+  seq: NonNegativeInteger;
   environment: EnvironmentState | null;
 }
 
@@ -746,7 +921,7 @@ export interface WorkspaceEvent {
 export interface MachineEvent {
   event: 'machine';
   subscription: string;
-  seq: number;
+  seq: NonNegativeInteger;
   machine: MachineView;
   usage?: UsageHistory;
   /** `grantedAt` of the device leases this server holds for phones; absent when it holds none. */
@@ -760,7 +935,12 @@ export interface BuildsHistoryResult {
 
 /** `before` is the `next` of the previous page; `limit` is at most {@link ARCHIVED_PAGE_LIMIT}. */
 export interface ArchivedListParams {
-  before?: string;
+  before?: NonEmptyString;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @stimMaximum ARCHIVED_PAGE_LIMIT
+   */
   limit?: number;
 }
 
@@ -775,7 +955,7 @@ export interface ArchivedListResult {
 
 /** An archived[].id from status; the original workspace is not required. */
 export interface ArchiveDetailParams {
-  archive: string;
+  archive: ArchiveId;
 }
 
 /** Live-shaped build history and closed recording spans for every retained archive device slot. */
@@ -804,10 +984,10 @@ export interface ReplayKeyframe {
   start: number;
   end: number;
   at: number;
-  width: number;
-  height: number;
+  width: Integer;
+  height: Integer;
   posture?: 'folded' | 'unfolded';
-  data: string;
+  data: Base64Data;
 }
 
 /** Turns `recording.enabled` on or off in the machine layer. Needs `control`. */
@@ -892,7 +1072,7 @@ export interface ActionResult {
 export interface ControlBeginParams {
   workspace: string;
   platform: ControlPlatform;
-  slot?: string;
+  slot?: NonEmptyString;
   physical?: boolean;
   takeOver?: boolean;
 }
@@ -907,7 +1087,8 @@ export interface ControlBeginParams {
 export interface ControlBeginResult {
   session: string;
   platform: Platform;
-  lease: { grantedAt: string | null; expiresAt: string } | null;
+  lease: { grantedAt: IsoDateTime | null; expiresAt: IsoDateTime } | null;
+  /** @uniqueItems true */
   postures: DevicePosture[];
   simulator?: SimulatorOptions;
 }
@@ -933,19 +1114,28 @@ export type TouchPhase = (typeof TOUCH_PHASES)[number];
 export interface InputTouchParamsBase {
   session: string;
   phase: TouchPhase;
-  x: number;
-  y: number;
+  x: UnitFraction;
+  y: UnitFraction;
 }
 
 export interface StandardInputTouchParams extends InputTouchParamsBase {
-  x2?: number;
-  y2?: number;
+  x2?: UnitFraction;
+  y2?: UnitFraction;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 3
+   */
   display?: number;
   duoRevision?: never;
 }
 
 export interface DuoInputTouchParams extends InputTouchParamsBase {
-  /** The revision of the composed Duo image actually displayed by the client. */
+  /**
+   * The revision of the composed Duo image actually displayed by the client.
+   * @format uuid
+   * @pattern ^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$
+   */
   duoRevision: string;
   x2?: never;
   y2?: never;
@@ -967,9 +1157,17 @@ export type InputTouchParams = StandardInputTouchParams | DuoInputTouchParams;
 /** Native macOS pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
 export interface InputScrollParams {
   session: string;
-  x: number;
-  y: number;
+  x: UnitFraction;
+  y: UnitFraction;
+  /**
+   * @minimum -1000
+   * @maximum 1000
+   */
   deltaX: number;
+  /**
+   * @minimum -1000
+   * @maximum 1000
+   */
   deltaY: number;
 }
 
@@ -1026,13 +1224,17 @@ export type KeyModifier = (typeof KEY_MODIFIERS)[number];
 /** Pins an owned macOS app window by id, or resumes following its front window with null. */
 export interface InputWindowParams {
   session: string;
-  window: number | null;
+  window: Uint32 | null;
 }
 
 /** A fixed native macOS key and optional modifiers, sent only to the captured owned app window. */
 export interface InputKeyParams {
   session: string;
   key: InputKey;
+  /**
+   * @stimMaxItems KEY_MODIFIERS.length
+   * @uniqueItems true
+   */
   modifiers?: KeyModifier[];
 }
 
@@ -1041,6 +1243,11 @@ export const MAX_INPUT_TEXT = 256;
 /** Printable ASCII, where `\n` presses Return, `\t` Tab and `\b` Delete. */
 export interface InputTextParams {
   session: string;
+  /**
+   * @minLength 1
+   * @stimMaxLength MAX_INPUT_TEXT
+   * @pattern ^[\x20-\x7e\n\t\b]+$
+   */
   text: string;
 }
 
@@ -1073,6 +1280,7 @@ export const MAX_CLIPBOARD_READ_BYTES = 65536;
  */
 export interface InputClipboardSetParams {
   session: string;
+  /** @stimMaxLength MAX_CLIPBOARD_BYTES */
   text: string;
   paste?: boolean;
 }
@@ -1120,7 +1328,7 @@ export interface InputPostureParams {
 export interface BuildPlanParams {
   workspace: string;
   platform: BuildRequestPlatform;
-  slot?: string;
+  slot?: SlotName;
 }
 
 /** `stim ios|android --plan --json`. It builds, boots and installs nothing, and writes no Stim state. */
@@ -1133,12 +1341,15 @@ export const BUILD_RUBY_VERSION_PATTERN = '^(?!\\.{1,2}$)[^/\\\\\\u0000\\r\\n]+$
 
 /** Asks a remote machine what it can build, how busy it is, and how warm its copy of `repo` is. */
 export interface BuildOfferParams {
-  repo: string;
+  repo: BuildRepo;
   /** sha256 of the repository's lockfile, compared with the one the machine last installed from. */
-  lockfile?: string;
+  lockfile?: Sha256Hex;
   /** The dependency installation to compare with the lockfile, supported by `build-dependency-cache`. */
   dependencies?: { project: string; packageName: string | null };
-  /** The project's normalized .ruby-version; absent uses the worker's default Ruby. */
+  /**
+   * The project's normalized .ruby-version; absent uses the worker's default Ruby.
+   * @stimPattern BUILD_RUBY_VERSION_PATTERN
+   */
   rubyVersion?: string;
   native?: 'xcode' | 'gradle';
   artifact?: BuildArtifactIdentity;
@@ -1158,7 +1369,7 @@ export interface BuildOfferParams {
  */
 export interface BuildWarmth {
   platform: 'ios' | 'android' | 'macos';
-  project: string;
+  project: WarmthProjectId;
 }
 
 /**
@@ -1167,20 +1378,33 @@ export interface BuildWarmth {
  * for a plugin installed from npm; a build machine refuses a plugin build without it.
  */
 export interface BuildPluginPins {
+  /** @pattern ^[a-z][a-z0-9-]{0,39}$ */
   id: string;
+  /**
+   * @minLength 1
+   * @maxLength 214
+   */
   package: string;
+  /**
+   * @minLength 1
+   * @maxLength 100
+   */
   version: string;
+  /**
+   * @minLength 1
+   * @maxLength 1000
+   */
   integrity?: string;
   pins: Record<string, unknown>;
 }
 
 export interface BuildStimBuildIdentity {
-  stimBuild: string;
+  stimBuild: NonEmptyString;
   compat?: never;
 }
 
 export interface BuildCompatIdentity {
-  compat: number;
+  compat: PositiveInteger;
   stimBuild?: never;
 }
 
@@ -1191,31 +1415,35 @@ export type BuildStimIdentity = BuildStimBuildIdentity | BuildCompatIdentity;
 
 export interface BuildReactNativeArtifactQueryBase {
   project: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   fingerprint: string;
   isExpo: boolean;
 }
 
 export interface BuildReactNativeIosToolchainFields {
-  arch: string;
-  xcode: string;
-  simulatorSdk: string;
-  cocoapods: string;
-  jdk?: string;
+  arch: NonEmptyString;
+  xcode: NonEmptyString;
+  simulatorSdk: NonEmptyString;
+  cocoapods: NonEmptyString;
+  jdk?: NonEmptyString;
 }
 
 export interface BuildReactNativeAndroidToolchainFields {
-  jdk: string;
-  arch?: string;
-  xcode?: string;
-  simulatorSdk?: string;
-  cocoapods?: string;
+  jdk: NonEmptyString;
+  arch?: NonEmptyString;
+  xcode?: NonEmptyString;
+  simulatorSdk?: NonEmptyString;
+  cocoapods?: NonEmptyString;
 }
 
 export interface BuildReactNativeIosOptions {
-  runtime: string;
-  configuration: string;
+  runtime: NonEmptyString;
+  configuration: NonEmptyString;
   scheme: string | null;
-  projectPath: string;
+  projectPath: NonEmptyString;
   optimizations: { compilationCache: boolean; swiftCompilationCache: boolean | null; prefixMapping: boolean };
 }
 
@@ -1240,36 +1468,42 @@ export type BuildReactNativeArtifactQuery = BuildReactNativeIosArtifactQuery | B
 export interface BuildGradleArtifactQuery {
   project: string;
   /** The exact JDK major to revalidate, sent only with native-gradle-peer-jdk. */
-  jdk?: string;
-  sourceDigest: string;
+  jdk?: BuildJdkMajor;
+  sourceDigest: Sha256Hex;
   inputs: GradleOffloadInputs;
-  android: BuildAndroidOptions & { variant: string };
+  android: Omit<BuildAndroidOptions, 'variant'> & { variant: NonEmptyString };
 }
 
 export interface BuildSwiftpmArtifactQueryBase {
   project: string;
-  sourceDigest: string;
+  sourceDigest: Sha256Hex;
   inputs: {
     complete: true;
-    ignored: string[];
-    outputs: string[];
-    localFiles: string[];
-    environment: string[];
+    /** @maxItems 1000 */
+    ignored: NonEmptyString[];
+    /** @maxItems 1000 */
+    outputs: NonEmptyString[];
+    /** @maxItems 1000 */
+    localFiles: PathText[];
+    /** @maxItems 1000 */
+    environment: SwiftpmEnvVar[];
   };
   build: {
-    product: string;
-    infoPlist: string;
+    product: SwiftpmProduct;
+    infoPlist: NonEmptyString;
+    /** @maxProperties 256 */
     resources: Record<string, string>;
-    assetCatalog: string | null;
+    assetCatalog: NonEmptyString | null;
   };
 }
 
 /** A complete SwiftPM source transfer and repeatable build with exactly one of `stimBuild` or `compat`; private input values stay on the worker. */
-export type BuildSwiftpmArtifactQuery = BuildSwiftpmArtifactQueryBase & BuildStimIdentity;
+export type BuildSwiftpmArtifactQuery = BuildSwiftpmArtifactQueryBase &
+  ({ stimBuild: StimBuildShort; compat?: never } | BuildCompatIdentity);
 
 /** Requests a cached build artifact by identity and optional platform-specific artifact query. */
 export interface BuildCachedArtifactParams {
-  repo: string;
+  repo: BuildRepo;
   artifact: BuildArtifactIdentity;
   gradleArtifact?: BuildGradleArtifactQuery;
   reactNativeArtifact?: BuildReactNativeArtifactQuery;
@@ -1278,7 +1512,15 @@ export interface BuildCachedArtifactParams {
 
 /** A native artifact identity whose key includes its complete inputs, target and toolchain. */
 export interface BuildArtifactIdentity {
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
   fingerprint: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   */
   cacheKey: string;
 }
 
@@ -1366,10 +1608,10 @@ export interface BuildOfferResult {
 
 /** One file of the client's checkout. A `link` blob holds the symlink's target. */
 export interface BuildFile {
-  path: string;
+  path: NonEmptyString;
   kind: 'file' | 'exec' | 'link' | 'directory';
-  size: number;
-  sha256: string;
+  size: NonNegativeInteger;
+  sha256: Sha256Hex;
 }
 
 /**
@@ -1377,7 +1619,7 @@ export interface BuildFile {
  * `done`; the next `build.sync` after that starts a new manifest.
  */
 export interface BuildSyncParams {
-  repo: string;
+  repo: BuildRepo;
   files: BuildFile[];
   done: boolean;
 }
@@ -1405,21 +1647,21 @@ export interface BuildAndroidOptions {
 }
 
 export interface BuildFingerprintSource {
-  id: string;
+  id: ShortText;
   kind: 'file' | 'package' | 'config' | 'autolinking' | 'manifest' | 'env';
-  hash: string;
+  hash: Sha256Hex;
 }
 
 export interface GradleOffloadInputs {
   complete: true;
-  ignored: string[];
-  outputs: string[];
+  ignored: NonEmptyString[];
+  outputs: NonEmptyString[];
 }
 
 export interface BuildStartNativeXcode {
   provider: 'xcode';
-  sourceDigest: string;
-  cacheKey: string;
+  sourceDigest: Sha256Hex;
+  cacheKey: NonEmptyString;
   arch: 'arm64' | 'x86_64' | null;
   /** The non-file parameters of the client's artifact identity, so the machine can name what differs. */
   parameters: Record<string, unknown>;
@@ -1427,46 +1669,77 @@ export interface BuildStartNativeXcode {
 
 export interface BuildStartNativeGradle {
   provider: 'gradle';
-  sourceDigest: string;
+  sourceDigest: Sha256Hex;
   inputs: GradleOffloadInputs;
   cache?: { read: boolean; write: boolean; remote: boolean };
 }
 
 export interface BuildStartMacosOptions {
-  product: string;
-  infoPlist: string;
+  product: SwiftpmProduct;
+  infoPlist: NonEmptyString;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$ */
   bundleId: string;
+  /** @maxProperties 256 */
   resources?: Record<string, string>;
-  assetCatalog?: string | null;
+  assetCatalog?: NonEmptyString | null;
   artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
 }
 
 export interface BuildStartParamsBase {
-  repo: string;
+  repo: BuildRepo;
   project: string;
   /** The client's project id (`BuildWarmth.project`); a successful build records it for later offers. */
-  warmthProject?: string;
+  warmthProject?: WarmthProjectId;
   iosProjectPath?: string | null;
-  /** The id and hash of each source of `fingerprint`, so the machine can name the sources its fingerprint differs in. */
+  /**
+   * The id and hash of each source of `fingerprint`, so the machine can name the sources its fingerprint differs in.
+   * @maxItems 20000
+   */
   fingerprintSources?: BuildFingerprintSource[];
-  fingerprintSchema?: number;
-  fingerprintEnv?: { set: Record<string, string | { path: string }>; absent: string[] };
+  fingerprintSchema?: PositiveInteger;
+  fingerprintEnv?: {
+    /** @maxProperties 20000 */
+    set: Record<string, string | { path: ShortText }>;
+    /** @maxItems 20000 */
+    absent: ShortText[];
+  };
   fingerprintNative?: 'tracked' | 'generated';
   fingerprintLayout?: { projectPath: string | null; gradleRoot: string | null; module: string | null };
-  fingerprintRuntime?: { node: string; evaluator: string; packages: Record<string, string | null> };
-  /** The client's `cache.fingerprintInputs`, relative to `project`; required when `fingerprintSources` holds their row. */
-  fingerprintInputs?: string[];
+  fingerprintRuntime?: {
+    /** @pattern ^[0-9]+\.[0-9]+$ */
+    node: string;
+    evaluator: Sha256Hex;
+    /** @maxProperties 16 */
+    packages: Record<string, string | null>;
+  };
+  /**
+   * The client's `cache.fingerprintInputs`, relative to `project`; required when `fingerprintSources` holds their row.
+   * @maxItems 20000
+   */
+  fingerprintInputs?: ShortText[];
   /**
    * Per pod, the podspec whose `Podfile.lock` checksum the client's fingerprint neutralized, with each checkout path
    * replaced by `<stim-checkout>`, and the paths those placeholders replaced, in order.
+   * @maxProperties 1000
+   * @stimPropertyNamesPattern ^[\w.+-]{1,256}$
    */
-  fingerprintPodspecs?: Record<string, { neutral: string; paths: string[] }>;
+  fingerprintPodspecs?: Record<
+    string,
+    {
+      neutral: string;
+      /**
+       * @minItems 1
+       * @maxItems 1000
+       */
+      paths: ShortText[];
+    }
+  >;
   android?: BuildAndroidOptions | null;
-  stimBuild: string;
+  stimBuild: NonEmptyString;
   /** The client's Stim build compatibility version, compared instead of `stimBuild` by a machine that reports one. */
-  compat?: number;
+  compat?: PositiveInteger;
   /** The JDK major the client's Android build ran on; the machine builds on a JDK of that major. */
-  jdk?: string;
+  jdk?: BuildJdkMajor;
   cacheArtifact?: boolean;
   /**
    * The client has no Xcode and left pod install to the machine. When the machine's fingerprint after pod install
@@ -1487,7 +1760,11 @@ export interface BuildStartParamsBase {
    */
   plugin?: BuildPluginPins & {
     payload: Record<string, unknown>;
-    checkout: { name: string; sibling: string | null };
+    checkout: {
+      /** @pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ */
+      name: string;
+      sibling: PluginSiblingPath | null;
+    };
     /** The simulator artifact architecture the plugin builds for; the build gets the request's scheme and configuration with it. */
     arch?: 'arm64' | 'x86_64' | 'all';
   };
@@ -1496,7 +1773,7 @@ export interface BuildStartParamsBase {
 export interface BuildStartMobileRequiredFields {
   configuration: string | null;
   scheme: string | null;
-  runtime: string | null;
+  runtime: NonEmptyString | null;
   packageName: string | null;
   isExpo: boolean;
   optimizations: Record<string, unknown> | null;
@@ -1506,11 +1783,11 @@ export interface BuildStartMobileRequiredFields {
 export interface BuildStartMacosParams extends BuildStartParamsBase {
   platform: 'macos';
   macos: BuildStartMacosOptions;
-  fingerprint: string;
+  fingerprint: NonEmptyString;
   native?: BuildStartNativeXcode;
   configuration?: string | null;
   scheme?: string | null;
-  runtime?: string | null;
+  runtime?: NonEmptyString | null;
   packageName?: string | null;
   isExpo?: boolean;
   optimizations?: Record<string, unknown> | null;
@@ -1518,7 +1795,7 @@ export interface BuildStartMacosParams extends BuildStartParamsBase {
 
 export interface BuildStartMobileParams extends BuildStartParamsBase, BuildStartMobileRequiredFields {
   platform: 'ios' | 'android';
-  fingerprint: string;
+  fingerprint: NonEmptyString;
   native?: BuildStartNativeXcode;
 }
 
@@ -1550,8 +1827,13 @@ export interface TestOfferResult {
  * `extra` the words passed to that script. The worker sizes the runner's workers to itself, as `stim test` does here.
  */
 export interface TestStartParams {
-  repo: string;
+  repo: BuildRepo;
+  /**
+   * @maxLength 1024
+   * @pattern ^(?:|(?![.]{1,2}(?:/|$))(?![.][gG][iI][tT](?:/|$))[^/\u0000]+(?:/(?![.]{1,2}(?:/|$))(?![.][gG][iI][tT](?:/|$))[^/\u0000]+)*)$
+   */
   dir: string;
+  /** @minItems 1 */
   argv: string[];
   script: string | null;
   manager: 'pnpm' | 'yarn' | 'bun' | 'npm';
@@ -1574,7 +1856,7 @@ export interface TestOutputEvent {
 export interface TestExitEvent {
   event: 'test.exit';
   job: string;
-  code: number | null;
+  code: Integer | null;
   signal: string | null;
   started: boolean;
   error?: { code: string; message: string };
@@ -1633,13 +1915,13 @@ export interface MachineUsage {
    * be read.
    */
   memory: { totalBytes: number; usedBytes: number | null; pressure: MemoryPressure | null };
-  load: { avg1: number; avg5: number; avg15: number; cpus: number };
+  load: { avg1: number; avg5: number; avg15: number; cpus: Integer };
   /**
    * `usage` is the machine's overall CPU busy fraction (0..1), from the tick delta between this call and the
    * previous one. Null on the first call of a server process, since there is no previous sample yet.
    */
-  cpu: { usage: number | null; cores: number };
-  sampledAt: string;
+  cpu: { usage: number | null; cores: Integer };
+  sampledAt: IsoDateTime;
 }
 
 /**
@@ -1648,7 +1930,7 @@ export interface MachineUsage {
  * startup volume, `/`. A field is null when it could not be read.
  */
 export interface UsageSample {
-  at: number;
+  at: Integer;
   cpu: number | null;
   memoryUsedBytes: number | null;
   memoryPressure: 0 | 1 | 2 | null;
@@ -1661,7 +1943,7 @@ export interface MachineHistoryParams {
 }
 
 export interface MachineHistory {
-  intervalMs: number;
+  intervalMs: Integer;
   samples: UsageSample[];
 }
 
@@ -1696,10 +1978,10 @@ export interface MachineDetails {
 export interface BuildClientSummary {
   id: string;
   name: string;
-  builds: number;
-  failed: number;
-  buildMs: number;
-  today: { builds: number; failed: number; buildMs: number };
+  builds: Integer;
+  failed: Integer;
+  buildMs: Integer;
+  today: { builds: Integer; failed: Integer; buildMs: Integer };
   lastAt: string;
 }
 
@@ -1771,8 +2053,22 @@ export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
  * midnight. A problem that still holds when they end is pushed then; events during them are not.
  */
 export interface QuietHours {
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 1439
+   */
   start: number;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 1439
+   */
   end: number;
+  /**
+   * @minLength 1
+   * @maxLength 64
+   */
   timeZone: string;
 }
 
@@ -1795,11 +2091,25 @@ export interface DeviceRenameResult {
  * is silent. An older server ignores `levels`. `agentOnly` is accepted from older phones and ignored.
  */
 export interface PushRegisterParams {
+  /** @stimPattern PUSH_TOKEN_PATTERN */
   token: string;
+  /**
+   * @minItems 1
+   * @uniqueItems true
+   */
   events: PushEvent[];
   levels?: Partial<Record<PushEvent, NotificationLevel>>;
   agentOnly?: boolean;
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
   ref: string;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 240
+   */
   stuckMinutes?: number;
   quietHours?: QuietHours;
 }
@@ -1824,8 +2134,8 @@ export type NotificationTarget =
  * `quiet-hours` when those that do were in quiet hours; a problem that still held when they ended was pushed then.
  */
 export interface NotificationEntry {
-  seq: number;
-  at: string;
+  seq: PositiveInteger;
+  at: IsoDateTime;
   id: string;
   category: PushEvent;
   title: string;
@@ -1838,7 +2148,7 @@ export interface NotificationEntry {
 
 /** Returns only the entries after `since`, a `cursor` an earlier list returned. */
 export interface NotificationsListParams {
-  since?: number;
+  since?: NonNegativeInteger;
 }
 
 /**
@@ -1847,7 +2157,7 @@ export interface NotificationsListParams {
  */
 export interface NotificationsListResult {
   log: string;
-  cursor: number;
+  cursor: Integer;
   notifications: NotificationEntry[];
 }
 
@@ -1886,15 +2196,29 @@ export type OffloadJobKind = (typeof OFFLOAD_JOB_KINDS)[number];
  * `server.acceptClientBuilds` is true: it answers `{upload}`, takes the bytes as binary messages, and the client then
  * calls `job.start` again with `upload`. `attach` takes over a job whose connection dropped.
  */
+interface JobStartPackage {
+  /** @pattern ^[A-Za-z0-9._-]{1,200}\.tgz$ */
+  name: string;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 268435456
+   */
+  size: number;
+  sha256: Sha256Hex;
+}
+
 export type JobStartParams =
   | {
       kind: OffloadJobKind;
+      /** @pattern ^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$ */
       stim: string;
+      /** @stimPattern STIM_BUILD_ID_PATTERN */
       build: string;
-      repo: string;
+      repo: BuildRepo;
       wait?: boolean;
       pack?: boolean;
-      package?: EngineUpdatePackage;
+      package?: JobStartPackage;
       upload?: string;
     }
   | { attach: string };
@@ -1906,20 +2230,37 @@ export type JobStartResult = { job: string } | { upload: string };
  * `dropped` once the area is out of use and its deletion has started; otherwise `kept` names why the area stays, and
  * neither is set when the caller has no area of that name here.
  */
-export type BuildAreaDropResult = { dropped: true } | { dropped: false; kept?: string };
+export type BuildAreaDropResult = { dropped: true; kept?: never } | { dropped: false; kept?: string };
 
 /** A `.tgz` package of a client-supplied Stim build: its file name, size in bytes and sha256. */
 export interface EngineUpdatePackage {
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.tgz$ */
   name: string;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 67108864
+   */
   size: number;
-  sha256: string;
+  sha256: Sha256Hex;
 }
 
 /**
  * What `engine.update` installs: an exact stim `version` from the public npm registry, or the
  * `packages` of a client's own build, which the machine takes only while its `server.acceptClientBuilds` is true.
  */
-export type EngineUpdateParams = { version: string } | { packages: EngineUpdatePackage[] };
+export type EngineUpdateParams =
+  | {
+      /** @pattern ^\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$ */
+      version: string;
+    }
+  | {
+      /**
+       * @minItems 1
+       * @maxItems 8
+       */
+      packages: EngineUpdatePackage[];
+    };
 
 /**
  * An update this server runs. `uploading` waits for the rest of the packages; `installing` runs
@@ -1932,7 +2273,7 @@ export interface EngineUpdateProgress {
   target: string;
   state: 'uploading' | 'installing';
   startedAt: string;
-  missing: { name: string; offset: number }[];
+  missing: { name: string; offset: NonNegativeInteger }[];
   log: string[];
 }
 
@@ -1963,7 +2304,7 @@ export interface EngineUpdateStatus {
 export interface MachineUpdateStatus {
   remote: EngineUpdateStatus | null;
   unreachable: string | null;
-  upload: { sent: number; total: number; error: string | null } | null;
+  upload: { sent: NonNegativeInteger; total: NonNegativeInteger; error: string | null } | null;
 }
 
 export interface HostedSessionRow {
@@ -1976,6 +2317,15 @@ export interface HostedSessionRow {
   parked: boolean;
   since: string;
   workspace: string;
+}
+
+export interface HostedSessionsResult {
+  sessions: HostedSessionRow[];
+}
+
+export interface HostedSessionStopResult {
+  id: string;
+  state: 'stopping' | 'stopped';
 }
 
 /** A web share, as `share.list` lists it; never its URL token or password. */
@@ -1997,22 +2347,35 @@ export interface WebShareRow {
 }
 
 export interface WebShareStartParams {
-  workspace: string;
+  workspace: NonEmptyString;
   platform: 'ios' | 'android';
-  slot?: string;
+  slot?: SlotName;
   physical?: boolean;
   control?: boolean;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 480
+   */
   expiresMinutes?: number;
   /** The URL token to register instead of a generated one, as `stim share --reuse` restarts a stopped share. */
-  token?: string;
-  /** The share's exact expiry (an ISO time within the next 480 minutes) instead of `expiresMinutes`. */
+  token?: Base64UrlToken;
+  /**
+   * The share's exact expiry (an ISO time within the next 480 minutes) instead of `expiresMinutes`.
+   * @minLength 20
+   * @maxLength 40
+   */
   expiresAt?: string;
   /** 8 to 128 characters; never sent back. Without it, and without `passwordless`, the server generates one. */
-  password?: string;
+  password?: SharePassword;
   passwordless?: boolean;
   /** A second, view-only password next to the control one; only with `control` and a password. Never sent back. */
-  view?: { password?: string };
-  /** The link path, `/s/<slug>/`, in place of the random token; {@link SHARE_SLUG_PATTERN}, never with `passwordless`. */
+  view?: { password?: SharePassword };
+  /**
+   * The link path, `/s/<slug>/`, in place of the random token; {@link SHARE_SLUG_PATTERN}, never with `passwordless`.
+   * @stimPattern SHARE_SLUG_PATTERN
+   * @stimNotEnum RESERVED_SHARE_SLUGS
+   */
   slug?: string;
 }
 
@@ -2029,7 +2392,7 @@ export interface Methods {
     };
   };
   'share.stop': {
-    params: { workspace: string; id?: string; slot?: string };
+    params: { workspace: NonEmptyString; id?: NonEmptyString; slot?: SlotName };
     result: { stopped: WebShareRow[] };
   };
   'share.list': {
@@ -2038,19 +2401,34 @@ export interface Methods {
     result: { shares: WebShareRow[]; starting?: number };
   };
   'presence.publish': { params: PresencePublishParams; result: Record<string, never> };
-  'device-host.sessions': { params?: Record<string, never>; result: { sessions: HostedSessionRow[] } };
-  'device-host.sessions.stop': { params: { session: string }; result: { id: string; state: 'stopping' | 'stopped' } };
-  'machines.update.start': { params: { machine: string }; result: EngineUpdateProgress };
-  'machines.update.status': { params: { machine: string }; result: MachineUpdateStatus };
+  'device-host.sessions': { params?: Record<string, never>; result: HostedSessionsResult };
+  'device-host.sessions.stop': { params: { session: string }; result: HostedSessionStopResult };
+  'machines.update.start': { params: { machine: NonEmptyString }; result: EngineUpdateProgress };
+  'machines.update.status': { params: { machine: NonEmptyString }; result: MachineUpdateStatus };
   'engine.update.status': { params?: Record<string, never>; result: EngineUpdateStatus };
   'engine.update': { params: EngineUpdateParams; result: EngineUpdateProgress };
   'engine.update.chunk': {
-    params: { id: string; name: string; offset: number; data: string };
+    params: {
+      id: string;
+      name: string;
+      offset: NonNegativeInteger;
+      /** @maxLength 32768 */
+      data: string;
+    };
     result: EngineUpdateProgress;
   };
-  'workspace.files': { params: { workspace: string; group: 'changed' | 'untracked' }; result: WorkspaceFiles };
-  'workspace.diff': { params: { workspace: string; path: string }; result: WorkspaceDiff };
-  'device-host.runtime.install': { params: { runtime: string }; result: { ok: true } };
+  'workspace.files': { params: { workspace: PathText; group: 'changed' | 'untracked' }; result: WorkspaceFiles };
+  'workspace.diff': { params: { workspace: PathText; path: PathText }; result: WorkspaceDiff };
+  'device-host.runtime.install': {
+    params: {
+      /**
+       * @maxLength 64
+       * @pattern ^(iOS )?[0-9]+[.][0-9]+([.][0-9]+)?$
+       */
+      runtime: string;
+    };
+    result: { ok: true };
+  };
   'device-host.offer': { params: HostedDeviceOfferRequest; result: HostedDeviceOffer };
   'route.setup': { params?: Record<string, never>; result: ServeRoute };
   'device-host.reserve': { params: HostedDeviceRequest; result: HostedDeviceSession };
@@ -2058,15 +2436,25 @@ export interface Methods {
   'device-host.stop': { params: { session: string }; result: HostedDeviceSession };
   'device-host.app.offer': {
     params: HostedAppOffer;
-    result: { delivery: HostedAppDelivery; missing: { sha256: string; size: number; offset: number }[] };
+    result: {
+      delivery: HostedAppDelivery;
+      missing: { sha256: Sha256Hex; size: NonNegativeInteger; offset: NonNegativeInteger }[];
+    };
   };
   'device-host.app.chunk': {
-    params: { session: string; attempt: string; sha256: string; offset: number; data: string };
-    result: { offset: number };
+    params: {
+      session: string;
+      attempt: string;
+      sha256: Sha256Hex;
+      offset: NonNegativeInteger;
+      /** @maxLength 43692 */
+      data: string;
+    };
+    result: { offset: NonNegativeInteger };
   };
   'device-host.app.handoff': {
-    params: { session: string; attempt: string; build: { handoff: string; sha256: string } };
-    result: { files: number; bytes: number };
+    params: { session: string; attempt: string; build: { handoff: Sha256Hex; sha256: Sha256Hex } };
+    result: { files: NonNegativeInteger; bytes: NonNegativeInteger };
   };
   'device-host.app.launch': { params: { session: string; attempt: string }; result: HostedAppLaunch };
   'device-host.app.attach': { params: { session: string; attempt: string }; result: HostedAppLaunch };
@@ -2076,111 +2464,152 @@ export interface Methods {
   };
   'device-host.logs.query': { params: { session: string; cursor?: HostedLogsCursor }; result: HostedLogsPage };
   'device-host.metro.open': {
-    params: { session: string; clientMetroPort?: number };
-    result: { port: number };
+    params: { session: string; clientMetroPort?: TcpPort };
+    result: { port: TcpPort };
   };
-  'device-host.metro.ports': { params: { ports: number[] }; result: { busy: number[] } };
+  'device-host.metro.ports': {
+    params: {
+      /** @maxItems 256 */
+      ports: TcpPort[];
+    };
+    result: { busy: number[] };
+  };
   'device-host.metro.close': { params: { session: string }; result: { port: null } };
-  'device-host.metro.link': { params: { session: string; port?: number }; result: Record<string, never> };
+  'device-host.metro.link': { params: { session: string; port?: TcpPort }; result: Record<string, never> };
   'device-host.reverse.set': {
-    params: { session: string; ports: number[] };
+    params: {
+      session: string;
+      /** @stimMaxItems MAX_REVERSE_PORTS */
+      ports: TcpPort[];
+    };
     result: { ports: { port: number; workerPort: number }[] };
   };
   'device-host.agent.link': { params: { session: string }; result: Record<string, never> };
   'device-host.frames.subscribe': {
-    params: { session: string; fps?: number; maxEdge?: number; video?: string[] };
+    params: { session: string; fps?: FrameFps; maxEdge?: FrameEdge; video?: string[]; deviceFrame?: boolean };
     result: FramesSubscribeResult;
   };
-  'device-host.frames.keyframe': Methods['frames.keyframe'];
-  'device-host.frames.congested': Methods['frames.keyframe'];
+  'device-host.frames.keyframe': { params: KeyframeParams; result: Record<string, never> };
+  'device-host.frames.congested': { params: KeyframeParams; result: Record<string, never> };
   'device-host.presence.subscribe': { params: { session: string }; result: { subscription: string } };
-  'device-host.unsubscribe': Methods['unsubscribe'];
+  'device-host.unsubscribe': { params: UnsubscribeParams; result: Record<string, never> };
   'device-host.control.begin': { params: { session: string; takeOver?: boolean }; result: ControlBeginResult };
-  'device-host.control.end': Methods['control.end'];
-  'device-host.input.touch': Methods['input.touch'];
-  'device-host.input.text': Methods['input.text'];
-  'device-host.input.scroll': Methods['input.scroll'];
-  'device-host.input.key': Methods['input.key'];
-  'device-host.input.button': Methods['input.button'];
-  'device-host.input.rotate': Methods['input.rotate'];
-  'device-host.input.posture': Methods['input.posture'];
-  'device-host.input.window': Methods['input.window'];
-  'device-host.input.clipboard.set': Methods['input.clipboard.set'];
-  'device-host.input.clipboard.get': Methods['input.clipboard.get'];
+  'device-host.control.end': { params: ControlEndParams; result: Record<string, never> };
+  'device-host.input.touch': { params: InputTouchParams; result: Record<string, never> };
+  'device-host.input.text': { params: InputTextParams; result: Record<string, never> };
+  'device-host.input.scroll': { params: InputScrollParams; result: Record<string, never> };
+  'device-host.input.key': { params: InputKeyParams; result: Record<string, never> };
+  'device-host.input.button': { params: InputButtonParams; result: Record<string, never> };
+  'device-host.input.rotate': { params: InputRotateParams; result: Record<string, never> };
+  'device-host.input.posture': { params: InputPostureParams; result: Record<string, never> };
+  'device-host.input.window': { params: InputWindowParams; result: Record<string, never> };
+  'device-host.input.clipboard.set': { params: InputClipboardSetParams; result: InputClipboardSetResult };
+  'device-host.input.clipboard.get': { params: InputClipboardGetParams; result: InputClipboardGetResult };
   hello: { params: HelloParams; result: HelloResult };
-  'desktop.authenticate': { params: { proof: string }; result: { authorized: true } };
+  'desktop.authenticate': { params: { proof: Base64UrlToken }; result: { authorized: true } };
   'desktop.reports.get': { params: DesktopReportTarget; result: DesktopReportSnapshot };
   'desktop.reports.subscribe': { params: DesktopReportTarget; result: SubscribeResult };
   'desktop.reports.invalidate': { params?: Record<string, never> | DesktopReportTarget; result: Record<string, never> };
-  'desktop.settings.get': { params: { cwd: string }; result: SettingsResult };
+  'desktop.settings.get': { params: { cwd: PathText }; result: SettingsResult };
   'desktop.settings.schema': { params?: Record<string, never>; result: Record<string, unknown> };
   'desktop.settings.write': { params: DesktopSettingsWriteParams; result: DesktopSettingsWriteResult };
   'desktop.logs.subscribe': { params: DesktopLogFilter; result: SubscribeResult };
   'desktop.doctor.run': {
-    params: { cwd: string; platform?: 'ios' | 'android' };
+    params: { cwd: PathText; platform?: 'ios' | 'android' };
     result: Record<string, unknown>;
   };
   'desktop.remedy.subscribe': {
-    params: { cwd: string } & (
+    params: { cwd: PathText } & (
       | { action: 'doctor-fix'; platform?: 'ios' | 'android' }
-      | { action: 'device-unlock'; platform?: 'ios' | 'android'; slot?: string }
-      | { action: 'device-tool'; request: DeviceToolRequest; slot?: string }
+      | { action: 'device-unlock'; platform?: 'ios' | 'android'; slot?: SafeSlotName }
+      | { action: 'device-tool'; request: DeviceToolRequest; slot?: SafeSlotName }
     );
     result: SubscribeResult;
   };
-  'desktop.machine-access.subscribe': { params: { cwd: string; ticket?: string }; result: SubscribeResult };
-  'desktop.stop.subscribe': { params: { cwd: string; slot?: string }; result: SubscribeResult };
-  'desktop.reload.subscribe': { params: { cwd: string; platform?: ReloadPlatform }; result: SubscribeResult };
+  'desktop.machine-access.subscribe': { params: { cwd: PathText; ticket?: Base64UrlToken }; result: SubscribeResult };
+  'desktop.stop.subscribe': { params: { cwd: PathText; slot?: SafeSlotName }; result: SubscribeResult };
+  'desktop.reload.subscribe': { params: { cwd: PathText; platform?: ReloadPlatform }; result: SubscribeResult };
   'desktop.start.subscribe': {
-    params: { cwd: string; remote?: boolean; resetCache?: boolean; waitSeconds?: number };
+    params: {
+      cwd: PathText;
+      remote?: boolean;
+      resetCache?: boolean;
+      /**
+       * @asType integer
+       * @minimum 1
+       * @maximum 9007199254740991
+       */
+      waitSeconds?: number;
+    };
     result: SubscribeResult;
   };
   'desktop.run.subscribe': {
-    params: { cwd: string; options: PlatformRunOptions };
+    params: { cwd: PathText; options: PlatformRunOptions };
     result: SubscribeResult;
   };
   'desktop.plan.get': {
-    params: { cwd: string; request?: string } & (
-      | { platform: 'ios' | 'android'; slot?: string }
+    params: { cwd: PathText; request?: PlanRequestId } & (
+      | { platform: 'ios' | 'android'; slot?: SlotName }
       | { platform: 'macos' }
     );
     result: BuildPlanPayload | MacosBuildPlanPayload | DesktopPlanRefusal;
   };
-  'desktop.plan.cancel': { params: { request: string }; result: { cancelled: boolean; refusal?: DesktopPlanRefusal } };
+  'desktop.plan.cancel': {
+    params: { request: PlanRequestId };
+    result: { cancelled: boolean; refusal?: DesktopPlanRefusal };
+  };
   'desktop.setup.subscribe': {
-    params: { ticket: string; expires: string; capabilities: SetupCapability[] };
+    params: {
+      ticket: Base64UrlToken;
+      /**
+       * @minLength 1
+       * @maxLength 64
+       */
+      expires: string;
+      /**
+       * @minItems 1
+       * @maxItems 2
+       * @uniqueItems true
+       */
+      capabilities: DesktopSetupCapability[];
+    };
     result: SubscribeResult;
   };
   'desktop.setup.answer': {
     params:
-      | { journal: string; answer: 'approve' | 'refuse'; capability: SetupCapability }
-      | { journal: string; answer: 'skip'; permission: 'screenRecording' | 'deviceControl' };
+      | { journal: Sha256Hex; answer: 'approve' | 'refuse'; capability: DesktopSetupCapability }
+      | { journal: Sha256Hex; answer: 'skip'; permission: 'screenRecording' | 'deviceControl' };
     result: Record<string, never>;
   };
   'desktop.build.subscribe': {
-    params: { cwd: string; options: PlatformBuildOptions };
+    params: { cwd: PathText; options: PlatformBuildOptions };
     result: SubscribeResult;
   };
   'desktop.gc.subscribe': {
-    params: { cwd: string; dryRun: boolean; pressure?: 'normal' | 'high' | 'critical' };
+    params: { cwd: PathText; dryRun: boolean; pressure?: 'normal' | 'high' | 'critical' };
     result: SubscribeResult;
   };
   'desktop.gc.item.subscribe': {
     params: {
-      cwd: string;
+      cwd: PathText;
       item:
-        | { kind: 'cache'; dir: string }
-        | { kind: 'archive'; id: string; part?: 'logs' | 'recordings' | 'agentActions' }
+        | { kind: 'cache'; dir: PathText }
+        | {
+            kind: 'archive';
+            /** @pattern ^[\w.-]{1,200}$ */
+            id: string;
+            part?: 'logs' | 'recordings' | 'agentActions';
+          }
         | { kind: 'workspace-outputs' | 'watchman' | 'gradle-daemons' };
     };
     result: SubscribeResult;
   };
   'desktop.worktree.warm.subscribe': {
-    params: { cwd: string };
+    params: { cwd: PathText };
     result: SubscribeResult;
   };
   'desktop.worktree.remove.subscribe': {
-    params: { cwd: string; target?: string; force?: boolean };
+    params: { cwd: PathText; target?: PathText; force?: boolean };
     result: SubscribeResult;
   };
   'workspaces.subscribe': { params?: Record<string, never>; result: SubscribeResult };
@@ -2238,11 +2667,11 @@ export interface Methods {
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
-  'test.offer': { params: { repo: string }; result: TestOfferResult };
+  'test.offer': { params: { repo: BuildRepo }; result: TestOfferResult };
   'test.start': { params: TestStartParams; result: BuildJobParams };
   'test.cancel': { params: BuildJobParams; result: Record<string, never> };
   'job.start': { params: JobStartParams; result: JobStartResult };
-  'build.area.drop': { params: { repo: string }; result: BuildAreaDropResult };
+  'build.area.drop': { params: { repo: BuildAreaDropRepo }; result: BuildAreaDropResult };
 }
 
 export type ClientRequest = {
@@ -2255,7 +2684,7 @@ export type BuildRefusalReason = (typeof BUILD_REFUSAL_REASONS)[number];
 export interface ProtocolError {
   code: ErrorCode;
   message: string;
-  reason?: string;
+  reason?: BuildRefusalReason;
 }
 
 export type ServerResponse =
@@ -2282,8 +2711,8 @@ export interface DeviceUsageSeries extends UsageSeries {
  * fell in its slot. An environment's series sums every machine owner of that `workspace`, an environment `path`.
  */
 export interface UsageHistory {
-  intervalMs: number;
-  endAt: number;
+  intervalMs: Integer;
+  endAt: Integer;
   environments: (UsageSeries & { workspace: string })[];
   devices: DeviceUsageSeries[];
 }
@@ -2316,13 +2745,22 @@ export interface ErrorEvent {
 /** A frame of the device's screen, sent when the screen changed, at most `fps` times a second. */
 /** Installed device artwork rasterized on the Mac; layers contain PNG bytes, never a local path. */
 export interface DeviceFrameArtwork {
+  /** @exclusiveMinimum 0 */
   width: number;
+  /** @exclusiveMinimum 0 */
   height: number;
-  aperture: { x: number; y: number; width: number; height: number };
-  cornerRadius: number;
-  quarterTurns: number;
-  background: string;
-  foreground: string;
+  aperture: {
+    x: NonNegativeNumber;
+    y: NonNegativeNumber;
+    /** @exclusiveMinimum 0 */
+    width: number;
+    /** @exclusiveMinimum 0 */
+    height: number;
+  };
+  cornerRadius: NonNegativeNumber;
+  quarterTurns: QuarterTurns;
+  background: Base64Data;
+  foreground: Base64Data;
 }
 
 export interface DeviceFrameEvent {
@@ -2334,9 +2772,9 @@ export interface DeviceFrameEvent {
 }
 
 export interface MacosWindow {
-  id: number;
+  id: NonNegativeInteger;
   title: string;
-  frame: { x: number; y: number; width: number; height: number };
+  frame: { x: number; y: number; width: NonNegativeNumber; height: NonNegativeNumber };
 }
 
 /**
@@ -2352,9 +2790,19 @@ export interface MacosWindowsEvent {
 }
 
 export interface DuoFramePose {
+  /** @format uuid */
   revision: string;
-  screenID: number;
+  screenID: Uint32;
+  /**
+   * @minimum 0
+   * @maximum 180
+   */
   angle: number;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 4
+   */
   orientation: number;
 }
 
@@ -2364,11 +2812,11 @@ export interface FrameEvent {
   platform: Platform;
   slot: string;
   mime: 'image/jpeg';
-  width: number;
-  height: number;
-  capturedAt: string;
+  width: Integer;
+  height: Integer;
+  capturedAt: IsoDateTime;
   /** Base64-encoded image bytes. */
-  data: string;
+  data: Base64Data;
   /**
    * An iPhone Duo's or Android foldable emulator's posture. A Duo reports the panel it lit: the cover when
    * folded, the inner panel when unfolded. An emulator with a hinge reports `folded` while it shows only its
@@ -2376,7 +2824,7 @@ export interface FrameEvent {
    */
   posture?: 'folded' | 'unfolded';
   /** Clockwise artwork rotation captured with this frame. */
-  artworkTurns?: number;
+  artworkTurns?: QuarterTurns;
   duo?: DuoFramePose;
 }
 
@@ -2401,8 +2849,8 @@ export interface PresencePoint {
 }
 
 export interface PresenceRect extends PresencePoint {
-  width: number;
-  height: number;
+  width: NonNegativeNumber;
+  height: NonNegativeNumber;
 }
 
 /** A completed agent gesture, replayed by the client over `durationMs`. */
@@ -2410,7 +2858,7 @@ export interface PresenceGesture {
   kind: 'tap' | 'swipe';
   from: PresencePoint;
   to?: PresencePoint;
-  durationMs: number;
+  durationMs: NonNegativeNumber;
   /** The element the agent acted on, when its last snapshot's rect for it contains the point. */
   target?: PresenceRect;
 }
@@ -2422,7 +2870,7 @@ export interface PresenceTouch {
   y: number;
   /** A second finger, when the input carries one. */
   second?: PresencePoint;
-  display?: number;
+  display?: NonNegativeInteger;
   /** Epoch milliseconds on the device's machine. */
   at: number;
 }
@@ -2432,6 +2880,11 @@ export interface PresenceParticipant {
   id: string;
   kind: 'viewer' | 'host' | 'agent';
   name: string;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 7
+   */
   color: number;
   /** A viewer that cannot send input. */
   viewOnly?: true;
@@ -2452,10 +2905,11 @@ export interface PresenceEvent {
  * `start` when it runs, `end` when it exits with the gesture it performed, if any.
  */
 export interface PresencePublishParams {
-  workspace: string;
+  workspace: NonEmptyString;
   platform: 'ios' | 'android';
-  slot?: string;
+  slot?: SlotName;
   physical?: boolean;
+  /** @pattern ^[a-z][a-z0-9-]{0,31}$ */
   command: string;
   phase: 'start' | 'end';
   gesture?: PresenceGesture;
@@ -2548,53 +3002,53 @@ export interface DesktopStartEndedEvent {
 }
 
 interface NativeRunOptions {
-  slot?: string;
+  slot?: RunText;
   metroCheck?: boolean;
   buildCache?: boolean;
-  remoteBuild?: string;
-  remote?: string;
-  device?: string | boolean;
-  wait?: string | boolean;
-  easProfile?: string;
+  remoteBuild?: RunText;
+  remote?: RunText;
+  device?: RunSelector;
+  wait?: RunSelector;
+  easProfile?: RunText;
 }
 
 /** Artifact-only selectors shared by the in-process API and private Desktop transport. */
 export type PlatformBuildOptions =
   | {
       platform: 'ios';
-      configuration?: string;
-      scheme?: string;
+      configuration?: RunText;
+      scheme?: RunText;
       /** Defaults to the host simulator architecture in every configuration; `all` builds every architecture. */
       arch?: 'arm64' | 'x86_64' | 'all';
       buildCache?: boolean;
-      remoteBuild?: string;
+      remoteBuild?: RunText;
     }
   | {
       platform: 'android';
-      variant?: string;
+      variant?: RunText;
       abi?: 'arm64-v8a' | 'armeabi-v7a' | 'x86' | 'x86_64' | 'all';
       buildCache?: boolean;
-      remoteBuild?: string;
+      remoteBuild?: RunText;
     }
-  | { platform: 'macos'; remoteBuild?: string };
+  | { platform: 'macos'; remoteBuild?: RunText };
 
 /** Build, install and launch selectors shared by the in-process API and private Desktop transport. */
 export type PlatformRunOptions =
   | (NativeRunOptions & {
       platform: 'ios';
-      configuration?: string;
-      scheme?: string;
-      deviceType?: string;
-      runtime?: string;
-      simulatorApp?: string;
+      configuration?: RunText;
+      scheme?: RunText;
+      deviceType?: RunText;
+      runtime?: RunText;
+      simulatorApp?: RunText;
     })
   | (NativeRunOptions & {
       platform: 'android';
-      variant?: string;
-      systemImage?: string;
-      deviceProfile?: string;
+      variant?: RunText;
+      systemImage?: RunText;
+      deviceProfile?: RunText;
     })
-  | { platform: 'macos'; remoteBuild?: string; remote?: string }
+  | { platform: 'macos'; remoteBuild?: RunText; remote?: RunText }
   | { platform: 'web'; headed?: boolean };
 
 /** Progress from a private Desktop platform run, before its terminal event. */
@@ -2643,7 +3097,7 @@ export interface DesktopSetupProgressEvent {
 export interface DesktopSetupEndedEvent {
   event: 'desktop-setup-ended';
   subscription: string;
-  exitCode: number;
+  exitCode: Integer;
   output: unknown;
 }
 
@@ -2716,10 +3170,26 @@ export interface DesktopMachineAccessEndedEvent {
 }
 
 export type DeviceToolRequest =
-  | { tool: 'location'; platform: 'ios' | 'android'; set: string }
+  | {
+      tool: 'location';
+      platform: 'ios' | 'android';
+      /** @maxLength 256 */
+      set: string;
+    }
   | { tool: 'location'; platform: 'ios' | 'android'; clear: true }
-  | { tool: 'permission'; platform: 'ios' | 'android'; action: 'grant' | 'revoke' | 'reset'; service: string }
-  | { tool: 'push'; platform: 'ios'; payload: string }
+  | {
+      tool: 'permission';
+      platform: 'ios' | 'android';
+      action: 'grant' | 'revoke' | 'reset';
+      /** @maxLength 1024 */
+      service: string;
+    }
+  | {
+      tool: 'push';
+      platform: 'ios';
+      /** @maxLength 65536 */
+      payload: string;
+    }
   | { tool: 'network'; platform: 'android'; state: 'on' | 'off' };
 
 export interface DesktopRemedyProgressEvent {
@@ -2770,6 +3240,8 @@ export type ServerEvent =
   | DesktopStopEndedEvent
   | DesktopReportEvent
   | BuildProgressEvent
+  | TestOutputEvent
+  | TestExitEvent
   | NotificationEvent
   | WorkspacesEvent
   | WorkspaceEvent
