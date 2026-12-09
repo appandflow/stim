@@ -1,11 +1,11 @@
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { ambientEnv, ambientWrite, type StimContext } from '@stim-cli/core';
-import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { workspaceAgentDeviceStateDirs } from '../workspace/paths.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { agentDeviceDaemon, readAgentDeviceRecords } from './activity.ts';
 import { userHome } from '@stim-cli/core/state';
 
@@ -86,7 +86,19 @@ function canonical(path: string): string | null {
   try {
     return realpathSync(path);
   } catch {
-    return null;
+    if (!isAbsolute(path) || !absent(path) || dirname(path) === path) return null;
+    const parent = canonical(dirname(path));
+    return parent === null ? null : join(parent, basename(path));
+  }
+}
+
+function absent(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : null;
+    return code === 'ENOENT' || code === 'ENOTDIR';
   }
 }
 
@@ -139,7 +151,8 @@ export async function closeOwnedDeviceSessions(
   const exec = getExecutor();
   try {
     operation?.signal.throwIfAborted();
-    if (!exec.findExecutable('agent-device')) return;
+    const invocation = findAgentDevice(operation?.env ?? ambientEnv());
+    if (!invocation) return;
     const root = workspace === undefined ? undefined : canonical(workspace);
     if (root === null) return;
     const owner =
@@ -162,8 +175,15 @@ export async function closeOwnedDeviceSessions(
           return await runOperationFile(
             operation,
             exec,
-            'agent-device',
-            [...args, ...(dir ? ['--state-dir', dir] : []), '--json', '--daemon-transport', 'socket'],
+            invocation.command,
+            [
+              ...invocation.args,
+              ...args,
+              ...(dir ? ['--state-dir', dir] : []),
+              '--json',
+              '--daemon-transport',
+              'socket',
+            ],
             {
               timeoutMs: Math.min(5000, remaining),
               killSignal: 'SIGKILL',

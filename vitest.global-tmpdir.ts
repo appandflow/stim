@@ -8,6 +8,7 @@ import { launchdJobsUnder, removeLaunchdLeftovers } from './vitest.launchd-lefto
 // Directories Stim's own tests, and the tools they run, create in TMPDIR.
 const TRACKED_PREFIXES = [
   'stim-claim-',
+  'stim-eas-',
   'stim-host-',
   'stim-fakehome-',
   'stim-hosted-macos-',

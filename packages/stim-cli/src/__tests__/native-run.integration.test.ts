@@ -18,7 +18,7 @@ import { spawnDeclared } from '../engine/spawn-claims.ts';
 import { workspaceProcessLockPath } from '../engine/workspace-process-lock.ts';
 import { testContext } from './_context.ts';
 import { getExecutor } from '../exec.ts';
-import { type ClaimHolder } from '../ownership-claim.ts';
+import { isClaimRefusal, readClaimSet, type ClaimHolder } from '../ownership-claim.ts';
 import { upsertProject } from '../workspace/config.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import { writeWorkspaceState } from '../workspace/workspace-state.ts';
@@ -99,6 +99,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     const nativeRun = new URL('../engine/native-run.ts', import.meta.url).href;
     const spawnClaims = new URL('../engine/spawn-claims.ts', import.meta.url).href;
     const exec = new URL('../exec.ts', import.meta.url).href;
+    const buildSlots = new URL('../engine/build-slots.ts', import.meta.url).href;
     const admission = new URL('../engine/device-capacity.ts', import.meta.url).href;
     const cliOperation = new URL('../cli-operation.ts', import.meta.url).href;
     const operationStateUrl = new URL('../engine/operation-state.ts', import.meta.url).href;
@@ -108,7 +109,8 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       [
         `const { cancelledFailure, runCancellation, runCancellationSignal, withNativeBuildRun } = await import(${JSON.stringify(nativeRun)});`,
         `const { spawnDeclared } = await import(${JSON.stringify(spawnClaims)});`,
-        `const { getExecutor } = await import(${JSON.stringify(exec)});`,
+        `const { getExecutor, spawnManagedCapture } = await import(${JSON.stringify(exec)});`,
+        `const { releaseBuildSlot, tryAcquireBuildSlot } = await import(${JSON.stringify(buildSlots)});`,
         `const { withDeviceBootAdmission } = await import(${JSON.stringify(admission)});`,
         `const { processContext, runProcessOperation } = await import(${JSON.stringify(cliOperation)});`,
         `const { operationState } = await import(${JSON.stringify(operationStateUrl)});`,
@@ -125,6 +127,37 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         'if (tool === "stubborn") process.on("SIGINT", () => {});',
         'const { value: result } = await operate(root, (context) => withNativeBuildRun(context, root, { command, platform: command, slot }, async () => {',
         '  console.log("holding");',
+        '  if (tool.endsWith("-fingerprint")) {',
+        '    const buildSlot = tryAcquireBuildSlot({ max: 1, root, context });',
+        '    if (!buildSlot?.claim) throw new Error("no build slot");',
+        '    try {',
+        '      const compiler = await spawnManagedCapture(context, process.execPath, ["-e", ""], { stdio: "ignore" });',
+        '      await compiler.result;',
+        '      await compiler.finish();',
+        '      await withFingerprintOwnership(context, root, async () => {',
+        '        if (tool === "kill-fingerprint") {',
+        '          const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", `const poll = setInterval(() => {',
+        '          if (require("node:fs").existsSync(process.argv[1])) { clearInterval(poll); clearTimeout(limit); }',
+        '        }, 20); const limit = setTimeout(() => clearInterval(poll), 15_000);`, `${root}/release`], { detached: true, stdio: "ignore" }), { detached: true });',
+        '          console.log(`fingerprint group:${child.pid}`);',
+        '        }',
+        '        for (const detached of tool === "shared-group-fingerprint" ? [false, true] : [true]) {',
+        '          await getExecutor().runFileAsync(process.execPath, ["-e", "process.stdin.resume()"], {',
+        '            declareFor: context, ownProcessGroup: detached, input: "", timeoutMs: 5000,',
+        '          });',
+        '        }',
+        '        const keep = setInterval(() => {}, 1000);',
+        '        console.log("build ok; fingerprinting");',
+        '        try {',
+        '          await once(context.signal, "abort");',
+        '          const interrupted = once(process, "SIGINT");',
+        '          console.log("terminating");',
+        '          await interrupted;',
+        '        } finally { clearInterval(keep); }',
+        '      }, { recordChildren: true });',
+        '    } finally { releaseBuildSlot(buildSlot); }',
+        '    return runCancellation(context);',
+        '  }',
         '  if (tool === "queue") {',
         '    try {',
         '      await withDeviceBootAdmission({ platform: command, key: "new" }, async () => console.log("booted"), {',
@@ -183,6 +216,9 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       | 'sleep'
       | 'stubborn'
       | 'queue'
+      | 'stop-fingerprint'
+      | 'kill-fingerprint'
+      | 'shared-group-fingerprint'
       | 'fingerprint'
       | 'fingerprint-running',
   ) {
@@ -199,9 +235,11 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
     const ready =
       tool === 'queue'
         ? 'queued'
-        : tool.endsWith('tool') || tool === 'embedded' || tool.startsWith('fingerprint')
-          ? 'tool:'
-          : 'holding';
+        : tool.endsWith('-fingerprint')
+          ? 'build ok; fingerprinting'
+          : tool.endsWith('tool') || tool === 'embedded' || tool.startsWith('fingerprint')
+            ? 'tool:'
+            : 'holding';
     while (!out.includes(ready)) {
       if (child.exitCode !== null) throw new Error(`holder exited early: ${err}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -275,6 +313,89 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
   );
 
   describe.skipIf(process.platform === 'win32')('a signal inside a fingerprint fence', () => {
+    test('SIGKILL after the post-build fingerprint child exits leaves both claims dead', async () => {
+      const holder = await startHolder('ios', 'default', 'stop-fingerprint');
+      const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+      for (const path of claimRoots) expect(readClaimSet(path).live).toHaveLength(1);
+      holder.child.kill('SIGKILL');
+      expect(await holder.exited).toEqual([null, 'SIGKILL']);
+      expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
+        claimRoots.map(() => ({ live: [], dead: [{ owner: { pid: holder.child.pid } }], unresolved: [] })),
+      );
+    });
+
+    test('SIGKILL after an inherited-group child exits leaves both claims pending', async () => {
+      const holder = await startHolder('ios', 'default', 'shared-group-fingerprint');
+      holder.child.kill('SIGKILL');
+      expect(await holder.exited).toEqual([null, 'SIGKILL']);
+      const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+      expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
+        claimRoots.map(() => ({ live: [], dead: [], unresolved: [{ pendingChild: true }] })),
+      );
+    });
+
+    test('SIGKILL during a fingerprint keeps both claims live and stop names the surviving group', async () => {
+      const holder = await startHolder('ios', 'default', 'kill-fingerprint');
+      const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+      try {
+        holder.child.kill('SIGKILL');
+        expect(await holder.exited).toEqual([null, 'SIGKILL']);
+        expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
+          claimRoots.map(() => ({ live: [{ owner: { pid: holder.child.pid } }], dead: [], unresolved: [] })),
+        );
+        const group = holder.output().out.match(/fingerprint group:(\d+)/)?.[1];
+        expect(group).toBeDefined();
+        const interrupt = vi.fn<(pid: number) => void>();
+        const result = await stopWorkspaceNow({ root, interrupt, endRemote: () => null, stop: stopped });
+        expect(result).toMatchObject({
+          refusal: {
+            code: 'STIM_STOP_BLOCKED',
+            message: expect.stringContaining(`fingerprint process group ${group}`),
+            remedy: expect.stringContaining(`fingerprint process group ${group}`),
+          },
+        });
+        expect(interrupt).not.toHaveBeenCalled();
+      } finally {
+        writeFileSync(join(root, 'release'), '');
+      }
+      await vi.waitFor(() => {
+        for (const path of claimRoots) expect(readClaimSet(path).dead).toHaveLength(1);
+      });
+    });
+
+    test.each(['SIGTERM', 'SIGINT'] as const)(
+      'stop after %s lets the post-build fingerprint drain and releases both claims',
+      async (signal) => {
+        const holder = await startHolder('ios', 'default', 'stop-fingerprint');
+        const closed = once(holder.child, 'close');
+        const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+        for (const path of claimRoots) expect(readClaimSet(path).live).toMatchObject([{ childDeclared: true }]);
+        holder.child.kill(signal);
+        await vi.waitFor(() => expect(holder.output().out).toContain('terminating'));
+        const lines: string[] = [];
+        const result = await stopWorkspaceNow({
+          root,
+          interruptWaitMs: 5_000,
+          report: (line) => lines.push(line),
+          endRemote: () => null,
+          stop: stopped,
+        }).catch((error: unknown) => {
+          if (!isClaimRefusal(error)) throw error;
+          return { code: error.code };
+        });
+        const exit = await closed;
+        expect({ result, exit, claims: claimRoots.map((path) => readClaimSet(path)) }).toMatchObject({
+          result: { ok: true },
+          exit: [0, null],
+          claims: claimRoots.map(() => ({ live: [], dead: [], unresolved: [], orphans: [] })),
+        });
+        expect(lines.join('\n')).toContain('sent SIGINT');
+        expect(holder.output().out).toContain(
+          signal === 'SIGTERM' ? `cancelled by \`stim stop\` (pid ${process.pid})` : 'cancelled by an interrupt',
+        );
+      },
+    );
+
     test.each([
       ['SIGTERM', 'whose child already exited', 'fingerprint', { code: null, by: 'SIGTERM' }],
       ['SIGTERM', 'whose child still runs', 'fingerprint-running', { code: null, by: 'SIGTERM' }],

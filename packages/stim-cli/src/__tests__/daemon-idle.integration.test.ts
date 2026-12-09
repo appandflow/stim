@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { expect, test } from 'vitest';
 import { acquireDisk, LADDER, CRITICAL, requestGcItem } from '../daemon/disk-owner.ts';
 import { idleOutputBytes, runLadder } from '../daemon/ladder.ts';
@@ -76,6 +77,7 @@ let sims: IosSimRecord[];
 let tornDown: string[];
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-daemon-idle-')));
   projects = realpathSync(mkdtempSync(join(tmpdir(), 'stim-daemon-idle-projects-')));
   process.env.STIM_HOME = home;

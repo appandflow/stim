@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import * as identity from '../process-identity.ts';
@@ -34,14 +34,14 @@ afterEach(() => {
 
 describe.skipIf(process.platform === 'win32')('POSIX signals; skipped on win32', () => {
   test.each([
-    { layout: 'the native state directory, agent-device on PATH', web: false },
-    { layout: 'the web state directory, agent-device named by STIM_AGENT_DEVICE_BIN', web: true },
+    { layout: 'the native state directory, agent-device found on PATH as a fallback', web: false },
+    { layout: 'the web state directory, npm-style install on PATH without Node', web: true },
   ])('reclaim waits for agent-device to force-stop a daemon that ignores SIGTERM in $layout', async ({ web }) => {
     const release = join(bin, 'release');
-    const fake = join(bin, 'agent-device');
+    const fake = join(bin, web ? 'agent-device.cjs' : 'agent-device');
     writeFileSync(
       fake,
-      `#!${process.execPath}
+      `#!${web ? '/usr/bin/env node' : process.execPath}
 const { existsSync, readFileSync, rmSync } = require('node:fs');
 const { join } = require('node:path');
 const args = process.argv.slice(2);
@@ -78,8 +78,14 @@ console.log('Daemon stopped (forced).');
       const stateDir = web ? workspaceAgentDeviceWebDir('/proj') : workspaceAgentDeviceDir('/proj');
       mkdirSync(stateDir, { recursive: true });
       if (web) {
-        process.env.PATH = path;
-        vi.stubEnv('STIM_AGENT_DEVICE_BIN', fake);
+        const fixedBin = join(tmpHome, '.local', 'bin');
+        mkdirSync(fixedBin, { recursive: true });
+        symlinkSync(fake, join(fixedBin, 'agent-device'));
+        vi.stubEnv('HOME', tmpHome);
+        vi.stubEnv('PATH', fixedBin);
+        vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
+      } else {
+        vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(bin, 'missing-agent-device'));
       }
       writeFileSync(
         join(stateDir, 'daemon.json'),

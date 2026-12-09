@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { execSync } from 'node:child_process';
 
 import {
@@ -165,6 +166,7 @@ function unscopedHome() {
 }
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'stim-test-')));
   process.env.STIM_HOME = tmpHome;
   vi.stubEnv('HOME', tmpHome);

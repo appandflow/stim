@@ -1329,7 +1329,7 @@ RULES
   logs        { dir, errorsSinceMarker }, or null without a log directory
   agentDevice { stateDir, installed }: absolute workspace agent-device state
               path on every environment, shared by its slots, and whether
-              the agent-device executable is on PATH. Reporting it creates
+              agent-device is installed. Reporting it creates
               no directory; agent-device creates it when used.
   argent      { installed }: whether argent is on PATH, not project-local
 

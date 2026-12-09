@@ -322,11 +322,12 @@ export function runIosOperation(
     : run();
 }
 
-function unlessCancelled(
+async function unlessCancelled(
   context: StimContext,
   result: Awaited<ReturnType<typeof acquireIosArtifact>>,
-): Awaited<ReturnType<typeof acquireIosArtifact>> {
+): ReturnType<typeof acquireIosArtifact> {
   if (!result.ok || !runCancellation(context)) return result;
+  await result.artifact.release();
   return {
     ok: false,
     failure: { code: 'STIM_CANCELLED', message: 'before install' },
@@ -1336,7 +1337,7 @@ async function runIos(
         remoteArch,
         hostArch: d.hostSimulatorArch(),
       });
-      const acquiredArtifact = unlessCancelled(
+      const acquiredArtifact = await unlessCancelled(
         context,
         opts.installedApp
           ? await installedIosArtifact({

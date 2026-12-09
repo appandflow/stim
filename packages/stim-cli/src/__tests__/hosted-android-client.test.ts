@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { automaticDevicePlacement } from '../device-host/auto-placement.ts';
 import { createHash } from 'node:crypto';
 import logsOp from '../commands/logs.ts';
@@ -65,6 +66,7 @@ let logRecords: Record<string, unknown>[];
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   home = mkdtempSync(join(tmpdir(), 'stim-android-host-'));
   process.env.STIM_HOME = home;
   mkdirSync(join(home, 'app'));

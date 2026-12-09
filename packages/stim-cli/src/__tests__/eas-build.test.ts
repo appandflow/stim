@@ -6,8 +6,10 @@ import { vi } from 'vitest';
 import { readEasBuildLedger, type EasBuildClaim } from '@stim-cli/core/state';
 import { captureProcessToken } from '@stim-cli/core/process-identity';
 import { withAmbientContext, type StimContext } from '@stim-cli/core';
+import { processOperation } from '../cli-operation.ts';
 import { readIosBuildPlan } from '../commands/ios/next-build.ts';
 import { testContext } from './_context.ts';
+import { asProcessExit } from './_factories.ts';
 import {
   buildOnEas,
   easBuildFallbackProfile,
@@ -15,6 +17,7 @@ import {
   resolveEasDevelopmentBuild,
 } from '../engine/eas-build.ts';
 import * as locks from '../engine/build-lock.ts';
+import { requestNativeRunCancel, runCancellationSignal, withNativeBuildRun } from '../engine/native-run.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { refuseDeclaredSpawns } from '../engine/spawn-claims.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
@@ -461,6 +464,45 @@ describe('remote.easBuildFallback', () => {
     await expect(fallBack({ signal: abort.signal })).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
     expect(calls.map(([command]) => command).slice(-2)).toEqual(['build', 'build:cancel']);
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'a pending stop request does not block interrupting an EAS submit',
+    async () => {
+      const operation = processOperation(root);
+      const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
+      const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+      const notes: string[] = [];
+      let exitedAfterFirst = false;
+      await withNativeBuildRun(
+        operation.context,
+        root,
+        { command: 'ios' },
+        async (claim) => {
+          const { fallBack } = fixture({
+            builds: [],
+            onBuild: () => {
+              operation.cancel('SIGINT');
+              exitedAfterFirst = exit.mock.calls.length > 0;
+              requestNativeRunCancel(root, claim.claimId);
+              operation.cancel('SIGINT');
+            },
+          });
+          await expect(
+            fallBack({
+              context: operation.context,
+              signal: runCancellationSignal(operation.context),
+              note: (line) => notes.push(line),
+            }),
+          ).rejects.toMatchObject({ code: 'STIM_CANCELLED' });
+        },
+        { write: () => {} },
+      );
+      expect(notes).toContainEqual(expect.stringContaining('interrupt again to stop now'));
+      expect(exitedAfterFirst).toBe(false);
+      expect(kill).toHaveBeenCalledWith(-process.pid, 'SIGINT');
+      expect(exit).toHaveBeenCalledExactlyOnceWith(130);
+    },
+  );
 
   test('a build Stim stops polling is cancelled, not left running', async () => {
     const { fallBack, calls } = fixture({ builds: [], failCommand: 'build:view' });

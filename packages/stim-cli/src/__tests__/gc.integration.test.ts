@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import assert from 'node:assert';
 import {
   chmodSync,
@@ -889,6 +890,7 @@ function claimEasSessions(
 }
 
 beforeEach(({ signal }) => {
+  mockFixedAgentDeviceMissing();
   testSignal = signal;
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
@@ -2070,7 +2072,7 @@ test('gc records the agent-device stop failure and recovery command in the faile
     ...base,
     findExecutable: () => '/bin/agent-device',
     runFileAsync: async (file, args, options) => {
-      if (file === 'agent-device') throw new Error('agent-device could not prove daemon ownership');
+      if (file === '/bin/agent-device') throw new Error('agent-device could not prove daemon ownership');
       return base.runFileAsync(file, args, options);
     },
   });

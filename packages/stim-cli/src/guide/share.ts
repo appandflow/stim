@@ -88,9 +88,9 @@ when the user asks for it.
 32 lowercase letters, digits and hyphens, starting and ending with a letter or
 digit; assets is reserved. Anyone can guess a slug, so the password is the
 share's only secret: --slug refuses with STIM_BAD_ARG with --no-password, and
-anyone who knows the link reaches the login page and can spend the share's
-wrong-password budget (10 wrong passwords in 10 minutes lock new logins for
-that share; signed-in viewers stay). Keep the generated password, or set a
+anyone who knows the link reaches the login page and can spend their own
+wrong-password budget (10 wrong passwords in 10 minutes lock new logins from
+that client; signed-in viewers stay). Keep the generated password, or set a
 long one. A slug a live share uses is refused with STIM_SHARE_REFUSED, naming
 that share; stim share stop in its workspace, or its expiry, frees it. Nothing
 reserves a slug after its share ends. share list and --json show slug. A
@@ -502,9 +502,9 @@ $connection_upgrade comes from the usual map block):
 - The URL carries 256 random bits. The generated password is 16 random
   characters (about 79 bits); a password you set is 8 to 128 characters.
   Either is kept only as a SHA-256 digest and compared in constant time. Ten
-  wrong passwords in ten minutes lock the share's login for the rest of that
-  window, whatever the source address, so anyone with the link can lock it but
-  not guess into it.
+  wrong passwords in ten minutes lock the login for that client for the rest of
+  the window, and 200 from all clients lock it for everyone, so guessing stays
+  slow whatever addresses it comes from.
 - A share can have a view password next to its control password. Login
   compares what was typed with both digests, always both, in constant time,
   and the matching password sets the session's access: control or view. Wrong

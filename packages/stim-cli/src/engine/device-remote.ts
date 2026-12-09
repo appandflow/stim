@@ -1,8 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, resolve as resolvePath } from 'node:path';
-import { getExecutor } from '../exec.ts';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
@@ -150,6 +152,7 @@ export interface RemoteContext {
   backend: RemoteDeviceBackend;
   easBin: string;
   agentDeviceBin: string;
+  agentDeviceArgs?: string[];
   operation?: StimContext;
   platform?: 'ios' | 'android';
   maxDurationMinutes?: number | null;
@@ -542,11 +545,11 @@ export async function resolveRemoteContext({
   backend,
   platform = 'ios',
   easBin,
-  env = process.env,
-  lookupAgentDevice = defaultLookupAgentDevice,
+  operation,
+  env = operation?.env ?? process.env,
+  lookupAgentDevice = findAgentDevice,
   readEasCliVersion = readInstalledEasCliVersionAsync,
   checkAuth = checkEasAuth,
-  operation,
   maxDurationMinutes = null,
   deviceType = null,
 }: {
@@ -560,18 +563,24 @@ export async function resolveRemoteContext({
   metroPort?: number | string;
   available?: readonly ManagedProvider[];
   env?: NodeJS.ProcessEnv;
-  lookupAgentDevice?: () => string | null;
+  lookupAgentDevice?: typeof findAgentDevice;
   readEasCliVersion?: (easBin: string, root: string, operation?: StimContext) => string | null | Promise<string | null>;
   checkAuth?: typeof checkEasAuth;
   operation?: StimContext;
   maxDurationMinutes?: number | null;
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
-  const agentDeviceBin = lookupAgentDevice();
-  if (!agentDeviceBin) {
+  let reason: string | undefined;
+  const agentDevice = lookupAgentDevice(env, (failure) => {
+    reason = failure;
+  });
+  if (!agentDevice) {
+    const fix = env.STIM_AGENT_DEVICE_BIN?.trim()
+      ? 'Correct or unset `STIM_AGENT_DEVICE_BIN`'
+      : 'Install it (`npm i -g agent-device`)';
     return {
-      failed: 'agent-device is not on PATH, and it is what drives a remote device.',
-      remedy: `Install it (\`npm i -g agent-device\`), then run \`stim ${platform} --remote ${backend}\` again.`,
+      failed: reason ?? 'agent-device is not installed, and it is what drives a remote device.',
+      remedy: `${fix}, then run \`stim ${platform} --remote ${backend}\` again.`,
     };
   }
 
@@ -667,7 +676,8 @@ export async function resolveRemoteContext({
       backend,
       platform,
       easBin: easBin ?? '',
-      agentDeviceBin,
+      agentDeviceBin: agentDevice.command,
+      agentDeviceArgs: agentDevice.args,
       operation,
       maxDurationMinutes: sessionMaxMinutes,
       deviceType: backend === 'eas' ? deviceType : null,
@@ -695,12 +705,6 @@ export function binOnPath(bin: string): boolean {
   } catch {
     return false;
   }
-}
-
-function defaultLookupAgentDevice(): string | null {
-  const found = getExecutor().findExecutable('agent-device');
-  const file = (String(found ?? '').split('\n')[0] ?? '').trim();
-  return file || null;
 }
 
 // eas sim can return before its agent-device endpoint exists; cloud VM boot can take minutes.
@@ -1118,18 +1122,18 @@ export async function endRecordedSession({
   root,
   sessionId,
   easBin,
-  lookupAgentDevice,
+  lookupAgentDevice = findAgentDevice,
   ledgerRoot,
   operation = processContext(root),
 }: {
   root: string;
   sessionId: string;
   easBin: string | null;
-  lookupAgentDevice?: () => string | null;
+  lookupAgentDevice?: typeof findAgentDevice;
   ledgerRoot?: string;
   operation?: StimContext;
 }): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
-  const agentDeviceBin = (lookupAgentDevice ?? defaultLookupAgentDevice)();
+  const agentDevice = lookupAgentDevice(operation.env);
   const record = readRemoteSession(root);
   if (record?.sessionId === sessionId && remoteSessionExpired(record, Date.now())) {
     const ledger = readEasSessionLedger(ledgerRoot);
@@ -1159,7 +1163,8 @@ export async function endRecordedSession({
           sessionName: '',
           backend: 'eas',
           easBin,
-          agentDeviceBin: agentDeviceBin ?? '',
+          agentDeviceBin: agentDevice?.command ?? '',
+          agentDeviceArgs: agentDevice?.args,
           operation,
           existingDaemon: null,
           easLedgerRoot: ledgerRoot,
@@ -1174,6 +1179,32 @@ export async function teardownRemote(
   ctx: RemoteContext,
   { sessionId }: { sessionId: string | null },
 ): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
+  if (existsSync(ctx.root)) return endRemoteSession(ctx, sessionId, ctx.root);
+  // eas-cli finds its project with pkg-dir from the working directory and refuses to run without a package.json
+  // above it; simulator:get and simulator:stop need nothing else from the project once --id names the session.
+  let cwd: string | undefined;
+  try {
+    cwd = await mkdtemp(join(tmpdir(), 'stim-eas-'));
+    await writeFile(join(cwd, 'package.json'), '{}\n');
+  } catch (error) {
+    if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    return {
+      status: 'failed',
+      reason: `Could not prepare a directory to run eas-cli from: ${describe(error)}. The session record was kept for retry.`,
+    };
+  }
+  try {
+    return await endRemoteSession(ctx, sessionId, cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function endRemoteSession(
+  ctx: RemoteContext,
+  sessionId: string | null,
+  cwd: string,
+): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
   const profilePath = remoteProfilePath(ctx.root);
   try {
     await remoteCommand(
@@ -1181,7 +1212,7 @@ export async function teardownRemote(
       ctx.agentDeviceBin,
       disconnectArgs(profilePath),
       {
-        cwd: ctx.root,
+        cwd,
         timeoutMs: AGENT_DEVICE_TIMEOUT_MS,
         killSignal: 'SIGKILL',
       },
@@ -1205,13 +1236,7 @@ export async function teardownRemote(
   };
   let sessionOutput: string;
   try {
-    sessionOutput = await remoteCommand(
-      ctx,
-      ctx.easBin,
-      getSessionArgs(sessionId),
-      easBoundedExecOptions(ctx.root),
-      true,
-    );
+    sessionOutput = await remoteCommand(ctx, ctx.easBin, getSessionArgs(sessionId), easBoundedExecOptions(cwd), true);
   } catch (err) {
     if (isDefinitiveMissingSessionError(err, sessionId)) {
       return { status: 'torn-down', reason: await removeClaim() };
@@ -1231,13 +1256,7 @@ export async function teardownRemote(
 
   let stopOutput: string;
   try {
-    stopOutput = await remoteCommand(
-      ctx,
-      ctx.easBin,
-      stopSessionArgs(sessionId),
-      easBoundedExecOptions(ctx.root),
-      true,
-    );
+    stopOutput = await remoteCommand(ctx, ctx.easBin, stopSessionArgs(sessionId), easBoundedExecOptions(cwd), true);
   } catch (err) {
     return {
       status: 'failed',

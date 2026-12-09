@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { buildMachinesFile, MACHINE_CREDENTIALS_VERSION, readArchives } from '@stim-cli/core/state';
 import { execSync, spawn, type ChildProcess } from 'node:child_process';
 import {
@@ -254,6 +255,7 @@ function writeRemoteSession(root: string, sessionId: string): void {
 }
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-home-'));
   process.env.STIM_HOME = tmpHome;
   vi.stubEnv('HOME', tmpHome);
