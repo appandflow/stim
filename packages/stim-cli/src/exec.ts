@@ -1324,7 +1324,7 @@ export function getExecutor(): Executor {
 }
 
 export function findAgentDevice(
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = ambientEnv(),
   onFailure?: (reason: string) => void,
 ): AgentDeviceInvocation | null {
   try {
