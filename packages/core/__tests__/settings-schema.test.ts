@@ -51,6 +51,16 @@ test('the machine schema accepts a config that still uses maintenance.discoverRo
   expect(JSON.stringify(schema)).not.toContain('"key":"maintenance.discoverRoots"');
 });
 
+test('share proxy trust takes a boolean in machine config, not a project override', () => {
+  const schema = settingsJsonSchema();
+  const ajv = new Ajv({ strict: false });
+  const machine = ajv.compile({ $defs: schema.$defs, $ref: '#/$defs/machine' });
+  const project = ajv.compile(schema);
+  expect(machine({ share: { trustForwardedFor: true } })).toBe(true);
+  expect(machine({ share: { trustForwardedFor: 'true' } })).toBe(false);
+  expect(project({ share: { trustForwardedFor: true } })).toBe(false);
+});
+
 test('maintenance.managedFolders refuses relative entries, the home folder and the filesystem root', () => {
   expect(settingValueError('maintenance.managedFolders', ['/data/projects', '~/Developer'])).toBeNull();
   expect(settingValueError('maintenance.managedFolders', ['relative/dir'])).toContain('absolute paths');

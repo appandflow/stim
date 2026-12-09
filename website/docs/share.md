@@ -69,7 +69,8 @@ device is back, within the original expiry.
 - A share opens a separate public listener for that one device's screen and,
   with `--control`, its input. The stim-server API stays private.
 - Up to five viewers. Ten wrong passwords in ten minutes lock new logins from
-  that client for the rest of that window; 200 from all clients lock them for
+  that client address for the rest of the window. Viewers behind one proxy
+  share that budget by default. A total of 200 failures locks new logins for
   everyone.
 - Saved links and passwords stay in the workspace's Stim state with owner-only
   permissions. `--forget` removes them.
@@ -100,6 +101,13 @@ demo.example.com {
 signed in and the proxy otherwise. The listener binds `127.0.0.1` only, so the
 proxy runs on the same machine. It must end TLS and forward WebSocket
 upgrades.
+
+By default, viewers behind one proxy share the ten-failure budget, so one
+viewer can lock out other new logins. Set `share.trustForwardedFor` to `true`
+to give each viewer address its own budget. Enable it only if your reverse
+proxy overwrites or appends `X-Forwarded-For` itself. Passing the header
+through unchanged can weaken the per-client limit. The setting does not
+affect Tailscale exposure.
 
 For the proxy's not-running page, reuse, restart behavior and the viewer's
 options, run `stim guide share`.
