@@ -4,7 +4,7 @@ import { readBuildLedger, type BuildLedgerPlatform } from '@stim-cli/core/state'
 import { phaseLine } from '../command-output.ts';
 import { runGcThroughStimd } from '../daemon/client.ts';
 import { diskThresholds } from '../daemon/pressure.ts';
-import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
+import { readVolumeSpaceAsync, type VolumeSpace } from '../stimd/passes/budget.ts';
 import { PLUGIN_PROJECT_ID, pluginProjectAt } from '../integrations/plugin-projects.ts';
 import { bundledProjectIds, projectRegistry } from '../integrations/projects.ts';
 import { formatSpace } from '../status.ts';
@@ -14,10 +14,11 @@ import { gitCommonDir, repoRoot } from '../workspace/worktree.ts';
 import { statsProjectKey } from './stats.ts';
 import { runCancellationSignal } from './native-run.ts';
 import { setBuildBytes } from './build-bytes.ts';
-import { estimateBuildBytes, type BuildProjectType } from './build-headroom.ts';
+import { estimateBuildBytes, type BuildEstimate, type BuildProjectType } from './build-headroom.ts';
 
 const MB = 1024 ** 2;
 const HEADROOM_MS = 60_000;
+const REMEASURE_MS = 5_000;
 
 function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildProjectType {
   if (platform === 'macos') return 'native';
@@ -58,6 +59,7 @@ export function createBuildHeadroom({
   const signal = runCancellationSignal(context) ?? context.signal;
   let started = false;
   let before: number | null = null;
+  let short: { estimate: BuildEstimate; requiredMb: number; criticalMb: number } | null = null;
   const projectKey = () => statsProjectKey({ root, commonDir: gitCommonDir(root), repoRoot: repoRoot(root) });
   const space = async (readSignal = signal) => {
     const volume = (await readVolumeSpaceAsync([root], readSignal))[0] ?? null;
@@ -80,6 +82,7 @@ export function createBuildHeadroom({
     const volume = await space(stop);
     const device = volume?.device;
     if (!volume || device === undefined || volume.freeMb >= requiredMb) return;
+    short = { estimate, requiredMb, criticalMb: thresholds.criticalMb };
     try {
       await runGcThroughStimd(
         {
@@ -91,18 +94,23 @@ export function createBuildHeadroom({
     } catch {
       stop.throwIfAborted();
     }
-    stop.throwIfAborted();
-    const after = await space(stop);
-    if (!after || after.freeMb >= requiredMb) return;
-    context.output(
-      'stderr',
-      `${chalk.yellow(
-        phaseLine(
-          'disk',
-          `this build is expected to write about ${formatSpace(estimate.bytes / MB)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}, with ${formatSpace(thresholds.criticalMb)} kept as the critical floor; building anyway`,
-        ),
-      )}\n`,
-    );
+  }
+
+  async function bounded<T>(ms: number, work: (stop: AbortSignal) => Promise<T>): Promise<T> {
+    const expired = new AbortController();
+    const stop = AbortSignal.any([signal, expired.signal]);
+    const timer = setTimeout(() => expired.abort(new Error('Build headroom deadline reached.')), ms);
+    let abort!: () => void;
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      abort = () => reject(stop.reason);
+      stop.addEventListener('abort', abort, { once: true });
+    });
+    try {
+      return await Promise.race([work(stop), cancelled]);
+    } finally {
+      clearTimeout(timer);
+      stop.removeEventListener('abort', abort);
+    }
   }
 
   return {
@@ -111,29 +119,35 @@ export function createBuildHeadroom({
       started = true;
       signal.throwIfAborted();
       const deadline = Date.now() + HEADROOM_MS;
-      const expired = new AbortController();
-      const stop = AbortSignal.any([signal, expired.signal]);
-      const timer = setTimeout(() => expired.abort(new Error('Build headroom deadline reached.')), HEADROOM_MS);
-      let abort!: () => void;
-      const cancelled = new Promise<never>((_resolve, reject) => {
-        abort = () => reject(stop.reason);
-        stop.addEventListener('abort', abort, { once: true });
-      });
+      let turnEnded = false;
       try {
-        before = await Promise.race([
-          (async () => {
-            await makeRoom(stop, deadline);
-            return (await space(stop))?.freeMb ?? null;
-          })(),
-          cancelled,
-        ]);
+        await bounded(HEADROOM_MS, (stop) => makeRoom(stop, deadline));
+        turnEnded = true;
       } catch (error) {
         // @ref LLP 0006#a-build-never-refuses-for-headroom -- only a cancellation passes through
         if (signal.aborted) throw error;
-      } finally {
-        clearTimeout(timer);
-        stop.removeEventListener('abort', abort);
       }
+      if (!turnEnded && !short) return;
+      let after: VolumeSpace | null;
+      try {
+        after = await bounded(REMEASURE_MS, space);
+      } catch (error) {
+        if (signal.aborted) throw error;
+        return;
+      }
+      // @ref LLP 0006#one-bounded-turn-on-the-disk-owner -- after a timeout stimd may still be freeing space, so no baseline
+      if (turnEnded) before = after?.freeMb ?? null;
+      if (!short || !after || after.freeMb >= short.requiredMb) return;
+      const { estimate, criticalMb } = short;
+      context.output(
+        'stderr',
+        `${chalk.yellow(
+          phaseLine(
+            'disk',
+            `this build is expected to write about ${formatSpace(estimate.bytes / MB)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}, with ${formatSpace(criticalMb)} kept as the critical floor; building anyway`,
+          ),
+        )}\n`,
+      );
     },
     async finish() {
       if (before === null) return;

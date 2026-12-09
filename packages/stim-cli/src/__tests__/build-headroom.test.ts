@@ -101,12 +101,14 @@ describe('the queued headroom budget of a local compile', () => {
   const context = (root: string, signal = new AbortController().signal) =>
     testContext({ projectRoot: root, cwd: root, signal, env: { ...process.env, CI: undefined, STIM_DAEMON: 'on' } });
 
-  test('initial reads and queued cleanup share 60 seconds, and a late completion cannot warn or record a baseline', async () => {
+  test('initial reads and queued cleanup share 60 seconds, then a timed-out turn still warns once and records no baseline', async () => {
     const output = vi.fn<(stream: string, text: string) => void>();
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockImplementation(async () => {
-      vi.advanceTimersByTime(20_000);
-      return space(100);
-    });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(20_000);
+        return space(100);
+      })
+      .mockResolvedValue(space(100));
     let entered!: () => void;
     const requested = new Promise<void>((resolve) => {
       entered = resolve;
@@ -129,12 +131,30 @@ describe('the queued headroom budget of a local compile', () => {
     await vi.advanceTimersByTimeAsync(1);
     await begin;
     expect(request.mock.calls[0]?.[2].aborted).toBe(true);
+    expect(output).toHaveBeenCalledTimes(1);
+    expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
     finish();
     await vi.runAllTimersAsync();
     await build.finish();
-    expect(output).not.toHaveBeenCalled();
+    expect(output).toHaveBeenCalledTimes(1);
     expect(takeBuildBytes(home, 'macos')).toBeUndefined();
-    expect(volumeBudget.readVolumeSpaceAsync).toHaveBeenCalledTimes(1);
+    expect(volumeBudget.readVolumeSpaceAsync).toHaveBeenCalledTimes(2);
+  });
+
+  test('a re-measure that never answers after a timed-out turn gives up without a warning', async () => {
+    const output = vi.fn<(stream: string, text: string) => void>();
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockResolvedValueOnce(space(100))
+      .mockImplementation(() => new Promise(() => {}));
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockImplementation(() => new Promise(() => {}));
+    const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
+    let settled = false;
+    const begin = build.begin().then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await begin;
+    expect(output).not.toHaveBeenCalled();
   });
 
   test('an uninterruptible volume read cannot hold the build past the total budget', async () => {
@@ -182,7 +202,6 @@ describe('the queued headroom budget of a local compile', () => {
     vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
       .mockResolvedValueOnce(space(100))
       .mockResolvedValueOnce(space(200))
-      .mockResolvedValueOnce(space(200))
       .mockResolvedValueOnce(space(150));
     const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
     await build.begin();
@@ -190,6 +209,21 @@ describe('the queued headroom budget of a local compile', () => {
     expect(takeBuildBytes(home, 'macos')).toBe(50 * 1024 ** 2);
     expect(output).toHaveBeenCalledTimes(1);
     expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
+  });
+
+  test('enough free space sends no headroom request and prints nothing', async () => {
+    const output = vi.fn<(stream: string, text: string) => void>();
+    const request = vi.spyOn(daemonClient, 'runGcThroughStimd');
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockResolvedValueOnce(space(10_000_000))
+      .mockResolvedValueOnce(space(10_000_000))
+      .mockResolvedValueOnce(space(9_999_000));
+    const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
+    await build.begin();
+    await build.finish();
+    expect(request).not.toHaveBeenCalled();
+    expect(output).not.toHaveBeenCalled();
+    expect(takeBuildBytes(home, 'macos')).toBe(1000 * 1024 ** 2);
   });
 
   test.each([
