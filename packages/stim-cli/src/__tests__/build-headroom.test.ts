@@ -239,6 +239,35 @@ describe('the queued headroom budget of a local compile', () => {
     ).rejects.toBe(reason);
   });
 
+  test('a warning that fails to print does not stop the build', async () => {
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    const output = () => {
+      throw new Error('stderr closed');
+    };
+    await expect(
+      createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } }).begin(),
+    ).resolves.toBeUndefined();
+  });
+
+  test('a baseline read after a first read that used the 60 seconds gets no extra time', async () => {
+    let calls = 0;
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) {
+        vi.advanceTimersByTime(59_999);
+        return space(10_000_000);
+      }
+      return new Promise(() => {});
+    });
+    const build = createBuildHeadroom({ root: home, platform: 'macos', context: context(home) });
+    let settled = false;
+    const begin = build.begin().then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(1);
+    await begin;
+    expect(settled).toBe(true);
+  });
+
   test('enough free space sends no headroom request and prints nothing', async () => {
     const output = vi.fn<(stream: string, text: string) => void>();
     const request = vi.spyOn(daemonClient, 'runGcThroughStimd');

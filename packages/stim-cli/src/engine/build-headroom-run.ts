@@ -118,6 +118,7 @@ export function createBuildHeadroom({
       if (started) return;
       started = true;
       signal.throwIfAborted();
+      const begun = performance.now();
       const deadline = Date.now() + HEADROOM_MS;
       let turnEnded = false;
       try {
@@ -130,7 +131,8 @@ export function createBuildHeadroom({
       if (!turnEnded && !short) return;
       let after: VolumeSpace | null;
       try {
-        after = await bounded(Math.max(deadline - Date.now(), REMEASURE_MS), space);
+        const left = HEADROOM_MS - (performance.now() - begun);
+        after = await bounded(short ? Math.max(left, REMEASURE_MS) : left, space);
       } catch (error) {
         if (signal.aborted) throw error;
         return;
@@ -139,15 +141,17 @@ export function createBuildHeadroom({
       if (turnEnded) before = after?.freeMb ?? null;
       if (!short || !after || after.freeMb >= short.requiredMb) return;
       const { estimate, criticalMb } = short;
-      context.output(
-        'stderr',
-        `${chalk.yellow(
-          phaseLine(
-            'disk',
-            `this build is expected to write about ${formatSpace(estimate.bytes / MB)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}, with ${formatSpace(criticalMb)} kept as the critical floor; building anyway`,
-          ),
-        )}\n`,
-      );
+      try {
+        context.output(
+          'stderr',
+          `${chalk.yellow(
+            phaseLine(
+              'disk',
+              `this build is expected to write about ${formatSpace(estimate.bytes / MB)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}, with ${formatSpace(criticalMb)} kept as the critical floor; building anyway`,
+            ),
+          )}\n`,
+        );
+      } catch {}
       signal.throwIfAborted();
     },
     async finish() {
