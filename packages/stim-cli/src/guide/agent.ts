@@ -10,21 +10,23 @@ merged or abandoned. The hook then runs stim worktree remove, which keeps
 unsaved work: first commit and push it, or discard only work you were told
 to drop, new files too; otherwise leave with "keep" and report the files.
 Do not run stim worktree remove first. To merge it yourself, run stim stop
-and leave with "remove", then run gh pr merge <number> from the source
-checkout. If someone else merges, run stim stop, leave with "keep" and end
-your report with the worktree path and stim worktree remove <path> for them to
-run before merging. Where ExitWorktree cannot exit, as in a subagent, run
+(go on if it finds no app) and leave with "remove", then run gh pr merge
+<number> with the repository's merge method from the source checkout. If
+someone else merges, run stim stop, leave with "keep" and end your report with
+the worktree path and stim worktree remove <path> for them to run before
+merging. Where ExitWorktree cannot exit, as in a subagent, run
 stim worktree remove from the worktree root instead of leaving with "remove".
 Never pass --delete-branch to gh pr merge: it deletes the worktree folder
 without Stim. If the folder is already gone, run stim worktree remove <path>
 from the source checkout.`;
   return `You must remove each linked worktree you created: run stim worktree remove from
 its root once the work is merged or abandoned. It releases the simulator, Metro
-and slots; leftover worktrees fill the disk. To merge it yourself, run stim stop,
-then stim worktree remove from its root, then gh pr merge <number> from the
-source checkout. If you finish before the pull request merges, end your final
-report with the worktree path and stim worktree remove <path> so whoever merges
-can run it before merging. Never pass --delete-branch to gh pr merge: it deletes
+and slots; leftover worktrees fill the disk. To merge it yourself, run stim stop
+(go on if it finds no app), then stim worktree remove from its root, then
+gh pr merge <number> with the repository's merge method from the source
+checkout. If you finish before the pull request merges, end your final report
+with the worktree path and stim worktree remove <path> so whoever merges can
+run it before merging. Never pass --delete-branch to gh pr merge: it deletes
 the worktree folder without Stim. Stim's cleanup is the safety net, not the plan.
 A harness may lock a worktree it made while its session works there; follow the
 remedy remove prints. If a harness or gh removed the folder, run stim worktree

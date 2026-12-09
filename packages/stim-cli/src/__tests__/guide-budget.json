@@ -2,13 +2,13 @@
   "unit": "bytes of UTF-8 text printed by stim guide without the status block; the skill is the file size",
   "skill": 1248,
   "index": 2112,
-  "reactNativePath": 12065,
+  "reactNativePath": 12127,
   "defaults": {
     "section": 10000,
     "topic": 16000
   },
   "topics": {
-    "agent": 4671,
+    "agent": 4733,
     "errors": 4754,
     "api": 35010,
     "metro": 28130,

@@ -143,7 +143,9 @@ Every other worktree keeps the `stim worktree remove` text.
 An agent that merges its own pull request first runs `stim stop` and removes
 the worktree: `stim worktree remove` from its root, or `ExitWorktree` with
 `"remove"` in a hook-made worktree that the agent can leave. It then runs
-`gh pr merge <number>` from the source checkout. An agent that leaves the merge
+`gh pr merge <number>` with the repository's merge method from the source
+checkout, since a non-interactive `gh pr merge` refuses without one unless a
+merge queue applies. An agent that leaves the merge
 to someone else reports `stim worktree remove <path>` for them to run before
 merging. The guide tells every agent never to pass `--delete-branch` to
 `gh pr merge`. Reason: since gh 2.99.0, `gh pr merge --delete-branch` removes a
@@ -155,7 +157,8 @@ the flag adds nothing there. When the folder is already gone, the guide sends
 the agent to `stim worktree remove <path>` from the source checkout, which
 reclaims a deleted folder (#4525), also while its Metro still runs since #7176.
 The guide says `stim stop`, then `stim worktree remove`, as two steps rather
-than one `&&` chain, because `stim stop` refuses in a worktree with no app
+than the decision's `&&` chain; the agent that wrote this chose that, not the
+maintainer, because `stim stop` refuses in a worktree with no app
 while `stim worktree remove` still removes it. `stim stop` gets no path
 argument for this case.
 
