@@ -49,16 +49,18 @@ a build start while the child still reads or writes the tree.
 On POSIX, an in-process fingerprint fence adds a `records` array to that file
 on every linked claim, including the workspace native-run claim and any active
 build slot. It writes a pending marker before each spawn and publishes the
-complete list once it captures the child's identity. When the owner dies, the
-claim stays live while a recorded child or its process group is live. It reads
-as dead when all are proven gone, even if the fence never closed.
+complete list only when it captures the child's identity and the child was
+started in its own process group. When the owner dies, the claim stays live
+while a recorded child or its process group is live. It reads as dead when all
+are proven gone, even if the fence never closed.
 The list covers declared children and their process groups, not a process that
 project code detaches outside Stim's exec wrapper.
 
-If Stim dies before recording a spawn, or cannot capture a child's identity,
-the fence stays pending. A fence that overlaps unrecorded activity also stays
-pending. Other fences use the existing rule, including isolated fingerprint
-evaluation, whose detached evaluator groups can outlive its bootstrap process.
+If Stim dies before recording a spawn, cannot capture a child's identity, or
+spawns a child in an inherited process group, the fence stays pending. A fence
+that overlaps unrecorded activity also stays pending. Other fences use the
+existing rule, including isolated fingerprint evaluation, whose detached
+evaluator groups can outlive its bootstrap process.
 Older readers treat the list as a pending marker.
 ([#7116](https://github.com/appandflow/stim/issues/7116))
 

@@ -137,10 +137,12 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '      await withFingerprintOwnership(context, root, async () => {',
         '        if (tool === "kill-fingerprint") spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", `const poll = setInterval(() => {',
         '          if (require("node:fs").existsSync(process.argv[1])) { clearInterval(poll); clearTimeout(limit); }',
-        '        }, 20); const limit = setTimeout(() => clearInterval(poll), 15_000);`, `${root}/release`], { detached: true, stdio: "ignore" }));',
-        '        const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", "process.stdin.resume()"], { detached: true, stdio: ["pipe", "ignore", "ignore"] }));',
-        '        child.stdin.end();',
-        '        await once(child, "exit");',
+        '        }, 20); const limit = setTimeout(() => clearInterval(poll), 15_000);`, `${root}/release`], { detached: true, stdio: "ignore" }), { detached: true });',
+        '        for (const detached of tool === "shared-group-fingerprint" ? [false, true] : [true]) {',
+        '          await getExecutor().runFileAsync(process.execPath, ["-e", "process.stdin.resume()"], {',
+        '            declareFor: context, ownProcessGroup: detached, input: "", timeoutMs: 5000,',
+        '          });',
+        '        }',
         '        const keep = setInterval(() => {}, 1000);',
         '        console.log("build ok; fingerprinting");',
         '        try {',
@@ -213,6 +215,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       | 'queue'
       | 'stop-fingerprint'
       | 'kill-fingerprint'
+      | 'shared-group-fingerprint'
       | 'fingerprint'
       | 'fingerprint-running',
   ) {
@@ -315,6 +318,16 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       expect(await holder.exited).toEqual([null, 'SIGKILL']);
       expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
         claimRoots.map(() => ({ live: [], dead: [{ owner: { pid: holder.child.pid } }], unresolved: [] })),
+      );
+    });
+
+    test('SIGKILL after an inherited-group child exits leaves both claims pending', async () => {
+      const holder = await startHolder('ios', 'default', 'shared-group-fingerprint');
+      holder.child.kill('SIGKILL');
+      expect(await holder.exited).toEqual([null, 'SIGKILL']);
+      const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
+      expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
+        claimRoots.map(() => ({ live: [], dead: [], unresolved: [{ pendingChild: true }] })),
       );
     });
 

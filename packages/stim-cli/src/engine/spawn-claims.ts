@@ -273,12 +273,13 @@ export function stopDeclaringSpawnsOn(context: StimContext | undefined, claim: C
 }
 
 /**
- * Start a child that every claim `context`'s operation passed to `declareSpawnsOn` records until it exits. The child keeps
- * the caller's process group, so a terminal interrupt still reaches it; the claim follows the child
+ * Start a child that every claim `context`'s operation passed to `declareSpawnsOn` records until it exits. By default the
+ * child keeps the caller's process group, so a terminal interrupt still reaches it; the claim follows the child
  * itself. A claim that cannot be marked stops the spawn rather than letting it run unprotected. A claim
  * records one child, so declared spawns must not overlap unless protected by a pending fence. `until: 'close'` also holds the declaration
  * while a launcher's child retains its stdio pipes after the launcher exits. A promise holds the declaration until
  * cleanup resolves; a rejection keeps the child record for recovery.
+ * On POSIX, pass the spawn's `detached` option so a fence can record its process group for recovery.
  */
 export function spawnDeclared(
   context: StimContext | undefined,
@@ -286,7 +287,8 @@ export function spawnDeclared(
   {
     until = 'exit',
     forwardInterrupt = true,
-  }: { until?: 'exit' | 'close' | Promise<void>; forwardInterrupt?: boolean } = {},
+    detached = false,
+  }: { until?: 'exit' | 'close' | Promise<void>; forwardInterrupt?: boolean; detached?: boolean } = {},
 ): ChildProcess {
   const { declaring, running, refusal } = operationState(context);
   if (refusal !== null) throw new Error(refusal);
@@ -324,8 +326,8 @@ export function spawnDeclared(
   const captured = captureProcessIdentity(pid);
   const record = captured.ok ? { pid, processToken: captured.token } : null;
   for (const [peer, records] of recording) {
-    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- an uncaptured child leaves the fence pending
-    if (!record) {
+    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- an unverified child or group leaves the fence pending
+    if (!record || !detached) {
       peer.records = null;
       continue;
     }
