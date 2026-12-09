@@ -1,7 +1,7 @@
 import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { stimBuildId } from '@stim-cli/core/state';
+import { stimBuildDigest } from '@stim-cli/core/state';
 import { clonePairs } from '../clone.ts';
 import { getExecutor } from '../exec.ts';
 import { SCHEMA } from './schema.ts';
@@ -34,7 +34,7 @@ export function removeTree(path: string): void {
  */
 export function seal(root: string, scratch: string): string {
   const dist = join(scratch, 'dist');
-  const build = stimBuildId(dist);
+  const build = stimBuildDigest(dist)?.slice(0, 12);
   if (!build) throw new Error(`${scratch} has no built Stim in dist/.`);
   const { version, engines } = JSON.parse(readFileSync(join(scratch, 'package.json'), 'utf8'));
   writeRecord(join(scratch, MANIFEST), {

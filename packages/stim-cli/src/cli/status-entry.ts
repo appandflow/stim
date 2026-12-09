@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -12,9 +12,26 @@ import { STIM_VERSION } from '../stim-version.ts';
 
 const ANSWER_MS = 5000;
 const FRESH_ANSWER_MS = 30_000;
+const BUILD_ID = /^[0-9a-f]{12}$/;
 
-/** This dist's build id, as `stimBuildId` computes it: the first 12 hex of the sha256 over its `*.mjs` names and bytes. */
-function buildId(dir: string): string {
+/**
+ * This dist's build id, as `stimBuildId` computes it: the 12-hex build recorded in its engine-store manifest when
+ * sealed, else the first 12 hex of the sha256 over its `*.mjs` names and bytes.
+ */
+function buildId(dir: string): string | null {
+  if (!statSync(dir).isDirectory()) return null;
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
+    if (
+      typeof manifest === 'object' &&
+      manifest !== null &&
+      'build' in manifest &&
+      typeof manifest.build === 'string' &&
+      BUILD_ID.test(manifest.build)
+    ) {
+      return manifest.build;
+    }
+  } catch {}
   const hash = createHash('sha256');
   for (const name of readdirSync(dir)
     .filter((entry) => entry.endsWith('.mjs'))
@@ -42,7 +59,7 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
   for (const name of ['STIM_HOME', 'STIM_BUILD_CACHE', 'STIM_METRO_CACHE', 'STIM_ENGINE_ROOT', 'STIM_AGENT_DEVICE_BIN'])
     if (process.env[name] && !isAbsolute(String(process.env[name]))) return Promise.resolve(null);
   let socketPath: unknown;
-  let build: string;
+  let build: string | null;
   try {
     socketPath = JSON.parse(
       readFileSync(join(configured || join(homedir(), '.stim'), 'run', 'stimd.json'), 'utf8'),
@@ -51,7 +68,7 @@ function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
   } catch {
     return Promise.resolve(null);
   }
-  if (typeof socketPath !== 'string') return Promise.resolve(null);
+  if (typeof socketPath !== 'string' || !build) return Promise.resolve(null);
   return new Promise((resolve) => {
     const socket = connect(socketPath);
     const lines: Record<string, unknown>[] = [];
