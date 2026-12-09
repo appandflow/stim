@@ -77,6 +77,20 @@ test('a job that ends starts the two checks again', async () => {
   stop();
 });
 
+test('a job that ends just before a check leaves at least nine minutes before the pool is called wedged', async () => {
+  const log = vi.fn<DaemonLog>();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(599_000);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(1_000 + 300_000);
+  expect(wedged).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(wedged).toHaveBeenCalledWith({ threads: 16, checks: 3, completed: 1, pending: expect.any(Object) });
+  stop();
+});
+
 test('checks that fire back to back with no process time passing never call the pool wedged', async () => {
   const start = Date.now() / 1000;
   uptime = () => start;

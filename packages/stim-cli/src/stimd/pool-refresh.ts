@@ -88,7 +88,7 @@ export function refreshPoolWaiters(
   const timer = setInterval(() => {
     if (left > 0) {
       checks++;
-      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < (STUCK_CHECKS - 1) * intervalMs) return;
+      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < 0.9 * STUCK_CHECKS * intervalMs) return;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
       if (!reported)
         log(

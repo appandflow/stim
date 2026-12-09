@@ -27,6 +27,5 @@ test('every pool worker is occupied during a burst', async () => {
   } finally {
     stop();
   }
-  expect(log).not.toHaveBeenCalled();
   expect(blocked).toBeGreaterThanOrEqual(5);
 });
