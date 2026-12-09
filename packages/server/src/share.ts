@@ -1381,18 +1381,6 @@ export class ShareHub {
         stale.socket.terminate();
       }
     }
-    this.attach(share, viewer);
-    const json = (message: Record<string, unknown>) => {
-      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
-    };
-    json({ type: 'hello', expiresAt: new Date(share.expiresAt).toISOString(), title: this.titleOf(share) });
-    if (share.state === 'waiting') json({ type: 'stopped', message: VIEWER_TEXT.stopped });
-    this.identify(share, viewer);
-    share.viewers.add(viewer);
-    this.introduce(share, viewer);
-    this.sendDeviceKeyboard(share, viewer, false);
-    this.present(share, viewer);
-    this.warmControl(share, viewer);
     let alive = true;
     socket.on('pong', () => {
       alive = true;
@@ -1405,20 +1393,16 @@ export class ShareHub {
     ping.unref?.();
     socket.on('message', (data, binary) => {
       if (binary) return;
-      const text = data.toString();
-      if (text === KEYFRAME_REQUEST) {
-        if (!video || !take(viewer.inputs, 1, this.limits.inputPerSecond, this.limits.inputPerSecond)) return;
-        viewer.gate?.reset();
-        share.source?.keyframe();
-        return;
-      }
-      void this.message(share, viewer, text);
+      void this.message(share, viewer, data.toString()).catch(() => {
+        console.error(`stim-server: web share ${share.id} message failed`);
+        socket.terminate();
+      });
     });
     socket.on('close', () => {
       clearInterval(ping);
-      viewer.detach?.();
       share.viewers.delete(viewer);
       if (share.viewers.size === 0) share.failingSince = null;
+      viewer.detach?.();
       if (share.controlSession) share.source?.release?.(share.owner, share.controlSession, viewer.who);
       share.source?.presence?.leave(viewer.who.id);
       if (share.viewers.size === 0 && share.controlSession) {
@@ -1428,6 +1412,18 @@ export class ShareHub {
       }
     });
     socket.on('error', () => socket.terminate());
+    this.attach(share, viewer);
+    const json = (message: Record<string, unknown>) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    };
+    json({ type: 'hello', expiresAt: new Date(share.expiresAt).toISOString(), title: this.titleOf(share) });
+    if (share.state === 'waiting') json({ type: 'stopped', message: VIEWER_TEXT.stopped });
+    this.identify(share, viewer);
+    share.viewers.add(viewer);
+    this.introduce(share, viewer);
+    this.sendDeviceKeyboard(share, viewer, false);
+    this.present(share, viewer);
+    this.warmControl(share, viewer);
   }
 
   /**
@@ -1503,7 +1499,6 @@ export class ShareHub {
         viewer.video ? VIDEO_HINT : VIEW_HINT,
       );
     const unsubscribe = subscribe();
-    if (viewer.video) source.keyframe();
     viewer.gate = gate;
     viewer.detach = () => {
       if (stopped) return;
@@ -1516,6 +1511,7 @@ export class ShareHub {
       viewer.detach = null;
       viewer.gate = null;
     };
+    if (viewer.video) source.keyframe();
   }
 
   /** Puts the viewer on the source's roster, and shows it who else touches the device. */
@@ -1569,6 +1565,12 @@ export class ShareHub {
   }
 
   private async message(share: Share, viewer: Viewer, raw: string): Promise<void> {
+    if (raw === KEYFRAME_REQUEST) {
+      if (!viewer.video || !take(viewer.inputs, 1, this.limits.inputPerSecond, this.limits.inputPerSecond)) return;
+      viewer.gate?.reset();
+      share.source?.keyframe();
+      return;
+    }
     let message: unknown;
     try {
       message = JSON.parse(raw);
