@@ -39,6 +39,7 @@ import {
   readJsonObject,
   sharedCompilationCache,
   workspaceLightenedFile,
+  workspaceNativeRunClaim,
 } from '@stim-cli/core/state';
 import * as checkoutDiscovery from '../workspace/discovery.ts';
 import * as artifactPasses from '../stimd/passes/artifacts.ts';
@@ -49,6 +50,7 @@ import { recordGcResult } from '../commands/gc/results.ts';
 import { collectOwnedDeviceActivityAsync, type OwnedDeviceActivity } from '../commands/gc/idle.ts';
 import * as gcIdle from '../commands/gc/idle.ts';
 import { REAL_BYTES_THRESHOLD, runDormantDependencies } from '../daemon/dependencies.ts';
+import { normalDependencySelection } from '../daemon/normal-dependency-marks.ts';
 import { runIdlePass } from '../daemon/idle.ts';
 import { runLadder } from '../daemon/ladder.ts';
 import * as acting from '../stimd/passes/act.ts';
@@ -73,13 +75,14 @@ import type { IosSimRecord } from '../devices/ios.ts';
 import * as teardown from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import * as fsUtil from '../fs-util.ts';
+import { dependencyCloneGroup } from '../disk-usage.ts';
 import { treeSignature } from '../private-size.ts';
 import { writeCacheFile } from '../cache-file.ts';
 import { getProject, loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
 import { ensureWorkspaceStorage, workspaceDir, workspaceLogsDir } from '../workspace/paths.ts';
 import { readWorkspaceState, recordWorkspaceUse, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { startBuildProgress } from '../engine/build-progress.ts';
-import { releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
+import { readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import { serveShareList, shareRow } from './_share-list-server.ts';
 import * as archive from '../archive.ts';
 import { testContext } from './_context.ts';
@@ -3244,9 +3247,7 @@ describe('the ladder stim gc forces', () => {
       throw new Error(`unexpected ${file} ${args.join(' ')}`);
     };
     setExecutor({
-      run: (cmd) => unexpected(cmd),
       runFile: unexpected,
-      runQuiet: (cmd) => unexpected(cmd),
       runFileQuiet: (file, args) => (file === 'ps' ? '' : unexpected(file, args)),
       runFileQuietAsync: async (file, args) => unexpected(file, args),
       spawn: (cmd, args) => unexpected(cmd, args),
@@ -3628,6 +3629,350 @@ describe.skipIf(process.platform === 'win32')(
     }, 20_000);
   },
 );
+
+describe.skipIf(process.platform === 'win32')('critical linked-worktree dependencies (rung 10)', () => {
+  let main: string;
+
+  beforeEach(() => {
+    vi.setSystemTime(Date.now() + 3 * DAY_MS);
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      runFileQuiet: (file, args, opts) =>
+        file === 'git' ? real.runFileQuiet(file, args, opts) : file === 'ps' ? '' : null,
+      runFileQuietAsync: async (file, args, opts) => {
+        if (file === 'ps') return `${process.pid} ${args.includes('pid=,ppid=') ? process.ppid : 'node'}\n`;
+        if (file === 'lsof') return `p${process.pid}\nn${process.cwd()}\n`;
+        return real.runFileQuietAsync(file, args, opts);
+      },
+    });
+    main = join(projects, 'main');
+    mkdirSync(join(main, 'ios'), { recursive: true });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    writeFileSync(join(main, '.gitignore'), 'node_modules/\nios/Pods/\n');
+    writeFileSync(join(main, 'ios', 'Podfile.lock'), 'PODFILE CHECKSUM: 1\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 1 } });
+  });
+
+  function git(...args: string[]) {
+    execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd: main });
+  }
+
+  function tree(name: string, bytes: number, dir = 'node_modules', privateBytes: number | null = bytes) {
+    const root = join(projects, name);
+    if (!existsSync(root)) git('worktree', 'add', '-q', '-b', name, root);
+    upsertProject(root, { metroPort: null });
+    recordWorkspaceUse(root, new Date(Date.now() - 2 * DAY_MS));
+    const path = join(root, dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'installed'), 'fixture dependency');
+    writeCacheFile(diskUsageCacheFile(path), {
+      path,
+      measuredAt: new Date().toISOString(),
+      bytes,
+      ...(privateBytes === null ? {} : { privateBytes }),
+      signature: treeSignature(path),
+    });
+    return path;
+  }
+
+  async function ageMeasurement(path: string, hours: number) {
+    const file = diskUsageCacheFile(path);
+    const measurement = readJsonObject(file);
+    const cloneGroup = await dependencyCloneGroup(path);
+    if (!measurement || cloneGroup === null) throw new Error('missing fixture measurement or clone group');
+    writeCacheFile(file, {
+      ...measurement,
+      cloneGroup,
+      measuredAt: new Date(Date.now() - hours * 60 * MINUTE_MS).toISOString(),
+    });
+  }
+
+  const mark = () =>
+    runDormantDependencies({
+      config: loadConfig(),
+      act: false,
+      marks: true,
+      log,
+      devices: [],
+      simsFailed: false,
+      operation: testContext(),
+    });
+
+  const run = (level: 'high' | 'critical', options: Partial<Parameters<typeof runLadder>[0]> = {}) => {
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    return runLadder(
+      {
+        config,
+        act: true,
+        log,
+        devices: [],
+        simsFailed: false,
+        remeasure: async () => pressure(level),
+        fromRung: 10,
+        operation: testContext(),
+        ...options,
+      },
+      pressure(level),
+    );
+  };
+
+  test('takes both trees by private size and records the volume gain rather than the estimate', async () => {
+    const modules = tree('old', 5 * GIB, 'node_modules', 2 * GIB);
+    const pods = tree('old', 3 * GIB, 'ios/Pods');
+    await mark();
+    expect(readGcMark(join(projects, 'old'))?.dependencies?.candidates.map(({ keep }) => keep)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const device = statSync(projects).dev;
+    const real = diskBudget.readVolumeSpaceAsync;
+    vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal) =>
+      paths[0] === modules || paths[0] === pods
+        ? [{ volume: '/', device, freeMb: paths[0] === modules && !existsSync(modules) ? 1280 : 1024 }]
+        : real(paths, signal),
+    );
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([
+      expect.objectContaining({ rung: 10, target: pods, outcome: 'done', bytes: 0 }),
+      expect.objectContaining({ rung: 10, target: modules, outcome: 'done', bytes: 256 * 1024 ** 2 }),
+    ]);
+    expect(existsSync(modules)).toBe(false);
+    expect(existsSync(pods)).toBe(false);
+    expect(readJsonObject(workspaceLightenedFile(join(projects, 'old')))?.dirs).toEqual([pods, modules]);
+  });
+
+  test('high pressure never takes marked dependencies', async () => {
+    const modules = tree('old', 2 * GIB);
+    await mark();
+
+    expect((await run('high')).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('keeps trees at or below the private cutoff, clones, unknown sizes, and unmarked trees', async () => {
+    const kept = [
+      tree('old', 3 * GIB, 'node_modules', GIB),
+      tree('old', 3 * GIB, 'ios/Pods', GIB / 2),
+      tree('clone', 3 * GIB, 'node_modules', 0),
+      tree('unknown', 3 * GIB, 'node_modules', null),
+    ];
+    await mark();
+    kept.push(tree('unmarked', 2 * GIB));
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(kept.every(existsSync)).toBe(true);
+  });
+
+  test('keeps old private measurements only while the clone group is unchanged and the measurement is under a day old', async () => {
+    const modules = tree('old', 2 * GIB);
+    const sibling = tree('main', 2 * GIB);
+    await mark();
+    await ageMeasurement(modules, 7);
+    expect((await run('critical', { act: false })).actions).toEqual([
+      expect.objectContaining({ target: modules, outcome: 'would', bytes: 2 * GIB }),
+    ]);
+
+    writeFileSync(join(sibling, '.modules.yaml'), 'different install');
+    expect((await run('critical')).actions).toEqual([]);
+    await ageMeasurement(modules, 24);
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('an empty dependency selection skips pin reads, while an undefined selection inventories the holder', async () => {
+    const modules = tree('old', 2 * GIB);
+    const operation = testContext();
+    const pinned = vi.fn<(root: string) => boolean>(() => true);
+    const collect = (paths: readonly string[] | undefined) =>
+      artifactPasses.collectArtifactsAsync(
+        'dependencies',
+        { now: Date.now(), windowMs: 0, protectedRoot: '', pinned, dependencyPaths: async () => paths },
+        operation.signal,
+        operation,
+      );
+
+    expect(await collect([])).toEqual({ candidates: [], skips: [] });
+    expect(pinned).not.toHaveBeenCalled();
+    expect((await collect(undefined)).skips).toEqual([{ target: modules, reason: 'pinned by maintenance.keep' }]);
+    expect(pinned).toHaveBeenCalledWith(join(projects, 'old'));
+  });
+
+  test('both saved-path validation and the remover reject the main checkout', async () => {
+    const modules = tree('main', 2 * GIB);
+    await mark();
+    const saved = readGcMark(main);
+    if (!saved?.dependencies) throw new Error('missing main checkout dependency mark');
+    saved.dependencies.role = 'linked';
+    writeCacheFile(gcMarkFile(main), saved);
+    const operation = testContext();
+    const selection = normalDependencySelection(operation, async () => {}, DAY_MS, { safeOnly: true });
+    expect(await selection.problem({ worktree: main, path: modules, locked: false, keys: [main] }, true)).toBe(
+      'its current Git holder could not be verified',
+    );
+    expect(
+      await artifactPasses.clearArtifact(
+        { kind: 'would-delete-dependencies', target: modules, reason: 'stale candidate', bytes: 0 },
+        'dependencies',
+        {
+          windowMs: 0,
+          protectedRoot: '',
+          pinned: () => false,
+          worktrees: await artifactPasses.artifactWorktreesFor(operation),
+          criticalDependency: true,
+          operation,
+        },
+      ),
+    ).toMatchObject({ status: 'kept', detail: 'it is in the source checkout' });
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test.each([
+    ['neither', true],
+    ['holder', false],
+    ['app', false],
+  ] as const)(
+    'checks a warm-recorded holder separately from its registered app when %s was used',
+    async (recent, shouldDelete) => {
+      const modules = tree('nested', 2 * GIB);
+      const root = join(projects, 'nested');
+      const app = join(root, 'apps', 'mobile');
+      mkdirSync(app, { recursive: true });
+      ensureWorkspaceStorage(root);
+      const config = loadConfig();
+      if (!config) throw new Error('missing fixture config');
+      delete config.projects[root];
+      config.projects[app] = { metroPort: null };
+      saveConfig(config);
+      recordWorkspaceUse(app, new Date(Date.now() - 2 * DAY_MS));
+      await mark();
+      if (recent !== 'neither') recordWorkspaceUse(recent === 'holder' ? root : app);
+
+      expect(
+        (await run('critical')).actions.map(({ target, workspace: owner, outcome }) => ({
+          target,
+          workspace: owner,
+          outcome,
+        })),
+      ).toEqual(shouldDelete ? [{ target: modules, workspace: app, outcome: 'done' }] : []);
+      expect(existsSync(modules)).toBe(!shouldDelete);
+    },
+  );
+
+  test('rechecks recent use, source edits and live claims after marking', async () => {
+    const kept = ['recent', 'edited', 'claimed'].map((name) => tree(name, 2 * GIB));
+    await mark();
+    recordWorkspaceUse(join(projects, 'recent'), new Date());
+    writeFileSync(join(projects, 'edited', 'index.js'), 'source edit');
+    utimesSync(join(projects, 'edited', 'index.js'), new Date(), new Date());
+    const claim = tryAcquireClaim({
+      root: workspaceNativeRunClaim(join(projects, 'claimed')),
+      mode: 'exclusive',
+      label: 'test native run',
+    }).acquired;
+    if (!claim) throw new Error('live claim not acquired');
+    try {
+      expect((await run('critical')).actions).toEqual([]);
+      expect(kept.every(existsSync)).toBe(true);
+    } finally {
+      releaseClaim(claim);
+    }
+  });
+
+  test('stops at high, even when the level reported to measured gc was critical', async () => {
+    const smaller = tree('smaller', 2 * GIB);
+    const larger = tree('larger', 3 * GIB);
+    await mark();
+    vi.mocked(daemonMeasure.measureDisk).mockImplementation(async () => [
+      { volume: '/', device: statSync(projects).dev, freeMb: existsSync(larger) ? 1024 : 25 * 1024 },
+    ]);
+    const { actions } = await run('critical', { force: { level: 'critical', measured: true, why: 'measured gc' } });
+
+    expect(actions).toEqual([expect.objectContaining({ target: larger, outcome: 'done' })]);
+    expect(existsSync(smaller)).toBe(true);
+  });
+
+  test.each([
+    ['activity', /is no longer idle/],
+    ['space', /volume is not under the critical level/],
+    ['clone group', /measured private size no longer qualifies/],
+  ] as const)('keeps the planned tree if %s changes under the native-run claim', async (change, detail) => {
+    const modules = tree('old', 2 * GIB);
+    const root = join(projects, 'old');
+    const sibling = change === 'clone group' ? tree('main', 2 * GIB) : null;
+    await mark();
+    if (sibling) await ageMeasurement(modules, 7);
+    const device = statSync(projects).dev;
+    let freeMb = 1024;
+    vi.mocked(daemonMeasure.measureDisk).mockImplementation(async () => [{ volume: '/', device, freeMb }]);
+    const real = diskBudget.readVolumeSpaceAsync;
+    vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal) => {
+      if (paths[0] !== modules) return real(paths, signal);
+      expect(readClaimSet(workspaceNativeRunClaim(root)).live).toHaveLength(1);
+      if (change === 'activity') recordWorkspaceUse(root);
+      else if (sibling) writeFileSync(join(sibling, '.modules.yaml'), 'different install');
+      else freeMb = 25 * 1024;
+      return [{ volume: '/', device, freeMb }];
+    });
+
+    expect((await run('critical')).actions).toEqual([
+      expect.objectContaining({ target: modules, outcome: 'kept', detail: expect.stringMatching(detail) }),
+    ]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('dry run counts only private bytes and respects the minimum override', async () => {
+    const modules = tree('old', 3 * GIB, 'node_modules', 2 * GIB);
+    await mark();
+    const force = { level: 'critical' as const, why: 'explicit gc' };
+    const { actions } = await run('critical', { act: false, force });
+    expect(actions).toEqual([expect.objectContaining({ target: modules, outcome: 'would', bytes: 2 * GIB })]);
+    vi.stubEnv('STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB', '2');
+    expect((await run('critical', { act: false, force })).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('an invalid minimum warns and uses the default', async () => {
+    const modules = tree('old', 2 * GIB);
+    await mark();
+    vi.stubEnv('STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB', 'invalid');
+
+    expect((await run('critical')).actions).toEqual([expect.objectContaining({ target: modules, outcome: 'done' })]);
+    expect(log).toHaveBeenCalledWith('warn', 'pressure_settings_invalid', expect.stringContaining('Using 1 GiB.'));
+  });
+
+  test('ordinary dormant cleanup preserves the Pods parent mtime and gc counts each tree once', async () => {
+    const pods = tree('old', 2 * GIB, 'ios/Pods');
+    const modules = tree('old', 3 * GIB, 'node_modules', 192 * 1024 ** 2);
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, disk: { criticalDependencyMinGb: 0.125 } });
+    const iosDir = join(projects, 'old', 'ios');
+    const old = new Date(Math.floor((Date.now() - 2 * DAY_MS) / 1000) * 1000);
+    utimesSync(iosDir, old, old);
+    await mark();
+    const gc = (act: boolean) => runMaintenanceAtLevel({ level: 'critical', act, operation: testContext() });
+    const dependencies = ({ actions }: Awaited<ReturnType<typeof gc>>) =>
+      actions.filter(({ target }) => target === pods || target === modules);
+
+    expect(dependencies(await gc(false))).toEqual([
+      expect.objectContaining({ rung: null, target: pods, outcome: 'would', bytes: 2 * GIB }),
+      expect.objectContaining({ rung: 10, target: modules, outcome: 'would', bytes: 192 * 1024 ** 2 }),
+    ]);
+    expect(dependencies(await gc(true))).toEqual([
+      expect.objectContaining({ rung: null, target: pods, outcome: 'done' }),
+      expect.objectContaining({ rung: 10, target: modules, outcome: 'done' }),
+    ]);
+    expect(statSync(iosDir).mtimeMs).toBe(old.getTime());
+  }, 20_000);
+});
 
 describe('rung timing records', () => {
   const steps = () =>

@@ -24,7 +24,7 @@ interface Span {
   tid?: number;
   ts?: number;
   dur?: number;
-  args?: { argv?: string[]; command?: string; ok?: boolean; exit?: number; spawned?: boolean };
+  args?: { argv?: string[]; ok?: boolean; exit?: number; spawned?: boolean };
 }
 
 const spans = (): Span[] => {
@@ -40,21 +40,19 @@ test('every executor entry point writes one span per child, with secrets in argu
     timeoutMs: 60_000,
     redact: ['exact-secret'],
   });
-  executor.run(`${JSON.stringify(node)} -e 0 -- --token shell-secret`, { timeoutMs: 60_000 });
   await new Promise<void>((resolve) => {
     executor.spawn(node, ['-e', '0', '--', '--token=spawn-secret']).once('close', () => resolve());
   });
   expect(() => executor.runFile(node, ['-e', 'process.exit(3)'], { timeoutMs: 60_000 })).toThrow('Command failed');
 
   const text = readFileSync(file, 'utf8');
-  expect(text).not.toMatch(/sync-secret|async-secret|shell-secret|spawn-secret|exact-secret/);
+  expect(text).not.toMatch(/sync-secret|async-secret|spawn-secret|exact-secret/);
   expect(spans()).toMatchObject([
     {
       name: basename(node),
       args: { ok: true, argv: [node, '-e', '0', '--', '--api-token', '[redacted]', 'plain-arg'] },
     },
     { args: { argv: [node, '-e', '0', '--', '--password=[redacted]', '***'] } },
-    { name: basename(node), args: { command: expect.stringContaining('--token [redacted]') } },
     { args: { spawned: true, ok: true, argv: [node, '-e', '0', '--', '--token=[redacted]'] } },
     { args: { ok: false, exit: 3 } },
   ]);

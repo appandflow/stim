@@ -126,11 +126,9 @@ test('native plan and doctor never execute Gradle or probe a dev server', async 
   });
   setExecutor(
     makeExecutor({
-      run: external,
       runFile: external,
       runFileAsync: external,
       spawn: external,
-      runQuiet: external,
       runFileQuiet: (file) => (file === 'git' ? null : external()),
       findExecutable: external,
     }),

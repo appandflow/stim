@@ -100,12 +100,6 @@ function recordingExec({
       }
       return '';
     },
-    run() {
-      throw new Error('app-install must use runFile, not the shell');
-    },
-    runQuiet() {
-      throw new Error('app-install must use runFile, not the shell');
-    },
     runFileQuiet() {
       throw new Error('app-install must use runFile, not runFileQuiet');
     },
@@ -559,7 +553,6 @@ test('a failed prefs write does not fail the launch', async () => {
       }
       return '';
     },
-    runQuiet: () => 'com.x/.MainActivity',
   });
   const r: LaunchResult = await launchAndroidApp(
     { serial: 'emulator-5554', packageName: 'com.x', metroPort: 8082 },

@@ -91,8 +91,6 @@ beforeEach(() => {
     throw new Error(`Unexpected command: ${cmd}`);
   };
   setExecutor({
-    run,
-    runQuiet: run,
     runFileQuiet: (file, args = []) =>
       file === 'adb' || file === 'emulator' ? run([file, ...args].join(' ')) : file === 'ps' ? '' : null,
     runFile(file, args = []) {

@@ -1,6 +1,6 @@
-import { lstatSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { lstat, readdir, stat as pathStat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
 import { lastNativeUseFrom, type MaintenanceAction } from '@stim-cli/core/state';
 import {
@@ -56,7 +56,8 @@ import {
   type SourceCheckout,
   type WorktreeEntry,
 } from '../../workspace/worktree.ts';
-import { lowestFree, measureDisk } from './measure.ts';
+import { cacheBytesFreed, lowestFree, measureDisk } from './measure.ts';
+import { readVolumeSpaceAsync } from './budget.ts';
 import { forgetGitReads } from '../../workspace/git-reads.ts';
 
 const PACKAGE_PARENTS = ['apps', 'packages'];
@@ -463,6 +464,7 @@ export async function collectArtifactsAsync(
   for (const worktree of all) {
     if (kind === 'dependencies' && worktree.linked === Boolean(options.source)) continue;
     const selected = kind === 'dependencies' ? await options.dependencyPaths?.(worktree) : undefined;
+    if (selected?.length === 0) continue;
     const inventory: ArtifactInventory | null =
       options.onInventory && selected === undefined
         ? { worktree, at: Date.now(), candidates: [], complete: true }
@@ -603,6 +605,7 @@ export async function clearArtifact(
     worktrees: readonly ArtifactWorktree[];
     /** Keep dependencies that worktree warm could not restore with the same versions. */
     requireRestorable?: boolean;
+    criticalDependency?: true;
     restoreCache?: Parameters<typeof restoreProblem>[1];
     /** Why the workspace is no longer idle, asked again under its native-run claim; null when it still is. */
     recheck?: (keys: readonly string[], worktree: string) => Promise<string | null>;
@@ -643,8 +646,10 @@ export async function clearArtifact(
   const unrestorable =
     kind === 'dependencies' ? await restoreProblem(candidate, options.restoreCache, operation) : null;
   if (unrestorable && options.requireRestorable) return { status: 'kept', bytes: 0, detail: unrestorable };
-  const before = lowestFree(measureDisk());
-  const [key] = candidate.keys;
+  const critical = options.criticalDependency;
+  const before = critical ? 0 : lowestFree(measureDisk());
+  const claimKeys = critical ? candidate.keys : candidate.keys.slice(0, 1);
+  let bytes = 0;
   const remove = async () => {
     const lock = candidate.locked ? 'locked' : await worktreeLockAsync(candidate.worktree);
     if (lock) return lockReason(lock);
@@ -656,33 +661,58 @@ export async function clearArtifact(
         pinned: await pinsOf(candidate.keys, options.pinned),
         now: Date.now(),
         running: kind === 'dependencies' ? await readRunningProcessesAsync() : null,
-        inUse: await inUseOf(candidate, kind, signal, operation, key),
-        ...(key ? { locked: key } : {}),
+        inUse: await inUseOf(candidate, kind, signal, operation, claimKeys),
+        locked: claimKeys,
       },
       await artifactReads(candidate, kind, signal, operation),
     );
     if (reason) return reason;
-    const late = key && options.recheck ? await options.recheck(candidate.keys, candidate.worktree) : null;
-    if (late) return late;
+    const late = () => (claimKeys.length ? options.recheck?.(candidate.keys, candidate.worktree) : undefined);
+    if (!critical) {
+      const blocked = await late();
+      if (blocked) return blocked;
+    }
     const record = kind === 'dependencies';
     if (record) {
       const held = await rescueBeforeDelete(candidate.worktree, { trees: [candidate.path] }, signal);
       if (held) return held;
-      recordLightened(candidate.keys, candidate.path);
     }
-    rmSync(candidate.path, { recursive: true, force: true });
+    const [volume] = critical ? await readVolumeSpaceAsync([candidate.path], signal) : [];
+    if (critical) {
+      const blocked = await late();
+      if (blocked) return blocked;
+    }
+    const parent = dirname(candidate.path);
+    const times = record ? statSync(parent) : null;
+    if (record) recordLightened(candidate.keys, candidate.path);
+    try {
+      rmSync(candidate.path, { recursive: true, force: true });
+    } finally {
+      if (times) {
+        // @ref LLP 0001#one-idle-day-reduces-a-workspace -- don't count Stim's removal as a source write
+        try {
+          utimesSync(parent, times.atime, times.mtime);
+        } catch {}
+      }
+    }
     if (record) finishLightened(candidate.keys, candidate.path);
+    if (critical) bytes = await cacheBytesFreed(candidate.path, volume, signal);
     return null;
   };
-  const kept = key
-    ? await withIdleWorkspace(key, remove, {
-        purpose: 'maintenance',
-        supervisor: kind === 'dependencies',
-        ...(kind === 'build' ? { hosted: false, managedLocks: false } : {}),
-        operation,
-      }).then((run) => (run.ran ? run.value : `in use: ${run.reasons.join('; ')}`))
-    : await remove();
+  const hold = async (keys: readonly string[]): Promise<string | null> => {
+    const [key, ...rest] = keys;
+    return key
+      ? withIdleWorkspace(key, () => hold(rest), {
+          purpose: 'maintenance',
+          supervisor: kind === 'dependencies',
+          ...(kind === 'build' ? { hosted: false, managedLocks: false } : {}),
+          operation,
+        }).then((run) => (run.ran ? run.value : `in use: ${run.reasons.join('; ')}`))
+      : remove();
+  };
+  const kept = await hold(claimKeys);
   if (kept) return { status: 'kept', bytes: 0, detail: kept };
+  if (critical) return { status: 'done', bytes, detail: candidate.path };
   const freed = Math.max(0, lowestFree(measureDisk()) - before);
   return {
     status: 'done',

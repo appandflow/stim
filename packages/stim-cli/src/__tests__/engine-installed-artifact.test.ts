@@ -37,12 +37,6 @@ function recordingExec({
   return {
     calls,
     runFileAsync: async (file: string, args: string[] = []) => record(file, args),
-    run: () => {
-      throw new Error('the identity check must use runFileAsync, not the shell');
-    },
-    runQuiet: () => {
-      throw new Error('the identity check must use runFileAsync, not the shell');
-    },
     runFile: () => {
       throw new Error('the identity check must use runFileAsync, not runFile');
     },

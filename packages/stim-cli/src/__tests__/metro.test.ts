@@ -34,7 +34,6 @@ test('isInsideProject accepts the root and descendants, rejects siblings', () =>
 
 test('resolveProjectMetro identifies a workspace Metro without claiming ownership', async () => {
   setExecutor({
-    run: () => '',
     runFileQuiet: (file: string, args: string[]) => {
       if (file === 'lsof' && args.includes('-sTCP:LISTEN')) return '59914';
       if (file === 'lsof' && args.join(' ').includes('-p 59914 -d cwd')) return 'p59914\nfcwd\nn/a/b\n';
@@ -51,7 +50,7 @@ test('resolveProjectMetro identifies a workspace Metro without claiming ownershi
 
 test.each([0, 1, -5])('signalProcessTree refuses pid %s on every platform without signalling', async (pid) => {
   const runFile = vi.fn<() => string>(() => '');
-  setExecutor({ run: () => '', runQuiet: () => null, runFileQuiet: runFile, spawn: () => {} });
+  setExecutor({ runFileQuiet: runFile, spawn: () => {} });
   const signal = vi.spyOn(process, 'kill').mockReturnValue(true);
   for (const signalTree of [signalProcessTree, signalProcessTreeAsync]) {
     await expect(

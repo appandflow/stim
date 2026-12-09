@@ -1,11 +1,20 @@
 import assert from 'node:assert';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LOG_ROTATE_BYTES } from '@stim-cli/core';
+import { LOG_ROTATE_BYTES, rotatedLogPath } from '@stim-cli/core';
 import { isJsonObject, metroExitFile, readNdjsonGenerations } from '@stim-cli/core/state';
 import { inspectProcessIdentity, waitForProcessExit } from '@stim-cli/core/process-identity';
 import { processGroupAlive, readClaimSet } from '@stim-cli/core/ownership-claim';
@@ -21,7 +30,7 @@ import {
   stopManagedMetro,
 } from '../stimd/metro/children.ts';
 import { requestDevServerStop } from '../stimd/metro/stop-cause.ts';
-import { METRO_RUN_ACCEPT } from '../stimd/metro/child-server.ts';
+import { METRO_RUN_ACCEPT, readOutputTail } from '../stimd/metro/child-server.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 
 const SERVER = `
@@ -291,6 +300,139 @@ process.on('SIGTERM', () => process.exit(0));`,
     ]);
     expect(readWorkspaceState(root)?.metroTunnel).toEqual({ kind: 'expo', url: 'https://abc123.exp.direct' });
     expect(JSON.parse(readFileSync(metroExitFile(root), 'utf8'))).toMatchObject({ code: 0, signal: null });
+  }, 30_000);
+
+  test('raw stdout and stderr logs rotate at LOG_ROTATE_BYTES into .1 files and keep the newest output in the current file', async () => {
+    mkdirSync(workspaceLogsDir(root), { recursive: true });
+    const script = `
+async function flood(stream, first, latest, target) {
+  const chunk = 'x'.repeat(65535) + '\\n';
+  await new Promise((done) => stream.write(first + '\\n', done));
+  for (let written = 0; written < target; written += chunk.length) {
+    if (!stream.write(chunk)) await new Promise((done) => stream.once('drain', done));
+  }
+  await new Promise((done) => stream.write(latest + '\\n', done));
+}
+const target = ${LOG_ROTATE_BYTES + 256 * 1024};
+Promise.all([
+  flood(process.stdout, 'first stdout', 'latest stdout', target),
+  flood(process.stderr, 'first stderr', 'latest stderr', target),
+]);
+`;
+    const helper = spawn(
+      process.execPath,
+      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', script],
+      { cwd: root, env: { ...process.env, STIM_HOME: home }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    spawned.push(helper);
+    await once(helper, 'message');
+    helper.send(METRO_RUN_ACCEPT);
+    const [code] = await once(helper, 'exit');
+    expect(code).toBe(0);
+    for (const stream of ['stdout', 'stderr']) {
+      const file = join(workspaceLogsDir(root), `metro.${stream}.log`);
+      const rotated = rotatedLogPath(file);
+      expect(existsSync(rotated)).toBe(true);
+      expect(statSync(file).size).toBeLessThan(LOG_ROTATE_BYTES);
+      expect(statSync(rotated).size).toBeGreaterThanOrEqual(LOG_ROTATE_BYTES);
+      expect(statSync(rotated).size).toBeLessThan(LOG_ROTATE_BYTES + 256 * 1024);
+      expect(readFileSync(file, 'utf8')).toContain(`latest ${stream}`);
+      expect(readFileSync(rotated, 'utf8')).toContain(`first ${stream}`);
+    }
+  }, 30_000);
+
+  test('starting a new helper removes stale .1 logs so readOutputTail does not leak an earlier run', async () => {
+    mkdirSync(workspaceLogsDir(root), { recursive: true });
+    for (const stream of ['stdout', 'stderr']) {
+      const file = join(workspaceLogsDir(root), `metro.${stream}.log`);
+      writeFileSync(rotatedLogPath(file), `stale ${stream} line\n`);
+      writeFileSync(file, `old ${stream} line\n`);
+    }
+    const helper = spawn(
+      process.execPath,
+      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', 'setTimeout(() => {}, 300)'],
+      { cwd: root, env: { ...process.env, STIM_HOME: home }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    spawned.push(helper);
+    await once(helper, 'message');
+    helper.send(METRO_RUN_ACCEPT);
+    const [code] = await once(helper, 'exit');
+    expect(code).toBe(0);
+    for (const stream of ['stdout', 'stderr']) {
+      const file = join(workspaceLogsDir(root), `metro.${stream}.log`);
+      expect(existsSync(rotatedLogPath(file))).toBe(false);
+      expect(readOutputTail(file, 5)).toEqual([]);
+    }
+  }, 30_000);
+
+  test('a failed raw log rotation keeps appending subsequent output to the log file', async () => {
+    mkdirSync(workspaceLogsDir(root), { recursive: true });
+    const stderrFile = join(workspaceLogsDir(root), 'metro.stderr.log');
+    mkdirSync(rotatedLogPath(stderrFile));
+    const script = `
+async function run() {
+  const chunk = 'x'.repeat(65535) + '\\n';
+  await new Promise((done) => process.stderr.write('first stderr\\n', done));
+  for (let written = 0; written < ${LOG_ROTATE_BYTES + 256 * 1024}; written += chunk.length) {
+    if (!process.stderr.write(chunk)) await new Promise((done) => process.stderr.once('drain', done));
+  }
+  await new Promise((done) => process.stderr.write('latest stderr\\n', done));
+}
+run();
+`;
+    const helper = spawn(
+      process.execPath,
+      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', script],
+      { cwd: root, env: { ...process.env, STIM_HOME: home }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    spawned.push(helper);
+    await once(helper, 'message');
+    helper.send(METRO_RUN_ACCEPT);
+    const [code] = await once(helper, 'exit');
+    expect(code).toBe(0);
+    expect(statSync(stderrFile).size).toBeGreaterThan(LOG_ROTATE_BYTES);
+    const text = readFileSync(stderrFile, 'utf8');
+    expect(text).toContain('first stderr');
+    expect(text).toContain('latest stderr');
+  }, 30_000);
+
+  test('awaitReady reads the exit error from metro.stderr.log.1 when the final stderr write rotates it', async () => {
+    writeFileSync(
+      join(root, 'noisy-fail.cjs'),
+      `async function run() {
+  const finalLine = 'fatal after rotation\\n';
+  const chunk = 'x'.repeat(65535) + '\\n';
+  let written = 0;
+  const beforeFinal = ${LOG_ROTATE_BYTES} - finalLine.length;
+  while (written + chunk.length <= beforeFinal) {
+    if (!process.stderr.write(chunk)) await new Promise((done) => process.stderr.once('drain', done));
+    written += chunk.length;
+  }
+  if (written < beforeFinal) {
+    await new Promise((done) => process.stderr.write('x'.repeat(beforeFinal - written - 1) + '\\n', done));
+  }
+  await new Promise((done) => process.stderr.write(finalLine, done));
+  process.exit(1);
+}
+run();
+`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'noisy-fail.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: 8303 });
+    openMetroChildren();
+    try {
+      expect(await ensureMetro({ root, port: 8303 }, () => {})).toEqual({
+        op: 'error',
+        code: 'metro-exited',
+        message: 'fatal after rotation',
+      });
+      expect(statSync(join(workspaceLogsDir(root), 'metro.stderr.log')).size).toBe(0);
+    } finally {
+      await closeMetroChildren();
+    }
   }, 30_000);
 
   test('a stop that finds the dev server already exited records its exit, not a stop', async () => {

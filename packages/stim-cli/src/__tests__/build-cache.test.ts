@@ -629,14 +629,10 @@ describe('untracked native files on a first miss', () => {
   test('runs git without a shell and returns one name per line', () => {
     const calls: { file: string; args: string[] }[] = [];
     setExecutor({
-      run: () => {
-        throw new Error("the path is the user's; it must not reach a shell");
-      },
       runFile: (file: string, args: string[]) => {
         calls.push({ file, args });
         return 'ios/Podfile.lock\nandroid/local.properties\n';
       },
-      runQuiet: () => '',
       spawn: () => {},
     });
     expect(untrackedNativeFiles({ projectRoot: root })).toEqual(['ios/Podfile.lock', 'android/local.properties']);
