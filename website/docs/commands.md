@@ -572,13 +572,15 @@ stim test --remote local
 
 Runs the project's tests under a machine-wide test slot, so parallel agents
 queue instead of each starting one worker per core. Plain `stim test` runs
-`js` (the package's `test` script) then `rust` (`cargo test` from the nearest
-`Cargo.toml`), when detected. It skips the separate Rust run if the script
-already invokes Cargo. Named kinds run in the order given. A failure does not
-stop later kinds, and the first failure determines the exit status.
+`js` (the package's `test` script) then `rust` (`cargo nextest run` when
+`.config/nextest.toml` exists and `cargo-nextest` is on `PATH`, else `cargo test`,
+from the nearest `Cargo.toml`), when detected. Plain runs skip `rust` if the
+test script already invokes Cargo or if `cargo` is missing locally; naming
+`rust` explicitly requires it. Named kinds run in the order given. A failure
+does not stop later kinds, and the first failure determines the exit status.
 
-Stim sizes Cargo compilation and test threads for `cargo test` and for an
-explicit `cargo nextest run`. It respects existing jobs and thread settings
+Stim sizes Cargo compilation and test threads for `cargo test` and
+`cargo nextest run`. It respects existing jobs and thread settings
 in the command, environment or Cargo config. Set `CARGO_BUILD_JOBS` to opt out
 if a custom test harness cannot accept libtest flags.
 

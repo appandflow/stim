@@ -73,10 +73,22 @@ export interface DetectedKind {
   runner: Runner | null;
 }
 
+function hasNextestConfig(manifestDir: string): boolean {
+  for (let dir = manifestDir; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, 'Cargo.toml')) && existsSync(join(dir, '.config', 'nextest.toml'))) return true;
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+export interface DetectKindsOptions {
+  /** PATH lookup used to check whether `cargo-nextest` is available when `.config/nextest.toml` exists. */
+  findExecutable?: (file: string, cwd: string) => string | null;
+}
+
 /**
  * The kinds the project at `cwd` has, in run order, and the working directory for each runner.
  */
-export function detectKinds(cwd: string): DetectedKind[] {
+export function detectKinds(cwd: string, options: DetectKindsOptions = {}): DetectedKind[] {
   const kinds: DetectedKind[] = [];
   const script = testScriptFor(cwd);
   const dir = nearestPackageDir(cwd);
@@ -86,9 +98,10 @@ export function detectKinds(cwd: string): DetectedKind[] {
   }
   for (let at = cwd; ; at = dirname(at)) {
     if (existsSync(join(at, 'Cargo.toml'))) {
+      const useNextest = hasNextestConfig(at) && options.findExecutable?.('cargo-nextest', at) != null;
       kinds.push({
         kind: 'rust',
-        argv: ['cargo', 'test'],
+        argv: useNextest ? ['cargo', 'nextest', 'run'] : ['cargo', 'test'],
         cwd: at,
         manager: packageManagerFor(at),
         script: null,

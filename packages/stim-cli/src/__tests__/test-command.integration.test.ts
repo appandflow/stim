@@ -93,6 +93,7 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}, cwd = app): Run {
   delete childEnv.VITEST_MAX_WORKERS;
   delete childEnv.CARGO_BUILD_JOBS;
   delete childEnv.RUST_TEST_THREADS;
+  delete childEnv.NEXTEST_TEST_THREADS;
   Object.assign(childEnv, {
     STIM_HOME: home,
     STIM_DAEMON: 'off',
@@ -437,6 +438,46 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
     expect(explicit.code).toBe(0);
     expect(JSON.parse(explicit.stdout).argv).toEqual(['test', '--', '--test-threads', '2']);
+  }, 60_000);
+
+  test('detects cargo nextest run when .config/nextest.toml exists and cargo-nextest is on PATH', async () => {
+    fakeCargo();
+    writeFileSync(join(bin, 'cargo-nextest'), '#!/usr/bin/env node\n', { mode: 0o755 });
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    mkdirSync(join(app, '.config'), { recursive: true });
+    writeFileSync(join(app, '.config', 'nextest.toml'), '[profile.default]\n');
+    const listed = await start(['--list', '--json']).done;
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      kinds: [{ kind: 'rust', command: ['cargo', 'nextest', 'run'], cwd: app, runner: 'cargo', runnable: true }],
+    });
+    const { code, stdout } = await start(['rust', '--', '--no-fail-fast'], { STIM_TEST_WORKERS: '2' }).done;
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      cwd: app,
+      argv: ['nextest', 'run', '--no-fail-fast', '--test-threads', '2'],
+      jobs: '2',
+    });
+  }, 60_000);
+
+  test('skips missing Cargo on a plain local run and refuses when rust is named explicitly', async () => {
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    const pathWithoutCargo = [
+      bin,
+      ...(process.env.PATH ?? '').split(delimiter).filter((dir) => !existsSync(join(dir, 'cargo'))),
+    ]
+      .filter(Boolean)
+      .join(delimiter);
+    const plain = await start(['--remote', 'local'], { PATH: pathWithoutCargo, STIM_TEST_WORKERS: '2' }).done;
+    expect(plain.code).toBe(0);
+    expect(ran(plain.stdout).argv).toEqual(['--ci', '--maxWorkers=2']);
+    expect(plain.stderr).toContain('rust: skipped, cargo not on PATH');
+    expect(plain.stderr).toContain('rust: skipped (cargo not on PATH)');
+
+    const explicit = await start(['rust', '--remote', 'local'], { PATH: pathWithoutCargo }).done;
+    expect(explicit.code).toBe(1);
+    expect(explicit.stderr).toContain('STIM_BAD_ARG: Cannot run the rust test kind on this host: cargo not on PATH.');
   }, 60_000);
 
   test.each([

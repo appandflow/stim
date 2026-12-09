@@ -311,6 +311,16 @@ export function scriptRunner(script: string): Exclude<Runner, 'cargo'> | null {
   return NODE_SCRIPT.test(script.trim()) && nodeTestAt(script.trim().split(/\s+/), true) !== null ? 'node' : null;
 }
 
+const TOML_BUILD_KEY = `(?:build|"build"|'build')`;
+const TOML_JOBS_KEY = `(?:jobs|"jobs"|'jobs')`;
+const CARGO_BUILD_DOTTED_JOBS = new RegExp(`^\\s*${TOML_BUILD_KEY}\\s*\\.\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
+const CARGO_BUILD_INLINE_JOBS = new RegExp(
+  `^\\s*${TOML_BUILD_KEY}\\s*=\\s*\\{[^\\n}]*[{,]\\s*${TOML_JOBS_KEY}\\s*=`,
+  'm',
+);
+const CARGO_BUILD_TABLE = new RegExp(`^\\s*\\[\\s*${TOML_BUILD_KEY}\\s*\\](?:\\s*(?:#.*)?)?$`, 'm');
+const CARGO_JOBS_KEY = new RegExp(`^\\s*${TOML_JOBS_KEY}\\s*=`, 'm');
+
 function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
   const dirs = [resolve(cwd, env.CARGO_HOME || join(env.HOME || homedir(), '.cargo'))];
   for (let dir = cwd; ; dir = dirname(dir)) {
@@ -322,9 +332,9 @@ function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
     try {
       const text = readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8');
       return (
-        /^\s*build\s*\.\s*jobs\s*=/m.test(text) ||
-        /^\s*build\s*=\s*\{[^\n}]*\bjobs\s*=/m.test(text) ||
-        text.split(/(?=^[ \t]*\[)/m).some((table) => /^\s*\[\s*build\s*\]/.test(table) && /^\s*jobs\s*=/m.test(table))
+        CARGO_BUILD_DOTTED_JOBS.test(text) ||
+        CARGO_BUILD_INLINE_JOBS.test(text) ||
+        text.split(/(?=^[ \t]*\[)/m).some((table) => CARGO_BUILD_TABLE.test(table) && CARGO_JOBS_KEY.test(table))
       );
     } catch {
       return false;

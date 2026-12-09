@@ -237,6 +237,19 @@ interface TestRun {
   extra: string[];
 }
 
+function detectProjectKinds(context: StimContext) {
+  return detectKinds(context.cwd, {
+    findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env: context.env }),
+  });
+}
+
+function localUnavailability(context: StimContext, run: TestRun): string | null {
+  if (run.kind === 'rust' && getExecutor().findExecutable('cargo', { cwd: run.dir, env: context.env }) === null) {
+    return 'cargo not on PATH';
+  }
+  return null;
+}
+
 /**
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
  * are the whole command. Without either, the project's detected kinds run.
@@ -245,7 +258,7 @@ function resolveRuns(
   context: StimContext,
   kindWords: string[],
   after: string[],
-): { runs: TestRun[] } | { refused: number } {
+): { runs: TestRun[]; explicitKinds: boolean } | { refused: number } {
   const { cwd } = context;
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
   const named = namedKinds(kindWords);
@@ -270,9 +283,10 @@ function resolveRuns(
       );
     return {
       runs: [{ kind: null, argv: after, dir: cwd, script, manager: scriptRun ?? packageManagerFor(cwd), extra: [] }],
+      explicitKinds: false,
     };
   }
-  const detected = detectKinds(cwd);
+  const detected = detectProjectKinds(context);
   const { run, skipped } = named.kinds.length ? { run: detected, skipped: [] } : skipScriptKinds(detected);
   const selected = named.kinds.length ? named.kinds : run.map((each) => each.kind);
   if (!selected.length)
@@ -288,12 +302,12 @@ function resolveRuns(
     runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
   }
   for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
-  return { runs };
+  return { runs, explicitKinds: named.kinds.length > 0 };
 }
 
 /** `stim test --list`: the kinds the project has, with the command each runs, on stdout. */
 function listKinds(context: StimContext, json: boolean): number {
-  const { run, skipped } = skipScriptKinds(detectKinds(context.cwd));
+  const { run, skipped } = skipScriptKinds(detectProjectKinds(context));
   const kinds = run.map((each) => ({
     kind: each.kind,
     origin: 'detected' as const,
@@ -357,13 +371,34 @@ async function runTest(
   if ('refused' in resolved) return resolved.refused;
   const where = await remotePlacement(context, remoteFlag);
   if ('refused' in where) return where.refused;
-  const { runs } = resolved;
+  const { runs, explicitKinds } = resolved;
+  if (where.selected === 'local' && explicitKinds) {
+    for (const run of runs) {
+      const reason = localUnavailability(context, run);
+      if (reason && run.kind) {
+        return refusal(
+          context,
+          'STIM_BAD_ARG',
+          `Cannot run the ${run.kind} test kind on this host: ${reason}.`,
+          'Install the missing toolchain or run on a paired worker with --remote.',
+        );
+      }
+    }
+  }
   const multiple = runs.length > 1;
   const summary: string[] = [];
   let firstFailure = 0;
   if (multiple) note(context, `plan: ${runs.map(({ kind, argv }) => `${kind} (${argv.join(' ')})`).join(', ')}`);
   for (const run of runs) {
     if (context.signal.aborted) break;
+    if (where.selected === 'local' && run.kind) {
+      const reason = localUnavailability(context, run);
+      if (reason) {
+        note(context, `${run.kind}: skipped, ${reason}`);
+        if (multiple) summary.push(`${run.kind}: skipped (${reason})`);
+        continue;
+      }
+    }
     const started = Date.now();
     if (multiple) note(context, `${run.kind}: starting`);
     const exit = await runResolvedTest(context, run, ceilingMs, where);

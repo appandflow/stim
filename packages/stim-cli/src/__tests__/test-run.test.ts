@@ -230,11 +230,15 @@ test.each([
   expect(plan.applied).toBeNull();
 });
 
-test('Cargo keeps the build.jobs configured in an ancestor directory', () => {
+test.each([
+  { label: 'bare keys', content: '[build]\njobs = 1\n' },
+  { label: 'quoted keys', content: '["build"]\n"jobs" = 1\n' },
+  { label: 'quoted dotted keys', content: '\'build\'."jobs" = 1\n' },
+])('Cargo keeps build.jobs configured with $label in an ancestor directory', ({ content }) => {
   const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, '.cargo'));
-  writeFileSync(join(root, '.cargo', 'config.toml'), '[build]\njobs = 1\n');
+  writeFileSync(join(root, '.cargo', 'config.toml'), content);
   const cwd = join(root, 'crate');
   mkdirSync(cwd);
   const argv = ['cargo', 'test'];
