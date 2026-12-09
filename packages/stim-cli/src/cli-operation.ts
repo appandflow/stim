@@ -48,9 +48,9 @@ export function processContext(
 export interface ProcessOperation {
   context: StimContext;
   /**
-   * Cancel the operation as `interrupt` would. A second cancel honours a matching `stim stop` request on SIGINT,
-   * or skips an active managed compiler's grace period and lets its cleanup finish. Otherwise a second cancel
-   * or an undrained first cancel ends the process at once.
+   * Cancel the operation as `interrupt` would. A matching `stim stop` request can defer one SIGINT while a
+   * fingerprint fence is open. Otherwise a second cancel skips an active managed compiler's grace period
+   * and lets its cleanup finish, or ends the process at once, as does an undrained first cancel.
    */
   cancel(interrupt: Interrupt): void;
   /** The exit code a received interrupt asks for, or null. */
@@ -70,6 +70,7 @@ export function processOperation(
   const controller = new AbortController();
   const context = processContext(projectRoot, controller.signal, output);
   let received: Interrupt | null = null;
+  let handledStopInterrupt = false;
   const runExitCleanups = () => {
     for (const cleanup of operationState(context).exitCleanups) {
       try {
@@ -104,16 +105,23 @@ export function processOperation(
     end(received);
     return true;
   };
+  const handleStopInterrupt = (interrupt: Interrupt) => {
+    if (interrupt !== 'SIGINT' || handledStopInterrupt || state.fingerprintFences === 0 || !state.cancelFromStop?.())
+      return false;
+    handledStopInterrupt = true;
+    return true;
+  };
   const operation: ProcessOperation = {
     context,
     cancel(interrupt) {
       if (received) {
-        if (interrupt === 'SIGINT' && state.cancelFromStop?.()) return;
+        if (handleStopInterrupt(interrupt)) return;
         if (state.compilerEscalation) return state.compilerEscalation.abort();
         return exitNow(EXIT_CODES[received]);
       }
       received = interrupt;
       if (!controller.signal.aborted) controller.abort(interrupt);
+      handleStopInterrupt(interrupt);
       void import('./daemon/client.ts').then(({ cancelCliOp }) => cancelCliOp());
       if (state.draining || state.fingerprintFences > 0) return;
       end(interrupt);

@@ -50,10 +50,10 @@ So a first signal that a CLI operation turns into its cancellation (SIGINT,
 SIGTERM, and SIGHUP where the command listens for it) waits while one of that
 operation's fingerprint spawn fences is open, then ends the process as it would
 have; a second signal ends it at once
-([#7065](https://github.com/appandflow/stim/issues/7065)). When a matching
-workspace stop request is pending, SIGINT asks the native run to cancel and
-release its claims instead of forcing it to exit, even if it already received
-a signal ([#7124](https://github.com/appandflow/stim/issues/7124)).
+([#7065](https://github.com/appandflow/stim/issues/7065)). While the fence is
+open, one SIGINT with a matching workspace stop request lets the native run
+cancel and release its claims even if it already received a signal. Further
+interrupts end it as usual ([#7124](https://github.com/appandflow/stim/issues/7124)).
 
 A reboot ends every process, so such a claim reads as free when its owner is
 gone and the owner's process token records an earlier boot
