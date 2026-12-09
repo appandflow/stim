@@ -59,6 +59,11 @@ refuse, `start`, `ios` and `android` fail with
 `stim gc` would delete; an agent shows you that list and runs `stim gc` only
 after you agree.
 
+Local native compiles also check build headroom after reclaiming. If the build
+volume has less than 60% of the estimated writes free, Stim refuses with
+`STIM_BUILD_HEADROOM`. Free space on that volume, then retry. Smaller shortfalls
+warn without stopping the build.
+
 ## Deletion rules
 
 Caps are checked hourly, finished worktrees every 15 minutes, and unused things

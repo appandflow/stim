@@ -7,22 +7,27 @@
 **Date:** 2026-11-12
 **Related:** LLP 0001, LLP 0003, LLP 0021
 
-## A build never refuses for headroom
+## A build refuses on a clear shortfall
 
 Before a local native compile (`ios`, `android`, `macos`; not a cache hit or an
 offloaded build), Stim estimates what the compile will write. When the build's
 volume has less free than that estimate plus the critical floor, the build asks
-stimd's disk owner for a headroom turn, then builds whatever the result,
-with one stderr warning when the estimate still does not fit. The check adds no
-refusal and no error code: a failure inside it is ignored, and only a
-cancellation passes through. `disk.hardFloorGb` remains the only disk refusal
-(LLP 0001).
+stimd's disk owner for a headroom turn. At the single re-measure after the
+turn, Stim refuses with `STIM_BUILD_HEADROOM` if free space is below 60% of the
+estimated writes. A smaller shortfall still gives one stderr warning and the
+build starts. The critical floor is part of the cleanup target, not the
+refusal threshold. The separate `disk.hardFloorGb` gate is unchanged (LLP 0001).
 
-Reason: a cold build can take a disk from above a pressure level to well below
-it in minutes, so a build should make room first. Refusing would stop work on
-an estimate, and the estimate is a guess.
+Reason: the median is not a peak-space bound. A cold build after warm builds
+can write several times the median, and the ledger measures a net drop, not
+peak usage. Conversely, a warm build can need much less than the median, and
+type defaults are rougher still. A 60% cutoff lets a build proceed when its
+estimate could be about two-thirds too high, but catches a clear shortfall
+such as 1.04 GB free against even the 2 GB macOS default. The same cutoff
+applies to history and defaults.
 
-Maintainer decision: "headroom should never refuse builds tho", 2026-11-11.
+Maintainer decision: "I agree with rec", 2026-12-08, choosing to refuse a build
+whose estimate exceeds free space by a clear margin after the existing reclaim.
 
 The check stays right before the local compile, not at the start of the build
 command. Maintainer decision: "Ok lets leave the check where it is then",
@@ -65,27 +70,26 @@ after a long prebuild, still waits behind that pass like behind any pass
 already running, and can reach its deadline there.
 
 One 60-second client deadline bounds asynchronous daemon startup/contact, queue
-wait, volume probes and cleanup waits. Expiry or an ordinary error lets the build
-continue; only real user cancellation propagates. A pending asynchronous read
-cannot hold the client past that deadline and the re-measure bound below, or
-change its build baseline later.
+wait, volume probes and cleanup waits. Expiry or an ordinary error does not
+itself refuse the build, and real user cancellation still propagates. A pending
+asynchronous read cannot hold the client past that deadline and the re-measure
+bound below, or change its build baseline later.
 The inherited config, ledger, Git and project-detection setup remains synchronous:
 a read stalled on an unresponsive filesystem blocks the event loop and can
 exceed the deadline. The existing synchronous reads retain that rare limit.
 The deadline was chosen by the implementer, not required by the maintainer.
 
 When the first volume read found the build volume short, the client measures
-it once more after the turn, whether the turn finished, failed or expired, and
-prints the low-space warning when the volume is still short. That read gets what
+it once more after the turn, whether the turn finished, failed or expired. Only
+that fresh read can trigger the headroom refusal or warning. That read gets what
 is left of the 60 seconds, counted on a monotonic clock, and at least 5 seconds,
 since an expired turn has spent the budget. The baseline read after a turn that
 was not short gets only what is left. A failure to print the warning does not
-stop the build; a cancellation that arrives while it prints does. This one
-re-measure is where a later refusal rule would read the result. An expired turn
+stop the build; a cancellation that arrives while it prints does. An expired turn
 records no build baseline, since stimd may still be freeing space. A turn that
-ended before its first volume read answered leaves the shortfall unknown, so it
-warns nothing. The 5-second floor was chosen by the implementer of #7185, not
-the maintainer.
+ended before its first volume read answered, or a re-measure that fails, leaves
+the shortfall unknown and does not warn or refuse. The 5-second floor was chosen
+by the implementer of #7185, not the maintainer.
 
 Maintainer decision: "Also lets fix the warning case u mentionned just in case",
 2026-12-08, choosing to warn after a timed-out headroom turn as after any other.
@@ -125,7 +129,7 @@ by the coordinator and the reviews of #5517, not by the maintainer.
 
 ## Links
 
-- Issues: #5512, #5513, #6079, #7185. Pull request: #5517.
+- Issues: #5512, #5513, #6079, #7185, #7188. Pull request: #5517.
 - Code: `packages/stim-cli/src/engine/build-headroom-run.ts`
   (`createBuildHeadroom`), `packages/stim-cli/src/engine/build-headroom.ts`,
   `packages/stim-cli/src/daemon/passes.ts` (`runLadderToFree`).

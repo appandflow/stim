@@ -20,6 +20,12 @@ const MB = 1024 ** 2;
 const HEADROOM_MS = 60_000;
 const REMEASURE_MS = 5_000;
 
+export class BuildHeadroomRefusal extends Error {
+  readonly code = 'STIM_BUILD_HEADROOM';
+  readonly remedy =
+    'Free space on the build volume, then retry. Run `stim gc --dry-run` to see what `stim gc` would delete, and ask the user before deleting anything.';
+}
+
 function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildProjectType {
   if (platform === 'macos') return 'native';
   const selected = platform === 'ios' ? projectRegistry.selectIos(root) : projectRegistry.selectAndroid(root);
@@ -32,7 +38,7 @@ function buildProjectType(root: string, platform: BuildLedgerPlatform): BuildPro
 }
 
 export interface BuildHeadroom {
-  /** Before a local compile: makes room for the estimated build when the volume lacks it, then starts measuring. */
+  /** Before a local compile: makes room, refuses on a clear shortfall, or starts measuring. */
   begin(): Promise<void>;
   /** After the build succeeded: hands the bytes it wrote to the build ledger. */
   finish(): Promise<void>;
@@ -41,10 +47,10 @@ export interface BuildHeadroom {
 /**
  * The disk headroom of one local native compile. It estimates the bytes the compile writes from the project's recorded
  * builds (or the default for its project type), runs the pressure ladder once when free space on the build's volume is
- * under that estimate plus the critical floor, and warns on stderr when it is still short. It never refuses, and a
- * failure inside it is ignored: only an abort passes through. It measures the build by the drop in free space on that
- * volume between `begin` and `finish`, so it reads two statfs values and walks nothing; writes of other processes in
- * that time count, and a drop that is not positive records nothing.
+ * under that estimate plus the critical floor, and refuses on a clear measured shortfall or warns on a smaller one.
+ * Request failures alone do not refuse, and cancellation passes through. It measures the build by the drop in free
+ * space on that volume between `begin` and `finish`, so it reads two statfs values and walks nothing; writes of other
+ * processes in that time count, and a drop that is not positive records nothing.
  */
 export function createBuildHeadroom({
   root,
@@ -125,7 +131,6 @@ export function createBuildHeadroom({
         await bounded(HEADROOM_MS, (stop) => makeRoom(stop, deadline));
         turnEnded = true;
       } catch (error) {
-        // @ref LLP 0006#a-build-never-refuses-for-headroom -- only a cancellation passes through
         if (signal.aborted) throw error;
       }
       if (!turnEnded && !short) return;
@@ -141,14 +146,18 @@ export function createBuildHeadroom({
       if (turnEnded) before = after?.freeMb ?? null;
       if (!short || !after || after.freeMb >= short.requiredMb) return;
       const { estimate, criticalMb } = short;
+      const estimateMb = estimate.bytes / MB;
+      const detail = `this build is expected to write about ${formatSpace(estimateMb)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}`;
+      // @ref LLP 0006#a-build-refuses-on-a-clear-shortfall -- only a measured shortfall past the margin refuses
+      if (after.freeMb < estimateMb * 0.6) {
+        signal.throwIfAborted();
+        throw new BuildHeadroomRefusal(`Not enough disk space: ${detail}.`);
+      }
       try {
         context.output(
           'stderr',
           `${chalk.yellow(
-            phaseLine(
-              'disk',
-              `this build is expected to write about ${formatSpace(estimate.bytes / MB)} (${estimate.source === 'history' ? 'the median of recent builds of this project' : 'a default for this project type'}) and only ${formatSpace(after.freeMb)} is free on ${after.volume}, with ${formatSpace(criticalMb)} kept as the critical floor; building anyway`,
-            ),
+            phaseLine('disk', `${detail}, with ${formatSpace(criticalMb)} kept as the critical floor; building anyway`),
           )}\n`,
         );
       } catch {}

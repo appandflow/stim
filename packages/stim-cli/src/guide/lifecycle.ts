@@ -2762,8 +2762,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   default. They are estimates, not measurements. The target is that estimate
   plus the critical floor (disk.criticalFreeGb, or disk.hardFloorGb when
   higher). When free disk on the project's volume is under the target, Stim queues
-  headroom on the daemon's disk owner, and the build then starts
-  whatever the result. That run is high level only (rungs 2 to 8, never
+  headroom on the daemon's disk owner. That run is high level only (rungs 2 to 8, never
   rung 9, so a build does not clear the Gradle caches it is about to read),
   and it stops as soon as the volume, found by its device id, has the target
   free, whether the target is under or over disk.minFreeGb: a target of 24 GB
@@ -2778,11 +2777,11 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   settles before the owner releases its turn. Off mode starts no daemon; report mode does not
   delete. No daemon or an error never falls back to caller-side cleanup. After
   the request ends, finished, failed or past its deadline, Stim reads free space
-  once more, with at least 5 more seconds when the deadline is spent. If space
-  is still short, one warning on stderr (also in --json mode) gives the bytes
-  expected and available. The check adds no refusal and no error code, a
-  failure inside it never fails the build; disk.hardFloorGb still refuses as
-  HARD FLOOR says. It does something the daemon would not when the target is
+  once more, with at least 5 more seconds when the deadline is spent. If raw free
+  space is below 60% of the estimate, it refuses with STIM_BUILD_HEADROOM. A smaller
+  shortfall warns on stderr and the build starts. Without a fresh reading, a
+  failed request does not refuse. The hard floor is a separate gate. Headroom
+  does something the daemon would not when the target is
   over disk.minFreeGb (a project whose median build is over disk.minFreeGb
   minus the critical floor), when the daemon has not yet run its pass, or
   when it is not running; with the default estimates under the high level

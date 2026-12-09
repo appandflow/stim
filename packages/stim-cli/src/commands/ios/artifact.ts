@@ -27,6 +27,7 @@ import { skippedMissReason } from '../../cache/miss-reason.ts';
 import { clearCorruptCompilationCache, COMPILATION_CACHE_CORRUPT } from '../../cache/compilation-cache-corruption.ts';
 import { buildPlacementRecord, type PlacementCandidate } from '../../placement-log.ts';
 import { formatDuration, phaseLine, shortHash, stepTimer } from '../../command-output.ts';
+import { BuildHeadroomRefusal } from '../../engine/build-headroom-run.ts';
 import { BuildSlotCapacityError } from '../../engine/build-slots.ts';
 import {
   acquireArtifact,
@@ -1166,7 +1167,7 @@ export async function acquireIosArtifact(
         );
       },
       refuse: (error) => {
-        if (error instanceof OffloadRefusal)
+        if (error instanceof OffloadRefusal || error instanceof BuildHeadroomRefusal)
           return {
             code: error.code,
             message: error.message,

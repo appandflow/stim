@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as volumeBudget from '../stimd/passes/budget.ts';
@@ -8,7 +8,7 @@ import { createBuildHeadroom } from '../engine/build-headroom-run.ts';
 import { takeBuildBytes } from '../engine/build-bytes.ts';
 import { saveConfig } from '../workspace/config.ts';
 import { testContext } from './_context.ts';
-import type { BuildLedgerRecord } from '@stim-cli/core/state';
+import { buildLedgerDir, buildLedgerFile, type BuildLedgerRecord } from '@stim-cli/core/state';
 import { DEFAULT_BUILD_GB, estimateBuildBytes } from '../engine/build-headroom.ts';
 import { FIXTURE_MARKER, installPlugin, useFixturePlugin } from './_plugin-fixture.ts';
 
@@ -108,7 +108,7 @@ describe('the queued headroom budget of a local compile', () => {
         vi.advanceTimersByTime(20_000);
         return space(100);
       })
-      .mockResolvedValue(space(100));
+      .mockResolvedValue(space(1300));
     let entered!: () => void;
     const requested = new Promise<void>((resolve) => {
       entered = resolve;
@@ -139,6 +139,15 @@ describe('the queued headroom budget of a local compile', () => {
     expect(output).toHaveBeenCalledTimes(1);
     expect(takeBuildBytes(home, 'macos')).toBeUndefined();
     expect(volumeBudget.readVolumeSpaceAsync).toHaveBeenCalledTimes(2);
+  });
+
+  test('a timed-out turn refuses if the re-measure confirms a clear shortfall', async () => {
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockImplementation(() => new Promise(() => {}));
+    const build = createBuildHeadroom({ root: home, platform: 'macos', context: context(home) });
+    const begin = build.begin().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await begin).toMatchObject({ code: 'STIM_BUILD_HEADROOM' });
   });
 
   test('a re-measure that never answers after a timed-out turn gives up without a warning', async () => {
@@ -178,7 +187,7 @@ describe('the queued headroom budget of a local compile', () => {
   });
 
   test('a cleanup failure does not refuse the compile, while true user cancellation propagates', async () => {
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValueOnce(space(100)).mockResolvedValue(space(1300));
     const request = vi.spyOn(daemonClient, 'runGcThroughStimd').mockRejectedValue(new Error('daemon unavailable'));
     const output = vi.fn<(stream: string, text: string) => void>();
     await expect(
@@ -196,19 +205,43 @@ describe('the queued headroom budget of a local compile', () => {
     ).rejects.toBe(reason);
   });
 
-  test('measurement starts after cleanup and preserves the existing warning when space still falls short', async () => {
+  test('refuses with a remedy when free space after reclaim is well below the project estimate', async () => {
+    mkdirSync(buildLedgerDir());
+    writeFileSync(
+      buildLedgerFile(),
+      `${JSON.stringify(record({ gb: 10, projectKey: realpathSync(home), platform: 'macos', ts: Date.now() }))}\n`,
+    );
+    const output = vi.fn<(stream: string, text: string) => void>();
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockResolvedValueOnce(space(1024))
+      .mockResolvedValueOnce(space(4096));
+    await expect(
+      createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } }).begin(),
+    ).rejects.toMatchObject({
+      code: 'STIM_BUILD_HEADROOM',
+      message: expect.stringContaining('10 GB (the median of recent builds of this project) and only 4 GB is free'),
+      remedy: expect.stringContaining('`stim gc --dry-run`'),
+    });
+    expect(output).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { freeMb: 1228.8, warns: true },
+    { freeMb: 30 * 1024, warns: false },
+  ])('the build starts at $freeMb MB after reclaim, with warning: $warns', async ({ freeMb, warns }) => {
     const output = vi.fn<(stream: string, text: string) => void>();
     vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
     vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
       .mockResolvedValueOnce(space(100))
-      .mockResolvedValueOnce(space(200))
-      .mockResolvedValueOnce(space(150));
+      .mockResolvedValueOnce(space(freeMb))
+      .mockResolvedValueOnce(space(freeMb - 50));
     const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
     await build.begin();
     await build.finish();
     expect(takeBuildBytes(home, 'macos')).toBe(50 * 1024 ** 2);
-    expect(output).toHaveBeenCalledTimes(1);
-    expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
+    const warning = expect.stringContaining('building anyway');
+    expect(output.mock.calls).toEqual(warns ? [['stderr', warning]] : []);
   });
 
   test('a slow re-measure after a quick cleanup keeps the rest of the 60 seconds and still warns', async () => {
@@ -216,7 +249,7 @@ describe('the queued headroom budget of a local compile', () => {
     vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
     vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
       .mockResolvedValueOnce(space(100))
-      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(space(100)), 6_000)));
+      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(space(1300)), 6_000)));
     const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
     const begin = build.begin();
     await vi.advanceTimersByTimeAsync(6_000);
@@ -228,7 +261,7 @@ describe('the queued headroom budget of a local compile', () => {
     const user = new AbortController();
     const reason = new Error('user cancelled build');
     vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(1300));
     const output = () => user.abort(reason);
     await expect(
       createBuildHeadroom({
@@ -241,7 +274,7 @@ describe('the queued headroom budget of a local compile', () => {
 
   test('a warning that fails to print does not stop the build', async () => {
     vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(1300));
     const output = () => {
       throw new Error('stderr closed');
     };
@@ -296,7 +329,7 @@ describe('the queued headroom budget of a local compile', () => {
       writeFileSync(join(app, FIXTURE_MARKER), '');
       const output = vi.fn<(stream: string, text: string) => void>();
       vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
-      vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+      vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space((gb ?? 0) * 1024));
       await createBuildHeadroom({ root: app, platform: 'ios', context: { ...context(app), output } }).begin();
       expect(output).toHaveBeenCalledWith(
         'stderr',
