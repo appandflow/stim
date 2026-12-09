@@ -235,7 +235,7 @@ application schemes from package schemes. Per-configuration build settings in
 with `*` and `?` wildcards. As in xcodebuild 27.1, a key without that condition
 wins over a wildcard condition, which wins over a configuration's name.
 
-A bundle with both files refuses, as Xcode does. A `project.xcproj` that lists
+A bundle with both files refuses, as Xcode 27.1 does (`xcodebuild` reports the project as having multiple definition files), including a project that used to read `project.pbxproj` with a stray `project.xcproj` beside it. A base configuration stored as an anchor plus relative path (an `.xcconfig` inside a synchronized folder) is resolved in both formats for platform selection and read as a build input; a `project.pbxproj` that uses one used to ignore it. A `project.xcproj` that lists
 `required-capabilities` refuses as a format this version does not read; doctor
 reports that as a note, since the project needs no fix. A `project.xcproj`
 project builds without artifact caching until Stim resolves its build inputs;

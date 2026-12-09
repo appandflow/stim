@@ -224,7 +224,8 @@ function sharedSchemes(container: string, projects: NativeXcodeModel[]): NativeS
     const reference = scheme.buildable;
     if (!reference || reference.source !== 'launch' || !reference.container?.startsWith('container:')) continue;
     const owner = dirname(dirname(dirname(scheme.path)));
-    const referenced = realpathSync(resolve(dirname(owner), reference.container.slice('container:'.length)));
+    const base = owner.endsWith('.xcodeproj') ? realpathSync(owner) : owner;
+    const referenced = realpathSync(resolve(dirname(base), reference.container.slice('container:'.length)));
     const project = projects.find((candidate) => candidate.path === referenced);
     if (!project || !applicationTargets(project).some((target) => target.id === reference.targetId)) continue;
     schemes.push({

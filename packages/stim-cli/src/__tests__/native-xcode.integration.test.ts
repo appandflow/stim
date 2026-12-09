@@ -254,6 +254,31 @@ test('a workspace owns its referenced project instead of competing with it, besi
   });
 });
 
+test('a workspace resolves a project-owned scheme relative to the real project path across a symlink', (context) => {
+  const realDir = join(root, 'wsreal', 'inner');
+  const project = writeNativeXcodeProject(realDir);
+  const schemeFile = join(project, 'xcshareddata', 'xcschemes', 'Native.xcscheme');
+  writeFileSync(
+    schemeFile,
+    readFileSync(schemeFile, 'utf8').replace('container:Native.xcodeproj', 'container:../inner/Native.xcodeproj'),
+  );
+  try {
+    symlinkSync(realDir, join(root, 'link'), 'dir');
+  } catch (error) {
+    if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') context.skip();
+    throw error;
+  }
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:link/Native.xcodeproj" /></Workspace>',
+  );
+  expect(selectNativeXcodeProject(root)).toMatchObject({
+    container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
+    scheme: 'Native',
+    schemePath: expect.stringContaining('Native.xcscheme'),
+  });
+});
+
 test('several application containers require an exact scheme and a missing scheme never guesses', () => {
   writeNativeXcodeProject(root);
   writeNativeXcodeProject(root, 'Another');
