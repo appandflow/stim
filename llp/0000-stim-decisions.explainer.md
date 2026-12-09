@@ -127,6 +127,10 @@ govern the workflow.
 - [LLP 0026](./0026-printed-remedies.decision.md) covers where the guidance for a refusal lives: the remedy a command prints, and the few procedures `stim guide errors` keeps.
 - [LLP 0027](./0027-workspace-services.decision.md) covers workspace services: how Stim starts, idles, revives and tears them down.
 - [LLP 0028](./0028-stim-home-layout.decision.md) covers folder names in the Stim home: the `*.noindex` churn folders and how an existing home renames them.
+- [LLP 0029](./0029-worktree-add.decision.md) covers `stim worktree add`, its `--refresh` step, and cloning the source checkout into the new worktree.
 - [LLP 0030](./0030-command-progress.decision.md) covers the progress lines a long-running command prints on stderr, and how an acting gc streams them from stimd.
 - [LLP 0031](./0031-fingerprint-install-scripts.decision.md) covers the install scripts the native build key counts as text, and what the key does not prove about the install.
+- [LLP 0032](./0032-claude-worktree-hooks.decision.md) covers Claude Code worktree hooks: when `stim doctor` reports them, how `stim doctor --fix` installs them, and how they invoke `stim`.
+- [LLP 0033](./0033-evaluator-output-redaction.decision.md) covers how Stim redacts secret-looking and long environment values from failed fingerprint evaluator stderr.
+- [LLP 0034](./0034-status-scope.decision.md) covers marking the current workspace in `stim status --json` and narrowing output with `stim status --current`.
 - [LLP 0035](./0035-fingerprint-source-skips.decision.md) covers how `fingerprint.config.js` `sourceSkips` removes parts of the app config from the native build key.
