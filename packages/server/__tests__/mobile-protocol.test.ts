@@ -368,7 +368,7 @@ test('the wire schema accepts each input request, including a Duo touch revision
     x2: 0.75,
     y2: 0.25,
     display: 0,
-    duoRevision: '123e4567-e89b-42d3-a456-426614174000',
+    duoRevision: '123e4567-E89B-42d3-a456-426614174000',
   } satisfies Required<Server.InputTouchParams>;
   type InputMethod = Extract<keyof Server.Methods, `input.${string}`>;
   const paramsByMethod = {
@@ -403,6 +403,10 @@ test('the wire schema accepts each input request, including a Duo touch revision
     }
   }
   for (const method of ['input.touch', 'device-host.input.touch']) {
+    assert.isFalse(
+      accepts({ id: 1, method, params: { ...touch, duoRevision: '123e4567-e89b-42d3-a456-42661417400g' } }),
+      method,
+    );
     for (const conflict of [{ display }, { x2 }, { y2 }]) {
       assert.isFalse(accepts({ id: 1, method, params: { ...touch, duoRevision, ...conflict } }), method);
     }

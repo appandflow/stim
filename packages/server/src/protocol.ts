@@ -2108,7 +2108,11 @@ export function protocolJsonSchema(): JsonSchema {
                 x2: { type: 'number', minimum: 0, maximum: 1 },
                 y2: { type: 'number', minimum: 0, maximum: 1 },
                 display: { type: 'integer', minimum: 0, maximum: 3 },
-                duoRevision: { type: 'string', format: 'uuid' },
+                duoRevision: {
+                  type: 'string',
+                  format: 'uuid',
+                  pattern: '^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$',
+                },
               },
               ['phase', 'x', 'y'],
             ),
