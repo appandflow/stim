@@ -411,7 +411,8 @@ end the job with \`stim stop\`.
   \`stop\` first, then \`start\` with it set.
 
   The dev server's own output goes to the global workspace
-  logs/metro.stdout.log and logs/metro.stderr.log, and its helper parses it into
+  logs/metro.stdout.log and logs/metro.stderr.log (each rotates at 8 MiB into
+  its .1 file, replacing the previous .1), and its helper parses it into
   the NDJSON TIMELINE (metro.ndjson), until the output ends. On macOS,
   output still buffered inside the dev server when it calls process.exit()
   after a burst larger than the pipe buffer (64 KB) is lost; everything it
