@@ -33,7 +33,11 @@ import {
   readHostedDeviceLedger,
   readNdjsonGenerations,
   MAX_REVERSE_PORTS,
+  type HostedAndroidDeviceRequest,
   type HostedDeviceSession,
+  type HostedDeviceSessionFields,
+  type HostedIosDeviceRequest,
+  type HostedMacosDeviceRequest,
 } from '@stim-cli/core/state';
 import {
   claimRemoveCommand,
@@ -2923,8 +2927,13 @@ function expectRetired(id: string): void {
   });
 }
 
+type HostedSeedExtra =
+  | (Partial<HostedIosDeviceRequest & HostedDeviceSessionFields> & { platform?: 'ios' })
+  | (Partial<HostedAndroidDeviceRequest & HostedDeviceSessionFields> & { platform: 'android' })
+  | (Partial<HostedMacosDeviceRequest & HostedDeviceSessionFields> & { platform: 'macos' });
+
 function seedHosted(
-  extra: Partial<HostedDeviceSession> = {},
+  extra: HostedSeedExtra = {},
   ledger: 'listed' | 'empty' | 'missing' = 'listed',
 ): HostedDeviceSession {
   const records = readHostedSessions();
@@ -2951,17 +2960,22 @@ function seedHosted(
             runtime: '27.1',
             architecture: 'arm64' as const,
           };
-  const record: HostedDeviceSession = {
-    ...request,
-    platform,
+  const base = {
+    workspace: request.workspace,
+    slot: request.slot,
+    attempt: request.attempt,
     id,
     client: 'client',
-    state: 'stopped',
+    state: 'stopped' as const,
     device,
     createdAt: new Date().toISOString(),
-    ...(platform === 'android' ? { consolePort: 5554 } : platform === 'macos' ? { appSlot: 1 } : {}),
-    ...extra,
   };
+  const record: HostedDeviceSession =
+    extra.platform === 'android'
+      ? { ...base, consolePort: 5554, ...extra, platform: 'android' }
+      : extra.platform === 'macos'
+        ? { ...base, appSlot: 1, ...extra, platform: 'macos' }
+        : { ...base, ...extra, platform: 'ios' };
   mkdirSync(deviceHostRoot(), { recursive: true });
   writeFileSync(
     join(deviceHostRoot(), 'sessions.json'),
