@@ -107,6 +107,7 @@ it('classifies each environment-named setting by the process that makes its deci
     'daemon.mode',
     'daemon.attachedExitWaitSeconds',
     'debug.logs',
+    'disk.criticalDependencyMinGb',
   ];
   const cli = [
     'optimizations.android.casToolchain',

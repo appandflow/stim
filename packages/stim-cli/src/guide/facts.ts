@@ -2298,7 +2298,7 @@ SWIFTPM CACHE DISK USAGE
   swiftpmCache: { version: 1, measuredAt, dir, present, bytes, complete } | null.
   The user-level cache is ~/Library/Caches/org.swift.swiftpm on macOS and
   org.swift.swiftpm under XDG_CACHE_HOME (default ~/.cache) elsewhere.
-  It is shared by every SwiftPM build on the machine; only gc's last rung, 9,
+  It is shared by every SwiftPM build on the machine; only gc's rung 9
   removes it, at critical (\`guide cleanup gc\`).
   bytes is null and complete is false if du fails; absent directories have
   present: false, bytes: 0 and complete: true. Plain output omits absent caches.

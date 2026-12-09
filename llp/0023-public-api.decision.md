@@ -560,7 +560,7 @@ its build path before Exact moves.
   an installed manifest omits. A plugin that no accepted entry turns on
   reserves no id, serves no operation and loads no module. The built-in data and the manifest data together are what
   the build-output trims and deletes, worktree warm, discovery's detection
-  files, the last rung's cache report and the build headroom default read.
+  files, rung 9's cache report and the build headroom default read.
 - `outputs` lists at most 8 build-output folders, each a Cargo `target/` in
   shape, which the Cargo trims and deletes of
   [LLP 0005](./0005-cargo-target.decision.md#which-targets-stim-manages)
@@ -571,7 +571,7 @@ its build path before Exact moves.
   An empty `beside` list is refused: it would claim every folder of that name
   in any project.
 - `caches` lists at most 8 folders under the home folder (`inHome`, 1 to 8
-  file names) that the last pressure rung reports with `label` and `note`,
+  file names) that pressure rung 9 reports with `label` and `note`,
   one line each, and never deletes. Two declarations of one folder report it
   once.
 - `headroomGb` gives the GB a cold build writes, for `ios` and `android`, above

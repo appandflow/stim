@@ -862,7 +862,16 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 20,
     env: 'STIM_DISK_CRITICAL_FREE_GB',
     description:
-      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical: the stim-daemon empties the Metro and compilation caches, deletes the owned devices of workspaces idle 2 minutes, archiving their logs; no pressure rung deletes node_modules or Pods; 0 turns the critical disk level off',
+      'Free disk, in GB, on a volume Stim writes to below which the pressure level is critical. If earlier cleanup leaves it short, the ladder can delete large dependency trees in dormant linked worktrees, never the main checkout. 0 turns the critical disk level off',
+  },
+  {
+    key: 'disk.criticalDependencyMinGb',
+    type: GIGABYTES,
+    scopes: MACHINE,
+    default: 1,
+    env: 'STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB',
+    description:
+      'Private size, in GiB, that a dormant linked worktree node_modules or Pods tree must exceed for deletion by the critical disk-pressure ladder',
   },
   {
     key: 'maintenance.logMaxMb',

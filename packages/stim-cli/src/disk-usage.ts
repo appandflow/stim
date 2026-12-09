@@ -191,6 +191,18 @@ export function freshMeasure(
   return cloneGroup !== undefined && recorded === cloneGroup ? measure : null;
 }
 
+function needsCloneGroup(path: string, now: number): boolean {
+  const cached = trustedMeasure(path);
+  const age = cached ? now - Date.parse(cached.measuredAt) : -1;
+  return age >= DEPENDENCY_MAX_AGE_MS && age < DEPENDENCY_BACKSTOP_MS && readDiskUsageCloneGroup(path) !== null;
+}
+
+/** Reads a dependency tree's private bytes only while its cached measurement is fresh, without a size walk. */
+export async function freshDependencyPrivateBytes(path: string, signal?: AbortSignal): Promise<number | null> {
+  const cloneGroup = needsCloneGroup(path, Date.now()) ? await dependencyCloneGroup(path, signal) : null;
+  return freshMeasure(path, { cloneGroup: cloneGroup ?? undefined })?.privateBytes ?? null;
+}
+
 function holdOn(claim: ClaimHandle): (child: ChildProcess) => void {
   return (child) => {
     if (child.pid === undefined) return;
@@ -300,12 +312,8 @@ export async function refreshMeasure(
     cloneGroup = (await dependencyCloneGroup(path, operation?.signal)) ?? undefined;
   };
   const skip = async () => {
-    if (dependency && cloneGroup === undefined && options.signature === undefined) {
-      const cached = trustedMeasure(path);
-      const age = cached ? now() - Date.parse(cached.measuredAt) : -1;
-      if (age >= DEPENDENCY_MAX_AGE_MS && age < DEPENDENCY_BACKSTOP_MS && readDiskUsageCloneGroup(path) !== null)
-        await resolveGroup();
-    }
+    if (dependency && cloneGroup === undefined && options.signature === undefined && needsCloneGroup(path, now()))
+      await resolveGroup();
     return freshMeasure(path, { ...options, cloneGroup }) !== null || failedRecently();
   };
   const fresh = () => {

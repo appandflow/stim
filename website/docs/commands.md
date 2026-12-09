@@ -474,7 +474,8 @@ It plans the same work whichever directory you run it from. A pnpm patch
 edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`
 deletes more; `critical` empties every shared cache Stim registered and cleans
-other tools' caches.
+other tools' caches. If the volume is still critical, it can also remove
+large dependency trees in dormant linked worktrees.
 
 `gc` never touches a workspace that is building, driven, leased, hosted or
 pinned with `maintenance.keep`, unpushed work, or a simulator or emulator you
