@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, openSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOG_ROTATE_BYTES, rotateLog } from '@stim-cli/core';
+import { LOG_ROTATE_BYTES, rotateLog, rotatedLogPath } from '@stim-cli/core';
 import { processGroupAlive } from '@stim-cli/core/ownership-claim';
 import { metroExitFile, type MetroExitRecord } from '@stim-cli/core/state';
 import { getExecutor } from '../../exec.ts';
@@ -48,8 +48,12 @@ async function runMetroHelper(argv: readonly string[]): Promise<void> {
   const rawBytes = { stdout: 0, stderr: 0 };
   let child: ChildProcess;
   try {
-    raw.stdout = openSync(rawFiles.stdout, 'w', 0o600);
-    raw.stderr = openSync(rawFiles.stderr, 'w', 0o600);
+    for (const stream of STREAMS) {
+      raw[stream] = openSync(rawFiles[stream], 'w', 0o600);
+      try {
+        unlinkSync(rotatedLogPath(rawFiles[stream]));
+      } catch {}
+    }
     child = getExecutor().spawn(command, args, {
       cwd: root,
       stdio: ['ignore', 'pipe', 'pipe'],

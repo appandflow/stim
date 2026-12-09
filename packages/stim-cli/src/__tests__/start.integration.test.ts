@@ -24,6 +24,7 @@ import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-
 import { readMetroTunnel } from '../stimd/metro/state.ts';
 import * as supervisorState from '../stimd/metro/state.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
+import { readOutputTail } from '../stimd/metro/child-server.ts';
 import { liveSupervisor, failureEvidence, startOp } from '../commands/start.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -466,6 +467,45 @@ describe('failureEvidence (issue #24)', () => {
       'cur-2',
       `Metro output: ${logFile}`,
     ]);
+  });
+
+  test('joins a line split across rotated .1 and the current stderr file', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nError: cannot ');
+    writeFileSync(logFile, 'resolve module\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-1',
+      'old-2',
+      'Error: cannot resolve module',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'resolve module\n');
+    expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
+  });
+
+  test('preserves complete lines at the 64 KiB tail window boundary and drops only partial first segments', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const windowBytes = 64 * 1024;
+
+    const afterNewline = 'first-complete';
+    const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
+    writeFileSync(logFile, `prefix-before-window\n${afterNewline}\n${fillerOnNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([afterNewline, fillerOnNewline]);
+
+    const atBoundary = 'at-boundary';
+    const fillerAfterNewline = 'z'.repeat(windowBytes - atBoundary.length - 2);
+    writeFileSync(logFile, `prefix\n${atBoundary}\n${fillerAfterNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([atBoundary, fillerAfterNewline]);
+
+    const partial = 'mid-line';
+    const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
+    writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
   });
 });
 

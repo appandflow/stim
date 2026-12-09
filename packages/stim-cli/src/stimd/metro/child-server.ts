@@ -46,34 +46,61 @@ const TAIL_MS = 200;
 const OUTPUT_TAIL_BYTES = 64 * 1024;
 const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
 
-function readFileTailLines(file: string, count: number): string[] {
+interface TailChunk {
+  bytes: Buffer;
+  truncated: boolean;
+  partialFirst: boolean;
+}
+
+function readTailChunk(file: string, maxBytes: number): TailChunk {
   let fd: number | undefined;
   try {
     fd = openSync(file, 'r');
     const fileSize = fstatSync(fd).size;
-    if (fileSize <= 0) return [];
-    const length = Math.min(fileSize, OUTPUT_TAIL_BYTES);
-    const buffer = Buffer.alloc(length);
-    const read = readSync(fd, buffer, 0, length, fileSize - length);
-    if (read <= 0) return [];
-    const lines = buffer
-      .toString('utf8', 0, read)
-      .split('\n')
-      .filter((line) => line.trim() !== '');
-    return (length < fileSize && lines.length > 1 ? lines.slice(1) : lines).slice(-count);
+    if (fileSize <= 0) return { bytes: Buffer.alloc(0), truncated: false, partialFirst: false };
+    const length = Math.min(fileSize, maxBytes);
+    const start = fileSize - length;
+    const prefix = start > 0 ? 1 : 0;
+    const buffer = Buffer.alloc(length + prefix);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const n = readSync(fd, buffer, filled, buffer.length - filled, start - prefix + filled);
+      if (n <= 0) break;
+      filled += n;
+    }
+    if (filled <= prefix) return { bytes: Buffer.alloc(0), truncated: start > 0, partialFirst: false };
+    return {
+      bytes: buffer.subarray(prefix, filled),
+      truncated: start > 0,
+      partialFirst: prefix > 0 && buffer[0] !== 0x0a,
+    };
   } catch {
-    return [];
+    return { bytes: Buffer.alloc(0), truncated: false, partialFirst: false };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
 }
 
+function splitTailLines(bytes: Buffer, partialFirst: boolean, count: number): string[] {
+  if (bytes.length === 0) return [];
+  const raw = bytes.toString('utf8').split('\n');
+  const lines = (partialFirst ? raw.slice(1) : raw).filter((line) => line.trim() !== '');
+  if (lines.length > 0) return lines.slice(-count);
+  const first = raw[0];
+  return partialFirst && first && first.trim() !== '' ? [first] : [];
+}
+
 /** Reads the last `count` non-empty lines of `file`, falling back to its `.1` generation when `file` holds fewer. */
 export function readOutputTail(file: string, count: number): string[] {
   if (count <= 0) return [];
-  const current = readFileTailLines(file, count);
-  if (current.length >= count) return current;
-  return [...readFileTailLines(rotatedLogPath(file), count - current.length), ...current];
+  const current = readTailChunk(file, OUTPUT_TAIL_BYTES);
+  if (current.truncated) return splitTailLines(current.bytes, current.partialFirst, count);
+  const currentLines = splitTailLines(current.bytes, false, count + 1);
+  if (currentLines.length > count || (currentLines.length === count && current.bytes[0] === 0x0a))
+    return currentLines.slice(-count);
+  const previous = readTailChunk(rotatedLogPath(file), OUTPUT_TAIL_BYTES);
+  if (previous.bytes.length === 0) return currentLines.slice(-count);
+  return splitTailLines(Buffer.concat([previous.bytes, current.bytes]), previous.partialFirst, count);
 }
 
 function size(file: string): number {

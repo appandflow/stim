@@ -30,7 +30,7 @@ import {
   stopManagedMetro,
 } from '../stimd/metro/children.ts';
 import { requestDevServerStop } from '../stimd/metro/stop-cause.ts';
-import { METRO_RUN_ACCEPT } from '../stimd/metro/child-server.ts';
+import { METRO_RUN_ACCEPT, readOutputTail } from '../stimd/metro/child-server.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 
 const SERVER = `
@@ -338,6 +338,30 @@ Promise.all([
       expect(statSync(rotated).size).toBeLessThan(LOG_ROTATE_BYTES + 256 * 1024);
       expect(readFileSync(file, 'utf8')).toContain(`latest ${stream}`);
       expect(readFileSync(rotated, 'utf8')).toContain(`first ${stream}`);
+    }
+  }, 30_000);
+
+  test('starting a new helper removes stale .1 logs so readOutputTail does not leak an earlier run', async () => {
+    mkdirSync(workspaceLogsDir(root), { recursive: true });
+    for (const stream of ['stdout', 'stderr']) {
+      const file = join(workspaceLogsDir(root), `metro.${stream}.log`);
+      writeFileSync(rotatedLogPath(file), `stale ${stream} line\n`);
+      writeFileSync(file, `old ${stream} line\n`);
+    }
+    const helper = spawn(
+      process.execPath,
+      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', ''],
+      { cwd: root, env: { ...process.env, STIM_HOME: home }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    );
+    spawned.push(helper);
+    await once(helper, 'message');
+    helper.send(METRO_RUN_ACCEPT);
+    const [code] = await once(helper, 'exit');
+    expect(code).toBe(0);
+    for (const stream of ['stdout', 'stderr']) {
+      const file = join(workspaceLogsDir(root), `metro.${stream}.log`);
+      expect(existsSync(rotatedLogPath(file))).toBe(false);
+      expect(readOutputTail(file, 5)).toEqual([]);
     }
   }, 30_000);
 
