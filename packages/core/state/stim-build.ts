@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const BUILD_ID = /^[0-9a-f]{12}$/;
 
@@ -44,7 +44,8 @@ export function stimBuildId(dir: string): string | null {
       manifest !== null &&
       'build' in manifest &&
       typeof manifest.build === 'string' &&
-      BUILD_ID.test(manifest.build)
+      BUILD_ID.test(manifest.build) &&
+      basename(join(dir, '..')) === manifest.build
     ) {
       return manifest.build;
     }

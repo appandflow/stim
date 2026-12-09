@@ -163,14 +163,19 @@ test('--json sends the same build id as stimBuildId for a manifest-less tree and
   await main(['node', 'stim', 'status', '--json']);
   expect(requests[0]).toMatchObject({ kind: 'cli', build: hashed });
 
-  const recorded = hashed === '0123456789ab' ? 'fedcba987654' : '0123456789ab';
+  const recorded = '0123456789ab';
+  const sealed = join(home, recorded);
+  mkdirSync(join(sealed, 'dist'), { recursive: true });
+  writeFileSync(join(sealed, 'dist', 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(sealed, 'dist', 'status.mjs'), 'export {};\n');
   writeFileSync(
-    join(tree, '.stim-manifest.json'),
+    join(sealed, '.stim-manifest.json'),
     JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
   );
+  entry.path = join(sealed, 'dist', 'status.mjs');
   requests = [];
   stdout = [];
   await main(['node', 'stim', 'status', '--json']);
   expect(requests[0]).toMatchObject({ kind: 'cli', build: recorded });
-  expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(dist) });
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(join(sealed, 'dist')) });
 });

@@ -13,18 +13,26 @@ afterEach(() => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-test('returns the manifest build id without hashing dist when a valid manifest sits in the parent', () => {
-  const dist = join(temp, 'dist');
-  mkdirSync(dist);
+test('returns the manifest build id without hashing dist when the tree is stored under that build id', () => {
+  const recorded = '0123456789ab';
+  const tree = join(temp, recorded);
+  const dist = join(tree, 'dist');
+  mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
-  const hashed = stimBuildDigest(dist)?.slice(0, 12);
-  const recorded = hashed === '0123456789ab' ? 'fedcba987654' : '0123456789ab';
   writeFileSync(
-    join(temp, '.stim-manifest.json'),
+    join(tree, '.stim-manifest.json'),
     JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
   );
   expect(stimBuildId(dist)).toBe(recorded);
-  expect(stimBuildDigest(dist)?.slice(0, 12)).toBe(hashed);
+  expect(recorded).not.toBe(stimBuildDigest(dist)?.slice(0, 12));
+});
+
+test('hashes dist when the manifest sits in a tree that is not stored under its build id', () => {
+  const dist = join(temp, 'copied', 'dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(temp, 'copied', '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
+  expect(stimBuildId(dist)).toBe(stimBuildDigest(dist)?.slice(0, 12));
 });
 
 test('hashes dist without a manifest so changing a dist file changes the id', () => {
@@ -41,8 +49,10 @@ test('hashes dist without a manifest so changing a dist file changes the id', ()
 });
 
 test('returns null when dist is missing or not a directory even with a manifest present', () => {
-  const dist = join(temp, 'dist');
-  writeFileSync(join(temp, '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
+  const tree = join(temp, '0123456789ab');
+  const dist = join(tree, 'dist');
+  mkdirSync(tree);
+  writeFileSync(join(tree, '.stim-manifest.json'), JSON.stringify({ format: 1, build: '0123456789ab' }));
   expect(stimBuildId(dist)).toBeNull();
   writeFileSync(dist, 'not a directory');
   expect(stimBuildId(dist)).toBeNull();

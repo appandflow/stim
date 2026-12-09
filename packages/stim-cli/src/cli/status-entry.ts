@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { StatusPayload } from '@stim-cli/core/state';
@@ -27,7 +27,8 @@ function buildId(dir: string): string | null {
       manifest !== null &&
       'build' in manifest &&
       typeof manifest.build === 'string' &&
-      BUILD_ID.test(manifest.build)
+      BUILD_ID.test(manifest.build) &&
+      basename(join(dir, '..')) === manifest.build
     ) {
       return manifest.build;
     }
