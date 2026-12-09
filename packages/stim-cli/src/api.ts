@@ -9,7 +9,7 @@ export { StimError };
 export const RUN_OP_VERSION: typeof RUN_OP_WIRE = RUN_OP_WIRE;
 
 /** The integer of the `stim` API. It goes up only when an export is removed, renamed or changes meaning. */
-export const STIM_API_VERSION = 1 as const;
+export const STIM_API_VERSION = 2 as const;
 export type {
   StimBuildOptions,
   StimBuildResult,
