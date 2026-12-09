@@ -657,7 +657,8 @@ After updating Stim Host, unregister and register the helper again.`,
   Shared caches trimmed to half their caps; at C every registered cache
   emptied, the fingerprint index and memo
     rung 3, H and C. Kept: entries a running build protects, report-only
-    caches, detected ones in a scoped STIM_HOME.
+    caches, detected ones in a scoped STIM_HOME. At C, freed bytes are the
+    volume's positive free-space gain, not a cache size walk.
   Cargo target/ stale profiles and incremental/ data, last in rung 3
     rung 3 after the caches, largest target first by its last recorded size,
     while its own volume is short, H and C. Kept: as the cap trim above.

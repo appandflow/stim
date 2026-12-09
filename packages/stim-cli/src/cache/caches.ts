@@ -518,12 +518,14 @@ export async function pruneCacheAsync(
     signal,
     operation,
     handoff,
+    measureEntries = true,
   }: {
     olderThanDays: number;
     now?: number;
     signal?: AbortSignal;
     operation?: StimContext;
     handoff?: (path: string, bytes: number) => Promise<boolean>;
+    measureEntries?: boolean;
   },
 ): Promise<{
   removed: number;
@@ -566,14 +568,16 @@ export async function pruneCacheAsync(
     try {
       const st = await stat(entry);
       if (Math.max(st.atimeMs, st.mtimeMs) >= cutoff) continue;
-      const size = st.isDirectory()
-        ? await measuredDirectorySizeAsync(entry, {
-            timeoutMs: CACHE_SIZE_TIMEOUT_MS,
-            signal,
-            operation,
-            root: cache.dir,
-          })
-        : st.size;
+      const size = !measureEntries
+        ? 0
+        : st.isDirectory()
+          ? await measuredDirectorySizeAsync(entry, {
+              timeoutMs: CACHE_SIZE_TIMEOUT_MS,
+              signal,
+              operation,
+              root: cache.dir,
+            })
+          : st.size;
       signal?.throwIfAborted();
       if ((await stat(entry)).mtimeMs >= cutoff) continue;
       signal?.throwIfAborted();

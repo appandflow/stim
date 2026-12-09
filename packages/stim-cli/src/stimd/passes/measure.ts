@@ -13,7 +13,7 @@ import {
   type DiskMeasure,
   type MaintenanceSize,
 } from '@stim-cli/core/state';
-import { readVolumeSpace, readVolumeSpaceAsync } from './budget.ts';
+import { readVolumeSpace, readVolumeSpaceAsync, type VolumeSpace } from './budget.ts';
 import { memoryPressure } from '../../daemon/pressure.ts';
 import { refreshMeasure } from '../../disk-usage.ts';
 import { resolveMaintenanceSettings } from './settings.ts';
@@ -40,6 +40,18 @@ export function measureDiskAsync(operation: StimContext): Promise<MaintenancePre
 
 export function lowestFree(disk: MaintenancePressure['disk']): number {
   return disk.length ? Math.min(...disk.map((volume) => volume.freeMb)) : Infinity;
+}
+
+// @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- critical cache actions count the volume's gain
+export async function cacheBytesFreed(
+  dir: string,
+  before: VolumeSpace | undefined,
+  signal?: AbortSignal,
+): Promise<number> {
+  if (before?.device === undefined) return 0;
+  const [after] = await readVolumeSpaceAsync([dir], signal);
+  const freed = after?.device === before.device ? after.freeMb - before.freeMb : 0;
+  return Number.isFinite(freed) && freed > 0 ? Math.round(freed * 1024 ** 2) : 0;
 }
 
 export function measurePressure(previous: MaintenancePressure | null, now: number): MaintenancePressure {

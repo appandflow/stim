@@ -17,6 +17,7 @@ export interface GcCache extends CacheDescriptor {
   willEmpty?: boolean;
   emptySkipped?: string | null;
   scopedEmpty?: { willEmpty: boolean; emptySkipped: string | null };
+  measureEntries?: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,7 +87,7 @@ export function markOverCapCompilationCache(caches: GcCache[], env: NodeJS.Proce
 }
 
 async function emptyCache(
-  cache: CacheDescriptor,
+  cache: GcCache,
   signal?: AbortSignal,
   operation?: StimContext,
   handoff?: (path: string, bytes: number) => Promise<boolean>,
@@ -102,7 +103,14 @@ async function emptyCache(
     return { removed: 0, bytes: 0, skipped: 'report-only shared cache; Stim never deletes it' };
   }
   if (cache.prune !== 'atomic') {
-    return pruneCacheAsync(cache, { olderThanDays: 0, now: Date.now() + DAY_MS, signal, operation, handoff });
+    return pruneCacheAsync(cache, {
+      olderThanDays: 0,
+      now: Date.now() + DAY_MS,
+      signal,
+      operation,
+      handoff,
+      measureEntries: cache.measureEntries,
+    });
   }
 
   const claim = claimForEmptying(cache.dir);
