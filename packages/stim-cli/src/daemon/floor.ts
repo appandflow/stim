@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
-import { join, sep } from 'node:path';
+import { isAbsolute, join, sep } from 'node:path';
 import { LOG_ROTATE_BYTES, type StimContext } from '@stim-cli/core';
 import chalk from 'chalk';
 import { readVolumeSpaceAsync, type BudgetRefusal, type ReclaimObserver } from '../stimd/passes/budget.ts';
+import { onShortVolume } from '../stimd/passes/unowned.ts';
 import { phaseLine } from '../command-output.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
 import { formatBytes, measuredDirectorySizeAsync } from '../fs-util.ts';
@@ -16,11 +17,15 @@ import { lowDiskRefusalLogFile, userHome } from '@stim-cli/core/state';
 import { createNdjsonWriter } from '../ndjson.ts';
 
 const USAGE_TIMEOUT_MS = 10_000;
+const MAX_PROJECT_USAGE_TARGETS = 12;
 
 const SETTING_REMEDY =
   'Fix the value with `stim settings set <key> <value>`, or unset the environment variable. Run `stim guide settings disk` for the disk keys.';
 
+// @ref LLP 0001#levels-and-defaults -- the refusal measures known paths only on short volumes
 async function spaceUsers(
+  root: string,
+  shortDevices: ReadonlySet<number>,
   env: NodeJS.ProcessEnv = process.env,
   signal?: AbortSignal,
   operation?: StimContext,
@@ -40,13 +45,25 @@ async function spaceUsers(
   const measured = new Set<string>();
   const targets: [string, string][] = [];
   for (const [label, path] of candidates) {
+    if (!existsSync(path) || !onShortVolume([path], shortDevices)) continue;
     const canonical = canonicalPath(path);
     if (measured.has(canonical) || [...measured].some((dir) => canonical.startsWith(`${dir}${sep}`))) continue;
     measured.add(canonical);
-    if (existsSync(path)) targets.push([label, path]);
+    targets.push([label, path]);
+  }
+  let projects = 0;
+  for (const path of [root, ...Object.keys(loadConfig()?.projects ?? {})]) {
+    if (!isAbsolute(path) || !existsSync(path) || !onShortVolume([path], shortDevices)) continue;
+    const canonical = canonicalPath(path);
+    if (measured.has(canonical)) continue;
+    measured.add(canonical);
+    targets.push(['project', canonical]);
+    if (++projects === MAX_PROJECT_USAGE_TARGETS) break;
   }
   const sizes = await Promise.all(
-    targets.map(([, path]) => measuredDirectorySizeAsync(path, { timeoutMs: USAGE_TIMEOUT_MS, signal, operation })),
+    targets.map(([, path]) =>
+      measuredDirectorySizeAsync(path, { timeoutMs: USAGE_TIMEOUT_MS, signal, operation, oneFileSystem: true }),
+    ),
   );
   const users = targets.flatMap(([label, path], index) =>
     sizes[index] ? [{ label: `${label} ${path}`, bytes: sizes[index] }] : [],
@@ -113,7 +130,12 @@ export async function diskFloorGate({
     onReclaim?.(completed ? 'complete' : 'failed');
   }
   if (!low.length) return { refusal: null };
-  const users = await spaceUsers(env, signal);
+  const users = await spaceUsers(
+    root,
+    new Set(low.flatMap(({ device }) => (device === undefined ? [] : [device]))),
+    env,
+    signal,
+  );
   return {
     refusal: {
       code: LOW_DISK_CODE,
