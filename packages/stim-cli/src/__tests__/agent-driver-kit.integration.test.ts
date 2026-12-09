@@ -31,12 +31,14 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-const run = (baseDir: string, id?: string, reference = './index.mjs') =>
-  runContract('agent-driver', {
+const run = (baseDir: string, id?: string, reference = './index.mjs') => {
+  const unusable = join(root, 'agent-device');
+  writeFileSync(unusable, '', { mode: 0o600 });
+  return runContract('agent-driver', {
     reference,
     baseDir,
     unavailableInput: {
-      env: { HOME: root, STIM_AGENT_DEVICE_BIN: join(root, 'missing', 'agent-device') },
+      env: { HOME: root, STIM_AGENT_DEVICE_BIN: unusable },
       stateDir: join(root, 'driver'),
       claimRoot: join(root, 'driver.claims'),
     },
@@ -59,6 +61,7 @@ const run = (baseDir: string, id?: string, reference = './index.mjs') =>
         }
       : {}),
   });
+};
 const failed = (results: Awaited<ReturnType<typeof run>>) =>
   Object.fromEntries(results.filter((result) => !result.passed).map(({ name, error }) => [name, error]));
 

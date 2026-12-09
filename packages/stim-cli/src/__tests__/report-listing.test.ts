@@ -13,8 +13,8 @@ vi.mock('../process-identity.ts', () => ({
   inspectProcessIdentity: () => 'unknown',
 }));
 vi.mock('../engine/spawn-claims.ts', () => ({
-  spawnDeclared: (_context: unknown, start: () => unknown, options?: { until?: Promise<void> }) => {
-    void options?.until?.catch(() => {});
+  spawnDeclared: (_context: unknown, start: () => unknown, options?: { until?: 'exit' | 'close' | Promise<void> }) => {
+    if (typeof options?.until === 'object') void options.until.catch(() => {});
     return start();
   },
 }));

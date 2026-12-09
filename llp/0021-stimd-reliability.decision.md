@@ -312,10 +312,13 @@ differs from stimd's, including when only one side has it set. Otherwise a
 snapshot could report installation using the wrong binary path. Changing the
 override takes effect in the caller without restarting the shared daemon. The
 kept value also applies to stimd's own agent-device lookups for every workspace,
-such as device cleanup, so a path that later disappears is not replaced by the
-fixed folders until stimd restarts.
+such as device cleanup; when the named path does not exist, lookups fall back
+to the fixed folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`)
+and then `PATH`, in stimd and in the CLI alike.
 
 The decision to keep the override is recorded in [#7204](https://github.com/appandflow/stim/issues/7204).
+The fallback when a named path is missing is a decision of 2026-12-09,
+recorded in [#7219](https://github.com/appandflow/stim/issues/7219).
 
 ## A stimd started inside Codex's sandbox is named
 

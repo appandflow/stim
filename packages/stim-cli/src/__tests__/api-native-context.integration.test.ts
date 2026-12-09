@@ -642,7 +642,7 @@ if (process.argv[2] === 'simulator:get') {
         root,
         sessionId: 'drs_existing',
         easBin: tool,
-        lookupAgentDevice: () => ({ command: tool, args: [] }),
+        lookupAgentDevice: () => ({ command: tool, args: [], source: 'explicit' }),
         ledgerRoot: join(root, 'ledger'),
       });
     const cleanup = client ? withAmbientContext(client, end) : end();

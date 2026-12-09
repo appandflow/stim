@@ -1,7 +1,7 @@
 import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { reactNativeArtifactQuery, reactNativeArtifactIdentity } from '@stim-cli/core';
+import { artifactLinksContained, reactNativeArtifactQuery, reactNativeArtifactIdentity } from '@stim-cli/core';
 import type { BuildReactNativeArtifactQuery } from '@stim-cli/core/protocol';
 import { getExecutor } from '../exec.ts';
 import { BuildArtifactCache } from './build-artifact-cache.ts';
@@ -82,6 +82,29 @@ export function reactNativeArtifactReceipt(
   return { identity: { hash: identity.fingerprint, key: identity.cacheKey }, receipt };
 }
 
+// BSD tar and GNU tar octal-escape non-ASCII member names under the C/POSIX locale.
+const TAR_LIST_LOCALE = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
+
+export async function listArchiveMembers(archive: string): Promise<string> {
+  return getExecutor().runFileAsync('tar', ['-tf', archive], {
+    timeoutMs: 600_000,
+    untrimmed: true,
+    env: { LC_ALL: TAR_LIST_LOCALE },
+  });
+}
+
+export function archiveMembersContained(listing: string, name: string): boolean {
+  const expected = name.normalize('NFC');
+  const members = listing.split(/\r?\n/).filter(Boolean);
+  return (
+    members.length > 0 &&
+    members.every((member) => {
+      const clean = member.replace(/^\.\//, '').normalize('NFC');
+      return (clean === expected || clean.startsWith(`${expected}/`)) && !clean.split('/').includes('..');
+    })
+  );
+}
+
 /**
  * The development app stim-server retained for `query`, placed at `out/app.tgz` and unpacked beside it as a build
  * leaves it, when the client allows a reused artifact and `query` carries a fingerprint other than the one the client
@@ -102,7 +125,16 @@ export async function reusedReactNativeArtifact(
   if (!fetched) return null;
   const archive = join(out, 'app.tgz');
   await rename(fetched.path, archive);
-  await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', out], { timeoutMs: 600_000 });
   const { name, size, sha256 } = fetched.artifact;
+  const listing = await listArchiveMembers(archive);
+  if (!archiveMembersContained(listing, name)) {
+    await rm(out, { recursive: true, force: true });
+    throw new Error('The retained archive contains paths outside its app.');
+  }
+  await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', out], { timeoutMs: 600_000 });
+  if (!artifactLinksContained(join(out, name))) {
+    await rm(out, { recursive: true, force: true });
+    throw new Error('The retained app contains a symbolic link outside its bundle.');
+  }
   return { path: archive, name, size, sha256 };
 }
