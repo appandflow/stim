@@ -855,7 +855,7 @@ export interface ForcedLadder {
 /**
  * The pressure ladder forced to each of `levels` whatever the machine measures, every rung in order without stopping
  * once the level clears: the idle stage (for every workspace idle 2 minutes or more while the measured memory level is
- * above normal, else at `idle.minutes`), then each ladder rung (rungs 8 and 9 only at critical). `stim gc` runs one
+ * above normal, else at `idle.minutes`), then each ladder rung (rungs 8, 9 and 10 only at critical). `stim gc` runs one
  * level with `act`; `stim gc --dry-run` previews it, measuring what each action would free. Logs to `daemon.ndjson`
  * under `trigger` when acting. Null without a Stim config.
  */
@@ -876,7 +876,7 @@ export async function runForcedLadder({
   operation?: StimContext;
   /** The workspace of the command that runs the ladder, which no rung takes. */
   protectedRoot?: string;
-  /** The level is the one the machine measured, not one the caller chose, so rung 9 measures again before it acts. */
+  /** The level is the one the machine measured, not one the caller chose, so critical disk rungs recheck free space. */
   measured?: boolean;
   between?: () => Promise<void>;
 }): Promise<ForcedLadder | null> {

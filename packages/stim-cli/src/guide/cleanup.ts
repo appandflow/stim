@@ -271,11 +271,11 @@ DISK PRESSURE
   Disk and memory pressure are the stim-daemon's: one level per tick and one
   ladder (stim guide lifecycle budget), not maintenance levels. The ladder
   reuses maintenance's removal code for parked devices, the Swift compilation
-  cache and Gradle daemons and versions. It deletes no node_modules, Pods or
-  worktree: only the dormant stage and worktree removal (step 5 above) delete
-  them. The last rung, 9, cleans other tools' caches, Xcode's
+  cache and Gradle daemons and versions. No rung deletes a whole worktree or
+  a main checkout's dependencies. Rung 9 cleans other tools' caches, Xcode's
   CompilationCache.noindex included, only at critical and only while the
-  earlier rungs left the disk short (\`stim guide cleanup gc\`); the rest of
+  earlier rungs left the disk short. Rung 10 can then delete large dependency
+  trees of dormant linked worktrees (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
@@ -605,7 +605,8 @@ After updating Stim Host, unregister and register the helper again.`,
             workspaces idle 2 minutes,
             every unpinned Gradle version,
             every device recording not being written, archived logs,
-            recordings and agent actions, and other tools' caches
+            recordings and agent actions, other tools' caches, and large
+            dependency trees in dormant linked worktrees
   Never: anything building, driven, leased, hosted or pinned by
   maintenance.keep; source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
@@ -701,6 +702,11 @@ After updating Stim Host, unregister and register the helper again.`,
   Android NDKs (sdkmanager --uninstall "ndk;<version>"), Android system images
   no AVD uses (the sdkmanager command), ~/.cache/exact
     rung 9, reported only, with the command, never deleted.
+  Dormant linked worktrees' node_modules and ios/Pods
+    rung 10, C only, on a still-critical volume, largest first. Kept: main
+    checkout, in use, idle less than idle.dormantDays, no safe saved mark,
+    or no measured allocated size above disk.criticalDependencyMinGb (1 GiB).
+    A dry run counts only private bytes; deletion records the volume's gain.
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
   with no activity for idle.dormantDays is reduced to its minimal size, by
@@ -810,7 +816,7 @@ gc --dry-run also reports the user-level SwiftPM cache after agent-device:
 ~/Library/Caches/org.swift.swiftpm on macOS, or org.swift.swiftpm under
 XDG_CACHE_HOME (default ~/.cache) elsewhere. It is shared by every SwiftPM
 build on this machine, so it is never in caches and never changes actionable.
-Only the last rung, 9, removes it, at critical: for a measured critical only
+Only rung 9 removes it, at critical: for a measured critical only
 while its volume is still under the critical level after the earlier rungs,
 and under --pressure critical whatever its volume, and only while no Stim build lock or build slot is
 live or unresolved and no swift-build, swift-package, swift-frontend,
@@ -1170,9 +1176,9 @@ SWEEPING FINISHED WORKTREES
   reported, gc exits 1, and the sweep continues.
 
 THE PRESSURE LADDER
-  A dry run's sizes are apparent sizes, while a run reports how much free disk
-  actually rose, so files APFS shares with a clone, such as node_modules a
-  warm copied, can free 0K.
+  A dry run's sizes are apparent unless the rung reports private bytes, as
+  rung 10 does. A run reports how much free disk actually rose, so files APFS
+  shares with a clone, such as node_modules a warm copied, can free 0K.
   Every level runs the automatic maintenance plan and the dormant reduction
   (the table under RUNNING GC, which also says what each rung keeps). Above
   normal gc forces the ladder (\`guide lifecycle budget\`) to the level, every
@@ -1193,6 +1199,8 @@ THE PRESSURE LADDER
        recordings and agent actions
     9  critical only: caches Stim does not own, and the Android NDKs, system
        images and ~/.cache/exact it only reports
+   10  critical only: measured dependency trees above the minimum in dormant
+       linked worktrees, while their volume is still critical
   stim gc --pressure critical is the free-everything command.
   It runs whatever daemon.mode says and covers every registered workspace,
   the one gc runs in included: its dev server stops and its devices shut
@@ -1998,7 +2006,7 @@ SHARED BUILD CACHES
 
   The Gradle build cache under GRADLE_USER_HOME (default ~/.gradle) is
   report-only as a registered cache because every Gradle build shares it:
-  no level prunes or empties it there. Only the last rung, 9, removes it,
+  no level prunes or empties it there. Only rung 9 removes it,
   at critical, with Gradle's other version-independent caches, while no
   Gradle process and no Stim build runs, and never from a home STIM_HOME
   scopes.

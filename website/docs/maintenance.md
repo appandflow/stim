@@ -83,6 +83,14 @@ daily. High and critical add to the rows above them.
 Only reported, by `stim gc --dry-run`: Android NDKs, unused system images,
 Exact's cache and Xcode device support.
 
+If the disk is still critical after the other rungs, the ladder can also
+remove a dormant linked worktree's `node_modules` or `ios/Pods`. The tree
+needs a safe saved mark and a measured allocated size above
+`disk.criticalDependencyMinGb` (1 GiB). It takes the largest first and stops
+once no volume is critical. High pressure never runs this rung, and it never
+takes the main checkout's dependencies. Freed bytes reflect the volume's
+gain, which can be zero for a clone.
+
 **Never touched:**
 
 - Tracked files, untracked files git does not ignore, and unpushed commits.

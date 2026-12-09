@@ -233,7 +233,7 @@ export interface ProjectPluginOutput {
   useRecord?: string;
 }
 
-/** A tool cache of a project plugin's type: a folder under the home folder that the last pressure rung reports. */
+/** A tool cache of a project plugin's type: a folder under the home folder that pressure rung 9 reports. */
 export interface ProjectPluginCache {
   /** One to 8 path segments under the home folder, each a file name. */
   inHome: readonly string[];

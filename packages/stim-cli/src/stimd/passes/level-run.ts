@@ -313,7 +313,13 @@ export async function runMaintenanceAtLevel({
       protectedRoot: context.protectedRoot,
       measured: chosen === undefined,
     });
-    for (const action of ladder?.levels.flatMap((entry) => entry.actions) ?? []) take(fromLadder(action));
+    const dormantDependencies = new Set(
+      actions.filter((row) => row.kind === 'delete-dependencies' && row.outcome === 'would').map((row) => row.target),
+    );
+    const ladderRows = ladder?.levels.flatMap((entry) =>
+      entry.actions.filter((row) => row.kind !== 'delete-dependencies' || !dormantDependencies.has(row.target)),
+    );
+    for (const action of ladderRows ?? []) take(fromLadder(action));
   }
   const idleMs = level === 'normal' ? dormantAfterMs(loadConfig(), env) : PRESSURE_IDLE_MS;
   const reads = discoveredReads(operation?.signal);

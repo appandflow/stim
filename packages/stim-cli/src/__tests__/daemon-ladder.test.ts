@@ -39,6 +39,7 @@ import {
   readJsonObject,
   sharedCompilationCache,
   workspaceLightenedFile,
+  workspaceNativeRunClaim,
 } from '@stim-cli/core/state';
 import * as checkoutDiscovery from '../workspace/discovery.ts';
 import * as artifactPasses from '../stimd/passes/artifacts.ts';
@@ -3628,6 +3629,193 @@ describe.skipIf(process.platform === 'win32')(
     }, 20_000);
   },
 );
+
+describe.skipIf(process.platform === 'win32')('critical linked-worktree dependencies (rung 10)', () => {
+  let main: string;
+
+  beforeEach(() => {
+    vi.setSystemTime(Date.now() + 3 * DAY_MS);
+    const real = getExecutor();
+    setExecutor({
+      ...real,
+      runFileQuiet: (file, args, opts) =>
+        file === 'git' ? real.runFileQuiet(file, args, opts) : file === 'ps' ? '' : null,
+      runFileQuietAsync: async (file, args, opts) => {
+        if (file === 'ps') return `${process.pid} ${args.includes('pid=,ppid=') ? process.ppid : 'node'}\n`;
+        if (file === 'lsof') return `p${process.pid}\nn${process.cwd()}\n`;
+        return real.runFileQuietAsync(file, args, opts);
+      },
+    });
+    main = join(projects, 'main');
+    mkdirSync(join(main, 'ios'), { recursive: true });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'test');
+    writeFileSync(join(main, '.gitignore'), 'node_modules/\nios/Pods/\n');
+    writeFileSync(join(main, 'ios', 'Podfile.lock'), 'PODFILE CHECKSUM: 1\n');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'init');
+    saveConfig({ version: 2, projects: {}, repos: {}, idle: { dormantDays: 1, sourceDormantDays: 1 } });
+  });
+
+  function git(...args: string[]) {
+    execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd: main });
+  }
+
+  function tree(name: string, bytes: number, dir = 'node_modules', privateBytes = 0) {
+    const root = join(projects, name);
+    if (!existsSync(root)) git('worktree', 'add', '-q', '-b', name, root);
+    upsertProject(root, { metroPort: null });
+    recordWorkspaceUse(root, new Date(Date.now() - 2 * DAY_MS));
+    const path = join(root, dir);
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, 'installed'), 'fixture dependency');
+    writeCacheFile(diskUsageCacheFile(path), {
+      path,
+      measuredAt: new Date().toISOString(),
+      bytes,
+      privateBytes,
+      signature: treeSignature(path),
+    });
+    return path;
+  }
+
+  const mark = () =>
+    runDormantDependencies({
+      config: loadConfig(),
+      act: false,
+      marks: true,
+      log,
+      devices: [],
+      simsFailed: false,
+      operation: testContext(),
+    });
+
+  const run = (level: 'high' | 'critical', options: Partial<Parameters<typeof runLadder>[0]> = {}) => {
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    return runLadder(
+      {
+        config,
+        act: true,
+        log,
+        devices: [],
+        simsFailed: false,
+        remeasure: async () => pressure(level),
+        fromRung: 10,
+        operation: testContext(),
+        ...options,
+      },
+      pressure(level),
+    );
+  };
+
+  test('takes both trees largest first and records the real volume gain, including zero for a clone', async () => {
+    const modules = tree('old', 2 * GIB);
+    const pods = tree('old', 3 * GIB, 'ios/Pods');
+    await mark();
+    expect(readGcMark(join(projects, 'old'))?.dependencies?.candidates.map(({ keep }) => keep)).toEqual([
+      undefined,
+      undefined,
+    ]);
+    const device = statSync(projects).dev;
+    const real = diskBudget.readVolumeSpaceAsync;
+    vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal) =>
+      paths[0] === modules || paths[0] === pods
+        ? [{ volume: '/', device, freeMb: paths[0] === modules && !existsSync(modules) ? 1280 : 1024 }]
+        : real(paths, signal),
+    );
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([
+      expect.objectContaining({ rung: 10, target: pods, outcome: 'done', bytes: 0 }),
+      expect.objectContaining({ rung: 10, target: modules, outcome: 'done', bytes: 256 * 1024 ** 2 }),
+    ]);
+    expect(existsSync(modules)).toBe(false);
+    expect(existsSync(pods)).toBe(false);
+    expect(readJsonObject(workspaceLightenedFile(join(projects, 'old')))?.dirs).toEqual([pods, modules]);
+  });
+
+  test('high pressure never takes marked dependencies', async () => {
+    const modules = tree('old', 2 * GIB);
+    await mark();
+
+    expect((await run('high')).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('keeps trees at or below the cutoff, the main checkout, and unmarked trees', async () => {
+    const kept = [tree('old', GIB), tree('old', GIB / 2, 'ios/Pods'), tree('main', 2 * GIB)];
+    await mark();
+    kept.push(tree('unmarked', 2 * GIB));
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(kept.every(existsSync)).toBe(true);
+  });
+
+  test('rechecks recent use, source edits and live claims after marking', async () => {
+    const kept = ['recent', 'edited', 'claimed'].map((name) => tree(name, 2 * GIB));
+    await mark();
+    recordWorkspaceUse(join(projects, 'recent'), new Date());
+    writeFileSync(join(projects, 'edited', 'index.js'), 'source edit');
+    utimesSync(join(projects, 'edited', 'index.js'), new Date(), new Date());
+    const claim = tryAcquireClaim({
+      root: workspaceNativeRunClaim(join(projects, 'claimed')),
+      mode: 'exclusive',
+      label: 'test native run',
+    }).acquired;
+    if (!claim) throw new Error('live claim not acquired');
+    try {
+      expect((await run('critical')).actions).toEqual([]);
+      expect(kept.every(existsSync)).toBe(true);
+    } finally {
+      releaseClaim(claim);
+    }
+  });
+
+  test('stops at high, even when the level reported to measured gc was critical', async () => {
+    const smaller = tree('smaller', 2 * GIB);
+    const larger = tree('larger', 3 * GIB);
+    await mark();
+    vi.mocked(daemonMeasure.measureDisk).mockImplementation(async () => [
+      { volume: '/', device: statSync(projects).dev, freeMb: existsSync(larger) ? 1024 : 25 * 1024 },
+    ]);
+    const { actions } = await run('critical', { force: { level: 'critical', measured: true, why: 'measured gc' } });
+
+    expect(actions).toEqual([expect.objectContaining({ target: larger, outcome: 'done' })]);
+    expect(existsSync(smaller)).toBe(true);
+  });
+
+  test('dry run counts only private bytes and respects the minimum override', async () => {
+    const modules = tree('old', 2 * GIB, 'node_modules', 128 * 1024 ** 2);
+    await mark();
+    const force = { level: 'critical' as const, why: 'explicit gc' };
+    const { actions } = await run('critical', { act: false, force });
+    expect(actions).toEqual([expect.objectContaining({ target: modules, outcome: 'would', bytes: 128 * 1024 ** 2 })]);
+    vi.stubEnv('STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB', '2');
+    expect((await run('critical', { act: false, force })).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('gc reports the critical-only deletion separately from ordinary dormant cleanup without counting a tree twice', async () => {
+    const privateTree = tree('private', 2 * GIB, 'node_modules', REAL_BYTES_THRESHOLD);
+    const sharedTree = tree('shared', 3 * GIB);
+    await mark();
+    const gc = (act: boolean) => runMaintenanceAtLevel({ level: 'critical', act, operation: testContext() });
+    const dependencies = ({ actions }: Awaited<ReturnType<typeof gc>>) =>
+      actions.filter(({ target }) => target === privateTree || target === sharedTree);
+
+    expect(dependencies(await gc(false))).toEqual([
+      expect.objectContaining({ rung: null, target: privateTree, outcome: 'would', bytes: REAL_BYTES_THRESHOLD }),
+      expect.objectContaining({ rung: 10, target: sharedTree, outcome: 'would', bytes: 0 }),
+    ]);
+    expect(dependencies(await gc(true))).toEqual([
+      expect.objectContaining({ rung: null, target: privateTree, outcome: 'done' }),
+      expect.objectContaining({ rung: 10, target: sharedTree, outcome: 'done' }),
+    ]);
+  }, 20_000);
+});
 
 describe('rung timing records', () => {
   const steps = () =>

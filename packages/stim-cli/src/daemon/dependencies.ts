@@ -39,7 +39,7 @@ import { workspaceDir } from '../workspace/paths.ts';
 import { matchWorktreeEntry, resolveSourceCheckoutAsync } from '../workspace/worktree.ts';
 import { answered, hungRead, Unanswered } from '../workspace/bounded-read.ts';
 import { buildOutputDirs, dependencyTreeSignature } from '../workspace/discovery-census.ts';
-import { ARTIFACT_DIRS } from '../workspace/regenerable-dirs.ts';
+import { ARTIFACT_DIRS, regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import { writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { reduceDormantOutputs } from './dormant-outputs.ts';
 import { markWriter, refreshCargoHolderMarks } from './marks.ts';
@@ -266,6 +266,66 @@ export async function rankDependencies(
     })
     .toSorted((a, b) => a.order - b.order)
     .map(({ dependency }) => dependency);
+}
+
+// @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by allocated size
+export async function planCriticalDependencies(
+  input: DeviceReading & { config: Config },
+  afterMs: number,
+  minBytes: number,
+  onShort: (path: string) => boolean,
+  between: () => Promise<void>,
+): Promise<{ take: RankedDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
+  const { config, operation } = input;
+  const protectedRoot = input.protectedRoot ?? '';
+  const saved = normalDependencySelection(operation, between, afterMs, { safeOnly: true });
+  const discovered = await discoverCheckouts(config, listedRoots(), operation);
+  const signal = operation?.signal ?? new AbortController().signal;
+  const inventory = await collectArtifactsAsync(
+    'dependencies',
+    {
+      now: Date.now(),
+      windowMs: 0,
+      protectedRoot,
+      pinned: maintenancePinnedReader(operation),
+      discovered,
+      dependencyPaths: async (worktree) =>
+        ((await saved.paths(worktree)) ?? []).filter(
+          (path) => onShort(path) && (trustedMeasure(path)?.bytes ?? 0) > minBytes,
+        ),
+    },
+    signal,
+    operation,
+  );
+  const holders = new Set(inventory.candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
+  if (!holders.size) return { take: [], problem: saved.problem };
+  const idle = await idleStageCandidates(config, input, afterMs, {
+    full: true,
+    setting: 'idle.dormantDays',
+    discovered,
+    between,
+    reclaimable: (path) => holders.has(canonicalOrNull(path)),
+    skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
+  });
+  const eligible = new Set(idle.filter(({ role }) => role === 'linked').map(({ path }) => canonicalOrNull(path)));
+  const ranked = await rankDependencies(idle, protectedRoot, operation, false, input.log, inventory);
+  const take: RankedDependency[] = [];
+  for (const dependency of ranked) {
+    const { candidate } = dependency;
+    const workspaces = new Set([...candidate.keys.filter((key) => getProject(key)), ...workspaceKeys(candidate.keys)]);
+    if (!(workspaces.size ? [...workspaces] : [candidate.worktree]).every((key) => eligible.has(canonicalOrNull(key))))
+      continue;
+    await between();
+    if ((dependency.bytes ?? 0) <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate))) continue;
+    if (
+      !eligible.has(canonicalOrNull(candidate.worktree)) &&
+      'kept' in (await sourceCheckoutIdle(candidate.worktree, afterMs, 'idle.dormantDays', { operation }))
+    )
+      continue;
+    if (await regenerableDirProblem(candidate.worktree, candidate.path, signal)) continue;
+    take.push(dependency);
+  }
+  return { take: take.toSorted((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)), problem: saved.problem };
 }
 
 export interface SourceRule {
@@ -639,7 +699,8 @@ async function takeIdleDependencies(
   const keeps = new Map<string, string>();
   const between = input.between ?? (async () => {});
   const { operation } = input;
-  const saved = input.marks && input.act ? normalDependencySelection(operation, between, afterMs, source) : undefined;
+  const saved =
+    input.marks && input.act ? normalDependencySelection(operation, between, afterMs, { source }) : undefined;
   const discovered = input.marks ? await discoverCheckouts(config, listedRoots(), input.operation) : undefined;
   const candidates = await idleStageCandidates(
     config,
