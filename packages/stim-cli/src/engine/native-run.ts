@@ -190,9 +190,8 @@ function cancelOnAbort({
   controller: AbortController;
 }): () => Promise<void> {
   const state = operationState(context);
-  const cancel = () => {
+  const cancel = (request = cancelRequestFor(root, claim.claimId)) => {
     if (controller.signal.aborted) return;
-    const request = cancelRequestFor(root, claim.claimId);
     const cancelled = request ? `cancelled by \`stim stop\` (pid ${request.pid})` : 'cancelled by an interrupt';
     state.cancelled = cancelled;
     state.handled = true;
@@ -211,19 +210,30 @@ function cancelOnAbort({
   const onAbort = () => {
     if (!isTermination(context.signal.reason)) cancel();
   };
+  const cancelFromStop = () => {
+    const request = cancelRequestFor(root, claim.claimId);
+    if (!request) return false;
+    if (controller.signal.aborted) {
+      state.draining = true;
+    } else {
+      cancel(request);
+      state.abortOperation?.('stop');
+    }
+    return true;
+  };
   const onRequest = () => {
-    if (controller.signal.aborted || !cancelRequestFor(root, claim.claimId)) return;
-    cancel();
-    state.abortOperation?.('stop');
+    if (!controller.signal.aborted) cancelFromStop();
   };
   context.signal.addEventListener('abort', onAbort);
   if (context.signal.aborted) onAbort();
   requestListeners.set(claim.claimId, onRequest);
+  state.cancelFromStop = cancelFromStop;
   const watch = setInterval(onRequest, REQUEST_POLL_MS);
   watch.unref();
   return async () => {
     clearInterval(watch);
     requestListeners.delete(claim.claimId);
+    state.cancelFromStop = undefined;
     context.signal.removeEventListener('abort', onAbort);
     allowDeclaredSpawns(context);
     await withWorkspaceStateLockAsync(root, () => clearNativeRunCancel(root, claim.claimId)).catch(() => {});
