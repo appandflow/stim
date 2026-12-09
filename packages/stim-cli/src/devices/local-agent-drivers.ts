@@ -125,7 +125,7 @@ function resolveJsEntryFromBin(binPath: string): ArgentInvocation {
   if (WINDOWS_SHIM.test(real)) {
     try {
       const content = readFileSync(real, 'utf8');
-      const match = /%(?:~dp0|dp0%)[\\/]([^"\r\n]+?\.(?:mjs|cjs|js))/i.exec(content);
+      const match = /%(?:~dp0|dp0%)[\\/]?([^"\r\n]+?\.(?:mjs|cjs|js))/i.exec(content);
       if (match?.[1]) {
         const target = resolve(dirname(real), match[1].replace(/\\/g, '/'));
         if (statSync(target).isFile()) {

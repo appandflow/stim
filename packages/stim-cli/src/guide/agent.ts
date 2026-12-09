@@ -351,10 +351,10 @@ STIM_BAD_ARG foreign device IDs, linked tool-servers (ARGENT_TOOLS_URL,
 argent link), lifecycle/host-wide tools (boot-device,
 stop-all-simulator-servers, stop-metro, update-argent, list-devices), and
 non-device tools (Metro, debugger, profiler, network, flow). For hosted/EAS
-sessions, web pages (guide web) or macOS apps (guide macos), use
-stim agent-device. If calling Argent MCP directly on an iOS simulator, pass
-ios.udid from stim status --json on every call and use only the allowed device
-tools.`,
+sessions or web pages (guide web), use stim agent-device; for macOS apps, use
+the agent-device command printed by stim macos (guide macos). If calling Argent
+MCP directly on an iOS simulator, pass ios.udid from stim status --json on
+every call and use only the allowed device tools.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',

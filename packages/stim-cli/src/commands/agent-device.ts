@@ -510,7 +510,10 @@ function refuse(found: AgentDeviceRefusal, json: boolean, exitCode = 1): void {
 }
 
 function publish(params: PresencePublishParams): Promise<void> {
-  return publishPresence(params, PUBLISH_TIMEOUT_MS).catch(() => undefined);
+  return publishPresence(params, PUBLISH_TIMEOUT_MS).then(
+    () => undefined,
+    () => undefined,
+  );
 }
 
 /** The terminal already sends SIGINT to agent-device, in the same foreground process group; Stim only outlives it. */

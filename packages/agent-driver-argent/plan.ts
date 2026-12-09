@@ -114,6 +114,19 @@ const FOREIGN_SERVER_FLAGS = ['--tools-url', '--server-url', '--argent-home', '-
 const ARGS_DEVICE_KEYS = ['udid', 'device_id', 'deviceId', 'device', 'serial'] as const;
 const GESTURE_VALUE_KEYS = new Set(['x', 'y', 'fromX', 'fromY', 'toX', 'toY', 'x2', 'y2', 'durationMs']);
 
+// Boolean flags on allowed Argent tools (`packages/tool-server/src/tools/*`), which only consume
+// boolean literals (`true`/`false`/`1`/`0`) per Argent's `flag-parser.ts`.
+const TOOL_BOOLEAN_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
+  describe: new Set(['raw']),
+  'gesture-drag': new Set(['momentum']),
+  'gesture-hover': new Set(['leave']),
+  'gesture-swipe': new Set(['momentum']),
+  keyboard: new Set(['clear']),
+  'screen-recording-start': new Set(['trimStatic', 'showTouches']),
+  screenshot: new Set(['includeImageInContext']),
+  'screenshot-diff': new Set(['captureBaseline', 'captureCurrent']),
+};
+
 const KIND_ORDER: ArgentWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'owned'];
 const DEFAULT_SWIPE_DURATION_MS = 300;
 const TOOL_NAME_HINT =
@@ -147,13 +160,14 @@ function matchFlag<T extends string>(arg: string, names: readonly T[]): { flag: 
   return null;
 }
 
-function kebabToCamel(name: string): string {
-  return name.replace(/-([a-zA-Z0-9])/g, (_, ch: string) => ch.toUpperCase());
+function isBooleanLiteral(raw: string): boolean {
+  const value = raw.trim().toLowerCase();
+  return value === 'true' || value === 'false' || value === '1' || value === '0';
 }
 
 function recordGestureFlag(flagValues: Record<string, unknown>, rawKey: string, rawValue: string): void {
   if (rawKey.endsWith('-json')) {
-    const key = kebabToCamel(rawKey.slice(0, -'-json'.length));
+    const key = rawKey.slice(0, -'-json'.length);
     if (!GESTURE_VALUE_KEYS.has(key)) return;
     try {
       const parsed: unknown = JSON.parse(rawValue);
@@ -163,8 +177,7 @@ function recordGestureFlag(flagValues: Record<string, unknown>, rawKey: string, 
     }
     return;
   }
-  const key = kebabToCamel(rawKey);
-  if (GESTURE_VALUE_KEYS.has(key)) flagValues[key] = rawValue;
+  if (GESTURE_VALUE_KEYS.has(rawKey)) flagValues[rawKey] = rawValue;
 }
 
 function parseDeviceJsonValue(flag: string, raw: string | undefined): { id: string } | { refusal: ArgentRefusal } {
@@ -337,7 +350,7 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
     const foreignServer = matchFlag(arg, FOREIGN_SERVER_FLAGS);
     if (foreignServer) return foreignServerRefusal(foreignServer.flag);
 
-    if (arg === '--json') {
+    if (arg === '--json' || arg === '--capture') {
       splitEntries.push({ kind: 'passthrough', args: [arg] });
       continue;
     }
@@ -494,7 +507,18 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
         rest.push(arg);
         continue;
       }
+      const isBooleanFlag =
+        tool !== null && Object.hasOwn(TOOL_BOOLEAN_FLAGS, tool) && TOOL_BOOLEAN_FLAGS[tool]?.has(rawKey) === true;
       const nextEntry = splitEntries[i + 1];
+      if (isBooleanFlag) {
+        if (nextEntry?.kind === 'toolToken' && isBooleanLiteral(nextEntry.token)) {
+          rest.push(arg, nextEntry.token);
+          i += 1;
+        } else {
+          rest.push(arg);
+        }
+        continue;
+      }
       if (nextEntry?.kind === 'toolToken' && !nextEntry.token.startsWith('--')) {
         recordGestureFlag(flagValues, rawKey, nextEntry.token);
         rest.push(arg, nextEntry.token);
@@ -646,12 +670,17 @@ export function planArgent(
     const matched = candidates.filter((device) => device.id === named);
     if (matched.length > 0) {
       candidates = matched;
-    } else if (!candidates.some((device) => device.kind === 'owned' && device.id === null)) {
-      return refusal(
-        'STIM_BAD_ARG',
-        `${named} is not a device of this workspace${where}; stim argent drives only its own local devices (${listed}).`,
-        'Leave out --udid and --device-id: stim argent selects the workspace device itself. Use --slot or --platform to pick another of its devices.',
-      );
+    } else {
+      const unstartedOwned = candidates.filter((device) => device.kind === 'owned' && device.id === null);
+      if (unstartedOwned.length > 0) {
+        candidates = unstartedOwned;
+      } else {
+        return refusal(
+          'STIM_BAD_ARG',
+          `${named} is not a device of this workspace${where}; stim argent drives only its own local devices (${listed}).`,
+          'Leave out --udid and --device-id: stim argent selects the workspace device itself. Use --slot or --platform to pick another of its devices.',
+        );
+      }
     }
   }
 

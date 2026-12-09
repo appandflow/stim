@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   agentDriverSetting,
   localAgentDriverLookups,
+  resolveArgentInvocation,
   resolveLocalAgentDriver,
 } from '../devices/local-agent-drivers.ts';
 import { reportIosResult, type ReportIosResultArgs } from '../commands/ios/result.ts';
@@ -132,6 +133,28 @@ test.skipIf(process.platform === 'win32')('non-executable project-local argent b
   });
 
   expect(resolveLocalAgentDriver('auto', localAgentDriverLookups({}, { projectRoot: workspace }))).toBe('agent-device');
+});
+
+test('resolveArgentInvocation resolves Windows .cmd shim without trailing slash after %~dp0', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-driver-cmd-shim-')));
+  const distDir = join(dir, '@swmansion', 'argent', 'dist');
+  const binDir = join(dir, '.bin');
+  mkdirSync(distDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  const cliJs = join(distDir, 'cli.js');
+  writeFileSync(cliJs, 'console.log("ok");\n');
+  const cmdShim = join(binDir, 'argent.cmd');
+  writeFileSync(cmdShim, '@ECHO off\r\n"%~dp0..\\@swmansion\\argent\\dist\\cli.js" %*\r\n');
+  setExecutor({ findExecutable: (name) => (name === 'argent' ? cmdShim : null) });
+  onTestFinished(() => {
+    resetExecutor();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  expect(resolveArgentInvocation({})).toEqual({
+    command: process.execPath,
+    args: [cliJs],
+  });
 });
 
 test('agentDriverState honors a passed env.PATH differing from process.env.PATH and probes PATH live', () => {

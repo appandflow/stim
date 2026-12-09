@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
 import { join } from 'node:path';
 import chalk from 'chalk';
@@ -6,7 +6,7 @@ import { argentHomeDir, argentLinkConfigPath } from '@stim-cli/agent-driver-arge
 import type { ArgentPlan, ArgentRefusal } from '@stim-cli/agent-driver-argent/plan';
 import { LOG_ROTATE_BYTES } from '@stim-cli/core';
 import type { PresencePublishParams } from '@stim-cli/core/protocol';
-import { workspaceLogsDir } from '@stim-cli/core/state';
+import { argentAdbHomeDir, workspaceLogsDir } from '@stim-cli/core/state';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, refuseNoProject } from '../command-output.ts';
 import { publishPresence } from '../daemon/client.ts';
@@ -24,7 +24,7 @@ const FORWARDED_SIGNALS = ['SIGTERM', 'SIGHUP'] as const;
 const COMMAND_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const DEFAULT_ADB_SERVER_PORT = 5037;
 const TOOL_SERVER_FILE = /^tool-server(?:-.*)?\.json$/;
-const LOOPBACK_ADB_SOCKET = /^tcp:(?:(?:127\.0\.0\.1|localhost|\[::1\]):)?(\d+)$/i;
+const LOOPBACK_ADB_SOCKET = /^tcp:(?:(127\.0\.0\.1|localhost|\[::1\]):)?(\d+)$/i;
 
 function refuse(found: ArgentRefusal, json: boolean, exitCode = 1): void {
   if (json) console.log(JSON.stringify(found));
@@ -45,12 +45,29 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isLoopbackHost(host: string): boolean {
-  const normalized = host
+function normalizeHost(host: string): string {
+  return host
     .trim()
     .toLowerCase()
     .replace(/^\[(.*)\]$/, '$1');
+}
+
+function isLoopbackHost(host: string): boolean {
+  const normalized = normalizeHost(host);
   return normalized === '127.0.0.1' || normalized === 'localhost' || normalized === '::1';
+}
+
+function normalizeLoopbackHost(host: string): string {
+  return normalizeHost(host) === '::1' ? '::1' : '127.0.0.1';
+}
+
+// Mirrors Argent's `packages/argent-tools-client/src/launcher.ts` (`healthCheckHost`):
+// local tool-servers bound to wildcard addresses (`0.0.0.0`, `::`, `::0`, `""`) are reached over loopback.
+function healthCheckHost(host: string): string {
+  const normalized = normalizeHost(host);
+  if (normalized === '0.0.0.0' || normalized === '') return '127.0.0.1';
+  if (normalized === '::' || normalized === '::0') return '::1';
+  return normalized;
 }
 
 function parsePort(value: unknown): number | null {
@@ -61,16 +78,6 @@ function parsePort(value: unknown): number | null {
         ? Number(value.trim())
         : NaN;
   return Number.isInteger(num) && num >= 1 && num <= 65535 ? num : null;
-}
-
-function isPidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'EPERM';
-  }
 }
 
 function readToolServerRecords(homeDir: string): { file: string; parsed: Record<string, unknown> }[] {
@@ -91,16 +98,9 @@ function readToolServerRecords(homeDir: string): { file: string; parsed: Record<
   return records;
 }
 
-function remoteLinkRefusal(env: NodeJS.ProcessEnv): ArgentRefusal | null {
-  if (env.ARGENT_TOOLS_URL?.trim()) {
-    return {
-      code: 'STIM_BAD_ARG',
-      message: 'stim argent cannot run while ARGENT_TOOLS_URL points to another Argent tool-server.',
-      remedy: "Unset ARGENT_TOOLS_URL so stim argent drives only this machine's local devices.",
-    };
-  }
+function remoteHomeLinkRefusal(homeDir: string): ArgentRefusal | null {
   try {
-    const raw = readFileSync(argentLinkConfigPath(env), 'utf8');
+    const raw = readFileSync(argentLinkConfigPath({ ARGENT_HOME_DIR: homeDir }), 'utf8');
     const parsed: unknown = JSON.parse(raw);
     if (
       isPlainObject(parsed) &&
@@ -116,13 +116,12 @@ function remoteLinkRefusal(env: NodeJS.ProcessEnv): ArgentRefusal | null {
       };
     }
   } catch {}
-  const homeDir = argentHomeDir(env);
   for (const { file, parsed } of readToolServerRecords(homeDir)) {
-    const remoteHost = typeof parsed.host === 'string' && parsed.host.trim() !== '' && !isLoopbackHost(parsed.host);
+    const remoteHost = typeof parsed.host === 'string' && !isLoopbackHost(healthCheckHost(parsed.host));
     let remoteUrl = false;
     if (typeof parsed.url === 'string' && parsed.url.trim() !== '') {
       try {
-        remoteUrl = !isLoopbackHost(new URL(parsed.url).hostname);
+        remoteUrl = !isLoopbackHost(healthCheckHost(new URL(parsed.url).hostname));
       } catch {
         remoteUrl = true;
       }
@@ -139,10 +138,27 @@ function remoteLinkRefusal(env: NodeJS.ProcessEnv): ArgentRefusal | null {
   return null;
 }
 
-function resolveAndroidAdbPort(
+function remoteLinkRefusal(env: NodeJS.ProcessEnv): ArgentRefusal | null {
+  if (env.ARGENT_TOOLS_URL?.trim()) {
+    return {
+      code: 'STIM_BAD_ARG',
+      message: 'stim argent cannot run while ARGENT_TOOLS_URL points to another Argent tool-server.',
+      remedy: "Unset ARGENT_TOOLS_URL so stim argent drives only this machine's local devices.",
+    };
+  }
+  return remoteHomeLinkRefusal(argentHomeDir(env));
+}
+
+interface AndroidAdbTarget {
+  host: string;
+  port: number;
+  homeDir: string;
+}
+
+function resolveAndroidAdbTarget(
   env: NodeJS.ProcessEnv,
   projectRoot: string,
-): { port: number } | { refusal: ArgentRefusal } {
+): AndroidAdbTarget | { refusal: ArgentRefusal } {
   const rawEnvPort = env.ANDROID_ADB_SERVER_PORT?.trim();
   let envPort: number | null = null;
   if (rawEnvPort) {
@@ -159,11 +175,25 @@ function resolveAndroidAdbPort(
     }
   }
 
+  const rawAddress = env.ANDROID_ADB_SERVER_ADDRESS?.trim();
+  if (rawAddress && !isLoopbackHost(rawAddress)) {
+    return {
+      refusal: {
+        code: 'STIM_BAD_ARG',
+        message: `stim argent cannot run on Android while ANDROID_ADB_SERVER_ADDRESS=${rawAddress} points to a non-loopback ADB server.`,
+        remedy:
+          'Unset ANDROID_ADB_SERVER_ADDRESS (or point it at loopback 127.0.0.1, localhost, or ::1), or use `stim agent-device --platform android`.',
+      },
+    };
+  }
+
   const rawSocket = env.ADB_SERVER_SOCKET?.trim();
+  let socketHost: string | undefined;
   let socketPort: number | null = null;
   if (rawSocket) {
     const match = LOOPBACK_ADB_SOCKET.exec(rawSocket);
-    socketPort = match?.[1] ? parsePort(match[1]) : null;
+    socketHost = match?.[1];
+    socketPort = match?.[2] ? parsePort(match[2]) : null;
     if (socketPort === null) {
       return {
         refusal: {
@@ -185,10 +215,18 @@ function resolveAndroidAdbPort(
     }
   }
 
+  const effectiveHost = normalizeLoopbackHost(socketHost ?? (rawSocket ? '127.0.0.1' : rawAddress || '127.0.0.1'));
   const effectivePort = socketPort ?? envPort ?? DEFAULT_ADB_SERVER_PORT;
-  const homeDir = argentHomeDir(env);
+  const callerHomeDir = argentHomeDir(env);
+  const scopedHomeDir = argentAdbHomeDir(effectiveHost, effectivePort);
 
-  for (const configPath of [join(homeDir, 'config.json'), join(projectRoot, '.argent', 'config.json')]) {
+  const scopedLinkRefusal = remoteHomeLinkRefusal(scopedHomeDir);
+  if (scopedLinkRefusal) return { refusal: scopedLinkRefusal };
+
+  const configPaths = [join(callerHomeDir, 'config.json'), join(projectRoot, '.argent', 'config.json')];
+  if (scopedHomeDir !== callerHomeDir) configPaths.push(join(scopedHomeDir, 'config.json'));
+
+  for (const configPath of configPaths) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(readFileSync(configPath, 'utf8'));
@@ -210,37 +248,11 @@ function resolveAndroidAdbPort(
     }
   }
 
-  for (const { file, parsed } of readToolServerRecords(homeDir)) {
-    const pid = typeof parsed.pid === 'number' ? parsed.pid : null;
-    if (pid === null || !isPidAlive(pid)) continue;
-    const recordedRaw = parsed.adbServerPort ?? parsed.androidAdbServerPort;
-    if (recordedRaw !== undefined && recordedRaw !== null) {
-      const recorded = parsePort(recordedRaw);
-      if (recorded !== effectivePort) {
-        return {
-          refusal: {
-            code: 'STIM_BAD_ARG',
-            message: `A live Argent tool-server (${file}, pid ${pid}) uses ADB server port ${String(recordedRaw)}, which conflicts with Stim's ADB server port ${effectivePort}.`,
-            remedy: `Stop the running Argent tool-server (pid ${pid}) so Argent restarts with ANDROID_ADB_SERVER_PORT=${effectivePort}, or use \`stim agent-device --platform android\`.`,
-          },
-        };
-      }
-    } else if (effectivePort !== DEFAULT_ADB_SERVER_PORT) {
-      return {
-        refusal: {
-          code: 'STIM_BAD_ARG',
-          message: `A live Argent tool-server (${file}, pid ${pid}) in ${homeDir} cannot be verified to share Stim's ADB server port ${effectivePort}.`,
-          remedy: `Stop the running Argent tool-server (pid ${pid}) so Argent restarts with ANDROID_ADB_SERVER_PORT=${effectivePort}, or use \`stim agent-device --platform android\`.`,
-        },
-      };
-    }
-  }
-
-  return { port: effectivePort };
+  return { host: effectiveHost, port: effectivePort, homeDir: scopedHomeDir };
 }
 
-function publish(params: PresencePublishParams): Promise<void> {
-  return publishPresence(params, PUBLISH_TIMEOUT_MS).catch(() => undefined);
+function publish(params: PresencePublishParams): Promise<boolean> {
+  return publishPresence(params, PUBLISH_TIMEOUT_MS).catch(() => false);
 }
 
 interface ArgentExit {
@@ -343,6 +355,9 @@ async function runArgent(argv: string[]): Promise<void> {
   let plan = planArgent(await resolveWorkspaceDevices(root, project, state), argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
 
+  const androidAdb = plan.device.platform === 'android' ? resolveAndroidAdbTarget(process.env, root) : null;
+  if (androidAdb && 'refusal' in androidAdb) return refuse(androidAdb.refusal, json);
+
   if (needsRevive(project, state, plan.device)) {
     const failed = await reviveWorkspaceDevice(root, plan.device, {
       commandName: 'stim argent',
@@ -364,10 +379,14 @@ async function runArgent(argv: string[]): Promise<void> {
     ...process.env,
     ARGENT_UDID: built.deviceId,
   };
-  if (plan.device.platform === 'android') {
-    const adb = resolveAndroidAdbPort(process.env, root);
-    if ('refusal' in adb) return refuse(adb.refusal, json);
-    childEnv.ANDROID_ADB_SERVER_PORT = String(adb.port);
+  if (androidAdb) {
+    mkdirSync(androidAdb.homeDir, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32') chmodSync(androidAdb.homeDir, 0o700);
+    childEnv.ARGENT_HOME_DIR = androidAdb.homeDir;
+    childEnv.ANDROID_ADB_SERVER_PORT = String(androidAdb.port);
+    if (childEnv.ANDROID_ADB_SERVER_ADDRESS?.trim()) {
+      childEnv.ANDROID_ADB_SERVER_ADDRESS = androidAdb.host;
+    }
   }
 
   const platform = plan.device.platform;
@@ -391,16 +410,17 @@ async function runArgent(argv: string[]): Promise<void> {
     process.exitCode = exit.signal ? 128 + (constants.signals[exit.signal] ?? 0) : (exit.code ?? 1);
   } finally {
     const finishedAt = Date.now();
-    writeArgentAgentLog(root, plan, built.deviceId, startedAt, finishedAt, exit, target !== null);
+    let publishedEnd = false;
     if (target) {
       await started;
-      await publish({
+      publishedEnd = await publish({
         ...target,
         command: plan.tool,
         phase: 'end',
         ...(!failed && plan.gesture ? { gesture: plan.gesture } : {}),
       });
     }
+    writeArgentAgentLog(root, plan, built.deviceId, startedAt, finishedAt, exit, publishedEnd);
   }
 }
 

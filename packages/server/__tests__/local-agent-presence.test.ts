@@ -186,3 +186,23 @@ test('skips wrapper-published records without measuring screen or broadcasting a
   expect(events).toHaveLength(countBeforeRecord);
   expect(events.at(-1)).toEqual({ name: expect.stringContaining('describe'), gesture: undefined });
 });
+
+test('emits normalized gesture from an unpublished wrapper record without measuring screen', async () => {
+  const f = fixture();
+  f.subscribe();
+  const tap: PresenceGesture = { kind: 'tap', from: { x: 0.5, y: 0.25 }, durationMs: 0 };
+  f.follow().emit({
+    ts: NOW - 50,
+    src: 'agent',
+    level: 'info',
+    msg: 'argent gesture-tap',
+    event: 'agent_action',
+    command: 'gesture-tap',
+    platform: 'ios',
+    deviceId: 'UDID',
+    gesture: tap,
+  });
+  await f.settle();
+  expect(f.screens).toEqual([]);
+  expect(f.gestures).toEqual([tap]);
+});

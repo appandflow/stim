@@ -19,9 +19,19 @@ import argentCommand from '../commands/argent.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 
-vi.mock('../run-operation.ts', () => ({ runOperation: async () => ({ admitted: 'revive' }) }));
+import { runOperation } from '../run-operation.ts';
+
+vi.mock('../run-operation.ts', () => ({
+  runOperation: vi.fn<typeof import('../run-operation.ts').runOperation>(async () => ({ admitted: 'revive' })),
+}));
 vi.mock('../commands/ios.ts', () => ({
   runIosOperation: vi.fn<typeof import('../commands/ios.ts').runIosOperation>(),
+}));
+vi.mock('../devices/android.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../devices/android.ts')>()),
+  resolveOwnedAvdSerialAsync: vi.fn<typeof import('../devices/android.ts').resolveOwnedAvdSerialAsync>(async () => ({
+    notRunning: true,
+  })),
 }));
 vi.mock('../devices/ios.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../devices/ios.ts')>()),
@@ -51,6 +61,7 @@ beforeEach(() => {
   vi.stubEnv('STIM_DAEMON', 'off');
   vi.stubEnv('ARGENT_HOME_DIR', join(home, 'argent-home'));
   vi.stubEnv('ARGENT_TOOLS_URL', '');
+  vi.mocked(runOperation).mockClear();
   vi.spyOn(process, 'cwd').mockReturnValue(root);
   writeFileSync(
     join(home, 'config.json'),
@@ -121,6 +132,49 @@ test('automatic revive interrupted during stim argent emits STIM_CANCELLED and s
   expect(existsSync(join(home, 'ran'))).toBe(false);
 });
 
+test('refuses invalid Android ADB config before reviving an idle-stopped emulator', async () => {
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({
+      version: 2,
+      projects: {
+        [root]: { metroPort: 8082, platforms: { android: { avdName: 'stim-app', owned: true } } },
+      },
+      repos: {},
+    }),
+  );
+  writeFileSync(
+    join(workspaceStateDir(root), 'state.json'),
+    JSON.stringify({
+      devServerStop: { reason: 'idle', at: '2026-11-01T10:30:00.000Z', idleMinutes: 15 },
+      launches: {
+        android: {
+          appId: 'com.example.app',
+          deviceId: 'emulator-5554',
+          metroPort: 8082,
+          release: false,
+          launchedAt: '2026-11-01T10:00:00.000Z',
+        },
+      },
+    }),
+  );
+  vi.stubEnv('ANDROID_ADB_SERVER_ADDRESS', '10.0.0.5');
+  vi.stubEnv('ADB_SERVER_SOCKET', '');
+  const out: string[] = [];
+  vi.spyOn(console, 'log').mockImplementation((line) => void out.push(String(line)));
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  await runCli(argentCommand, ['describe', '--platform', 'android', '--json'], { version: '0.0.0' });
+  expect(out).toHaveLength(1);
+  expect(JSON.parse(out[0] ?? '')).toMatchObject({
+    code: 'STIM_BAD_ARG',
+    remedy: expect.stringContaining('ANDROID_ADB_SERVER_ADDRESS'),
+  });
+  expect(process.exitCode).toBe(1);
+  expect(runOperation).not.toHaveBeenCalled();
+  expect(existsSync(join(home, 'ran'))).toBe(false);
+});
+
 test.skipIf(process.platform === 'win32')(
   'synchronous spawn throw still writes agent_failed and publishes presence phase end',
   async () => {
@@ -142,8 +196,12 @@ test.skipIf(process.platform === 'win32')(
       peer.on('data', (data: string) => {
         for (const line of data.split('\n').filter(Boolean)) {
           const { op, params } = JSON.parse(line);
-          if (op === 'presence.publish') published.push(params);
-          peer.write(`${JSON.stringify({ op: op ?? 'hello' })}\n`);
+          if (op === 'presence.publish') {
+            published.push(params);
+            peer.write(`${JSON.stringify({ op: 'presence', forwarded: true })}\n`);
+          } else {
+            peer.write(`${JSON.stringify({ op: op ?? 'hello' })}\n`);
+          }
         }
       });
     });

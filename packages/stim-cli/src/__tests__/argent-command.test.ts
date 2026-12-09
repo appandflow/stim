@@ -193,6 +193,24 @@ describe('planArgent and argentArgs', () => {
     expect(argentArgs(planned)).toMatchObject({
       refusal: { code: 'STIM_NO_DEVICE', remedy: expect.stringContaining('stim android') },
     });
+
+    const androidPhone: ArgentWorkspaceDevice = {
+      platform: 'android',
+      slot: 'default',
+      kind: 'physical',
+      id: 'PIXEL-1',
+      name: 'Pixel 9',
+    };
+    expect(
+      planArgent([stoppedEmu, androidPhone], ['describe', '--platform', 'android', '--udid', 'emulator-5554']),
+    ).toMatchObject({
+      device: stoppedEmu,
+      namedDeviceIds: ['emulator-5554'],
+    });
+    expect(planArgent([sim, stoppedEmu], ['describe', '--udid', 'emulator-5554'])).toMatchObject({
+      device: stoppedEmu,
+      namedDeviceIds: ['emulator-5554'],
+    });
   });
 
   test.each([
@@ -223,18 +241,23 @@ describe('planArgent and argentArgs', () => {
       { kind: 'swipe', from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMs: 450 },
     ],
     [
-      'swipe via kebab-case -json flags overriding --args',
+      'swipe ignores kebab-case -json flags matching Argent exact field names',
+      ['gesture-swipe', '--args', '{"fromX":0.1,"fromY":0.8,"toX":0.1,"toY":0.2}', '--from-x-json', '0.3'],
+      { kind: 'swipe', from: { x: 0.1, y: 0.8 }, to: { x: 0.1, y: 0.2 }, durationMs: 300 },
+    ],
+    [
+      'swipe via exact camelCase -json flags overriding --args',
       [
         'gesture-swipe',
         '--args',
-        '{"fromX":0.1,"fromY":0.2,"toX":0.9,"toY":0.8,"durationMs":200}',
-        '--from-x-json',
+        '{"fromX":0.1,"fromY":0.8,"toX":0.1,"toY":0.2,"durationMs":200}',
+        '--fromX-json',
         '0.3',
-        '--from-y-json',
+        '--fromY-json',
         '0.4',
-        '--to-x-json',
+        '--toX-json',
         '0.7',
-        '--to-y-json',
+        '--toY-json',
         '0.6',
       ],
       { kind: 'swipe', from: { x: 0.3, y: 0.4 }, to: { x: 0.7, y: 0.6 }, durationMs: 200 },
@@ -267,6 +290,15 @@ describe('argentHelpOrVersion', () => {
     expect(argentHelpOrVersion(['gesture-tap', '--help'])).toEqual({ args: ['run', 'gesture-tap', '--help'] });
     expect(argentHelpOrVersion(['run', 'describe', '-h'])).toEqual({ args: ['run', 'describe', '--help'] });
     expect(argentHelpOrVersion(['describe', '--json', '-h'])).toEqual({ args: ['run', 'describe', '--help'] });
+    expect(argentHelpOrVersion(['gesture-tap', '--x', '0.5', '--y', '0.5', '--capture', '-h'])).toEqual({
+      args: ['run', 'gesture-tap', '--help'],
+    });
+    expect(argentHelpOrVersion(['gesture-swipe', '--momentum', '-h'])).toEqual({
+      args: ['run', 'gesture-swipe', '--help'],
+    });
+    expect(argentHelpOrVersion(['keyboard', '--clear', '-h'])).toEqual({
+      args: ['run', 'keyboard', '--help'],
+    });
     expect(argentHelpOrVersion(['keyboard', '--text', '-h'])).toBeNull();
     expect(argentHelpOrVersion(['boot-device', '--help'])).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
     expect(argentHelpOrVersion(['constructor', '--help'])).toMatchObject({
