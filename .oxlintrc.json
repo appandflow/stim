@@ -201,7 +201,10 @@
           "error",
           {
             "modules": ["@stim-cli/agent-driver-agent-device"],
-            "allow": ["@stim-cli/agent-driver-agent-device/agent-device-bin"]
+            "allow": [
+              "@stim-cli/agent-driver-agent-device/agent-device-bin",
+              "@stim-cli/agent-driver-agent-device/local"
+            ]
           }
         ]
       }
@@ -309,7 +312,10 @@
       }
     },
     {
-      "files": ["packages/agent-driver-agent-device/**/*.{ts,mts,mjs,js}"],
+      "files": [
+        "packages/agent-driver-agent-device/**/*.{ts,mts,mjs,js}",
+        "packages/agent-driver-argent/**/*.{ts,mts,mjs,js}"
+      ],
       "excludeFiles": ["**/__tests__/**", "**/*.test.*", "**/tsdown.config.*"],
       "rules": {
         "no-restricted-imports": [

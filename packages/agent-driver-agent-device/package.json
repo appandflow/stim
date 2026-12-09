@@ -28,6 +28,11 @@
       "module-sync": "./dist/agent-device-bin.mjs",
       "default": "./dist/agent-device-bin.mjs"
     },
+    "./local": {
+      "types": "./dist/local.d.mts",
+      "module-sync": "./dist/local.mjs",
+      "default": "./dist/local.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

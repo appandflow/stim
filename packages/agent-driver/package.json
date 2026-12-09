@@ -2,7 +2,7 @@
   "name": "@stim-cli/agent-driver",
   "version": "1.40.0",
   "private": true,
-  "description": "Hosted agent driver contract for stim-server.",
+  "description": "Hosted and local agent driver contracts for Stim.",
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -1,7 +1,8 @@
 # @stim-cli/agent-driver
 
 The contract stim-server uses to start the tool a client's coding agent drives
-hosted apps with. stim-server ships the first-party drivers as dependencies and
+hosted apps with, and the [local contract](#local-drivers) Stim reads for the
+tools an agent drives this machine's devices with. stim-server ships the first-party drivers as dependencies and
 selects one with the hosting Mac's `hosting.agentDriver` setting:
 [`@stim-cli/agent-driver-agent-device`](../agent-driver-agent-device/README.md).
 
@@ -75,6 +76,38 @@ it could not resolve; stim-server logs that and continues.
 `loadAgentDriverModule` and `loadAgentDriver` never throw. A failed or slow
 import, a manifest with another kind integer, a module with another `id`, or a factory that throws
 resolves to `{ unavailable }` with a one-line reason.
+
+## Local drivers
+
+A `LocalAgentDriver` describes a tool an agent runs on this machine. Stim
+bundles the first-party ones, `agentDeviceLocalDriver` from
+`@stim-cli/agent-driver-agent-device/local` and `argentLocalDriver` from
+`@stim-cli/agent-driver-argent`, and reads them in process; a local driver
+starts nothing.
+
+```js
+export const myToolLocalDriver = {
+  id: 'my-tool',
+  executable: 'my-tool',
+  automationTools: [{ tool: 'my-tool', platforms: ['ios'], host: /my-tool/ }],
+  doctorFinding({ env, home, installed, packageResolvable }) {
+    return null;
+  },
+  createActionReader({ targets, sinceTs, env, home }) {
+    return async (selection) => [];
+  },
+};
+```
+
+`stim status` reports the driver as installed when `executable` resolves.
+`automationTools` are checked in order, before Stim's other tools, and the
+first entry whose matcher fits a host process, an on-device process or a
+DevTools client names `activity.driver.tool`. `doctorFinding` is optional and
+returns a note about the driver's setup or null; `installed` looks the
+executable up only when called. `createActionReader` is optional and returns an
+incremental reader of the actions the tool's own log records for `targets`,
+which `stim logs --source agent` merges with the session records Stim reads
+itself.
 
 ## Contract tests
 

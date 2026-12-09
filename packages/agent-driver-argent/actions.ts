@@ -1,7 +1,7 @@
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { AgentRecordSelection, AgentTarget, NdjsonRecord } from '@stim-cli/core/state';
+import type { LocalAgentActionReader, LocalAgentActionReaderOptions, NdjsonRecord } from '@stim-cli/agent-driver';
 
 /**
  * Argent's MCP call log: `ARGENT_MCP_LOG`, else `mcp-calls.log` in `ARGENT_HOME_DIR`, else in `~/.argent`
@@ -71,13 +71,6 @@ function deviceOf(args: unknown): string | null {
   return typeof udid === 'string' ? udid : typeof deviceId === 'string' ? deviceId : null;
 }
 
-export interface ArgentActionReaderOptions {
-  targets: AgentTarget[] | (() => AgentTarget[]);
-  sinceTs?: number;
-  env?: NodeJS.ProcessEnv;
-  home?: string;
-}
-
 /**
  * Reads the tool calls Argent's MCP server logged for the workspace's simulators, incrementally. Each `tool_called`
  * record is one agent record at the call's start with the tool name, never its arguments. Results are not read: a
@@ -90,7 +83,7 @@ export function createArgentActionReader({
   sinceTs = -Infinity,
   env = {},
   home = homedir(),
-}: ArgentActionReaderOptions): (selection?: AgentRecordSelection) => Promise<NdjsonRecord[]> {
+}: LocalAgentActionReaderOptions): LocalAgentActionReader {
   const path = argentCallLogPath(env, home);
   let cursor: Cursor | null = null;
 

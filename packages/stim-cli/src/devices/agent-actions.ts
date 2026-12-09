@@ -14,7 +14,7 @@ import {
 import { inspectProcessStart, type ProcessStart } from '../process-identity.ts';
 import { projectDeviceSlots } from './device-slots.ts';
 import { agentDeviceLiveness, readAgentDeviceRecordsAsync } from './activity.ts';
-import { createArgentActionReader } from './argent-actions.ts';
+import { LOCAL_AGENT_DRIVERS } from './local-agent-drivers.ts';
 
 export type { AgentTarget } from '@stim-cli/core/state';
 
@@ -73,7 +73,9 @@ export function createAsyncAgentActionReader(
     },
     signal,
   );
-  const readArgent = createArgentActionReader({ targets, sinceTs, env, home });
+  const driverReaders = LOCAL_AGENT_DRIVERS.flatMap(
+    (driver) => driver.createActionReader?.({ targets, sinceTs, env, home }) ?? [],
+  );
   return async (selection) => {
     signal?.throwIfAborted();
     const roots = await agentDeviceStateDirsAsync(home, env);
@@ -104,9 +106,10 @@ export function createAsyncAgentActionReader(
       }
     }
     signal?.throwIfAborted();
-    const argent = await readArgent(selection);
+    const logged: NdjsonRecord[] = [];
+    for (const readDriver of driverReaders) logged.push(...(await readDriver(selection)));
     signal?.throwIfAborted();
     const records = await read(selection);
-    return argent.length ? [...records, ...argent].toSorted((a, b) => Number(a.ts) - Number(b.ts)) : records;
+    return logged.length ? [...records, ...logged].toSorted((a, b) => Number(a.ts) - Number(b.ts)) : records;
   };
 }

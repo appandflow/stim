@@ -17,7 +17,7 @@ const shared = [
   ['Noise', /^@stim-cli\/core\/noise/],
   ['offload/', /^stim\/src\/offload\//],
   ['device-host/', /^stim\/src\/device-host\//],
-  ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!agent-device-bin\.ts$)/],
+  ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!(?:agent-device-bin|local)\.ts$)/],
   ...pluginRules,
 ];
 const fingerprint = ['@expo/fingerprint', /^@expo\/fingerprint(\/|$)/];
@@ -39,7 +39,7 @@ const deny = {
   daemon: [ownFingerprint, ...pluginRules],
   net: [
     ['transport-tailscale', /^@stim-cli\/transport-tailscale\//],
-    ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!agent-device-bin\.ts$)/],
+    ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!(?:agent-device-bin|local)\.ts$)/],
   ],
   'agent-driver': [
     ['engine package', /^@stim-cli\/(?!agent-driver-agent-device\/)/],

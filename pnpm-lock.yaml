@@ -413,6 +413,12 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/agent-driver-argent:
+    devDependencies:
+      '@stim-cli/agent-driver':
+        specifier: workspace:*
+        version: link:../agent-driver
+
   packages/agent-eval: {}
 
   packages/cache:
@@ -526,6 +532,9 @@ importers:
       '@stim-cli/agent-driver-agent-device':
         specifier: workspace:*
         version: link:../agent-driver-agent-device
+      '@stim-cli/agent-driver-argent':
+        specifier: workspace:*
+        version: link:../agent-driver-argent
       '@stim-cli/cache':
         specifier: workspace:*
         version: link:../cache
