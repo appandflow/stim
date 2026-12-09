@@ -300,7 +300,7 @@ PATH).
   request that carries the `ci-full` label (re-run on every push to it; an
   unrelated label does not start it). Its `full suite` job fails when any called
   job failed or was cancelled. A stable release requires a green dispatched run
-  with the native E2E on the release commit (RELEASE.md section 4);
+  with the native E2E on the release commit (RELEASE.md section 3);
   `scripts/full-suite-gate.mjs` checks it and `release.yml` and
   `desktop-release.yml` run it for a stable tag.
 
@@ -321,7 +321,7 @@ suite`, `Native E2E`, `Stim CI dogfood` or `Published plugins` run fails, opens 
   No workflow uses a larger runner, because larger runners are billed per minute
   even on public repositories.
 
-- The release gate in RELEASE.md section 4 is the `test (node 22)`,
+- The release gate in RELEASE.md section 3 is the `test (node 22)`,
   `test (node 24)` and `published runtime (node 22.12.0)` jobs of the push `CI` run on the release commit, and, for a stable
   version, a green `Full suite` run with the native E2E.
 

@@ -174,7 +174,7 @@ preparation, `git status --short` may show only the draft
    what CI does not. The version PR's checks run format, lint,
    typecheck, knip, the RPC check and the full unit suite, and the push to
    `main` runs the same suite on Node 22 and 24, the cross-platform e2e and
-   the published-runtime check on the exact release commit (section 4 step 4).
+   the published-runtime check on the exact release commit (section 3 step 4).
    Repeating them on the release machine only adds minutes.
 
    The native compatibility stage requires the tools and connected iPhone listed
@@ -246,7 +246,7 @@ preparation, `git status --short` may show only the draft
    `workspace:` specifiers and `link:` targets, neither of which carries a
    version. Resolve anything else before QA.
 
-## 4. Cut the release
+## 3. Cut the release
 
 1. **Freeze the evidence and notes.** Check each release-note claim against
    candidate verification. Correct the notes and rerun affected checks before
@@ -275,7 +275,7 @@ preparation, `git status --short` may show only the draft
    `test (node 24)` and `published runtime (node 22.12.0)`, the jobs the `Release`
    workflow also accepts before it publishes a commit to `next`. Every
    other job of that run, and every other workflow the push started, is not
-   part of the gate (section 5 says what to do with them).
+   part of the gate (section 4 says what to do with them).
 
    The commit match is checked by SHA. The push run carries
    `head_sha == $release_commit`, so the check below proves the jobs ran on
@@ -346,7 +346,7 @@ preparation, `git status --short` may show only the draft
    job. A prerelease (`-rc.N`) needs no `Full suite` run, and neither does the
    candidate release gate, which stays the Linux jobs above. The `next`
    channels (npm and Desktop) never wait for it. A flaky job in the suite is a
-   failure to read, not to re-run blindly: the same rule as section 5.
+   failure to read, not to re-run blindly: the same rule as section 4.
 
    A fix creates a new commit and repeats steps 2 to 4. Never tag a commit
    that has not passed this gate. Delete `release-ci/X.Y.Z` once the tag is
@@ -435,7 +435,7 @@ preparation, `git status --short` may show only the draft
    package directory lacks one
    ([docs/release-recovery.md](./docs/release-recovery.md)).
 
-## 5. After the release
+## 4. After the release
 
 - Triage the nightly failures. None of them blocks the release or is a
   reason to unpublish: a published version stays, and a real defect ships in
@@ -780,7 +780,7 @@ locally, ad hoc signed unless `FSEVENTS_SIGNING_IDENTITY` is set.
 - Skip the tarball check in section 2, step 3. Untracked files have shipped
   before, and it is the only place a `workspace:` range would be caught by hand.
 - Hold the tag or the publish for a nightly run. Only the `Full suite` run on
-  the release commit (section 4, step 4) gates a stable version.
+  the release commit (section 3, step 4) gates a stable version.
 - Publish `stim` or `@stim-cli/cache-s3` at a new version and leave the other
   behind. The shared version is the compatibility statement; a partial release
   makes it a lie. Plugins are the exception: each has its own version.

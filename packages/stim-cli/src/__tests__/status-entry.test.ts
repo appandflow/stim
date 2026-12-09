@@ -119,9 +119,12 @@ test.each([
   expect(cli.main).toHaveBeenCalledWith(['node', 'stim', ...args], {});
 });
 
-test('--json runs the CLI, which refuses it, when a Stim path override is relative', async () => {
+test.each([
+  ['STIM_BUILD_CACHE', 'relative/cache'],
+  ['STIM_AGENT_DEVICE_BIN', 'relative/agent-device'],
+])('--json runs the CLI when %s is relative', async (name, value) => {
   await stimd({ op: 'status', ageMs: 1, status: {} });
-  vi.stubEnv('STIM_BUILD_CACHE', 'relative/cache');
+  vi.stubEnv(name, value);
   await main(['node', 'stim', 'status', '--json']);
   expect(requests).toEqual([]);
   expect(cli.main).toHaveBeenCalledTimes(1);

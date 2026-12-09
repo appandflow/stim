@@ -39,7 +39,7 @@ function stimEnv(): Record<string, string> {
 /** stimd's answer to `status`, or null when no stimd of this build answers in time. */
 function askStimd(fresh: boolean): Promise<Record<string, unknown> | null> {
   const configured = process.env.STIM_HOME;
-  for (const name of ['STIM_HOME', 'STIM_BUILD_CACHE', 'STIM_METRO_CACHE', 'STIM_ENGINE_ROOT'])
+  for (const name of ['STIM_HOME', 'STIM_BUILD_CACHE', 'STIM_METRO_CACHE', 'STIM_ENGINE_ROOT', 'STIM_AGENT_DEVICE_BIN'])
     if (process.env[name] && !isAbsolute(String(process.env[name]))) return Promise.resolve(null);
   let socketPath: unknown;
   let build: string;

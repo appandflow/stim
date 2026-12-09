@@ -30,7 +30,10 @@ import {
   ROTATE_DIRECTIONS,
   DEVICE_POSTURES,
   BUILD_REPO_PATTERN,
+  BUILD_REFUSAL_REASONS,
   BUILD_RUBY_VERSION_PATTERN,
+  OFFLOAD_JOB_KINDS,
+  STIM_BUILD_ID_PATTERN,
   PUSH_EVENTS,
   NOTIFICATION_LEVELS,
   NOTIFICATION_SUPPRESSIONS,
@@ -234,11 +237,13 @@ const protocolError: JsonSchema = {
   properties: {
     code: { enum: [...ERROR_CODES] },
     message: { type: 'string' },
-    reason: { enum: ['capacity', 'draining', 'access', 'attached'] },
+    reason: { enum: [...BUILD_REFUSAL_REASONS] },
   },
 };
 
 const sha256: JsonSchema = { type: 'string', pattern: '^[0-9a-f]{64}$' };
+const checkoutPathSegment = '(?![.]{1,2}(?:/|$))(?![.][gG][iI][tT](?:/|$))[^/\\u0000]+';
+const checkoutRelativePath = `^(?:|${checkoutPathSegment}(?:/${checkoutPathSegment})*)$`;
 const buildRepo: JsonSchema = { type: 'string', pattern: BUILD_REPO_PATTERN };
 const pluginPinProperties = {
   id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,39}$' },
@@ -2475,6 +2480,66 @@ export function protocolJsonSchema(): JsonSchema {
             },
           }),
           request('build.attach', buildJob),
+          request('test.offer', {
+            type: 'object',
+            required: ['repo'],
+            additionalProperties: false,
+            properties: { repo: buildRepo },
+          }),
+          request('test.start', {
+            type: 'object',
+            required: ['repo', 'dir', 'argv', 'script', 'manager', 'extra'],
+            additionalProperties: false,
+            properties: {
+              repo: buildRepo,
+              dir: { type: 'string', maxLength: 1024, pattern: checkoutRelativePath },
+              argv: { type: 'array', minItems: 1, items: { type: 'string' } },
+              script: { type: ['string', 'null'] },
+              manager: { enum: ['pnpm', 'yarn', 'bun', 'npm'] },
+              extra: { type: 'array', items: { type: 'string' } },
+            },
+          }),
+          request('test.cancel', buildJob),
+          request('job.start', {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['kind', 'stim', 'build', 'repo'],
+                additionalProperties: false,
+                properties: {
+                  kind: { enum: [...OFFLOAD_JOB_KINDS] },
+                  stim: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
+                  build: { type: 'string', pattern: STIM_BUILD_ID_PATTERN },
+                  repo: buildRepo,
+                  wait: { type: 'boolean' },
+                  pack: { type: 'boolean' },
+                  package: {
+                    type: 'object',
+                    required: ['name', 'size', 'sha256'],
+                    additionalProperties: false,
+                    properties: {
+                      name: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,200}\\.tgz$' },
+                      size: { type: 'integer', minimum: 1, maximum: 256 * 1024 ** 2 },
+                      sha256,
+                    },
+                  },
+                  upload: { type: 'string' },
+                },
+              },
+              {
+                type: 'object',
+                required: ['attach'],
+                additionalProperties: false,
+                properties: { attach: { type: 'string' } },
+              },
+            ],
+          }),
+          request('build.area.drop', {
+            type: 'object',
+            required: ['repo'],
+            additionalProperties: false,
+            properties: { repo: { ...buildRepo, not: { pattern: '[.][cC][lL][aA][iI][mM][sS]$' } } },
+          }),
           request('engine.update.status'),
           request('device-host.sessions'),
           request('device-host.sessions.stop', session({})),
@@ -2615,6 +2680,29 @@ export function protocolJsonSchema(): JsonSchema {
                   { $ref: '#/$defs/MachineUsage' },
                   { $ref: '#/$defs/MachineHistory' },
                   { $ref: '#/$defs/MachineDetails' },
+                  {
+                    type: 'object',
+                    required: ['declined'],
+                    additionalProperties: false,
+                    properties: { declined: { type: ['string', 'null'] } },
+                  },
+                  buildJob,
+                  {
+                    type: 'object',
+                    required: ['upload'],
+                    additionalProperties: false,
+                    properties: { upload: { type: 'string' } },
+                  },
+                  {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['dropped'],
+                    properties: { dropped: { type: 'boolean' }, kept: { type: 'string' } },
+                    oneOf: [
+                      { properties: { dropped: { const: true } }, not: { required: ['kept'] } },
+                      { properties: { dropped: { const: false } } },
+                    ],
+                  },
                   {
                     type: 'object',
                     required: ['log', 'cursor', 'notifications'],
@@ -2829,6 +2917,35 @@ export function protocolJsonSchema(): JsonSchema {
               slot: { type: 'string' },
               subscription: { type: 'string' },
               artwork: { oneOf: [{ type: 'null' }, { $ref: '#/$defs/DeviceFrameArtwork' }] },
+            },
+          },
+          {
+            type: 'object',
+            required: ['event', 'job', 'stream', 'data'],
+            additionalProperties: false,
+            properties: {
+              event: { const: 'test.output' },
+              job: { type: 'string' },
+              stream: { enum: ['stdout', 'stderr'] },
+              data: { type: 'string' },
+            },
+          },
+          {
+            type: 'object',
+            required: ['event', 'job', 'code', 'signal', 'started'],
+            additionalProperties: false,
+            properties: {
+              event: { const: 'test.exit' },
+              job: { type: 'string' },
+              code: { type: ['integer', 'null'] },
+              signal: { type: ['string', 'null'] },
+              started: { type: 'boolean' },
+              error: {
+                type: 'object',
+                required: ['code', 'message'],
+                additionalProperties: false,
+                properties: { code: { type: 'string' }, message: { type: 'string' } },
+              },
             },
           },
           {

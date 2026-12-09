@@ -804,11 +804,9 @@ export async function stopMetroTree(
 }
 
 /**
- * What stimd inherits from the command that starts it: where things are, `CI`, and the environment override of every
- * setting that is not sensitive, which then holds for its lifetime. Nothing else, so one command's credentials and
- * unrelated environment do not live on in it and its children.
+ * For its lifetime, stimd keeps the starting command's tool locations (including `STIM_AGENT_DEVICE_BIN`), `CI`,
+ * and non-sensitive setting overrides. Credentials and unrelated environment do not live on in it or its children.
  */
-/** The environment variables stimd keeps from the command that starts it. */
 export const STIMD_ENV: ReadonlySet<string> = new Set<string>([
   'PATH',
   'HOME',
@@ -830,6 +828,7 @@ export const STIMD_ENV: ReadonlySet<string> = new Set<string>([
   'AGENT_DEVICE_STATE_DIR',
   'AGENT_DEVICE_CLAIMS_DIR',
   'AGENT_DEVICE_IOS_RUNNER_LEASE_DIR',
+  'STIM_AGENT_DEVICE_BIN',
   'STIM_HOME',
   'STIM_ENGINE_ROOT',
   'STIM_BUILD_CACHE',

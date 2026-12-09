@@ -283,8 +283,10 @@ git state, such as `git: 2 changed, 1 untracked, ahead 3`. The workspace you
 run it from is marked with `*`, and with `current: true` in `--json`.
 `--current` shows only that workspace beside the machine-wide sections, and
 refuses outside a registered workspace. `--json` may come from stimd's
-snapshot, whose age is the `ageMs` field; `--fresh` makes stimd read the state
-first. See `stim guide facts status`.
+snapshot. Its age is the `ageMs` field, and `--fresh` makes stimd read the
+state first. If `STIM_AGENT_DEVICE_BIN` differs between the caller and stimd,
+including when only one has it set, the caller reads status itself. See
+`stim guide facts status`.
 
 ### `stats`
 
@@ -472,7 +474,8 @@ It plans the same work whichever directory you run it from. A pnpm patch
 edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`
 deletes more; `critical` empties every shared cache Stim registered and cleans
-other tools' caches.
+other tools' caches. If the volume is still critical, it can also remove
+large dependency trees in dormant linked worktrees.
 
 `gc` never touches a workspace that is building, driven, leased, hosted or
 pinned with `maintenance.keep`, unpushed work, or a simulator or emulator you

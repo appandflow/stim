@@ -2,7 +2,7 @@ import { CliExit } from '../cli-operation.ts';
 import * as portProbes from '../ports.ts';
 import * as listeningPorts from '../listening-ports.ts';
 import assert from 'node:assert';
-import { workspaceId } from '@stim-cli/core';
+import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +24,7 @@ import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-
 import { readMetroTunnel } from '../stimd/metro/state.ts';
 import * as supervisorState from '../stimd/metro/state.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
+import { readOutputTail } from '../stimd/metro/child-server.ts';
 import { liveSupervisor, failureEvidence, startOp } from '../commands/start.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -145,10 +146,8 @@ interface SpawnCall {
 interface MetroExecutorMock {
   calls: { run: string[]; spawn: SpawnCall[] };
   listening: boolean;
-  run(): string;
   runFile(): string;
   runFileAsync(file: string, args?: readonly string[]): Promise<string>;
-  runQuiet(cmd: string): string;
   runFileQuiet(file: string, args?: readonly string[]): string;
   spawn(cmd: string, args: readonly string[], opts: SpawnOptions): ChildStub;
 }
@@ -168,26 +167,21 @@ function metroExecutor({
   return {
     calls,
     listening: false,
-    run() {
-      return '';
-    },
     runFile() {
       return '';
     },
     async runFileAsync(file, args = []) {
-      return file === 'lsof' ? this.runQuiet([file, ...args].join(' ')) : '';
+      return file === 'lsof' ? this.runFileQuiet(file, args) : '';
     },
-    runQuiet(cmd) {
+    runFileQuiet(file, args = []) {
+      if (file !== 'lsof') return '';
+      const cmd = [file, ...args].join(' ');
       calls.run.push(cmd);
       const listening = /lsof -nP -iTCP:(\d+)/.exec(cmd);
       if (listening) return listeners[listening[1] ?? ''] ? String(listeners[listening[1] ?? '']) : '';
       const cwdPid = /lsof -a -p (\d+) -d cwd/.exec(cmd);
       if (cwdPid) return `p${cwdPid[1]}\nfcwd\nn${cwd}`;
-      if (/ps -o pgid=/.test(cmd)) return '777';
       return '';
-    },
-    runFileQuiet(file, args = []) {
-      return file === 'lsof' ? this.runQuiet([file, ...args].join(' ')) : '';
     },
     spawn(cmd, args, opts) {
       calls.spawn.push({ cmd, args, opts });
@@ -216,10 +210,11 @@ async function metroListener() {
 async function managedStartExecutor() {
   const { port } = await metroListener();
   const exec = metroExecutor();
-  const base = exec.runQuiet.bind(exec);
-  exec.runQuiet = (cmd) => {
-    if (cmd === `lsof -nP -iTCP:${port} -sTCP:LISTEN -t`) return exec.listening ? String(process.pid) : '';
-    return base(cmd);
+  const base = exec.runFileQuiet.bind(exec);
+  exec.runFileQuiet = (file, args = []) => {
+    if ([file, ...args].join(' ') === `lsof -nP -iTCP:${port} -sTCP:LISTEN -t`)
+      return exec.listening ? String(process.pid) : '';
+    return base(file, args);
   };
   exec.spawn = (cmd, args, opts) => {
     exec.calls.spawn.push({ cmd, args, opts });
@@ -384,10 +379,11 @@ async function runSpawnedExpoStart({
       },
     };
   };
-  const base = exec.runQuiet.bind(exec);
-  exec.runQuiet = (cmd) => {
-    if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return exec.listening ? String(DEAD_LISTENER_PID) : '';
-    return base(cmd);
+  const base = exec.runFileQuiet.bind(exec);
+  exec.runFileQuiet = (file, args = []) => {
+    if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' ')))
+      return exec.listening ? String(DEAD_LISTENER_PID) : '';
+    return base(file, args);
   };
   setExecutor(exec);
   upsertProject(root, { metroPort: port, ...(settings ? { settings } : {}) });
@@ -441,6 +437,88 @@ describe('failureEvidence (issue #24)', () => {
     expect(lines).toContain('metro: at loadConfig');
     expect(lines.some((l) => l.includes('old noise'))).toBe(false);
     expect(lines.at(-1)).toBe('Full records: `stim logs`');
+  });
+
+  test('falls back to rotated stderr .1 when the current file holds fewer than five lines', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
+    writeFileSync(logFile, '');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-2',
+      'old-3',
+      'old-4',
+      'old-5',
+      'old-6',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'cur-1\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-4',
+      'old-5',
+      'old-6',
+      'cur-1',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
+  });
+
+  test('joins a line split across rotated .1 and the current stderr file', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nError: cannot ');
+    writeFileSync(logFile, 'resolve module\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-1',
+      'old-2',
+      'Error: cannot resolve module',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'resolve module\n');
+    expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
+  });
+
+  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const windowBytes = 1024 * 1024;
+
+    const afterNewline = 'first-complete';
+    const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
+    writeFileSync(logFile, `prefix-before-window\n${afterNewline}\n${fillerOnNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([afterNewline, fillerOnNewline]);
+
+    const atBoundary = 'at-boundary';
+    const fillerAfterNewline = 'z'.repeat(windowBytes - atBoundary.length - 2);
+    writeFileSync(logFile, `prefix\n${atBoundary}\n${fillerAfterNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([atBoundary, fillerAfterNewline]);
+
+    const partial = 'mid-line';
+    const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
+    writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
+  });
+
+  test('widens the tail window past 64 KiB so a long error line before a short shutdown line is kept', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const longError = `Error: ${'e'.repeat(70 * 1024)}`;
+
+    writeFileSync(logFile, `${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      longError,
+      'shutdown',
+      `Metro output: ${logFile}`,
+    ]);
+
+    writeFileSync(logFile, `${'p'.repeat(128 * 1024)}\n${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
   });
 });
 
@@ -563,14 +641,11 @@ describe('action: already running', { timeout: 30_000 }, () => {
       const { server, port } = await metroListener();
       const exec = metroExecutor({ listeners: { [port]: DEAD_LISTENER_PID } });
       const runFileAsync = exec.runFileAsync.bind(exec);
+      const runFileQuiet = exec.runFileQuiet.bind(exec);
       exec.runFileAsync = async (file, args) =>
         file === 'osascript' ? '/Applications/Stim.app' : runFileAsync(file, args);
       exec.runFileQuiet = (file: string, args: readonly string[] = []) =>
-        file === 'osascript'
-          ? '/Applications/Stim.app'
-          : file === 'lsof'
-            ? exec.runQuiet([file, ...args].join(' '))
-            : '';
+        file === 'osascript' ? '/Applications/Stim.app' : runFileQuiet(file, args);
       setExecutor(exec);
       upsertProject(root, { metroPort: port });
 
@@ -852,10 +927,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       exec.listening = true;
       return { pid: process.pid, unref() {}, on() {} };
     };
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return exec.listening ? String(DEAD_LISTENER_PID) : '';
-      return base(cmd);
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' ')))
+        return exec.listening ? String(DEAD_LISTENER_PID) : '';
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, { metroPort: port, bundleId: 'com.example.ios', androidPackage: 'com.example.android' });
@@ -916,10 +992,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     const { server, port } = await metroListener();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     const exec = metroExecutor();
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (cmd === `lsof -nP -iTCP:${port} -sTCP:LISTEN -t`) return exec.listening ? String(process.pid) : '';
-      return base(cmd);
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if ([file, ...args].join(' ') === `lsof -nP -iTCP:${port} -sTCP:LISTEN -t`)
+        return exec.listening ? String(process.pid) : '';
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, { metroPort: port });
@@ -1116,10 +1193,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       exec.listening = true;
       return { pid: process.pid, unref() {}, on() {} };
     };
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return exec.listening ? String(DEAD_LISTENER_PID) : '';
-      return base(cmd);
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' ')))
+        return exec.listening ? String(DEAD_LISTENER_PID) : '';
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, {
@@ -1255,10 +1333,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     const { server, port } = await metroListener();
     const exec = metroExecutor({ listeners: {} });
     let listening = false;
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return listening ? String(DEAD_LISTENER_PID) : '';
-      return base(cmd);
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' ')))
+        return listening ? String(DEAD_LISTENER_PID) : '';
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, {
@@ -1338,10 +1417,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
       exec.listening = true;
       return { pid: process.pid, unref() {}, on() {} };
     };
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return exec.listening ? String(DEAD_LISTENER_PID) : '';
-      return base(cmd);
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' ')))
+        return exec.listening ? String(DEAD_LISTENER_PID) : '';
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, {
@@ -1548,11 +1628,11 @@ describe('action: spawning the supervisor', { timeout: 30_000 }, () => {
     function racingExecutor(exitLog: (port: number) => string, losingSpawns = 1) {
       const exec = metroExecutor({ listeners: {} });
       const listening = new Set<number>();
-      const base = exec.runQuiet.bind(exec);
-      exec.runQuiet = (cmd) => {
-        const listener = /lsof -nP -iTCP:(\d+)/.exec(cmd);
+      const base = exec.runFileQuiet.bind(exec);
+      exec.runFileQuiet = (file, args = []) => {
+        const listener = /lsof -nP -iTCP:(\d+)/.exec([file, ...args].join(' '));
         if (listener && listening.has(Number(listener[1]))) return String(process.pid);
-        return base(cmd);
+        return base(file, args);
       };
       exec.spawn = (cmd, args, opts) => {
         exec.calls.spawn.push({ cmd, args, opts });
@@ -1987,12 +2067,12 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
     const waiting = new Promise<void>((resolve) => {
       markWaiting = resolve;
     });
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
-      if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) {
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      if (new RegExp(`lsof -nP -iTCP:${port}`).test([file, ...args].join(' '))) {
         return exec.listening ? String(DEAD_LISTENER_PID) : '';
       }
-      return base(cmd);
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, { metroPort: port });
@@ -2041,11 +2121,12 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
     const metroHealthy = new Promise<void>((resolve) => {
       markMetroHealthy = resolve;
     });
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      const cmd = [file, ...args].join(' ');
       if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) return exec.listening ? String(DEAD_LISTENER_PID) : '';
       if (new RegExp(`lsof -a -p ${DEAD_LISTENER_PID} -d cwd`).test(cmd)) markMetroHealthy();
-      return base(cmd);
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, {
@@ -2101,13 +2182,14 @@ describe('action: an existing supervisor that is not answering', { timeout: 30_0
     const healthy = new Promise<void>((resolve) => {
       markHealthy = resolve;
     });
-    const base = exec.runQuiet.bind(exec);
-    exec.runQuiet = (cmd) => {
+    const base = exec.runFileQuiet.bind(exec);
+    exec.runFileQuiet = (file, args = []) => {
+      const cmd = [file, ...args].join(' ');
       if (new RegExp(`lsof -nP -iTCP:${port}`).test(cmd)) {
         return exec.listening ? String(DEAD_LISTENER_PID) : '';
       }
       if (cmd === `lsof -a -p ${DEAD_LISTENER_PID} -d cwd -Fn`) markHealthy();
-      return base(cmd);
+      return base(file, args);
     };
     setExecutor(exec);
     upsertProject(root, {

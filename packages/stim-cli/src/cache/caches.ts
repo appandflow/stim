@@ -41,7 +41,7 @@ function compilationCache(env: NodeJS.ProcessEnv): CacheDescriptor | null {
     name: 'Xcode compilation cache',
     dir,
     prune: 'report-only',
-    note: "Xcode's own, shared with every Xcode build; Stim never empties it as a registered cache, and only gc's last rung removes it, at critical",
+    note: "Xcode's own, shared with every Xcode build; Stim never empties it as a registered cache, and only rung 9 removes it, at critical",
   };
 }
 
@@ -53,7 +53,7 @@ function gradleBuildCache(env: NodeJS.ProcessEnv, cwd: string): CacheDescriptor 
     name: 'Gradle build cache',
     dir,
     prune: 'report-only',
-    note: "shared with every Gradle build; Stim never prunes or empties it as a registered cache, and only gc's last rung removes it, at critical",
+    note: 'shared with every Gradle build; Stim never prunes or empties it as a registered cache, and only rung 9 removes it, at critical',
   };
 }
 
@@ -341,7 +341,7 @@ function protectGradleCache(cache: CacheDescriptor, gradleDir: string | null): C
   if (!gradleDir || !cachePathsOverlap(canonicalCacheDir(cache.dir), gradleDir)) return cache;
   return Object.assign({}, cache, {
     prune: 'report-only' as const,
-    note: "shared with every Gradle build; Stim never prunes or empties it as a registered cache, and only gc's last rung removes it, at critical",
+    note: 'shared with every Gradle build; Stim never prunes or empties it as a registered cache, and only rung 9 removes it, at critical',
   });
 }
 
@@ -518,12 +518,14 @@ export async function pruneCacheAsync(
     signal,
     operation,
     handoff,
+    measureEntries = true,
   }: {
     olderThanDays: number;
     now?: number;
     signal?: AbortSignal;
     operation?: StimContext;
     handoff?: (path: string, bytes: number) => Promise<boolean>;
+    measureEntries?: boolean;
   },
 ): Promise<{
   removed: number;
@@ -566,14 +568,16 @@ export async function pruneCacheAsync(
     try {
       const st = await stat(entry);
       if (Math.max(st.atimeMs, st.mtimeMs) >= cutoff) continue;
-      const size = st.isDirectory()
-        ? await measuredDirectorySizeAsync(entry, {
-            timeoutMs: CACHE_SIZE_TIMEOUT_MS,
-            signal,
-            operation,
-            root: cache.dir,
-          })
-        : st.size;
+      const size = !measureEntries
+        ? 0
+        : st.isDirectory()
+          ? await measuredDirectorySizeAsync(entry, {
+              timeoutMs: CACHE_SIZE_TIMEOUT_MS,
+              signal,
+              operation,
+              root: cache.dir,
+            })
+          : st.size;
       signal?.throwIfAborted();
       if ((await stat(entry)).mtimeMs >= cutoff) continue;
       signal?.throwIfAborted();

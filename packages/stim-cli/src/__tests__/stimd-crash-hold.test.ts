@@ -151,7 +151,7 @@ describe('automatic update target', () => {
         return JSON.stringify({ 'dist-tags': { latest: '3.1.0' }, versions: published });
       },
     );
-    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    setExecutor({ runFileAsync, runFileQuiet: () => null });
     try {
       writeFileSync(
         join(root, 'current.json'),
@@ -194,7 +194,7 @@ describe('automatic update target', () => {
       if (args.join(' ') !== 'view stim@next dist-tags versions --json') throw new Error('no matching tag');
       return JSON.stringify({ 'dist-tags': { next: '2.6.0-next.2' }, versions: published });
     };
-    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    setExecutor({ runFileAsync, runFileQuiet: () => null });
     try {
       writeFileSync(
         join(root, 'current.json'),
@@ -217,7 +217,7 @@ describe('automatic update target', () => {
       if (args[0] === 'view') throw new Error(`npm failed for ${privateRegistry}`);
       return privateRegistry;
     };
-    setExecutor({ runFileAsync, runFileQuiet: () => null, runQuiet: () => null });
+    setExecutor({ runFileAsync, runFileQuiet: () => null });
     try {
       writeFileSync(
         join(root, 'current.json'),

@@ -3,7 +3,7 @@ import { dirname, sep } from 'node:path';
 import { buildCacheRoot, metroCacheRoot, type StimContext } from '@stim-cli/core';
 import { sharedCompilationCache, type MaintenanceAction } from '@stim-cli/core/state';
 import { leftoverNoindexCaches } from '../../workspace/noindex-folders.ts';
-import { cacheLabel } from './budget.ts';
+import { cacheLabel, readVolumeSpaceAsync } from './budget.ts';
 import { unregister, readManifest } from '../../cache/cache-manifest.ts';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../../cache/caches.ts';
 import { emptyCaches, planCacheEmptying } from '../../commands/gc/caches.ts';
@@ -48,7 +48,7 @@ import { liveShareKeepReason } from '../../local-server.ts';
 import { withIdleWorkspace } from '../../workspace/in-use.ts';
 import { isOnMountedVolume, listMountedVolumes } from '../../fs-util.ts';
 import { loadConfig } from '../../workspace/config.ts';
-import { cacheBlocked, lowestFree, measureDisk, measureDiskAsync } from './measure.ts';
+import { cacheBlocked, cacheBytesFreed, lowestFree, measureDisk, measureDiskAsync } from './measure.ts';
 import {
   cacheEntryProtectionFor,
   maintenancePinned,
@@ -237,10 +237,17 @@ async function emptyCache(action: MaintenanceAction, context: ActContext): Promi
   if (!cache) return kept('it is not a cache Stim registered');
   if (compilation && cache.prune !== 'atomic') return kept('it is not a registered cache Stim empties whole');
   const [planned] = planCacheEmptying([{ ...cache, bytes: action.bytes }], true);
-  const { results } = await quietly(() =>
-    emptyCaches(planned ? [planned] : [], GC_OUTPUT, context.operation?.signal, context.operation),
-  );
-  return outcomeOf(results, action.bytes);
+  const signal = context.operation?.signal;
+  const { value: before, results } = await quietly(async () => {
+    const [sample] = context.critical ? await readVolumeSpaceAsync([dir], signal) : [];
+    if (planned) {
+      await emptyCaches([{ ...planned, measureEntries: !context.critical }], GC_OUTPUT, signal, context.operation);
+    }
+    return sample;
+  });
+  const outcome = outcomeOf(results, action.bytes);
+  if (context.critical && outcome.status === 'done') outcome.bytes = await cacheBytesFreed(dir, before, signal);
+  return outcome;
 }
 
 async function recordAction(action: MaintenanceAction, context: ActContext): Promise<ActionOutcome> {
