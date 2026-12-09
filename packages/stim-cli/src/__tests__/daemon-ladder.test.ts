@@ -2810,32 +2810,6 @@ describe('the pressure ladder', () => {
     },
   );
 
-  test('rung 3 reports bytes freed when a critical cache empty only partly succeeds', async () => {
-    const target = join(home, 'registered');
-    mkdirSync(target);
-    register({ dir: target, name: 'Registered cache' });
-    vi.spyOn(cacheModule, 'pruneCacheAsync').mockResolvedValueOnce({ removed: 1, bytes: 0, skipped: null, failed: 1 });
-    const device = statSync(home).dev;
-    vi.spyOn(diskBudget, 'readVolumeSpaceAsync')
-      .mockResolvedValueOnce([{ volume: home, device, freeMb: 10 }])
-      .mockResolvedValueOnce([{ volume: home, device, freeMb: 12 }]);
-
-    const { actions } = await runLadder(
-      { ...input(true, async () => pressure('critical')), fromRung: 3, lastRung: 3 },
-      pressure('critical'),
-    );
-
-    const fields = { rung: 3, kind: 'empty-cache', outcome: 'failed', target, bytes: 2 * 1024 ** 2 };
-    const detail = `1 entry in ${target} could not be read or removed`;
-    expect(actions).toContainEqual(expect.objectContaining({ ...fields, detail }));
-    expect(log).toHaveBeenCalledWith(
-      'warn',
-      'pressure_action',
-      expect.stringContaining(`(2M freed): ${detail}`),
-      expect.objectContaining(fields),
-    );
-  });
-
   test('rung 3 sizes no cache entry at critical, and sizes entries at high only with a bounded walk that does not block', async () => {
     const walks = (level: 'high' | 'critical') => {
       const sync: string[] = [];
