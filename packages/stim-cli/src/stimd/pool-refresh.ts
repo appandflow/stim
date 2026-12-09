@@ -91,14 +91,9 @@ export function refreshPoolWaiters(
       if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < 0.9 * STUCK_CHECKS * intervalMs) return;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
       if (!reported)
-        log(
-          'warn',
-          'daemon_pool_stuck',
-          `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`,
-          {
-            ...stuck,
-          },
-        );
+        log('warn', 'daemon_pool_stuck', `no libuv threadpool job ended in ${checks} checks; the pool takes no work`, {
+          ...stuck,
+        });
       reported = true;
       wedged(stuck);
       return;
