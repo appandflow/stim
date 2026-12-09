@@ -17,8 +17,10 @@ import { debuglog } from 'node:util';
 import { quotedPath } from './quoted-path.ts';
 import {
   captureProcessIdentity,
+  captureProcessToken,
   fromEarlierBoot,
   inspectProcessIdentity,
+  processTokenBootId,
   type ProcessRecord,
 } from './process-identity.ts';
 
@@ -41,6 +43,7 @@ export interface ClaimHolder {
   startedAt: string;
   details: ClaimDetails;
   child: ClaimOwner | null;
+  childGroups?: ClaimOwner[];
   childDeclared: boolean;
   childPending?: boolean;
 }
@@ -368,6 +371,7 @@ function readClaim(path: string, mode: ClaimMode): ClaimHolder | null | Unreadab
     startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt : '',
     details: (parsed.details && typeof parsed.details === 'object' ? parsed.details : {}) as ClaimDetails,
     child: child?.record ?? null,
+    ...(child?.records ? { childGroups: child.records } : {}),
     childDeclared: child !== null,
     ...(child?.pending ? { childPending: true } : {}),
   };
@@ -391,7 +395,7 @@ export function processGroupAlive(pid: number): boolean {
 
 type Liveness = 'live' | 'dead' | 'unknown';
 
-function childLiveness(child: ClaimOwner): Liveness {
+export function claimChildLiveness(child: ClaimOwner): Liveness {
   const status = inspectProcessIdentity(child);
   if (status === 'same') return 'live';
   if (status === 'gone') return processGroupAlive(child.pid) ? 'live' : 'dead';
@@ -407,10 +411,15 @@ export function claimLiveness(holder: ClaimHolder): Liveness {
   if (child instanceof Unreadable) return 'unknown';
   // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- no process outlives a reboot
   if ((child.pending || child.records) && fromEarlierBoot(holder.owner)) return 'dead';
-  if (!child.records) return child.record ? childLiveness(child.record) : 'unknown';
+  if (!child.records) return child.record ? claimChildLiveness(child.record) : 'unknown';
+  if (process.platform === 'linux') {
+    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- Linux boot tokens include the PID namespace
+    const ownerScope = processTokenBootId(holder.owner.processToken);
+    if (!ownerScope || ownerScope !== processTokenBootId(captureProcessToken(process.pid))) return 'unknown';
+  }
   let liveness: Liveness = 'dead';
   for (const record of child.records) {
-    const childStatus = childLiveness(record);
+    const childStatus = claimChildLiveness(record);
     if (childStatus === 'live') return 'live';
     if (childStatus === 'unknown') liveness = 'unknown';
   }
@@ -503,7 +512,9 @@ function survey(dir: string, mode: ClaimMode, into: ClaimSurvey): void {
           : {}),
         reason: holder.childPending
           ? 'it spawned the process that holds it and was killed before recording which one'
-          : 'its process identity token does not decode, so the holder cannot be identified',
+          : holder.childGroups
+            ? 'its recorded child process groups could not be verified'
+            : 'its process identity token does not decode, so the holder cannot be identified',
       });
     }
   }

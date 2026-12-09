@@ -135,9 +135,12 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         '      await compiler.result;',
         '      await compiler.finish();',
         '      await withFingerprintOwnership(context, root, async () => {',
-        '        if (tool === "kill-fingerprint") spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", `const poll = setInterval(() => {',
+        '        if (tool === "kill-fingerprint") {',
+        '          const child = spawnDeclared(context, () => getExecutor().spawn(process.execPath, ["-e", `const poll = setInterval(() => {',
         '          if (require("node:fs").existsSync(process.argv[1])) { clearInterval(poll); clearTimeout(limit); }',
         '        }, 20); const limit = setTimeout(() => clearInterval(poll), 15_000);`, `${root}/release`], { detached: true, stdio: "ignore" }), { detached: true });',
+        '          console.log(`fingerprint group:${child.pid}`);',
+        '        }',
         '        for (const detached of tool === "shared-group-fingerprint" ? [false, true] : [true]) {',
         '          await getExecutor().runFileAsync(process.execPath, ["-e", "process.stdin.resume()"], {',
         '            declareFor: context, ownProcessGroup: detached, input: "", timeoutMs: 5000,',
@@ -331,7 +334,7 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
       );
     });
 
-    test('SIGKILL during a fingerprint keeps both claims live until the child exits', async () => {
+    test('SIGKILL during a fingerprint keeps both claims live and stop names the surviving group', async () => {
       const holder = await startHolder('ios', 'default', 'kill-fingerprint');
       const claimRoots = [workspaceNativeRunClaim(root), join(dir, 'home', 'build-slots', 'slot-0')];
       try {
@@ -340,6 +343,18 @@ describe('stop against a real native-run holder', { timeout: 30_000 }, () => {
         expect(claimRoots.map((path) => readClaimSet(path))).toMatchObject(
           claimRoots.map(() => ({ live: [{ owner: { pid: holder.child.pid } }], dead: [], unresolved: [] })),
         );
+        const group = holder.output().out.match(/fingerprint group:(\d+)/)?.[1];
+        expect(group).toBeDefined();
+        const interrupt = vi.fn<(pid: number) => void>();
+        const result = await stopWorkspaceNow({ root, interrupt, endRemote: () => null, stop: stopped });
+        expect(result).toMatchObject({
+          refusal: {
+            code: 'STIM_STOP_BLOCKED',
+            message: expect.stringContaining(`fingerprint process group ${group}`),
+            remedy: expect.stringContaining(`fingerprint process group ${group}`),
+          },
+        });
+        expect(interrupt).not.toHaveBeenCalled();
       } finally {
         writeFileSync(join(root, 'release'), '');
       }

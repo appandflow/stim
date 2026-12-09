@@ -236,8 +236,8 @@ export function earlierBootClaimOwner(): ClaimOwner {
   return reshape((identity) => ({ ...identity, bootId: otherBoot(String(identity.bootId)) }), goneClaimOwner());
 }
 
-export function otherPidNamespaceClaimOwner(): ClaimOwner {
-  return reshape((identity) => ({ ...identity, bootId: `${identity.bootId}0` }), goneClaimOwner());
+export function otherPidNamespaceClaimOwner(pid?: number): ClaimOwner {
+  return reshape((identity) => ({ ...identity, bootId: `${identity.bootId}0` }), goneClaimOwner(pid));
 }
 
 function otherBoot(bootId: string): string {

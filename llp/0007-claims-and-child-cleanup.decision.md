@@ -53,6 +53,10 @@ complete list only when it captures the child's identity and the child was
 started in its own process group. When the owner dies, the claim stays live
 while a recorded child or its process group is live. It reads as dead when all
 are proven gone, even if the fence never closed.
+On Linux, checking the list within one boot requires the owner's PID namespace
+to match the reader's. A process that is invisible from another namespace may
+still be running. If live groups hold the workspace claim after its owner is
+gone, `stim stop` names those groups without signaling them.
 The list covers declared children and their process groups, not a process that
 project code detaches outside Stim's exec wrapper.
 
@@ -76,8 +80,8 @@ interrupts end it as usual ([#7124](https://github.com/appandflow/stim/issues/71
 A reboot ends every process, so a claim with a pending child or a fingerprint
 child list reads as free when its owner is gone and its token records an earlier boot
 ([#6618](https://github.com/appandflow/stim/issues/6618)). Both the token's boot
-id and the current one must be readable and differ; on Linux the PID namespace
-in the token is ignored, so another container of the same boot still refuses.
+id and the current one must be readable and differ; this reboot check ignores
+the Linux PID namespace, so another container of the same boot still refuses.
 Windows tokens carry no boot id, so Windows keeps refusing. A Stim home shared
 between machines or kernels is outside this rule: nothing in a claim names its
 machine, and Stim already reaps another claim whose owner pid it cannot find.
