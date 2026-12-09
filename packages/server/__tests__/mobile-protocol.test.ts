@@ -1,5 +1,5 @@
 import Ajv2020 from 'ajv/dist/2020.js';
-import { protocolJsonSchema } from '../src/protocol.ts';
+import { METHODS, protocolJsonSchema } from '../src/protocol.ts';
 import type * as Mobile from '../../../apps/mobile/src/protocol/types.ts';
 import type * as Server from '../src/protocol.ts';
 
@@ -352,6 +352,64 @@ test('RN cache queries cross the wire with platform-specific toolchains and refu
         params: { ...params, reactNativeArtifact: { ...query, toolchain: { stimBuild: 'b1' } } },
       }),
     ).toBe(false);
+  }
+});
+
+test('the wire schema accepts each input request, including a Duo touch revision', () => {
+  const validator = new Ajv2020({ strict: false, validateFormats: false });
+  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const accepts = validator.compile({ $ref: 'protocol#/$defs/ClientRequest' });
+  const session = 'control-session';
+  const { duoRevision, x2, y2, display, ...touch } = {
+    session,
+    phase: 'down',
+    x: 0.25,
+    y: 0.75,
+    x2: 0.75,
+    y2: 0.25,
+    display: 0,
+    duoRevision: '123e4567-E89B-42d3-a456-426614174000',
+  } satisfies Required<Server.InputTouchParams>;
+  type InputMethod = Extract<keyof Server.Methods, `input.${string}`>;
+  const paramsByMethod = {
+    'input.touch': [
+      { ...touch, duoRevision },
+      { ...touch, x2, y2, display },
+    ],
+    'input.text': [{ session, text: 'hello' }],
+    'input.scroll': [{ session, x: 0.25, y: 0.75, deltaX: 0, deltaY: -100 }],
+    'input.key': [{ session, key: 'a', modifiers: ['command'] }],
+    'input.window': [
+      { session, window: null },
+      { session, window: 1 },
+    ],
+    'input.clipboard.set': [{ session, text: 'hello', paste: true }],
+    'input.clipboard.get': [{ session }],
+    'input.button': [{ session, button: 'home' }],
+    'input.rotate': [{ session, direction: 'left' }],
+    'input.posture': [{ session, posture: 'folded' }],
+    'input.simulator': [
+      { session, action: 'read' },
+      { session, action: 'shake' },
+      { session, action: 'slow-animations', enabled: true },
+    ],
+  } satisfies {
+    [M in InputMethod]: (M extends 'input.touch' ? Server.InputTouchParams : Required<Server.Methods[M]['params']>)[];
+  };
+  for (const [input, cases] of Object.entries(paramsByMethod)) {
+    const hosted = `device-host.${input}`;
+    for (const method of new Set<string>(METHODS).has(hosted) ? [input, hosted] : [input]) {
+      for (const params of cases) assert.isTrue(accepts({ id: 1, method, params }), method);
+    }
+  }
+  for (const method of ['input.touch', 'device-host.input.touch']) {
+    assert.isFalse(
+      accepts({ id: 1, method, params: { ...touch, duoRevision: '123e4567-e89b-42d3-a456-42661417400g' } }),
+      method,
+    );
+    for (const conflict of [{ display }, { x2 }, { y2 }]) {
+      assert.isFalse(accepts({ id: 1, method, params: { ...touch, duoRevision, ...conflict } }), method);
+    }
   }
 });
 
