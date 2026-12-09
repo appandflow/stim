@@ -1115,7 +1115,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     if (idleMs < afterMs) continue;
     await between();
     let dormant = true;
-    for (const key of candidate.keys.filter((key) => getProject(key))) {
+    for (const key of candidate.keys.filter((entry) => getProject(entry))) {
       if ('kept' in (await sourceCheckoutIdle(key, afterMs, 'idle.dormantDays', { operation }))) dormant = false;
     }
     if (dormant) dormantTrees.add(candidate.path);
