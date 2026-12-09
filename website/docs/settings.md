@@ -96,6 +96,12 @@ review a committed value the way you review a build script.
   (`5`): below the first two, the Stim daemon starts reclaiming caches, devices
   and dormant workspaces, deeper at critical. Below the hard floor, `start`,
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
+- `disk.criticalDependencyMinGb` (`1`, or
+  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): a dormant linked worktree's
+  `node_modules` or Pods must exceed this private size in GiB for the
+  critical disk-pressure ladder to delete it.
+  `stim gc --dry-run --pressure critical` can use a different minimum from the
+  daemon, whose value governs acting runs it executes.
 - `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
   caches and temporary copies to another volume (absolute paths, machine only).
 - `ios.autoInstallRuntime` (default `false`): allow Stim to install an iOS
@@ -178,8 +184,10 @@ stim settings set share.port 7790                           # loopback port the 
 ```
 
 `auto` uses Tailscale Funnel when Tailscale is installed and logged in.
-`proxy` never runs `tailscale serve` or `tailscale funnel`. See
-[Share a running app](./share.md).
+`proxy` never runs `tailscale serve` or `tailscale funnel`.
+`share.trustForwardedFor` defaults to `false`. Enable it for per-client
+login limits in proxy mode only if your reverse proxy overwrites or appends
+`X-Forwarded-For` itself. See [Share a running app](./share.md).
 
 Two other settings open this machine to others:
 
@@ -303,6 +311,13 @@ These live only in `~/.stim/config.json`.
 `daemon.mode` and the idle settings above control it. `stim status` shows the
 daemon's mode, its last action and each workspace's stage. Its log is
 `~/.stim/daemon/daemon.ndjson`.
+
+stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
+Changes reach stimd at its next start, but `stim status --json` reads status
+itself whenever its value is relative or differs from stimd's. The kept value
+also applies to stimd's own agent-device lookups for every workspace, such as
+device cleanup, so a path that later disappears is not replaced by the fixed
+folders until stimd restarts.
 
 ## Environment variables
 

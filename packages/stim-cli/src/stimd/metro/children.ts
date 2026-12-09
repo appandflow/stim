@@ -68,6 +68,7 @@ import { metroRequestAt } from '../passes/idle-stop.ts';
 import {
   childRecords,
   METRO_RUN_ACCEPT,
+  readOutputTail,
   tailChildOutput,
   type ChildOutput,
   type MetroRunMessage,
@@ -303,11 +304,7 @@ function answer(child: MetroChild, state = 'running'): Answer {
 }
 
 function lastLine(file: string): string {
-  try {
-    return readFileSync(file, 'utf8').trim().split('\n').at(-1)?.trim() ?? '';
-  } catch {
-    return '';
-  }
+  return readOutputTail(file, 1).at(-1)?.trim() ?? '';
 }
 
 function launchOf(details: Record<string, unknown>): Launch {

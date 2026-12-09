@@ -87,6 +87,19 @@ function hostedPresenceFor(
   };
 }
 
+function buildFrameTarget(
+  platform: Platform,
+  slot: string | undefined,
+  physical: boolean | undefined,
+  workspace: string | undefined,
+  archive: string | undefined,
+  at: number | undefined,
+): FrameTarget {
+  const base = { platform, ...(slot ? { slot } : {}) };
+  if (archive !== undefined && at !== undefined) return { ...base, archive, at };
+  return { ...base, workspace: workspace ?? '', ...(physical ? { physical } : {}) };
+}
+
 export function subscribeFrames(
   ctx: ConnectionContext,
   id: RequestId,
@@ -178,12 +191,7 @@ export function subscribeFrames(
   }
   const subscription = ctx.openSubscription(id, offersVideo ? { video: 'h264' } : {});
   if (!subscription) return;
-  const frameTarget: FrameTarget = {
-    ...(archive === undefined ? { workspace } : { archive }),
-    platform: platform as Platform,
-    ...(slot ? { slot } : {}),
-    ...(physical ? { physical } : {}),
-  };
+  const frameTarget = buildFrameTarget(platform as Platform, slot, physical, workspace, archive, replayAt?.at);
   const gate = new VideoGate(DEFAULT_VIDEO_LIMITS.congestedBytes);
   let sequence = 0;
   let streamed: Device | null = null;

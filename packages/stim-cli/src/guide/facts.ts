@@ -1319,9 +1319,8 @@ RULES
         "the status payload's lifecycle phase and stage, issues and their codes, build and device activity fields: a running build, its estimate, each platform's last build, who drives each device, whether the app runs on it, and what uses CPU and memory now",
       body: () => `  stim status --json
 
-  ageMs       present when the home's stimd answered from its snapshot:
-              how old that snapshot is in ms. --fresh makes stimd read
-              the state first.
+  ageMs       age in ms if stimd served a snapshot. --fresh reads first.
+              If STIM_AGENT_DEVICE_BIN differs, the caller reads instead.
   current     true on the environment status ran in (marked * in the
               human view). --current keeps only it, leaves out archived and
               empties unprovisionedWorktrees; outside a registered workspace
@@ -2299,7 +2298,7 @@ SWIFTPM CACHE DISK USAGE
   swiftpmCache: { version: 1, measuredAt, dir, present, bytes, complete } | null.
   The user-level cache is ~/Library/Caches/org.swift.swiftpm on macOS and
   org.swift.swiftpm under XDG_CACHE_HOME (default ~/.cache) elsewhere.
-  It is shared by every SwiftPM build on the machine; only gc's last rung, 9,
+  It is shared by every SwiftPM build on the machine; only gc's rung 9
   removes it, at critical (\`guide cleanup gc\`).
   bytes is null and complete is false if du fails; absent directories have
   present: false, bytes: 0 and complete: true. Plain output omits absent caches.

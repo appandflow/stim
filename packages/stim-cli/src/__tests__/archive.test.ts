@@ -86,7 +86,7 @@ beforeEach(() => {
   mkdirSync(root);
   process.env.STIM_HOME = home;
   process.env.STIM_ARCHIVE_ENABLED = 'true';
-  setExecutor({ runQuiet: () => null, runFileQuiet: () => null, runFile: () => '', run: () => '' });
+  setExecutor({ runFileQuiet: () => null, runFile: () => '' });
 });
 afterEach(() => {
   archiveIo.afterRename = undefined;

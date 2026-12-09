@@ -2666,7 +2666,7 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   Each rung measures again before it acts, never touches a
   workspace with a blocker (a build, a driver, a lease or lock, a live web
   share, a hosted placement, unreadable evidence, maintenance.keep), and
-  takes the longest-idle workspace first. Disk rungs take only what lies on a
+  generally takes the longest-idle workspace first. Disk rungs take only what lies on a
   short volume (stim gc --pressure: every volume):
 
     0. memory only: booted parked simulators shut down
@@ -2728,6 +2728,11 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        measures free disk again after the earlier rungs and runs it only if
        the disk is still under the critical level; an explicit
        \`stim gc --pressure critical\` always runs it
+   10. at critical only: node_modules and ios/Pods from linked worktrees
+       idle for idle.dormantDays, when a safe saved mark and measured private
+       size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private
+       size first, only while the volume is still critical. High and the main
+       checkout are excluded. Freed bytes are the gain on that volume.
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of
@@ -2753,6 +2758,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   building, unless daemon.mode is off; the idle stage of rung 1 is the
   daemon's, and a command with no daemon runs it only for owned devices
   whose workspace has no running dev server (IDLE SHUTDOWN below).
+  Largest uses lists measured paths only on volumes below the hard floor,
+  including up to 12 registered projects and worktrees. It is not a deletion plan.
 
   BUILD HEADROOM: before a local native compile (ios, android, macos; a cache
   hit or an offloaded build writes little here and is not checked), Stim

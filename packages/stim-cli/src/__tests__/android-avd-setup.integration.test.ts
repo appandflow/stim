@@ -99,7 +99,6 @@ beforeEach(() => {
     throw new Error(`Unexpected command: ${command}`);
   };
   setExecutor({
-    run,
     runFile: (file, args = []) => run([file, ...args].join(' ')),
     spawn(command, args = []) {
       try {
@@ -107,13 +106,6 @@ beforeEach(() => {
         return makeExitingChild();
       } catch (error) {
         return makeExitingChild(1, (error as Error).message);
-      }
-    },
-    runQuiet: (command) => {
-      try {
-        return run(command);
-      } catch {
-        return null;
       }
     },
     runFileQuiet: (file) => (file === 'ps' ? '' : null),

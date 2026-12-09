@@ -25,7 +25,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, resolve, sep } from 'node:path';
+import { isAbsolute, posix, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, TextDecoder } from 'node:util';
 
@@ -206,6 +206,7 @@ function check(root) {
   const planned = [];
   const info = [];
   const files = [];
+  let explainer;
   const listed = entries(root);
   const nested = new Set();
   for (const path of listed) {
@@ -228,6 +229,7 @@ function check(root) {
     const [, number, type] = doc;
     if (docs.has(number)) errors.push(`${path}: duplicate LLP number ${number} (also ${docs.get(number).path})`);
     else docs.set(number, { path, sections: headings(text) });
+    if (parts.length === 1 && number === '0000' && type === 'explainer' && !explainer) explainer = { path, text };
     if (type === 'decision') {
       for (const [bodyLine, line] of markdownBodyLines(text)) {
         if (!bodyLine.startsWith('Planned:')) continue;
@@ -246,6 +248,28 @@ function check(root) {
     const docType = fields.get('Type');
     if (docType && docType.split(/\s+/)[0].toLowerCase() !== type)
       errors.push(`${path}: filename type '.${type}.md' != **Type:** ${docType}`);
+  }
+
+  if (explainer) {
+    let inDocuments = false;
+    const linked = new Set();
+    for (const [line] of markdownBodyLines(explainer.text.replace(/<!--[\s\S]*?-->/g, ''))) {
+      if (HEADING.test(line)) {
+        inDocuments = /^##\s+Documents\s*$/.test(line);
+        continue;
+      }
+      if (!inDocuments) continue;
+      for (const match of line.matchAll(/\]\(\s*<?(?:\.\/)?([^)\s>]+)>?(?:\s[^)]*)?\)/g)) {
+        linked.add(match[1]);
+      }
+    }
+    const explainerDir = posix.dirname(explainer.path);
+    for (const [number, doc] of docs) {
+      if (number === '0000') continue;
+      if (!linked.has(posix.relative(explainerDir, doc.path))) {
+        errors.push(`${explainer.path}: index is missing LLP ${number} (${doc.path})`);
+      }
+    }
   }
 
   let count = 0;

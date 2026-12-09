@@ -55,9 +55,11 @@ above 40 GB when a volume fills fast, and before a native build that may not
 fit. Memory pressure alone shuts down booted parked simulators, runs the idle
 stage and stops daemons. At
 refuse, `start`, `ios` and `android` fail with
-`STIM_LOW_DISK`: free space, then retry. `stim gc --dry-run` shows what
-`stim gc` would delete; an agent shows you that list and runs `stim gc` only
-after you agree.
+`STIM_LOW_DISK`. The `Largest uses` list shows measured paths only on volumes
+below the hard floor, including up to 12 registered projects and worktrees.
+Free space on those volumes, then retry. The list does not say what is safe
+to delete. `stim gc --dry-run` shows what `stim gc` would delete; an agent
+shows you that list and runs `stim gc` only after you agree.
 
 Local native compiles also check build headroom after reclaiming. If the build
 volume has less than 60% of the estimated writes free, Stim refuses with
@@ -82,6 +84,15 @@ daily. High and critical add to the rows above them.
 
 Only reported, by `stim gc --dry-run`: Android NDKs, unused system images,
 Exact's cache and Xcode device support.
+
+If the disk is still critical after the other rungs, the ladder can also
+remove a dormant linked worktree's `node_modules` or `ios/Pods`. The tree
+needs a safe saved mark and a measured private size above
+`disk.criticalDependencyMinGb` (1 GiB). It takes the largest first and stops
+once no volume is critical. High pressure never runs this rung, and it never
+takes the main checkout's dependencies. Freed bytes reflect the volume's
+gain. Clones of the main checkout stay when their private size is at or
+below the cutoff.
 
 **Never touched:**
 

@@ -31,7 +31,13 @@ import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '@stim-cli/core/
 import type { FeedListener } from './feed.ts';
 import { serverDir } from './registry.ts';
 import { deviceKey, ownedDevice, type Device, type FramePool } from './frames.ts';
-import { VIDEO_FOLDED, VIDEO_KEYFRAME, VIDEO_UNFOLDED, type FrameTarget } from './protocol.ts';
+import {
+  VIDEO_FOLDED,
+  VIDEO_KEYFRAME,
+  VIDEO_UNFOLDED,
+  type FrameTarget,
+  type WorkspaceFrameTarget,
+} from './protocol.ts';
 import type { AccessUnit } from './video.ts';
 
 const HEARTBEAT_MS = 2000;
@@ -69,7 +75,7 @@ function recordBytes(unit: AccessUnit): Buffer {
   return Buffer.concat([header, unit.data]);
 }
 
-interface Target extends FrameTarget {
+interface Target extends WorkspaceFrameTarget {
   workspace: string;
   slot: string;
   platform: RecordingPlatform;

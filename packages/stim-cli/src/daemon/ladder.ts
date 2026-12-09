@@ -5,6 +5,8 @@ import { buildCacheRoot, configDir, isScopedHome, metroCacheRoot, withDirLock, t
 import {
   fingerprintIndexDir,
   fingerprintIndexLock,
+  readDiskUsagePartial,
+  settingDefinition,
   sharedCompilationCache,
   type DaemonLadderAction,
   type DaemonPressure,
@@ -13,6 +15,7 @@ import {
   type PressureLevel,
 } from '@stim-cli/core/state';
 import { discoverCachesAsync, pruneCache, type CacheDescriptor } from '../cache/caches.ts';
+import { machineNumber } from '../machine-number.ts';
 import { deviceSweepIsScoped, SCOPED_PARKED_KEEP } from '../commands/gc/devices.ts';
 import { readCreatedDevices } from '../devices/created-devices.ts';
 import { canonicalPath } from '../commands/gc/paths.ts';
@@ -28,7 +31,8 @@ import { timedStep, type StepTally } from './step-timing.ts';
 import { describeSizeFailure, lastSizeFailure } from '../size-failures.ts';
 import { forgetGitReads } from '../workspace/git-reads.ts';
 import { executeAction, type ActContext, type ActionOutcome } from '../stimd/passes/act.ts';
-import { cacheBlocked } from '../stimd/passes/measure.ts';
+import { artifactWorktreesFor, clearArtifact } from '../stimd/passes/artifacts.ts';
+import { cacheBlocked, cacheBytesFreed } from '../stimd/passes/measure.ts';
 import { cacheEntryProtectionFor, maintenancePinnedReader } from '../stimd/passes/protect.ts';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import type { FirstFreeObserver } from './pacer.ts';
@@ -57,17 +61,22 @@ import {
   surveyToolCaches,
 } from '../stimd/passes/unowned.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
+import { planCriticalDependencies } from './dependencies.ts';
+import { freshDependencyPrivateBytes } from '../disk-usage.ts';
+import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   clearStoppedOutputs,
   deviceDataDirs,
   dormantAfterMs,
   dormantCandidates,
+  notIdleReason,
   stoppedOutputCandidates,
   stoppedOutputs,
 } from './stages.ts';
 
 const MINUTE_MS = 60_000;
 const GIB = 1024 ** 3;
+const LAST_RUNG = 10;
 const SIZE_TIMEOUT_MS = 120_000;
 /** Under high pressure the dormant stage takes workspaces idle this long (ladder rung 4). */
 const DORMANT_HIGH_IDLE_MS = 10 * MINUTE_MS;
@@ -574,6 +583,8 @@ async function trim(
     };
   const protect = await cacheEntryProtectionFor(context.config, context.operation);
   context.stop?.throwIfAborted();
+  const signal = context.stop ?? context.operation?.signal;
+  const [before] = context.act && context.level === 'critical' ? await readVolumeSpaceAsync([cache.dir], signal) : [];
   const result = await pruneCache(cache, {
     olderThanDays: recentDays,
     dryRun: !context.act,
@@ -582,8 +593,10 @@ async function trim(
     evictBytes,
     // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- at critical no entry is sized
     entrySizes: Number.isFinite(evictBytes) ? 'bounded' : 'none',
-    ...(context.stop || context.operation ? { signal: context.stop ?? context.operation?.signal } : {}),
+    ...(signal ? { signal } : {}),
   });
+  if (context.act && context.level === 'critical')
+    result.bytes = result.removed ? await cacheBytesFreed(cache.dir, before, signal) : 0;
   if (result.skipped) return { outcome: 'kept', bytes: 0, detail: result.skipped };
   const kept = result.protectedEntries ? `; ${result.protectedEntries} protected entries kept` : '';
   if (result.failed)
@@ -821,11 +834,15 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
     await actionBoundary(context);
     if (!critical || !existsSync(directory) || !onShort(context, [directory]) || !(await context.stillShort()))
       continue;
-    const bytes =
-      !context.act && context.measure
-        ? ((await measuredDirectorySizeAsync(directory, { timeoutMs: SIZE_TIMEOUT_MS })) ?? 0)
-        : 0;
-    if (context.act) withDirLock(lock, () => rmSync(directory, { recursive: true, force: true }));
+    let bytes = 0;
+    if (context.act) {
+      const signal = context.stop ?? context.operation?.signal;
+      const [before] = await readVolumeSpaceAsync([directory], signal);
+      withDirLock(lock, () => rmSync(directory, { recursive: true, force: true }));
+      bytes = await cacheBytesFreed(directory, before, signal);
+    } else if (context.measure) {
+      bytes = (await measuredDirectorySizeAsync(directory, { timeoutMs: SIZE_TIMEOUT_MS })) ?? 0;
+    }
     recordAction(
       context,
       {
@@ -980,7 +997,7 @@ async function historyRung(context: RungContext): Promise<void> {
 }
 
 /**
- * Rung 9, the last: the caches of tools Stim does not own, each emptied through the tool's own command while no
+ * Rung 9: the caches of tools Stim does not own, each emptied through the tool's own command while no
  * process of that tool runs, with its size before and after; Android NDKs, unused system images and Exact's cache are
  * only reported with the command a person runs. Only at critical, after the rungs above, and never from a home STIM_HOME
  * scopes, since those caches are machine-wide. It acts only on a cache whose volume is under the critical level when
@@ -1065,6 +1082,95 @@ async function shortDevices(
   return shortVolumeDevices(await measureDisk(context.config, context.operation?.signal), thresholds, level);
 }
 
+async function criticalDependenciesRung(context: RungContext): Promise<void> {
+  if (context.level !== 'critical') return;
+  const { act, config, operation, protectedRoot = '' } = context;
+  const afterMs = dormantAfterMs(config, operation?.env);
+  if (afterMs <= 0) return;
+  const setting = 'disk.criticalDependencyMinGb';
+  const { value, error: settingError } = machineNumber(setting, config, operation?.env ?? process.env);
+  const minGb = value ?? Number(settingDefinition(setting)?.default);
+  if (settingError) context.log('warn', 'pressure_settings_invalid', `${settingError} Using ${minGb} GiB.`);
+  const minBytes = minGb * GIB;
+  const onShortPath = (path: string) => onShort(context, [path]);
+  const forced = context.force && !context.force.measured;
+  const stillCritical = async () => {
+    if (!(await context.stillShort())) return false;
+    context.short = forced ? null : await shortDevices(context, 'critical');
+    return context.short === null || context.short.size > 0;
+  };
+  const between = async () => {
+    if (act) await context.between?.();
+    context.stop?.throwIfAborted();
+    operation?.signal.throwIfAborted();
+  };
+  if (!(await stillCritical())) return;
+  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between);
+  const worktrees = act && take.length ? await artifactWorktreesFor(operation) : [];
+  for (const { candidate, workspace, privateBytes } of take) {
+    await between();
+    if (!(await stillCritical())) return;
+    const target = candidate.path;
+    if (!onShortPath(target)) continue;
+    const reason = `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`;
+    let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string } = {
+      status: 'would',
+      bytes: privateBytes,
+      detail: 'estimated from measured private bytes',
+    };
+    if (act) {
+      try {
+        result = await clearArtifact(
+          { kind: 'would-delete-dependencies', target, workspace, bytes: 0, reason },
+          'dependencies',
+          {
+            windowMs: 0,
+            protectedRoot,
+            pinned: maintenancePinnedReader(operation),
+            operation,
+            worktrees,
+            criticalDependency: true,
+            recheck: async (keys, worktree) => {
+              const saved = await problem({ ...candidate, keys: [...keys], worktree }, true);
+              if (saved) return saved;
+              for (const key of keys) {
+                const why = await notIdleReason(key, afterMs, { operation, full: true, setting: 'idle.dormantDays' });
+                if (why) return `${key} is no longer idle: ${why}`;
+              }
+              const directory = await regenerableDirProblem(worktree, target, operation?.signal);
+              if (directory) return directory;
+              if (((await freshDependencyPrivateBytes(target, operation?.signal)) ?? 0) <= minBytes)
+                return 'its measured private size no longer qualifies';
+              return (await stillCritical()) && onShortPath(target)
+                ? null
+                : 'its volume is not under the critical level';
+            },
+          },
+        );
+      } catch (error) {
+        if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+        operation?.signal.throwIfAborted();
+        result = { status: 'failed', bytes: 0, detail: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    recordAction(
+      context,
+      {
+        rung: 10,
+        kind: 'delete-dependencies',
+        target,
+        workspace,
+        outcome: result.status,
+        bytes: result.bytes,
+        ...(result.status === 'would' && readDiskUsagePartial(target) ? { partial: true } : {}),
+        detail: result.detail,
+        ...(result.status === 'done' ? { restore: 'stim worktree warm' } : {}),
+      },
+      reason,
+    );
+  }
+}
+
 const RUNG_ACTS: Record<Rung, (context: RungContext, causes: Cause[], tally?: StepTally) => Promise<void>> = {
   0: bootedParkedRung,
   1: idleOutputsRung,
@@ -1074,6 +1180,7 @@ const RUNG_ACTS: Record<Rung, (context: RungContext, causes: Cause[], tally?: St
   6: sweepRung,
   8: historyRung,
   9: unownedRung,
+  10: criticalDependenciesRung,
 };
 
 /**
@@ -1115,7 +1222,7 @@ export async function runLadder(
     }
   };
   if (force) {
-    for (const { rung } of rungsFrom(input.fromRung).filter((entry) => entry.rung <= (input.lastRung ?? 9))) {
+    for (const { rung } of rungsFrom(input.fromRung).filter((entry) => entry.rung <= (input.lastRung ?? LAST_RUNG))) {
       const context: RungContext = {
         ...input,
         rung,
@@ -1136,7 +1243,7 @@ export async function runLadder(
   let freedSinceMeasured = false;
   for (const { rung, relieves: rungRelieves } of rungsFrom(input.fromRung).filter(
     (entry) =>
-      entry.rung <= (input.lastRung ?? 9) &&
+      entry.rung <= (input.lastRung ?? LAST_RUNG) &&
       // @ref LLP 0001#predictive-disk-cleanup -- a forecast runs no dormant stage
       !(input.target && entry.rung === 4),
   )) {

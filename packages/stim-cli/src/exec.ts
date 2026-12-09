@@ -1,4 +1,4 @@
-import { type ChildProcess, type SpawnOptions, execSync } from 'child_process';
+import { type ChildProcess, type SpawnOptions } from 'child_process';
 import spawn from 'cross-spawn';
 import which from 'which';
 import { basename, delimiter, join, resolve as resolvePath, win32 } from 'path';
@@ -15,7 +15,7 @@ import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
 import { groupExitBudgetMs, waitForGroupExit } from './process-group-exit.ts';
-import { redactArgv, redactCommandLine, tailscaleEnv, trace } from '@stim-cli/core/state';
+import { redactArgv, tailscaleEnv, trace } from '@stim-cli/core/state';
 import { debugLog } from './debug-log.ts';
 import { reportSignal, trackReportResource } from './report-runtime.ts';
 import { logReportChild } from './report-child-log.ts';
@@ -173,11 +173,9 @@ export interface ExecOptions {
 }
 
 export interface Executor {
-  run(cmd: string, opts: ExecOptions): string;
   runFile(file: string, args: string[], opts: ExecOptions): string;
   /** `runFile` without blocking the event loop; rejects where `runFile` throws. */
   runFileAsync(file: string, args: string[], opts: ExecOptions): Promise<string>;
-  runQuiet(cmd: string, opts: ExecOptions): string | null;
   runFileQuiet(file: string, args: string[], opts: ExecOptions): string | null;
   /** `runFileQuiet` without blocking the event loop. */
   runFileQuietAsync(file: string, args: string[], opts: ExecOptions): Promise<string | null>;
@@ -773,24 +771,6 @@ function tailscaleEnvironment(file: string, env?: NodeJS.ProcessEnv): NodeJS.Pro
 
 const defaultExecutor: Executor = {
   reportSignal: () => reportSignal(ambientContext()),
-  run(cmd, { timeoutMs, killSignal, cwd, env }) {
-    const opts: Parameters<typeof execSync>[1] = {
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-      maxBuffer: MAX_BUFFER,
-    };
-    const timeout = budgetMs(timeoutMs);
-    if (timeout !== undefined) opts.timeout = timeout;
-    if (killSignal) opts.killSignal = killSignal;
-    const childCwd = cwd ?? ambientContext()?.cwd;
-    if (childCwd) opts.cwd = childCwd;
-    if (env || ambientContext()) opts.env = { ...ambientEnv(), ...env };
-    try {
-      return String(execSync(cmd, opts)).trim();
-    } catch (error) {
-      throw nameTimeout(error, cmd, timeoutMs);
-    }
-  },
   // spawnSync through cross-spawn rather than execFileSync: on Windows Node
   // refuses .cmd/.bat files and shebang scripts without a shell, and every
   // package bin (eas, agent-device) is one of those. The throw matches
@@ -1075,14 +1055,6 @@ const defaultExecutor: Executor = {
       });
     });
   },
-  runQuiet(cmd, opts) {
-    budgetMs(opts.timeoutMs);
-    try {
-      return this.run(cmd, opts);
-    } catch {
-      return null;
-    }
-  },
   runFileQuiet(file, args, opts) {
     budgetMs(opts.timeoutMs);
     try {
@@ -1152,9 +1124,6 @@ const defaultExecutor: Executor = {
   },
 };
 
-/** The program a call runs, without its arguments: those can carry tokens. */
-const programOf = (command: string): string => basename(command.trim().split(/\s+/)[0] ?? '');
-
 function outcomeOf(error: unknown): Record<string, unknown> {
   const { status, signal, code } = (error ?? {}) as { status?: number | null; signal?: string | null; code?: string };
   return {
@@ -1182,13 +1151,6 @@ function fileSpan(file: string, args: readonly string[] | undefined, opts: ExecO
       argv: [file, ...argv],
       ...(opts.cwd ? { cwd: opts.cwd } : {}),
     },
-  };
-}
-
-function commandSpan(cmd: string, opts: ExecOptions): ChildSpan {
-  return {
-    name: programOf(cmd.replace(/^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/, '')).replace(/["']/g, ''),
-    args: { command: redactCommandLine(cmd, opts.redact), ...(opts.cwd ? { cwd: opts.cwd } : {}) },
   };
 }
 
@@ -1227,11 +1189,6 @@ function timedSync<A extends unknown[]>(
 
 const debugExecutor: Executor = {
   ...defaultExecutor,
-  run: timedSync(
-    (cmd: string, opts: ExecOptions) => defaultExecutor.run(cmd, opts),
-    programOf,
-    (cmd, opts) => commandSpan(cmd, opts),
-  ),
   runFile: timedSync(
     (file: string, args: string[], opts: ExecOptions) => defaultExecutor.runFile(file, args, opts),
     (file) => basename(file),
