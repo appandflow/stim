@@ -83,10 +83,6 @@ beforeEach(() => {
       if (args.join(' ').includes('simctl list devices --json')) return listJson;
       return '';
     },
-    runQuiet(cmd) {
-      if (cmd.includes('simctl list devices --json')) return listJson;
-      return null;
-    },
     runFileQuiet: () => null,
     spawn() {
       throw new Error('spawn should not be called from status');
@@ -426,9 +422,6 @@ test('status reports simctl as unreadable instead of warning that every sim is g
       if (args.join(' ').includes('simctl list devices --json')) throw new Error('xcrun: simctl not found');
       return '';
     },
-    runQuiet() {
-      return null;
-    },
     runFileQuiet: () => null,
     spawn() {
       throw new Error('spawn should not be called from status');
@@ -467,7 +460,6 @@ test('status off macOS never runs simctl and reports no simctl problem', async (
       record(args);
       return '';
     },
-    runQuiet: () => null,
     runFileQuiet: (_file, args = []) => {
       record(args);
       return null;
@@ -505,7 +497,6 @@ test.skipIf(process.platform !== 'darwin')(
           if (args.join(' ').includes('simctl list devices --json')) throw failure;
           return '';
         },
-        runQuiet: () => null,
         runFileQuiet: () => null,
         spawn() {
           throw new Error('spawn should not be called from status');
@@ -670,7 +661,6 @@ function setBootedSims(ps: string | null, calls: string[] = [], state = 'Booted'
       }
       return args.join(' ').includes('simctl list devices --json') ? listJson : '';
     },
-    runQuiet: (cmd) => (cmd.includes('simctl list devices --json') ? listJson : null),
     runFileQuiet: (file) => {
       calls.push(file.includes('stim-footprint-') ? 'stim-footprint' : file);
       if (file === 'ps') return ps;
@@ -812,14 +802,12 @@ test('status reports a supervisor whose port answers as this project as healthy'
   try {
     const listenerPid = 999999901;
     setExecutor({
-      run: () => '',
       async runFileAsync(file, args = []) {
         const cmd = [file, ...args].join(' ');
         if (cmd.includes(`-iTCP:${port} `)) return `p${listenerPid}\nf12\nn127.0.0.1:${port}`;
         if (cmd.includes(`-p ${listenerPid} -d cwd -Fn`)) return `p${listenerPid}\nfcwd\nn${root}`;
         throw new Error(`unexpected ${cmd}`);
       },
-      runQuiet: () => null,
       runFileQuiet: () => null,
       spawn() {
         throw new Error('spawn should not be called from status');
@@ -1326,10 +1314,6 @@ function dfOutput({ totalKb, availableKb }: { totalKb: number; availableKb: numb
 function dfExecutor(byVolume: Record<string, string>) {
   const asked: string[] = [];
   setExecutor({
-    run() {
-      return '';
-    },
-    runQuiet: () => null,
     runFileQuiet(file: string, args: string[]) {
       if (file !== 'df' || args.length !== 2 || args[0] !== '-k') return null;
       const vol = args[1];
@@ -1448,7 +1432,8 @@ test.each(['moved', 'absent', 'launched', 'missing', 'unavailable'] as const)(
     const before = loadConfig();
     const commands: string[] = [];
     setExecutor({
-      run(cmd, options) {
+      runFile(file, args = [], options) {
+        const cmd = [file, ...args].join(' ');
         commands.push(cmd);
         if (cmd.includes('simctl list')) return '{"devices":{}}';
         if (cmd.includes('-list-avds')) {
@@ -1462,13 +1447,6 @@ test.each(['moved', 'absent', 'launched', 'missing', 'unavailable'] as const)(
             ? 'List of devices attached\nemulator-5556\tdevice\n'
             : 'List of devices attached\n';
         return '';
-      },
-      runFile(file, args = [], options) {
-        return this.run!([file, ...args].join(' '), options);
-      },
-      runQuiet(cmd) {
-        commands.push(cmd);
-        return null;
       },
       runFileQuiet(file: string, args: string[] = []) {
         commands.push([file, ...args].join(' '));
@@ -1623,7 +1601,6 @@ test('status lists worktrees with no environment for every registered repository
         return Promise.resolve(args.join(' ').includes('simctl list devices --json') ? bootedSims : '');
       },
       runFile: real(''),
-      runQuiet: () => null,
       runFileQuiet: (file: string, args: string[], opts: ExecOptions) =>
         file === 'git' ? realExecutor.runFileQuiet(file, args, opts) : null,
       spawn() {

@@ -117,7 +117,8 @@ description, each with the same port check.
   disconnects. If the channel closes before the accept, the helper stops its
   child.
 - Output: the helper truncates `metro.stdout.log` and `metro.stderr.log` when it
-  starts and appends raw chunks to them; `start` quotes the stderr tail. It turns
+  starts, appends raw chunks to them, and rotates each at `LOG_ROTATE_BYTES`
+  into its `.1` file through `rotateLog`; `start` quotes the stderr tail. It turns
   lines into `metro.ndjson` records with `outputRecord(mode)`, Re.Pack's parser
   included. It also writes the Expo tunnel URL, once, into workspace state while
   the recorded supervisor token is its dev server's, and tries again every
@@ -131,8 +132,9 @@ description, each with the same port check.
   the file for each record and never rotates: stimd's writer for a helper's
   workspace, the one-record writers of idle stop, idle device shutdown and
   `stop`'s vanished line, and the injected Metro writers (`appendFileSync`). `gc`
-  trims the log only while no dev server runs. No one rotates the raw files;
-  the helper empties them per dev server, as stimd did.
+  trims the log only while no dev server runs. The helper truncates
+  `metro.stdout.log` and `metro.stderr.log` when it starts and rotates each at
+  `LOG_ROTATE_BYTES` into its `.1` file through `rotateLog`.
 - Output limit: the dev server's stdout and stderr are pipes, because the
   helper records lines and the exit together. On macOS a process that writes a
   burst larger than the pipe buffer (64 KB) and then calls `process.exit()` loses

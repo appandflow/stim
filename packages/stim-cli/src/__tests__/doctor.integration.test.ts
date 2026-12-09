@@ -106,7 +106,7 @@ describe('offload-candidate', () => {
   });
 
   test('doctor reads retained placements and treats a failed peer lookup as no candidate', async () => {
-    setExecutor({ runQuiet: () => null, runFileQuiet: () => null });
+    setExecutor({ runFileQuiet: () => null });
     const project = join(testHome, 'app');
     mkdirSync(project);
     writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { 'react-native': '*' } }));
@@ -386,8 +386,6 @@ test('checkMainCheckout runs its expensive probes only when their preconditions 
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-probe-gate-'));
   const calls: string[][] = [];
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
     runFileAsync: async (file: string, args: string[] = []) => {
       if (file === 'git') throw new Error('Not a repository');
@@ -552,7 +550,6 @@ test('Android doctor skips iOS architecture metadata and findings', async () => 
         if (args.some((arg) => arg.endsWith('fingerprint-precompute.mjs'))) return '[]';
         return '';
       },
-      runQuiet: () => null,
     });
     const options = { concurrency: { maxBuilds: 0, maxDevices: 0 }, lookupCcache: () => true };
     const doctor = reactNativeProjectDoctor(project);
@@ -1983,14 +1980,6 @@ test('doctor --platform android does not invoke Xcode tooling', async () => {
   mkdirSync(join(project, 'node_modules'));
   mkdirSync(join(project, 'android'));
   setExecutor({
-    run: (command: string) => {
-      calls.push(command);
-      return '';
-    },
-    runQuiet: (command: string) => {
-      calls.push(command);
-      return null;
-    },
     runFile: (file: string, args: string[]) => {
       calls.push([file, ...args].join(' '));
       if (args.some((arg) => arg.endsWith('fingerprint-precompute.mjs'))) return '[]';
@@ -2033,14 +2022,6 @@ test.each(['win32'] as const)('doctor --platform ios on a %s host runs no Xcode 
   mkdirSync(join(project, 'node_modules'));
   mkdirSync(join(project, 'ios'));
   setExecutor({
-    run: (command: string) => {
-      calls.push(command);
-      return '';
-    },
-    runQuiet: (command: string) => {
-      calls.push(command);
-      return null;
-    },
     runFile: (file: string, args: string[]) => {
       calls.push([file, ...args].join(' '));
       if (args.some((arg) => arg.endsWith('fingerprint-precompute.mjs'))) return '[]';
@@ -2084,8 +2065,6 @@ test('doctor --discovered names what to fix on its first and last lines, around 
   writeFileSync(join(project, 'package-lock.json'), '{}');
   mkdirSync(join(project, 'ios'));
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     runFile: (_file: string, args: string[]) =>
       args.some((arg) => arg.endsWith('fingerprint-precompute.mjs')) ? '[]' : '',
     runFileQuiet: () => null,
@@ -2136,8 +2115,6 @@ test('on win32 doctor flags CR bytes in ios/.xcode.env whatever core.autocrlf sa
   const project = mkdtempSync(join(tmpdir(), 'stim-doctor-xcode-env-crlf-'));
   const gitCalls: string[][] = [];
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     runFile: () => '',
     runFileQuiet: (file: string, args: string[] = []) => {
       if (file === 'git') gitCalls.push([file, ...args]);

@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, openSync, writeSync } from 'node:fs';
+import { closeSync, openSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOG_ROTATE_BYTES } from '@stim-cli/core';
+import { LOG_ROTATE_BYTES, rotateLog, rotatedLogPath } from '@stim-cli/core';
 import { processGroupAlive } from '@stim-cli/core/ownership-claim';
 import { metroExitFile, type MetroExitRecord } from '@stim-cli/core/state';
 import { getExecutor } from '../../exec.ts';
@@ -40,11 +40,20 @@ async function runMetroHelper(argv: readonly string[]): Promise<void> {
     maxBytes: LOG_ROTATE_BYTES,
     fields: digest ? { inj: digest } : {},
   });
+  const rawFiles = {
+    stdout: join(logsDir, 'metro.stdout.log'),
+    stderr: join(logsDir, 'metro.stderr.log'),
+  };
   const raw = { stdout: -1, stderr: -1 };
+  const rawBytes = { stdout: 0, stderr: 0 };
   let child: ChildProcess;
   try {
-    raw.stdout = openSync(join(logsDir, 'metro.stdout.log'), 'w', 0o600);
-    raw.stderr = openSync(join(logsDir, 'metro.stderr.log'), 'w', 0o600);
+    for (const stream of STREAMS) {
+      raw[stream] = openSync(rawFiles[stream], 'w', 0o600);
+      try {
+        unlinkSync(rotatedLogPath(rawFiles[stream]));
+      } catch {}
+    }
     child = getExecutor().spawn(command, args, {
       cwd: root,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -107,7 +116,18 @@ async function runMetroHelper(argv: readonly string[]): Promise<void> {
     for (const stream of STREAMS)
       child[stream]?.on('data', (chunk: string) => {
         try {
-          writeSync(raw[stream], chunk);
+          if (raw[stream] < 0) raw[stream] = openSync(rawFiles[stream], 'a', 0o600);
+          rawBytes[stream] += writeSync(raw[stream], chunk);
+          if (rawBytes[stream] >= LOG_ROTATE_BYTES) {
+            rawBytes[stream] = 0;
+            const fd = raw[stream];
+            raw[stream] = -1;
+            closeSync(fd);
+            try {
+              rotateLog(rawFiles[stream], LOG_ROTATE_BYTES);
+            } catch {}
+            raw[stream] = openSync(rawFiles[stream], 'a', 0o600);
+          }
         } catch {}
       });
     const exited = new Promise<{ code: number | null; signal: string | null; error?: Error } | null>((done) =>
@@ -174,7 +194,7 @@ async function runMetroHelper(argv: readonly string[]): Promise<void> {
     writeExitRecord(metroExitFile(root), exit);
   } finally {
     writer.close();
-    for (const stream of STREAMS) closeSync(raw[stream]);
+    for (const stream of STREAMS) if (raw[stream] >= 0) closeSync(raw[stream]);
     if (process.connected) process.disconnect?.();
   }
 }
