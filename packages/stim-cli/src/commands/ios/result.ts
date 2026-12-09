@@ -17,7 +17,7 @@ import type { WaitedForBuild, RemoteUploadLike, DeviceLike } from './types.ts';
 import type { StimOutput } from '@stim-cli/core';
 import { recordFinishedBuild } from '../../engine/build-progress.ts';
 import type { BuildLedgerExtras } from '../../engine/build-ledger.ts';
-import { buildDiagnostics, type BuildMissReason } from '@stim-cli/core/state';
+import { buildDiagnostics, type BuildMissReason, type LocalAgentDriverId } from '@stim-cli/core/state';
 import { formatDuration, phaseLine, mobileAgentOpenCommand } from '../../command-output.ts';
 import type { RunRecorder } from '../../engine/stats.ts';
 import { type WorkspaceLinks, workspaceLinkLine } from '../../devices/stim-desktop.ts';
@@ -245,6 +245,7 @@ export interface ReportIosResultArgs {
   slot?: string;
   root: string;
   agentDevicePlacement?: { physical: boolean; adapter: unknown; device: { owned?: boolean } | null | undefined };
+  agentDriver?: () => LocalAgentDriverId;
   json: boolean;
   release: boolean;
   runtimeKind?: IosRuntimeKind;
@@ -291,6 +292,7 @@ export function reportIosResult({
   slot,
   root,
   agentDevicePlacement,
+  agentDriver = () => 'agent-device',
   json,
   release,
   runtimeKind = release ? 'embedded-js' : 'metro',
@@ -409,9 +411,23 @@ export function reportIosResult({
     launchState === true && !host && !physical && !adapter && localDevice?.owned && udid
       ? mobileAgentOpenCommand('ios', bundleId, udid, slot)
       : null;
+  const argentLine =
+    (!json || launchState === true) &&
+    !host &&
+    !facts.agent &&
+    !physical &&
+    !adapter &&
+    localDevice?.owned &&
+    udid &&
+    agentDriver() === 'argent'
+      ? phaseLine('argent', `pass udid ${udid} on every Argent call (stim guide agent device)`)
+      : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));
-    if (openCommand) note(phaseLine('agent-device', openCommand));
+    if (launchState === true) {
+      if (argentLine) note(argentLine);
+      else if (openCommand) note(phaseLine('agent-device', openCommand));
+    }
   } else {
     const summary =
       `${launchWarning ? 'WARNING' : 'OK'}: ${bundleId} on ${host ? `${device.deviceName} (iOS ${device.runtime?.replace(/^iOS /, '')}) on ${host.machine}` : deviceLabel(device, udid)}, ` +
@@ -463,10 +479,11 @@ export function reportIosResult({
             ? [phaseLine('agent-device', host.agent.command)]
             : []
           : [
-              phaseLine(
-                'agent-device',
-                facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
-              ),
+              argentLine ??
+                phaseLine(
+                  'agent-device',
+                  facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
+                ),
             ]),
       ].join('\n'),
     );

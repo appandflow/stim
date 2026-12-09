@@ -995,6 +995,68 @@ describe('macOS build placement and promotion', () => {
         cacheSkipped: false,
       });
     });
+
+    test('local stim macos emits the argent note on stderr and keeps --json stdout pure JSON', async () => {
+      const mocked = getExecutor();
+      resetExecutor();
+      const app = await ownedProcess();
+      const supervisor = await ownedProcess();
+      const child = children.at(-1);
+      if (!child) throw new Error('expected spawned helper child');
+      writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.product', 'Sample');
+      writeConfigSetting({ scope: 'workspace', projectPath: root }, 'macos.infoPlist', 'Info.plist');
+      writeConfigSetting({ scope: 'workspace', projectPath: root }, 'agentDriver', 'argent');
+      vi.spyOn(nativeBuild, 'buildMacosBundle').mockImplementation(
+        async ({ bundle: targetBundle, identify, recipe }) => {
+          mkdirSync(workspaceLogsDir(root), { recursive: true });
+          mkdirSync(join(targetBundle, 'Contents', 'MacOS'), { recursive: true });
+          writeFileSync(join(targetBundle, 'Contents', 'MacOS', 'Sample'), 'fixture');
+          return { ...identify(recipe), offloadedTo: null, offloadFallback: null, handoff: null };
+        },
+      );
+      vi.spyOn(stopping, 'stopMacosAppHeld').mockResolvedValue(false);
+      vi.spyOn(stopping, 'stopBundleInstances').mockResolvedValue(false);
+      vi.spyOn(registration, 'waitForMacosRegistration').mockImplementation(
+        async (project, _launchId, _child, _deadline, onRegistered) => {
+          const existing = requiredMacosRecord(project);
+          if (!existing) throw new Error('expected macOS record');
+          const registered = { ...existing, supervisor, app };
+          onRegistered?.(registered);
+          return registered;
+        },
+      );
+      setExecutor({
+        ...mocked,
+        runFileAsync: async (file, args, options) => {
+          if (file === 'lsappinfo') return 'ASN:0x0-0x1:';
+          return mocked.runFileAsync(file, args, options);
+        },
+        spawn: (file, args, options) =>
+          args[0] === spawnEntry('macos-run') ? child : mocked.spawn(file, args, options),
+      });
+      const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const log = vi.spyOn(console, 'log').mockImplementation((line: string) => void stdout.push(String(line)));
+      const err = vi.spyOn(console, 'error').mockImplementation((line: string) => void stderr.push(String(line)));
+      try {
+        await runCli(macosCommand, ['--remote-build', 'local'], { version: '0.0.0' });
+        expect(stdout.join('\n')).toContain('Started Sample');
+        expect(stdout.join('\n')).toContain('AGENT_DEVICE_STATE_DIR=');
+        expect(stderr.join('\n')).toContain('iOS simulators only; macOS apps use agent-device (stim guide macos)');
+
+        stdout.length = 0;
+        stderr.length = 0;
+        await runCli(macosCommand, ['--remote-build', 'local', '--json'], { version: '0.0.0' });
+        expect(stdout).toHaveLength(1);
+        expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ platform: 'macos', product: 'Sample' });
+        expect(stderr.join('\n')).toContain('iOS simulators only; macOS apps use agent-device (stim guide macos)');
+      } finally {
+        cwd.mockRestore();
+        log.mockRestore();
+        err.mockRestore();
+      }
+    });
   });
 
   describe.skipIf(process.platform !== 'darwin')('failed launch registration', () => {

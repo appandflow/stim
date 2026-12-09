@@ -251,6 +251,7 @@ const SHAPE_CASES: Record<string, { valid: unknown; invalid: unknown; expected: 
   'updateCheck.disabled': { valid: true, invalid: 'yes', expected: 'true or false' },
   'web.ignoreCertificateErrors': { valid: true, invalid: 'yes', expected: 'true or false' },
   'web.viewport': { valid: 'phone', invalid: 'tablet', expected: 'one of: desktop, phone' },
+  agentDriver: { valid: 'argent', invalid: 'maestro', expected: 'one of: auto, agent-device, argent' },
   'metro.warmupUrl': { valid: {}, invalid: '/index.bundle', expected: 'an object' },
   'metro.warmupUrl.ios': {
     valid: '/custom.bundle?platform=ios&dev=true',

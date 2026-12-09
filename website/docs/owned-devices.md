@@ -107,6 +107,17 @@ server connected, since its health check counts as use. Once nothing calls it,
 a tool-server Argent started itself exits after 30 minutes; one started with
 `argent server start` and no `--idle-timeout` runs until it stops.
 
+Set `agentDriver` (`auto`, `agent-device`, or `argent`; default `auto`,
+overridden by `STIM_AGENT_DRIVER`) to choose which local automation tool Stim's
+launch output points a coding agent to. With `auto`, Stim selects `argent` when
+Argent is on `PATH` or installed in the project and `agent-device` is not
+installed, and `agent-device` otherwise. Argent applies only to local owned iOS
+simulators; Android emulators, macOS apps, web pages, physical phones and EAS
+simulators keep `agent-device`, and hosted devices keep the host's advertised
+driver.
+
+<StimTabs code="stim settings set agentDriver argent --scope machine" />
+
 ## Memory
 
 A booted iOS simulator uses roughly 1 to 2 GB of RAM and an Android emulator 2

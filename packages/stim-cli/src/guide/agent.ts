@@ -161,7 +161,7 @@ the same command, and follow its printed remedy if waiting times out.
 
   # Edit JavaScript or TypeScript; Fast Refresh applies the change.
   # For UI work, wait for the expected UI and repeat the affected interaction
-  # with stim agent-device, in the existing session if any.
+  # with the printed UI command (in that session if any).
   # Retain proof before cleanup: a screenshot, recording, or relevant runtime output.
 
 ${
@@ -289,9 +289,8 @@ including several of the same model, and reuse the slot name on later runs:
   stim ios --slot tablet --device-type "iPad Pro 13-inch (M5)"
   stim ios --slot hardware --device
 
-Drive a slot's device with stim agent-device --slot <name>. All slots share
-Metro. Use stop --slot <name> for one slot, or plain stop for the whole
-workspace.
+Drive a slot with the printed UI command (--slot <name> or its udid under WITH
+ARGENT). All slots share Metro; stop --slot <name> stops one, stop stops all.
 
 HOSTED IOS AND ANDROID
 
@@ -305,10 +304,10 @@ host admits. Follow the placement reason and the reported device.
 
 DRIVING THE DEVICE
 
-Drive this workspace's iOS or Android device through stim agent-device, never
-agent-device directly. Use the exact command Stim prints after launch. For other
-commands, keep its device selector if the slot also has a leased phone.
-Otherwise Stim selects the workspace device from the platform and slot:
+Use the UI command Stim prints after launch: stim agent-device (never
+agent-device directly), or Argent per WITH ARGENT below. For other commands,
+keep the device selector if the slot also has a leased phone. Otherwise Stim
+selects the workspace device from the platform and slot:
 
   stim agent-device open <bundle id>
   stim agent-device snapshot -i --json
@@ -333,9 +332,11 @@ set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
 
 WITH ARGENT
 
-Only if the user chose Argent, only on this environment's iOS simulator, and
-only with gesture-tap, gesture-swipe, keyboard, button, screenshot, describe
-and ui-tree. Use no other Argent tool: its Metro, debugger, profiler, network,
+When agentDriver resolves to argent (status --json agentDriver.resolved, set
+via agentDriver or STIM_AGENT_DRIVER, or auto when only argent is installed)
+or the user chose Argent: only on this environment's iOS simulator, and only
+with gesture-tap, gesture-swipe, keyboard, button, screenshot, describe and
+ui-tree. Use no other Argent tool: its Metro, debugger, profiler, network,
 flow, boot and stop tools can act on another workspace's app or device. On
 Android, use stim agent-device: an emulator serial can name another host's
 emulator. Pass ios.udid (or that of its slots[]) from stim status --json on

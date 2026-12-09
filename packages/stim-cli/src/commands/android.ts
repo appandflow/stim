@@ -175,6 +175,11 @@ import { finishAndroidRun, androidProcessRuntime, type AndroidRuntimePlan } from
 import { androidDeviceSelectorRefusal, resolveAndroidRunPlan } from './android/plan.ts';
 import { planAndroid } from './android/next-build.ts';
 import { androidImageInstallPolicy, ensureSystemImage } from '../devices/android-image.ts';
+import {
+  agentDriverSetting,
+  localAgentDriverLookups,
+  resolveLocalAgentDriver,
+} from '../devices/local-agent-drivers.ts';
 
 export { androidFacts, lastBuildRecord } from './android/result.ts';
 
@@ -1787,6 +1792,11 @@ export async function runAndroid(options: RunAndroidOptions = {} as RunAndroidOp
         emit,
         recordRun: (outcome) => recordRun({ ...outcome, remoteDevice: Boolean(remoteDevice) }),
         devServer,
+        agentDriver: () =>
+          resolveLocalAgentDriver(
+            agentDriverSetting(settings, context.env),
+            localAgentDriverLookups(context.env, { projectRoot: root }),
+          ),
         enterPhase: progress.step,
         enterActivity: progress.activity,
         rebootDevice: () =>

@@ -1331,6 +1331,11 @@ RULES
               agent-device is installed. Reporting it creates
               no directory; agent-device creates it when used.
   argent      { installed }: whether argent is on PATH, not project-local
+  agentDriver { setting, resolved }: the agentDriver setting and the local
+              driver it names; auto is argent only when argent is installed
+              and agent-device is not. resolved checks stim agent-device's
+              resolver (no PATH fallback) and project-local Argent, whereas
+              agentDevice.installed and argent.installed check PATH.
 
   Each environment carries phase, where the workspace is in its lifecycle:
 

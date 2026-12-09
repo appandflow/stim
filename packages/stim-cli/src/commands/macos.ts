@@ -16,6 +16,11 @@ import {
 import { automaticDevicePlacement, devicePlacementLine } from '../device-host/auto-placement.ts';
 import { connectHost, placeHostedMacos } from '../device-host/hosted-macos.ts';
 import {
+  agentDriverSetting,
+  localAgentDriverLookups,
+  resolveLocalAgentDriver,
+} from '../devices/local-agent-drivers.ts';
+import {
   NO_BUILD_PROGRESS,
   recordBuildPhase,
   recordFinishedBuild,
@@ -189,13 +194,21 @@ export async function runMacos(
               const refusal = operationState(context).refusal;
               if (refusal !== null) throw new Error(refusal);
               launched();
-              if (launch === 'listed')
+              if (launch === 'listed') {
                 note(
                   phaseLine(
                     'agent-device',
                     `AGENT_DEVICE_STATE_DIR=${quotedPath(workspaceAgentDeviceDir(root))} agent-device open ${quotedPath(here.bundleId)} --platform macos --surface app --foreground`,
                   ),
                 );
+                if (
+                  resolveLocalAgentDriver(
+                    agentDriverSetting(settings, context.env),
+                    localAgentDriverLookups(context.env, { projectRoot: root }),
+                  ) === 'argent'
+                )
+                  note(phaseLine('argent', 'iOS simulators only; macOS apps use agent-device (stim guide macos)'));
+              }
               return here;
             } catch (error) {
               await cleanupFailedMacosLaunch(context, root, record, here.supervisor, here.app, error);
