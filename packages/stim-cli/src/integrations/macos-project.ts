@@ -5,6 +5,7 @@ import type { SettingsObject } from '../workspace/settings.ts';
 import type { MacosArtifactCache } from '../macos/artifact-cache.ts';
 
 export interface MacosArtifactRecipe {
+  outputPath?: string;
   /** The bundle's executable name. A recipe whose build decides it sets it in `compile`; read it again after the build. */
   product: string;
   arguments: string[];

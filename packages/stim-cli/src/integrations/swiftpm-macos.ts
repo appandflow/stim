@@ -8,7 +8,7 @@ import { logLines, type NdjsonWriter } from '../ndjson.ts';
 import { macosToolchainAsync } from '../engine/toolchain.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import type { MacosArtifactRecipe, MacosProject } from './macos-project.ts';
-import { type StimContext } from '@stim-cli/core';
+import { configDir, type StimContext } from '@stim-cli/core';
 
 export function swiftpmMacosProject(root: string): MacosProject {
   return {
@@ -29,6 +29,7 @@ export function swiftpmMacosProject(root: string): MacosProject {
       );
       const extras = resolveBundleExtras(root, repository, macos.resources, macos.assetCatalog);
       const recipe: MacosArtifactRecipe = {
+        outputPath: configDir(),
         product,
         arguments: macos.arguments ?? [],
         bundleId,

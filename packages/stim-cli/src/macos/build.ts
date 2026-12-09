@@ -328,9 +328,14 @@ export async function buildMacosBundle({
           waitingFor: (info) => progress.waitingFor(info, 'build-slot'),
         });
         requireLocalBuild(buildMachine);
-        if (record) record.builtOn = 'here';
-        const headroom = createBuildHeadroom({ root, platform: 'macos', context });
+        const headroom = createBuildHeadroom({
+          root,
+          outputPath: recipe.outputPath,
+          platform: 'macos',
+          context,
+        });
         await headroom.begin();
+        if (record) record.builtOn = 'here';
         progress.step('compile');
         let bin: Awaited<ReturnType<typeof recipe.compile>>;
         try {

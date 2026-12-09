@@ -191,6 +191,63 @@ describe.skipIf(process.platform === 'win32')('every stimd exit leaves a record'
     60_000,
   );
 
+  test('the next stim serve starts a working daemon after a net thread crash keeps both claims', async () => {
+    const trigger = join(dir, 'crash-net');
+    const preload = join(dir, 'crash-net.mjs');
+    writeFileSync(trigger, '');
+    writeFileSync(
+      preload,
+      `import { watch } from 'node:fs';
+import { workerData } from 'node:worker_threads';
+if (workerData?.net) watch(${JSON.stringify(trigger)}, { persistent: false }, () => {
+  throw new Error('net thread crashed for the test');
+});
+`,
+    );
+    const serve = (extra: NodeJS.ProcessEnv = {}) => {
+      const child = spawn(process.execPath, [cli, 'serve', '--port', '0', '--loopback-only'], {
+        env: { ...env, TMPDIR: dir, ...extra },
+        stdio: 'ignore',
+      });
+      children.push(child);
+      return child;
+    };
+    const listening = (count: number) =>
+      vi.waitFor(() => expect(logged().filter((entry) => entry.event === 'net_started')).toHaveLength(count), {
+        timeout: 20_000,
+      });
+    const first = serve({ NODE_OPTIONS: `--import=${preload}` });
+    await bound(first);
+    await listening(1);
+    writeFileSync(trigger, 'crash');
+    expect(await exited(first)).toBe(1);
+    expect(logged()).toContainEqual(
+      expect.objectContaining({ event: 'net_failed', msg: 'net thread crashed for the test' }),
+    );
+    const claims = () => ['run/stimd', 'daemon/claim'].map((path) => readClaimSet(join(home, path)));
+    for (const claim of claims()) {
+      expect(claim.dead).toMatchObject([{ owner: { pid: first.pid } }]);
+      expect(claim.unresolved).toEqual([]);
+    }
+
+    const next = serve();
+    await bound(next);
+    await listening(2);
+    const listed = spawnSync(process.execPath, [cli, 'share', 'list', '--json'], {
+      env: { ...env, TMPDIR: dir },
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    if (listed.status !== 0) throw new Error(listed.stderr || String(listed.error ?? listed.status));
+    expect(JSON.parse(listed.stdout)).toEqual({ shares: [] });
+    for (const claim of claims()) {
+      expect(claim.live).toMatchObject([{ owner: { pid: next.pid } }]);
+      expect(claim.dead).toEqual([]);
+    }
+    next.kill('SIGTERM');
+    expect(await exited(next)).toBe(0);
+  }, 60_000);
+
   test('three abnormal exits with a clean exit between them hold stimd, and status shows the hold', async () => {
     const crash = { NODE_OPTIONS: `--import=${join(dir, 'throw.mjs')}` };
     expect(await exited(start(crash))).toBe(1);

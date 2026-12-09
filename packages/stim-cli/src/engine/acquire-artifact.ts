@@ -47,6 +47,7 @@ export interface ArtifactAdapter<Artifact, Preparation, Placement, Failure> {
 
 export interface ArtifactRequest {
   root: string;
+  outputPath?: string;
   /** The run's context; without it the local compile gets no disk headroom check and no size measurement. */
   context?: StimContext;
   logFile: string;
@@ -97,7 +98,7 @@ export async function settleArtifactCleanup(
 
 export async function acquireArtifact<Artifact, Preparation, Placement, Failure>(
   adapter: ArtifactAdapter<Artifact, Preparation, Placement, Failure>,
-  { root, logFile, deps, context }: ArtifactRequest,
+  { root, outputPath, logFile, deps, context }: ArtifactRequest,
 ): Promise<AcquiredArtifact<Artifact, Failure>> {
   const owned = createCleanupScope((error) => adapter.temporaryReleaseFailed(error));
   let closeOffload: (() => void) | null = null;
@@ -150,7 +151,7 @@ export async function acquireArtifact<Artifact, Preparation, Placement, Failure>
     },
   };
 
-  const headroom = context ? createBuildHeadroom({ root, platform: adapter.platform, context }) : null;
+  const headroom = context ? createBuildHeadroom({ root, outputPath, platform: adapter.platform, context }) : null;
   try {
     const lifecycle = adapter.lifecycle(run);
     const artifact = await runArtifactLifecycle({

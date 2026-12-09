@@ -1155,7 +1155,7 @@ export async function fingerprint(
     operation,
     root,
     () => fingerprintOwned(root, target, { ...opts, operation, signal }),
-    signal,
+    { signal, recordChildren: true },
   );
 }
 

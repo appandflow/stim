@@ -37,6 +37,7 @@ import {
   tryAcquireClaim,
 } from '../ownership-claim.ts';
 import {
+  IMPOSSIBLE_PID,
   earlierBootClaimOwner,
   goneClaimOwner,
   liveClaimOwner,
@@ -215,6 +216,25 @@ describe('refusing instead of guessing', () => {
       expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toContain('container.claim');
     },
   );
+
+  test.skipIf(process.platform !== 'linux')('a child list from another PID namespace of this boot refuses', () => {
+    const path = plantClaim(root, 'exclusive', otherPidNamespaceClaimOwner(), {
+      claimId: 'container',
+      child: { record: null, records: [otherPidNamespaceClaimOwner(IMPOSSIBLE_PID + 1)] },
+    });
+    expect(refusal(() => tryAcquireClaim({ root, mode: 'exclusive' })).claimPath).toBe(path);
+    expect(existsSync(path)).toBe(true);
+  });
+
+  test.skipIf(!bootIdReadable)('a child list is reaped after a confirmed reboot', () => {
+    plantClaim(root, 'exclusive', earlierBootClaimOwner(), {
+      claimId: 'rebooted-list',
+      child: { record: null, records: [] },
+    });
+    const got = tryAcquireClaim({ root, mode: 'exclusive' });
+    expect(got.acquired).toBeTruthy();
+    expect(got.reaped.map((holder) => holder.claimId)).toEqual(['rebooted-list']);
+  });
 
   test.skipIf(!bootIdReadable)('an earlier boot does not release a child marker that is not an explicit null', () => {
     plantClaim(root, 'exclusive', earlierBootClaimOwner(), { claimId: 'garbled', child: { record: { pid: 1 } } });

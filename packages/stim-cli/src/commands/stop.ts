@@ -24,7 +24,7 @@ import {
   requestNativeRunCancel,
   type StopHolderAction,
 } from '../engine/native-run.ts';
-import { isClaimRefusal, type ClaimHolder } from '../ownership-claim.ts';
+import { claimChildLiveness, isClaimRefusal, type ClaimHolder } from '../ownership-claim.ts';
 import { workspaceDir } from '../workspace/paths.ts';
 import {
   deviceSlotPlatforms,
@@ -1585,11 +1585,17 @@ class StopBlocked extends Error {
 class LeaveBuildRunning extends Error {}
 
 function ownerGoneRefusal(holder: ClaimHolder, at: number): StopBlocked {
-  const child = holder.child ? ` (pid ${holder.child.pid})` : '';
+  let work = holder.child ? `build tool (pid ${holder.child.pid})` : 'build tool';
+  if (holder.childGroups) {
+    const groups = holder.childGroups.filter((child) => claimChildLiveness(child) === 'live').map(({ pid }) => pid);
+    work = groups.length
+      ? `fingerprint process ${groups.length === 1 ? 'group' : 'groups'} ${groups.join(', ')}`
+      : 'recorded fingerprint process groups';
+  }
   return new StopBlocked({
     code: 'STIM_STOP_BLOCKED',
-    message: `${describeNativeRunHolder(holder, at)} holds this workspace's native-run claim at ${holder.path}, but pid ${holder.owner.pid} is no longer that run; the build tool it started${child} still holds the claim. Stim signals only a claim owner whose identity it can prove.`,
-    remedy: `Wait for the build tool${child} to exit, or end it yourself, then run \`stim stop\` again.`,
+    message: `${describeNativeRunHolder(holder, at)} took this workspace's native-run claim at ${holder.path}, but pid ${holder.owner.pid} is no longer that run; the claim is still held by the ${work}. Stim signals only a claim owner whose identity it can prove.`,
+    remedy: `Wait for the ${work} to exit, or stop the work yourself, then run \`stim stop\` again.`,
   });
 }
 

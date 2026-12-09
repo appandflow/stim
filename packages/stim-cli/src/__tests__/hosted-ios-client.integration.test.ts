@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { automaticDevicePlacement } from '../device-host/auto-placement.ts';
 import { withAmbientContext } from '@stim-cli/core';
 import { testContext } from './_context.ts';
@@ -115,6 +116,7 @@ let logRecords: Record<string, unknown>[];
 let retained: Map<string, Buffer> | null;
 
 beforeEach(async () => {
+  mockFixedAgentDeviceMissing();
   home = mkdtempSync(join(tmpdir(), 'stim-ios-host-'));
   process.env.STIM_HOME = home;
   root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-host-app-')));

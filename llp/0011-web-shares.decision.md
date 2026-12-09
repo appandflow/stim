@@ -137,6 +137,10 @@ never logged or written to disk.
 
 A single link can admit observers and controllers. The server checks the session’s permission for every input so viewer-side behavior cannot grant control. [View-only access and presence](https://github.com/appandflow/stim/pull/4909).
 
+An unexpected WebSocket message failure disconnects only that viewer and logs no
+message contents. A failed viewer setup releases its viewer slot when the socket
+closes, so another viewer can connect. [Issue #7167](https://github.com/appandflow/stim/issues/7167).
+
 A share link writes the device clipboard and never reads it. The server answers a viewer's `clipboard-get` with the `clipboard-read-refused` code before it starts control or reaches the device, and the page offers no copy from the device. A simulator or emulator may sync its clipboard with the host Mac, so a read would hand a link holder what the host user copied. Paired clients (Desktop, the phone app, `device-host`) keep `input.clipboard.get`. [Share clipboard reads](https://github.com/appandflow/stim/issues/6572).
 
 Maintainer decision: "for share links lets make only sending to pasteboard not reading, but onlu for share ljnks", 2026-11-27.
@@ -191,6 +195,17 @@ A chosen slug is public enough to guess, so it needs a password. The share trans
 
 Maintainer decision: "Lets remove and keep stats panel", 2026-11-05.
 [Issue #5250](https://github.com/appandflow/stim/issues/5250).
+
+## Limit password failures per client
+
+Fresh logins and session upgrades share a limit of 10 wrong passwords per
+client in a rolling 10-minute window. The loopback listener uses the last
+`X-Forwarded-For` entry, which the trusted proxy sets or appends, so earlier
+client-supplied entries cannot change the key. Requests without the header
+share the `local` key. A share-wide ceiling of 200 failures in the same window
+keeps guessing bounded across client addresses, but still blocks all new
+logins and upgrades once reached, until failures age out.
+[Issue #7139](https://github.com/appandflow/stim/issues/7139).
 
 ## Code
 

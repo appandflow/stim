@@ -158,9 +158,9 @@ Free disk on any volume Stim writes to sets the level:
 | critical | the critical level, or the hard floor | `disk.criticalFreeGb` | 20 GB   |
 | refuse   | the hard floor, after the ladder ran  | `disk.hardFloorGb`    | 5 GB    |
 
-Only the hard floor refuses a command (`start`, `ios` and `android` with
-`STIM_LOW_DISK`). High and critical only reclaim, so their levels can be high
-without stopping anyone's work.
+Of these levels, only the hard floor refuses a command (`start`, `ios` and
+`android` with `STIM_LOW_DISK`). High and critical only reclaim. The separate
+build headroom check can refuse a local native compile (LLP 0006).
 
 Reason: a cold Xcode build can take a disk from 15 GB to 7.3 GB free in three
 minutes, so a critical level of a few GB is reached only after the disk is
@@ -603,8 +603,8 @@ The hard-floor gate asks for the existing requested daemon tick, whose disk
 pass has the hard-floor rank. An unavailable daemon runs no inline ladder;
 the gate remeasures and retains its existing `STIM_LOW_DISK` refusal when
 still below the floor. Off mode skips that cleanup and report mode deletes
-nothing, as before. The build's headroom run remains on its own high-rank
-queue turn (LLP 0006), never a new refusal.
+nothing, as before. Build headroom uses its own high-rank queue turn and can
+refuse on a measured shortfall after the turn (LLP 0006).
 
 This removes the last command-side fallback without adding a cross-build
 compatibility claim. Normal installed clients route to the selected engine;

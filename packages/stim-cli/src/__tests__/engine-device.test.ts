@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import * as hostMemory from '../host-memory.ts';
 import { deviceSlotPlatforms } from '../devices/device-slots.ts';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,6 +53,7 @@ let savedSdkRoot: string | undefined;
 let savedDisplay: string | undefined;
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
   for (const name of [

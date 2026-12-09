@@ -22,7 +22,7 @@ import { rm, rmdir } from 'fs/promises';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { plural, quotedPath } from '../command-output.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { probeSigningIdentities } from '../engine/ios-signing.ts';
 import type { SigningIdentity } from '../engine/ios-profile.ts';
 import { gitQuietAsync } from '../workspace/git.ts';
@@ -1282,7 +1282,7 @@ export async function reactNativeDoctorFindings({
   const agentDeviceOnPath = remoteBackends.length
     ? lookupAgentDevice
       ? lookupAgentDevice()
-      : agentDeviceIsOnPath()
+      : agentDeviceIsInstalled(remoteEnv)
     : false;
   const easCliResolvable = remoteBackends.includes('eas')
     ? lookupEasCli
@@ -1564,9 +1564,9 @@ function checkReadinessMarkers(projectRoot: string): Finding | null {
   };
 }
 
-function agentDeviceIsOnPath(): boolean {
+function agentDeviceIsInstalled(env: NodeJS.ProcessEnv): boolean {
   try {
-    return Boolean(getExecutor().findExecutable('agent-device'));
+    return findAgentDevice(env) !== null;
   } catch {
     return true;
   }

@@ -58,7 +58,8 @@ import { readWebRecord, webLogFile } from '../web/state.ts';
 import { endRecordedSession } from '../engine/device-remote.ts';
 import { releaseWorkspaceLeases, type ReleasedLease } from '../engine/device-lease.ts';
 import { removePhoneReverses } from './phone-reverses.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
+import { AGENT_DEVICE_RETIRE_MS } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { agentDeviceDaemon } from './activity.ts';
@@ -159,7 +160,6 @@ async function reapCollectors(
   return { skippedDevices, failedDevices };
 }
 
-// eas simulator:stop needs a project cwd, so end the session before removing the worktree.
 async function reclaimRemoteSession(
   root: string,
   { stopSession = defaultStopSession, operation }: { stopSession?: StopSession; operation?: StimContext } = {},
@@ -195,7 +195,7 @@ async function reclaimRemoteSession(
       name: `remote session ${sessionId}`,
       reason:
         `${result.reason ?? 'stop failed'} -- it keeps billing until its max duration. ` +
-        `Stop it by hand from any directory of this project: eas simulator:stop --id ${sessionId}`,
+        `Stop it by hand from any directory with a package.json: eas simulator:stop --id ${sessionId}`,
     },
   };
 }
@@ -489,14 +489,8 @@ async function removeWorkspaceOutput(
     if (agentDeviceDaemon(stateDir) === 'none') continue;
     const exec = getExecutor();
     try {
-      const { AGENT_DEVICE_RETIRE_MS, resolveAgentDevice } =
-        await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
-      let invocation: { command: string; args: string[] } = { command: 'agent-device', args: [] };
-      try {
-        invocation = resolveAgentDevice(process.env);
-      } catch {
-        if (!exec.findExecutable('agent-device')) throw new Error('agent-device is not on PATH');
-      }
+      const invocation = findAgentDevice(operation?.env);
+      if (!invocation) throw new Error('agent-device is not installed');
       const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
       await runOperationFile(operation, exec, invocation.command, args, {
         cwd: operation?.cwd,

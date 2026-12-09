@@ -23,6 +23,7 @@ import type { FingerprintCheck } from '../../fingerprint/operation.ts';
 import { skippedMissReason } from '../../cache/miss-reason.ts';
 import { buildPlacementRecord, type PlacementCandidate } from '../../placement-log.ts';
 import { formatDuration, phaseLine, shortHash, stepTimer } from '../../command-output.ts';
+import { BuildHeadroomRefusal } from '../../engine/build-headroom-run.ts';
 import type { acquireBuildLock, releaseBuildLock, waitForBuild as waitForOtherBuild } from '../../engine/build-lock.ts';
 import { BuildSlotCapacityError, type acquireBuildSlot, type releaseBuildSlot } from '../../engine/build-slots.ts';
 import {
@@ -1057,7 +1058,7 @@ export async function acquireAndroidArtifact(
         );
       },
       refuse: (error) => {
-        if (error instanceof OffloadRefusal) {
+        if (error instanceof OffloadRefusal || error instanceof BuildHeadroomRefusal) {
           const { code, message, remedy } = error;
           return fail(code, message, remedy, { lastBuildStatus: true });
         }

@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { configDir } from '@stim-cli/core';
 import chalk from 'chalk';
 import { processContext } from '../cli-operation.ts';
 import {
@@ -343,6 +344,7 @@ function reactNativeIosArtifact(
     return installableCachedApp(artifactPath);
   };
   return {
+    outputPath: configDir(),
     runsProjectNode: true,
     async identity() {
       try {

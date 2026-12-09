@@ -21,7 +21,7 @@ export async function withFingerprintOwnership<T>(
   context: StimContext,
   root: string,
   work: (claims: ReturnType<typeof fenceDeclaredSpawns>['claims']) => Promise<T>,
-  signal: AbortSignal = context.signal,
+  { signal = context.signal, recordChildren = false }: { signal?: AbortSignal; recordChildren?: boolean } = {},
 ): Promise<T> {
   const engine = ownStoreEngine();
   const engineRoot = engine && buildClaimRoot(engine.root, engine.build);
@@ -74,7 +74,7 @@ export async function withFingerprintOwnership<T>(
   let outcome: { value: T } | { error: unknown };
   try {
     signal.throwIfAborted();
-    outcome = { value: await withWorkspaceOwnership(context, root, work, signal) };
+    outcome = { value: await withWorkspaceOwnership(context, root, work, signal, recordChildren) };
   } catch (error) {
     outcome = { error };
   }
@@ -89,6 +89,7 @@ async function withWorkspaceOwnership<T>(
   root: string,
   work: (claims: ReturnType<typeof fenceDeclaredSpawns>['claims']) => Promise<T>,
   signal: AbortSignal,
+  recordChildren: boolean,
 ): Promise<T> {
   const workspace = join(context.home, 'workspaces', workspaceName(root));
   const nativeRoot = workspaceProcessLockPath(workspace, NATIVE_RUN_LOCK, true);
@@ -98,7 +99,7 @@ async function withWorkspaceOwnership<T>(
     // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- a first signal waits for the fence to close
     state.fingerprintFences++;
     try {
-      const fence = fenceDeclaredSpawns(context);
+      const fence = fenceDeclaredSpawns(context, { recordChildren: recordChildren && process.platform !== 'win32' });
       let failure: unknown;
       try {
         return await work(fence.claims);

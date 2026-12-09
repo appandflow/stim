@@ -84,6 +84,7 @@ export interface StartedShare extends ShareRow {
 export interface ShareLimits {
   maxViewers: number;
   maxFailures: number;
+  maxShareFailures: number;
   /** New view sessions one share admits per `failureWindowMs`. */
   maxViewLogins: number;
   failureWindowMs: number;
@@ -97,6 +98,7 @@ export interface ShareLimits {
 const SHARE_LIMITS: ShareLimits = {
   maxViewers: 5,
   maxFailures: 10,
+  maxShareFailures: 200,
   maxViewLogins: 30,
   failureWindowMs: 10 * 60_000,
   statusWaitMs: 20_000,
@@ -301,6 +303,12 @@ function cookieOf(request: IncomingMessage): string | null {
   return null;
 }
 
+function loginClient(request: IncomingMessage): string {
+  const forwarded = request.headers['x-forwarded-for'];
+  const chain = Array.isArray(forwarded) ? forwarded.at(-1) : forwarded;
+  return chain?.split(',').at(-1)?.trim() || 'local';
+}
+
 /** A signed-in browser, known by its cookie: the access its password gave and the name it chose. */
 interface Login {
   access: ShareAccess;
@@ -365,7 +373,7 @@ interface Share {
   failingOn: string | null;
   retry: NodeJS.Timeout | null;
   sessions: Map<string, Login>;
-  failures: number[];
+  failures: { client: string; at: number }[];
   /** When each recent new view session was admitted. */
   viewLogins: number[];
   viewers: Set<Viewer>;
@@ -1281,8 +1289,12 @@ export class ShareHub {
       });
       response.end();
     };
-    share.failures = share.failures.filter((at) => now - at < this.limits.failureWindowMs);
-    if (share.failures.length >= this.limits.maxFailures) {
+    const client = loginClient(request);
+    share.failures = share.failures.filter(({ at }) => now - at < this.limits.failureWindowMs);
+    if (
+      share.failures.length >= this.limits.maxShareFailures ||
+      share.failures.filter((failure) => failure.client === client).length >= this.limits.maxFailures
+    ) {
       return existing
         ? back('?upgrade=limited')
         : this.respond(response, 429, loginPage('Too many wrong access codes. Try again later.', share.app));
@@ -1290,7 +1302,7 @@ export class ShareHub {
     const form = new URLSearchParams(body);
     const matched = accessFor(form.get('access') ?? form.get('password') ?? '', share.passwordDigest, share.viewDigest);
     if (!matched) {
-      share.failures.push(now);
+      share.failures.push({ client, at: now });
       return existing
         ? back('?upgrade=wrong')
         : this.respond(response, 401, loginPage('Wrong access code.', share.app));
@@ -1381,18 +1393,6 @@ export class ShareHub {
         stale.socket.terminate();
       }
     }
-    this.attach(share, viewer);
-    const json = (message: Record<string, unknown>) => {
-      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
-    };
-    json({ type: 'hello', expiresAt: new Date(share.expiresAt).toISOString(), title: this.titleOf(share) });
-    if (share.state === 'waiting') json({ type: 'stopped', message: VIEWER_TEXT.stopped });
-    this.identify(share, viewer);
-    share.viewers.add(viewer);
-    this.introduce(share, viewer);
-    this.sendDeviceKeyboard(share, viewer, false);
-    this.present(share, viewer);
-    this.warmControl(share, viewer);
     let alive = true;
     socket.on('pong', () => {
       alive = true;
@@ -1405,20 +1405,16 @@ export class ShareHub {
     ping.unref?.();
     socket.on('message', (data, binary) => {
       if (binary) return;
-      const text = data.toString();
-      if (text === KEYFRAME_REQUEST) {
-        if (!video || !take(viewer.inputs, 1, this.limits.inputPerSecond, this.limits.inputPerSecond)) return;
-        viewer.gate?.reset();
-        share.source?.keyframe();
-        return;
-      }
-      void this.message(share, viewer, text);
+      void this.message(share, viewer, data.toString()).catch(() => {
+        console.error(`stim-server: web share ${share.id} message failed`);
+        socket.terminate();
+      });
     });
     socket.on('close', () => {
       clearInterval(ping);
-      viewer.detach?.();
       share.viewers.delete(viewer);
       if (share.viewers.size === 0) share.failingSince = null;
+      viewer.detach?.();
       if (share.controlSession) share.source?.release?.(share.owner, share.controlSession, viewer.who);
       share.source?.presence?.leave(viewer.who.id);
       if (share.viewers.size === 0 && share.controlSession) {
@@ -1428,6 +1424,18 @@ export class ShareHub {
       }
     });
     socket.on('error', () => socket.terminate());
+    this.attach(share, viewer);
+    const json = (message: Record<string, unknown>) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+    };
+    json({ type: 'hello', expiresAt: new Date(share.expiresAt).toISOString(), title: this.titleOf(share) });
+    if (share.state === 'waiting') json({ type: 'stopped', message: VIEWER_TEXT.stopped });
+    this.identify(share, viewer);
+    share.viewers.add(viewer);
+    this.introduce(share, viewer);
+    this.sendDeviceKeyboard(share, viewer, false);
+    this.present(share, viewer);
+    this.warmControl(share, viewer);
   }
 
   /**
@@ -1503,7 +1511,6 @@ export class ShareHub {
         viewer.video ? VIDEO_HINT : VIEW_HINT,
       );
     const unsubscribe = subscribe();
-    if (viewer.video) source.keyframe();
     viewer.gate = gate;
     viewer.detach = () => {
       if (stopped) return;
@@ -1516,6 +1523,7 @@ export class ShareHub {
       viewer.detach = null;
       viewer.gate = null;
     };
+    if (viewer.video) source.keyframe();
   }
 
   /** Puts the viewer on the source's roster, and shows it who else touches the device. */
@@ -1569,6 +1577,12 @@ export class ShareHub {
   }
 
   private async message(share: Share, viewer: Viewer, raw: string): Promise<void> {
+    if (raw === KEYFRAME_REQUEST) {
+      if (!viewer.video || !take(viewer.inputs, 1, this.limits.inputPerSecond, this.limits.inputPerSecond)) return;
+      viewer.gate?.reset();
+      share.source?.keyframe();
+      return;
+    }
     let message: unknown;
     try {
       message = JSON.parse(raw);

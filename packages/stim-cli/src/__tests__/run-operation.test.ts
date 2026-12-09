@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runOperation, type ApiOperation } from '../run-operation.ts';
 import { processOperation } from '../cli-operation.ts';
+import { withFingerprintOwnership } from '../engine/fingerprint-ownership.ts';
+import { requestNativeRunCancel, withNativeBuildRun } from '../engine/native-run.ts';
 import { operationState, withDrainingCancellation } from '../engine/operation-state.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -65,6 +67,33 @@ it.each([false, true])('SIGTERM drains pending work only with the start opt-in %
     exit.mockRestore();
   }
 });
+
+it.each([false, true])(
+  'a pending stop protects only one SIGINT inside a fingerprint fence (stop first: %s)',
+  async (stopFirst) => {
+    const operation = processOperation(dir);
+    const exit = vi.spyOn(process, 'exit').mockImplementation(asProcessExit(() => {}));
+    try {
+      await withNativeBuildRun(
+        operation.context,
+        dir,
+        { command: 'ios' },
+        (claim) =>
+          withFingerprintOwnership(operation.context, dir, async () => {
+            if (!stopFirst) operation.cancel('SIGINT');
+            requestNativeRunCancel(dir, claim.claimId);
+            operation.cancel('SIGINT');
+            expect(exit).not.toHaveBeenCalled();
+            operation.cancel('SIGINT');
+            expect(exit).toHaveBeenCalledExactlyOnceWith(130);
+          }),
+        { write: () => {} },
+      );
+    } finally {
+      exit.mockRestore();
+    }
+  },
+);
 
 it.runIf(process.platform !== 'win32')('a hangup runs the exit cleanups, then ends the process with SIGHUP', () => {
   const operation = processOperation(dir);
