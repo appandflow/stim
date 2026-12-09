@@ -174,7 +174,9 @@ export type PhoneEnvironmentState = Omit<
   | 'agents'
   | 'endedAgents'
   | 'logs'
+  | 'agentDriver'
 > & {
+  agentDriver?: { setting: string; resolved: string };
   logs?: { dir?: string; errorsSinceMarker: number } | null;
   phase?: string;
   stage?: PhoneStageFacts;

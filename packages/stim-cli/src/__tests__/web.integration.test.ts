@@ -39,7 +39,8 @@ import * as webObserver from '../stimd/logs/web.ts';
 import * as activity from '../devices/activity.ts';
 import { createOwnedStreams } from '../stimd/logs/owned.ts';
 import { environmentState, withWebFacts } from '../status.ts';
-import { runWeb } from '../commands/web.ts';
+import webCommand, { runWeb } from '../commands/web.ts';
+import { runCli } from '../cli/define-op.ts';
 import { launchOwnedBrowser } from '../web/runtime.ts';
 import { chromeArgs, findChrome } from '../web/chrome.ts';
 import { consoleRecord, exceptionRecord, logEntryRecord, networkFailureRecord } from '../web/events.ts';
@@ -1649,6 +1650,60 @@ describe.skipIf(process.platform === 'win32')('selected configured-URL runtime',
     expect(spawnBrowser).not.toHaveBeenCalled();
     expect(getProject(root)?.metroPort).toBe(null);
     expect(readWebRecord(root)).toMatchObject({ url, pid: owned.pid, chromeProcess: owned.chromeProcess });
+  });
+
+  test('emits an argent note on verified live pages without polluting --json stdout', async () => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'web-argent' }));
+    const owned = { ...(await ownedBrowser()), targetId: 'owned-page' };
+    writeWebRecord(root, owned);
+    const url = 'http://localhost:8901/argent-web/';
+    upsertProject(root, { settings: { agentDriver: 'argent', web: { url } } });
+    vi.spyOn(chromeLookup, 'findChrome').mockReturnValue(owned.chrome);
+    setExecutor(makeExecutor());
+    vi.spyOn(browserCdp, 'connectOwnedBrowser').mockResolvedValue({
+      async send(method) {
+        if (method === 'Target.getTargetInfo') return { targetInfo: { url: owned.url } };
+        if (method === 'Target.attachToTarget') return { sessionId: 'owned-session' };
+        if (method === 'Page.navigate') {
+          const writer = createNdjsonWriter(webLogFile(root));
+          writer.write({ event: 'web_document_response', status: 200 });
+          writer.write({ event: 'web_page_loaded' });
+          writer.close();
+        }
+        return {};
+      },
+      onEvent: () => {},
+      onClose: () => {},
+      close: () => {},
+    });
+
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(root);
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => void stdout.push(String(line)));
+    const err = vi.spyOn(console, 'error').mockImplementation((line: string) => void stderr.push(String(line)));
+    try {
+      await runCli(webCommand, [], { version: '0.0.0' });
+      expect(stdout.join('\n')).toContain('iOS simulators only; web pages use stim agent-device --platform web');
+
+      stdout.length = 0;
+      stderr.length = 0;
+      await runCli(webCommand, ['--json'], { version: '0.0.0' });
+      expect(stdout).toHaveLength(1);
+      expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ platform: 'web', url, launched: true, running: true });
+      expect(stderr.join('\n')).toContain('iOS simulators only; web pages use stim agent-device --platform web');
+
+      upsertProject(root, { settings: { agentDriver: 'agent-device', web: { url } } });
+      stdout.length = 0;
+      stderr.length = 0;
+      await runCli(webCommand, ['--json'], { version: '0.0.0' });
+      expect(stdout).toHaveLength(1);
+      expect(stderr.join('\n')).not.toContain('iOS simulators only');
+    } finally {
+      cwd.mockRestore();
+      log.mockRestore();
+      err.mockRestore();
+    }
   });
 });
 

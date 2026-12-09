@@ -171,6 +171,10 @@ in the app and point it at an S3-compatible bucket, such as Cloudflare R2:
   need `forcePathStyle: true`.
 - Bucket lifecycle rules own remote retention. Local `gc` never deletes shared
   objects. One entry uploads at most 5 GiB.
+- Build archives are stored as gzip-compressed tarballs under
+  `<prefix>/builds/<platform>/<key>.tgz`. Older entries stored without the
+  `.tgz` extension are still read; older Stim versions sharing the bucket do not
+  see `.tgz` entries and rebuild instead.
 - Machines that share a bucket should use matching native toolchains.
 
 Only complete app artifacts and Metro values are shared, never compiler caches

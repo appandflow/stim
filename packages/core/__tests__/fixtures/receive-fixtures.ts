@@ -50,6 +50,7 @@ export function receiveStatus(captured: StatusPayload): StatusPayload {
         phase: 'live',
         warmStep: 'refresh',
         memorySource: 'footprint',
+        agentDriver: { setting: 'auto', resolved: 'agent-device' },
         stage: {
           kind: 'running',
           since: receivedAt,
@@ -252,6 +253,8 @@ export const statusEnumPaths: string[] = [
     'phase',
     'warmStep',
     'memorySource',
+    'agentDriver.setting',
+    'agentDriver.resolved',
     'stage.kind',
     'stage.platform',
     'stage.closedApps.0.platform',

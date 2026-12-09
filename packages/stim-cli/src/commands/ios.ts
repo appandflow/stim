@@ -71,6 +71,11 @@ import { DEFAULT_METRO_PORT } from '../engine/app-install.ts';
 import { createIosSimSnapshot, simulatorRuntime } from '../devices/ios.ts';
 import { ensureOwnedDevice } from '../engine/device.ts';
 import { parkedMaxSetting, POOL_SETTING_REMEDY } from '../devices/sim-pool.ts';
+import {
+  agentDriverSetting,
+  localAgentDriverLookups,
+  resolveLocalAgentDriver,
+} from '../devices/local-agent-drivers.ts';
 import { REMOTE_SESSION_ERROR, binOnPath } from '../engine/device-remote.ts';
 import {
   iosDeviceBounds,
@@ -1562,6 +1567,11 @@ async function runIos(
           devicePlacement,
           recordRun: (outcome) => recordRun({ ...outcome, remoteDevice: Boolean(remoteDevice) }),
           devServer,
+          agentDriver: () =>
+            resolveLocalAgentDriver(
+              agentDriverSetting(settings, context.env),
+              localAgentDriverLookups(context.env, { projectRoot: root }),
+            ),
           enterPhase: progress.step,
           enterActivity: progress.activity,
         });

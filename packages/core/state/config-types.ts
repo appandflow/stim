@@ -93,6 +93,7 @@ export interface StimConfig {
   tempDir?: unknown;
   iosSimulatorApp?: unknown;
   androidEmulatorApp?: unknown;
+  agentDriver?: unknown;
   optimizations?: unknown;
   concurrency?: {
     maxBuilds?: unknown;

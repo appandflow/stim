@@ -120,6 +120,7 @@ import { hasMetroReverse } from './engine/app-install.ts';
 import {
   addReverseMissingIssue,
   addReversePortMissingIssue,
+  agentDriverState,
   reversePortTargets,
   applyMachineMemory,
   deviceLeaseStates,
@@ -527,7 +528,11 @@ async function readStatusFacts(probes: StatusProbes, gitScope: GitScope, cwd: st
             gitCommonDir: gitCommonDirOnDisk(path),
             repoRoot: state.worktree?.path ?? path,
           };
-          return projectRegistry.detectProject(path, { context, settings: resolveSettings(context) });
+          const settings = resolveSettings(context);
+          return {
+            ...projectRegistry.detectProject(path, { context, settings }),
+            agentDriver: agentDriverState(settings, process.env, path),
+          };
         })(),
         recording: { enabled: workspaceRecordingEnabled(path, proj, cfg, process.env) },
       });

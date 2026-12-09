@@ -17,7 +17,7 @@ import { formatDuration, phaseLine, mobileAgentOpenCommand } from '../../command
 import type { RemoteUploadLike, LaunchResultLike, AndroidRecord, AndroidWriter } from './types.ts';
 import type { RunRecorder } from '../../engine/stats.ts';
 import { type WorkspaceLinks, workspaceLinkLine } from '../../devices/stim-desktop.ts';
-import { buildDiagnostics, type BuildMissReason } from '@stim-cli/core/state';
+import { buildDiagnostics, type BuildMissReason, type LocalAgentDriverId } from '@stim-cli/core/state';
 import { recordFinishedBuild } from '../../engine/build-progress.ts';
 import type { BuildLedgerExtras } from '../../engine/build-ledger.ts';
 
@@ -240,6 +240,7 @@ export interface ReportAndroidResultArgs {
   host?: import('@stim-cli/core/state').HostedAndroidStatus;
   root: string;
   agentDevicePlacement?: { physical: boolean; adapter: unknown; device: { owned?: boolean } | null | undefined };
+  agentDriver?: () => LocalAgentDriverId;
   slot?: string;
   lease?: { kind: string; expiresAt: string } | null;
   json: boolean;
@@ -275,6 +276,7 @@ export function reportAndroidResult({
   host,
   root,
   agentDevicePlacement,
+  agentDriver = () => 'agent-device',
   slot,
   json,
   useBuildCache,
@@ -355,9 +357,21 @@ export function reportAndroidResult({
     launchState === true && !host && !physical && !adapter && localDevice?.owned && serial
       ? mobileAgentOpenCommand('android', androidPackage, serial, slot)
       : null;
+  const argentNotice =
+    (!json || launchState === true) &&
+    !host &&
+    !facts.agent &&
+    !physical &&
+    !adapter &&
+    localDevice?.owned &&
+    serial &&
+    agentDriver() === 'argent'
+      ? phaseLine('argent', 'iOS simulators only; use stim agent-device on Android (stim guide agent device)')
+      : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));
     if (openCommand) out(phaseLine('agent-device', openCommand));
+    if (launchState === true && argentNotice) out(argentNotice);
   } else {
     const summary =
       `${launchWarning ? 'WARNING' : 'OK'}: ${androidPackage} launched on ${host ? `${host.device?.name ?? 'Android emulator'} on ${host.machine}` : serial}, ` +
@@ -402,6 +416,7 @@ export function reportAndroidResult({
                 'agent-device',
                 facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
               ),
+              ...(argentNotice ? [argentNotice] : []),
             ]),
       ].join('\n'),
     );

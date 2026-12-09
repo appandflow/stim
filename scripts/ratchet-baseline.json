@@ -57,6 +57,18 @@
       "nonNull": 4
     }
   },
+  "packages/agent-driver-argent": {
+    "src": {
+      "as": 0,
+      "nonNull": 0,
+      "refusalRemedy": 0,
+      "commander": 0
+    },
+    "test": {
+      "as": 0,
+      "nonNull": 0
+    }
+  },
   "packages/cache": {
     "src": {
       "as": 11,

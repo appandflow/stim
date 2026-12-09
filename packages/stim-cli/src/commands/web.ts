@@ -3,6 +3,11 @@ import { defineOp, type Op } from '../cli/define-op.ts';
 import type { WebBrowserState } from '@stim-cli/core/state';
 import type { StimContext } from '@stim-cli/core';
 import { phaseLine, refuseNoProject } from '../command-output.ts';
+import {
+  agentDriverSetting,
+  localAgentDriverLookups,
+  resolveLocalAgentDriver,
+} from '../devices/local-agent-drivers.ts';
 import { workspaceLinkLine, workspaceLinks } from '../devices/stim-desktop.ts';
 import { projectRegistry } from '../integrations/projects.ts';
 import type { WebFailure } from '../integrations/web-project.ts';
@@ -36,7 +41,9 @@ export async function runWeb({
   headed: boolean;
   note: (line: string) => void;
   context?: StimContext;
-}): Promise<{ ok: true; facts: WebFacts; remedy: string | null } | { ok: false; error: WebFailure }> {
+}): Promise<
+  { ok: true; facts: WebFacts; remedy: string | null; argentNotice: string | null } | { ok: false; error: WebFailure }
+> {
   const startedAt = Date.now();
   await ensureWorkspaceStorageSafely(root, { note });
   await withConfigLockAsync(() => {
@@ -66,9 +73,18 @@ export async function runWeb({
   const { verdict, remedy } = await runtime.verify(prepared, { since: launch.since });
   const live = liveWebRecord(readWebRecord(root));
   const record = live ?? launch.record;
+  const env = context?.env ?? process.env;
+  const argentNotice =
+    live !== null &&
+    verdict.launched === true &&
+    resolveLocalAgentDriver(agentDriverSetting(settings, env), localAgentDriverLookups(env, { projectRoot: root })) ===
+      'argent'
+      ? phaseLine('argent', 'iOS simulators only; web pages use stim agent-device --platform web (stim guide web)')
+      : null;
   return {
     ok: true,
     remedy,
+    argentNotice,
     facts: {
       platform: 'web',
       browser: 'chrome',
@@ -122,11 +138,12 @@ function webOp(): Op {
         process.exitCode = 1;
         return;
       }
-      const { facts, remedy } = result;
+      const { facts, remedy, argentNotice } = result;
       if (remedy) printNote(chalk.yellow(phaseLine('launch', remedy)));
       const links = await workspaceLinks(root, { platform: 'web' });
       if (json) {
         console.log(JSON.stringify(links ? { ...facts, links } : facts));
+        if (argentNotice) printNote(argentNotice);
         return;
       }
       const launched =
@@ -138,6 +155,7 @@ function webOp(): Op {
           ? `${facts.url} ${launched} in ${facts.version ?? 'Chrome'} (pid ${facts.pid}, ${facts.headless ? 'headless' : 'headed'}, ${facts.viewport}). DevTools: ${facts.cdpEndpoint}. Logs: stim logs --errors.`
           : `${facts.url} ${launched}, and the owned Chrome is no longer running. Run stim logs --errors, then stim web again.`,
       );
+      if (argentNotice) console.log(argentNotice);
       if (links) console.error(chalk.dim(workspaceLinkLine(links)));
     },
   });

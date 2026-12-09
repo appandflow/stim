@@ -671,6 +671,19 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         only to Stim's own profile, never to your browser.
   web.viewport          desktop (default, 1280x800) or phone (390x844 at 3x
                         with touch events) for the owned Chrome page.
+  agentDriver           which local UI automation tool Stim's launch output
+                        points a coding agent to for this machine's owned
+                        devices: "auto" (default), "agent-device", or "argent".
+                        "auto" resolves to "argent" when argent is on PATH or
+                        installed in the project and agent-device is not
+                        installed, and to "agent-device" otherwise. Workspace,
+                        repo, committed and machine scopes; STIM_AGENT_DRIVER
+                        overrides every layer. \`stim status --json\` reports
+                        { setting, resolved } on each environment as
+                        agentDriver. Argent applies only to local owned iOS
+                        simulators (\`guide agent device\`); hosted devices keep
+                        the host's advertised driver and EAS sessions keep
+                        their own agent command.
   updateCheck.disabled  true turns off stim guide's daily check for a newer
                         Stim release and its update line (default false).
                         Commit it in the repository-root .stim.json for a
@@ -2106,7 +2119,7 @@ ${REMOTE_INTRO.trimEnd()} Agents never set STIM_ACCESS_TICKET; see stim guide se
       body: (): string => METRO,
     },
     project: {
-      summary: 'macos.*, services, web.*, worktree.* and cache.* keys',
+      summary: 'macos.*, services, web.*, agentDriver, worktree.* and cache.* keys',
       body: (): string => PROJECT,
     },
     eas: {

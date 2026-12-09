@@ -991,7 +991,7 @@ test('agentDevice.installed follows PATH and the fixed home install after its ca
   }
 });
 
-test('argent.installed follows the argent executable on PATH, apart from agent-device', async () => {
+test('argent.installed follows the argent executable on PATH, apart from agent-device, and agentDriver resolves from both', async () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-proj-'));
   mockFixedAgentDeviceMissing();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -1005,6 +1005,45 @@ test('argent.installed follows the argent executable on PATH, apart from agent-d
     const [environment] = (await runStatusJson()).environments;
     expect(environment.argent).toEqual({ installed: true });
     expect(environment.agentDevice?.installed).toBe(false);
+    expect(environment.agentDriver).toEqual({ setting: 'auto', resolved: 'argent' });
+    saveConfig({
+      ...makeConfig({
+        projects: { [root]: { label: 'agent-1', platforms: {}, settings: { agentDriver: 'agent-device' } } },
+      }),
+      agentDriver: 'argent',
+    });
+    expect((await runStatusJson()).environments[0].agentDriver).toEqual({
+      setting: 'agent-device',
+      resolved: 'agent-device',
+    });
+    vi.stubEnv('STIM_AGENT_DRIVER', 'argent');
+    expect((await runStatusJson()).environments[0].agentDriver).toEqual({ setting: 'argent', resolved: 'argent' });
+  } finally {
+    vi.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('status counts project-local Argent for auto agentDriver while keeping argent.installed PATH-only and ignoring PATH-only agent-device', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-proj-local-argent-'));
+  mockFixedAgentDeviceMissing();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    mkdirSync(join(root, 'node_modules', '@swmansion', 'argent'), { recursive: true });
+    writeFileSync(
+      join(root, 'node_modules', '@swmansion', 'argent', 'package.json'),
+      JSON.stringify({ name: '@swmansion/argent' }),
+    );
+    vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(root, 'missing-agent-device'));
+    saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-local', platforms: {} } } }));
+    const lookup = vi.fn<(name: string) => string | null>((name) =>
+      name === 'agent-device' ? '/usr/local/bin/agent-device' : null,
+    );
+    setExecutor({ ...getExecutor(), findExecutable: lookup });
+    vi.setSystemTime(new Date('2032-02-01T00:00:00Z'));
+    const [environment] = (await runStatusJson()).environments;
+    expect(environment.argent).toEqual({ installed: false });
+    expect(environment.agentDriver).toEqual({ setting: 'auto', resolved: 'argent' });
   } finally {
     vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });
