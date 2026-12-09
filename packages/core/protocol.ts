@@ -1223,17 +1223,17 @@ export interface BuildReactNativeIosArtifactQuery extends BuildReactNativeArtifa
   platform: 'ios';
   toolchain: BuildStimIdentity & BuildReactNativeIosToolchainFields;
   ios: BuildReactNativeIosOptions;
-  android?: BuildAndroidOptions;
+  android?: never;
 }
 
 export interface BuildReactNativeAndroidArtifactQuery extends BuildReactNativeArtifactQueryBase {
   platform: 'android';
   toolchain: BuildStimIdentity & BuildReactNativeAndroidToolchainFields;
   android: BuildAndroidOptions;
-  ios?: BuildReactNativeIosOptions;
+  ios?: never;
 }
 
-/** A post-mutation React Native fingerprint and the requested development build: iOS requires `ios` and the iOS toolchain fields; Android requires `android` and `jdk`. The other platform's fields are accepted and ignored. */
+/** A post-mutation React Native fingerprint and the requested development build: iOS requires `ios` and the iOS toolchain fields; Android requires `android` and `jdk`. The other platform's toolchain fields are accepted and ignored; its options block is refused. */
 export type BuildReactNativeArtifactQuery = BuildReactNativeIosArtifactQuery | BuildReactNativeAndroidArtifactQuery;
 
 /** A declared native Gradle request with a resolved variant, excluding worker-private inputs and APK identity. */
