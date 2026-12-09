@@ -2761,7 +2761,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   20 ios. A project type Stim does not recognise uses the standalone native
   default. They are estimates, not measurements. The target is that estimate
   plus the critical floor (disk.criticalFreeGb, or disk.hardFloorGb when
-  higher). When free disk on the build output's volume is under the target, Stim queues
+  higher). Stim checks the Stim home volume for built-in iOS and SwiftPM builds,
+  and the checkout volume for Android and plugin builds. Below the target it queues
   headroom on the daemon's disk owner. That run is high level only (rungs 2 to 8, never
   rung 9, so a build does not clear the Gradle caches it is about to read),
   and it stops as soon as the volume, found by its device id, has the target

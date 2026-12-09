@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { configDir } from '@stim-cli/core';
 import chalk from 'chalk';
 import { processContext } from '../cli-operation.ts';
 import {
@@ -36,7 +37,6 @@ import {
 import { bundlerPin } from '../engine/bundler.ts';
 import { podsAutolinkingChanged, recordPodsAutolinking } from '../engine/deps.ts';
 import { buildsOnlyOnWorker, iosToolchainAsync } from '../engine/toolchain.ts';
-import { workspaceDerivedData } from '../workspace/paths.ts';
 import {
   fingerprintInputsSetting,
   resolveIosProjectDir,
@@ -344,7 +344,7 @@ function reactNativeIosArtifact(
     return installableCachedApp(artifactPath);
   };
   return {
-    outputPath: workspaceDerivedData(root),
+    outputPath: configDir(),
     runsProjectNode: true,
     async identity() {
       try {

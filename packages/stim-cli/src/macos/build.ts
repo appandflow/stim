@@ -330,7 +330,7 @@ export async function buildMacosBundle({
         requireLocalBuild(buildMachine);
         const headroom = createBuildHeadroom({
           root,
-          outputPath: recipe.outputPath ?? scratch,
+          outputPath: recipe.outputPath,
           platform: 'macos',
           context,
         });

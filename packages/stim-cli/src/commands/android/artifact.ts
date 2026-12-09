@@ -1076,7 +1076,6 @@ export async function acquireAndroidArtifact(
     },
     {
       root,
-      outputPath: recipe.outputPath,
       context,
       logFile: buildLog,
       deps: {

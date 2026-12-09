@@ -298,7 +298,6 @@ function reactNativeAndroidArtifact(
   };
 
   return {
-    outputPath: join(layout.moduleDir, 'build'),
     runsProjectNode: true,
     embedsJs: release,
     fingerprintCheck: () => fingerprintCheck,

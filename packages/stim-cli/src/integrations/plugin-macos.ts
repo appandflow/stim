@@ -50,9 +50,7 @@ export function pluginMacosProject(
       const configured = settingValueAt(settings, 'macos.arguments');
       const manifest = `the macOS build command in the package.json of the plugin ${plugin.package}`;
       const wrote = `Check that ${manifest} writes one .app bundle to the {output} argument.`;
-      const exportDir = join(workspaceDir(root), 'plugin-build', 'macos-debug');
       const recipe: MacosArtifactRecipe = {
-        outputPath: exportDir,
         product: plugin.id,
         arguments: Array.isArray(configured) ? configured.filter((arg) => typeof arg === 'string') : [],
         bundleId: '',
@@ -68,6 +66,7 @@ export function pluginMacosProject(
               `The plugin ${plugin.package} could not start ${executable}: it is not ${isAbsolute(executable) ? 'an executable file' : 'on PATH'}.`,
               install,
             );
+          const exportDir = join(workspaceDir(root), 'plugin-build', 'macos-debug');
           await fs.rm(exportDir, { recursive: true, force: true });
           await fs.mkdir(exportDir, { recursive: true });
           const output = join(exportDir, `${plugin.id}.app`);
