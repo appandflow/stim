@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
-  readdirSync,
   realpathSync,
   rmSync,
   writeSync,
@@ -64,13 +63,19 @@ import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { isReleaseConfiguration } from '../commands/ios/support.ts';
-import { reactNativeBuildQuery } from './react-native-artifact.ts';
+import { archiveMembersContained, listArchiveMembers, reactNativeBuildQuery } from './react-native-artifact.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
 import { OUTPUT_SILENCE_MS, heartbeatPhase, outputLine, silenceText } from './output-silence.ts';
 import { buildsOnlyOnWorker, type BuildTarget, type WorkerToolchain } from '../engine/toolchain.ts';
-import { ambientContext, dependencyLockfile, swiftpmArtifactQuery, type StimContext } from '@stim-cli/core';
+import {
+  ambientContext,
+  artifactLinksContained,
+  dependencyLockfile,
+  swiftpmArtifactQuery,
+  type StimContext,
+} from '@stim-cli/core';
 import {
   PEER,
   peerTooOld,
@@ -1696,18 +1701,8 @@ async function fetchArtifact({
     const reason = `fetch: the artifact's sha256 ${digest.slice(0, 12)} does not match ${String(artifact.sha256).slice(0, 12)}`;
     return { failure: reason };
   }
-  if (cacheHit) {
-    const members = (await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 }))
-      .split(/\r?\n/)
-      .filter(Boolean);
-    if (
-      members.some((member) => {
-        const clean = member.replace(/^\.\//, '');
-        return !(clean === name || clean.startsWith(`${name}/`)) || clean.split('/').includes('..');
-      })
-    )
-      return { failure: 'fetch: the archive contains paths outside its app' };
-  }
+  const listing = await listArchiveMembers(archive);
+  if (!archiveMembersContained(listing, name)) return { failure: 'fetch: the archive contains paths outside its app' };
   await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', stagingDir], { timeoutMs: 600_000 });
   checkCancelled();
   rmSync(archive, { force: true });
@@ -1717,18 +1712,8 @@ async function fetchArtifact({
       failure: `fetch: ${machine} returned ${name} as or through a symbolic link or outside the staging directory`,
     };
   }
-  if (cacheHit) {
-    const pending = [artifactPath];
-    const root = realpathSync(artifactPath);
-    for (const path of pending) {
-      const stat = lstatSync(path);
-      if (stat.isDirectory()) pending.push(...readdirSync(path).map((entry) => join(path, entry)));
-      else if (stat.isSymbolicLink()) {
-        const inside = relative(root, realpathSync(path));
-        if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside))
-          return { failure: 'fetch: an app link resolves outside its bundle' };
-      }
-    }
+  if (!artifactLinksContained(artifactPath)) {
+    return { failure: 'fetch: an app link resolves outside its bundle' };
   }
   if (request.platform === 'ios' && !existsSync(join(artifactPath, 'Info.plist'))) {
     return { failure: `fetch: ${name} has no Info.plist` };
