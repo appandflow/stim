@@ -1417,8 +1417,10 @@ ON THE SOURCE CHECKOUT
   (including nested monorepo app dirs) dropped, and the global workspace
   directory deleted. The tree itself is never touched, which is also why the
   dirty-tree and unpushed guards do not apply on that path.
-  Run from the checkout root it reclaims every registered project under the
-  checkout. Run from a subfolder (for example apps/mobile) it reclaims only
+  Run from the checkout root it reclaims every registered project in the
+  checkout. It keeps workspaces for projects in the same repository's linked
+  worktrees, even when those worktrees are nested inside the source checkout.
+  Run from a subfolder (for example apps/mobile) it reclaims only
   the nearest registered project at or above that folder and the projects nested
   under it, leaves the other
   projects' devices, ports and records alone, and refuses with exit 1 when no
@@ -1434,8 +1436,9 @@ FROM A SUBFOLDER OF A LINKED WORKTREE
   A linked worktree is removed only when the target is its root: run from the
   worktree root, or pass the root path. Run from a subfolder (for example
   apps/mobile), or given one, \`worktree remove\` reclaims only the nearest
-  registered project at or above that folder and the projects nested under it,
-  leaves the tree and the other projects alone, and refuses with exit 1 when no
+  registered project at or above that folder and the projects nested under it.
+  It skips projects in the same repository's other linked worktrees, leaves
+  the tree and the other projects alone, and refuses with exit 1 when no
   project is registered at or above it. It ends with:
     Reclaimed the environment; the working tree stays (it was run from a subfolder of the worktree).
 
