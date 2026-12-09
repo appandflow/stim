@@ -17,8 +17,10 @@ import { debuglog } from 'node:util';
 import { quotedPath } from './quoted-path.ts';
 import {
   captureProcessIdentity,
+  captureProcessToken,
   fromEarlierBoot,
   inspectProcessIdentity,
+  processTokenBootId,
   type ProcessRecord,
 } from './process-identity.ts';
 
@@ -41,6 +43,7 @@ export interface ClaimHolder {
   startedAt: string;
   details: ClaimDetails;
   child: ClaimOwner | null;
+  childGroups?: ClaimOwner[];
   childDeclared: boolean;
   childPending?: boolean;
 }
@@ -329,12 +332,18 @@ function readRecord(path: string, what: string): string | null | Unreadable {
   }
 }
 
-function readChild(claimPath: string): { record: ClaimOwner | null; pending: boolean } | null | Unreadable {
+type ChildRecord = { record: ClaimOwner | null; records?: ClaimOwner[]; pending: boolean };
+
+function readChild(claimPath: string): ChildRecord | null | Unreadable {
   const text = readRecord(childPath(claimPath), 'child record');
   if (text === null || text instanceof Unreadable) return text;
   try {
     const value: unknown = JSON.parse(text);
     const record = value && typeof value === 'object' && 'record' in value ? value.record : undefined;
+    if (record === null && value && typeof value === 'object' && 'records' in value && Array.isArray(value.records)) {
+      const records = value.records.map(asOwner);
+      if (records.every((child) => child !== null)) return { record: null, records, pending: false };
+    }
     return { record: asOwner(record), pending: record === null };
   } catch {
     return NOT_JSON;
@@ -362,6 +371,7 @@ function readClaim(path: string, mode: ClaimMode): ClaimHolder | null | Unreadab
     startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt : '',
     details: (parsed.details && typeof parsed.details === 'object' ? parsed.details : {}) as ClaimDetails,
     child: child?.record ?? null,
+    ...(child?.records ? { childGroups: child.records } : {}),
     childDeclared: child !== null,
     ...(child?.pending ? { childPending: true } : {}),
   };
@@ -385,13 +395,10 @@ export function processGroupAlive(pid: number): boolean {
 
 type Liveness = 'live' | 'dead' | 'unknown';
 
-function childLiveness(claimPath: string): Liveness | 'none' {
-  const child = readChild(claimPath);
-  if (child === null) return 'none';
-  if (child instanceof Unreadable || !child.record) return 'unknown';
-  const status = inspectProcessIdentity(child.record);
+export function claimChildLiveness(child: ClaimOwner): Liveness {
+  const status = inspectProcessIdentity(child);
   if (status === 'same') return 'live';
-  if (status === 'gone') return processGroupAlive(child.record.pid) ? 'live' : 'dead';
+  if (status === 'gone') return processGroupAlive(child.pid) ? 'live' : 'dead';
   return 'unknown';
 }
 
@@ -399,10 +406,24 @@ export function claimLiveness(holder: ClaimHolder): Liveness {
   const status = inspectProcessIdentity(holder.owner);
   if (status === 'same') return 'live';
   if (status === 'unknown') return 'unknown';
+  const child = readChild(holder.path);
+  if (child === null) return 'dead';
+  if (child instanceof Unreadable) return 'unknown';
   // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- no process outlives a reboot
-  if (holder.childPending && fromEarlierBoot(holder.owner)) return 'dead';
-  const child = childLiveness(holder.path);
-  return child === 'none' ? 'dead' : child;
+  if ((child.pending || child.records) && fromEarlierBoot(holder.owner)) return 'dead';
+  if (!child.records) return child.record ? claimChildLiveness(child.record) : 'unknown';
+  if (process.platform === 'linux') {
+    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- Linux boot tokens include the PID namespace
+    const ownerScope = processTokenBootId(holder.owner.processToken);
+    if (!ownerScope || ownerScope !== processTokenBootId(captureProcessToken(process.pid))) return 'unknown';
+  }
+  let liveness: Liveness = 'dead';
+  for (const record of child.records) {
+    const childStatus = claimChildLiveness(record);
+    if (childStatus === 'live') return 'live';
+    if (childStatus === 'unknown') liveness = 'unknown';
+  }
+  return liveness;
 }
 
 function refuse(root: string, claimPath: string, label: string, reason: string): never {
@@ -489,9 +510,10 @@ function survey(dir: string, mode: ClaimMode, into: ClaimSurvey): void {
               ),
             }
           : {}),
-        reason:
-          holder.childDeclared && !holder.child
-            ? 'it spawned the process that holds it and was killed before recording which one'
+        reason: holder.childPending
+          ? 'it spawned the process that holds it and was killed before recording which one'
+          : holder.childGroups
+            ? 'its recorded child process groups could not be verified'
             : 'its process identity token does not decode, so the holder cannot be identified',
       });
     }
@@ -872,11 +894,16 @@ export function setClaimChild(handle: ClaimHandle, record: ProcessRecord): void 
   writeChild(handle, { record: child });
 }
 
+/** Records every child of a fingerprint fence. Older readers treat the list as a pending child. */
+export function setClaimChildren(handle: ClaimHandle, records: readonly ClaimOwner[]): void {
+  writeChild(handle, { record: null, records });
+}
+
 export function clearClaimChild(handle: ClaimHandle): void {
   rmSync(childPath(handle.path), { force: true });
 }
 
-function writeChild(handle: ClaimHandle, body: { record: ClaimOwner | null }): void {
+function writeChild(handle: ClaimHandle, body: { record: ClaimOwner | null; records?: readonly ClaimOwner[] }): void {
   const staging = join(handle.root, `${STAGING_PREFIX}child-${handle.claimId}`);
   try {
     writeFileSync(staging, JSON.stringify(body));

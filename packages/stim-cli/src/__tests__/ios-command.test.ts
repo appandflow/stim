@@ -2195,6 +2195,38 @@ describe('the cache', () => {
     });
   });
 
+  test('cancelling an acquired iOS cache hit releases its install copy and joins the fingerprint check', async () => {
+    reserve();
+    const temporary = join(tmpHome, 'cache-hit-swap');
+    const appPath = join(temporary, 'Fixture.app');
+    const cancel = vi.fn<() => Promise<void>>(async () => {});
+    const { exitCode, calls, logs } = await run(
+      { json: true, configuration: 'Release' },
+      {
+        resolveBuild: () => join(tmpHome, 'cached', 'Fixture.app'),
+        fingerprintForBuild: async () => ({
+          fingerprint: iosFingerprint(FINGERPRINT, { from: 'index' }),
+          check: { join: async () => ({ status: 'confirmed' }), settle: async () => ({ status: 'confirmed' }), cancel },
+        }),
+        swapJsBundle: async () => {
+          mkdirSync(appPath, { recursive: true });
+          const [claim] = readClaimSet(join(workspaceDir(root), 'native-run.lock')).live;
+          assert(claim);
+          requestNativeRunCancel(root, claim.claimId);
+          process.emit('SIGINT');
+          return { ok: true, appPath, tmpDir: temporary };
+        },
+      },
+    );
+    expect(exitCode).toBe(130);
+    expect(parseFirst(logs)).toMatchObject({ code: 'STIM_CANCELLED' });
+    expect(calls.order).not.toContain('installIosApp');
+    expect({ cancelledCheck: cancel.mock.calls.length, retainedCopy: existsSync(temporary) }).toEqual({
+      cancelledCheck: 1,
+      retainedCopy: false,
+    });
+  });
+
   test('--no-build-cache computes a fresh fingerprint without consulting the index', async () => {
     reserve();
     const consulted: (boolean | undefined)[] = [];

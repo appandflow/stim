@@ -894,7 +894,9 @@ const defaultExecutor: Executor = {
       const watch = observed?.begin();
       let child: ChildProcess;
       try {
-        child = declareFor ? spawnDeclared(declareFor, start, declaration ? { until: declaration } : {}) : start();
+        child = declareFor
+          ? spawnDeclared(declareFor, start, { until: declaration ?? 'exit', detached: opts.detached === true })
+          : start();
       } catch (error) {
         if (observed && watch !== undefined) quietly(() => observed.settled(watch));
         throw error;
