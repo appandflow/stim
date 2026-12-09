@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { create } from 'tar';
 import { createCacheProvider, createS3FileCache, type S3FileCacheOptions } from '../index.ts';
 import { runCacheProviderContract, loadCacheProvider } from 'stim/plugin';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +13,7 @@ import { scopedClientContext } from '../credentials.ts';
 interface ObjectEntry {
   body: Buffer;
   digest: string;
+  contentMd5?: string;
   slow?: boolean;
 }
 
@@ -20,23 +22,33 @@ let server: Server;
 let options: S3FileCacheOptions;
 let objects: Map<string, ObjectEntry>;
 let slowStarted: (() => void) | undefined;
+let finishSlow: (() => void) | undefined;
 let resetUploads: number;
 let resetAfterCommit: boolean;
 let uploadCount: number;
+let connectionCount: number;
+let openConnections: number;
 let onReset: (() => void) | undefined;
 let acceptedKeys: string[];
 let signedRequests: string[];
+let requestedKeys: string[];
+let failStatusByKey: Map<string, number>;
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'stim-s3-test-'));
   objects = new Map();
   slowStarted = undefined;
+  finishSlow = undefined;
   resetUploads = 0;
   resetAfterCommit = false;
   uploadCount = 0;
+  connectionCount = 0;
+  openConnections = 0;
   onReset = undefined;
   acceptedKeys = ['test-key'];
   signedRequests = [];
+  requestedKeys = [];
+  failStatusByKey = new Map();
   vi.stubEnv('AWS_PROFILE', '');
   vi.stubEnv('AWS_ACCESS_KEY_ID', 'test-key');
   vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'test-secret');
@@ -52,11 +64,18 @@ beforeEach(async () => {
       signedRequests.push(identity);
       assert(request.url);
       const key = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+      requestedKeys.push(key);
+      const forcedStatus = failStatusByKey.get(key);
+      if (forcedStatus !== undefined) {
+        response.writeHead(forcedStatus).end('<Error><Code>InjectedError</Code></Error>');
+        return;
+      }
       if (request.method === 'PUT') {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(chunk);
         const body = Buffer.concat(chunks);
-        if (request.headers['content-md5'] !== createHash('md5').update(body).digest('base64')) {
+        const contentMd5 = request.headers['content-md5'];
+        if (contentMd5 !== createHash('md5').update(body).digest('base64')) {
           response.writeHead(400).end('<Error><Code>BadDigest</Code></Error>');
           return;
         }
@@ -73,7 +92,7 @@ beforeEach(async () => {
         }
         const digest = request.headers['x-amz-meta-sha256'];
         if (typeof digest !== 'string') throw new Error('Missing digest metadata');
-        objects.set(key, { body, digest });
+        objects.set(key, { body, digest, contentMd5 });
         if (reset) {
           request.socket.destroy();
           onReset?.();
@@ -88,13 +107,27 @@ beforeEach(async () => {
         return;
       }
       response.writeHead(200, { 'x-amz-meta-sha256': stored.digest, 'content-length': stored.body.length });
+      if (request.method === 'HEAD') {
+        response.end();
+        return;
+      }
       if (stored.slow) {
         response.write(stored.body.subarray(0, 1));
+        finishSlow = () => {
+          response.end(stored.body.subarray(1));
+        };
         slowStarted?.();
       } else response.end(stored.body);
     } catch (error) {
       response.writeHead(500).end(String(error));
     }
+  });
+  server.on('connection', (socket) => {
+    connectionCount++;
+    openConnections++;
+    socket.once('close', () => {
+      openConnections--;
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
@@ -517,4 +550,190 @@ describe.skipIf(process.platform === 'win32')('iOS framework link containment', 
       'The cache provider returned an artifact with a symbolic link outside its bundle.',
     );
   });
+});
+
+async function packPlainTar(sourcePath: string): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of create({ cwd: dirname(sourcePath), portable: true }, [basename(sourcePath)])) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+test('builds store gzip archives under .tgz with compressed digests and round-trip', async () => {
+  const apk = await source('compressed-apk-payload\n'.repeat(256), 'app.apk');
+  const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
+  assert(builds);
+  const context = { projectRoot: directory, platform: 'android' as const, key: 'gz-build', signal: signal() };
+  await builds.store({ ...context, sourcePath: apk, overwrite: false });
+
+  const tgzKey = '/cache/team/v1/builds/android/gz-build.tgz';
+  const entry = objects.get(tgzKey);
+  assert(entry);
+  expect(objects.has('/cache/team/v1/builds/android/gz-build')).toBe(false);
+  expect(entry.body[0]).toBe(0x1f);
+  expect(entry.body[1]).toBe(0x8b);
+  expect(entry.digest).toBe(createHash('sha256').update(entry.body).digest('hex'));
+  expect(entry.contentMd5).toBe(createHash('md5').update(entry.body).digest('base64'));
+
+  const restored = await builds.resolve({ ...context, destinationDir: await destination() });
+  assert(restored);
+  expect(await readFile(restored, 'utf8')).toBe('compressed-apk-payload\n'.repeat(256));
+});
+
+test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and surfaces non-404 errors', async () => {
+  const legacyApk = await source('legacy-apk-contents', 'legacy.apk');
+  const legacyTar = await packPlainTar(legacyApk);
+  const legacyKey = '/cache/team/v1/builds/android/shared';
+  const tgzKey = `${legacyKey}.tgz`;
+  objects.set(legacyKey, { body: legacyTar, digest: createHash('sha256').update(legacyTar).digest('hex') });
+
+  const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
+  assert(builds);
+  const context = { projectRoot: directory, platform: 'android' as const, key: 'shared', signal: signal() };
+
+  const fromLegacy = await builds.resolve({ ...context, destinationDir: await destination('legacy-out') });
+  assert(fromLegacy);
+  expect(await readFile(fromLegacy, 'utf8')).toBe('legacy-apk-contents');
+
+  const freshApk = await source('fresh-tgz-contents', 'fresh.apk');
+  await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
+  expect(objects.has(tgzKey)).toBe(false);
+  await builds.store({ ...context, sourcePath: freshApk, overwrite: true });
+  expect(objects.has(legacyKey)).toBe(true);
+  expect(objects.has(tgzKey)).toBe(true);
+
+  const preferred = await builds.resolve({ ...context, destinationDir: await destination('tgz-out') });
+  assert(preferred);
+  expect(await readFile(preferred, 'utf8')).toBe('fresh-tgz-contents');
+
+  requestedKeys = [];
+  failStatusByKey.set(tgzKey, 500);
+  await expect(builds.resolve({ ...context, destinationDir: await destination('error-out') })).rejects.toMatchObject({
+    $metadata: { httpStatusCode: 500 },
+  });
+  expect(requestedKeys).not.toContain(legacyKey);
+
+  failStatusByKey.delete(tgzKey);
+  objects.delete(tgzKey);
+  failStatusByKey.set(legacyKey, 403);
+  await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
+  expect(objects.has(tgzKey)).toBe(true);
+  failStatusByKey.delete(legacyKey);
+
+  failStatusByKey.set(tgzKey, 403);
+  const afterForbidden = await builds.resolve({ ...context, destinationDir: await destination('forbidden-out') });
+  assert(afterForbidden);
+  expect(requestedKeys).toContain(legacyKey);
+  objects.delete(legacyKey);
+  await expect(builds.resolve({ ...context, destinationDir: await destination('denied-out') })).rejects.toMatchObject({
+    $metadata: { httpStatusCode: 403 },
+  });
+});
+
+test('corrupt gzip and SHA-256 mismatch fail build resolve without leaving a staging directory', async () => {
+  const builds = createCacheProvider({ projectRoot: directory, options: { ...options } }).builds;
+  assert(builds);
+  const context = { projectRoot: directory, platform: 'android' as const, signal: signal() };
+
+  const corruptGzip = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x01]);
+  objects.set('/cache/team/v1/builds/android/corrupt-gz.tgz', {
+    body: corruptGzip,
+    digest: createHash('sha256').update(corruptGzip).digest('hex'),
+  });
+  const corruptDir = await destination('corrupt-gz-out');
+  await expect(builds.resolve({ ...context, key: 'corrupt-gz', destinationDir: corruptDir })).rejects.toThrow('zlib');
+  expect(await readdir(corruptDir)).toEqual([]);
+
+  const mismatchedDir = await destination('bad-sha-out');
+  const legacyApk = await source('should-not-fallback', 'old.apk');
+  const legacyTar = await packPlainTar(legacyApk);
+  objects.set('/cache/team/v1/builds/android/bad-sha', {
+    body: legacyTar,
+    digest: createHash('sha256').update(legacyTar).digest('hex'),
+  });
+  objects.set('/cache/team/v1/builds/android/bad-sha.tgz', {
+    body: corruptGzip,
+    digest: '0'.repeat(64),
+  });
+  await expect(builds.resolve({ ...context, key: 'bad-sha', destinationDir: mismatchedDir })).rejects.toThrow(
+    'SHA-256',
+  );
+  expect(await readdir(mismatchedDir)).toEqual([]);
+});
+
+test('scoped S3Client is reused until credentials expire and waits for in-flight calls before destroying', async () => {
+  acceptedKeys = ['cred-1', 'cred-2'];
+  const configuration = join(directory, 'reuse-config');
+  const counterFile = join(directory, 'cred-count');
+  await writeFile(configuration, `[profile scoped]\ncredential_process = "${process.execPath}" "cred-rotate.cjs"\n`);
+  await writeFile(
+    join(directory, 'cred-rotate.cjs'),
+    `
+const fs = require('node:fs');
+const file = process.env.CRED_COUNTER_FILE;
+const count = (fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0) + 1;
+fs.writeFileSync(file, String(count));
+const expiration = new Date(Date.now() + (count === 1 ? 60_000 : 3_600_000)).toISOString();
+process.stdout.write(JSON.stringify({
+  Version: 1,
+  AccessKeyId: 'cred-' + count,
+  SecretAccessKey: 'secret-' + count,
+  SessionToken: 'token-' + count,
+  Expiration: expiration,
+}));
+`,
+  );
+
+  const slowBody = Buffer.from('in-flight-payload');
+  objects.set('/cache/team/v1/in-flight', {
+    body: slowBody,
+    digest: createHash('sha256').update(slowBody).digest('hex'),
+    slow: true,
+  });
+  const okBody = Buffer.from('present');
+  objects.set('/cache/team/v1/ok', {
+    body: okBody,
+    digest: createHash('sha256').update(okBody).digest('hex'),
+  });
+
+  const cache = createS3FileCache({
+    ...options,
+    profile: 'scoped',
+    projectRoot: directory,
+    env: {
+      ...process.env,
+      CRED_COUNTER_FILE: counterFile,
+      AWS_CONFIG_FILE: configuration,
+      AWS_SHARED_CREDENTIALS_FILE: join(directory, 'empty-credentials'),
+    },
+  });
+
+  const started = new Promise<void>((resolve) => {
+    slowStarted = resolve;
+  });
+  const inFlightCall = cache.resolve({
+    key: 'in-flight',
+    destinationDir: await destination('in-flight-out'),
+    signal: signal(),
+  });
+  await started;
+
+  expect(await cache.stat({ key: 'ok', signal: signal() })).toEqual({ size: okBody.length });
+  finishSlow?.();
+  const downloaded = await inFlightCall;
+  assert(downloaded);
+  expect(await readFile(downloaded)).toEqual(slowBody);
+  await vi.waitFor(() => {
+    expect(openConnections).toBe(1);
+  });
+
+  const connectionsAfterRefresh = connectionCount;
+  expect(await cache.stat({ key: 'ok', signal: signal() })).toEqual({ size: okBody.length });
+  expect(await cache.stat({ key: 'ok', signal: signal() })).toEqual({ size: okBody.length });
+
+  expect(Number(await readFile(counterFile, 'utf8'))).toBe(2);
+  expect(signedRequests).toEqual(['cred-1', 'cred-2', 'cred-2', 'cred-2']);
+  expect(connectionCount).toBe(connectionsAfterRefresh);
+  expect(openConnections).toBe(1);
 });

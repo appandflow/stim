@@ -37,8 +37,9 @@ Programmatic Stim clients use their captured environment, including profile file
 and `credential_process`. The optional provider resolves credentials and environment-backed request settings
 in a cancellable helper process, keeping the calling process environment unchanged.
 Captured endpoint settings are pinned for the request, with no fallback to the
-calling process's endpoint. Credentials and settings return over private IPC and
-are reused until the credentials need refreshing.
+calling process's endpoint. Credentials and settings return over private IPC, and
+the provider reuses them together with its S3 client until the credentials need
+refreshing.
 
 Create a private R2 bucket and an R2 API token with Object Read & Write access
 scoped to that bucket. Copy the S3 endpoint shown by Cloudflare; jurisdiction
@@ -67,8 +68,11 @@ receipt through this transport when `android.artifactInputs` is declared. Privat
 input files and environment values stay local. Other Stim home directories are
 not automatically synchronized.
 
-Objects use `<prefix>/builds/<platform>/<key>`. Native Gradle APKs use
-`<prefix>/native-android/v1/<key>`. A prefix defaults to `stim/v1`. Keep
+Build archives are gzip-compressed tarballs stored under
+`<prefix>/builds/<platform>/<key>.tgz`. Readers still fall back to older
+uncompressed entries under `<prefix>/builds/<platform>/<key>`, while older Stim
+versions sharing the bucket do not see `.tgz` entries and rebuild. Native Gradle
+APKs use `<prefix>/native-android/v1/<key>`. A prefix defaults to `stim/v1`. Keep
 incompatible snapshot formats in separate key namespaces. Retention belongs to
 the bucket lifecycle configuration; local GC never removes shared objects.
 Uploads use a single-object S3 PUT, so entries larger than S3's 5 GiB limit are
