@@ -39,35 +39,20 @@ export interface HostedMacosDevice extends HostedMacosChoice {
   appSlot: number;
 }
 
-/** @pattern ^[A-Za-z0-9._-]{1,128}$ */
-type HostedLeaseName = string;
-
-interface HostedAgentLeaseBase {
-  tenant: HostedLeaseName;
-  runId: HostedLeaseName;
-  clientId: HostedLeaseName;
-}
-
 /**
  * The agent-device lease owner scope a client names on every request. `deviceKey` is `<bundleId>@<pid>`
  * for a macOS app, or `ios:mobile:<udid>` with `backend: ios-instance` for a hosted simulator, or `android:mobile:<serial>` with `backend: android-instance` for a hosted emulator.
  */
-export type HostedAgentLease =
-  | (HostedAgentLeaseBase & {
-      backend: 'ios-instance';
-      /** @pattern ^ios:mobile:[a-fA-F0-9-]{36}$ */
-      deviceKey: string;
-    })
-  | (HostedAgentLeaseBase & {
-      backend: 'android-instance';
-      /** @pattern ^android:mobile:emulator-[0-9]+$ */
-      deviceKey: string;
-    })
-  | (HostedAgentLeaseBase & {
-      backend?: never;
-      /** @pattern ^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$ */
-      deviceKey: string;
-    });
+export interface HostedAgentLease {
+  /** @pattern ^[A-Za-z0-9._-]{1,128}$ */
+  tenant: string;
+  /** @pattern ^[A-Za-z0-9._-]{1,128}$ */
+  runId: string;
+  /** @pattern ^[A-Za-z0-9._-]{1,128}$ */
+  clientId: string;
+  deviceKey: string;
+  backend?: 'ios-instance' | 'android-instance';
+}
 
 /**
  * Agent control a driver issues for one installed hosted app. `path` is the session's base route on the host,

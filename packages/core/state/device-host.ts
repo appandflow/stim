@@ -62,12 +62,6 @@ export interface HostedAndroidChoice {
 }
 
 /**
- * @minLength 1
- * @maxLength 256
- */
-type HostedSelectorText = string;
-
-/**
  * @asType integer
  * @minimum 0
  */
@@ -102,24 +96,56 @@ export interface HostedAndroidDevice extends HostedAndroidChoice {
 export type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice;
 
 export interface HostedDeviceSelectors {
-  deviceType?: HostedSelectorText;
-  runtime?: HostedSelectorText;
-  systemImage?: HostedSelectorText;
-  deviceProfile?: HostedSelectorText;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  deviceType?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  runtime?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  systemImage?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  deviceProfile?: string;
 }
 
 export interface HostedIosDeviceOfferRequest {
   platform: 'ios';
-  deviceType?: HostedSelectorText;
-  runtime?: HostedSelectorText;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  deviceType?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  runtime?: string;
   systemImage?: never;
   deviceProfile?: never;
 }
 
 export interface HostedAndroidDeviceOfferRequest {
   platform: 'android';
-  systemImage?: HostedSelectorText;
-  deviceProfile?: HostedSelectorText;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  systemImage?: string;
+  /**
+   * @minLength 1
+   * @maxLength 256
+   */
+  deviceProfile?: string;
   deviceType?: never;
   runtime?: never;
 }

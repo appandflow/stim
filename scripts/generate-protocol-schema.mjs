@@ -81,6 +81,25 @@ function isEmptyRecord(node) {
   );
 }
 
+const STRING_CONSTRAINT_KEYS = ['minLength', 'maxLength', 'pattern'];
+
+function splitConstrainedStringUnion(node) {
+  if (!Array.isArray(node.type) || node.type.length !== 2) return null;
+  if (!node.type.includes('string') || !node.type.includes('boolean')) return null;
+  if (!STRING_CONSTRAINT_KEYS.some((key) => Object.hasOwn(node, key))) return null;
+  const stringBranch = { type: 'string' };
+  const rest = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'type') continue;
+    if (STRING_CONSTRAINT_KEYS.includes(key)) {
+      stringBranch[key] = value;
+    } else {
+      rest[key] = value;
+    }
+  }
+  return { anyOf: [stringBranch, { type: 'boolean' }], ...rest };
+}
+
 function transform(node) {
   if (Array.isArray(node)) return node.map(transform);
   if (!node || typeof node !== 'object') return node;
@@ -139,7 +158,7 @@ function transform(node) {
     }
     out[key] = transform(value);
   }
-  return out;
+  return splitConstrainedStringUnion(out) ?? out;
 }
 
 export function generateProtocolSchema() {
@@ -180,6 +199,47 @@ export function generateProtocolSchema() {
   // HostedDeviceOffer cannot have both choice and declined null.
   if (transformed.HostedDeviceOffer) {
     transformed.HostedDeviceOffer.not = { properties: { choice: { type: 'null' }, declined: { type: 'null' } } };
+  }
+
+  // HostedAgentLease stays a flat interface in the frozen public API; the protocol enforces the per-backend deviceKey pattern.
+  if (transformed.HostedAgentLease?.properties) {
+    const { tenant, runId, clientId } = transformed.HostedAgentLease.properties;
+    const base = { tenant, runId, clientId };
+    const baseRequired = ['clientId', 'deviceKey', 'runId', 'tenant'];
+    transformed.HostedAgentLease = {
+      anyOf: [
+        {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            backend: { type: 'string', const: 'ios-instance' },
+            deviceKey: { type: 'string', pattern: '^ios:mobile:[a-fA-F0-9-]{36}$' },
+            ...base,
+          },
+          required: ['backend', ...baseRequired],
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            backend: { type: 'string', const: 'android-instance' },
+            deviceKey: { type: 'string', pattern: '^android:mobile:emulator-[0-9]+$' },
+            ...base,
+          },
+          required: ['backend', ...baseRequired],
+        },
+        {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            deviceKey: { type: 'string', pattern: '^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$' },
+            ...base,
+          },
+          required: baseRequired,
+        },
+      ],
+      ...(transformed.HostedAgentLease.description ? { description: transformed.HostedAgentLease.description } : {}),
+    };
   }
 
   return {

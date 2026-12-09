@@ -421,15 +421,6 @@ type PathText = string;
  */
 type ShortText = string;
 
-/**
- * @minLength 1
- * @maxLength 1024
- * @pattern ^[^\u0000]+$
- */
-type RunText = string;
-
-type RunSelector = RunText | boolean;
-
 /** @pattern ^[0-9a-f]{64}$ */
 type Sha256Hex = string;
 
@@ -3002,53 +2993,170 @@ export interface DesktopStartEndedEvent {
 }
 
 interface NativeRunOptions {
-  slot?: RunText;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  slot?: string;
   metroCheck?: boolean;
   buildCache?: boolean;
-  remoteBuild?: RunText;
-  remote?: RunText;
-  device?: RunSelector;
-  wait?: RunSelector;
-  easProfile?: RunText;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  remoteBuild?: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  remote?: string;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  device?: string | boolean;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  wait?: string | boolean;
+  /**
+   * @minLength 1
+   * @maxLength 1024
+   * @pattern ^[^\u0000]+$
+   */
+  easProfile?: string;
 }
 
 /** Artifact-only selectors shared by the in-process API and private Desktop transport. */
 export type PlatformBuildOptions =
   | {
       platform: 'ios';
-      configuration?: RunText;
-      scheme?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      configuration?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      scheme?: string;
       /** Defaults to the host simulator architecture in every configuration; `all` builds every architecture. */
       arch?: 'arm64' | 'x86_64' | 'all';
       buildCache?: boolean;
-      remoteBuild?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      remoteBuild?: string;
     }
   | {
       platform: 'android';
-      variant?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      variant?: string;
       abi?: 'arm64-v8a' | 'armeabi-v7a' | 'x86' | 'x86_64' | 'all';
       buildCache?: boolean;
-      remoteBuild?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      remoteBuild?: string;
     }
-  | { platform: 'macos'; remoteBuild?: RunText };
+  | {
+      platform: 'macos';
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      remoteBuild?: string;
+    };
 
 /** Build, install and launch selectors shared by the in-process API and private Desktop transport. */
 export type PlatformRunOptions =
   | (NativeRunOptions & {
       platform: 'ios';
-      configuration?: RunText;
-      scheme?: RunText;
-      deviceType?: RunText;
-      runtime?: RunText;
-      simulatorApp?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      configuration?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      scheme?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      deviceType?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      runtime?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      simulatorApp?: string;
     })
   | (NativeRunOptions & {
       platform: 'android';
-      variant?: RunText;
-      systemImage?: RunText;
-      deviceProfile?: RunText;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      variant?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      systemImage?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      deviceProfile?: string;
     })
-  | { platform: 'macos'; remoteBuild?: RunText; remote?: RunText }
+  | {
+      platform: 'macos';
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      remoteBuild?: string;
+      /**
+       * @minLength 1
+       * @maxLength 1024
+       * @pattern ^[^\u0000]+$
+       */
+      remote?: string;
+    }
   | { platform: 'web'; headed?: boolean };
 
 /** Progress from a private Desktop platform run, before its terminal event. */
