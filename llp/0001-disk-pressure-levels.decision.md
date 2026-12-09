@@ -162,6 +162,16 @@ Of these levels, only the hard floor refuses a command (`start`, `ios` and
 `android` with `STIM_LOW_DISK`). High and critical only reclaim. The separate
 build headroom check can refuse a local native compile (LLP 0006).
 
+The refusal's `Largest uses` list ranks measured paths by size only on volumes
+still below the hard floor. It checks the known Stim state, cache and device
+paths and up to 12 project paths. The current checkout gets the first project
+slot if it is on a short volume. Remaining slots come from the registry,
+including linked worktrees. Each size walk stays on its starting filesystem
+and has a 10-second timeout. A registered path on an unresponsive mount can
+delay the refusal. Nested project sizes can overlap. The list is diagnostic,
+not a deletion plan, and is omitted when no qualifying path has a measured
+size (#7117).
+
 Reason: a cold Xcode build can take a disk from 15 GB to 7.3 GB free in three
 minutes, so a critical level of a few GB is reached only after the disk is
 nearly full. The high level stays above critical so high always acts first.
@@ -217,23 +227,23 @@ Each level includes the ones below it.
   its minimal size.
 - high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
   volume loses its stale profiles and `incremental/` data (LLP 0005).
-- critical: rungs 0 to 8 with shorter idle times, then rung 9, the caches of
-  tools Stim does not own (LLP 0003).
+- critical: shorter idle times, device recordings and archives, other tools'
+  caches (LLP 0003), then large dependency trees in dormant linked worktrees.
 
-The ladder takes no `node_modules`, Pods or worktree at any level (The ladder
-takes no dependencies or worktrees).
+High never takes `node_modules` or Pods. No rung takes the main checkout's
+dependencies or removes a whole worktree.
 
 Maintainer decision: "make sure all things we can delete are actually deleted
-at max pressure level", 2026-11-11. #6025 and #6962 narrow it: the ladder
-takes no dependencies or worktrees.
+at max pressure level", 2026-11-11. #6025 and #6962 narrowed it, and #7189
+restores only the critical dependency case below.
 
 ## The ladder runs by yield
 
 The ladder runs its rungs in this order: rung 0 (memory), rung 2 (parked
 devices), rung 3 (Stim's shared caches, then the Cargo trims), rung 1 (the
-build outputs of stopped workspaces), then rungs 4, 6, 8 and 9. The rung
-numbers name the steps and do not change; 5 and 7 are retired and not reused
-(The ladder takes no dependencies or worktrees). Each rung measures again before it starts and the ladder
+build outputs of stopped workspaces), then rungs 4, 6, 8, 9 and 10. The rung
+numbers name the steps and do not change. Rungs 5 and 7 are retired and not
+reused. Each rung measures again before it starts and the ladder
 stops once no volume is under pressure.
 
 Rung 3 runs its Cargo trims even when its shared caches failed (a lock that did
@@ -396,14 +406,40 @@ both the critical-pressure bypass and the falling-free-space bypass of the
 ladder's pacing wait
 ([#6011 comment](https://github.com/appandflow/stim/issues/6011#issuecomment-7031008184)).
 
-## The ladder takes no dependencies or worktrees
+## Only critical takes linked worktree dependencies
 
-No rung deletes or reports the `node_modules` and Pods of a linked worktree or
-a main checkout, or a finished worktree, and `stim gc` and `stim gc --dry-run`
-list no ladder row for them. Rung 8 holds only device recordings and archived
-history. The dormant steps delete dependencies after `idle.dormantDays` and
-`idle.sourceDormantDays`, and the worktree check of the maintenance pass and
-`stim worktree remove` remove finished worktrees.
+Rung 10 takes only `node_modules` and `ios/Pods` in linked worktrees dormant
+for `idle.dormantDays`. It requires a current dependency mark with no keep
+reason and rechecks worktree identity, idle evidence, in-use protections and
+regenerability. Both the Git worktree root and every registered workspace
+inside it must be dormant, including when warm recorded the root but only
+a nested app is registered. Merely reading files in an editor is not activity. High never
+takes dependencies, no rung takes the main checkout's dependencies or removes
+a whole worktree, and the ordinary dormant and worktree removal rules stay
+unchanged, including `idle.sourceDormantDays` for the main checkout. Rung 8
+still holds only device recordings and archived history.
+
+The rung runs last to avoid reinstalling dependencies if earlier cleanup is
+enough. It checks each candidate's volume again and stops when no volume is
+critical. An explicit `stim gc --pressure critical` still treats every volume
+as short. Acting `gc` records the positive free-space change on the tree's own
+volume, or zero if it did not rise or could not be measured. `gc --dry-run`
+counts only measured private bytes, never the tree's allocated size, and lists
+a tree that the ordinary dormant step would take only once.
+`stim gc --dry-run --pressure critical` can use a different minimum from the
+daemon, whose value governs acting runs it executes.
+
+Chosen by the implementer of #7189: new rung 10 and
+`disk.criticalDependencyMinGb` defaulting to 1 GiB per tree, about 5% of the
+default critical free-space floor. Freeing less space is not worth an extra
+reinstall for emergency cleanup. The rung uses the existing disk-usage
+cache's fresh private bytes measured by `real-size`, largest first. It
+checks freshness by install signature, age and clone group again before
+deletion, without walking the tree. It skips trees with unknown private size
+and trees at or below the minimum. Clones of a protected main checkout stay unless they have enough
+private bytes of their own. The per-volume gain is an estimate because other
+writers can change free space while the deletion runs. Invalid minimums
+are logged and use the default.
 
 Reason: over 2026-11-16 to 2026-11-20 on the maintainer's MacBook, rung 5, rung
 7 and the dependency step of rung 8 took 30,179 s, 71% of all rung time, and
@@ -413,7 +449,12 @@ report only and #6063 kept them only in `stim gc`, where their rows still cost
 that walk on each run and described space the dormant steps and the worktree
 check already reclaim.
 
-The maintainer approved removing them on 2026-12-06, as #6962 records.
+The maintainer approved removing those earlier rungs on 2026-12-06, as #6962
+records. #7189 narrows that rule after an overnight run stayed short with 11
+worktrees of one Expo app whose cloned dependencies freed nothing in ordinary
+dormant cleanup.
+
+Maintainer decision: "I think we should still delete them at critical if bigger than min size, agrree with rec", 2026-12-08, on [#7189](https://github.com/appandflow/stim/issues/7189), choosing to delete `node_modules` and Pods of dormant linked worktrees above a minimum size at critical only.
 
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.
@@ -930,7 +971,7 @@ the storage roots its deletion searches), each cache and Cargo `target/`, each
 `node_modules` or Pods tree, each worktree, and the roots of rung 6's Gradle
 versions, TMPDIR leftovers and trash. A dormant workspace is taken only when
 its Stim workspace folder, whose logs it archives, or an owned device's data
-lies on such a volume, and loses only the devices there. Rung 8 and rung 9 take an item only on a volume
+lies on such a volume, and loses only the devices there. Rungs 8, 9 and 10 take an item only on a volume
 under the critical level (LLP 0003). Under disk pressure the
 activity pass deletes only the outputs on such a volume of the workspaces it
 stops; memory pressure alone idles every workspace and deletes none of its
@@ -1155,7 +1196,8 @@ checked again under them, and removed one at a time; a recognised Cargo
 `target/`, untagged included, goes whole under the checks of LLP 0005 (The
 dormant reduction deletes an idle target whole). A removal puts its parent
 directory's modification time back, so the next output and the dependency step
-do not read Stim's own removal as a source write. The Metro transform cache is
+do not read Stim's own removal as a source write. Linked dependency removals
+likewise restore the parent's modification time for later rungs. The Metro transform cache is
 not a dormant output: every worktree of the app shares it, so one idle
 worktree would empty it for the one in use. Report mode runs the same
 checks and acts on nothing.
@@ -1194,8 +1236,8 @@ Chosen by the implementing lane of #6203, not the maintainer.
 
 ## The main checkout goes last
 
-Every stage and rung that reduces checkouts takes linked worktrees before the
-source (main) checkout, longest idle first within each. After a main
+Every stage that reduces both kinds of checkout takes linked worktrees before
+the source (main) checkout, longest idle first within each. After a main
 checkout's dependencies are deleted, `stim worktree warm` in a linked worktree
 says on stderr that the source has no installed dependencies to copy, and
 `stim status` shows the same, until they are installed again.
@@ -1242,7 +1284,7 @@ checkout is cleaned it should be rebuilt first", 2026-11-12.
 
 Maintainer decision: "I think we should consider deleting main checkout deps
 and pods on critical", 2026-11-12. Superseded by #6025 and #6962: no rung
-takes them (The ladder takes no dependencies or worktrees).
+takes the main checkout's dependencies (Only critical takes linked worktree dependencies).
 
 Maintainer decision: "I think a main checkout could also be considered idle but
 with maybe like 7 d", 2026-11-12. Maintainer decision: "I meant deps yes",
@@ -1307,9 +1349,10 @@ signature or existence, so an unchanged stamp means nothing Stim can relate
 changed. Removals and reinstalls make a cached private size read too small,
 which under-reports what deleting frees and deletes nothing wrongly. The only
 case that reads too large is the source checkout right after a warm clones
-from it; the dormant stage and the ladder decide on the same trusted size they
-did before, and that exposure is bounded by the same 6 hours as before. The
-day bounds clones made outside Stim that no member records.
+from it; the ordinary dormant stage uses that private size for up to 6 hours.
+Rung 10 also requires private bytes for eligibility and counts the volume's
+gain after deletion. The day bounds clones made outside Stim that no member
+records.
 
 Maintainer decision: "can we avoid remesuring when we know smt didnt change
 tho?", 2026-11-25 (#6378).
