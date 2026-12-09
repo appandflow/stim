@@ -73,8 +73,10 @@ directory.
 `stim agent-device` drives the owned page with the same commands it uses on a
 simulator or emulator: snapshot, click, fill, read text, wait. Stim attaches
 [agent-device's web support](https://github.com/callstack/agent-device) to the
-owned Chrome, so it never starts a browser of its own. When the workspace also
-has an iOS or Android device, add `--platform web`.
+owned Chrome, so it never starts a browser of its own. Web setup and page
+control need agent-device 0.21.47 or later. `stim web` itself does not need
+agent-device. When the workspace also has an iOS or Android device, add
+`--platform web`.
 
 <StimTabs
 code={`stim web

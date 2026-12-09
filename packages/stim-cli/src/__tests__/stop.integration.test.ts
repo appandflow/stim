@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'fs';
@@ -885,6 +886,7 @@ let tmpHome: string;
 let tmpRoot: string;
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
   tmpRoot = mkdtempSync(join(tmpdir(), 'stim-proj-'));
@@ -1399,7 +1401,7 @@ function verifiedTeardown(sessionOutput: string, calls: string[]) {
       root,
       sessionId,
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       ledgerRoot: tmpHome,
     });
 }
@@ -1938,7 +1940,7 @@ test('stop --slot closes only the slot emulator sessions claimed in this workspa
     runFileQuiet: () => null,
     runFile: (file: string, args: string[] = []) => {
       if (file === 'git' && args.includes('--show-toplevel')) return `${repo}\n`;
-      if (file !== 'agent-device') return '';
+      if (file !== '/bin/agent-device') return '';
       if (args[0] === 'close') {
         closed.push(args[2]!);
         sessions = sessions.filter((session) => (session.address ?? session.name) !== args[2]);

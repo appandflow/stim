@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ambientEnv, ambientContext, type StimContext } from '@stim-cli/core';
+import { resolveAgentDevice, type AgentDeviceInvocation } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { fenceDeclaredSpawns, spawnDeclared } from './engine/spawn-claims.ts';
 import { operationState } from './engine/operation-state.ts';
 import { WorkspaceProcessCleanupError } from './engine/workspace-process-lock.ts';
@@ -1320,4 +1321,18 @@ export function runsRealCommands(): boolean {
 
 export function getExecutor(): Executor {
   return active;
+}
+
+export function findAgentDevice(
+  env: NodeJS.ProcessEnv = ambientEnv(),
+  onFailure?: (reason: string) => void,
+): AgentDeviceInvocation | null {
+  try {
+    return resolveAgentDevice(env);
+  } catch (error) {
+    const command = getExecutor().findExecutable('agent-device', { env });
+    if (command) return { command, args: [] };
+    onFailure?.(error instanceof Error ? error.message : String(error));
+    return null;
+  }
 }

@@ -75,7 +75,13 @@ export function remoteCliInvocation(
 }
 
 export async function remoteCommand(
-  ctx: { operation?: StimContext; easBin?: string; agentDeviceBin?: string; expoBin?: string },
+  ctx: {
+    operation?: StimContext;
+    easBin?: string;
+    agentDeviceBin?: string;
+    agentDeviceArgs?: string[];
+    expoBin?: string;
+  },
   file: string,
   args: string[],
   options: ExecOptions,
@@ -93,17 +99,20 @@ export async function remoteCommand(
   if (state && refusal) state.refusal = null;
   try {
     const environment = operation ? childEnvironment(operation.env) : { env: {}, omitEnv: [] };
-    const invocation = remoteCliInvocation(
-      file,
-      args,
-      file === ctx.easBin
-        ? 'eas-cli'
-        : file === ctx.agentDeviceBin
-          ? 'agent-device'
-          : file === ctx.expoBin
-            ? 'expo'
-            : null,
-    );
+    const invocation =
+      file === ctx.agentDeviceBin && ctx.agentDeviceArgs?.length
+        ? { file, args: [...ctx.agentDeviceArgs, ...args] }
+        : remoteCliInvocation(
+            file,
+            args,
+            file === ctx.easBin
+              ? 'eas-cli'
+              : file === ctx.agentDeviceBin
+                ? 'agent-device'
+                : file === ctx.expoBin
+                  ? 'expo'
+                  : null,
+          );
     const output = await getExecutor().runFileAsync(invocation.file, invocation.args, {
       ...environment,
       ...options,

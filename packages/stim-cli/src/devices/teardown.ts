@@ -33,7 +33,7 @@ import {
   type OwnedProcess,
 } from '../web/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
   deleteParkedIosSim,
@@ -232,7 +232,7 @@ const AVD_INVENTORY_TIMEOUT_MS = 15_000;
 // A deleted workspace has no git to name the repository above it, so sessions claimed from that repository's root stay
 // open; the close before shutdown still ends the sessions claimed inside the workspace.
 async function repoRootAbove(workspace: string | undefined, operation?: StimContext): Promise<string | undefined> {
-  if (workspace === undefined || !getExecutor().findExecutable('agent-device')) return undefined;
+  if (workspace === undefined || !findAgentDevice(operation?.env)) return undefined;
   const root = await repoRootAsync(workspace, {
     declareFor: operation,
     env: operation?.env,

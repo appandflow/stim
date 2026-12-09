@@ -158,8 +158,9 @@ android launch does not hide the page's.
 
 DRIVING THE PAGE
 
-Drive and read the owned page with stim agent-device, the same command set as
-on a simulator or emulator; never talk to the DevTools port by hand:
+Drive the owned page with stim agent-device, not the DevTools port. Web
+setup and page control need agent-device 0.21.47 or later; stim web itself
+does not need agent-device:
 
   stim web
   stim agent-device web setup         # once per workspace

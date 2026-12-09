@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,7 @@ const android = {
 const payload = (sessions: unknown[]) => JSON.stringify({ success: true, data: { sessions } });
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 });
 afterEach(() => {
@@ -85,8 +87,11 @@ test('with an owner, closes only a session its claim on that device places insid
   expect(isOwnDeviceSession(session, device, fromRoot('/w'))).toBe(false);
 });
 
-test('closes claimed workspace sessions with --state-dir even when the default inventory fails', async () => {
+test('uses the configured agent-device script to close claimed workspace sessions even when the default inventory fails', async () => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-agent-cleanup-')));
+  const script = join(home, 'agent-device.mjs');
+  writeFileSync(script, '');
+  vi.stubEnv('STIM_AGENT_DEVICE_BIN', script);
   vi.stubEnv('STIM_HOME', join(home, 'stim'));
   vi.stubEnv('AGENT_DEVICE_CLAIMS_DIR', join(home, 'claims'));
   const workspace = join(home, 'app');
@@ -105,8 +110,10 @@ test('closes claimed workspace sessions with --state-dir even when the default i
   );
   const calls: string[][] = [];
   setExecutor({
-    findExecutable: () => '/bin/agent-device',
-    runFile: (_file, args) => {
+    findExecutable: () => null,
+    runFile: (file, [entry, ...args]) => {
+      expect(file).toBe(process.execPath);
+      expect(entry).toBe(script);
       calls.push(args);
       if (!args.includes('--state-dir')) throw new Error('default daemon unavailable');
       return args[0] === 'session' ? payload([ios, { ...ios, name: 'unclaimed' }]) : '{"success":true}';

@@ -2,7 +2,7 @@ import { processContext, processOperation } from '../cli-operation.ts';
 import { operationState } from '../engine/operation-state.ts';
 import { cancelledFailure } from '../engine/native-run.ts';
 import assert from 'node:assert';
-import { setExecutor, resetExecutor, type Executor } from '../exec.ts';
+import { getExecutor, setExecutor, resetExecutor, type Executor } from '../exec.ts';
 import {
   watchFile,
   unwatchFile,
@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   existsSync,
   writeFileSync,
@@ -154,7 +155,7 @@ describe('explicit backend selection', () => {
       root,
       backend: 'eas',
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       readEasCliVersion: EAS_CLI_VERSION,
       checkAuth: async () => ({ failed: true, code: 'logged-out', reason: 'Not logged in' }),
     });
@@ -171,7 +172,7 @@ describe('explicit backend selection', () => {
       root,
       backend: 'eas',
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       readEasCliVersion: EAS_CLI_VERSION,
       checkAuth: async () => ({ unknown: 'eas whoami timed out after 15000ms' }),
     });
@@ -184,7 +185,7 @@ describe('explicit backend selection', () => {
       backend: 'proxy',
       easBin: '/bin/eas',
       env: { AGENT_DEVICE_DAEMON_BASE_URL: env.AGENT_DEVICE_DAEMON_BASE_URL },
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
     });
     expect(missingToken).toEqual({
       failed: 'The proxy backend requires AGENT_DEVICE_DAEMON_AUTH_TOKEN.',
@@ -197,7 +198,7 @@ describe('explicit backend selection', () => {
       backend: 'proxy',
       easBin: '/bin/eas',
       env: { AGENT_DEVICE_DAEMON_AUTH_TOKEN: env.AGENT_DEVICE_DAEMON_AUTH_TOKEN },
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
     });
     expect(missingUrl).toEqual({
       failed: 'The proxy backend requires AGENT_DEVICE_DAEMON_BASE_URL.',
@@ -206,13 +207,14 @@ describe('explicit backend selection', () => {
     });
   });
 
-  test('proxy uses only the supplied daemon and never creates an EAS session', async () => {
+  test('proxy uses the configured agent-device script and never creates an EAS session', async () => {
+    const script = join(realpathSync(root), 'agent-device.mjs');
+    writeFileSync(script, '');
     const resolved = await resolveRemoteContext({
       root,
       backend: 'proxy',
       easBin: '/bin/eas',
-      env,
-      lookupAgentDevice: () => '/bin/agent-device',
+      operation: { ...processContext(root), env: { ...env, STIM_AGENT_DEVICE_BIN: script } },
     });
     expect('ctx' in resolved).toBe(true);
     if (!('ctx' in resolved)) return;
@@ -222,9 +224,28 @@ describe('explicit backend selection', () => {
       token: env.AGENT_DEVICE_DAEMON_AUTH_TOKEN,
     });
 
-    const exec = mockExec({ outputs: { sim: CREATED } });
-    await remoteIosDeps(resolved.ctx).ensureBooted({});
+    const exec = mockExec();
+    expect(await remoteIosDeps(resolved.ctx).ensureBooted({})).toMatchObject({ ok: true });
+    expect(exec.calls).toContainEqual(
+      expect.objectContaining({ file: process.execPath, args: expect.arrayContaining([script, 'connect']) }),
+    );
     expect(exec.calls.some((call) => call.file === '/bin/eas')).toBe(false);
+  });
+
+  test('proxy explains an invalid override rather than asking to reinstall agent-device', async () => {
+    const script = join(root, 'missing-agent-device.mjs');
+    setExecutor({ ...getExecutor(), findExecutable: () => null });
+    expect(
+      await resolveRemoteContext({
+        root,
+        backend: 'proxy',
+        easBin: null,
+        env: { ...env, STIM_AGENT_DEVICE_BIN: script },
+      }),
+    ).toEqual({
+      failed: `STIM_AGENT_DEVICE_BIN names ${script}, which is missing, unreadable, or not executable.`,
+      remedy: 'Correct or unset `STIM_AGENT_DEVICE_BIN`, then run `stim ios --remote proxy` again.',
+    });
   });
 
   test.skipIf(process.platform === 'win32')(
@@ -278,7 +299,7 @@ process.stdout.write(${JSON.stringify(CREATED)});
           checkAuth: async () => ({ unknown: 'offline' }),
           easBin,
           env: process.env,
-          lookupAgentDevice: () => agentDeviceBin,
+          lookupAgentDevice: () => ({ command: agentDeviceBin, args: [] }),
         });
         expect('ctx' in resolved).toBe(true);
         if (!('ctx' in resolved)) return;
@@ -495,7 +516,7 @@ describe('session creation', () => {
         backend: 'eas',
         easBin: '/bin/eas',
         env: {},
-        lookupAgentDevice: () => '/bin/agent-device',
+        lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
         readEasCliVersion: EAS_CLI_VERSION,
         checkAuth: async () => ({ unknown: 'offline' }),
       });
@@ -1131,7 +1152,7 @@ test('concurrent recorded-session cleanup verifies the first stop before another
       root,
       sessionId: 'drs_42',
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       ledgerRoot: tmpHome,
     });
   const results = await Promise.all([end(), end()]);

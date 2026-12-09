@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { type ChildProcess, spawn } from 'node:child_process';
 import * as identity from '../process-identity.ts';
 import { captureProcessToken } from '../process-identity.ts';
@@ -30,6 +31,7 @@ import * as workspaceInUse from '../workspace/in-use.ts';
 let tmpHome: string;
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
   for (const udid of ['U1']) recordCreatedDevice('ios', udid);
@@ -64,7 +66,7 @@ test('reclaimProject retains daemon state after a refusal and removes it after a
     makeExecutor({
       findExecutable: () => '/bin/agent-device',
       runFileAsync: async (file) => {
-        if (file === 'agent-device') {
+        if (file === '/bin/agent-device') {
           if (refuse) throw new Error('agent-device could not prove daemon ownership');
         }
         return '';
@@ -249,7 +251,7 @@ test('reclaim holds the browser lock through log drain and agent shutdown', asyn
     makeExecutor({
       findExecutable: () => '/bin/agent-device',
       runFileAsync: async (file) => {
-        if (file === 'agent-device') {
+        if (file === '/bin/agent-device') {
           stopEntered();
           await stopWait;
         }
@@ -567,7 +569,7 @@ function realStoredSessionStop(sessionOutput: string, calls: string[]) {
       root,
       sessionId,
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       ledgerRoot: tmpHome,
     });
 }

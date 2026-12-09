@@ -35,14 +35,16 @@ export function resolveAgentDevice(env: NodeJS.ProcessEnv): AgentDeviceInvocatio
     try {
       const real = realpathSync(candidate);
       accessSync(real, constants.R_OK);
-      return /\.(mjs|cjs|js)$/.test(real) ? { command: process.execPath, args: [real] } : { command: real, args: [] };
+      if (/\.(mjs|cjs|js)$/.test(real)) return { command: process.execPath, args: [real] };
+      if (process.platform !== 'win32') accessSync(real, constants.X_OK);
+      return { command: real, args: [] };
     } catch {}
   }
   throw Object.assign(
     new Error(
       explicit
-        ? `${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is not a readable agent-device on the hosting Mac.`
-        : `agent-device is not installed on the hosting Mac (looked in ${candidates.join(', ')}). Install it with: npm install --global --prefix "$HOME/.local" agent-device`,
+        ? `${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is missing, unreadable, or not executable.`
+        : `agent-device is not installed (looked in ${candidates.join(', ')}). Install it with: npm install --global --prefix "$HOME/.local" agent-device`,
     ),
     { code: UNAVAILABLE },
   );
