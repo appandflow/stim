@@ -120,6 +120,42 @@ export async function gitVisibility(
   return { admit, include };
 }
 
+function hasUnsupportedPlistEscape(raw: string): boolean {
+  if (!raw.startsWith('"')) return false;
+  for (let i = 1; i < raw.length - 1; i++) {
+    if (raw[i] !== '\\') continue;
+    const next = raw[i + 1];
+    if (next !== undefined && /[0-7Uav']/.test(next)) return true;
+    i++;
+  }
+  return false;
+}
+
+function hasUnsupportedValueEscape(value: unknown): boolean {
+  if (typeof value === 'string') return hasUnsupportedPlistEscape(value);
+  if (Array.isArray(value)) return value.some(hasUnsupportedValueEscape);
+  if (value !== null && typeof value === 'object') {
+    for (const [key, nested] of Object.entries(value)) {
+      if (hasUnsupportedPlistEscape(key) || hasUnsupportedValueEscape(nested)) return true;
+    }
+  }
+  return false;
+}
+
+function pbxprojCacheIneligibility(projects: NativeXcodeModel[]): string | null {
+  for (const project of projects) {
+    for (const [id, entry] of project.objects) {
+      if (id.startsWith('"')) return 'The project uses quoted object keys that Stim cannot interpret';
+      for (const [key, value] of Object.entries(entry)) {
+        if (key.startsWith('"')) return 'The project uses quoted object keys that Stim cannot interpret';
+        if (hasUnsupportedValueEscape(value))
+          return 'The project contains plist escapes that Stim does not decode the way Xcode does';
+      }
+    }
+  }
+  return null;
+}
+
 export async function nativeXcodeInputSnapshot(
   root: string,
   selection: NativeXcodeSelection,
@@ -128,6 +164,10 @@ export async function nativeXcodeInputSnapshot(
   sourceRoot: string = root,
   signal?: AbortSignal,
 ): Promise<NativeInputSnapshot | { cacheIneligible: string }> {
+  if (selection.projects.some((project) => project.format === 'xcproj'))
+    return { cacheIneligible: 'Stim does not resolve the build inputs of a project.xcproj project yet' };
+  const pbxIneligible = pbxprojCacheIneligibility(selection.projects);
+  if (pbxIneligible) return { cacheIneligible: pbxIneligible };
   if (selection.platform === 'unknown')
     return { cacheIneligible: 'The selected application platform cannot be resolved from its project configuration' };
   const visibility = await gitVisibility(sourceRoot, env, signal);
@@ -222,6 +262,7 @@ export async function nativeXcodeInputSnapshot(
         reasons.add('Referenced Xcode subprojects have no verified dependency input closure');
       excluded.push(join(project.path, 'xcuserdata'), join(project.path, 'project.xcworkspace', 'xcuserdata'));
       const visited = new Set<string>();
+      const nodePaths = new Map<string, string>();
       const visit = (id: string, base: string) => {
         if (visited.has(id)) return;
         visited.add(id);
@@ -248,6 +289,7 @@ export async function nativeXcodeInputSnapshot(
           reasons.add(`Unresolved source tree ${tree}`);
           return;
         }
+        nodePaths.set(id, path);
         include(path, `reference:${projectIndex}:${id}`, entry.isa !== 'PBXGroup' && raw !== '');
         if (entry.isa === 'PBXFileSystemSynchronizedRootGroup') {
           synchronizedRoots.push(
@@ -283,6 +325,14 @@ export async function nativeXcodeInputSnapshot(
         if (entry.isa === 'XCBuildConfiguration') {
           const base = pbxString(entry.baseConfigurationReference);
           if (base) visit(base, project.directory);
+          const anchor = pbxString(entry.baseConfigurationReferenceAnchor);
+          if (anchor) {
+            const anchorPath = nodePaths.get(anchor);
+            const relativePath = pbxString(entry.baseConfigurationReferenceRelativePath) ?? '';
+            const expanded = expand(relativePath, project);
+            if (!anchorPath || expanded === null) reasons.add(`Unresolved Xcode base configuration ${anchor}`);
+            else xcconfig(resolve(anchorPath, expanded), project);
+          }
           const settings = entry.buildSettings;
           for (const [rawKey, setting] of Object.entries(settings && typeof settings === 'object' ? settings : {})) {
             const key = pbxString(rawKey)!;

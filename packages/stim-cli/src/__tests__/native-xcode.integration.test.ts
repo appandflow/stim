@@ -20,10 +20,11 @@ import * as xcode from '../engine/xcode.ts';
 import * as offload from '../offload/client.ts';
 import * as sharedState from '@stim-cli/core/state';
 import { buildIosOperation } from '../commands/ios/build.ts';
+import { readDoctorReport } from '../commands/doctor.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { projectRegistry } from '../integrations/projects.ts';
-import { selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
-import { nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
+import { NativeXcodeError, selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
+import { nativeXcodeHasPackages, nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
 import { nativeXcodeDoctor, nativeXcodeIosProject, xcodeToolchain } from '../integrations/native-xcode-ios.ts';
 import { IosRecipeRefusal, type IosArtifactContext } from '../integrations/ios-project.ts';
 import { getExecutor, setExecutor, resetExecutor } from '../exec.ts';
@@ -253,6 +254,74 @@ test('a workspace owns its referenced project instead of competing with it, besi
   });
 });
 
+test('a workspace resolves a project-owned scheme relative to the real project path across a symlink', (context) => {
+  const realDir = join(root, 'wsreal', 'inner');
+  const project = writeNativeXcodeProject(realDir);
+  const schemeFile = join(project, 'xcshareddata', 'xcschemes', 'Native.xcscheme');
+  writeFileSync(
+    schemeFile,
+    readFileSync(schemeFile, 'utf8').replace('container:Native.xcodeproj', 'container:../inner/Native.xcodeproj'),
+  );
+  try {
+    symlinkSync(realDir, join(root, 'link'), 'dir');
+  } catch (error) {
+    if (process.platform === 'win32' && error instanceof Error && 'code' in error && error.code === 'EPERM')
+      context.skip();
+    throw error;
+  }
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:link/Native.xcodeproj" /></Workspace>',
+  );
+  expect(selectNativeXcodeProject(root)).toMatchObject({
+    container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
+    scheme: 'Native',
+    schemePath: expect.stringContaining('Native.xcscheme'),
+  });
+});
+
+test('a workspace referencing a missing project throws NativeXcodeError with a Stim repair remedy', () => {
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Missing.xcodeproj" /></Workspace>',
+  );
+  let thrown: unknown;
+  try {
+    selectNativeXcodeProject(root);
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(NativeXcodeError);
+  expect(thrown).toMatchObject({
+    remedy: 'Repair the project/workspace and its referenced files in Xcode, then retry.',
+  });
+});
+
+test('a pbxproj object with a quoted structural key keeps the build out of the artifact cache', async () => {
+  const project = writeNativeXcodeProject(root);
+  const pbx = join(project, 'project.pbxproj');
+  writeFileSync(
+    pbx,
+    readFileSync(pbx, 'utf8').replace(
+      'objects = {',
+      'objects = {\nSCRIPT = { "isa" = PBXShellScriptBuildPhase; shellScript = "date"; };',
+    ),
+  );
+  expect(await fingerprint()).toEqual({
+    cacheIneligible: 'The project uses quoted object keys that Stim cannot interpret',
+  });
+});
+
+test('a pbxproj quoted string with an octal or plist escape keeps the build out of the artifact cache', async () => {
+  const project = writeNativeXcodeProject(root);
+  const pbx = join(project, 'project.pbxproj');
+  write(join(root, 'G\u00e9.swift'), 'struct NativeApp {}\n');
+  writeFileSync(pbx, readFileSync(pbx, 'utf8').replace('path = Native.swift;', 'path = "G\\351.swift";'));
+  expect(await fingerprint()).toEqual({
+    cacheIneligible: 'The project contains plist escapes that Stim does not decode the way Xcode does',
+  });
+});
+
 test('several application containers require an exact scheme and a missing scheme never guesses', () => {
   writeNativeXcodeProject(root);
   writeNativeXcodeProject(root, 'Another');
@@ -323,15 +392,194 @@ test('a scheme named after the project that runs another project does not win', 
   expect(() => selectNativeXcodeProject(root)).toThrow('ambiguous');
 });
 
-test('a project with only the Xcode 27 project.xcproj file refuses naming the format instead of asking for a repair', () => {
+function jsonProject(document = ''): string {
   const project = writeNativeXcodeProject(root);
   rmSync(join(project, 'project.pbxproj'));
-  write(join(project, 'project.xcproj'), '{ "organization": "Example" }');
-  const message = 'Native.xcodeproj uses the Xcode 27 project.xcproj format, which Stim does not read yet.';
+  write(
+    join(project, 'project.xcproj'),
+    document ||
+      `{
+  // Xcode writes JSON5: comments and trailing commas.
+  "default-configuration": "Debug",
+  "configurations": [
+    "Debug",
+    { "name": "Release", "file": "Configs/Release.xcconfig" },
+  ],
+  "localizations": { "development": "en" },
+  "packages": [
+    { "kind": "remote", "repository": "https://example.com/package", "version": { "version": "1.0.0" } },
+  ],
+  "files": [
+    { "path": "Native.swift" },
+    { "kind": "group", "path": "Configs", "children": [ { "path": "Release.xcconfig" }, ] },
+  ],
+  "targets": [
+    {
+      "name": "Native",
+      "id": "APP",
+      "product-type": "application",
+      "build-settings": {
+        "PRODUCT_BUNDLE_IDENTIFIER": "org.example.Native",
+        "SWIFT_VERSION[config=Debug]": "5.0",
+        "SWIFT_VERSION": "6.0",
+        "SWIFT_COMPILATION_MODE[config=Deb*]": "singlefile",
+        "SWIFT_COMPILATION_MODE[config=Debug]": "wholemodule",
+        "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+        "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O", /* per configuration */
+      },
+    },
+    { "name": "Kit", "id": "KIT", "product-type": "framework" },
+  ],
+  "build-settings": { "SDKROOT[config=Debug]": "iphoneos", },
+}
+`,
+  );
+  write(join(root, 'Configs', 'Release.xcconfig'), 'SDKROOT = macosx\n');
+  return project;
+}
+
+test('a project.xcproj project selects its scheme, configurations, settings, xcconfig and packages', async () => {
+  jsonProject();
+  expect(projectRegistry.projectProblem(root, 'ios')).toBeNull();
+  const selection = selectNativeXcodeProject(root);
+  expect(selection).toMatchObject({ scheme: 'Native', targetId: 'APP', targetName: 'Native', platform: 'ios' });
+  expect(selection.settings).toMatchObject({
+    SDKROOT: 'iphoneos',
+    SWIFT_OPTIMIZATION_LEVEL: '-Onone',
+    SWIFT_VERSION: '6.0',
+    SWIFT_COMPILATION_MODE: 'singlefile',
+  });
+  expect(nativeXcodeHasPackages(selection)).toBe(true);
+  expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
+  expect(await fingerprint()).toMatchObject({ cacheIneligible: expect.stringContaining('project.xcproj') });
+});
+
+test('a project.xcproj target linking a Swift package product through package-product-members without a packages array is detected as using packages', () => {
+  jsonProject(`{
+  "default-configuration": "Debug",
+  "configurations": ["Debug"],
+  "files": [{ "path": "Native.swift" }],
+  "targets": [
+    {
+      "name": "Native",
+      "id": "APP",
+      "product-type": "application",
+      "package-product-members": [
+        { "product": { "product-name": "ExampleKit", "package": "example-kit" } }
+      ],
+      "build-settings": { "SDKROOT": "iphoneos" }
+    }
+  ]
+}
+`);
+  const selection = selectNativeXcodeProject(root);
+  expect(nativeXcodeHasPackages(selection)).toBe(true);
+});
+
+test('anchored base configurations in synchronized folders resolve platform settings in project.xcproj and project.pbxproj', async () => {
+  jsonProject(`{
+  "default-configuration": "Debug",
+  "configurations": [
+    { "name": "Debug", "file": { "anchor": "Configs", "relative-path": "Debug.xcconfig" } },
+    { "name": "Release", "file": { "anchor": "Configs", "relative-path": "Release.xcconfig" } }
+  ],
+  "files": [
+    { "path": "Native.swift" },
+    { "kind": "folder", "path": "Configs" }
+  ],
+  "targets": [
+    { "name": "Native", "id": "APP", "product-type": "application" }
+  ]
+}
+`);
+  write(join(root, 'Configs', 'Debug.xcconfig'), 'SDKROOT = iphoneos\n');
+  write(join(root, 'Configs', 'Release.xcconfig'), 'SDKROOT = macosx\n');
+  expect(selectNativeXcodeProject(root, undefined, 'Debug').platform).toBe('ios');
+  expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
+
+  rmSync(join(root, 'Native.xcodeproj'), { recursive: true, force: true });
+  const project = writeNativeXcodeProject(root);
+  const pbx = join(project, 'project.pbxproj');
+  writeFileSync(
+    pbx,
+    readFileSync(pbx, 'utf8')
+      .replace('children = ( SOURCE, );', 'children = ( SOURCE, SYNC_CONFIGS, );')
+      .replace(
+        'objects = {',
+        'objects = {\nSYNC_CONFIGS = { isa = PBXFileSystemSynchronizedRootGroup; path = Configs; sourceTree = "<group>"; };',
+      )
+      .replace(
+        'DEBUG = { isa = XCBuildConfiguration; name = Debug; buildSettings = { SDKROOT = iphoneos; PRODUCT_BUNDLE_IDENTIFIER = org.example.Native; }; };',
+        'DEBUG = { isa = XCBuildConfiguration; name = Debug; baseConfigurationReferenceAnchor = SYNC_CONFIGS; baseConfigurationReferenceRelativePath = Debug.xcconfig; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = org.example.Native; }; };',
+      )
+      .replace(
+        'RELEASE = { isa = XCBuildConfiguration; name = Release; buildSettings = { SDKROOT = iphoneos; PRODUCT_BUNDLE_IDENTIFIER = org.example.Native; }; };',
+        'RELEASE = { isa = XCBuildConfiguration; name = Release; baseConfigurationReferenceAnchor = SYNC_CONFIGS; baseConfigurationReferenceRelativePath = Release.xcconfig; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = org.example.Native; }; };',
+      ),
+  );
+  expect(selectNativeXcodeProject(root, undefined, 'Debug').platform).toBe('ios');
+  expect(() => selectNativeXcodeProject(root, undefined, 'Release')).toThrow('does not target iOS');
+  write(join(root, 'Configs', 'Debug.xcconfig'), 'SDKROOT = iphoneos\nCC = /external/clang\n');
+  expect(await fingerprint()).toMatchObject({ cacheIneligible: expect.stringContaining('Debug.xcconfig') });
+});
+
+test('a build-only scheme without a launch runnable does not become a runnable application scheme', () => {
+  const project = writeNativeXcodeProject(root);
+  write(
+    join(project, 'xcshareddata', 'xcschemes', 'BuildOnly.xcscheme'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7"><BuildAction><BuildActionEntries><BuildActionEntry><BuildableReference BlueprintIdentifier="APP" ReferencedContainer="container:Native.xcodeproj" /></BuildActionEntry></BuildActionEntries></BuildAction><LaunchAction buildConfiguration="Debug" /></Scheme>\n`,
+  );
+  expect(selectNativeXcodeProject(root).scheme).toBe('Native');
+  expect(() => selectNativeXcodeProject(root, 'BuildOnly')).toThrow('No runnable');
+});
+
+test('a RemoteRunnable scheme does not become a runnable application scheme', () => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const appScheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  write(join(shared, 'App.xcscheme'), appScheme);
+  write(
+    join(shared, 'Remote.xcscheme'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7"><LaunchAction buildConfiguration="Debug"><RemoteRunnable><BuildableReference BlueprintIdentifier="APP" ReferencedContainer="container:Native.xcodeproj" /></RemoteRunnable></LaunchAction></Scheme>\n`,
+  );
+  expect(selectNativeXcodeProject(root).scheme).toBe('App');
+  expect(() => selectNativeXcodeProject(root, 'Remote')).toThrow('No runnable');
+});
+
+test.each([
+  {
+    label: 'both project files',
+    setup: () => (jsonProject(), writeNativeXcodeProject(root)),
+    message: 'holds both project.pbxproj and project.xcproj',
+    remedy: /remove the obsolete file/,
+    unsupported: false,
+  },
+  {
+    label: 'an unparseable project.xcproj',
+    setup: () => jsonProject('{ "files": [ }'),
+    message: 'Cannot parse Native.xcodeproj/project.xcproj',
+    remedy: /save it/,
+    unsupported: false,
+  },
+  {
+    label: 'an unknown required capability',
+    setup: () => jsonProject('{ "required-capabilities": ["glow in the dark files"], "files": [] }'),
+    message: 'requires glow in the dark files',
+    remedy: /cannot read this project format/,
+    unsupported: true,
+  },
+])('$label refuses with its remedy, and only an unsupported format is not a doctor fix', async (row) => {
+  row.setup();
   const problem = projectRegistry.projectProblem(root, 'ios');
-  expect(problem).toMatchObject({ kind: 'unreadable', message });
-  expect(problem?.remedy).not.toMatch(/repair/i);
-  expect(() => selectNativeXcodeProject(root)).toThrow(message);
+  expect(problem).toMatchObject({ kind: 'unreadable', message: expect.stringContaining(row.message) });
+  expect(problem?.remedy).toMatch(row.remedy);
+  const report = await readDoctorReport(testContext({ projectRoot: root }), 'ios', '0.0.0');
+  expect(report.findings).toContainEqual(
+    expect.objectContaining({ level: row.unsupported ? 'note' : 'cost', title: 'The project could not be read' }),
+  );
 });
 
 test('macOS applications and libraries do not become runnable iOS projects', () => {

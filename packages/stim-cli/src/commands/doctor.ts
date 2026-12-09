@@ -728,7 +728,7 @@ async function assembleDoctorReport(
   findings.push(...(await claudeHooksFindings(root, env, operation)));
   if (selected.problem)
     findings.unshift({
-      level: 'cost',
+      level: selected.problem.unsupported ? 'note' : 'cost',
       ...(selected.problem.kind === 'not-an-app' ? { code: 'not-an-app' } : {}),
       title:
         selected.problem.kind === 'unreadable'
