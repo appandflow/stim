@@ -1,3 +1,5 @@
+import { lstatSync } from 'node:fs';
+import { artifactLinksContained } from '@stim-cli/core';
 import { loadKind, projectPlugin } from '@stim-cli/core/plugin-loader';
 import { isRecord } from './internal.ts';
 import {
@@ -5,6 +7,7 @@ import {
   PROVIDER_LOAD_TIMEOUT_ENV,
   PROVIDER_LOAD_TIMEOUT_MS,
   timeoutFromEnv,
+  type BuildCacheCapability,
   type CacheProvider,
   type CacheProviderConfig,
   type LoadCacheProviderResult,
@@ -55,7 +58,24 @@ export async function loadCacheProvider({
       const candidate = provider as CacheProvider;
       const invalid = capabilityError(candidate);
       if (invalid) throw new Error(invalid);
-      return candidate;
+      if (!candidate.builds) return candidate;
+      const builds = candidate.builds;
+      const checked: BuildCacheCapability = {
+        store: (input) => builds.store(input),
+        async resolve(input) {
+          const resolved = await builds.resolve(input);
+          const trimmed = typeof resolved === 'string' ? resolved.trim() : '';
+          if (
+            trimmed !== '' &&
+            lstatSync(trimmed, { throwIfNoEntry: false }) !== undefined &&
+            !artifactLinksContained(trimmed)
+          ) {
+            throw new Error('The cache provider returned an artifact with a symbolic link outside its bundle.');
+          }
+          return resolved;
+        },
+      };
+      return { ...candidate, builds: checked };
     },
     timeoutMs,
   });

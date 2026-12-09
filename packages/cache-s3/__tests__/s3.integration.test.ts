@@ -492,4 +492,28 @@ describe.skipIf(process.platform === 'win32')('iOS framework link containment', 
       expect(await readdir(dir)).toEqual([]);
     },
   );
+
+  test('chained escaping symlinks in an S3 archive are rejected by the host containment walk', async () => {
+    const app = join(directory, 'App.app');
+    await mkdir(join(app, 'x', 'y'), { recursive: true });
+    await writeFile(join(app, 'Info.plist'), 'plist');
+    await symlink('..', join(app, 'x', 'y', 'up'));
+    await symlink('x/y/up/../../../outside', join(app, 'escape'));
+    const loaded = await loadCacheProvider({
+      projectRoot: directory,
+      config: {
+        provider: fileURLToPath(new URL('../dist/index.mjs', import.meta.url)),
+        options: { ...options },
+        baseDir: directory,
+      },
+    });
+    assert(loaded.provider?.builds);
+    const context = { projectRoot: directory, platform: 'ios' as const, signal: signal() };
+    await loaded.provider.builds.store({ ...context, key: 'chained', sourcePath: app, overwrite: false });
+    const dir = await destination('chained-rejected');
+    await writeFile(join(dir, 'outside'), 'secret');
+    await expect(loaded.provider.builds.resolve({ ...context, key: 'chained', destinationDir: dir })).rejects.toThrow(
+      'outside',
+    );
+  });
 });

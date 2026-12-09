@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { artifactLinksContained } from '@stim-cli/core';
 import {
   callWithTimeout,
   timeoutFromEnv,
@@ -135,6 +136,13 @@ export async function resolveTieredBuild({
   if (path === '') return null;
   if (!existsSync(path)) {
     warn('provider-resolve', `${label} returned ${path}, which does not exist; building instead`);
+    return null;
+  }
+  if (!artifactLinksContained(path)) {
+    warn(
+      'provider-resolve',
+      `${label} returned ${path}, which contains a symbolic link outside its bundle; building instead`,
+    );
     return null;
   }
 

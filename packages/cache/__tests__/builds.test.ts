@@ -1,7 +1,7 @@
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveTieredBuild, storeTieredBuild } from '../builds.ts';
@@ -239,4 +239,47 @@ test('upload cancellation is observed even when the consumer waits until after i
   await nextTurn();
   await nextTurn();
   await expect(result.providerUpload).rejects.toBe(reason);
+});
+
+describe.skipIf(process.platform === 'win32')('provider artifact symlink containment', () => {
+  test('refuses a provider bundle containing a chained escaping symlink without promoting it', async () => {
+    const sourceRoot = join(workDir, 'source');
+    const sourceApp = join(sourceRoot, 'App.app');
+    mkdirSync(join(sourceApp, 'x', 'y'), { recursive: true });
+    writeFileSync(join(sourceApp, 'Info.plist'), 'plist');
+    symlinkSync('..', join(sourceApp, 'x', 'y', 'up'));
+    symlinkSync('x/y/up/../../../outside', join(sourceApp, 'escape'));
+    const archive = join(workDir, 'chained.tar');
+    execFileSync('tar', ['-cf', archive, '-C', sourceRoot, 'App.app']);
+
+    const downloadDir = join(workDir, 'download');
+    mkdirSync(downloadDir, { recursive: true });
+    writeFileSync(join(downloadDir, 'outside'), 'secret');
+
+    const local = capability({ resolve: () => null });
+    const warnings: string[] = [];
+    const found = await resolveTieredBuild({
+      local: local.cap,
+      loadProvider: () => ({
+        name: 's3-fixture',
+        provider: {
+          builds: capability({
+            resolve: ({ destinationDir }) => {
+              const staging = join(destinationDir, 's3-stage');
+              mkdirSync(staging, { recursive: true });
+              execFileSync('tar', ['-xf', archive, '-C', staging]);
+              return join(staging, 'App.app');
+            },
+          }).cap,
+        },
+      }),
+      target: { ...target, platform: 'ios' },
+      destinationDir: downloadDir,
+      warn: (_code, message) => warnings.push(message),
+    });
+
+    expect(found).toBeNull();
+    expect(local.calls.store).toBe(0);
+    expect(warnings[0]).toMatch(/symbolic link outside its bundle/);
+  });
 });

@@ -906,114 +906,127 @@ describe('offloadBuild', () => {
 });
 
 describe('macOS artifact transfer', () => {
-  it.each(['valid', 'missing-plist', 'missing-executable', 'bad-digest', 'symlinked-app', 'symlinked-contents'])(
-    'accepts only a complete macOS app with the verified archive digest: %s',
-    async (kind) => {
-      const linked = kind.startsWith('symlinked');
-      const app = linked ? join(repo, 'outside', 'Sample.app') : join(repo, 'archive-source', 'Sample.app');
-      const contents = join(app, 'Contents');
-      mkdirSync(join(contents, 'MacOS'), { recursive: true });
-      if (kind !== 'missing-plist') writeFileSync(join(contents, 'Info.plist'), '{}');
-      if (kind !== 'missing-executable') writeFileSync(join(contents, 'MacOS', 'Sample'), 'binary');
-      if (kind === 'symlinked-app') {
-        mkdirSync(join(repo, 'archive-source'), { recursive: true });
-        symlinkSync(app, join(repo, 'archive-source', 'Sample.app'));
-      }
-      if (kind === 'symlinked-contents') {
-        mkdirSync(join(repo, 'archive-source', 'Sample.app'), { recursive: true });
-        symlinkSync(contents, join(repo, 'archive-source', 'Sample.app', 'Contents'));
-      }
-      const archivePath = join(repo, 'artifact.tgz');
-      execFileSync('tar', ['-czf', archivePath, '-C', join(repo, 'archive-source'), 'Sample.app']);
-      const archive = readFileSync(archivePath);
-      const digest = kind === 'bad-digest' ? '00'.repeat(32) : createHash('sha256').update(archive).digest('hex');
-      const machine = await fakeMachine(
-        'mini',
-        offer(0.1),
-        { result: { job: 'j1' } },
-        {
-          artifact: { archive, digest },
-        },
-      );
-      machines.push(machine);
-      const choice = await chooseBuildMachine({
-        projectRoot: repo,
-        target: {
-          platform: 'macos',
-          local: { stimBuild: 'b1', compat: 1, arch: 'arm64', xcode: 'Xcode 27.0', macosSdk: '27.0' },
-        },
-        selected: 'remote',
-        here: HERE,
-        machines: [credential('mini')],
-        note: () => {},
-      });
-      if (typeof choice === 'string') throw new Error(choice);
-      const outcome = await offloadBuild({
-        choice,
-        request: {
-          platform: 'macos',
-          product: 'Sample',
-          infoPlist: 'Info.plist',
-          bundleId: 'dev.sample.stim.test',
-          resources: { 'AppIcon.icns': 'Support/icon.icns' },
-          assetCatalog: 'Support/Assets.xcassets',
-        },
-        stagingDir: join(repo, 'fetched'),
-        onPhase: () => {},
-        onEnter: () => {},
-        onRecord: () => {},
-        note: () => {},
-      });
-      const start = machine.requests.find((entry) => entry.method === 'build.start')!.params;
-      const files = machine.requests
-        .filter((entry) => entry.method === 'build.sync')
-        .flatMap((entry) => entry.params.files as Array<{ path: string; kind: string; sha256: string }>);
-      expect(start).toEqual({
-        repo: choice.identity.repo,
-        project: '',
+  it.each([
+    'valid',
+    'missing-plist',
+    'missing-executable',
+    'bad-digest',
+    'symlinked-app',
+    'symlinked-contents',
+    'escaping-nested-link',
+  ])('accepts only a complete macOS app with the verified archive digest: %s', async (kind) => {
+    const linked = kind.startsWith('symlinked');
+    const app = linked ? join(repo, 'outside', 'Sample.app') : join(repo, 'archive-source', 'Sample.app');
+    const contents = join(app, 'Contents');
+    mkdirSync(join(contents, 'MacOS'), { recursive: true });
+    if (kind !== 'missing-plist') writeFileSync(join(contents, 'Info.plist'), '{}');
+    if (kind !== 'missing-executable') writeFileSync(join(contents, 'MacOS', 'Sample'), 'binary');
+    if (kind === 'symlinked-app') {
+      mkdirSync(join(repo, 'archive-source'), { recursive: true });
+      symlinkSync(app, join(repo, 'archive-source', 'Sample.app'));
+    }
+    if (kind === 'symlinked-contents') {
+      mkdirSync(join(repo, 'archive-source', 'Sample.app'), { recursive: true });
+      symlinkSync(contents, join(repo, 'archive-source', 'Sample.app', 'Contents'));
+    }
+    if (kind === 'escaping-nested-link') {
+      writeFileSync(join(repo, 'outside'), 'secret');
+      mkdirSync(join(app, 'x', 'y'), { recursive: true });
+      symlinkSync('..', join(app, 'x', 'y', 'up'));
+      symlinkSync('x/y/up/../../../outside', join(app, 'escape'));
+    }
+    const archivePath = join(repo, 'artifact.tgz');
+    execFileSync('tar', ['-czf', archivePath, '-C', join(repo, 'archive-source'), 'Sample.app']);
+    const archive = readFileSync(archivePath);
+    const digest = kind === 'bad-digest' ? '00'.repeat(32) : createHash('sha256').update(archive).digest('hex');
+    const machine = await fakeMachine(
+      'mini',
+      offer(0.1),
+      { result: { job: 'j1' } },
+      {
+        artifact: { archive, digest },
+      },
+    );
+    machines.push(machine);
+    const choice = await chooseBuildMachine({
+      projectRoot: repo,
+      target: {
         platform: 'macos',
-        warmthProject: choice.identity.warmthProject,
-        macos: {
-          product: 'Sample',
-          infoPlist: 'Info.plist',
-          bundleId: 'dev.sample.stim.test',
-          resources: { 'AppIcon.icns': 'Support/icon.icns' },
-          assetCatalog: 'Support/Assets.xcassets',
-        },
-        fingerprint: manifestDigest(files),
-        stimBuild: 'b1',
-        compat: 1,
-      });
-      expect(outcome.ok).toBe(kind === 'valid');
-      const observed = outcome.ok
-        ? {
-            binary: readFileSync(join(outcome.artifactPath, 'Contents', 'MacOS', 'Sample'), 'utf8'),
-            compilationCache: outcome.compilationCache.status,
-            ccache: outcome.ccache.status,
-          }
-        : { reason: outcome.reason };
-      const failureReason = expect.stringContaining(
-        kind === 'bad-digest'
-          ? 'sha256'
-          : linked
-            ? 'mini returned Sample.app as or through a symbolic link'
+        local: { stimBuild: 'b1', compat: 1, arch: 'arm64', xcode: 'Xcode 27.0', macosSdk: '27.0' },
+      },
+      selected: 'remote',
+      here: HERE,
+      machines: [credential('mini')],
+      note: () => {},
+    });
+    if (typeof choice === 'string') throw new Error(choice);
+    const outcome = await offloadBuild({
+      choice,
+      request: {
+        platform: 'macos',
+        product: 'Sample',
+        infoPlist: 'Info.plist',
+        bundleId: 'dev.sample.stim.test',
+        resources: { 'AppIcon.icns': 'Support/icon.icns' },
+        assetCatalog: 'Support/Assets.xcassets',
+      },
+      stagingDir: join(repo, 'fetched'),
+      onPhase: () => {},
+      onEnter: () => {},
+      onRecord: () => {},
+      note: () => {},
+    });
+    const start = machine.requests.find((entry) => entry.method === 'build.start')!.params;
+    const files = machine.requests
+      .filter((entry) => entry.method === 'build.sync')
+      .flatMap((entry) => entry.params.files as Array<{ path: string; kind: string; sha256: string }>);
+    expect(start).toEqual({
+      repo: choice.identity.repo,
+      project: '',
+      platform: 'macos',
+      warmthProject: choice.identity.warmthProject,
+      macos: {
+        product: 'Sample',
+        infoPlist: 'Info.plist',
+        bundleId: 'dev.sample.stim.test',
+        resources: { 'AppIcon.icns': 'Support/icon.icns' },
+        assetCatalog: 'Support/Assets.xcassets',
+      },
+      fingerprint: manifestDigest(files),
+      stimBuild: 'b1',
+      compat: 1,
+    });
+    expect(outcome.ok).toBe(kind === 'valid');
+    const observed = outcome.ok
+      ? {
+          binary: readFileSync(join(outcome.artifactPath, 'Contents', 'MacOS', 'Sample'), 'utf8'),
+          compilationCache: outcome.compilationCache.status,
+          ccache: outcome.ccache.status,
+        }
+      : { reason: outcome.reason };
+    const failureReason = expect.stringContaining(
+      kind === 'bad-digest'
+        ? 'sha256'
+        : linked
+          ? 'mini returned Sample.app as or through a symbolic link'
+          : kind === 'escaping-nested-link'
+            ? 'an app link resolves outside its bundle'
             : kind === 'missing-plist'
               ? 'Contents/Info.plist'
               : 'Contents/MacOS/Sample',
-      );
-      expect(observed).toEqual(
-        kind === 'valid'
-          ? {
-              binary: 'binary',
-              compilationCache: 'unavailable',
-              ccache: 'unavailable',
-            }
-          : {
-              reason: failureReason,
-            },
-      );
-    },
-  );
+    );
+    expect(observed).toEqual(
+      kind === 'valid'
+        ? {
+            binary: 'binary',
+            compilationCache: 'unavailable',
+            ccache: 'unavailable',
+          }
+        : {
+            reason: failureReason,
+          },
+    );
+  });
 });
 
 describe('native Xcode worker selection', () => {
@@ -1778,13 +1791,19 @@ describe('exact peer artifacts', () => {
     },
   );
 
-  it.each(['escaping-link'] as const)(
+  it.each(['escaping-link', 'chained-escaping-link'] as const)(
     'reuses verified bytes without syncing or compiling; %s',
-    async (cachedFetch: 'hit' | 'miss' | 'corrupt' | 'escaping-link' | 'extra-file') => {
+    async (cachedFetch: 'hit' | 'miss' | 'corrupt' | 'escaping-link' | 'chained-escaping-link' | 'extra-file') => {
       const app = join(repo, 'archive-source', 'Sample.app');
       mkdirSync(app, { recursive: true });
       writeFileSync(join(app, 'Info.plist'), 'verified plist');
       if (cachedFetch === 'escaping-link') symlinkSync(repo, join(app, 'Outside'));
+      if (cachedFetch === 'chained-escaping-link') {
+        writeFileSync(join(repo, 'outside'), 'secret');
+        mkdirSync(join(app, 'x', 'y'), { recursive: true });
+        symlinkSync('..', join(app, 'x', 'y', 'up'));
+        symlinkSync('x/y/up/../../../outside', join(app, 'escape'));
+      }
       if (cachedFetch === 'extra-file') writeFileSync(join(repo, 'archive-source', 'Other'), 'outside');
       const archivePath = join(repo, 'archive.tgz');
       execFileSync('tar', [
@@ -1813,7 +1832,10 @@ describe('exact peer artifacts', () => {
             result: { capabilities: ['build'], peer: PEER, host: { capabilities: ['native-xcode-build'] } },
           }),
           artifact: { archive, digest },
-          cachedFetch: cachedFetch === 'escaping-link' || cachedFetch === 'extra-file' ? 'hit' : cachedFetch,
+          cachedFetch:
+            cachedFetch === 'escaping-link' || cachedFetch === 'chained-escaping-link' || cachedFetch === 'extra-file'
+              ? 'hit'
+              : cachedFetch,
         },
       );
       machines.push(machine);

@@ -1,7 +1,7 @@
 import { rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { reactNativeArtifactQuery, reactNativeArtifactIdentity } from '@stim-cli/core';
+import { artifactLinksContained, reactNativeArtifactQuery, reactNativeArtifactIdentity } from '@stim-cli/core';
 import type { BuildReactNativeArtifactQuery } from '@stim-cli/core/protocol';
 import { getExecutor } from '../exec.ts';
 import { BuildArtifactCache } from './build-artifact-cache.ts';
@@ -102,7 +102,24 @@ export async function reusedReactNativeArtifact(
   if (!fetched) return null;
   const archive = join(out, 'app.tgz');
   await rename(fetched.path, archive);
-  await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', out], { timeoutMs: 600_000 });
   const { name, size, sha256 } = fetched.artifact;
+  const members = (await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 }))
+    .split(/\r?\n/)
+    .filter(Boolean);
+  if (
+    members.length === 0 ||
+    members.some((member) => {
+      const clean = member.replace(/^\.\//, '');
+      return !(clean === name || clean.startsWith(`${name}/`)) || clean.split('/').includes('..');
+    })
+  ) {
+    await rm(out, { recursive: true, force: true });
+    throw new Error('The retained archive contains paths outside its app.');
+  }
+  await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', out], { timeoutMs: 600_000 });
+  if (!artifactLinksContained(join(out, name))) {
+    await rm(out, { recursive: true, force: true });
+    throw new Error('The retained app contains a symbolic link outside its bundle.');
+  }
   return { path: archive, name, size, sha256 };
 }

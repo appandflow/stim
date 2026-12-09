@@ -1,6 +1,16 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { reactNativeArtifactQuery } from '@stim-cli/core';
@@ -43,10 +53,13 @@ function query(fingerprint: string): BuildReactNativeArtifactQuery {
   return value;
 }
 
-async function retain(fingerprint: string): Promise<string> {
+async function retain(fingerprint: string, customize?: (app: string) => void): Promise<string> {
   const staged = join(directory, 'staged');
-  mkdirSync(join(staged, 'App.app'), { recursive: true });
-  writeFileSync(join(staged, 'App.app', 'Info.plist'), `built under ${fingerprint}`);
+  rmSync(staged, { recursive: true, force: true });
+  const app = join(staged, 'App.app');
+  mkdirSync(app, { recursive: true });
+  writeFileSync(join(app, 'Info.plist'), `built under ${fingerprint}`);
+  customize?.(app);
   const archive = join(directory, 'app.tgz');
   expect(spawnSync('tar', ['-czf', archive, '-C', staged, 'App.app']).status).toBe(0);
   const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
@@ -82,4 +95,25 @@ test('a rekeyed job reuses the app retained under its post-pod-install fingerpri
   expect(reused).toEqual({ path: archive, name: 'App.app', size: statSync(archive).size, sha256 });
   expect(createHash('sha256').update(readFileSync(archive)).digest('hex')).toBe(sha256);
   expect(readFileSync(join(out, 'App.app', 'Info.plist'), 'utf8')).toBe(`built under ${POST}`);
+});
+
+describe.skipIf(process.platform === 'win32')('reused artifact symlink containment', () => {
+  test('rejects a retained archive containing an escaping chained symlink and cleans output', async () => {
+    mkdirSync(join(directory, 'out'), { recursive: true });
+    writeFileSync(join(directory, 'out', 'outside'), 'secret');
+    await retain(POST, (app) => {
+      mkdirSync(join(app, 'x', 'y'), { recursive: true });
+      symlinkSync('..', join(app, 'x', 'y', 'up'));
+      symlinkSync('x/y/up/../../../outside', join(app, 'escape'));
+    });
+    await expect(
+      reusedReactNativeArtifact(
+        { artifactCache: cacheDir, reuseArtifact: true, expectedFingerprint: PRE },
+        query(POST),
+        out,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('symbolic link outside its bundle');
+    expect(existsSync(out)).toBe(false);
+  });
 });
