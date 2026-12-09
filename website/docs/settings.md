@@ -97,7 +97,7 @@ review a committed value the way you review a build script.
   and dormant workspaces, deeper at critical. Below the hard floor, `start`,
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
 - `disk.criticalDependencyMinGb` (`1`, or
-  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): a dormant linked worktree's
+  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle linked worktree's
   `node_modules` or Pods must exceed this private size in GiB for the
   critical disk-pressure ladder to delete it.
   `stim gc --dry-run --pressure critical` can use a different minimum from the

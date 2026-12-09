@@ -14,9 +14,11 @@ android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
 threshold off. They apply in every Stim home, STIM_HOME ones included. A value
 of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
 has no threshold to set: it never refuses, and the ladder's memory level is
-fixed. At critical only, a dormant linked worktree's node_modules or Pods
+fixed. At critical only, an idle linked worktree's node_modules or Pods
 can go when its private size exceeds disk.criticalDependencyMinGb (1 GiB,
-STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). See \`guide lifecycle budget\` for the ladder.`;
+STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). Setting idle.dormantDays to 0 turns
+off rung 10 entirely (both tiers, including stim gc --pressure critical).
+See \`guide lifecycle budget\` for the ladder.`;
 
 const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL
 \`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may

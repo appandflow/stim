@@ -213,7 +213,7 @@ async function idleFor(
 export function sourceCheckoutIdle(
   path: string,
   thresholdMs: number,
-  setting: string,
+  setting: string | undefined,
   {
     operation,
     locked = false,
@@ -221,7 +221,7 @@ export function sourceCheckoutIdle(
     checkout,
   }: { operation?: StimContext; locked?: boolean; reads?: DiscoveredReads; checkout?: string },
 ): Promise<{ idleMs: number } | { kept: string }> {
-  return idleVerdict(path, thresholdMs, setting, {
+  return idleVerdict(path, thresholdMs, setting ?? PRESSURE_THRESHOLD, {
     operation,
     full: true,
     locked,
