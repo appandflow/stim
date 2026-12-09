@@ -44,6 +44,7 @@ describe.skipIf(process.platform === 'win32')('symbolic link containment', () =>
   test('refuses a chained escaping link that passes lexical checks', () => {
     const app = join(root, 'staging', 'App.app');
     mkdirSync(join(app, 'x', 'y'), { recursive: true });
+    writeFileSync(join(app, 'outside'), 'decoy');
     writeFileSync(join(root, 'outside'), 'secret');
     symlinkSync('..', join(app, 'x', 'y', 'up'));
     symlinkSync('x/y/up/../../../outside', join(app, 'escape'));

@@ -58,8 +58,8 @@ export async function loadCacheProvider({
       const candidate = provider as CacheProvider;
       const invalid = capabilityError(candidate);
       if (invalid) throw new Error(invalid);
-      if (!candidate.builds) return candidate;
-      const builds = candidate.builds;
+      const { files, builds } = candidate;
+      if (!builds) return candidate;
       const checked: BuildCacheCapability = {
         store: (input) => builds.store(input),
         async resolve(input) {
@@ -75,7 +75,7 @@ export async function loadCacheProvider({
           return resolved;
         },
       };
-      return { ...candidate, builds: checked };
+      return files === undefined ? { builds: checked } : { files, builds: checked };
     },
     timeoutMs,
   });

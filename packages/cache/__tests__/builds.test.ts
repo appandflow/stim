@@ -247,6 +247,7 @@ describe.skipIf(process.platform === 'win32')('provider artifact symlink contain
     const sourceApp = join(sourceRoot, 'App.app');
     mkdirSync(join(sourceApp, 'x', 'y'), { recursive: true });
     writeFileSync(join(sourceApp, 'Info.plist'), 'plist');
+    writeFileSync(join(sourceApp, 'outside'), 'decoy');
     symlinkSync('..', join(sourceApp, 'x', 'y', 'up'));
     symlinkSync('x/y/up/../../../outside', join(sourceApp, 'escape'));
     const archive = join(workDir, 'chained.tar');

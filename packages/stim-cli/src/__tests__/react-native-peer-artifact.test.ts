@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { reactNativeArtifactQuery } from '@stim-cli/core';
 import type { BuildReactNativeArtifactQuery } from '@stim-cli/core/protocol';
+import { getExecutor } from '../exec.ts';
 import { BuildArtifactCache } from '../offload/build-artifact-cache.ts';
 import { reactNativeArtifactReceipt, reusedReactNativeArtifact } from '../offload/react-native-artifact.ts';
 
@@ -53,15 +54,15 @@ function query(fingerprint: string): BuildReactNativeArtifactQuery {
   return value;
 }
 
-async function retain(fingerprint: string, customize?: (app: string) => void): Promise<string> {
+async function retain(fingerprint: string, customize?: (app: string) => void, appName = 'App.app'): Promise<string> {
   const staged = join(directory, 'staged');
   rmSync(staged, { recursive: true, force: true });
-  const app = join(staged, 'App.app');
+  const app = join(staged, appName);
   mkdirSync(app, { recursive: true });
   writeFileSync(join(app, 'Info.plist'), `built under ${fingerprint}`);
   customize?.(app);
   const archive = join(directory, 'app.tgz');
-  expect(spawnSync('tar', ['-czf', archive, '-C', staged, 'App.app']).status).toBe(0);
+  expect(spawnSync('tar', ['-czf', archive, '-C', staged, appName]).status).toBe(0);
   const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const receipt = reactNativeArtifactReceipt(query(fingerprint), toolchain);
   if (!receipt) throw new Error('invalid receipt');
@@ -70,7 +71,7 @@ async function retain(fingerprint: string, customize?: (app: string) => void): P
     { fingerprint: receipt.identity.hash, cacheKey: receipt.identity.key },
     receipt.receipt,
     archive,
-    { name: 'App.app', size: statSync(archive).size, sha256 },
+    { name: appName, size: statSync(archive).size, sha256 },
     new AbortController().signal,
   );
   return sha256;
@@ -97,12 +98,41 @@ test('a rekeyed job reuses the app retained under its post-pod-install fingerpri
   expect(readFileSync(join(out, 'App.app', 'Info.plist'), 'utf8')).toBe(`built under ${POST}`);
 });
 
+test('accepts tar listings whose app name differs only in Unicode normalization', async () => {
+  const name = 'Caf\u00e9.app';
+  const decomposed = name.normalize('NFD');
+  const sha256 = await retain(POST, undefined, name);
+  const executor = getExecutor();
+  const original = executor.runFileAsync.bind(executor);
+  const tarSpy = vi
+    .spyOn(executor, 'runFileAsync')
+    .mockImplementation((file, args, options) =>
+      file === 'tar' && args[0] === '-tf'
+        ? Promise.resolve(`${decomposed}/\n${decomposed}/Info.plist\n`)
+        : original(file, args, options),
+    );
+  try {
+    const reused = await reusedReactNativeArtifact(
+      { artifactCache: cacheDir, reuseArtifact: true, expectedFingerprint: PRE },
+      query(POST),
+      out,
+      new AbortController().signal,
+    );
+    const archive = join(out, 'app.tgz');
+    expect(reused).toEqual({ path: archive, name, size: statSync(archive).size, sha256 });
+    expect(readFileSync(join(out, name, 'Info.plist'), 'utf8')).toBe(`built under ${POST}`);
+  } finally {
+    tarSpy.mockRestore();
+  }
+});
+
 describe.skipIf(process.platform === 'win32')('reused artifact symlink containment', () => {
   test('rejects a retained archive containing an escaping chained symlink and cleans output', async () => {
     mkdirSync(join(directory, 'out'), { recursive: true });
     writeFileSync(join(directory, 'out', 'outside'), 'secret');
     await retain(POST, (app) => {
       mkdirSync(join(app, 'x', 'y'), { recursive: true });
+      writeFileSync(join(app, 'outside'), 'decoy');
       symlinkSync('..', join(app, 'x', 'y', 'up'));
       symlinkSync('x/y/up/../../../outside', join(app, 'escape'));
     });

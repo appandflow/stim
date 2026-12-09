@@ -497,6 +497,7 @@ describe.skipIf(process.platform === 'win32')('iOS framework link containment', 
     const app = join(directory, 'App.app');
     await mkdir(join(app, 'x', 'y'), { recursive: true });
     await writeFile(join(app, 'Info.plist'), 'plist');
+    await writeFile(join(app, 'outside'), 'decoy');
     await symlink('..', join(app, 'x', 'y', 'up'));
     await symlink('x/y/up/../../../outside', join(app, 'escape'));
     const loaded = await loadCacheProvider({

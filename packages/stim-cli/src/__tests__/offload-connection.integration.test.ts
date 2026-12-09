@@ -931,6 +931,7 @@ describe('macOS artifact transfer', () => {
     }
     if (kind === 'escaping-nested-link') {
       writeFileSync(join(repo, 'outside'), 'secret');
+      writeFileSync(join(app, 'outside'), 'decoy');
       mkdirSync(join(app, 'x', 'y'), { recursive: true });
       symlinkSync('..', join(app, 'x', 'y', 'up'));
       symlinkSync('x/y/up/../../../outside', join(app, 'escape'));
@@ -1800,6 +1801,7 @@ describe('exact peer artifacts', () => {
       if (cachedFetch === 'escaping-link') symlinkSync(repo, join(app, 'Outside'));
       if (cachedFetch === 'chained-escaping-link') {
         writeFileSync(join(repo, 'outside'), 'secret');
+        writeFileSync(join(app, 'outside'), 'decoy');
         mkdirSync(join(app, 'x', 'y'), { recursive: true });
         symlinkSync('..', join(app, 'x', 'y', 'up'));
         symlinkSync('x/y/up/../../../outside', join(app, 'escape'));

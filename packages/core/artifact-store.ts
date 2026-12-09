@@ -43,7 +43,7 @@ export function artifactLinksContained(artifactPath: string): boolean {
   if (rootStat.isSymbolicLink()) return false;
   let root: string;
   try {
-    root = realpathSync(artifactPath);
+    root = realpathSync.native(artifactPath);
   } catch {
     return false;
   }
@@ -72,7 +72,7 @@ export function artifactLinksContained(artifactPath: string): boolean {
       let resolved: string;
       try {
         linkTarget = readlinkSync(path);
-        resolved = realpathSync(path);
+        resolved = realpathSync.native(path);
       } catch {
         return false;
       }

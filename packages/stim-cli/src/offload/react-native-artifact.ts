@@ -82,6 +82,18 @@ export function reactNativeArtifactReceipt(
   return { identity: { hash: identity.fingerprint, key: identity.cacheKey }, receipt };
 }
 
+export function archiveMembersContained(listing: string, name: string): boolean {
+  const expected = name.normalize('NFC');
+  const members = listing.split(/\r?\n/).filter(Boolean);
+  return (
+    members.length > 0 &&
+    members.every((member) => {
+      const clean = member.replace(/^\.\//, '').normalize('NFC');
+      return (clean === expected || clean.startsWith(`${expected}/`)) && !clean.split('/').includes('..');
+    })
+  );
+}
+
 /**
  * The development app stim-server retained for `query`, placed at `out/app.tgz` and unpacked beside it as a build
  * leaves it, when the client allows a reused artifact and `query` carries a fingerprint other than the one the client
@@ -103,16 +115,8 @@ export async function reusedReactNativeArtifact(
   const archive = join(out, 'app.tgz');
   await rename(fetched.path, archive);
   const { name, size, sha256 } = fetched.artifact;
-  const members = (await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 }))
-    .split(/\r?\n/)
-    .filter(Boolean);
-  if (
-    members.length === 0 ||
-    members.some((member) => {
-      const clean = member.replace(/^\.\//, '');
-      return !(clean === name || clean.startsWith(`${name}/`)) || clean.split('/').includes('..');
-    })
-  ) {
+  const listing = await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 });
+  if (!archiveMembersContained(listing, name)) {
     await rm(out, { recursive: true, force: true });
     throw new Error('The retained archive contains paths outside its app.');
   }
