@@ -2492,7 +2492,7 @@ export function protocolJsonSchema(): JsonSchema {
             additionalProperties: false,
             properties: {
               repo: buildRepo,
-              dir: { type: 'string', pattern: checkoutRelativePath },
+              dir: { type: 'string', maxLength: 1024, pattern: checkoutRelativePath },
               argv: { type: 'array', minItems: 1, items: { type: 'string' } },
               script: { type: ['string', 'null'] },
               manager: { enum: ['pnpm', 'yarn', 'bun', 'npm'] },
