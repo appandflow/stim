@@ -92,8 +92,6 @@ beforeEach(() => {
   const real = getExecutor();
   setExecutor({
     ...real,
-    run: () => '',
-    runQuiet: () => null,
     runFile: (file, args, opts) => (file === 'du' || file === 'git' ? real.runFile(file, args, opts) : ''),
     runFileQuiet: (file, args, opts) =>
       ['git', 'ps', 'lsof'].includes(file) ? real.runFileQuiet(file, args, opts) : null,

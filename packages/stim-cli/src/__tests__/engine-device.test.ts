@@ -126,7 +126,6 @@ describe('ensureBooted: ios', () => {
     const shutdown = simList([{ udid: 'U1', name: 'stim-app', state: 'Shutdown', isAvailable: true }]);
     let probes = 0;
     setExecutor({
-      run: () => simList([{ udid: 'U1', name: 'stim-app', state: 'Shutdown', isAvailable: true }]),
       runFile(file, args = []) {
         if (file === 'xcrun' && args[1] === 'list') return shutdown;
         if (args[3] !== 'launchctl') return '';
@@ -154,8 +153,6 @@ describe('ensureBooted: ios', () => {
       const commands: string[] = [];
       setExecutor({
         findExecutable: () => null,
-        run: () => simList([{ udid: 'U1', name: 'stim-app', state, isAvailable: true }]),
-        runQuiet: () => '',
         runFileQuiet: (file, args = []) => {
           commands.push([file, ...args].join(' '));
           if (args[1] === 'shutdown') state = 'Shutdown';
@@ -257,16 +254,6 @@ describe('ensureBooted: ios', () => {
       const commands: string[] = [];
       const notes: string[] = [];
       setExecutor({
-        run: (cmd) => {
-          commands.push(cmd);
-          if (cmd.includes('list devices')) {
-            listCalls += 1;
-            const state = listCalls >= 3 ? 'Booted' : 'Shutdown';
-            return simList([{ udid: 'U1', name: 'stim-app', state, isAvailable: true }]);
-          }
-          return '';
-        },
-        runQuiet: () => '',
         runFileQuiet: (file, args = []) => {
           commands.push([file, ...args].join(' '));
           return '';
@@ -285,9 +272,17 @@ describe('ensureBooted: ios', () => {
             if (reply instanceof Error) throw reply;
             return reply;
           }
-          return file === 'xcrun' && (args[1] === 'list' || args[1] === 'boot')
-            ? this.run!([file, ...args].join(' '))
-            : simctlSpawnStub(file, args);
+          if (file === 'xcrun' && (args[1] === 'list' || args[1] === 'boot')) {
+            const cmd = [file, ...args].join(' ');
+            commands.push(cmd);
+            if (cmd.includes('list devices')) {
+              listCalls += 1;
+              const state = listCalls >= 3 ? 'Booted' : 'Shutdown';
+              return simList([{ udid: 'U1', name: 'stim-app', state, isAvailable: true }]);
+            }
+            return '';
+          }
+          return simctlSpawnStub(file, args);
         },
         spawn: (cmd: string, args: readonly string[] = []) => {
           commands.push([cmd, ...args].join(' '));
@@ -353,8 +348,6 @@ describe('ensureBooted: ios', () => {
         return '';
       };
       setExecutor({
-        run,
-        runQuiet: () => '',
         runFileQuiet: (file, args = []) => {
           commands.push([file, ...args].join(' '));
           return '';
@@ -396,18 +389,15 @@ describe('ensureBooted: ios', () => {
 
   test('reports boot setup failures instead of treating the Booted state as ready', async () => {
     setExecutor({
-      run: (cmd) => {
-        if (cmd.includes('list devices')) {
-          return simList([{ udid: 'U1', name: 'stim-app', state: 'Shutdown', isAvailable: true }]);
-        }
-        return '';
-      },
-      runQuiet: () => '',
       runFileQuiet: () => '',
       runFile(file, args = []) {
-        return file === 'xcrun' && (args[1] === 'list' || args[1] === 'boot')
-          ? this.run!([file, ...args].join(' '))
-          : simctlSpawnStub(file, args);
+        if (file === 'xcrun' && (args[1] === 'list' || args[1] === 'boot')) {
+          if ([file, ...args].join(' ').includes('list devices')) {
+            return simList([{ udid: 'U1', name: 'stim-app', state: 'Shutdown', isAvailable: true }]);
+          }
+          return '';
+        }
+        return simctlSpawnStub(file, args);
       },
       spawn: () => makeExitingChild(1, 'CoreLocationMigrator failed'),
     });
@@ -425,12 +415,10 @@ describe('ensureBooted: ios', () => {
 
   test("refuses to boot a sim that is no longer this Stim home's", async () => {
     setExecutor({
-      run: () => simList([{ udid: 'U1', name: 'My iPhone', state: 'Shutdown', isAvailable: true }]),
-      runQuiet: () => '',
       runFileQuiet: () => '',
       runFile(file, args = []) {
         return file === 'xcrun' && (args[1] === 'list' || args[1] === 'boot')
-          ? this.run!([file, ...args].join(' '))
+          ? simList([{ udid: 'U1', name: 'My iPhone', state: 'Shutdown', isAvailable: true }])
           : simctlSpawnStub(file, args);
       },
       spawn: () => {
@@ -447,14 +435,6 @@ describe('ensureBooted: ios', () => {
     let finished = false;
     setExecutor({
       runFileQuiet: () => null,
-      run: (cmd: string) => {
-        commands.push(cmd);
-        throw new Error(`unexpected run: ${cmd}`);
-      },
-      runQuiet: (cmd: string) => {
-        commands.push(cmd);
-        return '';
-      },
       runFile: (file, args = []) => {
         expect(finished).toBe(true);
         commands.push([file, ...args].join(' '));
@@ -503,16 +483,9 @@ describe('ensureBooted: android', () => {
       let booted = false;
       let transferredHelper = false;
       setExecutor({
-        runFileQuiet(file, args = [], opts) {
-          return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
-        },
-        run: (cmd) => {
-          if (cmd === 'emulator -list-avds') return 'stim-app';
-          if (cmd === 'adb devices')
-            return booted ? 'List of devices attached\nemulator-5554\tdevice' : 'List of devices attached';
-          return '';
-        },
-        runQuiet: (cmd) => {
+        runFileQuiet(file, args = []) {
+          if (file !== 'adb' && file !== 'emulator') return null;
+          const cmd = [file, ...args].join(' ');
           if (cmd.includes('emu avd name')) return identity ? identity + '\nOK' : '';
           if (cmd.includes('sys.boot_completed')) return booted ? '1' : '';
           if (cmd.includes('pm path android')) return booted ? 'package:/system/framework/framework-res.apk' : '';
@@ -523,7 +496,13 @@ describe('ensureBooted: android', () => {
           if (file === 'adb' && args[3] === 'cmd') {
             return args[4] === 'media_session' ? readback : '';
           }
-          if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+          if (file === 'adb' || file === 'emulator') {
+            const cmd = [file, ...args].join(' ');
+            if (cmd === 'emulator -list-avds') return 'stim-app';
+            if (cmd === 'adb devices')
+              return booted ? 'List of devices attached\nemulator-5554\tdevice' : 'List of devices attached';
+            return '';
+          }
           return '';
         },
         spawn: (cmd, args) => {
@@ -553,17 +532,16 @@ describe('ensureBooted: android', () => {
       upsertProject(other, {});
       setDevice(other, 'android', { avdName: 'stim-other', consolePort: 5560, owned: true });
       setExecutor({
-        runFileQuiet(file, args = [], opts) {
-          return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
+        runFileQuiet(file) {
+          return file === 'adb' || file === 'emulator' ? '' : null;
         },
-        run: (cmd) => {
-          if (cmd === 'emulator -list-avds') return 'stim-app\nstim-other';
-          if (cmd === 'adb devices') return 'List of devices attached\nemulator-5560\tdevice';
-          return '';
-        },
-        runQuiet: () => '',
         runFile(file, args = []) {
-          if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+          if (file === 'adb' || file === 'emulator') {
+            const cmd = [file, ...args].join(' ');
+            if (cmd === 'emulator -list-avds') return 'stim-app\nstim-other';
+            if (cmd === 'adb devices') return 'List of devices attached\nemulator-5560\tdevice';
+            return '';
+          }
           return '{"devices":{}}';
         },
         spawn: () => {
@@ -588,26 +566,25 @@ describe('ensureBooted: android', () => {
     const spawned: string[][] = [];
     let ourSerial: string | null = null;
     setExecutor({
-      runFileQuiet(file, args = [], opts) {
-        return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
-      },
-      run: (cmd) => {
-        if (cmd === 'emulator -list-avds') return 'stim-app';
-        if (cmd === 'adb devices') {
-          const rows = ['List of devices attached', 'emulator-5554\tdevice'];
-          if (ourSerial) rows.push(`${ourSerial}\tdevice`);
-          return rows.join('\n');
-        }
-        return '';
-      },
-      runQuiet: (cmd) => {
+      runFileQuiet(file, args = []) {
+        if (file !== 'adb' && file !== 'emulator') return null;
+        const cmd = [file, ...args].join(' ');
         if (cmd.includes('emu avd name')) return cmd.includes('5554') ? 'Pixel_7_API_35\nOK' : 'stim-app\nOK';
         if (cmd.includes('sys.boot_completed')) return ourSerial ? '1' : '';
         if (cmd.includes('pm path android')) return ourSerial ? 'package:/system/framework/framework-res.apk' : '';
         return '';
       },
       runFile(file, args = []) {
-        if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+        if (file === 'adb' || file === 'emulator') {
+          const cmd = [file, ...args].join(' ');
+          if (cmd === 'emulator -list-avds') return 'stim-app';
+          if (cmd === 'adb devices') {
+            const rows = ['List of devices attached', 'emulator-5554\tdevice'];
+            if (ourSerial) rows.push(`${ourSerial}\tdevice`);
+            return rows.join('\n');
+          }
+          return '';
+        }
         return '';
       },
       spawn: (cmd, args) => {
@@ -639,22 +616,22 @@ describe('ensureBooted: android', () => {
     }
     const spawnedPorts: number[] = [];
     setExecutor({
-      runFileQuiet(file, args = [], opts) {
-        return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
-      },
-      run: (cmd) => {
-        if (cmd === 'emulator -list-avds') return 'stim-0\nstim-1';
-        if (cmd === 'adb devices') return 'List of devices attached';
-        return '';
-      },
-      runQuiet: (cmd) =>
-        cmd.includes('sys.boot_completed')
+      runFileQuiet(file, args = []) {
+        if (file !== 'adb' && file !== 'emulator') return null;
+        const cmd = [file, ...args].join(' ');
+        return cmd.includes('sys.boot_completed')
           ? '1'
           : cmd.includes('pm path android')
             ? 'package:/system/framework/framework-res.apk'
-            : '',
+            : '';
+      },
       runFile(file, args = []) {
-        if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+        if (file === 'adb' || file === 'emulator') {
+          const cmd = [file, ...args].join(' ');
+          if (cmd === 'emulator -list-avds') return 'stim-0\nstim-1';
+          if (cmd === 'adb devices') return 'List of devices attached';
+          return '';
+        }
         return '';
       },
       spawn: (_cmd, args) => {
@@ -695,8 +672,6 @@ describe('ensureBooted: android', () => {
       setExecutor({
         runFileQuiet,
         runFileQuietAsync: async (file, args) => (file === '/usr/bin/top' ? top() : runFileQuiet(file, args)),
-        run,
-        runQuiet,
         runFile: (file, args = []) => (file === 'adb' || file === 'emulator' ? run([file, ...args].join(' ')) : ''),
         spawn: () => ({ pid: 987654, unref() {} }),
       });
@@ -741,10 +716,8 @@ describe('ensureBooted: android', () => {
     });
     setExecutor({
       runFileQuiet(file, args = [], opts) {
-        return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
-      },
-      run: (cmd) => (cmd === 'emulator -list-avds' ? 'stim-app' : 'List of devices attached'),
-      runQuiet: (cmd, opts) => {
+        if (file !== 'adb' && file !== 'emulator') return null;
+        const cmd = [file, ...args].join(' ');
         if (cmd.includes('getprop') || cmd.includes('pm path android')) {
           probes.push(opts?.timeoutMs ?? 0);
           if (Date.now() < bootAt) return '';
@@ -757,7 +730,8 @@ describe('ensureBooted: android', () => {
         return '';
       },
       runFile(file, args = []) {
-        if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+        if (file === 'adb' || file === 'emulator')
+          return [file, ...args].join(' ') === 'emulator -list-avds' ? 'stim-app' : 'List of devices attached';
         return '{"devices":{}}';
       },
       spawn,
@@ -819,18 +793,18 @@ describe('ensureBooted: android', () => {
     setDevice(tmpHome, 'android', { owned: true, avdName: 'stim-app', consolePort: 5556 });
     const spawn = vi.fn<() => void>();
     setExecutor({
-      runFileQuiet(file, args = [], opts) {
-        return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
+      runFileQuiet(file, args = []) {
+        if (file !== 'adb' && file !== 'emulator') return null;
+        return [file, ...args].join(' ').includes('emu avd name') ? 'stim-app\nOK' : '';
       },
-      run: (cmd) => {
-        if (cmd === 'emulator -list-avds') return 'stim-app';
-        if (cmd === 'adb devices') return 'List of devices attached\nemulator-5556\tdevice';
-        if (cmd.includes('emu avd name')) return 'stim-app';
-        return '';
-      },
-      runQuiet: (cmd) => (cmd.includes('emu avd name') ? 'stim-app\nOK' : ''),
       runFile(file, args = []) {
-        if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+        if (file === 'adb' || file === 'emulator') {
+          const cmd = [file, ...args].join(' ');
+          if (cmd === 'emulator -list-avds') return 'stim-app';
+          if (cmd === 'adb devices') return 'List of devices attached\nemulator-5556\tdevice';
+          if (cmd.includes('emu avd name')) return 'stim-app';
+          return '';
+        }
         return '{"devices":{}}';
       },
       spawn,
@@ -854,13 +828,12 @@ describe('ensureBooted: android', () => {
 
   test('refuses an AVD that this Stim home did not record', async () => {
     setExecutor({
-      runFileQuiet(file, args = [], opts) {
-        return file === 'adb' || file === 'emulator' ? this.runQuiet!([file, ...args].join(' '), opts) : null;
+      runFileQuiet(file) {
+        return file === 'adb' || file === 'emulator' ? '' : null;
       },
-      run: (cmd) => (cmd === 'emulator -list-avds' ? 'Pixel_7_API_35' : ''),
-      runQuiet: () => '',
       runFile(file, args = []) {
-        if (file === 'adb' || file === 'emulator') return this.run!([file, ...args].join(' '));
+        if (file === 'adb' || file === 'emulator')
+          return [file, ...args].join(' ') === 'emulator -list-avds' ? 'Pixel_7_API_35' : '';
         return '';
       },
       spawn: () => {
@@ -929,7 +902,7 @@ function holdBootMarkers() {
 const BOOT_SLOTS_FULL =
   /waiting for a boot slot \(2\/2 boots in flight\) held by other-\d, other-\d: queue position 1 of 1/;
 
-function iosExecutor(devices: SimEntry[]) {
+function iosExecutor(devices: SimEntry[], createUdid: () => string = () => 'NEW-UDID') {
   const run: string[] = [];
   const files: string[][] = [];
   const spawned: string[] = [];
@@ -941,35 +914,24 @@ function iosExecutor(devices: SimEntry[]) {
     resetDeadlines,
     exec: {
       runFileQuiet: () => '',
-      run(cmd: string) {
-        run.push(cmd);
-        if (/simctl list --json/.test(cmd))
-          return JSON.stringify({
-            ...JSON.parse(DEVICE_TYPES_JSON),
-            ...JSON.parse(RUNTIMES_JSON),
-            ...JSON.parse(simList(devices)),
-          });
-        if (/simctl list devicetypes --json/.test(cmd)) return DEVICE_TYPES_JSON;
-        if (/simctl list runtimes --json/.test(cmd)) return RUNTIMES_JSON;
-        if (/simctl list devices --json/.test(cmd)) return simList(devices);
-        if (/simctl create/.test(cmd)) return 'NEW-UDID';
-        if (/simctl boot/.test(cmd)) return '';
-        throw new Error(`unexpected run: ${cmd}`);
-      },
-      runQuiet(cmd: string) {
-        try {
-          return this.run(cmd);
-        } catch {
-          return null;
-        }
-      },
       runFile(file: string, args: string[] = [], opts?: { timeoutMs?: number }) {
         files.push([file, ...args]);
         if (args[0] === 'simctl' && (args[1] === 'privacy' || args[1] === 'keychain'))
           resetDeadlines[args[1]] = opts?.timeoutMs;
         if (file === 'xcrun' && args[0] === 'simctl' && ['list', 'boot', 'create'].includes(args[1] ?? '')) {
-          const result = this.run!([file, ...args].join(' '));
-          if (args[1] === 'create')
+          const cmd = [file, ...args].join(' ');
+          run.push(cmd);
+          if (/simctl list --json/.test(cmd))
+            return JSON.stringify({
+              ...JSON.parse(DEVICE_TYPES_JSON),
+              ...JSON.parse(RUNTIMES_JSON),
+              ...JSON.parse(simList(devices)),
+            });
+          if (/simctl list devicetypes --json/.test(cmd)) return DEVICE_TYPES_JSON;
+          if (/simctl list runtimes --json/.test(cmd)) return RUNTIMES_JSON;
+          if (/simctl list devices --json/.test(cmd)) return simList(devices);
+          if (/simctl create/.test(cmd)) {
+            const result = createUdid();
             devices.push({
               udid: result,
               name: args[2]!,
@@ -977,7 +939,10 @@ function iosExecutor(devices: SimEntry[]) {
               isAvailable: true,
               deviceTypeIdentifier: args[3],
             });
-          return result;
+            return result;
+          }
+          if (/simctl boot/.test(cmd)) return '';
+          throw new Error(`unexpected runFile: ${cmd}`);
         }
         return simctlSpawnStub(file, args);
       },
@@ -1061,15 +1026,9 @@ describe('ensureOwnedDevice: ios', () => {
   test('concurrent allocations disambiguate names after truncation and preserve the suffix on reuse', async () => {
     const roots = [projectDir(), projectDir()];
     const label = 'same-worktree-name-'.repeat(5);
-    const { exec } = iosExecutor([]);
     let nextUdid = 0;
-    setExecutor({
-      ...exec,
-      run(cmd: string) {
-        if (cmd.includes('simctl create')) return `CREATED-${++nextUdid}`;
-        return exec.run(cmd);
-      },
-    });
+    const { exec } = iosExecutor([], () => `CREATED-${++nextUdid}`);
+    setExecutor(exec);
     try {
       const devices = await Promise.all(
         roots.map((root) =>
@@ -1113,15 +1072,11 @@ describe('ensureOwnedDevice: ios', () => {
     const roots = [projectDir(), projectDir(), projectDir()];
     process.env.STIM_MAX_DEVICES = '8';
     const ended = new AbortController();
-    const { exec } = iosExecutor([]);
     let nextUdid = 0;
+    const { exec } = iosExecutor([], () => `CREATED-${++nextUdid}`);
     const creating: { run: number; finish: () => void; fail: (error: Error) => void }[] = [];
     const executor = {
       ...exec,
-      run(cmd: string) {
-        if (cmd.includes('simctl create')) return `CREATED-${++nextUdid}`;
-        return exec.run(cmd);
-      },
       async runFileAsync(file: string, args: string[] = [], opts?: { timeoutMs?: number }) {
         if (args[1] === 'create') {
           ended.signal.throwIfAborted();
@@ -2082,45 +2037,44 @@ describe('ensureOwnedDevice: android', () => {
   } = {}) {
     const run: string[] = [];
     const spawn: { cmd: string; args: readonly string[]; opts?: object }[] = [];
+    const runCommand = (cmd: string) => {
+      run.push(cmd);
+      if (cmd === 'emulator -list-avds') return avds.length ? `${avds.join('\n')}\n` : '';
+      if (/delete avd/.test(cmd)) {
+        const name = / -n (\S+)/.exec(cmd)?.[1];
+        assert(name);
+        avds = avds.filter((entry) => entry !== name);
+        rmSync(join(process.env.ANDROID_AVD_HOME!, `${name}.ini`), { force: true });
+        rmSync(join(process.env.ANDROID_AVD_HOME!, `${name}.avd`), { recursive: true, force: true });
+        return '';
+      }
+      if (cmd === 'adb devices') {
+        if (adbDevices instanceof Error) throw adbDevices;
+        return adbDevices;
+      }
+      if (/emu avd name/.test(cmd)) return runningAvdName;
+      if (/getprop sys\.boot_completed/.test(cmd)) return bootCompletes ? '1' : '';
+      if (/pm path android/.test(cmd)) return bootCompletes ? 'package:/system/framework/framework-res.apk' : '';
+      if (/getprop /.test(cmd)) return '';
+      throw new Error(`unexpected run: ${cmd}`);
+    };
     return {
       run,
       spawn,
       exec: {
-        run(cmd: string) {
-          run.push(cmd);
-          if (cmd === 'emulator -list-avds') return avds.length ? `${avds.join('\n')}\n` : '';
-          if (/delete avd/.test(cmd)) {
-            const name = / -n (\S+)/.exec(cmd)?.[1];
-            assert(name);
-            avds = avds.filter((entry) => entry !== name);
-            rmSync(join(process.env.ANDROID_AVD_HOME!, `${name}.ini`), { force: true });
-            rmSync(join(process.env.ANDROID_AVD_HOME!, `${name}.avd`), { recursive: true, force: true });
-            return '';
-          }
-          if (cmd === 'adb devices') {
-            if (adbDevices instanceof Error) throw adbDevices;
-            return adbDevices;
-          }
-          if (/emu avd name/.test(cmd)) return runningAvdName;
-          if (/getprop sys\.boot_completed/.test(cmd)) return bootCompletes ? '1' : '';
-          if (/pm path android/.test(cmd)) return bootCompletes ? 'package:/system/framework/framework-res.apk' : '';
-          if (/getprop /.test(cmd)) return '';
-          throw new Error(`unexpected run: ${cmd}`);
-        },
-        runQuiet(cmd: string) {
-          try {
-            return this.run(cmd);
-          } catch {
-            return null;
-          }
-        },
         runFile(file: string, args: string[] = []): string {
           if (file === 'adb' || file === 'emulator' || file === 'avdmanager')
-            return this.run([file, ...args].join(' '));
+            return runCommand([file, ...args].join(' '));
           return '';
         },
         runFileQuiet(file: string, args: string[] = []) {
-          if (file === 'adb' || file === 'emulator') return this.runQuiet([file, ...args].join(' '));
+          if (file === 'adb' || file === 'emulator') {
+            try {
+              return runCommand([file, ...args].join(' '));
+            } catch {
+              return null;
+            }
+          }
           return file === 'ps' ? '' : null;
         },
         spawn(cmd: string, args: readonly string[], opts?: object) {

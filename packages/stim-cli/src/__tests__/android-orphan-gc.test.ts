@@ -95,8 +95,6 @@ beforeEach(() => {
     throw new Error(`Unexpected command: ${cmd}`);
   };
   setExecutor({
-    run,
-    runQuiet: () => null,
     runFile(file, args = [], options) {
       if (file === 'adb' || file === 'emulator' || file === 'avdmanager') return run([file, ...args].join(' '));
       if (file === 'du') return real.runFile(file, args, options);

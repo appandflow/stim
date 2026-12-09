@@ -30,8 +30,6 @@ beforeEach(() => {
   const real = getExecutor();
   setExecutor({
     ...real,
-    run: () => '',
-    runQuiet: () => null,
     runFile: () => '',
     runFileQuiet: () => null,
     spawn: () => {
