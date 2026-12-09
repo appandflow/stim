@@ -2,13 +2,23 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stimBuildId } from '@stim-cli/core/state';
 import { main } from '../cli/status-entry.ts';
 
 const cli = vi.hoisted(() => {
   Reflect.set(globalThis, Symbol.for('stim.main'), true);
   return { main: vi.fn<(argv: string[], ctx: object) => Promise<void>>(async () => {}) };
 });
+const entry = vi.hoisted(() => ({ path: '' }));
 vi.mock('../../bin/node-check.ts', () => cli);
+vi.mock('node:url', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:url')>();
+  return {
+    ...actual,
+    fileURLToPath: (url: string | URL) =>
+      entry.path && String(url).endsWith('/status-entry.ts') ? entry.path : actual.fileURLToPath(url),
+  };
+});
 
 let home: string;
 let server: Server | null = null;
@@ -50,6 +60,7 @@ afterEach(async () => {
   server = null;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  entry.path = '';
   cli.main.mockClear();
   delete process.env.STIM_HOME;
   rmSync(home, { recursive: true, force: true });
@@ -137,4 +148,34 @@ test('--json runs the CLI when no stimd runs or a stimd of another build refuses
   await main(['node', 'stim', 'status', '--json']);
   expect(cli.main).toHaveBeenCalledTimes(2);
   expect(stdout).toEqual([]);
+});
+
+test('--json sends the same build id as stimBuildId for a manifest-less tree and a sealed tree', async () => {
+  const tree = join(home, 'tree');
+  const dist = join(tree, 'dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(dist, 'status.mjs'), 'export {};\n');
+  entry.path = join(dist, 'status.mjs');
+  await stimd({ op: 'status', ageMs: 1, status: { environments: [] } });
+
+  const hashed = stimBuildId(dist);
+  await main(['node', 'stim', 'status', '--json']);
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: hashed });
+
+  const recorded = '0123456789ab';
+  const sealed = join(home, recorded);
+  mkdirSync(join(sealed, 'dist'), { recursive: true });
+  writeFileSync(join(sealed, 'dist', 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(sealed, 'dist', 'status.mjs'), 'export {};\n');
+  writeFileSync(
+    join(sealed, '.stim-manifest.json'),
+    JSON.stringify({ format: 1, build: recorded, version: '1.0.0', engines: '>=22.12.0', schema: 1 }),
+  );
+  entry.path = join(sealed, 'dist', 'status.mjs');
+  requests = [];
+  stdout = [];
+  await main(['node', 'stim', 'status', '--json']);
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: recorded });
+  expect(requests[0]).toMatchObject({ kind: 'cli', build: stimBuildId(join(sealed, 'dist')) });
 });
