@@ -598,6 +598,8 @@ test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and su
 
   const freshApk = await source('fresh-tgz-contents', 'fresh.apk');
   await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
+  expect(objects.has(tgzKey)).toBe(false);
+  await builds.store({ ...context, sourcePath: freshApk, overwrite: true });
   expect(objects.has(legacyKey)).toBe(true);
   expect(objects.has(tgzKey)).toBe(true);
 
