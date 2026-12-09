@@ -307,6 +307,14 @@ Builds 2.2.0 and 2.3.0 shipped plugins under `dist/plugins/` with a
 self-test checks that digest when a newer resident installs it, so the
 resident no longer recomputes it.
 
+A build sealed in the engine store reports the build id recorded in its
+`.stim-manifest.json` instead of hashing `dist` on every command, after
+checking that `dist` is still a directory and that the tree's folder is named
+by that id, as every store entry is. Sealing still hashes `dist` so a
+copied manifest cannot carry over. A tree with no manifest, or a copy outside
+its store folder, such as a development checkout or a plain npm install,
+hashes `dist`.
+
 Executing the client’s version keeps a worker update from changing the build recipe or forcing an otherwise eligible run back to the client. The resident server carries frames across versions while the job interprets its own protocol. [Exact client jobs](https://github.com/appandflow/stim/pull/5373), [Engine integration](https://github.com/appandflow/stim/pull/5380).
 
 ## Node versions of client and worker

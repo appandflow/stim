@@ -1,0 +1,57 @@
+{
+  "name": "@stim-cli/agent-driver-argent",
+  "version": "1.40.0",
+  "private": true,
+  "description": "Argent driver for Stim's local agent tooling.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/appandflow/stim.git",
+    "directory": "packages/agent-driver-argent"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "main": "dist/index.mjs",
+  "types": "dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "module-sync": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    },
+    "./local": {
+      "types": "./dist/local.d.mts",
+      "module-sync": "./dist/local.mjs",
+      "default": "./dist/local.mjs"
+    },
+    "./call-log": {
+      "types": "./dist/call-log.d.mts",
+      "module-sync": "./dist/call-log.mjs",
+      "default": "./dist/call-log.mjs"
+    },
+    "./actions": {
+      "types": "./dist/actions.d.mts",
+      "module-sync": "./dist/actions.mjs",
+      "default": "./dist/actions.mjs"
+    },
+    "./doctor": {
+      "types": "./dist/doctor.d.mts",
+      "module-sync": "./dist/doctor.mjs",
+      "default": "./dist/doctor.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown"
+  },
+  "devDependencies": {
+    "@stim-cli/agent-driver": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

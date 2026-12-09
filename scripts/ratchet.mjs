@@ -9,6 +9,7 @@ const defaultPackages = [
   '.github/actions/stim-ci',
   'packages/agent-driver',
   'packages/agent-driver-agent-device',
+  'packages/agent-driver-argent',
   'packages/cache',
   'packages/cache-s3',
   'packages/ci',

@@ -27,53 +27,67 @@ test('each round posts one pool job per worker in one turn, and the next waits u
   const log = vi.fn<DaemonLog>();
   const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16 });
 
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(300_000);
   expect(jobs).toHaveLength(16);
   jobs.slice(0, 15).forEach((done) => done());
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(300_000);
   expect(jobs).toHaveLength(16);
   jobs[15]?.();
-  await vi.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(300_000);
   expect(jobs).toHaveLength(32);
   expect(log).not.toHaveBeenCalled();
   stop();
 });
 
-test('a burst none of whose jobs ended in ten checks is reported once and calls wedged at every later check', async () => {
+test('a burst none of whose jobs ended in two checks is reported once and calls wedged at every later check', async () => {
   const log = vi.fn<DaemonLog>();
   const wedged = vi.fn<(stuck: PoolStuck) => void>();
   const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
 
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  await vi.advanceTimersByTimeAsync(2 * 300_000);
   expect(log).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(60_000);
-  const evidence = { threads: 16, checks: 10, completed: 0, pending: expect.any(Object) };
+  await vi.advanceTimersByTimeAsync(300_000);
+  const evidence = { threads: 16, checks: 2, completed: 0, pending: expect.any(Object) };
   expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
   expect(wedged).toHaveBeenCalledWith(evidence);
   await vi.advanceTimersByTimeAsync(30 * 60_000);
   expect(log).toHaveBeenCalledTimes(1);
-  expect(wedged).toHaveBeenCalledTimes(31);
+  expect(wedged).toHaveBeenCalledTimes(7);
   expect(jobs).toHaveLength(16);
   jobs[0]?.();
   await vi.advanceTimersByTimeAsync(5 * 60_000);
-  expect(wedged).toHaveBeenCalledTimes(31);
+  expect(wedged).toHaveBeenCalledTimes(7);
   stop();
 });
 
-test('a job that ends starts the ten checks again', async () => {
+test('a job that ends starts the two checks again', async () => {
   const log = vi.fn<DaemonLog>();
   const wedged = vi.fn<(stuck: PoolStuck) => void>();
   const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
 
-  await vi.advanceTimersByTimeAsync(60_000);
-  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  await vi.advanceTimersByTimeAsync(300_000);
+  await vi.advanceTimersByTimeAsync(300_000);
   jobs[0]?.();
-  await vi.advanceTimersByTimeAsync(9 * 60_000);
+  await vi.advanceTimersByTimeAsync(300_000);
   expect(log).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(60_000);
-  const evidence = { threads: 16, checks: 10, completed: 1, pending: expect.any(Object) };
+  await vi.advanceTimersByTimeAsync(300_000);
+  const evidence = { threads: 16, checks: 2, completed: 1, pending: expect.any(Object) };
   expect(log).toHaveBeenCalledWith('warn', 'daemon_pool_stuck', expect.any(String), evidence);
   expect(wedged).toHaveBeenCalledWith(evidence);
+  stop();
+});
+
+test('a job that ends just before a check leaves at least nine minutes before the pool is called wedged', async () => {
+  const log = vi.fn<DaemonLog>();
+  const wedged = vi.fn<(stuck: PoolStuck) => void>();
+  const stop = refreshPoolWaiters(log, { platform: 'darwin', threads: 16, wedged });
+
+  await vi.advanceTimersByTimeAsync(599_000);
+  jobs[0]?.();
+  await vi.advanceTimersByTimeAsync(1_000 + 300_000);
+  expect(wedged).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(wedged).toHaveBeenCalledWith({ threads: 16, checks: 3, completed: 1, pending: expect.any(Object) });
   stop();
 });
 
