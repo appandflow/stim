@@ -40,11 +40,27 @@ A process ID can be reused after a crash, and a busy build can outlive any age l
 
 ## A null child is never recovered within one boot
 
-A claim whose child file reads `{"record":null}` means an unidentified child may
-still run. Within the boot in which its owner took it, a claim in that state is
+A claim whose child file contains only `{"record":null}` means an unidentified
+child may still run. Within the boot in which its owner took it, a claim in that state is
 never reaped, whatever its owner's liveness, and Stim refuses with the claim's
 path, its owner and the command that removes it. Reason: a recovered claim lets
 a build start while the child still reads or writes the tree.
+
+On POSIX, an in-process fingerprint fence adds a `records` array to that file
+on every linked claim, including the workspace native-run claim and any active
+build slot. It writes a pending marker before each spawn and publishes the
+complete list once it captures the child's identity. When the owner dies, the
+claim stays live while a recorded child or its process group is live. It reads
+as dead when all are proven gone, even if the fence never closed.
+The list covers declared children and their process groups, not a process that
+project code detaches outside Stim's exec wrapper.
+
+If Stim dies before recording a spawn, or cannot capture a child's identity,
+the fence stays pending. A fence that overlaps unrecorded activity also stays
+pending. Other fences use the existing rule, including isolated fingerprint
+evaluation, whose detached evaluator groups can outlive its bootstrap process.
+Older readers treat the list as a pending marker.
+([#7116](https://github.com/appandflow/stim/issues/7116))
 
 So a first signal that a CLI operation turns into its cancellation (SIGINT,
 SIGTERM, and SIGHUP where the command listens for it) waits while one of that
@@ -55,8 +71,8 @@ open, one SIGINT with a matching workspace stop request lets the native run
 cancel and release its claims even if it already received a signal. Further
 interrupts end it as usual ([#7124](https://github.com/appandflow/stim/issues/7124)).
 
-A reboot ends every process, so such a claim reads as free when its owner is
-gone and the owner's process token records an earlier boot
+A reboot ends every process, so a claim with a pending child or a fingerprint
+child list reads as free when its owner is gone and its token records an earlier boot
 ([#6618](https://github.com/appandflow/stim/issues/6618)). Both the token's boot
 id and the current one must be readable and differ; on Linux the PID namespace
 in the token is ignored, so another container of the same boot still refuses.

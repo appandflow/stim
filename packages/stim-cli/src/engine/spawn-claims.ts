@@ -1,7 +1,14 @@
 import type { ChildProcess } from 'node:child_process';
 import type { StimContext } from '@stim-cli/core';
 import { captureProcessIdentity } from '../process-identity.ts';
-import { clearClaimChild, markClaimChildPending, setClaimChild, type ClaimHandle } from '../ownership-claim.ts';
+import {
+  clearClaimChild,
+  markClaimChildPending,
+  setClaimChild,
+  setClaimChildren,
+  type ClaimHandle,
+  type ClaimOwner,
+} from '../ownership-claim.ts';
 import { operationState } from './operation-state.ts';
 import { soleReportChild, WorkspaceProcessCleanupError } from './workspace-process-error.ts';
 
@@ -9,6 +16,7 @@ interface PendingFence {
   claim: ClaimHandle;
   fences: number;
   children: Set<Promise<void>>;
+  records: Set<ClaimOwner> | null;
   peers: Set<PendingFence>;
   failure: unknown;
   unverified: unknown[];
@@ -21,10 +29,29 @@ const fences = new Map<string, PendingFence>();
 const declaredChildren = new Map<string, Set<Promise<void>>>();
 const claimKey = (claim: ClaimHandle) => `${claim.path}\0${claim.claimId}`;
 
+function retainPending(peers: Iterable<PendingFence>): void {
+  let failure: unknown;
+  for (const peer of peers) {
+    if (!peer.records) continue;
+    try {
+      markClaimChildPending(peer.claim);
+      peer.records = null;
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (failure) throw failure;
+}
+
 function finishFence(state: PendingFence): void {
   const peers = [...state.peers].filter((peer) => fences.get(claimKey(peer.claim)) === peer);
-  if (peers.some((peer) => peer.fences || peer.children.size)) return;
   let failure = peers.find((peer) => peer.failure)?.failure;
+  if (failure) {
+    try {
+      retainPending(peers);
+    } catch {}
+  }
+  if (peers.some((peer) => peer.fences || peer.children.size)) return;
   if (!failure) {
     for (const peer of peers) {
       try {
@@ -100,6 +127,7 @@ export function claimIsFenced(claim: ClaimHandle): boolean {
 }
 
 export function trackClaimActivity(claim: ClaimHandle): { settle: (error?: unknown) => void } {
+  retainPending(fences.get(claimKey(claim))?.peers ?? []);
   let resolve!: () => void;
   let reject!: (error: unknown) => void;
   const settled = new Promise<void>((yes, no) => {
@@ -110,7 +138,10 @@ export function trackClaimActivity(claim: ClaimHandle): { settle: (error?: unkno
   return { settle: (error) => (error ? reject(error) : resolve()) };
 }
 
-export function fenceDeclaredSpawns(context: StimContext): {
+export function fenceDeclaredSpawns(
+  context: StimContext,
+  { recordChildren = false }: { recordChildren?: boolean } = {},
+): {
   claims: ClaimHandle[];
   finish: (failure?: unknown) => Promise<void>;
 } {
@@ -140,6 +171,7 @@ export function fenceDeclaredSpawns(context: StimContext): {
           claim,
           fences: 0,
           children: new Set(),
+          records: recordChildren && !declaredChildren.has(key) ? new Set() : null,
           peers: new Set(),
           failure: null,
           unverified: [],
@@ -155,6 +187,17 @@ export function fenceDeclaredSpawns(context: StimContext): {
     }
     const peers = new Set(states.flatMap((state) => [...state.peers]));
     for (const state of peers) state.peers = peers;
+    if (recordChildren && [...peers].every((peer) => peer.records !== null)) {
+      const records = new Set<ClaimOwner>();
+      for (const peer of peers) for (const record of peer.records ?? []) records.add(record);
+      const snapshot = [...records];
+      for (const peer of peers) {
+        setClaimChildren(peer.claim, snapshot);
+        peer.records = records;
+      }
+    } else {
+      retainPending(peers);
+    }
     const children = new Set(
       [...peers].flatMap((state) =>
         Array.from(state.children).concat(Array.from(declaredChildren.get(claimKey(state.claim)) ?? [])),
@@ -249,6 +292,12 @@ export function spawnDeclared(
   if (refusal !== null) throw new Error(refusal);
   const claims = [...declaring];
   if (claims.length === 0) return spawn();
+  const recording = new Map<PendingFence, Set<ClaimOwner>>();
+  for (const claim of claims) {
+    for (const peer of fences.get(claimKey(claim))?.peers ?? []) {
+      if (peer.records) recording.set(peer, peer.records);
+    }
+  }
   const forget = () => {
     for (const claim of claims) {
       if (fences.has(claimKey(claim))) continue;
@@ -260,6 +309,7 @@ export function spawnDeclared(
   let child: ChildProcess;
   try {
     for (const claim of claims) if (!fences.has(claimKey(claim))) markClaimChildPending(claim);
+    for (const peer of recording.keys()) markClaimChildPending(peer.claim);
     child = spawn();
   } catch (error) {
     forget();
@@ -272,11 +322,23 @@ export function spawnDeclared(
   }
   if (forwardInterrupt) running.add(child);
   const captured = captureProcessIdentity(pid);
-  if (captured.ok) {
+  const record = captured.ok ? { pid, processToken: captured.token } : null;
+  for (const [peer, records] of recording) {
+    // @ref LLP 0007#a-null-child-is-never-recovered-within-one-boot -- an uncaptured child leaves the fence pending
+    if (!record) {
+      peer.records = null;
+      continue;
+    }
+    records.add(record);
+    try {
+      setClaimChildren(peer.claim, [...records]);
+    } catch {}
+  }
+  if (record) {
     for (const claim of claims) {
       if (fences.has(claimKey(claim))) continue;
       try {
-        setClaimChild(claim, { pid, processToken: captured.token });
+        setClaimChild(claim, record);
       } catch {}
     }
   }
