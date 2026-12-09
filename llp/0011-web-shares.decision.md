@@ -206,7 +206,9 @@ reverse proxy whose [`addProxyForwardedHeaders` in `ipn/ipnlocal/serve.go`](http
 sets `X-Forwarded-For` to the connection's source address. Tailscale exposure
 trusts it only from loopback (`127.0.0.1`, `::1` or `::ffff:127.0.0.1`). Proxy exposure,
 including when `auto` chooses it, trusts it only when the machine setting
-`share.trustForwardedFor` is on (off by default). Enable it only if the proxy
+`share.trustForwardedFor` is on (off by default). Viewers behind one proxy
+share the ten-failure budget when the setting is off. Turning it on gives
+each viewer address its own budget, but only enable it if the proxy
 overwrites or appends the header itself. A share-wide ceiling of 200 failures
 in the same window keeps guessing bounded across client addresses, but still
 blocks all new logins and upgrades once reached, until failures age out.

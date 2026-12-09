@@ -87,12 +87,15 @@ when the user asks for it.
 256-bit token, for a demo link someone can type or read aloud. A slug is 3 to
 32 lowercase letters, digits and hyphens, starting and ending with a letter or
 digit; assets is reserved. Anyone can guess a slug, so the password is the
-share's only secret: --slug refuses with STIM_BAD_ARG with --no-password, and
-anyone who knows the link reaches the login page and can spend their own
-wrong-password budget (10 wrong passwords in 10 minutes lock new logins from
-that client; signed-in viewers stay). Keep the generated password, or set a
-long one. A slug a live share uses is refused with STIM_SHARE_REFUSED, naming
-that share; stim share stop in its workspace, or its expiry, frees it. Nothing
+share's only secret: --slug refuses with STIM_BAD_ARG with --no-password.
+Anyone with the link can reach the login page. Ten wrong passwords in ten
+minutes lock new logins from that client address for the rest of the window.
+Signed-in viewers stay. Viewers behind one proxy share that budget unless
+share.trustForwardedFor is enabled. It gives each viewer address its own
+budget, but enable it only if your proxy overwrites or appends
+X-Forwarded-For itself (stim guide share proxy). Keep the generated password,
+or set a long one. A slug a live share uses is refused with STIM_SHARE_REFUSED,
+naming that share; stim share stop in its workspace, or its expiry, frees it. Nothing
 reserves a slug after its share ends. share list and --json show slug. A
 stim-server older than this stim refuses --slug; update it.`,
     },
@@ -424,10 +427,11 @@ when forwarding (Caddy handle /stim/*, never handle_path); the session cookie
 and redirects are then scoped to the prefixed path. The proxy must end TLS:
 the cookie is Secure.
 
-Share login limits use the connection address and ignore X-Forwarded-For
-unless share.trustForwardedFor is true (default false). Enable it only if
-your reverse proxy overwrites or appends X-Forwarded-For itself. Passing
-the header through unchanged can weaken the per-client limit.
+By default, viewers behind one proxy share a budget of ten wrong passwords
+in ten minutes, so one viewer can lock out other new logins. Set
+share.trustForwardedFor to true to give each viewer address its own budget.
+Enable it only if your reverse proxy overwrites or appends X-Forwarded-For
+itself. Passing the header through unchanged can weaken the per-client limit.
 
 A setting changed while a share is live applies to the next listener, after
 the last share ends; with the background service and
