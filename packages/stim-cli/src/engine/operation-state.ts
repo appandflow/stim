@@ -23,6 +23,8 @@ export interface OperationState {
   takesSignals: boolean;
   /** Aborts the operation's own context; set by whoever created the context. */
   abortOperation: ((reason: unknown) => void) | undefined;
+  /** Honours a matching workspace stop request and reports whether one is present. */
+  cancelFromStop?: () => boolean;
   /** Open fingerprint spawn fences; while any is open, the process's first signal waits for them to close. */
   fingerprintFences: number;
   /** Ends the process as a signal that waited for the fingerprint fences asked; false when nothing waited. */
