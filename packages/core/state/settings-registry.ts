@@ -1210,6 +1210,15 @@ export const SETTINGS: readonly SettingDefinition[] = [
       'The loopback port the share listener binds in proxy mode, so your reverse proxy can name it. It is not used in tailscale mode, which picks a free port',
   },
   {
+    key: 'share.trustForwardedFor',
+    type: { kind: 'boolean' },
+    scopes: MACHINE,
+    gate: true,
+    default: false,
+    description:
+      'Use X-Forwarded-For for per-client share login limits in proxy mode. Enable only if your reverse proxy overwrites or appends X-Forwarded-For itself. This does not affect tailscale mode',
+  },
+  {
     key: 'server.lanAddresses',
     type: { kind: 'strings' },
     scopes: MACHINE,

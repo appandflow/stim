@@ -22,6 +22,7 @@ import { hostedOf, type HostedTarget, type ShareSource } from './share-hosted.ts
 import { endedPage, loginPage, SHARE_ASSETS, viewerPage } from './share-page.ts';
 import { simulatorAppName, titleFacts, viewerTitle, type TitleFacts } from './share-title.ts';
 import { accessFor, cleanName, digest, guestName, viewerColor, type ShareAccess } from './share-identity.ts';
+import { loginClient, type ForwardedForTrust } from './share-exposure.ts';
 import type { OpenedRoute } from './share-route.ts';
 import { DEFAULT_VIDEO_LIMITS, videoPacket, VideoGate, type AccessUnit } from './video.ts';
 
@@ -117,8 +118,8 @@ export interface ShareDeps {
   presence?: Pick<PresenceHub, 'subscribe' | 'join' | 'leave'>;
   subscribeStatus: (listener: StatusListener) => () => void;
   route: {
-    /** Chooses how the listener about to open is exposed; returns the loopback port to bind, 0 for any free one. */
-    prepare?: (savedOrigin?: string) => Promise<number>;
+    /** Chooses the listener's exposure, including the loopback port to bind (0 for any free one). */
+    prepare?: (savedOrigin?: string) => Promise<{ port: number; forwardedFor: ForwardedForTrust }>;
     /** After `prepare`: whether the choice is a reverse proxy at a public address, whose listener a long-running server keeps bound. */
     standing?: () => boolean;
     open: (target: number, only?: number) => Promise<OpenedRoute>;
@@ -303,12 +304,6 @@ function cookieOf(request: IncomingMessage): string | null {
   return null;
 }
 
-function loginClient(request: IncomingMessage): string {
-  const forwarded = request.headers['x-forwarded-for'];
-  const chain = Array.isArray(forwarded) ? forwarded.at(-1) : forwarded;
-  return chain?.split(',').at(-1)?.trim() || 'local';
-}
-
 /** A signed-in browser, known by its cookie: the access its password gave and the name it chose. */
 interface Login {
   access: ShareAccess;
@@ -409,6 +404,7 @@ export class ShareHub {
   private readonly controlled = new Map<string, number>();
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   private listener: Server | null = null;
+  private forwardedFor: ForwardedForTrust = 'never';
   private base: string | null = null;
   private exposed: URL | null = null;
   private warning: string | null = null;
@@ -906,12 +902,16 @@ export class ShareHub {
    * opens only a listener to keep and returns null when the settings choose anything else.
    */
   private async bind(standby: boolean, savedOrigin?: string): Promise<string | null> {
-    const bindPort = (await this.deps.route.prepare?.(savedOrigin)) ?? 0;
+    const { port: bindPort, forwardedFor } = (await this.deps.route.prepare?.(savedOrigin)) ?? {
+      port: 0,
+      forwardedFor: 'never',
+    };
     const keep = this.persistent && (this.deps.route.standing?.() ?? false);
     if (standby && !keep) return null;
     if (this.listener && this.kept) {
       if (bindPort !== 0 && bindPort === this.port) {
         const opened = await this.deps.route.open(bindPort);
+        this.forwardedFor = forwardedFor;
         this.kept = keep;
         this.base = opened.url;
         this.exposed = opened.proxied ? new URL(opened.url) : null;
@@ -928,7 +928,8 @@ export class ShareHub {
     }
     const server = createServer(
       { headersTimeout: HEADERS_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS },
-      (request, response) => guarded(response, () => this.serve(request, response)),
+      (request, response) =>
+        guarded(response, () => this.serve(request, response, this.listener === server ? this.forwardedFor : 'never')),
     );
     server.maxConnections = MAX_CONNECTIONS;
     server.on('connection', (socket) => socket.setTimeout(IDLE_SOCKET_MS, () => socket.destroy()));
@@ -956,6 +957,7 @@ export class ShareHub {
       if (this.closed) throw new Error('stim-server is stopping.');
       const opened = await this.deps.route.open(port);
       this.listener = server;
+      this.forwardedFor = forwardedFor;
       this.kept = keep;
       this.base = opened.url;
       this.exposed = opened.proxied ? new URL(opened.url) : null;
@@ -1227,7 +1229,7 @@ export class ShareHub {
     return true;
   }
 
-  private serve(request: IncomingMessage, response: ServerResponse): void {
+  private serve(request: IncomingMessage, response: ServerResponse, forwardedFor: ForwardedForTrust): void {
     if (this.asset(request, response)) return;
     const found = this.find(request);
     if (!found || (found.rest !== '' && found.rest !== 'login')) {
@@ -1261,6 +1263,7 @@ export class ShareHub {
       request.resume();
       return this.respond(response, 404, endedPage());
     }
+    const client = loginClient(request.socket.remoteAddress, request.headers['x-forwarded-for'], forwardedFor);
     const chunks: Buffer[] = [];
     let size = 0;
     request.on('data', (chunk: Buffer) => {
@@ -1272,11 +1275,11 @@ export class ShareHub {
       chunks.push(chunk);
     });
     request.on('end', () =>
-      guarded(response, () => this.login(share, request, response, Buffer.concat(chunks).toString('utf8'))),
+      guarded(response, () => this.login(share, request, response, Buffer.concat(chunks).toString('utf8'), client)),
     );
   }
 
-  private login(share: Share, request: IncomingMessage, response: ServerResponse, body: string): void {
+  private login(share: Share, request: IncomingMessage, response: ServerResponse, body: string, client: string): void {
     if (share.ended || !share.passwordDigest) return this.respond(response, 404, endedPage());
     const now = Date.now();
     const path = (request.url ?? '').replace(/login(?:\?.*)?$/, '');
@@ -1289,7 +1292,6 @@ export class ShareHub {
       });
       response.end();
     };
-    const client = loginClient(request);
     share.failures = share.failures.filter(({ at }) => now - at < this.limits.failureWindowMs);
     if (
       share.failures.length >= this.limits.maxShareFailures ||

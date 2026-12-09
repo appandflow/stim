@@ -807,8 +807,7 @@ a build the manifest declares. \`stim guide api\` has the manifest and the rules
   stim plugin add @stim-cli/plugin-godot
 
 WEB SHARE EXPOSURE
-Three machine settings choose how \`stim share\` is reached; \`guide share proxy\` has
-the reverse proxy setup:
+Machine settings for \`stim share\`. See \`guide share proxy\` for proxy setup.
   share.exposure   auto (default), tailscale or proxy. auto uses a Tailscale
                    Funnel route when the tailscale command is installed and
                    logged in, else proxy. proxy never runs tailscale serve or
@@ -818,6 +817,9 @@ the reverse proxy setup:
                    https://demo.example.com
   share.port       the loopback port proxy mode binds (default 7790), so the
                    proxy can name it
+  share.trustForwardedFor  use X-Forwarded-For for per-client login limits in
+                          proxy mode (default false). Enable only if the
+                          proxy overwrites or appends the header itself
 
 DEVICE RECORDINGS CAN BE TURNED OFF
 stim-server records the screens of owned simulators, emulators and the
