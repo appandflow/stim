@@ -178,8 +178,10 @@ stim settings set share.port 7790                           # loopback port the 
 ```
 
 `auto` uses Tailscale Funnel when Tailscale is installed and logged in.
-`proxy` never runs `tailscale serve` or `tailscale funnel`. See
-[Share a running app](./share.md).
+`proxy` never runs `tailscale serve` or `tailscale funnel`.
+`share.trustForwardedFor` defaults to `false`. Enable it for per-client
+login limits in proxy mode only if your reverse proxy overwrites or appends
+`X-Forwarded-For` itself. See [Share a running app](./share.md).
 
 Two other settings open this machine to others:
 
