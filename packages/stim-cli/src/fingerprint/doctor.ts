@@ -11,7 +11,7 @@ export interface FingerprintNote {
   remedy?: string;
 }
 
-const APPLIED_CONFIG_KEYS = new Set(['extraSources']);
+const APPLIED_CONFIG_KEYS = new Set(['extraSources', 'sourceSkips']);
 
 /**
  * What `doctor` reports about Stim's own fingerprint of a workspace: computing it twice without the index (the key

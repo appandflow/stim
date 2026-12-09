@@ -114,6 +114,31 @@ describe.skipIf(!existsSync(MOBILE_MODULES))('fingerprint evaluators on the inst
     expect(await hashOf(compute(baseEnv(), ['listed.txt']))).not.toBe(listed);
   });
 
+  test('sourceSkips leaves a config section that changes on every evaluation out of the key', SLOW, async () => {
+    const root = expoApp({
+      'app.config.js': 'module.exports = ({ config }) => ({ ...config, extra: { builtAt: String(Math.random()) } });\n',
+    });
+    const hashOf = async () => {
+      const value = await fingerprint(
+        root,
+        { platform: 'ios' },
+        { env: baseEnv(), embedMode: 'development', index: 'skip' },
+      );
+      if (isUncertain(value)) throw new Error(value.uncertain);
+      return value.hash;
+    };
+    expect(await hashOf()).not.toBe(await hashOf());
+    write(join(root, 'fingerprint.config.js'), "module.exports = { sourceSkips: ['ExpoConfigExtraSection'] };\n");
+    expect(await hashOf()).toBe(await hashOf());
+    write(join(root, 'fingerprint.config.js'), "module.exports = { sourceSkips: ['ExpoConfigAll'] };\n");
+    expect(await hashOf()).toBe(await hashOf());
+    for (const invalid of ["'ExpoConfigExtraSection'", "() => ['ExpoConfigExtraSection']"]) {
+      write(join(root, 'fingerprint.config.js'), `module.exports = { sourceSkips: ${invalid} };\n`);
+      const refused = await fingerprint(root, { platform: 'ios' }, { env: baseEnv(), embedMode: 'development' });
+      expect(isUncertain(refused) && refused.uncertain).toMatch(/sourceSkips is neither a number nor an array/);
+    }
+  });
+
   test('a copied Expo plugin callback is keyed and invalidates the evaluator index', SLOW, async () => {
     const root = expoApp({});
     const modules = join(root, 'node_modules');

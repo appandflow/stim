@@ -603,6 +603,7 @@ describe('Podfile.lock checksums of podspecs that embed the checkout path', () =
           outsideLinks: [],
           opaque: [],
           from: 'evaluated',
+          sourceSkips: 0,
           fingerprintConfigKeys: [],
         },
         process.env,

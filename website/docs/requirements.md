@@ -72,6 +72,10 @@ run the command again. An older pin, as above, is not checked.
   licenses accepted (`sdkmanager --licenses`) and 8 GB free.
 - Without a JDK or SDK here, build and run on a paired machine:
   `stim android --remote <machine> --remote-build <machine>`.
+- On macOS, keep the project outside `/tmp` if you can. There, a native
+  module that links another module's library can fail to build with a ninja
+  error that the library is "missing and no known rule to make it", whichever
+  spelling of the path you use. `stim doctor` warns about it.
 
 ## Windows
 

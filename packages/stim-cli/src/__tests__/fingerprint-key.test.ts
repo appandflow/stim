@@ -14,6 +14,7 @@ import {
   type Preimage,
 } from '../fingerprint/key.ts';
 import { staticInputs, type StaticContext, type StaticTarget } from '../fingerprint/inputs.ts';
+import { appliedSourceSkips, skipConfig, skipsRuntimeVersion } from '../fingerprint/source-skips.ts';
 
 /**
  * One entry per schema, never edited once released: a change to the preimage format or to which rows the static
@@ -49,6 +50,12 @@ const GOLDEN: Record<number, Record<'preimage' | 'cng' | 'bare' | 'monorepo', st
     cng: '1e1065d7f29df4633d8dbacaacfab6b1b16f8e08bc3690e43fe28b611678c104',
     bare: 'c8c95c285414d1b815294476f4ac0a6ce7513fb7cae69fa61b98ddf76ce46b06',
     monorepo: '07182cf970a4dc32393c64152f8d3cee0428f84a35b991b88d7c27b93f974f5a',
+  },
+  6: {
+    preimage: 'c367694b439eaf231dcabea035a8916efedf57821dcd92c40d14f82812813409',
+    cng: 'b1607be79f92a7a79b66f8d718a26708eb3c2940099e6271cfd071d293cab6c3',
+    bare: 'd263a604d6f4d6eff4ad83a215f8ce0c2accda9d431c52cbe31b51fec906f65d',
+    monorepo: 'a0d5db379c2c405456c25dafc9e826a59ded9496c0ceb9336c8e369a74884abe',
   },
 };
 
@@ -205,6 +212,42 @@ describe('fingerprint key', () => {
     const golden = GOLDEN[FINGERPRINT_SCHEMA];
     expect(golden, `add a golden entry for schema ${FINGERPRINT_SCHEMA}`).toBeDefined();
     expect(goldenHashes()).toEqual(golden);
+  });
+
+  test('sourceSkips reads names and bitmasks like @expo/fingerprint and drops the sections they name', () => {
+    const skipsOf = (sourceSkips: unknown) =>
+      appliedSourceSkips({ fingerprintConfig: { sourceSkips }, config: {} }, true);
+    expect(skipsOf(['ExpoConfigExtraSection', 'NotAFlag', 7, 'EasJson'])).toMatchObject({ skips: 4096 | 8192 });
+    expect(skipsOf(null)).toMatchObject({ skips: 0 });
+    expect(skipsOf('ExpoConfigExtraSection')).toMatchObject({ uncertain: expect.any(String) });
+    const config = {
+      name: 'App',
+      slug: 'app',
+      scheme: 'app',
+      owner: 'team',
+      runtimeVersion: '1.0',
+      icon: './icon.png',
+      extra: { eas: { projectId: 'x' }, flavor: 'beta' },
+      updates: { url: 'https://u.expo.dev/x', enabled: true },
+      ios: { bundleIdentifier: 'com.app', runtimeVersion: { policy: 'appVersion' } },
+      android: { package: 'com.app', adaptiveIcon: { foregroundImage: './fg.png' } },
+    };
+    expect(skipConfig(config, 4 | 32 | 64 | 128)).toEqual({
+      name: '',
+      slug: '',
+      runtimeVersion: '1.0',
+      extra: { flavor: 'beta' },
+      updates: { enabled: true },
+      ios: { bundleIdentifier: 'com.app', runtimeVersion: { policy: 'appVersion' } },
+      android: { package: 'com.app' },
+    });
+    expect(skipConfig(config, 4096 | 8 | 16)).not.toHaveProperty('extra');
+    expect(config.extra.eas).toEqual({ projectId: 'x' });
+    expect(skipConfig(config, 256)).toBeNull();
+    expect(skipConfig({ slug: 'app', ios: { bundleIdentifier: 'com.app' } }, 16)).toEqual({ slug: 'app', ios: {} });
+    expect(skipsRuntimeVersion(config, 'android', 2)).toBe(true);
+    expect(skipsRuntimeVersion(config, 'ios', 2)).toBe(false);
+    expect(skipsRuntimeVersion(config, 'android', 0)).toBe(false);
   });
 
   test('canonical JSON sorts keys by code unit at every depth and has no whitespace', () => {
