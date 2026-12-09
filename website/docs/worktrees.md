@@ -145,7 +145,10 @@ that session to run before it retries.
 
 Run from the source checkout, it reclaims the Stim environment and leaves the
 checkout. If you or your agent's harness deleted a worktree, pass its path to
-`stim worktree remove` to reclaim what it held.
+`stim worktree remove` to reclaim what it held. Since gh 2.99.0,
+`gh pr merge --delete-branch` deletes a clean worktree that has the pull
+request branch checked out, so remove the worktree as above before you merge
+and leave `--delete-branch` out.
 
 ## Remove finished worktrees in bulk {/* #remove-finished-worktrees-in-bulk */}
 
