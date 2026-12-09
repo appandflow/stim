@@ -307,7 +307,7 @@ function bound(port: number): Promise<boolean> {
 
 function http(
   url: string,
-  options: { method?: string; body?: string; cookie?: string } = {},
+  options: { method?: string; body?: string; cookie?: string; forwardedFor?: string } = {},
 ): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
     const sent = request(
@@ -317,6 +317,7 @@ function http(
         headers: {
           ...(options.body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}),
           ...(options.cookie ? { cookie: options.cookie } : {}),
+          ...(options.forwardedFor ? { 'x-forwarded-for': options.forwardedFor } : {}),
         },
       },
       (response) => {
@@ -441,6 +442,36 @@ describe('a web share', () => {
     const locked = await http(`${url}login`, { method: 'POST', body: `password=${share.password!}` });
     expect(locked.status).toBe(429);
     expect(locked.headers['set-cookie']).toBeUndefined();
+
+    vi.advanceTimersByTime(10 * 60_000);
+    await login(url, share.password ?? '');
+  });
+
+  it('locks only the client named by the last forwarded address', async () => {
+    const share = await started(f, { slug: 'demo' });
+    const url = `${local(share, f.hub.port ?? 0)}login`;
+    const post = (password: string, forwardedFor: string) =>
+      http(url, { method: 'POST', body: `password=${password}`, forwardedFor });
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect((await post('wrong', `192.0.2.${attempt}, 198.51.100.1`)).status).toBe(401);
+    }
+    expect((await post(share.password ?? '', '192.0.2.4, 198.51.100.1')).status).toBe(429);
+    expect((await post(share.password ?? '', '192.0.2.4, 198.51.100.2')).status).toBe(303);
+  });
+
+  it('locks every client at the share failure ceiling until failures expire', async () => {
+    f = fixture({ maxShareFailures: 4 });
+    const share = await started(f);
+    const url = `${local(share, f.hub.port ?? 0)}login`;
+    const post = (password: string, forwardedFor: string) =>
+      http(url, { method: 'POST', body: `password=${password}`, forwardedFor });
+    for (let client = 1; client <= 4; client++) {
+      expect((await post('wrong', `198.51.100.${client}`)).status).toBe(401);
+    }
+    expect((await post(share.password ?? '', '198.51.100.5')).status).toBe(429);
+
+    vi.advanceTimersByTime(10 * 60_000);
+    expect((await post(share.password ?? '', '198.51.100.5')).status).toBe(303);
   });
 
   it('admits the access code field and still the earlier password field a page left open across an update posts', async () => {
@@ -1120,13 +1151,22 @@ describe('a web share', () => {
       socket.close();
     });
 
-    it('counts a wrong upgrade password against the share, like any wrong password', async () => {
+    it('shares a client failure limit between fresh logins and upgrades', async () => {
       const { url } = await signed();
       const cookie = await login(url, 'view%20password');
-      for (let attempt = 0; attempt < 3; attempt++)
-        await http(`${url}login`, { method: 'POST', body: 'password=x', cookie });
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect((await http(`${url}login`, { method: 'POST', body: 'password=x' })).status).toBe(401);
+      const wrong = await http(`${url}login`, { method: 'POST', body: 'password=x', cookie });
+      expect(wrong.headers.location).toContain('?upgrade=wrong');
       const locked = await http(`${url}login`, { method: 'POST', body: 'password=control%20pass', cookie });
       expect(locked.headers.location).toContain('?upgrade=limited');
+      const other = await http(`${url}login`, {
+        method: 'POST',
+        body: 'password=control%20pass',
+        cookie,
+        forwardedFor: '198.51.100.2',
+      });
+      expect(other.headers.location).toBe(new URL(url).pathname);
     });
 
     it('names each viewer, tells it who it is, and shows the others on the roster without echoing its own entry', async () => {

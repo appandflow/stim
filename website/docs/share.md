@@ -68,8 +68,9 @@ device is back, within the original expiry.
 
 - A share opens a separate public listener for that one device's screen and,
   with `--control`, its input. The stim-server API stays private.
-- Up to five viewers. Ten wrong passwords in ten minutes lock new logins for
-  the rest of that window.
+- Up to five viewers. Ten wrong passwords in ten minutes lock new logins from
+  that client for the rest of that window; 200 from all clients lock them for
+  everyone.
 - Saved links and passwords stay in the workspace's Stim state with owner-only
   permissions. `--forget` removes them.
 - A viewer with `--control` can paste text into the device clipboard but can
