@@ -307,13 +307,13 @@ first, which already waits 5 s, a silent stimd takes about 8 s.
 ## Status snapshots respect the caller's agent-device override
 
 stimd keeps `STIM_AGENT_DEVICE_BIN` from the command that starts it for its
-lifetime. `stim status --json` reads in the caller when its value differs from
-stimd's, including when only one side has it set. Otherwise a snapshot could
-report installation using the wrong binary path. Changing the override takes
-effect in the caller without restarting the shared daemon. The kept value also
-applies to stimd's own agent-device lookups for every workspace, such as device
-cleanup, so a path that later disappears is not replaced by the fixed folders
-until stimd restarts.
+lifetime. `stim status --json` reads in the caller when its value is relative or
+differs from stimd's, including when only one side has it set. Otherwise a
+snapshot could report installation using the wrong binary path. Changing the
+override takes effect in the caller without restarting the shared daemon. The
+kept value also applies to stimd's own agent-device lookups for every workspace,
+such as device cleanup, so a path that later disappears is not replaced by the
+fixed folders until stimd restarts.
 
 The decision to keep the override is recorded in [#7204](https://github.com/appandflow/stim/issues/7204).
 
