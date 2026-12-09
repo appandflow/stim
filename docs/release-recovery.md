@@ -5,7 +5,7 @@ so the normal path stays short. Come here from the step that failed.
 
 ## The release gate is red, cancelled or missing
 
-RELEASE.md section 4 step 4 checks three jobs of the push `CI` run on the
+RELEASE.md section 3 step 4 checks three jobs of the push `CI` run on the
 release commit. Read which part failed:
 
 - No push `CI` run, or `cancelled` gate jobs: a pull request landed on `main`
@@ -17,8 +17,8 @@ release commit. Read which part failed:
   steps 2 to 4. Do not tag.
 - `test (windows)`, `test (macos)`, the process-inspection jobs and `Native E2E`
   gate a stable version only through its `Full suite (native E2E)` run (RELEASE.md
-  section 4, step 4). The full Windows suite never gates. Their nightly
-  failures follow RELEASE.md section 5.
+  section 3, step 4). The full Windows suite never gates. Their nightly
+  failures follow RELEASE.md section 4.
 - A tag push that fails in its first job with `No successful "Full suite (native
 E2E)" run`: the stable version has no green `Full suite` run on that commit.
   Nothing was published. Dispatch the suite on a branch at the tagged commit,
@@ -33,7 +33,7 @@ registry. Post-stable, the last-published version can sit on either the
 `npm view stim dist-tags --json` invocation that checks both and picks
 the semver-higher one. If `git describe --tags --abbrev=0` is higher than
 that, a previous release got tagged but never landed. **Retry that publish
-at the existing version** (RELEASE.md section 4 step 7, or the manual
+at the existing version** (RELEASE.md section 3 step 7, or the manual
 fallback below) rather than incrementing past it.
 
 ## One publish failed after another succeeded
@@ -56,7 +56,7 @@ and `npx stim@1.9.0` failed with E404 until then. The `smoke` job waits up to
 
 - A version or tarball that is still not visible, or an `npx` E404: the
   packages are published and npm is slow. Wait, then use "Re-run failed jobs"
-  on the run, or run RELEASE.md section 4 step 8 by hand. Do not
+  on the run, or run RELEASE.md section 3 step 8 by hand. Do not
   republish or bump the version.
 - A dist-tag that points elsewhere: see the section above and
   [Stale or wrong dist-tags](#stale-or-wrong-dist-tags).
@@ -64,7 +64,7 @@ and `npx stim@1.9.0` failed with E404 until then. The `smoke` job waits up to
   `npx stim@X.Y.Z ci --version` that installs but fails or prints another version: the published package is broken. A published version cannot be
   replaced, so fix it and release a new version. First confirm that you ran it from a scratch directory: inside this
   repository npx runs the workspace's own bin or a `stim` on `PATH` when the version matches the workspace's
-  (RELEASE.md section 4 step 8).
+  (RELEASE.md section 3 step 8).
 
 ## Manual publish fallback
 
