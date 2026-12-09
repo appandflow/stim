@@ -48,8 +48,9 @@ export function processContext(
 export interface ProcessOperation {
   context: StimContext;
   /**
-   * Cancel the operation as `interrupt` would. A second cancel skips an active managed compiler's grace period
-   * and lets its cleanup finish. Otherwise a second cancel or an undrained first cancel ends the process at once.
+   * Cancel the operation as `interrupt` would. A second cancel honours a matching `stim stop` request on SIGINT,
+   * or skips an active managed compiler's grace period and lets its cleanup finish. Otherwise a second cancel
+   * or an undrained first cancel ends the process at once.
    */
   cancel(interrupt: Interrupt): void;
   /** The exit code a received interrupt asks for, or null. */
@@ -107,6 +108,7 @@ export function processOperation(
     context,
     cancel(interrupt) {
       if (received) {
+        if (interrupt === 'SIGINT' && state.cancelFromStop?.()) return;
         if (state.compilerEscalation) return state.compilerEscalation.abort();
         return exitNow(EXIT_CODES[received]);
       }
