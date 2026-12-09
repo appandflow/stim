@@ -609,6 +609,7 @@ export interface LogFilterBase {
    * @asType integer
    * @minimum 1
    * @stimMaximum MAX_LOG_TAIL
+   * @default 5000
    */
   tail?: number;
 }
@@ -725,24 +726,37 @@ export const FRAME_FPS = { default: 5, max: 30, video: 60 } as const;
 export const FRAME_EDGE = { min: 240, default: 1280, max: 2048 } as const;
 
 export interface FrameTargetBase {
-  /** Requests installed ordinary-device artwork for this live subscription. */
+  /**
+   * Requests installed ordinary-device artwork for this live subscription.
+   * @default false
+   */
   deviceFrame?: boolean;
-  /** Requests a composed Duo image carrying the pose used to map its input. */
+  /**
+   * Requests a composed Duo image carrying the pose used to map its input.
+   * @default false
+   */
   duoFrame?: boolean;
   platform: Platform;
+  /** @default "default" */
   slot?: NonEmptyString;
+  /** @default 5 */
   fps?: FrameFps;
+  /** @default 1280 */
   maxEdge?: FrameEdge;
   /** The codecs this client decodes. The server picks one when it can encode video; see {@link FramesSubscribeResult}. */
   video?: VideoCodec[];
   rate?: FramesSeekParams['rate'];
-  /** Asks for `presence` events about who acts on the device. */
+  /**
+   * Asks for `presence` events about who acts on the device.
+   * @default false
+   */
   presence?: boolean;
 }
 
 export interface WorkspaceFrameTarget extends FrameTargetBase {
   workspace: string;
   archive?: never;
+  /** @default false */
   physical?: boolean;
   /**
    * Starts the subscription replaying the footage recorded at `at`, as {@link FramesSeekParams} does, and needs
@@ -754,6 +768,7 @@ export interface WorkspaceFrameTarget extends FrameTargetBase {
 export interface ArchiveFrameTarget extends FrameTargetBase {
   archive: ArchiveId;
   workspace?: never;
+  /** @default false */
   physical?: false;
   at: number;
 }
@@ -1064,8 +1079,11 @@ export interface ActionResult {
 export interface ControlBeginParams {
   workspace: string;
   platform: ControlPlatform;
+  /** @default "default" */
   slot?: NonEmptyString;
+  /** @default false */
   physical?: boolean;
+  /** @default false */
   takeOver?: boolean;
 }
 
@@ -1320,6 +1338,7 @@ export interface InputPostureParams {
 export interface BuildPlanParams {
   workspace: string;
   platform: BuildRequestPlatform;
+  /** @default "default" */
   slot?: SlotName;
 }
 
@@ -2108,6 +2127,7 @@ export interface PushRegisterParams {
    */
   events: PushEvent[];
   levels?: Partial<Record<PushEvent, NotificationLevel>>;
+  /** @default false */
   agentOnly?: boolean;
   /**
    * @minLength 1
@@ -2118,6 +2138,7 @@ export interface PushRegisterParams {
    * @asType integer
    * @minimum 1
    * @maximum 240
+   * @default 15
    */
   stuckMinutes?: number;
   quietHours?: QuietHours;

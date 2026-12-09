@@ -129,9 +129,46 @@ test('desktop-setup-progress limits asking to build, device-host or null', () =>
   for (const asking of ['test', 'settings']) expect(validate(event(asking))).toBe(false);
 });
 
+function serverResponseResultBranches(schema: ReturnType<typeof protocolJsonSchema>): Record<string, unknown>[] {
+  const { $defs } = schema;
+  assert(isJsonObject($defs) && isJsonObject($defs.ServerResponse) && Array.isArray($defs.ServerResponse.oneOf));
+  const branches: Record<string, unknown>[] = [];
+  for (const branch of $defs.ServerResponse.oneOf) {
+    if (!isJsonObject(branch) || !isJsonObject(branch.properties) || !isJsonObject(branch.properties.result)) continue;
+    const result = branch.properties.result;
+    if (Array.isArray(result.anyOf)) {
+      for (const option of result.anyOf) {
+        if (isJsonObject(option)) branches.push(option);
+      }
+    } else if (Array.isArray(result.oneOf)) {
+      for (const option of result.oneOf) {
+        if (isJsonObject(option)) branches.push(option);
+      }
+    } else {
+      branches.push(result);
+    }
+  }
+  return branches;
+}
+
+function findTypedResultBranches(
+  validator: Ajv2020,
+  schema: ReturnType<typeof protocolJsonSchema>,
+  valid: unknown,
+  invalid: unknown,
+): Record<string, unknown>[] {
+  return serverResponseResultBranches(schema).filter((branch) => {
+    const ref = typeof branch.$ref === 'string' ? branch.$ref : null;
+    const check = ref ? validator.getSchema(`protocol${ref}`) : validator.compile({ $defs: schema.$defs, ...branch });
+    assert(check, `expected validator for ServerResponse result branch ${JSON.stringify(branch)}`);
+    return check(valid) && !check(invalid);
+  });
+}
+
 test('machine.details reply with a configured build machine matches MachineDetails and ServerResponse', () => {
-  const validator = new Ajv2020({ strict: false });
-  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const schema = protocolJsonSchema();
+  const validator = new Ajv2020({ strict: false, validateFormats: false });
+  validator.addSchema(schema, 'protocol');
   const validateDetails = validator.getSchema('protocol#/$defs/MachineDetails');
   const validateResponse = validator.getSchema('protocol#/$defs/ServerResponse');
   assert(validateDetails && validateResponse, 'expected MachineDetails and ServerResponse validators');
@@ -221,13 +258,19 @@ test('machine.details reply with a configured build machine matches MachineDetai
     measuredAt: '2026-09-25T04:00:00.000Z',
   };
 
+  const wrongDetails = { ...details, buildMachines: 'not-an-array' };
   expect(validateDetails(details)).toBe(true);
+  expect(validateDetails(wrongDetails)).toBe(false);
   expect(validateResponse({ id: 1, result: details })).toBe(true);
+  expect(findTypedResultBranches(validator, schema, details, wrongDetails)).toEqual([
+    { $ref: '#/$defs/MachineDetails' },
+  ]);
 });
 
 test('build.offer reply with worker bundler matches BuildOfferResult and ServerResponse', () => {
-  const validator = new Ajv2020({ strict: false });
-  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const schema = protocolJsonSchema();
+  const validator = new Ajv2020({ strict: false, validateFormats: false });
+  validator.addSchema(schema, 'protocol');
   const validateOffer = validator.getSchema('protocol#/$defs/BuildOfferResult');
   const validateResponse = validator.getSchema('protocol#/$defs/ServerResponse');
   assert(validateOffer && validateResponse, 'expected BuildOfferResult and ServerResponse validators');
@@ -261,8 +304,11 @@ test('build.offer reply with worker bundler matches BuildOfferResult and ServerR
     warm: { checkout: true, dependencies: true, build: false, project: false },
   };
 
+  const wrongOffer = { ...offer, toolchain: null };
   expect(validateOffer(offer)).toBe(true);
+  expect(validateOffer(wrongOffer)).toBe(false);
   expect(validateResponse({ id: 1, result: offer })).toBe(true);
+  expect(findTypedResultBranches(validator, schema, offer, wrongOffer)).toEqual([{ $ref: '#/$defs/BuildOfferResult' }]);
 });
 
 test('demo-server initial workspaces and workspace snapshots match ServerEvent in the generated schema', async () => {
@@ -495,4 +541,120 @@ test('the generated overlays reject a hosted offer with neither choice nor decli
   expect(validate(offer)).toBe(true);
   expect(validate({ ...offer, choice: null, declined: 'at capacity' })).toBe(true);
   expect(validate({ ...offer, choice: null, declined: null })).toBe(false);
+});
+
+function compileDefWithDefaults(defName: string) {
+  const validator = new Ajv2020({ strict: false, validateFormats: false, useDefaults: true });
+  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const validate = validator.getSchema(`protocol#/$defs/${defName}`);
+  assert(validate, `expected ${defName} validator`);
+  return validate;
+}
+
+test('control.begin params fill defaults with Ajv useDefaults', () => {
+  const validate = compileDefWithDefaults('ControlBeginParams');
+  const params: Record<string, unknown> = { workspace: '/work/app', platform: 'ios' };
+  expect(validate(params)).toBe(true);
+  expect(params).toEqual({
+    workspace: '/work/app',
+    platform: 'ios',
+    slot: 'default',
+    physical: false,
+    takeOver: false,
+  });
+});
+
+test('log filter params fill defaults with Ajv useDefaults', () => {
+  const validateWorkspace = compileDefWithDefaults('WorkspaceLogFilter');
+  const workspaceParams: Record<string, unknown> = { workspace: '/work/app' };
+  expect(validateWorkspace(workspaceParams)).toBe(true);
+  expect(workspaceParams).toEqual({ workspace: '/work/app', tail: 5000 });
+
+  const validateArchive = compileDefWithDefaults('ArchiveLogFilter');
+  const archiveParams: Record<string, unknown> = { archive: 'app--123' };
+  expect(validateArchive(archiveParams)).toBe(true);
+  expect(archiveParams).toEqual({ archive: 'app--123', tail: 5000 });
+});
+
+test('frame target params fill defaults with Ajv useDefaults', () => {
+  const expectedDefaults = {
+    slot: 'default',
+    physical: false,
+    deviceFrame: false,
+    duoFrame: false,
+    fps: 5,
+    maxEdge: 1280,
+    presence: false,
+  };
+
+  const validateWorkspace = compileDefWithDefaults('WorkspaceFrameTarget');
+  const workspaceParams: Record<string, unknown> = { workspace: '/work/app', platform: 'ios' };
+  expect(validateWorkspace(workspaceParams)).toBe(true);
+  expect(workspaceParams).toEqual({ workspace: '/work/app', platform: 'ios', ...expectedDefaults });
+
+  const validateArchive = compileDefWithDefaults('ArchiveFrameTarget');
+  const archiveParams: Record<string, unknown> = { archive: 'app--123', platform: 'ios', at: 1000 };
+  expect(validateArchive(archiveParams)).toBe(true);
+  expect(archiveParams).toEqual({ archive: 'app--123', platform: 'ios', at: 1000, ...expectedDefaults });
+});
+
+test('build.plan params fill defaults with Ajv useDefaults', () => {
+  const validate = compileDefWithDefaults('BuildPlanParams');
+  const params: Record<string, unknown> = { workspace: '/work/app', platform: 'ios' };
+  expect(validate(params)).toBe(true);
+  expect(params).toEqual({ workspace: '/work/app', platform: 'ios', slot: 'default' });
+});
+
+test('push.register params fill defaults with Ajv useDefaults', () => {
+  const validate = compileDefWithDefaults('PushRegisterParams');
+  const params: Record<string, unknown> = {
+    token: 'ExponentPushToken[abc123]',
+    events: ['started'],
+    ref: 'machine-1',
+  };
+  expect(validate(params)).toBe(true);
+  expect(params).toEqual({
+    token: 'ExponentPushToken[abc123]',
+    events: ['started'],
+    ref: 'machine-1',
+    agentOnly: false,
+    stuckMinutes: 15,
+  });
+});
+
+const EXPECTED_SCHEMA_DEFAULTS: ReadonlyArray<readonly [string, string, unknown]> = [
+  ['WorkspaceLogFilter', 'tail', 5000],
+  ['ArchiveLogFilter', 'tail', 5000],
+  ['WorkspaceFrameTarget', 'slot', 'default'],
+  ['WorkspaceFrameTarget', 'physical', false],
+  ['WorkspaceFrameTarget', 'deviceFrame', false],
+  ['WorkspaceFrameTarget', 'duoFrame', false],
+  ['WorkspaceFrameTarget', 'fps', 5],
+  ['WorkspaceFrameTarget', 'maxEdge', 1280],
+  ['WorkspaceFrameTarget', 'presence', false],
+  ['ArchiveFrameTarget', 'slot', 'default'],
+  ['ArchiveFrameTarget', 'physical', false],
+  ['ArchiveFrameTarget', 'deviceFrame', false],
+  ['ArchiveFrameTarget', 'duoFrame', false],
+  ['ArchiveFrameTarget', 'fps', 5],
+  ['ArchiveFrameTarget', 'maxEdge', 1280],
+  ['ArchiveFrameTarget', 'presence', false],
+  ['ControlBeginParams', 'slot', 'default'],
+  ['ControlBeginParams', 'physical', false],
+  ['ControlBeginParams', 'takeOver', false],
+  ['BuildPlanParams', 'slot', 'default'],
+  ['PushRegisterParams', 'agentOnly', false],
+  ['PushRegisterParams', 'stuckMinutes', 15],
+];
+
+test('the generated protocol schema declares every expected default keyword at its schema path', () => {
+  const { $defs } = protocolJsonSchema();
+  assert(isJsonObject($defs));
+  for (const [defName, property, expected] of EXPECTED_SCHEMA_DEFAULTS) {
+    const def: unknown = $defs[defName];
+    assert(isJsonObject(def) && isJsonObject(def.properties), `expected $defs.${defName}.properties`);
+    const prop: unknown = def.properties[property];
+    assert(isJsonObject(prop), `expected $defs.${defName}.properties.${property}`);
+    expect(prop.default, `$defs.${defName}.properties.${property}.default`).toStrictEqual(expected);
+  }
 });

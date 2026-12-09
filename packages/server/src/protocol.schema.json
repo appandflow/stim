@@ -4484,7 +4484,8 @@
         "tail": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 5000
+          "maximum": 5000,
+          "default": 5000
         },
         "workspace": {
           "type": "string"
@@ -4522,7 +4523,8 @@
         "tail": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 5000
+          "maximum": 5000,
+          "default": 5000
         },
         "archive": {
           "type": "string",
@@ -4608,28 +4610,33 @@
       "properties": {
         "deviceFrame": {
           "type": "boolean",
-          "description": "Requests installed ordinary-device artwork for this live subscription."
+          "description": "Requests installed ordinary-device artwork for this live subscription.",
+          "default": false
         },
         "duoFrame": {
           "type": "boolean",
-          "description": "Requests a composed Duo image carrying the pose used to map its input."
+          "description": "Requests a composed Duo image carrying the pose used to map its input.",
+          "default": false
         },
         "platform": {
           "$ref": "#/$defs/Platform"
         },
         "slot": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "default": "default"
         },
         "fps": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 60
+          "maximum": 60,
+          "default": 5
         },
         "maxEdge": {
           "type": "integer",
           "minimum": 240,
-          "maximum": 2048
+          "maximum": 2048,
+          "default": 1280
         },
         "video": {
           "type": "array",
@@ -4648,13 +4655,15 @@
         },
         "presence": {
           "type": "boolean",
-          "description": "Asks for `presence` events about who acts on the device."
+          "description": "Asks for `presence` events about who acts on the device.",
+          "default": false
         },
         "workspace": {
           "type": "string"
         },
         "physical": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "at": {
           "type": "number",
@@ -4685,28 +4694,33 @@
       "properties": {
         "deviceFrame": {
           "type": "boolean",
-          "description": "Requests installed ordinary-device artwork for this live subscription."
+          "description": "Requests installed ordinary-device artwork for this live subscription.",
+          "default": false
         },
         "duoFrame": {
           "type": "boolean",
-          "description": "Requests a composed Duo image carrying the pose used to map its input."
+          "description": "Requests a composed Duo image carrying the pose used to map its input.",
+          "default": false
         },
         "platform": {
           "$ref": "#/$defs/Platform"
         },
         "slot": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "default": "default"
         },
         "fps": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 60
+          "maximum": 60,
+          "default": 5
         },
         "maxEdge": {
           "type": "integer",
           "minimum": 240,
-          "maximum": 2048
+          "maximum": 2048,
+          "default": 1280
         },
         "video": {
           "type": "array",
@@ -4725,7 +4739,8 @@
         },
         "presence": {
           "type": "boolean",
-          "description": "Asks for `presence` events about who acts on the device."
+          "description": "Asks for `presence` events about who acts on the device.",
+          "default": false
         },
         "archive": {
           "type": "string",
@@ -4734,7 +4749,8 @@
         },
         "physical": {
           "type": "boolean",
-          "const": false
+          "const": false,
+          "default": false
         },
         "at": {
           "type": "number"
@@ -4952,7 +4968,8 @@
         },
         "slot": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+          "default": "default"
         }
       },
       "required": [
@@ -5045,13 +5062,16 @@
         },
         "slot": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "default": "default"
         },
         "physical": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "takeOver": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -5551,7 +5571,8 @@
           "additionalProperties": false
         },
         "agentOnly": {
-          "type": "boolean"
+          "type": "boolean",
+          "default": false
         },
         "ref": {
           "type": "string",
@@ -5561,7 +5582,8 @@
         "stuckMinutes": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 240
+          "maximum": 240,
+          "default": 15
         },
         "quietHours": {
           "$ref": "#/$defs/QuietHours"
