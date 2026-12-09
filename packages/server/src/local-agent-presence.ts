@@ -6,7 +6,7 @@ import {
   type NdjsonRecord,
 } from '@stim-cli/core/state';
 import type { ScreenSize } from './device-screen.ts';
-import { AGENT_COMMAND, presenceKey, type PresenceHub } from './presence.ts';
+import { AGENT_COMMAND, parsePresenceGesture, presenceKey, type PresenceHub } from './presence.ts';
 import type { PresenceGesture } from './protocol.ts';
 
 const FRESH_MS = 5000;
@@ -132,13 +132,30 @@ export class LocalAgentPresence {
   }
 
   private record(workspace: string, follow: Follow, record: NdjsonRecord): void {
-    const { command, platform, slot, session, deviceId, ts, details } = record;
+    const {
+      command,
+      platform,
+      slot,
+      session,
+      deviceId,
+      ts,
+      details,
+      gesture: recordedGesture,
+      presencePublished,
+    } = record;
+    if (presencePublished === true) return;
     if (record.event !== 'agent_action' || typeof command !== 'string' || !AGENT_COMMAND.test(command)) return;
     if (platform !== 'ios' && platform !== 'android') return;
     const key = presenceKey(workspace, platform, typeof slot === 'string' ? slot : 'default', false);
     if (!follow.keys.has(key)) return;
     const now = (this.options.now ?? Date.now)();
     if (typeof ts !== 'number' || now - ts > FRESH_MS) return;
+    const normalizedGesture = parsePresenceGesture(recordedGesture);
+    if (details === undefined) {
+      if (normalizedGesture && this.paired(key, 'records', normalizedGesture)) return;
+      this.options.hub.agent(key, command, 'end', normalizedGesture ?? undefined);
+      return;
+    }
     const tree = typeof session === 'string' ? (this.options.tree ?? readAgentSnapshot)(workspace, session) : null;
     void (async () => {
       try {
@@ -147,7 +164,7 @@ export class LocalAgentPresence {
           platform,
           typeof deviceId === 'string' && tree?.viewport == null ? deviceId : null,
         );
-        const gesture = agentActionGesture(details, tree, agentActionTarget(details), screen);
+        const gesture = agentActionGesture(details, tree, agentActionTarget(details), screen) ?? normalizedGesture;
         if (gesture && this.paired(key, 'records', gesture)) return;
         this.options.hub.agent(key, command, 'end', gesture ?? undefined);
       } catch {}

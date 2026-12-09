@@ -842,3 +842,11 @@ test('native Xcode and Gradle apps route to their lifecycle sections', () => {
 test('the cleanup guide tells the agent to ask the user before adopting a discovered folder', () => {
   expect(renderSection('cleanup', 'gc')).toMatch(/Adopting applies the full rules[^]*ask the user/);
 });
+
+test('the agent device guide documents stim argent and its refused lifecycle and host-wide tools', () => {
+  const device = renderSection('agent', 'device') ?? '';
+  expect(device).toContain('stim argent');
+  for (const refused of ['boot-device', 'stop-all-simulator-servers', 'stop-metro', 'update-argent', 'list-devices']) {
+    expect(device).toContain(refused);
+  }
+});

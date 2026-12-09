@@ -12,6 +12,9 @@ implements the local contract of
   which turns Argent's MCP call log into `stim logs --source agent` records.
 - `@stim-cli/agent-driver-argent/doctor` exports `argentDoctorFinding`, the
   `argent-call-log` doctor note.
+- `@stim-cli/agent-driver-argent/plan` exports `planArgent`, `argentArgs` and
+  `argentHelpOrVersion`, the pure argument planner and safety policy for
+  `stim argent`.
 
-Stim loads `actions` and `doctor` only for the commands that use them. Stim
-bundles the package; it is not published on its own.
+Stim loads `actions`, `doctor` and `plan` only for the commands that use them.
+Stim bundles the package; it is not published on its own.
