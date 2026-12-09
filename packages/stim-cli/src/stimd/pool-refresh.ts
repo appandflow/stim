@@ -2,9 +2,9 @@ import { pbkdf2 } from 'node:crypto';
 import type { Boot } from '@stim-cli/core/state';
 import type { DaemonLog } from '../daemon/step-timing.ts';
 
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 300_000;
 const BURST_ITERATIONS = 200_000;
-const STUCK_CHECKS = 10;
+const STUCK_CHECKS = 2;
 const RESTART_SPACING_MS = 60 * 60_000;
 
 /** How a stimd that restarted itself for a wedged pool records its exit, so the next one can find it. */
@@ -18,7 +18,7 @@ export function threadpoolSize(env: NodeJS.ProcessEnv = process.env): number {
   return Math.min(Math.max(size, 1), 1024);
 }
 
-/** The interval between checks: `STIM_POOL_CHECK_MS` when it is a positive number, else once a minute. */
+/** The interval between checks: `STIM_POOL_CHECK_MS` when it is a positive number, else every 5 minutes. */
 function poolCheckInterval(env: NodeJS.ProcessEnv = process.env): number {
   const override = Number(env.STIM_POOL_CHECK_MS);
   return Number.isFinite(override) && override > 0 ? override : REFRESH_MS;
@@ -55,11 +55,11 @@ const pendingRequests = (): Record<string, number> => {
 };
 
 /**
- * On macOS, wakes every libuv pool worker once a minute. The best-supported cause of #6913 is a Darwin psynch
+ * On macOS, wakes every libuv pool worker every 5 minutes. The best-supported cause of #6913 is a Darwin psynch
  * condition-variable defect: a worker that stayed parked while the others went through 2^23 waits can no longer be
  * woken, every later signal returns without a syscall, and filesystem and DNS work queue forever while timers and
  * sockets still run (https://github.com/libuv/libuv/issues/5280). A burst that has not ended skips the next ones. When
- * 10 checks pass with no job of the burst ending, it writes `daemon_pool_stuck` once; counting checks rather than time
+ * 2 checks pass with no job of the burst ending, it writes `daemon_pool_stuck` once; counting checks rather than time
  * keeps a sleep from reading as a stuck pool. A queued job goes to the first worker that frees, so no job ending in
  * those checks means no worker took any work in that time, and `wedged` is called at that check and every later one
  * until a job ends, so a caller that declines can act later. The checks count only once that much process uptime has
@@ -88,17 +88,12 @@ export function refreshPoolWaiters(
   const timer = setInterval(() => {
     if (left > 0) {
       checks++;
-      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < (STUCK_CHECKS - 1) * intervalMs) return;
+      if (checks < STUCK_CHECKS || (process.uptime() - since) * 1000 < 0.9 * STUCK_CHECKS * intervalMs) return;
       const stuck = { threads, checks, completed: threads - left, pending: pendingRequests() };
       if (!reported)
-        log(
-          'warn',
-          'daemon_pool_stuck',
-          `no libuv threadpool job ended in ${STUCK_CHECKS} checks; the pool takes no work`,
-          {
-            ...stuck,
-          },
-        );
+        log('warn', 'daemon_pool_stuck', `no libuv threadpool job ended in ${checks} checks; the pool takes no work`, {
+          ...stuck,
+        });
       reported = true;
       wedged(stuck);
       return;
