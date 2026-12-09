@@ -1298,12 +1298,12 @@ export async function reclaimKeysAsync(
 }
 
 async function withReclaimLocks<T>(
-  rootPath: string,
+  readKeys: () => string[],
   fn: (lockedKeys: readonly string[]) => Promise<T>,
   operation?: StimContext,
   beforeRemove?: (workspace: string) => void,
 ): Promise<T> {
-  const keys = reclaimKeys(rootPath);
+  const keys = readKeys();
   for (const key of keys) beforeRemove?.(nativeCanonicalPath(key));
   const acquire = (index: number): Promise<T> =>
     index === keys.length
@@ -1365,12 +1365,14 @@ async function reclaimAll(
     removedBy,
     lockWait,
     operation,
+    readKeys = () => reclaimKeys(rootPath),
   }: {
     preserveRootProject?: boolean;
     preserveAllProjects?: boolean;
     removedBy?: 'worktree-remove' | 'gc' | 'maintenance';
     lockWait?: IdleWorkspaceWait;
     operation?: StimContext;
+    readKeys?: () => string[];
   } = {},
 ): Promise<ReclaimAllResult> {
   const dereferenced: string[] = [];
@@ -1449,7 +1451,7 @@ async function reclaimAll(
       project: key,
     });
   }
-  for (const key of reclaimKeys(rootPath)) {
+  for (const key of readKeys()) {
     if (keys.includes(key) || keptEntries.includes(key)) continue;
     keptEntries.push(key);
     retainedResources.push({
@@ -1547,14 +1549,28 @@ async function reclaimEnvironment(
   lockWait: IdleWorkspaceWait | undefined,
   operation?: StimContext,
   beforeRemove?: (workspace: string) => void,
-  preserveRootProject = false,
+  {
+    preserveRootProject = false,
+    excludedRoots = [],
+  }: {
+    preserveRootProject?: boolean;
+    excludedRoots?: readonly string[];
+  } = {},
 ): Promise<void> {
+  const readKeys = () => {
+    const keys = reclaimKeys(root);
+    if (!excludedRoots.length) return keys;
+    return keys.filter((key) => {
+      const path = nativeCanonicalPath(key);
+      return !excludedRoots.some((excluded) => isPathPrefix(excluded, key) || isPathPrefix(excluded, path));
+    });
+  };
   let buildAreas: BuildAreaRecord[] = [];
   await withManagedRemoteWorktreeRemovalLock(
     root,
     () =>
       withReclaimLocks(
-        root,
+        readKeys,
         async (lockedKeys) => {
           const recorded = lockedKeys.flatMap((key) => readBuildAreas(readWorkspaceState(key)));
           const result = await reclaimAll(root, lockedKeys, {
@@ -1562,6 +1578,7 @@ async function reclaimEnvironment(
             removedBy: 'worktree-remove',
             lockWait,
             operation,
+            readKeys,
           });
           for (const line of poolLines(result)) output.error(line);
           for (const device of result.deletedDevices) {
@@ -2195,10 +2212,16 @@ async function removeOrRefuse(
     return;
   }
   const isSource = entry.path === source.path;
-  if (nativeCanonicalPath(entry.path) !== nativeCanonicalPath(path)) {
+  const entryRoot = nativeCanonicalPath(entry.path);
+  const excludedRoots = worktrees.flatMap((candidate) => {
+    if (!isSource) return [];
+    const root = nativeCanonicalPath(candidate.path);
+    return isPathPrefix(root, entryRoot) ? [] : [root];
+  });
+  if (entryRoot !== nativeCanonicalPath(path)) {
     const kind = isSource ? 'source checkout' : 'worktree';
     const wholeHint = isSource
-      ? `Run it from ${entry.path} to reclaim every project under it.`
+      ? `Run it from ${entry.path} to reclaim all projects in that checkout.`
       : `Pass ${entry.path} to remove the whole worktree.`;
     const project = projectAtOrAbove(entry.path, path);
     if (!project) {
@@ -2217,7 +2240,7 @@ async function removeOrRefuse(
       lockWait,
       opts.operation,
       opts.beforeRemove,
-      !isSource && nativeCanonicalPath(project) === nativeCanonicalPath(entry.path),
+      { preserveRootProject: !isSource && nativeCanonicalPath(project) === entryRoot, excludedRoots },
     );
     return;
   }
@@ -2229,6 +2252,7 @@ async function removeOrRefuse(
       lockWait,
       opts.operation,
       opts.beforeRemove,
+      { excludedRoots },
     );
     return;
   }
@@ -2316,7 +2340,7 @@ async function removeOrRefuse(
     path,
     () =>
       withReclaimLocks(
-        path,
+        () => reclaimKeys(path),
         async (lockedKeys) => {
           options.signal?.throwIfAborted();
           if ((await opts.guard?.(lockedKeys))?.length) return;

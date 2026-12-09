@@ -1354,7 +1354,7 @@ test('action: an unregistered nested remote start cannot bypass the worktree rem
   await expect(withManagedRemoteWorktreeLock(wtDir, async () => 'released')).resolves.toBe('released');
 });
 
-test('against a real repo: remove on the source checkout reclaims the environment and leaves the repo intact', async () => {
+test('against a real repo: source checkout reclaim keeps nested linked worktree workspaces', async () => {
   resetExecutor();
   const base = canon(mkdtempSync(join(tmpdir(), 'stim-test-remove-main-')));
   const repo = join(base, 'repo');
@@ -1372,7 +1372,16 @@ test('against a real repo: remove on the source checkout reclaims the environmen
     git('git commit -q -m init');
     writeFileSync(join(repo, 'marker.txt'), 'still here');
 
-    upsertProject(repo, { metroPort: null });
+    git('git worktree add -q -b nested .worktrees/nested');
+    const linked = join(repo, '.worktrees', 'nested');
+    const sourceProjects = [repo, join(repo, 'apps', 'mobile')];
+    const linkedProjects = [linked, join(linked, 'apps', 'mobile')];
+    for (const project of [...sourceProjects, ...linkedProjects]) {
+      mkdirSync(project, { recursive: true });
+      upsertProject(project, { metroPort: null });
+      ensureWorkspaceStorage(project);
+      writeFileSync(workspaceStateFile(project), '{}');
+    }
     mkdirSync(join(repo, '.stim', 'logs'), { recursive: true });
     writeFileSync(join(repo, '.stim', 'state.json'), '{}');
 
@@ -1390,7 +1399,14 @@ test('against a real repo: remove on the source checkout reclaims the environmen
       execSync('git rev-parse --is-inside-work-tree', { cwd: repo, encoding: 'utf-8', timeout: 15_000 }).trim(),
     ).toBe('true');
     expect(existsSync(join(repo, '.stim'))).toBe(true);
-    expect(getProject(repo)).toBe(null);
+    for (const project of sourceProjects) {
+      expect(getProject(project)).toBeNull();
+      expect(existsSync(workspaceStateFile(project))).toBe(false);
+    }
+    for (const project of linkedProjects) {
+      expect(getProject(project)).not.toBeNull();
+      expect(existsSync(workspaceStateFile(project))).toBe(true);
+    }
     expect(errs.join('\n')).toMatch(/working tree stays \(it is the source checkout\)/);
   } finally {
     console.error = originalError;

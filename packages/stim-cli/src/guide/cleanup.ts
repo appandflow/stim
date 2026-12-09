@@ -1417,8 +1417,10 @@ ON THE SOURCE CHECKOUT
   (including nested monorepo app dirs) dropped, and the global workspace
   directory deleted. The tree itself is never touched, which is also why the
   dirty-tree and unpushed guards do not apply on that path.
-  Run from the checkout root it reclaims every registered project under the
-  checkout. Run from a subfolder (for example apps/mobile) it reclaims only
+  Run from the checkout root it reclaims every registered project in the
+  checkout. Projects at or under another Git worktree are kept, even when
+  that worktree is nested inside the source checkout.
+  Run from a subfolder (for example apps/mobile) it reclaims only
   the nearest registered project at or above that folder and the projects nested
   under it, leaves the other
   projects' devices, ports and records alone, and refuses with exit 1 when no
