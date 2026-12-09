@@ -16,7 +16,7 @@
 [*] declare const LOG_SOURCES: readonly ["metro", "client", "device", "build", "agent", "maintenance", "placement"];
 [*] declare const PLACEMENT_DECISIONS: readonly ["here", "offloaded", "fell-back"];
 [*] declare const RUN_OP_WIRE: 1;
-[*] declare const STIM_API_VERSION: 1;
+[*] declare const STIM_API_VERSION: 2;
 [*] declare const WATCHMAN_KIND;
 [*] declare const WEB_PAGE_STATES: readonly ["loading", "loaded", "failed"];
 [*] declare const WEB_VIEWPORTS: readonly ["desktop", "phone"];
@@ -666,6 +666,13 @@
 [*] interface HostedAndroidDevice extends HostedAndroidChoice { @@1 avdName: string;
 [*] interface HostedAndroidDevice extends HostedAndroidChoice { @@1 consolePort: number;
 [*] interface HostedAndroidDevice extends HostedAndroidChoice { @@1 serial: string;
+[*] interface HostedAndroidDeviceOfferRequest {
+[*] interface HostedAndroidDeviceOfferRequest { @@1 deviceProfile?: string;
+[*] interface HostedAndroidDeviceOfferRequest { @@1 deviceType?: never;
+[*] interface HostedAndroidDeviceOfferRequest { @@1 platform: "android";
+[*] interface HostedAndroidDeviceOfferRequest { @@1 runtime?: never;
+[*] interface HostedAndroidDeviceOfferRequest { @@1 systemImage?: string;
+[*] interface HostedAndroidDeviceRequest extends HostedDeviceRequestBase, HostedAndroidDeviceOfferRequest {}
 [*] interface HostedAppStorage {
 [*] interface HostedAppStorage { @@1 appsBytes: number | null;
 [*] interface HostedAppStorage { @@1 blobsBytes: number | null;
@@ -676,37 +683,30 @@
 [*] interface HostedAppStorage { @@1 session: string;
 [*] interface HostedAppStorage { @@1 state: HostedDeviceSession["state"];
 [*] interface HostedAppStorage { @@1 willDelete: false;
-[*] interface HostedDeviceOfferRequest extends HostedDeviceSelectors {
-[*] interface HostedDeviceOfferRequest extends HostedDeviceSelectors { @@1 platform: HostedDevicePlatform;
-[*] interface HostedDeviceRequest extends HostedDeviceOfferRequest {
-[*] interface HostedDeviceRequest extends HostedDeviceOfferRequest { @@1 attempt: string;
-[*] interface HostedDeviceRequest extends HostedDeviceOfferRequest { @@1 slot: string;
-[*] interface HostedDeviceRequest extends HostedDeviceOfferRequest { @@1 workspace: string;
-[*] interface HostedDeviceSelectors {
-[*] interface HostedDeviceSelectors { @@1 deviceProfile?: string;
-[*] interface HostedDeviceSelectors { @@1 deviceType?: string;
-[*] interface HostedDeviceSelectors { @@1 runtime?: string;
-[*] interface HostedDeviceSelectors { @@1 systemImage?: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest {
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 agent?: HostedAgentGrant;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 appAttempt?: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 appSlot?: number;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 client: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 clientAbsentMs?: number;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 clientMetroPort?: number;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 consolePort?: number;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 createdAt: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 device: HostedDevice | null;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 id: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 idleStop?: {
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 metroPort?: number;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 notice?: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 parked?: {
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 reverses?: Record<string, number>;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 state: HostedDevicePhase;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@1 stoppedAt?: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@2 at: string;
-[*] interface HostedDeviceSession extends HostedDeviceRequest { @@2 reason: string;
+[*] interface HostedDeviceRequestBase {
+[*] interface HostedDeviceRequestBase { @@1 attempt: string;
+[*] interface HostedDeviceRequestBase { @@1 slot: string;
+[*] interface HostedDeviceRequestBase { @@1 workspace: string;
+[*] interface HostedDeviceSessionFields {
+[*] interface HostedDeviceSessionFields { @@1 agent?: HostedAgentGrant;
+[*] interface HostedDeviceSessionFields { @@1 appAttempt?: string;
+[*] interface HostedDeviceSessionFields { @@1 appSlot?: number;
+[*] interface HostedDeviceSessionFields { @@1 client: string;
+[*] interface HostedDeviceSessionFields { @@1 clientAbsentMs?: number;
+[*] interface HostedDeviceSessionFields { @@1 clientMetroPort?: number;
+[*] interface HostedDeviceSessionFields { @@1 consolePort?: number;
+[*] interface HostedDeviceSessionFields { @@1 createdAt: string;
+[*] interface HostedDeviceSessionFields { @@1 device: HostedDevice | null;
+[*] interface HostedDeviceSessionFields { @@1 id: string;
+[*] interface HostedDeviceSessionFields { @@1 idleStop?: {
+[*] interface HostedDeviceSessionFields { @@1 metroPort?: number;
+[*] interface HostedDeviceSessionFields { @@1 notice?: string;
+[*] interface HostedDeviceSessionFields { @@1 parked?: {
+[*] interface HostedDeviceSessionFields { @@1 reverses?: Record<string, number>;
+[*] interface HostedDeviceSessionFields { @@1 state: HostedDevicePhase;
+[*] interface HostedDeviceSessionFields { @@1 stoppedAt?: string;
+[*] interface HostedDeviceSessionFields { @@2 at: string;
+[*] interface HostedDeviceSessionFields { @@2 reason: string;
 [*] interface HostedIosChoice {
 [*] interface HostedIosChoice { @@1 architecture: "arm64" | "x86_64";
 [*] interface HostedIosChoice { @@1 deviceType: string;
@@ -716,11 +716,25 @@
 [*] interface HostedIosDevice extends HostedIosChoice {
 [*] interface HostedIosDevice extends HostedIosChoice { @@1 name: string;
 [*] interface HostedIosDevice extends HostedIosChoice { @@1 udid: string;
+[*] interface HostedIosDeviceOfferRequest {
+[*] interface HostedIosDeviceOfferRequest { @@1 deviceProfile?: never;
+[*] interface HostedIosDeviceOfferRequest { @@1 deviceType?: string;
+[*] interface HostedIosDeviceOfferRequest { @@1 platform: "ios";
+[*] interface HostedIosDeviceOfferRequest { @@1 runtime?: string;
+[*] interface HostedIosDeviceOfferRequest { @@1 systemImage?: never;
+[*] interface HostedIosDeviceRequest extends HostedDeviceRequestBase, HostedIosDeviceOfferRequest {}
 [*] interface HostedMacosChoice {
 [*] interface HostedMacosChoice { @@1 architecture: "arm64" | "x86_64";
 [*] interface HostedMacosChoice { @@1 macosVersion: string;
 [*] interface HostedMacosDevice extends HostedMacosChoice {
 [*] interface HostedMacosDevice extends HostedMacosChoice { @@1 appSlot: number;
+[*] interface HostedMacosDeviceOfferRequest {
+[*] interface HostedMacosDeviceOfferRequest { @@1 deviceProfile?: never;
+[*] interface HostedMacosDeviceOfferRequest { @@1 deviceType?: never;
+[*] interface HostedMacosDeviceOfferRequest { @@1 platform: "macos";
+[*] interface HostedMacosDeviceOfferRequest { @@1 runtime?: never;
+[*] interface HostedMacosDeviceOfferRequest { @@1 systemImage?: never;
+[*] interface HostedMacosDeviceRequest extends HostedDeviceRequestBase, HostedMacosDeviceOfferRequest {}
 [*] interface Inspection {
 [*] interface Inspection { @@1 findings: Finding[];
 [*] interface Inspection { @@1 machines: MachineReport[];
@@ -1701,7 +1715,8 @@
 [*] type HostedAndroidStatus = { @@2 systemImage: string;
 [*] type HostedDevice = HostedIosDevice | HostedAndroidDevice | HostedMacosDevice;
 [*] type HostedDevicePhase = "preparing" | "ready" | "stopping" | "stopped" | "unknown";
-[*] type HostedDevicePlatform = "ios" | "android" | "macos";
+[*] type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest;
+[*] type HostedDeviceSession = HostedDeviceRequest & HostedDeviceSessionFields;
 [*] type HostedIosStatus = {
 [*] type HostedIosStatus = { @@1 agent: HostedAgentAccess;
 [*] type HostedIosStatus = { @@1 device: {
