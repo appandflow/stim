@@ -14,9 +14,11 @@ android refuse with STIM_LOW_DISK after the pressure ladder ran. 0 turns a
 threshold off. They apply in every Stim home, STIM_HOME ones included. A value
 of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
 has no threshold to set: it never refuses, and the ladder's memory level is
-fixed. At critical only, a dormant linked worktree's node_modules or Pods
+fixed. At critical only, an idle linked worktree's node_modules or Pods
 can go when its private size exceeds disk.criticalDependencyMinGb (1 GiB,
-STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). See \`guide lifecycle budget\` for the ladder.`;
+STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). Setting idle.dormantDays to 0 turns
+off rung 10 entirely (both tiers, including stim gc --pressure critical).
+See \`guide lifecycle budget\` for the ladder.`;
 
 const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL
 \`pool.iosParkedMax\` caps how many parked simulators \`worktree remove\` may
@@ -1007,7 +1009,8 @@ laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
 non-sensitive setting overrides for its lifetime (changes apply on restart). If
 STIM_AGENT_DEVICE_BIN is relative, differs, or is set on only one side, status
 --json reads in the caller. The kept value also applies to stimd's own
-agent-device lookups (such as cleanup) across workspaces until restart. status
+agent-device lookups (such as cleanup) across workspaces; a missing path falls
+back to the fixed folders and PATH. status
 and doctor show the running daemon's mode. Its log is
 STIM_HOME/daemon/daemon.ndjson and its last tick is
 STIM_HOME/daemon/snapshot.json.
@@ -1489,8 +1492,9 @@ The default, \`none\`, starts nothing. For macOS, \`agent-device\` starts its
 shared daemon only when that agent-device can lease a single app (its
 \`macos-app\` lease backend); otherwise agent control reports \`none\` with a
 notice, and no client is handed the Mac's desktop. STIM_AGENT_DEVICE_BIN in
-stim-server's environment names an agent-device binary to use instead of
-~/.local/bin/agent-device. Hosted iOS uses one daemon per simulator, pinned by
+stim-server's environment names an agent-device binary to try before the fixed
+folders (~/.local/bin, /opt/homebrew/bin, /usr/local/bin); if the named path
+does not exist, stim-server falls back to those folders. Hosted iOS uses one daemon per simulator, pinned by
 its UDID policy. Hosted Android uses one daemon per emulator, pinned by its
 serial policy. Both machines need agent-device 0.21.30 or later. See guide lifecycle
 hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while

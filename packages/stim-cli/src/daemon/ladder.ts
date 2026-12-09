@@ -45,7 +45,7 @@ import { planCacheEmptying } from '../commands/gc/caches.ts';
 import { isInsideWorkspaces } from '../commands/gc/workspaces.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { causesOf, dormantAction, rungDecision, rungsFrom, type Cause, type Rung } from '../policy/pressure.ts';
-import { loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
+import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
 import { runBootedParkedPass } from './booted-parked.ts';
 import { LADDER_CLOCK_SLOTS } from './disk-owner.ts';
@@ -70,6 +70,7 @@ import {
   dormantAfterMs,
   dormantCandidates,
   notIdleReason,
+  sourceCheckoutIdle,
   stoppedOutputCandidates,
   stoppedOutputs,
 } from './stages.ts';
@@ -1105,15 +1106,38 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     operation?.signal.throwIfAborted();
   };
   if (!(await stillCritical())) return;
-  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between);
-  const worktrees = act && take.length ? await artifactWorktreesFor(operation) : [];
-  for (const { candidate, workspace, privateBytes } of take) {
+  const pressureIdleMs = Math.min(PRESSURE_IDLE_MS, afterMs);
+  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
+    idleMs: pressureIdleMs,
+  });
+  const dormantTrees = new Set<string>();
+  for (const { candidate, idleMs } of take) {
+    if (idleMs < afterMs) continue;
+    await between();
+    let dormant = true;
+    for (const key of candidate.keys.filter((entry) => getProject(entry))) {
+      if ('kept' in (await sourceCheckoutIdle(key, afterMs, 'idle.dormantDays', { operation }))) dormant = false;
+    }
+    if (dormant) dormantTrees.add(candidate.path);
+  }
+  const ordered = take.toSorted(
+    (a, b) =>
+      Number(!dormantTrees.has(a.candidate.path)) - Number(!dormantTrees.has(b.candidate.path)) ||
+      b.privateBytes - a.privateBytes,
+  );
+  const worktrees = act && ordered.length ? await artifactWorktreesFor(operation) : [];
+  for (const { candidate, workspace, privateBytes, idleMs } of ordered) {
     await between();
     if (!(await stillCritical())) return;
     const target = candidate.path;
     if (!onShortPath(target)) continue;
-    const reason = `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`;
-    let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string } = {
+    const dormant = dormantTrees.has(target);
+    const tierIdleMs = dormant ? afterMs : pressureIdleMs;
+    const tierSetting = dormant ? 'idle.dormantDays' : undefined;
+    const reason = dormant
+      ? `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`
+      : `${context.why}; idle ${Math.floor(idleMs / MINUTE_MS)} minutes, not yet dormant; ${formatBytes(privateBytes)} private`;
+    let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string; restorable?: boolean } = {
       status: 'would',
       bytes: privateBytes,
       detail: 'estimated from measured private bytes',
@@ -1134,7 +1158,11 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
               const saved = await problem({ ...candidate, keys: [...keys], worktree }, true);
               if (saved) return saved;
               for (const key of keys) {
-                const why = await notIdleReason(key, afterMs, { operation, full: true, setting: 'idle.dormantDays' });
+                const why = await notIdleReason(key, tierIdleMs, {
+                  operation,
+                  full: true,
+                  ...(tierSetting ? { setting: tierSetting } : {}),
+                });
                 if (why) return `${key} is no longer idle: ${why}`;
               }
               const directory = await regenerableDirProblem(worktree, target, operation?.signal);
@@ -1164,7 +1192,9 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
         bytes: result.bytes,
         ...(result.status === 'would' && readDiskUsagePartial(target) ? { partial: true } : {}),
         detail: result.detail,
-        ...(result.status === 'done' ? { restore: 'stim worktree warm' } : {}),
+        ...(result.status === 'done'
+          ? { restore: result.restorable === false ? 'the project install (network)' : 'stim worktree warm' }
+          : {}),
       },
       reason,
     );
