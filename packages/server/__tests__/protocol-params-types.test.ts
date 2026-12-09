@@ -234,6 +234,26 @@ test('protocol params types agree with the wire schema across all 13 cross-field
       android: androidBuild,
     },
   };
+  const badOfferMixedOptions: Methods['build.offer']['params'] = {
+    repo: 'app-1',
+    reactNativeArtifact: {
+      project: '',
+      fingerprint: 'native-inputs',
+      platform: 'android',
+      isExpo: false,
+      toolchain: { stimBuild: 'b1', jdk: '17' },
+      android: androidBuild,
+      // @ts-expect-error the other platform's options block is refused
+      ios: {
+        runtime: '27.0',
+        configuration: 'Debug',
+        scheme: null,
+        projectPath: 'a.xcodeproj',
+        optimizations: { compilationCache: true, swiftCompilationCache: null, prefixMapping: true },
+      },
+    },
+  };
+  rejected.push({ method: 'build.offer', params: badOfferMixedOptions });
   rejected.push({ method: 'build.offer', params: badOfferMissingJdk });
   rejected.push({ method: 'build.offer', params: badOfferBothIdentities });
 

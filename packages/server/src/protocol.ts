@@ -356,8 +356,13 @@ const reactNativeArtifactQuery: JsonSchema = {
         toolchain: { required: ['arch', 'xcode', 'simulatorSdk', 'cocoapods'] },
       },
       required: ['ios'],
+      not: { required: ['android'] },
     },
-    { properties: { platform: { const: 'android' }, toolchain: { required: ['jdk'] } }, required: ['android'] },
+    {
+      properties: { platform: { const: 'android' }, toolchain: { required: ['jdk'] } },
+      required: ['android'],
+      not: { required: ['ios'] },
+    },
   ],
   properties: {
     project: { type: 'string' },
