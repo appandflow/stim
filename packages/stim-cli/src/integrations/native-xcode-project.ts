@@ -72,9 +72,16 @@ export class NativeXcodeError extends Error {
   }
 }
 
+const REPAIR_XCODE_REMEDY = 'Repair the project/workspace and its referenced files in Xcode, then retry.';
+
 function asNativeXcodeError(error: unknown): NativeXcodeError | null {
   if (error instanceof NativeXcodeError) return error;
-  if (error instanceof XcodeProjectError) return new NativeXcodeError(error.message, error.remedy, error.unsupported);
+  if (error instanceof XcodeProjectError)
+    return new NativeXcodeError(
+      error.message,
+      error.code === 'not-found' ? REPAIR_XCODE_REMEDY : error.remedy,
+      error.unsupported,
+    );
   return null;
 }
 

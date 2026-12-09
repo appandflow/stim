@@ -23,7 +23,7 @@ import { buildIosOperation } from '../commands/ios/build.ts';
 import { readDoctorReport } from '../commands/doctor.ts';
 import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-state.ts';
 import { projectRegistry } from '../integrations/projects.ts';
-import { selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
+import { NativeXcodeError, selectNativeXcodeProject } from '../integrations/native-xcode-project.ts';
 import { nativeXcodeHasPackages, nativeXcodeInputSnapshot } from '../integrations/native-xcode-inputs.ts';
 import { nativeXcodeDoctor, nativeXcodeIosProject, xcodeToolchain } from '../integrations/native-xcode-ios.ts';
 import { IosRecipeRefusal, type IosArtifactContext } from '../integrations/ios-project.ts';
@@ -277,6 +277,48 @@ test('a workspace resolves a project-owned scheme relative to the real project p
     container: { flag: '-workspace', path: join(root, 'Native.xcworkspace') },
     scheme: 'Native',
     schemePath: expect.stringContaining('Native.xcscheme'),
+  });
+});
+
+test('a workspace referencing a missing project throws NativeXcodeError with a Stim repair remedy', () => {
+  write(
+    join(root, 'Native.xcworkspace', 'contents.xcworkspacedata'),
+    '<Workspace><FileRef location="group:Missing.xcodeproj" /></Workspace>',
+  );
+  let thrown: unknown;
+  try {
+    selectNativeXcodeProject(root);
+  } catch (error) {
+    thrown = error;
+  }
+  expect(thrown).toBeInstanceOf(NativeXcodeError);
+  expect(thrown).toMatchObject({
+    remedy: 'Repair the project/workspace and its referenced files in Xcode, then retry.',
+  });
+});
+
+test('a pbxproj object with a quoted structural key keeps the build out of the artifact cache', async () => {
+  const project = writeNativeXcodeProject(root);
+  const pbx = join(project, 'project.pbxproj');
+  writeFileSync(
+    pbx,
+    readFileSync(pbx, 'utf8').replace(
+      'objects = {',
+      'objects = {\nSCRIPT = { "isa" = PBXShellScriptBuildPhase; shellScript = "date"; };',
+    ),
+  );
+  expect(await fingerprint()).toEqual({
+    cacheIneligible: 'The project uses quoted object keys that Stim cannot interpret',
+  });
+});
+
+test('a pbxproj quoted string with an octal or plist escape keeps the build out of the artifact cache', async () => {
+  const project = writeNativeXcodeProject(root);
+  const pbx = join(project, 'project.pbxproj');
+  write(join(root, 'G\u00e9.swift'), 'struct NativeApp {}\n');
+  writeFileSync(pbx, readFileSync(pbx, 'utf8').replace('path = Native.swift;', 'path = "G\\351.swift";'));
+  expect(await fingerprint()).toEqual({
+    cacheIneligible: 'The project contains plist escapes that Stim does not decode the way Xcode does',
   });
 });
 
