@@ -271,6 +271,8 @@ test('a worktree from the Claude Code hook is left with ExitWorktree remove; oth
   expect(renderSection('agent', 'react-native', hook)).toMatch(exit);
   expect(renderTopic('agent', hook)).toMatch(/Do not run\s+stim worktree remove\s+first/);
   expect(renderSection('agent', 'ownership', hook)).toMatch(/never run\s+stim worktree remove\s+first/);
+  for (const page of [renderTopic('agent'), renderTopic('agent', hook)])
+    expect(page).toMatch(/Never pass --delete-branch\s+to\s+gh pr merge/);
   for (const page of [
     renderTopic('agent', hook),
     renderSection('agent', 'react-native', hook),
