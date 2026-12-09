@@ -105,7 +105,7 @@
     "unique-pid": "0.1.1",
     "which": "^5.0.0",
     "ws": "^8.21.3",
-    "xcode-project": "0.1.0"
+    "xcode-project": "0.1.1"
   },
   "devDependencies": {
     "@expo/fingerprint": "^0.21.5",

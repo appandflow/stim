@@ -265,7 +265,8 @@ test('a workspace resolves a project-owned scheme relative to the real project p
   try {
     symlinkSync(realDir, join(root, 'link'), 'dir');
   } catch (error) {
-    if (process.platform === 'win32' && (error instanceof Error && 'code' in error && error.code === 'EPERM')) context.skip();
+    if (process.platform === 'win32' && error instanceof Error && 'code' in error && error.code === 'EPERM')
+      context.skip();
     throw error;
   }
   write(
@@ -489,6 +490,21 @@ test('a build-only scheme without a launch runnable does not become a runnable a
   );
   expect(selectNativeXcodeProject(root).scheme).toBe('Native');
   expect(() => selectNativeXcodeProject(root, 'BuildOnly')).toThrow('No runnable');
+});
+
+test('a RemoteRunnable scheme does not become a runnable application scheme', () => {
+  const project = writeNativeXcodeProject(root);
+  const shared = join(project, 'xcshareddata', 'xcschemes');
+  const appScheme = readFileSync(join(shared, 'Native.xcscheme'), 'utf8');
+  rmSync(join(shared, 'Native.xcscheme'));
+  write(join(shared, 'App.xcscheme'), appScheme);
+  write(
+    join(shared, 'Remote.xcscheme'),
+    `<?xml version="1.0" encoding="UTF-8"?>
+<Scheme version="1.7"><LaunchAction buildConfiguration="Debug"><RemoteRunnable><BuildableReference BlueprintIdentifier="APP" ReferencedContainer="container:Native.xcodeproj" /></RemoteRunnable></LaunchAction></Scheme>\n`,
+  );
+  expect(selectNativeXcodeProject(root).scheme).toBe('App');
+  expect(() => selectNativeXcodeProject(root, 'Remote')).toThrow('No runnable');
 });
 
 test.each([

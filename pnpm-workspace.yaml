@@ -24,7 +24,7 @@ minimumReleaseAgeExclude:
   - cow-clone@0.1.1
   - react-native-unistyles@3.5.0
   - react-native-screens@4.30.0
-  - xcode-project@0.1.0
+  - xcode-project@0.1.1
 allowBuilds:
   '@sentry/cli': false
   '@swc/core': false

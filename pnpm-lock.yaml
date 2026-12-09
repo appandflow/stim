@@ -514,8 +514,8 @@ importers:
         specifier: ^8.21.3
         version: 8.21.3
       xcode-project:
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
     devDependencies:
       '@expo/fingerprint':
         specifier: ^0.21.5
@@ -12095,8 +12095,8 @@ packages:
     resolution: {integrity: sha512-h3Fbisa2nKGPxCpm89Hk33lBLsnaGBvctQopaBSOW/uIs6FTe1ATyAnKFJrzVs9vpGdsTe73WF3V4lIsk4Gacw==}
     engines: {node: '>=18'}
 
-  xcode-project@0.1.0:
-    resolution: {integrity: sha512-0jxGn1MmchK1RyIOy0Zl0l6DJv8ZDJhcX10V/E9XitAWBMa1HcS4TT8EQZn54lmszcMD/UzNKsT8OFljNn7gdQ==}
+  xcode-project@0.1.1:
+    resolution: {integrity: sha512-G1PYhAxosgo0CrCTJXMTRfBMjQaMjIif/x0n6SbAbSpNx5mhfCr3jA/YBFgFuxZb9+d1xP9qA/vzCaCzx7QQOA==}
     engines: {node: ^20.19.4 || >=22.12.0}
 
   xcode@3.0.1:
@@ -26196,7 +26196,7 @@ snapshots:
     dependencies:
       is-wsl: 3.1.1
 
-  xcode-project@0.1.0: {}
+  xcode-project@0.1.1: {}
 
   xcode@3.0.1:
     dependencies:
