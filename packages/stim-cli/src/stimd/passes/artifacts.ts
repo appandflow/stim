@@ -464,6 +464,7 @@ export async function collectArtifactsAsync(
   for (const worktree of all) {
     if (kind === 'dependencies' && worktree.linked === Boolean(options.source)) continue;
     const selected = kind === 'dependencies' ? await options.dependencyPaths?.(worktree) : undefined;
+    if (selected?.length === 0) continue;
     const inventory: ArtifactInventory | null =
       options.onInventory && selected === undefined
         ? { worktree, at: Date.now(), candidates: [], complete: true }

@@ -75,6 +75,7 @@ import type { IosSimRecord } from '../devices/ios.ts';
 import * as teardown from '../devices/teardown.ts';
 import { getExecutor, resetExecutor, setExecutor } from '../exec.ts';
 import * as fsUtil from '../fs-util.ts';
+import { dependencyCloneGroup } from '../disk-usage.ts';
 import { treeSignature } from '../private-size.ts';
 import { writeCacheFile } from '../cache-file.ts';
 import { getProject, loadConfig, saveConfig, upsertProject } from '../workspace/config.ts';
@@ -3681,6 +3682,18 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     return path;
   }
 
+  async function ageMeasurement(path: string, hours: number) {
+    const file = diskUsageCacheFile(path);
+    const measurement = readJsonObject(file);
+    const cloneGroup = await dependencyCloneGroup(path);
+    if (!measurement || cloneGroup === null) throw new Error('missing fixture measurement or clone group');
+    writeCacheFile(file, {
+      ...measurement,
+      cloneGroup,
+      measuredAt: new Date(Date.now() - hours * 60 * MINUTE_MS).toISOString(),
+    });
+  }
+
   const mark = () =>
     runDormantDependencies({
       config: loadConfig(),
@@ -3758,6 +3771,40 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
 
     expect((await run('critical')).actions).toEqual([]);
     expect(kept.every(existsSync)).toBe(true);
+  });
+
+  test('keeps old private measurements only while the clone group is unchanged and the measurement is under a day old', async () => {
+    const modules = tree('old', 2 * GIB);
+    const sibling = tree('main', 2 * GIB);
+    await mark();
+    await ageMeasurement(modules, 7);
+    expect((await run('critical', { act: false })).actions).toEqual([
+      expect.objectContaining({ target: modules, outcome: 'would', bytes: 2 * GIB }),
+    ]);
+
+    writeFileSync(join(sibling, '.modules.yaml'), 'different install');
+    expect((await run('critical')).actions).toEqual([]);
+    await ageMeasurement(modules, 24);
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(modules)).toBe(true);
+  });
+
+  test('an empty dependency selection skips pin reads, while an undefined selection inventories the holder', async () => {
+    const modules = tree('old', 2 * GIB);
+    const operation = testContext();
+    const pinned = vi.fn<(root: string) => boolean>(() => true);
+    const collect = (paths: readonly string[] | undefined) =>
+      artifactPasses.collectArtifactsAsync(
+        'dependencies',
+        { now: Date.now(), windowMs: 0, protectedRoot: '', pinned, dependencyPaths: async () => paths },
+        operation.signal,
+        operation,
+      );
+
+    expect(await collect([])).toEqual({ candidates: [], skips: [] });
+    expect(pinned).not.toHaveBeenCalled();
+    expect((await collect(undefined)).skips).toEqual([{ target: modules, reason: 'pinned by maintenance.keep' }]);
+    expect(pinned).toHaveBeenCalledWith(join(projects, 'old'));
   });
 
   test('both saved-path validation and the remover reject the main checkout', async () => {
@@ -3857,10 +3904,13 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
   test.each([
     ['activity', /is no longer idle/],
     ['space', /volume is not under the critical level/],
+    ['clone group', /measured private size no longer qualifies/],
   ] as const)('keeps the planned tree if %s changes under the native-run claim', async (change, detail) => {
     const modules = tree('old', 2 * GIB);
     const root = join(projects, 'old');
+    const sibling = change === 'clone group' ? tree('main', 2 * GIB) : null;
     await mark();
+    if (sibling) await ageMeasurement(modules, 7);
     const device = statSync(projects).dev;
     let freeMb = 1024;
     vi.mocked(daemonMeasure.measureDisk).mockImplementation(async () => [{ volume: '/', device, freeMb }]);
@@ -3869,6 +3919,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
       if (paths[0] !== modules) return real(paths, signal);
       expect(readClaimSet(workspaceNativeRunClaim(root)).live).toHaveLength(1);
       if (change === 'activity') recordWorkspaceUse(root);
+      else if (sibling) writeFileSync(join(sibling, '.modules.yaml'), 'different install');
       else freeMb = 25 * 1024;
       return [{ volume: '/', device, freeMb }];
     });

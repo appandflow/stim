@@ -426,14 +426,17 @@ as short. Acting `gc` records the positive free-space change on the tree's own
 volume, or zero if it did not rise or could not be measured. `gc --dry-run`
 counts only measured private bytes, never the tree's allocated size, and lists
 a tree that the ordinary dormant step would take only once.
+`stim gc --dry-run --pressure critical` can use a different minimum from the
+daemon, whose value governs acting runs it executes.
 
 Chosen by the implementer of #7189: new rung 10 and
 `disk.criticalDependencyMinGb` defaulting to 1 GiB per tree, about 5% of the
 default critical free-space floor. Freeing less space is not worth an extra
 reinstall for emergency cleanup. The rung uses the existing disk-usage
-cache's install-matched private bytes measured by `real-size`, largest
-first. It skips trees with unknown private size and trees at or below the
-minimum. Clones of a protected main checkout stay unless they have enough
+cache's fresh private bytes measured by `real-size`, largest first. It
+checks freshness by install signature, age and clone group again before
+deletion, without walking the tree. It skips trees with unknown private size
+and trees at or below the minimum. Clones of a protected main checkout stay unless they have enough
 private bytes of their own. The per-volume gain is an estimate because other
 writers can change free space while the deletion runs. Invalid minimums
 are logged and use the default.

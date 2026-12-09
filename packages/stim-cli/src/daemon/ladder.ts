@@ -62,7 +62,7 @@ import {
 } from '../stimd/passes/unowned.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { planCriticalDependencies } from './dependencies.ts';
-import { knownPrivateBytes } from '../disk-usage.ts';
+import { freshDependencyPrivateBytes } from '../disk-usage.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   clearStoppedOutputs,
@@ -1139,7 +1139,8 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
               }
               const directory = await regenerableDirProblem(worktree, target, operation?.signal);
               if (directory) return directory;
-              if ((knownPrivateBytes(target) ?? 0) <= minBytes) return 'its measured private size no longer qualifies';
+              if (((await freshDependencyPrivateBytes(target, operation?.signal)) ?? 0) <= minBytes)
+                return 'its measured private size no longer qualifies';
               return (await stillCritical()) && onShortPath(target)
                 ? null
                 : 'its volume is not under the critical level';

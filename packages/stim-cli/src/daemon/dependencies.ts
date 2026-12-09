@@ -28,6 +28,7 @@ import {
 import { maintenancePinnedReader } from '../stimd/passes/protect.ts';
 import {
   dependencyCloneGroup,
+  freshDependencyPrivateBytes,
   freshMeasure,
   knownPrivateBytes,
   refreshMeasure,
@@ -315,7 +316,7 @@ export async function planCriticalDependencies(
     const registered = candidate.keys.filter((key) => getProject(key));
     if (!registered.every((key) => eligible.has(canonicalOrNull(key)))) continue;
     await between();
-    const privateBytes = knownPrivateBytes(candidate.path);
+    const privateBytes = await freshDependencyPrivateBytes(candidate.path, signal);
     if (!privateBytes || privateBytes <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate)))
       continue;
     if (
