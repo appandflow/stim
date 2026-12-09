@@ -121,7 +121,7 @@ export interface StimConfig {
     workerRoot?: unknown;
     workerAreaMaxAgeDays?: unknown;
   };
-  share?: { exposure?: unknown; publicUrl?: unknown; port?: unknown };
+  share?: { exposure?: unknown; publicUrl?: unknown; port?: unknown; trustForwardedFor?: unknown };
   remote?: {
     machines?: unknown;
     easMaxDurationMinutes?: unknown;

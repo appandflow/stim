@@ -1,10 +1,11 @@
 import { request } from 'node:http';
-import { connect as tcpConnect, Socket } from 'node:net';
+import { connect as tcpConnect, createServer, Socket } from 'node:net';
 import { WebSocket } from 'ws';
 import type { Controller } from '../src/control.ts';
 import type { FrameHint } from '../src/frame-helper.ts';
 import type { Device, Frame, FrameListener } from '../src/frames.ts';
 import { PresenceHub, presenceKey } from '../src/presence.ts';
+import { ExposedRoute, loginClient, type ShareSettings } from '../src/share-exposure.ts';
 import { digest } from '../src/share-identity.ts';
 import type { ShareSource } from '../src/share-hosted.ts';
 import { viewerPage } from '../src/share-page.ts';
@@ -23,6 +24,42 @@ import { accessUnitOf, type AccessUnit } from '../src/video.ts';
 
 const WORKSPACE = '/work/app';
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+
+async function exposureRoute(settings: Partial<ShareSettings>): Promise<ExposedRoute> {
+  const port =
+    settings.exposure === 'tailscale'
+      ? undefined
+      : await new Promise<number>((resolve) => {
+          const probe = createServer();
+          probe.listen(0, '127.0.0.1', () => {
+            const address = probe.address();
+            const probePort = typeof address === 'object' && address ? address.port : 0;
+            probe.close(() => resolve(probePort));
+          });
+        });
+  return new ExposedRoute(
+    {
+      open: async () => ({ url: 'https://mac.tail.ts.net:10000', port: 10000 }),
+      close: async () => {},
+      stranded: () => null,
+      removeStranded: async () => {},
+    },
+    () => ({ exposure: undefined, publicUrl: 'https://demo.example.com', port, ...settings }),
+    async () => false,
+  );
+}
+
+it.each([
+  ['::1', '198.51.100.1'],
+  ['::ffff:127.0.0.1', '198.51.100.1'],
+  ['192.0.2.1', '192.0.2.1'],
+])('keys a Tailscale request from %s on %s', (remote, client) => {
+  expect(loginClient(remote, '198.51.100.1', 'tailscale')).toBe(client);
+});
+
+it('keys a request without a forwarded address on its connection even when proxy trust is enabled', () => {
+  expect(loginClient('127.0.0.1', undefined, 'proxy')).toBe('127.0.0.1');
+});
 
 function payload(
   state: 'Booted' | 'Shutdown' = 'Booted',
@@ -447,7 +484,30 @@ describe('a web share', () => {
     await login(url, share.password ?? '');
   });
 
-  it('locks only the client named by the last forwarded address', async () => {
+  it('ignores forwarded addresses when auto falls back to proxy without trust enabled', async () => {
+    f = fixture({}, { route: await exposureRoute({}), limits: {} });
+    const share = await started(f, { slug: 'demo' });
+    const port = f.hub.port;
+    if (port === null) throw new Error('The share listener has no port.');
+    const url = `${local(share, port)}login`;
+    for (let attempt = 1; attempt <= 11; attempt++) {
+      const result = await http(url, {
+        method: 'POST',
+        body: 'password=wrong',
+        forwardedFor: `198.51.100.${attempt}`,
+      });
+      expect(result.status).toBe(attempt <= 10 ? 401 : 429);
+    }
+  });
+
+  it.each([
+    ['a kept proxy listener with trust enabled at share start', { exposure: 'proxy', trustForwardedFor: true }],
+    ['Tailscale on loopback', { exposure: 'tailscale', trustForwardedFor: false }],
+  ])('locks only the client named by the last forwarded address behind %s', async (_description, settings) => {
+    const config = { ...settings, trustForwardedFor: false };
+    f = fixture({}, { route: await exposureRoute(config) });
+    await f.hub.keep();
+    config.trustForwardedFor = settings.trustForwardedFor;
     const share = await started(f, { slug: 'demo' });
     const url = `${local(share, f.hub.port ?? 0)}login`;
     const post = (password: string, forwardedFor: string) =>
@@ -460,7 +520,7 @@ describe('a web share', () => {
   });
 
   it('locks every client at the share failure ceiling until failures expire', async () => {
-    f = fixture({ maxShareFailures: 4 });
+    f = fixture({ maxShareFailures: 4 }, { route: await exposureRoute({ exposure: 'tailscale' }) });
     const share = await started(f);
     const url = `${local(share, f.hub.port ?? 0)}login`;
     const post = (password: string, forwardedFor: string) =>
@@ -1160,13 +1220,13 @@ describe('a web share', () => {
       expect(wrong.headers.location).toContain('?upgrade=wrong');
       const locked = await http(`${url}login`, { method: 'POST', body: 'password=control%20pass', cookie });
       expect(locked.headers.location).toContain('?upgrade=limited');
-      const other = await http(`${url}login`, {
+      const forwarded = await http(`${url}login`, {
         method: 'POST',
         body: 'password=control%20pass',
         cookie,
         forwardedFor: '198.51.100.2',
       });
-      expect(other.headers.location).toBe(new URL(url).pathname);
+      expect(forwarded.headers.location).toContain('?upgrade=limited');
     });
 
     it('names each viewer, tells it who it is, and shows the others on the roster without echoing its own entry', async () => {
