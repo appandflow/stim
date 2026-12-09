@@ -269,19 +269,20 @@ export async function rankDependencies(
     .map(({ dependency }) => dependency);
 }
 
-type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number };
+type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number; idleMs: number };
 
 // @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by private size
 export async function planCriticalDependencies(
   input: DeviceReading & { config: Config },
-  afterMs: number,
+  dormantMs: number,
   minBytes: number,
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
+  { idleMs = dormantMs, setting, exclude }: { idleMs?: number; setting?: string; exclude?: ReadonlySet<string> } = {},
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const saved = normalDependencySelection(operation, between, afterMs, { safeOnly: true });
+  const saved = normalDependencySelection(operation, between, dormantMs, { safeOnly: true });
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -294,7 +295,7 @@ export async function planCriticalDependencies(
       discovered,
       dependencyPaths: async (worktree) =>
         ((await saved.paths(worktree)) ?? []).filter(
-          (path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
+          (path) => !exclude?.has(path) && onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
         ),
     },
     signal,
@@ -302,30 +303,42 @@ export async function planCriticalDependencies(
   );
   const holders = new Set(inventory.candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
   if (!holders.size) return { take: [], problem: saved.problem };
-  const idle = await idleStageCandidates(config, input, afterMs, {
+  const idle = await idleStageCandidates(config, input, idleMs, {
     full: true,
-    setting: 'idle.dormantDays',
+    ...(setting ? { setting } : {}),
     discovered,
     between,
     reclaimable: (path) => holders.has(canonicalOrNull(path)),
     skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
   });
-  const eligible = new Set(idle.filter(({ role }) => role === 'linked').map(({ path }) => canonicalOrNull(path)));
+  const eligible = new Map<string, number>();
+  for (const entry of idle) {
+    if (entry.role !== 'linked') continue;
+    const key = canonicalOrNull(entry.path);
+    if (key !== null) eligible.set(key, entry.idleMs);
+  }
   const take: CriticalDependency[] = [];
   for (const candidate of inventory.candidates) {
     const registered = candidate.keys.filter((key) => getProject(key));
-    if (!registered.every((key) => eligible.has(canonicalOrNull(key)))) continue;
+    const registeredKeys = registered.map(canonicalOrNull);
+    if (registeredKeys.some((key) => key === null || !eligible.has(key))) continue;
     await between();
     const privateBytes = await freshDependencyPrivateBytes(candidate.path, signal);
     if (!privateBytes || privateBytes <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate)))
       continue;
-    if (
-      !eligible.has(canonicalOrNull(candidate.worktree)) &&
-      'kept' in (await sourceCheckoutIdle(candidate.worktree, afterMs, 'idle.dormantDays', { operation }))
-    )
-      continue;
+    const worktreeKey = canonicalOrNull(candidate.worktree);
+    let worktreeIdleMs = worktreeKey === null ? undefined : eligible.get(worktreeKey);
+    if (worktreeIdleMs === undefined) {
+      const verdict = await sourceCheckoutIdle(candidate.worktree, idleMs, setting, { operation });
+      if ('kept' in verdict) continue;
+      worktreeIdleMs = verdict.idleMs;
+    }
     if (await regenerableDirProblem(candidate.worktree, candidate.path, signal)) continue;
-    take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes });
+    const candidateIdleMs = Math.min(
+      worktreeIdleMs,
+      ...registeredKeys.map((key) => (key === null ? worktreeIdleMs : (eligible.get(key) ?? worktreeIdleMs))),
+    );
+    take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes, idleMs: candidateIdleMs });
   }
   return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
 }

@@ -1104,70 +1104,101 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     context.stop?.throwIfAborted();
     operation?.signal.throwIfAborted();
   };
-  if (!(await stillCritical())) return;
-  const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between);
-  const worktrees = act && take.length ? await artifactWorktreesFor(operation) : [];
-  for (const { candidate, workspace, privateBytes } of take) {
-    await between();
+  const handled = new Set<string>();
+  const tiers: readonly {
+    idleMs: number;
+    setting?: string;
+    reason: (idleMs: number, privateBytes: number) => string;
+  }[] = [
+    {
+      idleMs: afterMs,
+      setting: 'idle.dormantDays',
+      reason: (_idleMs, privateBytes) =>
+        `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`,
+    },
+    {
+      idleMs: PRESSURE_IDLE_MS,
+      reason: (idleMs, privateBytes) =>
+        `${context.why}; idle ${Math.floor(idleMs / MINUTE_MS)} minutes, not yet dormant; ${formatBytes(privateBytes)} private`,
+    },
+  ];
+  for (const tier of tiers) {
     if (!(await stillCritical())) return;
-    const target = candidate.path;
-    if (!onShortPath(target)) continue;
-    const reason = `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`;
-    let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string } = {
-      status: 'would',
-      bytes: privateBytes,
-      detail: 'estimated from measured private bytes',
-    };
-    if (act) {
-      try {
-        result = await clearArtifact(
-          { kind: 'would-delete-dependencies', target, workspace, bytes: 0, reason },
-          'dependencies',
-          {
-            windowMs: 0,
-            protectedRoot,
-            pinned: maintenancePinnedReader(operation),
-            operation,
-            worktrees,
-            criticalDependency: true,
-            recheck: async (keys, worktree) => {
-              const saved = await problem({ ...candidate, keys: [...keys], worktree }, true);
-              if (saved) return saved;
-              for (const key of keys) {
-                const why = await notIdleReason(key, afterMs, { operation, full: true, setting: 'idle.dormantDays' });
-                if (why) return `${key} is no longer idle: ${why}`;
-              }
-              const directory = await regenerableDirProblem(worktree, target, operation?.signal);
-              if (directory) return directory;
-              if (((await freshDependencyPrivateBytes(target, operation?.signal)) ?? 0) <= minBytes)
-                return 'its measured private size no longer qualifies';
-              return (await stillCritical()) && onShortPath(target)
-                ? null
-                : 'its volume is not under the critical level';
+    const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
+      idleMs: tier.idleMs,
+      ...(tier.setting ? { setting: tier.setting } : {}),
+      ...(handled.size ? { exclude: handled } : {}),
+    });
+    const worktrees = act && take.length ? await artifactWorktreesFor(operation) : [];
+    for (const { candidate, workspace, privateBytes, idleMs } of take) {
+      await between();
+      if (!(await stillCritical())) return;
+      const target = candidate.path;
+      if (!onShortPath(target)) continue;
+      handled.add(target);
+      const reason = tier.reason(idleMs, privateBytes);
+      let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string; restorable?: boolean } = {
+        status: 'would',
+        bytes: privateBytes,
+        detail: 'estimated from measured private bytes',
+      };
+      if (act) {
+        try {
+          result = await clearArtifact(
+            { kind: 'would-delete-dependencies', target, workspace, bytes: 0, reason },
+            'dependencies',
+            {
+              windowMs: 0,
+              protectedRoot,
+              pinned: maintenancePinnedReader(operation),
+              operation,
+              worktrees,
+              criticalDependency: true,
+              recheck: async (keys, worktree) => {
+                const saved = await problem({ ...candidate, keys: [...keys], worktree }, true);
+                if (saved) return saved;
+                for (const key of keys) {
+                  const why = await notIdleReason(key, tier.idleMs, {
+                    operation,
+                    full: true,
+                    ...(tier.setting ? { setting: tier.setting } : {}),
+                  });
+                  if (why) return `${key} is no longer idle: ${why}`;
+                }
+                const directory = await regenerableDirProblem(worktree, target, operation?.signal);
+                if (directory) return directory;
+                if (((await freshDependencyPrivateBytes(target, operation?.signal)) ?? 0) <= minBytes)
+                  return 'its measured private size no longer qualifies';
+                return (await stillCritical()) && onShortPath(target)
+                  ? null
+                  : 'its volume is not under the critical level';
+              },
             },
-          },
-        );
-      } catch (error) {
-        if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
-        operation?.signal.throwIfAborted();
-        result = { status: 'failed', bytes: 0, detail: error instanceof Error ? error.message : String(error) };
+          );
+        } catch (error) {
+          if (isClaimUnavailable(error) || (error instanceof Error && 'reportCleanup' in error)) throw error;
+          operation?.signal.throwIfAborted();
+          result = { status: 'failed', bytes: 0, detail: error instanceof Error ? error.message : String(error) };
+        }
       }
+      recordAction(
+        context,
+        {
+          rung: 10,
+          kind: 'delete-dependencies',
+          target,
+          workspace,
+          outcome: result.status,
+          bytes: result.bytes,
+          ...(result.status === 'would' && readDiskUsagePartial(target) ? { partial: true } : {}),
+          detail: result.detail,
+          ...(result.status === 'done'
+            ? { restore: result.restorable === false ? 'the project install (network)' : 'stim worktree warm' }
+            : {}),
+        },
+        reason,
+      );
     }
-    recordAction(
-      context,
-      {
-        rung: 10,
-        kind: 'delete-dependencies',
-        target,
-        workspace,
-        outcome: result.status,
-        bytes: result.bytes,
-        ...(result.status === 'would' && readDiskUsagePartial(target) ? { partial: true } : {}),
-        detail: result.detail,
-        ...(result.status === 'done' ? { restore: 'stim worktree warm' } : {}),
-      },
-      reason,
-    );
   }
 }
 
