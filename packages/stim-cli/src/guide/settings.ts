@@ -1001,12 +1001,14 @@ tick and runs no ladder of its own. The daemon is off in CI unless STIM_DAEMON
 is set.
 A command starts the daemon in the mode it resolves, STIM_DAEMON included; a
 later change to the machine setting can make a running daemon stricter, never
-laxer. The daemon also keeps the starting command's CI and the environment
-overrides of settings that are not sensitive, such as STIM_DISK_MIN_FREE_GB,
-for its whole life: one exported after it started applies to the daemon only
-once it exits and a command starts a new one. status and doctor show the
-running daemon's mode. Its log is STIM_HOME/daemon/daemon.ndjson and its last
-tick STIM_HOME/daemon/snapshot.json.
+laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
+non-sensitive setting overrides for its lifetime (changes apply on restart). If
+STIM_AGENT_DEVICE_BIN is relative, differs, or is set on only one side, status
+--json reads in the caller. The kept value also applies to stimd's own
+agent-device lookups (such as cleanup) across workspaces until restart. status
+and doctor show the running daemon's mode. Its log is
+STIM_HOME/daemon/daemon.ndjson and its last tick is
+STIM_HOME/daemon/snapshot.json.
   stim settings set daemon.mode report --scope machine
 
 daemon.attachedExitWaitSeconds STIM_DAEMON_ATTACHED_EXIT_WAIT_SECONDS  default

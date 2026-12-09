@@ -283,8 +283,10 @@ git state, such as `git: 2 changed, 1 untracked, ahead 3`. The workspace you
 run it from is marked with `*`, and with `current: true` in `--json`.
 `--current` shows only that workspace beside the machine-wide sections, and
 refuses outside a registered workspace. `--json` may come from stimd's
-snapshot, whose age is the `ageMs` field; `--fresh` makes stimd read the state
-first. See `stim guide facts status`.
+snapshot. Its age is the `ageMs` field, and `--fresh` makes stimd read the
+state first. If `STIM_AGENT_DEVICE_BIN` differs between the caller and stimd,
+including when only one has it set, the caller reads status itself. See
+`stim guide facts status`.
 
 ### `stats`
 
