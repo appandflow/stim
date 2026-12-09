@@ -2,7 +2,7 @@ import { CliExit } from '../cli-operation.ts';
 import * as portProbes from '../ports.ts';
 import * as listeningPorts from '../listening-ports.ts';
 import assert from 'node:assert';
-import { workspaceId } from '@stim-cli/core';
+import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,6 +24,7 @@ import { readWorkspaceState, writeWorkspaceState } from '../workspace/workspace-
 import { readMetroTunnel } from '../stimd/metro/state.ts';
 import * as supervisorState from '../stimd/metro/state.ts';
 import { resolveSupervisorTarget } from '../stimd/metro/ownership.ts';
+import { readOutputTail } from '../stimd/metro/child-server.ts';
 import { liveSupervisor, failureEvidence, startOp } from '../commands/start.ts';
 import { asProcessExit } from './_factories.ts';
 
@@ -436,6 +437,88 @@ describe('failureEvidence (issue #24)', () => {
     expect(lines).toContain('metro: at loadConfig');
     expect(lines.some((l) => l.includes('old noise'))).toBe(false);
     expect(lines.at(-1)).toBe('Full records: `stim logs`');
+  });
+
+  test('falls back to rotated stderr .1 when the current file holds fewer than five lines', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
+    writeFileSync(logFile, '');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-2',
+      'old-3',
+      'old-4',
+      'old-5',
+      'old-6',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'cur-1\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-4',
+      'old-5',
+      'old-6',
+      'cur-1',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
+  });
+
+  test('joins a line split across rotated .1 and the current stderr file', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nError: cannot ');
+    writeFileSync(logFile, 'resolve module\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-1',
+      'old-2',
+      'Error: cannot resolve module',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'resolve module\n');
+    expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
+  });
+
+  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const windowBytes = 1024 * 1024;
+
+    const afterNewline = 'first-complete';
+    const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
+    writeFileSync(logFile, `prefix-before-window\n${afterNewline}\n${fillerOnNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([afterNewline, fillerOnNewline]);
+
+    const atBoundary = 'at-boundary';
+    const fillerAfterNewline = 'z'.repeat(windowBytes - atBoundary.length - 2);
+    writeFileSync(logFile, `prefix\n${atBoundary}\n${fillerAfterNewline}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([atBoundary, fillerAfterNewline]);
+
+    const partial = 'mid-line';
+    const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
+    writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
+  });
+
+  test('widens the tail window past 64 KiB so a long error line before a short shutdown line is kept', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const longError = `Error: ${'e'.repeat(70 * 1024)}`;
+
+    writeFileSync(logFile, `${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      longError,
+      'shutdown',
+      `Metro output: ${logFile}`,
+    ]);
+
+    writeFileSync(logFile, `${'p'.repeat(128 * 1024)}\n${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
   });
 });
 

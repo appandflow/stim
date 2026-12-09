@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
+import { rotatedLogPath } from '@stim-cli/core';
 import type { NdjsonRecord, NdjsonWriter } from '../../ndjson.ts';
 import { createLineReader } from '../../process-output.ts';
 import { cancellableSleep } from '../../cancellation.ts';
@@ -42,7 +43,88 @@ export type MetroRunMessage =
 export const METRO_RUN_ACCEPT = 'metro-run-accept';
 
 const TAIL_MS = 200;
+const OUTPUT_TAIL_BYTES = 64 * 1024;
+const OUTPUT_TAIL_MAX_BYTES = 1024 * 1024;
 const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
+
+interface TailChunk {
+  bytes: Buffer;
+  truncated: boolean;
+  partialFirst: boolean;
+}
+
+function completeTailLines(bytes: Buffer, partialFirst: boolean): string[] {
+  if (bytes.length === 0) return [];
+  const raw = bytes.toString('utf8').split('\n');
+  return (partialFirst ? raw.slice(1) : raw).filter((line) => line.trim() !== '');
+}
+
+function readTailAt(fd: number, fileSize: number, maxBytes: number): TailChunk {
+  const length = Math.min(fileSize, maxBytes);
+  const start = fileSize - length;
+  const prefix = start > 0 ? 1 : 0;
+  const buffer = Buffer.alloc(length + prefix);
+  let filled = 0;
+  while (filled < buffer.length) {
+    const n = readSync(fd, buffer, filled, buffer.length - filled, start - prefix + filled);
+    if (n <= 0) break;
+    filled += n;
+  }
+  if (filled <= prefix) return { bytes: Buffer.alloc(0), truncated: start > 0, partialFirst: false };
+  return {
+    bytes: buffer.subarray(prefix, filled),
+    truncated: start > 0,
+    partialFirst: prefix > 0 && buffer[0] !== 0x0a,
+  };
+}
+
+function readTailChunk(file: string, minLines: number): TailChunk {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const fileSize = fstatSync(fd).size;
+    if (fileSize <= 0) return { bytes: Buffer.alloc(0), truncated: false, partialFirst: false };
+    let maxBytes = OUTPUT_TAIL_BYTES;
+    for (;;) {
+      const chunk = readTailAt(fd, fileSize, maxBytes);
+      if (
+        !chunk.truncated ||
+        maxBytes >= OUTPUT_TAIL_MAX_BYTES ||
+        completeTailLines(chunk.bytes, chunk.partialFirst).length >= minLines
+      ) {
+        return chunk;
+      }
+      maxBytes = Math.min(maxBytes * 2, OUTPUT_TAIL_MAX_BYTES);
+    }
+  } catch {
+    return { bytes: Buffer.alloc(0), truncated: false, partialFirst: false };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function splitTailLines(bytes: Buffer, partialFirst: boolean, count: number): string[] {
+  if (bytes.length === 0) return [];
+  const raw = bytes.toString('utf8').split('\n');
+  const lines = (partialFirst ? raw.slice(1) : raw).filter((line) => line.trim() !== '');
+  if (lines.length > 0) return lines.slice(-count);
+  const first = raw[0];
+  return partialFirst && first && first.trim() !== '' ? [first] : [];
+}
+
+/** Reads the last `count` non-empty lines of `file`, falling back to its `.1` generation when `file` holds fewer. */
+export function readOutputTail(file: string, count: number): string[] {
+  if (count <= 0) return [];
+  const current = readTailChunk(file, count);
+  if (current.truncated) return splitTailLines(current.bytes, current.partialFirst, count);
+  const currentLines = splitTailLines(current.bytes, false, count + 1);
+  if (currentLines.length > count || (currentLines.length === count && current.bytes[0] === 0x0a))
+    return currentLines.slice(-count);
+  const needed = count - currentLines.length + (current.bytes.length > 0 && current.bytes[0] !== 0x0a ? 1 : 0);
+  const previous = readTailChunk(rotatedLogPath(file), needed);
+  if (previous.bytes.length === 0) return currentLines.slice(-count);
+  return splitTailLines(Buffer.concat([previous.bytes, current.bytes]), previous.partialFirst, count);
+}
 
 function size(file: string): number {
   try {
