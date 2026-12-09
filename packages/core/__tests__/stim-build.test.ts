@@ -59,14 +59,23 @@ test('returns null when dist is missing or not a directory even with a manifest 
 });
 
 test.each([
-  ['too short', JSON.stringify({ format: 1, build: '0123456789a' })],
-  ['too long', JSON.stringify({ format: 1, build: '0123456789abc' })],
-  ['uppercase hex', JSON.stringify({ format: 1, build: '0123456789AB' })],
-  ['malformed JSON', '{not json'],
-])('falls back to hashing dist when the manifest is %s', (_case, content) => {
-  const dist = join(temp, 'dist');
-  mkdirSync(dist);
+  ['too short', '0123456789a'],
+  ['too long', '0123456789abc'],
+  ['uppercase hex', '0123456789AB'],
+])('falls back to hashing dist when the manifest build is %s', (_case, build) => {
+  const tree = join(temp, build);
+  const dist = join(tree, 'dist');
+  mkdirSync(dist, { recursive: true });
   writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
-  writeFileSync(join(temp, '.stim-manifest.json'), content);
+  writeFileSync(join(tree, '.stim-manifest.json'), JSON.stringify({ format: 1, build }));
+  expect(stimBuildId(dist)).toBe(stimBuildDigest(dist)?.slice(0, 12));
+});
+
+test('falls back to hashing dist when the manifest is malformed JSON', () => {
+  const tree = join(temp, '0123456789ab');
+  const dist = join(tree, 'dist');
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(join(dist, 'cli.mjs'), 'export const v = 1;\n');
+  writeFileSync(join(tree, '.stim-manifest.json'), '{not json');
   expect(stimBuildId(dist)).toBe(stimBuildDigest(dist)?.slice(0, 12));
 });
