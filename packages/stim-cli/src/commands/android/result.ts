@@ -13,7 +13,7 @@ import {
 } from '../../engine/remote-cache.ts';
 import { CCACHE_UNAVAILABLE, ccacheActivityLine } from '../../engine/ccache.ts';
 import { PLATFORM } from './support.ts';
-import { formatDuration, phaseLine, mobileAgentOpenCommand } from '../../command-output.ts';
+import { formatDuration, phaseLine, mobileAgentOpenCommand, mobileArgentCommand } from '../../command-output.ts';
 import type { RemoteUploadLike, LaunchResultLike, AndroidRecord, AndroidWriter } from './types.ts';
 import type { RunRecorder } from '../../engine/stats.ts';
 import { type WorkspaceLinks, workspaceLinkLine } from '../../devices/stim-desktop.ts';
@@ -357,7 +357,7 @@ export function reportAndroidResult({
     launchState === true && !host && !physical && !adapter && localDevice?.owned && serial
       ? mobileAgentOpenCommand('android', androidPackage, serial, slot)
       : null;
-  const argentNotice =
+  const argentLine =
     (!json || launchState === true) &&
     !host &&
     !facts.agent &&
@@ -366,12 +366,14 @@ export function reportAndroidResult({
     localDevice?.owned &&
     serial &&
     agentDriver() === 'argent'
-      ? phaseLine('argent', 'iOS simulators only; use stim agent-device on Android (stim guide agent device)')
+      ? phaseLine('argent', mobileArgentCommand('android', slot))
       : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));
-    if (openCommand) out(phaseLine('agent-device', openCommand));
-    if (launchState === true && argentNotice) out(argentNotice);
+    if (launchState === true) {
+      if (argentLine) out(argentLine);
+      else if (openCommand) out(phaseLine('agent-device', openCommand));
+    }
   } else {
     const summary =
       `${launchWarning ? 'WARNING' : 'OK'}: ${androidPackage} launched on ${host ? `${host.device?.name ?? 'Android emulator'} on ${host.machine}` : serial}, ` +
@@ -412,11 +414,11 @@ export function reportAndroidResult({
             ? [phaseLine('agent-device', host.agent.command)]
             : []
           : [
-              phaseLine(
-                'agent-device',
-                facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
-              ),
-              ...(argentNotice ? [argentNotice] : []),
+              argentLine ??
+                phaseLine(
+                  'agent-device',
+                  facts.agent?.command ?? openCommand ?? `AGENT_DEVICE_STATE_DIR=${workspaceAgentDeviceDir(root)}`,
+                ),
             ]),
       ].join('\n'),
     );

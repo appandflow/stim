@@ -7,6 +7,7 @@ export default defineConfig({
     'call-log': 'call-log.ts',
     actions: 'actions.ts',
     doctor: 'doctor.ts',
+    plan: 'plan.ts',
   },
   format: 'esm',
   dts: true,

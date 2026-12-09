@@ -18,7 +18,7 @@ import type { StimOutput } from '@stim-cli/core';
 import { recordFinishedBuild } from '../../engine/build-progress.ts';
 import type { BuildLedgerExtras } from '../../engine/build-ledger.ts';
 import { buildDiagnostics, type BuildMissReason, type LocalAgentDriverId } from '@stim-cli/core/state';
-import { formatDuration, phaseLine, mobileAgentOpenCommand } from '../../command-output.ts';
+import { formatDuration, phaseLine, mobileAgentOpenCommand, mobileArgentCommand } from '../../command-output.ts';
 import type { RunRecorder } from '../../engine/stats.ts';
 import { type WorkspaceLinks, workspaceLinkLine } from '../../devices/stim-desktop.ts';
 
@@ -420,7 +420,7 @@ export function reportIosResult({
     localDevice?.owned &&
     udid &&
     agentDriver() === 'argent'
-      ? phaseLine('argent', `pass udid ${udid} on every Argent call (stim guide agent device)`)
+      ? phaseLine('argent', mobileArgentCommand('ios', slot))
       : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));

@@ -73,6 +73,10 @@ export function mobileAgentOpenCommand(
   return `stim agent-device open ${appId} --platform ${platform} ${selector} ${deviceId}${slot && slot !== 'default' ? ` --slot ${slot}` : ''}`;
 }
 
+export function mobileArgentCommand(platform: 'ios' | 'android', slot?: string): string {
+  return `stim argent describe --platform ${platform}${slot && slot !== 'default' ? ` --slot ${slot}` : ''}`;
+}
+
 export function refuseNoProject(
   { json }: { json: boolean },
   refusal: typeof NO_PROJECT_REFUSAL = noProjectRefusal(process.cwd()),

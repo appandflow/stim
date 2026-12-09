@@ -289,8 +289,8 @@ including several of the same model, and reuse the slot name on later runs:
   stim ios --slot tablet --device-type "iPad Pro 13-inch (M5)"
   stim ios --slot hardware --device
 
-Drive a slot with the printed UI command (--slot <name> or its udid under WITH
-ARGENT). All slots share Metro; stop --slot <name> stops one, stop stops all.
+Drive a slot with the printed UI command (--slot <name>). All slots share
+Metro; stop --slot <name> stops one, stop stops all.
 
 HOSTED IOS AND ANDROID
 
@@ -305,7 +305,8 @@ host admits. Follow the placement reason and the reported device.
 DRIVING THE DEVICE
 
 Use the UI command Stim prints after launch: stim agent-device (never
-agent-device directly), or Argent per WITH ARGENT below. For other commands,
+agent-device directly), or stim argent (never argent run directly) per WITH
+ARGENT below. For other commands,
 keep the device selector if the slot also has a leased phone. Otherwise Stim
 selects the workspace device from the platform and slot:
 
@@ -334,16 +335,26 @@ WITH ARGENT
 
 When agentDriver resolves to argent (status --json agentDriver.resolved, set
 via agentDriver or STIM_AGENT_DRIVER, or auto when only argent is installed)
-or the user chose Argent: only on this environment's iOS simulator, and only
-with gesture-tap, gesture-swipe, keyboard, button, screenshot, describe and
-ui-tree. Use no other Argent tool: its Metro, debugger, profiler, network,
-flow, boot and stop tools can act on another workspace's app or device. On
-Android, use stim agent-device: an emulator serial can name another host's
-emulator. Pass ios.udid (or that of its slots[]) from stim status --json on
-every call, while ios.state is Booted; otherwise run stim ios first. Do not
-use Argent when the device has a host, or with a linked tool-server
-(ARGENT_TOOLS_URL, argent link). ARGENT_UDID does not replace the explicit
-id. ARGENT_SESSION puts argent run calls in one session.`,
+or the user chose Argent, run stim argent <tool> (never argent run directly):
+
+  stim argent describe
+  stim argent gesture-tap --x 0.5 --y 0.5
+  stim argent screenshot --out ./screen.png --platform android --slot tablet
+
+Stim injects the workspace's local owned simulator, owned emulator or leased
+phone (--udid and ARGENT_UDID), revives an idle-stopped workspace first, passes
+Argent's stdout and exit code through untouched, publishes live presence, and
+records agent_action/agent_failed in stim logs --source agent. --platform is
+needed only when the slot has both. It resolves project-local
+node_modules/.bin/argent first, else argent on PATH. It refuses with
+STIM_BAD_ARG foreign device IDs, linked tool-servers (ARGENT_TOOLS_URL,
+argent link), lifecycle/host-wide tools (boot-device,
+stop-all-simulator-servers, stop-metro, update-argent, list-devices), and
+non-device tools (Metro, debugger, profiler, network, flow). For hosted/EAS
+sessions, web pages (guide web) or macOS apps (guide macos), use
+stim agent-device. If calling Argent MCP directly on an iOS simulator, pass
+ios.udid from stim status --json on every call and use only the allowed device
+tools.`,
     },
     ownership: {
       summary: 'Workspace ownership, cleanup, device leases, and actions requiring consent',

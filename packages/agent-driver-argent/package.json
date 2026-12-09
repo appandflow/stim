@@ -43,6 +43,11 @@
       "module-sync": "./dist/doctor.mjs",
       "default": "./dist/doctor.mjs"
     },
+    "./plan": {
+      "types": "./dist/plan.d.mts",
+      "module-sync": "./dist/plan.mjs",
+      "default": "./dist/plan.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

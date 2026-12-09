@@ -1043,14 +1043,18 @@ describe('macOS build placement and promotion', () => {
         await runCli(macosCommand, ['--remote-build', 'local'], { version: '0.0.0' });
         expect(stdout.join('\n')).toContain('Started Sample');
         expect(stdout.join('\n')).toContain('AGENT_DEVICE_STATE_DIR=');
-        expect(stderr.join('\n')).toContain('iOS simulators only; macOS apps use agent-device (stim guide macos)');
+        expect(stderr.join('\n')).toContain(
+          'iOS and Android devices only; macOS apps use agent-device (stim guide macos)',
+        );
 
         stdout.length = 0;
         stderr.length = 0;
         await runCli(macosCommand, ['--remote-build', 'local', '--json'], { version: '0.0.0' });
         expect(stdout).toHaveLength(1);
         expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ platform: 'macos', product: 'Sample' });
-        expect(stderr.join('\n')).toContain('iOS simulators only; macOS apps use agent-device (stim guide macos)');
+        expect(stderr.join('\n')).toContain(
+          'iOS and Android devices only; macOS apps use agent-device (stim guide macos)',
+        );
       } finally {
         cwd.mockRestore();
         log.mockRestore();

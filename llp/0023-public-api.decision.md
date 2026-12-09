@@ -112,6 +112,26 @@ to local iOS simulators.
 Maintainer decision: "auto can be default", 2026-12-09
 ([#7232](https://github.com/appandflow/stim/issues/7232)).
 
+`stim argent` is the scoped CLI wrapper for `argent run <tool>`, sitting beside
+`stim agent-device` and backed by `@stim-cli/agent-driver-argent/plan` (kept
+outside `/local` and `/call-log` so the `status` and `net` closures stay small
+and dynamically imported by the command). It selects the workspace's local owned
+iOS simulator, owned Android emulator or leased phone by `--platform` and
+`--slot`, revives an idle-stopped workspace first, refuses with `STIM_BAD_ARG`
+foreign device selectors, linked remote tool-servers (`ARGENT_TOOLS_URL` or
+`link.json`), lifecycle and host-wide tools (`boot-device`,
+`stop-all-simulator-servers`, `stop-metro`, `update-argent`, `list-devices`),
+and any tool outside its explicit allowlist of device-scoped UI, inspection and
+app tools. It resolves project-local `node_modules/.bin/argent` before `PATH`,
+injects `--udid` and `ARGENT_UDID`, passes Argent's stdout and exit code through
+untouched, publishes live presence (including normalized tap and swipe
+gestures), and appends `agent_action`/`agent_failed` records with durations to
+the workspace's `argent-agent.ndjson` log. When `agentDriver` resolves to
+`argent`, local owned iOS and Android launch output prints
+`stim argent describe --platform <ios|android>` (with `--slot` when slotted).
+Maintainer decision: "ok for 2 to", 2026-12-09
+([#7233](https://github.com/appandflow/stim/issues/7233)).
+
 The `project` kind is experimental as well, and it is the one experimental kind
 that loads from outside the package. A project plugin is a directory whose
 `package.json` declares `stimPlugin.kinds.project` and a `stimPlugin.project`

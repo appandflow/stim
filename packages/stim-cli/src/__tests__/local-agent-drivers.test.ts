@@ -264,15 +264,16 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
 
   const localArgent = iosResultArgs(root, { agentDriver: () => 'argent' });
   reportIosResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain('pass udid SIM-UDID-1 on every Argent call (stim guide agent device)');
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform ios');
   expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
-  expect(localArgent.stdout[0]).not.toContain('stim argent');
+
+  const localArgentSlotted = iosResultArgs(root, { slot: 'tablet', agentDriver: () => 'argent' });
+  reportIosResult(localArgentSlotted.args);
+  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform ios --slot tablet');
 
   const localArgentJson = iosResultArgs(root, { json: true, agentDriver: () => 'argent' });
   reportIosResult(localArgentJson.args);
-  expect(localArgentJson.stderr).toEqual([
-    expect.stringContaining('pass udid SIM-UDID-1 on every Argent call (stim guide agent device)'),
-  ]);
+  expect(localArgentJson.stderr).toEqual([expect.stringContaining('stim argent describe --platform ios')]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   for (const launchState of ['unverified', 'bundling'] as const) {
@@ -322,7 +323,7 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
   expect(eas.stdout[0]).not.toContain('Argent');
 });
 
-test('reportAndroidResult keeps stim agent-device with an honest argent note and leaves hosted and EAS untouched', () => {
+test('reportAndroidResult switches local owned emulator hint for argent while leaving hosted and EAS untouched', () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-android-result-home-'));
   vi.stubEnv('STIM_HOME', home);
   onTestFinished(() => {
@@ -331,20 +332,16 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   });
   const localArgent = androidResultArgs({ agentDriver: () => 'argent' });
   reportAndroidResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain(
-    'stim agent-device open com.example.app --platform android --serial emulator-5554',
-  );
-  expect(localArgent.stdout[0]).toContain(
-    'iOS simulators only; use stim agent-device on Android (stim guide agent device)',
-  );
-  expect(localArgent.stdout[0]).not.toContain('stim argent');
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform android');
+  expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
+
+  const localArgentSlotted = androidResultArgs({ slot: 'tablet', agentDriver: () => 'argent' });
+  reportAndroidResult(localArgentSlotted.args);
+  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform android --slot tablet');
 
   const localArgentJson = androidResultArgs({ json: true, agentDriver: () => 'argent' });
   reportAndroidResult(localArgentJson.args);
-  expect(localArgentJson.stderr).toEqual([
-    expect.stringContaining('stim agent-device open com.example.app --platform android --serial emulator-5554'),
-    expect.stringContaining('iOS simulators only; use stim agent-device on Android (stim guide agent device)'),
-  ]);
+  expect(localArgentJson.stderr).toEqual([expect.stringContaining('stim argent describe --platform android')]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   for (const launchState of ['unverified', 'bundling'] as const) {
@@ -380,7 +377,7 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   reportAndroidResult(hosted.args);
   expect(hostedLookup).not.toHaveBeenCalled();
   expect(hosted.stdout[0]).toContain('stim agent-device <command>');
-  expect(hosted.stdout[0]).not.toContain('iOS simulators only');
+  expect(hosted.stdout[0]).not.toContain('stim argent');
 
   const easLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   const eas = androidResultArgs({
@@ -397,5 +394,5 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   reportAndroidResult(eas.args);
   expect(easLookup).not.toHaveBeenCalled();
   expect(eas.stdout[0]).toContain('stim agent-device <command>');
-  expect(eas.stdout[0]).not.toContain('iOS simulators only');
+  expect(eas.stdout[0]).not.toContain('stim argent');
 });

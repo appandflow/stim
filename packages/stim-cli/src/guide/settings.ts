@@ -680,8 +680,9 @@ const PROJECT = `MACOS, TEST, SERVICES, WEB, WORKTREE AND CACHE SETTINGS
                         repo, committed and machine scopes; STIM_AGENT_DRIVER
                         overrides every layer. \`stim status --json\` reports
                         { setting, resolved } on each environment as
-                        agentDriver. Argent applies only to local owned iOS
-                        simulators (\`guide agent device\`); hosted devices keep
+                        agentDriver. Argent applies to local owned iOS
+                        simulators and Android emulators (\`stim argent\`,
+                        \`guide agent device\`); hosted devices keep
                         the host's advertised driver and EAS sessions keep
                         their own agent command.
   updateCheck.disabled  true turns off stim guide's daily check for a newer

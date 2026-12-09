@@ -48,7 +48,7 @@ function projectBinNames(executable: string): string[] {
   return process.platform === 'win32' ? [`${executable}.cmd`, `${executable}.exe`, executable] : [executable];
 }
 
-function hasProjectLocalBin(projectRoot: string, executable: string): boolean {
+function resolveProjectLocalBin(projectRoot: string, executable: string): string | null {
   const names = projectBinNames(executable);
   for (let dir = resolve(projectRoot); ; dir = dirname(dir)) {
     const binDir = join(dir, 'node_modules', '.bin');
@@ -57,17 +57,35 @@ function hasProjectLocalBin(projectRoot: string, executable: string): boolean {
       try {
         if (!statSync(candidate).isFile()) continue;
         accessSync(candidate, process.platform === 'win32' ? constants.R_OK : constants.X_OK);
-        return true;
+        return candidate;
       } catch {}
     }
-    if (dirname(dir) === dir) return false;
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+export function resolveArgentBin(
+  env: NodeJS.ProcessEnv,
+  { projectRoot }: { projectRoot?: string | null } = {},
+): string | null {
+  if (projectRoot) {
+    try {
+      const local = resolveProjectLocalBin(projectRoot, argentLocalDriver.executable);
+      if (local) return local;
+    } catch {}
+  }
+  try {
+    return getExecutor().findExecutable(argentLocalDriver.executable, { env }) ?? null;
+  } catch {
+    return null;
   }
 }
 
 function isProjectLocalArgentInstalled(projectRoot: string): boolean {
   try {
     return (
-      hasProjectLocalBin(projectRoot, argentLocalDriver.executable) || isPackageResolvable(projectRoot, ARGENT_PACKAGE)
+      resolveProjectLocalBin(projectRoot, argentLocalDriver.executable) !== null ||
+      isPackageResolvable(projectRoot, ARGENT_PACKAGE)
     );
   } catch {
     return false;
