@@ -175,6 +175,13 @@ test('pnpm pack ships the CLI without private workspace runtime dependencies', (
       }
     }
     assert.equal(JSON.stringify(shipped).includes('workspace:'), false, 'a workspace: range reached the tarball');
+    const entries = execFileSync('tar', ['-tzf', packed], { encoding: 'utf8' }).split('\n');
+    for (const name of ['stim-host.c', 'helper-service.m', 'Info.plist']) {
+      assert.ok(
+        entries.includes(`package/dist/stim-host/${name}`),
+        `dist/stim-host/${name} is missing from the tarball`,
+      );
+    }
     const helper = join(REPO, 'packages', 'stim-cli', 'native', 'darwin', 'stim-fsevents');
     if (existsSync(helper)) {
       const pin = JSON.parse(

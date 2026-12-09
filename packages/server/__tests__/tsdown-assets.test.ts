@@ -6,7 +6,7 @@ import { copyNativeAssets } from '../tsdown-assets.ts';
 
 test('copies every stim-host source file that stim-host.ts compiles', () => {
   const source = readFileSync(new URL('../src/stim-host.ts', import.meta.url), 'utf8');
-  const referenced = Array.from(source.matchAll(/\bjoin\(sources,\s*['"]([^'"]+)['"]\)/g), (match) => match[1]!);
+  const referenced = Array.from(source.matchAll(/\bjoin\(sources,\s*['"]([^'"]+)['"]\)/g), (match) => match[1] ?? '');
   expect(referenced.length).toBeGreaterThan(0);
   const dist = mkdtempSync(join(tmpdir(), 'stim-native-assets-'));
   try {
