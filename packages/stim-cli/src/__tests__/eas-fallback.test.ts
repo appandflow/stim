@@ -1,4 +1,7 @@
 import { checkEasFallback, parseSimulatorAvailability } from '../engine/eas-fallback.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const NAG = [
   `${String.fromCodePoint(0x2605)} eas-cli@24.12.0 is now available.`,
@@ -58,6 +61,26 @@ const usable = {
   readSession: () => null,
   metroPort: () => 8081,
 };
+
+test.skipIf(process.platform === 'win32')('EAS fallback checks agent-device on the caller PATH', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-eas-agent-device-'));
+  try {
+    const env = { PATH: root, STIM_AGENT_DEVICE_BIN: join(root, 'missing-agent-device') };
+    const check = () =>
+      checkEasFallback({
+        ...usable,
+        root,
+        env,
+        agentDeviceInstalled: undefined,
+        availability: async () => ({ stdout: '{"available":true}' }),
+      });
+    expect(await check()).toMatchObject({ usable: false, code: 'eas-no-agent-device' });
+    writeFileSync(join(root, 'agent-device'), '#!/bin/sh\n', { mode: 0o700 });
+    expect(await check()).toEqual({ usable: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('a run that --remote eas would refuse falls through before asking EAS', async () => {
   const availability = vi.fn<(bin: string) => Promise<{ stdout: string }>>(async () => ({

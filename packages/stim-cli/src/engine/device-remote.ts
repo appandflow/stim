@@ -545,11 +545,11 @@ export async function resolveRemoteContext({
   backend,
   platform = 'ios',
   easBin,
-  env = process.env,
+  operation,
+  env = operation?.env ?? process.env,
   lookupAgentDevice = findAgentDevice,
   readEasCliVersion = readInstalledEasCliVersionAsync,
   checkAuth = checkEasAuth,
-  operation,
   maxDurationMinutes = null,
   deviceType = null,
 }: {
@@ -570,11 +570,17 @@ export async function resolveRemoteContext({
   maxDurationMinutes?: number | null;
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
-  const agentDevice = lookupAgentDevice();
+  let reason: string | undefined;
+  const agentDevice = lookupAgentDevice(env, (failure) => {
+    reason = failure;
+  });
   if (!agentDevice) {
+    const fix = env.STIM_AGENT_DEVICE_BIN?.trim()
+      ? 'Correct or unset `STIM_AGENT_DEVICE_BIN`'
+      : 'Install it (`npm i -g agent-device`)';
     return {
-      failed: 'agent-device is not installed, and it is what drives a remote device.',
-      remedy: `Install it (\`npm i -g agent-device\`), then run \`stim ${platform} --remote ${backend}\` again.`,
+      failed: reason ?? 'agent-device is not installed, and it is what drives a remote device.',
+      remedy: `${fix}, then run \`stim ${platform} --remote ${backend}\` again.`,
     };
   }
 
@@ -1127,7 +1133,7 @@ export async function endRecordedSession({
   ledgerRoot?: string;
   operation?: StimContext;
 }): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
-  const agentDevice = lookupAgentDevice();
+  const agentDevice = lookupAgentDevice(operation.env);
   const record = readRemoteSession(root);
   if (record?.sessionId === sessionId && remoteSessionExpired(record, Date.now())) {
     const ledger = readEasSessionLedger(ledgerRoot);

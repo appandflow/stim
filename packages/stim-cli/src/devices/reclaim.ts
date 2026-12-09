@@ -489,7 +489,7 @@ async function removeWorkspaceOutput(
     if (agentDeviceDaemon(stateDir) === 'none') continue;
     const exec = getExecutor();
     try {
-      const invocation = findAgentDevice();
+      const invocation = findAgentDevice(operation?.env);
       if (!invocation) throw new Error('agent-device is not installed');
       const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
       await runOperationFile(operation, exec, invocation.command, args, {

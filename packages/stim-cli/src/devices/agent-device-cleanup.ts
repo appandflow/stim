@@ -151,7 +151,7 @@ export async function closeOwnedDeviceSessions(
   const exec = getExecutor();
   try {
     operation?.signal.throwIfAborted();
-    const invocation = findAgentDevice();
+    const invocation = findAgentDevice(operation?.env ?? ambientEnv());
     if (!invocation) return;
     const root = workspace === undefined ? undefined : canonical(workspace);
     if (root === null) return;

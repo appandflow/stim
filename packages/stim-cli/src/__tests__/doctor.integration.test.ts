@@ -1630,7 +1630,6 @@ test('doctor finds the configured agent-device for a remote backend when PATH do
   writeFileSync(join(project, 'package.json'), '{}');
   writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote: 'proxy' } }));
   const script = join(testHome, 'agent-device.mjs');
-  vi.stubEnv('STIM_AGENT_DEVICE_BIN', script);
   const executor = getExecutor();
   setExecutor({
     ...executor,
@@ -1641,6 +1640,7 @@ test('doctor finds the configured agent-device for a remote backend when PATH do
       platform: 'ios',
       concurrency: () => ({ maxBuilds: 0, maxDevices: 0 }),
       remoteEnv: {
+        STIM_AGENT_DEVICE_BIN: script,
         AGENT_DEVICE_DAEMON_BASE_URL: 'https://proxy.example/agent-device',
         AGENT_DEVICE_DAEMON_AUTH_TOKEN: 'tok_proxy',
       },
@@ -1653,7 +1653,6 @@ test('doctor finds the configured agent-device for a remote backend when PATH do
     expect((await findings()).map(({ title }) => title)).toContain('This project uses a remote proxy');
   } finally {
     resetExecutor();
-    vi.unstubAllEnvs();
   }
 });
 

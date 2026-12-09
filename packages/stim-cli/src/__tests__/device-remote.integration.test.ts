@@ -139,7 +139,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetExecutor();
-  vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
   rmSync(tmpHome, { recursive: true, force: true });
   delete process.env.STIM_HOME;
@@ -211,13 +210,11 @@ describe('explicit backend selection', () => {
   test('proxy uses the configured agent-device script and never creates an EAS session', async () => {
     const script = join(realpathSync(root), 'agent-device.mjs');
     writeFileSync(script, '');
-    vi.stubEnv('STIM_AGENT_DEVICE_BIN', script);
-    setExecutor({ ...getExecutor(), findExecutable: () => null });
     const resolved = await resolveRemoteContext({
       root,
       backend: 'proxy',
       easBin: '/bin/eas',
-      env,
+      operation: { ...processContext(root), env: { ...env, STIM_AGENT_DEVICE_BIN: script } },
     });
     expect('ctx' in resolved).toBe(true);
     if (!('ctx' in resolved)) return;
@@ -233,6 +230,22 @@ describe('explicit backend selection', () => {
       expect.objectContaining({ file: process.execPath, args: expect.arrayContaining([script, 'connect']) }),
     );
     expect(exec.calls.some((call) => call.file === '/bin/eas')).toBe(false);
+  });
+
+  test('proxy explains an invalid override rather than asking to reinstall agent-device', async () => {
+    const script = join(root, 'missing-agent-device.mjs');
+    setExecutor({ ...getExecutor(), findExecutable: () => null });
+    expect(
+      await resolveRemoteContext({
+        root,
+        backend: 'proxy',
+        easBin: null,
+        env: { ...env, STIM_AGENT_DEVICE_BIN: script },
+      }),
+    ).toEqual({
+      failed: `STIM_AGENT_DEVICE_BIN names ${script}, which is missing, unreadable, or not executable.`,
+      remedy: 'Correct or unset `STIM_AGENT_DEVICE_BIN`, then run `stim ios --remote proxy` again.',
+    });
   });
 
   test.skipIf(process.platform === 'win32')(

@@ -251,9 +251,9 @@ line break to one. Point the variable at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
 Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
 `stim doctor` for a configured remote backend, and session cleanup during
-`stim stop` or workspace removal look on `PATH` first. If not found there,
-they use `STIM_AGENT_DEVICE_BIN` when set. Otherwise they try `~/.local/bin`,
-`/opt/homebrew/bin` and `/usr/local/bin`, in that order.
+`stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set.
+When unset, they try `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
+that order. If those lookups do not find a usable launcher, they try `PATH`.
 
 ## Logs and status
 

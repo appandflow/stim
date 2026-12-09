@@ -1282,7 +1282,7 @@ export async function reactNativeDoctorFindings({
   const agentDeviceOnPath = remoteBackends.length
     ? lookupAgentDevice
       ? lookupAgentDevice()
-      : agentDeviceIsInstalled()
+      : agentDeviceIsInstalled(remoteEnv)
     : false;
   const easCliResolvable = remoteBackends.includes('eas')
     ? lookupEasCli
@@ -1564,9 +1564,9 @@ function checkReadinessMarkers(projectRoot: string): Finding | null {
   };
 }
 
-function agentDeviceIsInstalled(): boolean {
+function agentDeviceIsInstalled(env: NodeJS.ProcessEnv): boolean {
   try {
-    return findAgentDevice() !== null;
+    return findAgentDevice(env) !== null;
   } catch {
     return true;
   }

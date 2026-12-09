@@ -1,4 +1,4 @@
-import { ambientWrite } from '@stim-cli/core';
+import { ambientEnv, ambientWrite } from '@stim-cli/core';
 import { isJsonObject, parseNdjsonLine } from '@stim-cli/core/state';
 import { realpathSync } from 'node:fs';
 import { phaseLine, quotedPath } from '../command-output.ts';
@@ -19,7 +19,7 @@ function report(message: string): void {
 /** Closes each named agent-device connection that uses `remoteConfig`. */
 export function closeAgentConnection(remoteConfig: string, standard: string, explicit?: string): void {
   const exec = getExecutor();
-  const invocation = findAgentDevice();
+  const invocation = findAgentDevice(ambientEnv());
   if (!invocation) return;
   const config = canonical(remoteConfig);
   if (config === null) return;

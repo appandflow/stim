@@ -975,7 +975,7 @@ test('agentDevice.installed follows PATH and the fixed home install after its ca
     const bin = join(tmpHome, '.local', 'bin');
     mkdirSync(bin, { recursive: true });
     vi.stubEnv('HOME', tmpHome);
-    vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
+    vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(bin, 'missing-agent-device'));
     saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-1', platforms: {} } } }));
     const lookup = vi.fn<(name: string) => string | null>();
     setExecutor({ ...getExecutor(), findExecutable: lookup });
@@ -985,13 +985,14 @@ test('agentDevice.installed follows PATH and the fixed home install after its ca
     lookup.mockReturnValue(null);
     vi.setSystemTime(new Date('2031-01-01T00:00:10Z'));
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(true);
-    writeFileSync(join(bin, 'agent-device'), '');
+    vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
+    writeFileSync(join(bin, 'agent-device'), '', { mode: 0o755 });
     vi.setSystemTime(new Date('2031-01-01T00:00:31Z'));
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(true);
     vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(bin, 'missing-agent-device'));
     vi.setSystemTime(new Date('2031-01-01T00:01:02Z'));
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(false);
-    expect(lookup.mock.calls.filter(([name]) => name === 'agent-device')).toHaveLength(3);
+    expect(lookup.mock.calls.filter(([name]) => name === 'agent-device')).toHaveLength(2);
   } finally {
     vi.useRealTimers();
     rmSync(root, { recursive: true, force: true });

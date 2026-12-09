@@ -1321,12 +1321,16 @@ export function getExecutor(): Executor {
   return active;
 }
 
-export function findAgentDevice(): AgentDeviceInvocation | null {
-  const command = getExecutor().findExecutable('agent-device');
-  if (command) return { command, args: [] };
+export function findAgentDevice(
+  env: NodeJS.ProcessEnv = process.env,
+  onFailure?: (reason: string) => void,
+): AgentDeviceInvocation | null {
   try {
-    return resolveAgentDevice(process.env);
-  } catch {
+    return resolveAgentDevice(env);
+  } catch (error) {
+    const command = getExecutor().findExecutable('agent-device', { env });
+    if (command) return { command, args: [] };
+    onFailure?.(error instanceof Error ? error.message : String(error));
     return null;
   }
 }
