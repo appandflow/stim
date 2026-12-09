@@ -5,7 +5,7 @@
 **Systems:** Cleanup, Builds
 **Author:** Janic Duplessis / Claude
 **Date:** 2026-11-12
-**Related:** LLP 0001, LLP 0003
+**Related:** LLP 0001, LLP 0003, LLP 0021
 
 ## A build never refuses for headroom
 
@@ -51,6 +51,13 @@ second cleanup. If still short, it frees only the remaining need. This avoids
 duplicate work without another coalescing registry. It waits for the held pass
 or unit to finish rather than subscribing to its progress or returning early
 when that pass crosses the target.
+
+A stimd that starts under disk pressure runs its first tick about 10 seconds
+after boot (LLP 0021, A detached stimd stays up 15 idle minutes and under disk
+pressure), so a headroom request the starting command sends within that time
+queues before the first ladder pass. A request that arrives later, for example
+after a long prebuild, still waits behind that pass like behind any pass
+already running, and can reach its deadline there.
 
 One 60-second client deadline bounds asynchronous daemon startup/contact, queue
 wait, volume probes and cleanup waits. Expiry or an ordinary error lets the build

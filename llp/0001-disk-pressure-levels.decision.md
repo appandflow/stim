@@ -339,6 +339,9 @@ volume at normal that lost 1 GB, or a command that asks the daemon for a tick
 (the hard floor) runs it at once. The idle and dormant stages still run on every
 tick; a ladder pass runs inside the tick, so a long pass delays the next tick. A
 build's headroom ladder and `stim gc` are not paced.
+In a quiet home where pressure is the only thing holding stimd, a pass that
+freed nothing also moves the tick to the 5-minute cadence (LLP 0021, A detached
+stimd stays up 15 idle minutes and under disk pressure).
 
 Reason: on a Linux worker held at critical by space Stim cannot free, 615 of 657
 ladder passes in a day freed nothing, and the ladder ran about 53% of the wall

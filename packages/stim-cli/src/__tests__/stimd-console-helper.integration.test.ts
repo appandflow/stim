@@ -79,6 +79,8 @@ beforeEach(() => {
   const bin = join(tmp, 'bin');
   for (const dir of [home, root, bin]) mkdirSync(dir);
   vi.stubEnv('STIM_HOME', home);
+  for (const threshold of ['STIM_DISK_MIN_FREE_GB', 'STIM_DISK_CRITICAL_FREE_GB', 'STIM_DISK_HARD_FLOOR_GB'])
+    vi.stubEnv(threshold, '0');
   writeFileSync(join(tmp, 'console.cjs'), CONSOLE);
   writeFileSync(
     join(bin, 'xcrun'),

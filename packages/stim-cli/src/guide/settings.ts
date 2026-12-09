@@ -927,9 +927,12 @@ run waiting to boot, and automatic maintenance.
   on      start, ios, android, web, macos and revive start one stimd per Stim
           home, scoped homes included, on Windows too. It ticks each minute while
           anything runs there or the pressure level is above normal, and
-          every 5 minutes otherwise. It exits two ticks after nothing runs,
-          no maintenance pass runs and no workspace waits for its dormant
-          stage, so the stage fires in a quiet home. A workspace waits until its idle.dormantDays have passed
+          every 5 minutes otherwise or once its last ladder pass in a quiet
+          home freed nothing. Started under disk pressure, it ticks after 10 seconds.
+          It exits once the home has been quiet for 15 minutes: no command,
+          nothing running, disk pressure normal, no maintenance pass and no
+          workspace waiting for its dormant stage, so the stage fires in a
+          quiet home. A workspace waits until its idle.dormantDays have passed
           plus one slow tick, and never while maintenance.keep, idle.minutes
           0, idle.dormantDays 0, a hosted placement, an unreadable state or a
           failing device listing keeps it out, nor with no activity recorded
@@ -990,10 +993,10 @@ ends with daemon_exited "exiting: SIGTERM" shortly after daemon_started. Run
 the command under \`stim ci run --\` there, which holds stimd for the job; see
 guide metro, LINUX RUNNERS THAT REAP BACKGROUND PROCESSES.
 
-Without a running stimd, a command under the hard disk floor runs the pressure
-ladder in its own process, acting in on and only logging in report, never
-taking the command's own workspace. stim gc runs its passes in its own
-process. It is off in CI unless STIM_DAEMON is set.
+Every pressure ladder runs on the home's stimd, one at a time with stim gc
+and a build's headroom: a command under the hard disk floor asks stimd for a
+tick and runs no ladder of its own. The daemon is off in CI unless STIM_DAEMON
+is set.
 A command starts the daemon in the mode it resolves, STIM_DAEMON included; a
 later change to the machine setting can make a running daemon stricter, never
 laxer. The daemon also keeps the starting command's CI and the environment

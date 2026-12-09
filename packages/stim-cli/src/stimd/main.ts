@@ -57,6 +57,7 @@ import {
   type HostedDeviceSession,
   type CrashLoop,
   type DaemonMode,
+  type DaemonPressure,
   type DaemonRecentAction,
   type DaemonSnapshot,
   type GcMarkHealth,
@@ -115,7 +116,8 @@ import {
 } from '../daemon/mode.ts';
 import { ownedHere } from '../daemon/idle.ts';
 import { removeStaleHomeJobs } from '../daemon/launchd-jobs.ts';
-import { measureTick, type TickMeasurement } from '../daemon/measure.ts';
+import { measureDisk, measureTick, type TickMeasurement } from '../daemon/measure.ts';
+import { diskPressure, diskThresholds } from '../daemon/pressure.ts';
 import { inCodexSandbox } from '../diagnostics/sandbox.ts';
 import { listTestWaiting, listWaiting } from '../engine/wait-queue.ts';
 import type { HolderMarkScope } from '../daemon/marks.ts';
@@ -192,7 +194,8 @@ const DEPENDENCY_SCAN_MS = 10 * 60_000;
 const SLOW_TICKS = 5;
 const CLAIM_TRIES = 30;
 const CLAIM_RETRY_MS = 100;
-const EMPTY_TICKS_BEFORE_EXIT = 2;
+const IDLE_EXIT_TICKS = 15;
+const PRESSURE_BOOT_TICK_MS = 10_000;
 const RECENT_ACTIONS = 20;
 const WAKE_GRACE_MS = 2000;
 const RECORD_FORMAT = 1;
@@ -602,8 +605,54 @@ function attachedCleanupError(
   return errors.find(isUnverifiedCleanup) ?? errors.find(Boolean);
 }
 
-function countIdleTicks(idle: boolean, streamsRunning: boolean, previous: number): number {
-  return idle && !streamsRunning ? previous + 1 : 0;
+/**
+ * When the home's idle time started: the first idle tick (`since`, now when there was none) or the last contact after
+ * it; null after a tick that was not idle.
+ */
+function idleSinceAfter(
+  idle: boolean,
+  streamsRunning: boolean,
+  since: number | null,
+  lastContact: number,
+): number | null {
+  return idle && !streamsRunning ? Math.max(since ?? Date.now(), lastContact) : null;
+}
+
+/** Whether a volume stimd measures is under disk pressure now, in a home with a config, where a ladder can run. */
+async function underDiskPressure(): Promise<boolean> {
+  const config = loadConfig();
+  if (!config) return false;
+  return diskPressure(await measureDisk(config), diskThresholds(config).thresholds).level !== 'normal';
+}
+
+/**
+ * The next tick's interval: `tickMs` while something runs or the pressure level is above normal, except when pressure
+ * alone holds a quiet home whose last ladder pass freed nothing; `slowTickMs` otherwise.
+ */
+function tickInterval(
+  held: {
+    alive: string | null;
+    pending: string | null;
+    streams: boolean;
+    pressure: DaemonPressure;
+    ladder: LadderPass | null;
+  },
+  tickMs: number,
+  slowTickMs: number,
+): number {
+  if (held.alive) return tickMs;
+  // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- a spent ladder in a quiet home ticks slowly
+  const spent = !held.pending && !held.streams && held.pressure.disk !== 'normal' && held.ladder?.freed !== true;
+  return held.pressure.level !== 'normal' && !spent ? tickMs : slowTickMs;
+}
+
+/**
+ * What keeps a quiet home's stimd up: its pending work, else disk pressure above normal when a config lets the ladder
+ * run; null when nothing does.
+ */
+function quietHold(pending: string | null, pressure: DaemonPressure, config: Config | null): string | null {
+  if (pending || !config || pressure.disk === 'normal') return pending;
+  return `the disk pressure level is ${pressure.disk}`;
 }
 
 /** Why stimd stays up for the runs that wait on it (`waits` of them) or for the net thread; else what `otherwise` says. */
@@ -709,7 +758,10 @@ interface StimdStartup {
 
 interface RunStimdOptions {
   tickMs?: number;
-  /** The tick interval while nothing runs in the home and the pressure level is normal: 5 minutes. */
+  /**
+   * The tick interval while nothing runs in the home and the pressure level is normal, or pressure alone holds a quiet
+   * home whose last ladder pass freed nothing: 5 minutes.
+   */
   slowTickMs?: number;
   /** How often a detached stimd checks that its `run/` directory still exists: 15 seconds, and it stops after two misses. */
   homeWatchMs?: number;
@@ -828,12 +880,13 @@ async function runCrashHold(
  * One resident stimd per Stim home, which returns false when another holds the home: holds the claim at `run/stimd` exclusively and the daemon claim at `daemon/claim`
  * shared, which a stim-daemon from Stim 1.40 holding it exclusively refuses; serves the CLI socket,
  * whose address it writes to `run/stimd.json`; and ticks every minute while something runs in the home or the pressure
- * level is above normal, every 5 minutes otherwise, and on demand, each tick measuring once, running the activity,
- * dormant and pressure passes and writing `snapshot.json`, then, unless it exits, starting the slow passes on the passes
- * thread unless the last ones still run. A command's contact brings it back to the minute. It exits after two ticks in a
- * row with nothing running, no work pending (`pendingWork`), no slow pass running and no contact, when `daemon.mode`
- * turns off, or when a tick throws, releasing its claims so each supervisor's own idle timer takes over. A tick that
- * cannot verify a child's cleanup does not end it: stimd logs `daemon_cleanup_unverified`, stays up and checks the child
+ * level is above normal, every 5 minutes otherwise or once a quiet home's last ladder pass freed nothing, on demand,
+ * and 10 seconds after it starts under disk pressure unless a tick ran first, each tick measuring once, running the activity, dormant and pressure
+ * passes and writing `snapshot.json`, then, unless it exits, starting the slow passes on the passes thread unless the
+ * last ones still run. A command's contact brings it back to the minute. A detached stimd exits once its ticks have
+ * found for 15 minutes nothing running, no work pending (`pendingWork`), disk pressure at normal, no slow pass running
+ * and no contact, when `daemon.mode` turns off, or when a tick throws, releasing its claims so each supervisor's own
+ * idle timer takes over. A tick that cannot verify a child's cleanup does not end it: stimd logs `daemon_cleanup_unverified`, stays up and checks the child
  * again each tick, and releases the claims that child held once it has stopped. During shutdown it cancels the
  * dependency size scan and waits for its cleanup and for any slow pass already running.
  */
@@ -2474,7 +2527,8 @@ async function runStimdInner(
       previousRunId: previousRun,
     },
   );
-  let emptyTicks = 0;
+  const idleExitMs = lifetime.idleExitMs(tickMs * IDLE_EXIT_TICKS);
+  let idleSince: number | null = null;
   let lastLadder: LadderPass | null = null;
   const diskPacer = createDiskPacer();
   let interval = tickMs;
@@ -2559,6 +2613,15 @@ async function runStimdInner(
   };
   // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
   const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
+  // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- the starting command's request queues before this tick
+  let firstTickRan = false;
+  void underDiskPressure().then(
+    (under) =>
+      under &&
+      effectiveMode() !== 'off' &&
+      setTimeout(() => firstTickRan || requestTick(), PRESSURE_BOOT_TICK_MS).unref(),
+    () => undefined,
+  );
   for (;;) {
     if (!tickRequested && !closing) {
       await new Promise<void>((done) => {
@@ -2579,6 +2642,7 @@ async function runStimdInner(
     hasten = null;
     if (!maintenanceAllowed()) break;
     tickRequested = false;
+    firstTickRan = true;
     cleanups.settle();
     reportUnverified();
     threads.settle();
@@ -2693,7 +2757,11 @@ async function runStimdInner(
             ? 'an engine update check runs'
             : await pendingWork(config, measured, slowTickMs, mode === 'on', operation);
       wentDormant = actions.some((action) => action.kind === 'dormant-stage' && action.outcome === 'done');
-      interval = alive || pressure.level !== 'normal' ? tickMs : slowTickMs;
+      interval = tickInterval(
+        { alive, pending, streams: logsRunning(), pressure, ladder: passes.ladder },
+        tickMs,
+        slowTickMs,
+      );
       lapTail('pendingMs');
       markSegment('tick disk pacer');
       const prediction = await runDiskPacer({
@@ -2709,6 +2777,7 @@ async function runStimdInner(
       passes.pressure = pressure;
       interval = prediction.intervalMs;
       pending = prediction.pending;
+      if (!alive) pending = quietHold(pending, pressure, config);
       lapTail('pacerMs');
       markSegment('tick snapshot');
       logKeptWorkspaces(kept, workspaces, log);
@@ -2777,8 +2846,8 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle = !alive && !pending && !wentDormant && Date.now() - lastContact >= tickMs;
-    emptyTicks = countIdleTicks(idle, logsRunning(), emptyTicks);
+    const idle = !alive && !pending && !wentDormant;
+    idleSince = idleSinceAfter(idle, logsRunning(), idleSince, lastContact);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));
     log(
@@ -2796,14 +2865,14 @@ async function runStimdInner(
       },
     );
     loopDelay.reset();
-    if (emptyTicks >= lifetime.idleTicks(EMPTY_TICKS_BEFORE_EXIT)) {
+    if (idleSince !== null && Date.now() - idleSince >= idleExitMs) {
       await checkEngine();
       // @ref LLP 0012#a-command-does-not-continue-across-a-stimd-restart -- an op admitted during the engine check keeps stimd running
       if (!contactedOrBusy()) {
         shutdown('nothing runs in this Stim home');
         break;
       }
-      emptyTicks = 0;
+      idleSince = null;
     }
     if (maintenanceAllowed()) {
       markSegment('lane start');
