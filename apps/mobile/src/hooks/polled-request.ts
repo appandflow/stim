@@ -30,7 +30,7 @@ export interface PolledRequest<M extends Method> {
 export function usePolledRequest<M extends Method>(
   connection: StimConnection | null,
   method: M,
-  params: Methods[M]['params'],
+  params: Methods[M]['params'] | null,
   { intervalMs, active, onData, onError }: PolledRequestOptions<M>,
 ): PolledRequest<M> {
   const key = `${method}\n${JSON.stringify(params)}`;
@@ -44,10 +44,11 @@ export function usePolledRequest<M extends Method>(
   });
 
   useEffect(() => {
-    if (!connection || !active) return;
+    if (!connection || !active || latest.current.params === null) return;
     let cancelled = false;
     const order = { sent: 0, shown: 0 };
     const ask = () => {
+      if (latest.current.params === null) return;
       order.sent += 1;
       const sequence = order.sent;
       connection.request(method, latest.current.params).then(

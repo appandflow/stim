@@ -76,9 +76,35 @@ export interface HostedDeviceSelectors {
   deviceProfile?: string;
 }
 
-export interface HostedDeviceOfferRequest extends HostedDeviceSelectors {
-  platform: HostedDevicePlatform;
+export interface HostedIosDeviceOfferRequest {
+  platform: 'ios';
+  deviceType?: string;
+  runtime?: string;
+  systemImage?: never;
+  deviceProfile?: never;
 }
+
+export interface HostedAndroidDeviceOfferRequest {
+  platform: 'android';
+  systemImage?: string;
+  deviceProfile?: string;
+  deviceType?: never;
+  runtime?: never;
+}
+
+export interface HostedMacosDeviceOfferRequest {
+  platform: 'macos';
+  deviceType?: never;
+  runtime?: never;
+  systemImage?: never;
+  deviceProfile?: never;
+}
+
+/** Platform-specific device selectors: iOS takes deviceType/runtime, Android takes systemImage/deviceProfile, macOS takes none. */
+export type HostedDeviceOfferRequest =
+  | HostedIosDeviceOfferRequest
+  | HostedAndroidDeviceOfferRequest
+  | HostedMacosDeviceOfferRequest;
 
 export type HostedNativeOffer = {
   resources: {
@@ -123,15 +149,24 @@ export type HostedDeviceOffer = HostedNativeOffer & {
   capacity: { running: number; max: number; available: number | null; local?: number | { unknown: string } };
 };
 
-export interface HostedDeviceRequest extends HostedDeviceOfferRequest {
+export interface HostedDeviceRequestBase {
   workspace: string;
   slot: string;
   attempt: string;
 }
 
+export interface HostedIosDeviceRequest extends HostedDeviceRequestBase, HostedIosDeviceOfferRequest {}
+
+export interface HostedAndroidDeviceRequest extends HostedDeviceRequestBase, HostedAndroidDeviceOfferRequest {}
+
+export interface HostedMacosDeviceRequest extends HostedDeviceRequestBase, HostedMacosDeviceOfferRequest {}
+
+/** A hosted device reservation; selector fields follow the per-platform exclusivity of {@link HostedDeviceOfferRequest}. */
+export type HostedDeviceRequest = HostedIosDeviceRequest | HostedAndroidDeviceRequest | HostedMacosDeviceRequest;
+
 export type HostedDevicePhase = 'preparing' | 'ready' | 'stopping' | 'stopped' | 'unknown';
 
-export interface HostedDeviceSession extends HostedDeviceRequest {
+export interface HostedDeviceSessionFields {
   id: string;
   client: string;
   state: HostedDevicePhase;
@@ -153,6 +188,8 @@ export interface HostedDeviceSession extends HostedDeviceRequest {
   clientMetroPort?: number;
   reverses?: Record<string, number>;
 }
+
+export type HostedDeviceSession = HostedDeviceRequest & HostedDeviceSessionFields;
 
 /**
  * The window after which stim-server stops a hosted session whose client is gone: the machine-scope
@@ -300,13 +337,21 @@ export function parseHostedOfferRequest(value: unknown): HostedDeviceOfferReques
     ).some((key) => value[key] !== undefined)
   )
     return null;
-  return {
-    platform: value.platform as HostedDevicePlatform,
-    ...(typeof value.deviceType === 'string' ? { deviceType: value.deviceType } : {}),
-    ...(typeof value.runtime === 'string' ? { runtime: value.runtime } : {}),
-    ...(typeof value.systemImage === 'string' ? { systemImage: value.systemImage } : {}),
-    ...(typeof value.deviceProfile === 'string' ? { deviceProfile: value.deviceProfile } : {}),
-  };
+  if (value.platform === 'ios') {
+    return {
+      platform: 'ios',
+      ...(typeof value.deviceType === 'string' ? { deviceType: value.deviceType } : {}),
+      ...(typeof value.runtime === 'string' ? { runtime: value.runtime } : {}),
+    };
+  }
+  if (value.platform === 'android') {
+    return {
+      platform: 'android',
+      ...(typeof value.systemImage === 'string' ? { systemImage: value.systemImage } : {}),
+      ...(typeof value.deviceProfile === 'string' ? { deviceProfile: value.deviceProfile } : {}),
+    };
+  }
+  return { platform: 'macos' };
 }
 
 export function parseHostedLocalDeviceCount(value: unknown): number | { unknown: string } | null {
