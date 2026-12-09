@@ -164,10 +164,13 @@ build headroom check can refuse a local native compile (LLP 0006).
 
 The refusal's `Largest uses` list ranks measured paths by size only on volumes
 still below the hard floor. It checks the known Stim state, cache and device
-paths and up to 12 registered project paths, including registered linked
-worktrees. Each size walk has a 10-second timeout. Nested project
-sizes can overlap. The list is diagnostic, not a deletion plan, and is omitted
-when no qualifying path has a measured size (#7117).
+paths and up to 12 project paths. The current checkout gets the first project
+slot if it is on a short volume. Remaining slots come from the registry,
+including linked worktrees. Each size walk stays on its starting filesystem
+and has a 10-second timeout. A registered path on an unresponsive mount can
+delay the refusal. Nested project sizes can overlap. The list is diagnostic,
+not a deletion plan, and is omitted when no qualifying path has a measured
+size (#7117).
 
 Reason: a cold Xcode build can take a disk from 15 GB to 7.3 GB free in three
 minutes, so a critical level of a few GB is reached only after the disk is

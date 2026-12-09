@@ -24,6 +24,7 @@ const SETTING_REMEDY =
 
 // @ref LLP 0001#levels-and-defaults -- the refusal measures known paths only on short volumes
 async function spaceUsers(
+  root: string,
   shortDevices: ReadonlySet<number>,
   env: NodeJS.ProcessEnv = process.env,
   signal?: AbortSignal,
@@ -51,7 +52,7 @@ async function spaceUsers(
     targets.push([label, path]);
   }
   let projects = 0;
-  for (const path of Object.keys(loadConfig()?.projects ?? {})) {
+  for (const path of [root, ...Object.keys(loadConfig()?.projects ?? {})]) {
     if (!isAbsolute(path) || !existsSync(path) || !onShortVolume([path], shortDevices)) continue;
     const canonical = canonicalPath(path);
     if (measured.has(canonical)) continue;
@@ -60,7 +61,9 @@ async function spaceUsers(
     if (++projects === MAX_PROJECT_USAGE_TARGETS) break;
   }
   const sizes = await Promise.all(
-    targets.map(([, path]) => measuredDirectorySizeAsync(path, { timeoutMs: USAGE_TIMEOUT_MS, signal, operation })),
+    targets.map(([, path]) =>
+      measuredDirectorySizeAsync(path, { timeoutMs: USAGE_TIMEOUT_MS, signal, operation, oneFileSystem: true }),
+    ),
   );
   const users = targets.flatMap(([label, path], index) =>
     sizes[index] ? [{ label: `${label} ${path}`, bytes: sizes[index] }] : [],
@@ -128,6 +131,7 @@ export async function diskFloorGate({
   }
   if (!low.length) return { refusal: null };
   const users = await spaceUsers(
+    root,
     new Set(low.flatMap(({ device }) => (device === undefined ? [] : [device]))),
     env,
     signal,

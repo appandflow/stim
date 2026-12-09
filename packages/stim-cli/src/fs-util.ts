@@ -168,8 +168,11 @@ export interface DirectorySize {
   partial?: true;
 }
 
-export async function measuredDirectorySizeAsync(dir: string, options: SizeWalkOptions): Promise<number | null> {
-  const size = await walkSize(dir, ['-sk', dir], options);
+export async function measuredDirectorySizeAsync(
+  dir: string,
+  options: SizeWalkOptions & { oneFileSystem?: boolean },
+): Promise<number | null> {
+  const size = await walkSize(dir, [options.oneFileSystem ? '-skx' : '-sk', dir], options);
   return size && !size.partial ? size.bytes : null;
 }
 

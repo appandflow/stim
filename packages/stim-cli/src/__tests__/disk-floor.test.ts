@@ -42,8 +42,8 @@ afterEach(() => {
   delete process.env.STIM_DISK_HARD_FLOOR_GB;
 });
 
-const gate = (env: NodeJS.ProcessEnv = process.env) =>
-  diskFloorGate({ root: home, note: () => {}, env: { ...env, HOME: home, USERPROFILE: home } });
+const gate = (env: NodeJS.ProcessEnv = process.env, root = home) =>
+  diskFloorGate({ root, note: () => {}, env: { ...env, HOME: home, USERPROFILE: home } });
 
 describe('with a daemon holding the home', () => {
   beforeEach(() => {
@@ -102,7 +102,7 @@ describe('largest uses on the short volume', () => {
       return 0;
     });
 
-    const { refusal } = await gate();
+    const { refusal } = await gate(process.env, worktree);
     expect(refusal?.message).toContain(`Largest uses: project ${project}: 8.0G; project ${worktree}: 6.0G.`);
     expect(size).not.toHaveBeenCalledWith(avd, expect.anything());
   });
@@ -116,21 +116,25 @@ describe('largest uses on the short volume', () => {
     ]);
     const size = vi.spyOn(fsUtil, 'measuredDirectorySizeAsync').mockResolvedValue(GB ** 3);
 
-    const { refusal } = await gate();
+    const { refusal } = await gate(process.env, project);
     expect(refusal?.code).toBe('STIM_LOW_DISK');
     expect(refusal?.message).not.toContain('Largest uses');
     expect(size).not.toHaveBeenCalled();
   });
 
-  test('bounds how many registered projects it measures', async () => {
-    for (let index = 0; index < 13; index++) {
+  test.each(['registered', 'unregistered'])('reserves a slot for the %s current checkout', async (registration) => {
+    for (let index = 0; index < 12; index++) {
       const project = join(home, `app-${index}`);
       mkdirSync(project);
       upsertProject(project, {});
     }
+    const root = join(home, 'app-current');
+    mkdirSync(root);
+    if (registration === 'registered') upsertProject(root, {});
     const size = vi.spyOn(fsUtil, 'measuredDirectorySizeAsync').mockResolvedValue(GB ** 3);
 
-    await gate();
+    const { refusal } = await gate(process.env, root);
+    expect(refusal?.message).toContain(`project ${root}: 1.0G`);
     expect(size.mock.calls.filter(([path]) => path.startsWith(join(home, 'app-')))).toHaveLength(12);
   });
 });
