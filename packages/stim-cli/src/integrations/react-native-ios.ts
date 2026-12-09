@@ -36,6 +36,7 @@ import {
 import { bundlerPin } from '../engine/bundler.ts';
 import { podsAutolinkingChanged, recordPodsAutolinking } from '../engine/deps.ts';
 import { buildsOnlyOnWorker, iosToolchainAsync } from '../engine/toolchain.ts';
+import { workspaceDerivedData } from '../workspace/paths.ts';
 import {
   fingerprintInputsSetting,
   resolveIosProjectDir,
@@ -343,6 +344,7 @@ function reactNativeIosArtifact(
     return installableCachedApp(artifactPath);
   };
   return {
+    outputPath: workspaceDerivedData(root),
     runsProjectNode: true,
     async identity() {
       try {

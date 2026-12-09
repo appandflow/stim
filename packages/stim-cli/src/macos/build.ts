@@ -329,7 +329,12 @@ export async function buildMacosBundle({
         });
         requireLocalBuild(buildMachine);
         if (record) record.builtOn = 'here';
-        const headroom = createBuildHeadroom({ root, platform: 'macos', context });
+        const headroom = createBuildHeadroom({
+          root,
+          outputPath: recipe.outputPath ?? scratch,
+          platform: 'macos',
+          context,
+        });
         await headroom.begin();
         progress.step('compile');
         let bin: Awaited<ReturnType<typeof recipe.compile>>;

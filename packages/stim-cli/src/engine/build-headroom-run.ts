@@ -54,10 +54,12 @@ export interface BuildHeadroom {
  */
 export function createBuildHeadroom({
   root,
+  outputPath = root,
   platform,
   context,
 }: {
   root: string;
+  outputPath?: string;
   platform: BuildLedgerPlatform;
   context: StimContext;
 }): BuildHeadroom {
@@ -68,7 +70,7 @@ export function createBuildHeadroom({
   let short: { estimate: BuildEstimate; requiredMb: number; criticalMb: number } | null = null;
   const projectKey = () => statsProjectKey({ root, commonDir: gitCommonDir(root), repoRoot: repoRoot(root) });
   const space = async (readSignal = signal) => {
-    const volume = (await readVolumeSpaceAsync([root], readSignal))[0] ?? null;
+    const volume = (await readVolumeSpaceAsync([outputPath], readSignal))[0] ?? null;
     readSignal.throwIfAborted();
     return volume;
   };

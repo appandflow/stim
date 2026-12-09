@@ -36,6 +36,16 @@ the beginning of the command.
 
 ## Only the build's own device counts
 
+Stim uses the primary compile output's volume for reclaim, refusal and the
+ledger measurement. Built-in iOS compiles use the workspace's DerivedData,
+SwiftPM uses its scratch directory, and macOS plugin exports use their bundle
+output directory. React Native Android uses the Gradle module's `build/`
+directory in the checkout. Native Gradle and mobile plugin builds without a
+known output path before compile use the checkout. This assumes their primary
+outputs stay on the checkout volume, as with Exact's default Cargo `target/`.
+Shared caches on other volumes are not counted. The checkout remains protected
+from reclaim even when the output is on another volume.
+
 The run uses the high level only, rungs 2 to 8, never rung 9 (LLP 0003). It
 stops once the build's volume, found by its device id, has the target free,
 whether the target is under or over `disk.minFreeGb`. Other volumes and memory
@@ -114,8 +124,8 @@ targets and protected roots.
 The estimate is the median of the project's ten newest positive records for that
 platform in the last 30 days, matched by project key so a new worktree inherits
 its project's history; without history, a default per project type and
-platform. A build's size is the drop in free space on its volume between start
-and end: two volume reads, no directory walk.
+platform. A build's size is the drop in free space on its output volume between
+start and end: two volume reads, no directory walk.
 
 Maintainer decision: "If no build history can we still have a default headroom
 value, maybe per project type", 2026-11-11.

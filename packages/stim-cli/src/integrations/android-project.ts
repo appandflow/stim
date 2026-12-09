@@ -32,6 +32,7 @@ export interface AndroidSourcePreparation {
 }
 
 export interface AndroidArtifactRecipe {
+  outputPath?: string;
   /** The APK carries its builder's JS bundle, so a copy built elsewhere is never installed as-is. */
   embedsJs?: boolean;
   /**

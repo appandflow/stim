@@ -205,24 +205,28 @@ describe('the queued headroom budget of a local compile', () => {
     ).rejects.toBe(reason);
   });
 
-  test('refuses with a remedy when free space after reclaim is well below the project estimate', async () => {
+  test('refuses with a remedy when the output volume is short even if the checkout has room', async () => {
     mkdirSync(buildLedgerDir());
     writeFileSync(
       buildLedgerFile(),
       `${JSON.stringify(record({ gb: 10, projectKey: realpathSync(home), platform: 'macos', ts: Date.now() }))}\n`,
     );
+    const outputPath = join(home, 'build');
     const output = vi.fn<(stream: string, text: string) => void>();
-    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
-    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
-      .mockResolvedValueOnce(space(1024))
-      .mockResolvedValueOnce(space(4096));
+    const reclaim = vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockImplementation(async ([path]) =>
+      path === outputPath ? [{ volume: '/output', freeMb: 4096, device: 8 }] : space(60 * 1024),
+    );
     await expect(
-      createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } }).begin(),
+      createBuildHeadroom({ root: home, outputPath, platform: 'macos', context: { ...context(home), output } }).begin(),
     ).rejects.toMatchObject({
       code: 'STIM_BUILD_HEADROOM',
-      message: expect.stringContaining('10 GB (the median of recent builds of this project) and only 4 GB is free'),
+      message: expect.stringContaining(
+        '10 GB (the median of recent builds of this project) and only 4 GB is free on /output',
+      ),
       remedy: expect.stringContaining('`stim gc --dry-run`'),
     });
+    expect(reclaim.mock.calls[0]?.[0].headroom).toMatchObject({ device: 8, protectedRoot: home });
     expect(output).not.toHaveBeenCalled();
   });
 
@@ -230,15 +234,26 @@ describe('the queued headroom budget of a local compile', () => {
     { freeMb: 1228.8, warns: true },
     { freeMb: 30 * 1024, warns: false },
   ])('the build starts at $freeMb MB after reclaim, with warning: $warns', async ({ freeMb, warns }) => {
+    const outputPath = join(home, 'build');
     const output = vi.fn<(stream: string, text: string) => void>();
     vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
     vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
       .mockResolvedValueOnce(space(100))
       .mockResolvedValueOnce(space(freeMb))
       .mockResolvedValueOnce(space(freeMb - 50));
-    const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
+    const build = createBuildHeadroom({
+      root: home,
+      outputPath,
+      platform: 'macos',
+      context: { ...context(home), output },
+    });
     await build.begin();
     await build.finish();
+    expect(vi.mocked(volumeBudget.readVolumeSpaceAsync).mock.calls.map(([paths]) => paths)).toEqual([
+      [outputPath],
+      [outputPath],
+      [outputPath],
+    ]);
     expect(takeBuildBytes(home, 'macos')).toBe(50 * 1024 ** 2);
     const warning = expect.stringContaining('building anyway');
     expect(output.mock.calls).toEqual(warns ? [['stderr', warning]] : []);
