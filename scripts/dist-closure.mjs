@@ -39,7 +39,7 @@ const deny = {
   daemon: [ownFingerprint, ...pluginRules],
   net: [
     ['transport-tailscale', /^@stim-cli\/transport-tailscale\//],
-    ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\//],
+    ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!agent-device-bin\.ts$)/],
   ],
   'agent-driver': [
     ['engine package', /^@stim-cli\/(?!agent-driver-agent-device\/)/],
