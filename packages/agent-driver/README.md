@@ -82,29 +82,40 @@ resolves to `{ unavailable }` with a one-line reason.
 A `LocalAgentDriver` describes a tool an agent runs on this machine. Stim
 bundles the first-party ones, `agentDeviceLocalDriver` from
 `@stim-cli/agent-driver-agent-device/local` and `argentLocalDriver` from
-`@stim-cli/agent-driver-argent`, and reads them in process; a local driver
-starts nothing.
+`@stim-cli/agent-driver-argent/local`, and reads them in process; a local
+driver starts nothing. Stim reads it for `stim status` and device activity, so
+its module imports nothing at run time.
 
 ```js
 export const myToolLocalDriver = {
   id: 'my-tool',
   executable: 'my-tool',
   automationTools: [{ tool: 'my-tool', platforms: ['ios'], host: /my-tool/ }],
-  doctorFinding({ env, home, installed, packageResolvable }) {
-    return null;
-  },
-  createActionReader({ targets, sinceTs, env, home }) {
-    return async (selection) => [];
-  },
 };
 ```
 
 `stim status` reports the driver as installed when `executable` resolves.
 `automationTools` are checked in order, before Stim's other tools, and the
 first entry whose matcher fits a host process, an on-device process or a
-DevTools client names `activity.driver.tool`. `doctorFinding` is optional and
-returns a note about the driver's setup or null; `installed` looks the
-executable up only when called. `createActionReader` is optional and returns an
+DevTools client names `activity.driver.tool`.
+
+A driver's hooks live in their own modules, which Stim loads only for the
+command that runs them:
+
+```js
+// my-tool/doctor
+export const myToolDoctorFinding = ({ env, home, localIosSimulator, installed, packageResolvable }) => null;
+
+// my-tool/actions
+export const createMyToolActionReader =
+  ({ targets, sinceTs, env, home }) =>
+  async (selection) => [];
+```
+
+A `LocalAgentDoctorCheck` returns a `stim doctor` note about the driver's
+setup, or null. Stim runs every driver's check; `localIosSimulator` says
+whether the run covers an iOS simulator on this Mac, and `installed` looks the
+executable up only when called. A `LocalAgentActionReaderFactory` returns an
 incremental reader of the actions the tool's own log records for `targets`,
 which `stim logs --source agent` merges with the session records Stim reads
 itself.

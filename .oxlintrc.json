@@ -200,10 +200,12 @@
         "stim/static-imports": [
           "error",
           {
-            "modules": ["@stim-cli/agent-driver-agent-device"],
+            "modules": ["@stim-cli/agent-driver-agent-device", "@stim-cli/agent-driver-argent"],
             "allow": [
               "@stim-cli/agent-driver-agent-device/agent-device-bin",
-              "@stim-cli/agent-driver-agent-device/local"
+              "@stim-cli/agent-driver-agent-device/local",
+              "@stim-cli/agent-driver-argent/local",
+              "@stim-cli/agent-driver-argent/call-log"
             ]
           }
         ]

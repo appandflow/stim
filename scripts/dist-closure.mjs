@@ -18,6 +18,7 @@ const shared = [
   ['offload/', /^stim\/src\/offload\//],
   ['device-host/', /^stim\/src\/device-host\//],
   ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!(?:agent-device-bin|local)\.ts$)/],
+  ['agent-driver-argent', /^@stim-cli\/agent-driver-argent\/(?!(?:local|call-log)\.ts$)/],
   ...pluginRules,
 ];
 const fingerprint = ['@expo/fingerprint', /^@expo\/fingerprint(\/|$)/];
@@ -40,6 +41,7 @@ const deny = {
   net: [
     ['transport-tailscale', /^@stim-cli\/transport-tailscale\//],
     ['agent-driver-agent-device', /^@stim-cli\/agent-driver-agent-device\/(?!(?:agent-device-bin|local)\.ts$)/],
+    ['agent-driver-argent', /^@stim-cli\/agent-driver-argent\/(?!(?:local|call-log)\.ts$)/],
   ],
   'agent-driver': [
     ['engine package', /^@stim-cli\/(?!agent-driver-agent-device\/)/],

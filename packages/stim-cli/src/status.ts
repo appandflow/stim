@@ -28,7 +28,7 @@ import type {
 import { workspaceAgentDeviceDir } from './workspace/paths.ts';
 import { findAgentDevice, getExecutor } from './exec.ts';
 import { agentDeviceLocalDriver } from '@stim-cli/agent-driver-agent-device/local';
-import { argentLocalDriver } from '@stim-cli/agent-driver-argent';
+import { argentLocalDriver } from '@stim-cli/agent-driver-argent/local';
 import { ACTIVITY_RECENCY_BASES, loadState } from '@stim-cli/core/state';
 
 export type {

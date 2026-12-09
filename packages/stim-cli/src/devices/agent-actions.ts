@@ -11,12 +11,16 @@ import {
   type NdjsonRecord,
   type ProjectRecord,
 } from '@stim-cli/core/state';
+import type { LocalAgentActionReader, LocalAgentActionReaderFactory } from '@stim-cli/agent-driver';
 import { inspectProcessStart, type ProcessStart } from '../process-identity.ts';
 import { projectDeviceSlots } from './device-slots.ts';
 import { agentDeviceLiveness, readAgentDeviceRecordsAsync } from './activity.ts';
-import { LOCAL_AGENT_DRIVERS } from './local-agent-drivers.ts';
 
 export type { AgentTarget } from '@stim-cli/core/state';
+
+const LOCAL_AGENT_ACTION_READERS: readonly (() => Promise<LocalAgentActionReaderFactory>)[] = [
+  async () => (await import('@stim-cli/agent-driver-argent/actions')).createArgentActionReader,
+];
 
 export function workspaceAgentTargets(
   project: ProjectRecord | null | undefined,
@@ -73,9 +77,7 @@ export function createAsyncAgentActionReader(
     },
     signal,
   );
-  const driverReaders = LOCAL_AGENT_DRIVERS.flatMap(
-    (driver) => driver.createActionReader?.({ targets, sinceTs, env, home }) ?? [],
-  );
+  let driverReaders: Promise<LocalAgentActionReader[]> | undefined;
   return async (selection) => {
     signal?.throwIfAborted();
     const roots = await agentDeviceStateDirsAsync(home, env);
@@ -106,8 +108,11 @@ export function createAsyncAgentActionReader(
       }
     }
     signal?.throwIfAborted();
+    driverReaders ??= Promise.all(
+      LOCAL_AGENT_ACTION_READERS.map(async (load) => (await load())({ targets, sinceTs, env, home })),
+    );
     const logged: NdjsonRecord[] = [];
-    for (const readDriver of driverReaders) logged.push(...(await readDriver(selection)));
+    for (const readDriver of await driverReaders) for (const record of await readDriver(selection)) logged.push(record);
     signal?.throwIfAborted();
     const records = await read(selection);
     return logged.length ? [...records, ...logged].toSorted((a, b) => Number(a.ts) - Number(b.ts)) : records;

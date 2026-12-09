@@ -64,6 +64,9 @@ import { readHostMemoryPressureAsync, hostMemoryPressureAdvice, type HostMemoryP
 import { listBuildSlots } from '../engine/build-slots.ts';
 import { parkedMaxSetting, POOL_SETTING_REMEDY } from '../devices/sim-pool.ts';
 import { LOCAL_AGENT_DRIVERS } from '../devices/local-agent-drivers.ts';
+import type { LocalAgentDoctorCheck } from '@stim-cli/agent-driver';
+import { agentDeviceLocalDriver } from '@stim-cli/agent-driver-agent-device/local';
+import { argentLocalDriver } from '@stim-cli/agent-driver-argent/local';
 import { COMPILATION_CACHE_MIN_XCODE } from '../engine/xcode.ts';
 import { androidHome, hostSystemImageArch, listInstalledSystemImages } from '../devices/android.ts';
 import {
@@ -1182,13 +1185,12 @@ export async function runDoctor(
         )
       : null,
     simslimFinding,
-    ...(localIos && localSimulatorPossible(remoteIosSetting(projectSettings))
-      ? localAgentFindings(
-          projectRoot,
-          { argent: lookupArgent },
-          options.operation?.env ?? options.remoteEnv ?? process.env,
-        )
-      : []),
+    ...(await localAgentFindings(
+      projectRoot,
+      { [agentDeviceLocalDriver.id]: options.lookupAgentDevice ?? null, [argentLocalDriver.id]: lookupArgent },
+      options.operation?.env ?? options.remoteEnv ?? process.env,
+      localIos && localSimulatorPossible(remoteIosSetting(projectSettings)),
+    )),
     localIos && deviceWorkflowPlausible(readWorkspaceState(projectRoot), projectSettings)
       ? checkDeviceSigning(await lookupSigningIdentities())
       : null,
@@ -1581,17 +1583,25 @@ function executableOnPath(name: string): boolean {
   }
 }
 
-function localAgentFindings(
+async function localAgentFindings(
   projectRoot: string,
   lookups: Readonly<Record<string, (() => boolean) | null>>,
   env: NodeJS.ProcessEnv,
-): Finding[] {
+  localIosSimulator: boolean,
+): Promise<Finding[]> {
+  const checks: Readonly<Record<string, LocalAgentDoctorCheck>> = {
+    [argentLocalDriver.id]: (await import('@stim-cli/agent-driver-argent/doctor')).argentDoctorFinding,
+  };
+  const installedDefaults: Readonly<Record<string, () => boolean>> = {
+    [agentDeviceLocalDriver.id]: () => agentDeviceIsInstalled(env),
+  };
   const home = env.HOME || homedir();
   return LOCAL_AGENT_DRIVERS.flatMap((driver) => {
-    const found = driver.doctorFinding?.({
+    const found = checks[driver.id]?.({
       env,
       home,
-      installed: lookups[driver.id] ?? (() => executableOnPath(driver.executable)),
+      localIosSimulator,
+      installed: lookups[driver.id] ?? installedDefaults[driver.id] ?? (() => executableOnPath(driver.executable)),
       packageResolvable: (name) => isPackageResolvable(projectRoot, name),
     });
     return found ? [found] : [];

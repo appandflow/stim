@@ -32,6 +32,8 @@ export interface LocalAgentFinding {
 export interface LocalAgentDoctorInput {
   env: NodeJS.ProcessEnv;
   home: string;
+  /** Whether this run of `stim doctor` covers an iOS simulator on this Mac. */
+  localIosSimulator: boolean;
   /** Whether the driver's executable is installed on this machine; Stim looks it up only when called. */
   installed(): boolean;
   /** Whether the project resolves the npm package `name`. */
@@ -49,8 +51,9 @@ export interface LocalAgentActionReaderOptions {
 export type LocalAgentActionReader = (selection?: AgentRecordSelection) => Promise<NdjsonRecord[]>;
 
 /**
- * A tool a coding agent drives this machine's simulators, emulators or browser with. Stim's `status`, `doctor` and
- * `logs --source agent` read it in process; a local driver starts nothing and owns no process.
+ * A tool a coding agent drives this machine's simulators, emulators or browser with. Stim's `status` and device
+ * activity read it in process, so its module imports nothing at run time; a local driver starts nothing and owns no
+ * process.
  */
 export interface LocalAgentDriver {
   readonly id: string;
@@ -58,8 +61,10 @@ export interface LocalAgentDriver {
   readonly executable: string;
   /** Checked in order, before Stim's other automation tools. */
   readonly automationTools: readonly AutomationTool[];
-  /** A finding about the driver's setup, or null when there is nothing to report. */
-  doctorFinding?(input: LocalAgentDoctorInput): LocalAgentFinding | null;
-  /** Reads the agent actions the driver's own log records for `targets`. */
-  createActionReader?(options: LocalAgentActionReaderOptions): LocalAgentActionReader;
 }
+
+/** A local driver's setup check, which only `stim doctor` loads; null when there is nothing to report. */
+export type LocalAgentDoctorCheck = (input: LocalAgentDoctorInput) => LocalAgentFinding | null;
+
+/** Creates a reader of the agent actions a local driver's own log records, which only `stim logs` loads. */
+export type LocalAgentActionReaderFactory = (options: LocalAgentActionReaderOptions) => LocalAgentActionReader;

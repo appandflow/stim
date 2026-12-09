@@ -2,7 +2,7 @@ import { readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
-import { argentCallLogPath } from '@stim-cli/agent-driver-argent';
+import { argentCallLogPath } from '@stim-cli/agent-driver-argent/call-log';
 import { agentDeviceStateDirsIn, type NdjsonRecord } from '@stim-cli/core/state';
 import { envDir } from './activity.ts';
 
