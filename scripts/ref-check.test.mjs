@@ -132,6 +132,35 @@ test('reports duplicate document numbers and invalid metadata', () => {
   expect(result.stdout).toContain("filename type '.explainer.md' != **Type:** Decision");
 });
 
+test('reports LLP documents missing from the 0000 explainer index', () => {
+  const explainer = [
+    '# LLP 0000',
+    '**Type:** Explainer',
+    '**Status:** Active',
+    '**Systems:** Repo',
+    '**Author:** Stim',
+    '**Date:** 2026-11-12',
+    '',
+    '## Documents',
+    '',
+    '- [LLP 0001](./0001-workspace.decision.md) covers workspace.',
+  ].join('\n');
+  write('llp/0000-stim-decisions.explainer.md', explainer);
+  write('llp/0002-extra.decision.md', doc.replace('LLP 0001', 'LLP 0002'));
+  const result = check();
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain(
+    'llp/0000-stim-decisions.explainer.md: index is missing LLP 0002 (llp/0002-extra.decision.md)',
+  );
+  expect(result.stdout).not.toContain('LLP 0001');
+
+  write(
+    'llp/0000-stim-decisions.explainer.md',
+    [explainer, '- [LLP 0002](./0002-extra.decision.md) covers extra.'].join('\n'),
+  );
+  expect(check()).toMatchObject({ status: 0, stdout: expect.stringContaining('ref-check: ok') });
+});
+
 test('checks Planned marker syntax without looking up the issue number during lint', () => {
   const path = 'llp/0001-workspace.decision.md';
   write(

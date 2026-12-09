@@ -206,6 +206,7 @@ function check(root) {
   const planned = [];
   const info = [];
   const files = [];
+  let explainer;
   const listed = entries(root);
   const nested = new Set();
   for (const path of listed) {
@@ -228,6 +229,7 @@ function check(root) {
     const [, number, type] = doc;
     if (docs.has(number)) errors.push(`${path}: duplicate LLP number ${number} (also ${docs.get(number).path})`);
     else docs.set(number, { path, sections: headings(text) });
+    if (parts.length === 1 && number === '0000' && type === 'explainer' && !explainer) explainer = { path, text };
     if (type === 'decision') {
       for (const [bodyLine, line] of markdownBodyLines(text)) {
         if (!bodyLine.startsWith('Planned:')) continue;
@@ -246,6 +248,20 @@ function check(root) {
     const docType = fields.get('Type');
     if (docType && docType.split(/\s+/)[0].toLowerCase() !== type)
       errors.push(`${path}: filename type '.${type}.md' != **Type:** ${docType}`);
+  }
+
+  if (explainer) {
+    const linked = new Set(
+      markdownBodyLines(explainer.text).flatMap(([line]) =>
+        [...line.matchAll(/\]\(\s*<?(\.\/[^)\s>]+)>?(?:\s[^)]*)?\)/g)].map((match) => match[1]),
+      ),
+    );
+    for (const [number, doc] of docs) {
+      if (number === '0000') continue;
+      if (!linked.has(`./${doc.path.split('/').pop()}`)) {
+        errors.push(`${explainer.path}: index is missing LLP ${number} (${doc.path})`);
+      }
+    }
   }
 
   let count = 0;
