@@ -802,7 +802,7 @@ describe('teardown', () => {
       const mocked = exec.runFileAsync.bind(exec);
       const projects: boolean[] = [];
       exec.runFileAsync = (file, args, opts) => {
-        const cwd = (opts as { cwd?: string }).cwd;
+        const cwd = opts?.cwd;
         projects.push(cwd !== undefined && existsSync(join(cwd, 'package.json')));
         return mocked(file, args, opts);
       };
@@ -819,8 +819,10 @@ describe('teardown', () => {
       const cwds = new Set(exec.calls.map((call) => call.cwd));
       expect(cwds.size).toBe(1);
       const [cwd] = cwds;
-      if (present) expect(cwd).toBe(root);
-      else expect(cwd !== root && !existsSync(cwd!)).toBe(true);
+      expect({ root: cwd === root, exists: cwd !== undefined && existsSync(cwd) }).toEqual({
+        root: present,
+        exists: present,
+      });
     },
   );
 

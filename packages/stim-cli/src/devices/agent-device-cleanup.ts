@@ -86,7 +86,7 @@ function canonical(path: string): string | null {
   try {
     return realpathSync(path);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = error instanceof Error && 'code' in error ? error.code : null;
     if (!isAbsolute(path) || (code !== 'ENOENT' && code !== 'ENOTDIR') || dirname(path) === path) return null;
     const parent = canonical(dirname(path));
     return parent === null ? null : join(parent, basename(path));
