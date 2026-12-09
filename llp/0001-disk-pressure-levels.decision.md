@@ -228,7 +228,7 @@ Each level includes the ones below it.
 - high: the pressure ladder, rungs 0 to 6; every Cargo `target/` on the
   volume loses its stale profiles and `incremental/` data (LLP 0005).
 - critical: shorter idle times, device recordings and archives, other tools'
-  caches (LLP 0003), then large dependency trees in dormant linked worktrees.
+  caches (LLP 0003), then large dependency trees in idle linked worktrees.
 
 High never takes `node_modules` or Pods. No rung takes the main checkout's
 dependencies or removes a whole worktree.
@@ -408,16 +408,21 @@ ladder's pacing wait
 
 ## Only critical takes linked worktree dependencies
 
-Rung 10 takes only `node_modules` and `ios/Pods` in linked worktrees dormant
-for `idle.dormantDays`. It requires a current dependency mark with no keep
-reason and rechecks worktree identity, idle evidence, in-use protections and
-regenerability. Both the Git worktree root and every registered workspace
-inside it must be dormant, including when warm recorded the root but only
-a nested app is registered. Merely reading files in an editor is not activity. High never
-takes dependencies, no rung takes the main checkout's dependencies or removes
-a whole worktree, and the ordinary dormant and worktree removal rules stay
-unchanged, including `idle.sourceDormantDays` for the main checkout. Rung 8
-still holds only device recordings and archived history.
+Rung 10 takes `node_modules` and `ios/Pods` in linked worktrees dormant for
+`idle.dormantDays` first, then those in linked worktrees idle for the pressure
+idle threshold (`PRESSURE_IDLE_MS`, 2 minutes) but not yet dormant, largest
+private size first in each tier. When `idle.dormantDays` is 0 (the dormant
+stage is disabled), rung 10 returns early and deletes no dependencies at all.
+It requires a current dependency mark with no keep reason and rechecks
+worktree identity, idle evidence at the tier's threshold, in-use protections
+and regenerability. Both the Git worktree root and every registered workspace
+inside it must be idle by the full evidence, including when warm recorded the
+root but only a nested app is registered. Merely reading files in an editor is
+not activity. High never takes dependencies, no rung takes the main checkout's
+dependencies or removes a whole worktree, and the ordinary dormant and
+worktree removal rules stay unchanged, including `idle.sourceDormantDays` for
+the main checkout. Rung 8 still holds only device recordings and archived
+history.
 
 The rung runs last to avoid reinstalling dependencies if earlier cleanup is
 enough. It checks each candidate's volume again and stops when no volume is
@@ -455,6 +460,8 @@ worktrees of one Expo app whose cloned dependencies freed nothing in ordinary
 dormant cleanup.
 
 Maintainer decision: "I think we should still delete them at critical if bigger than min size, agrree with rec", 2026-12-08, on [#7189](https://github.com/appandflow/stim/issues/7189), choosing to delete `node_modules` and Pods of dormant linked worktrees above a minimum size at critical only.
+
+Maintainer decision: "yes", 2026-12-09, choosing that critical pressure takes dependencies from idle, not yet dormant, linked worktrees (#7222).
 
 Chosen by the implementer of #6962, not the maintainer: the remaining rungs
 keep their numbers, and 5 and 7 are not reused.

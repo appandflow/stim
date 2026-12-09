@@ -1288,7 +1288,7 @@ export function findAgentDevice(
     return resolveAgentDevice(env);
   } catch (error) {
     const command = getExecutor().findExecutable('agent-device', { env });
-    if (command) return { command, args: [] };
+    if (command) return { command, args: [], source: 'path' };
     onFailure?.(error instanceof Error ? error.message : String(error));
     return null;
   }

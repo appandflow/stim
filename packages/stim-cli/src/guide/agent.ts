@@ -324,8 +324,9 @@ config that is not this workspace's, and boot and shutdown: Stim owns the
 device lifecycle. Its output and exit code are agent-device's, so --json stays
 parseable. Take snapshots with --json so viewers can outline the element each
 press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
-apps (guide macos). --platform web drives the stim web page (guide web). It never looks on PATH: for a project-local agent-device,
-set STIM_AGENT_DEVICE_BIN to its absolute node_modules/.bin path. Without stim
+apps (guide macos). --platform web drives the stim web page (guide web). For a
+project-local agent-device, set STIM_AGENT_DEVICE_BIN to its absolute
+node_modules/.bin path; if missing, the usual folders, not PATH, are used. Without stim
 agent-device, set AGENT_DEVICE_STATE_DIR from
 agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
 set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.

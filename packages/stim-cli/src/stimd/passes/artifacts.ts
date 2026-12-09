@@ -613,7 +613,7 @@ export async function clearArtifact(
     listing?: () => Promise<RunningProcesses | null>;
     operation?: StimContext;
   },
-): Promise<{ status: 'done' | 'kept'; bytes: number; detail: string }> {
+): Promise<{ status: 'done' | 'kept'; bytes: number; detail: string; restorable?: boolean }> {
   const { operation } = options;
   forgetGitReads(operation);
   const signal = operation?.signal ?? new AbortController().signal;
@@ -712,7 +712,7 @@ export async function clearArtifact(
   };
   const kept = await hold(claimKeys);
   if (kept) return { status: 'kept', bytes: 0, detail: kept };
-  if (critical) return { status: 'done', bytes, detail: candidate.path };
+  if (critical) return { status: 'done', bytes, detail: candidate.path, restorable: unrestorable === null };
   const freed = Math.max(0, lowestFree(measureDisk()) - before);
   return {
     status: 'done',

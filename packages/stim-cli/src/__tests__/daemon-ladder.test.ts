@@ -3662,11 +3662,17 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...args], { cwd: main });
   }
 
-  function tree(name: string, bytes: number, dir = 'node_modules', privateBytes: number | null = bytes) {
+  function tree(
+    name: string,
+    bytes: number,
+    dir = 'node_modules',
+    privateBytes: number | null = bytes,
+    idleMs = 2 * DAY_MS,
+  ) {
     const root = join(projects, name);
     if (!existsSync(root)) git('worktree', 'add', '-q', '-b', name, root);
     upsertProject(root, { metroPort: null });
-    recordWorkspaceUse(root, new Date(Date.now() - 2 * DAY_MS));
+    recordWorkspaceUse(root, new Date(Date.now() - idleMs));
     const path = join(root, dir);
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, 'installed'), 'fixture dependency');
@@ -3750,11 +3756,173 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
   });
 
   test('high pressure never takes marked dependencies', async () => {
-    const modules = tree('old', 2 * GIB);
+    const dormant = tree('old', 2 * GIB);
+    const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     await mark();
 
     expect((await run('high')).actions).toEqual([]);
-    expect(existsSync(modules)).toBe(true);
+    expect(existsSync(dormant)).toBe(true);
+    expect(existsSync(idle)).toBe(true);
+  });
+
+  test('takes dormant trees first then idle non-dormant ones, each largest first, listing each once on dry run', async () => {
+    const dormantSmall = tree('dormant-small', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const dormantLarge = tree('dormant-large', 3 * GIB, 'node_modules', 3 * GIB, 2 * DAY_MS);
+    const idleSmall = tree('idle-small', 2.5 * GIB, 'node_modules', 2.5 * GIB, 5 * MINUTE_MS);
+    const idleLarge = tree('idle-large', 4 * GIB, 'node_modules', 4 * GIB, 5 * MINUTE_MS);
+    await mark();
+
+    const collect = vi.spyOn(artifactPasses, 'collectArtifactsAsync');
+    const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(dry.actions).toEqual([
+      expect.objectContaining({ rung: 10, target: dormantLarge, outcome: 'would', bytes: 3 * GIB }),
+      expect.objectContaining({ rung: 10, target: dormantSmall, outcome: 'would', bytes: 2 * GIB }),
+      expect.objectContaining({ rung: 10, target: idleLarge, outcome: 'would', bytes: 4 * GIB }),
+      expect.objectContaining({ rung: 10, target: idleSmall, outcome: 'would', bytes: 2.5 * GIB }),
+    ]);
+
+    log.mockClear();
+    collect.mockClear();
+    const { actions } = await run('critical');
+    expect(collect).toHaveBeenCalledTimes(1);
+    expect(actions).toEqual([
+      expect.objectContaining({
+        rung: 10,
+        target: dormantLarge,
+        outcome: 'done',
+        restore: 'the project install (network)',
+      }),
+      expect.objectContaining({
+        rung: 10,
+        target: dormantSmall,
+        outcome: 'done',
+        restore: 'the project install (network)',
+      }),
+      expect.objectContaining({
+        rung: 10,
+        target: idleLarge,
+        outcome: 'done',
+        restore: 'the project install (network)',
+      }),
+      expect.objectContaining({
+        rung: 10,
+        target: idleSmall,
+        outcome: 'done',
+        restore: 'the project install (network)',
+      }),
+    ]);
+    expect(
+      log.mock.calls
+        .filter(([, event]) => event === 'pressure_action')
+        .map(([, , , fields]) => [fields?.target, fields?.reason]),
+    ).toEqual([
+      [dormantLarge, expect.stringContaining('dormant for idle.dormantDays; 3.0G private')],
+      [dormantSmall, expect.stringContaining('dormant for idle.dormantDays; 2.0G private')],
+      [idleLarge, expect.stringContaining('idle 5 minutes, not yet dormant; 4.0G private')],
+      [idleSmall, expect.stringContaining('idle 5 minutes, not yet dormant; 2.5G private')],
+    ]);
+    expect([dormantLarge, dormantSmall, idleLarge, idleSmall].some(existsSync)).toBe(false);
+  });
+
+  test('stops before the idle non-dormant tier once dormant deletions clear critical pressure', async () => {
+    const dormant = tree('dormant', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const idle = tree('idle', 4 * GIB, 'node_modules', 4 * GIB, 5 * MINUTE_MS);
+    await mark();
+    vi.mocked(daemonMeasure.measureDisk).mockImplementation(async () => [
+      { volume: '/', device: statSync(projects).dev, freeMb: existsSync(dormant) ? 1024 : 25 * 1024 },
+    ]);
+
+    const { actions } = await run('critical');
+
+    expect(actions).toEqual([expect.objectContaining({ rung: 10, target: dormant, outcome: 'done' })]);
+    expect(existsSync(dormant)).toBe(false);
+    expect(existsSync(idle)).toBe(true);
+  });
+
+  test('when the claim recheck keeps a dormant tree, it is not retried and an idle tree is still taken', async () => {
+    const dormant = tree('dormant', 3 * GIB, 'node_modules', 3 * GIB, 2 * DAY_MS);
+    const dormantRoot = join(projects, 'dormant');
+    const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    await mark();
+    const device = statSync(projects).dev;
+    const real = diskBudget.readVolumeSpaceAsync;
+    const clear = vi.spyOn(artifactPasses, 'clearArtifact');
+    let liveClaims = 0;
+    vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal) => {
+      if (paths[0] === dormant) {
+        liveClaims = readClaimSet(workspaceNativeRunClaim(dormantRoot)).live.length;
+        recordWorkspaceUse(dormantRoot, new Date(Date.now() - 5 * MINUTE_MS));
+        return [{ volume: '/', device, freeMb: 1024 }];
+      }
+      return real(paths, signal);
+    });
+
+    const { actions } = await run('critical');
+
+    expect(liveClaims).toBe(1);
+    expect(actions).toEqual([
+      expect.objectContaining({
+        rung: 10,
+        target: dormant,
+        outcome: 'kept',
+        detail: expect.stringMatching(/is no longer idle/),
+      }),
+      expect.objectContaining({ rung: 10, target: idle, outcome: 'done' }),
+    ]);
+    expect(clear.mock.calls.filter(([action]) => action.target === dormant)).toHaveLength(1);
+    expect(existsSync(dormant)).toBe(true);
+    expect(existsSync(idle)).toBe(false);
+  });
+
+  test('keeps idle worktrees that are in use, under the pressure idle threshold, or the main checkout', async () => {
+    const idleOk = tree('idle-ok', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const tooRecent = tree('too-recent', 2 * GIB, 'node_modules', 2 * GIB, MINUTE_MS);
+    const claimed = tree('claimed', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const running = tree('running', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    const mainModules = tree('main', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    await mark();
+    const claim = tryAcquireClaim({
+      root: workspaceNativeRunClaim(join(projects, 'claimed')),
+      mode: 'exclusive',
+      label: 'test native run',
+    }).acquired;
+    if (!claim) throw new Error('live claim not acquired');
+    try {
+      const { actions } = await run('critical', {
+        devices: [
+          {
+            kind: 'ios',
+            id: 'UDID-running',
+            name: 'stim-running',
+            project: join(projects, 'running'),
+            slot: 'default',
+            activity: { state: 'idle', basis: [] },
+          },
+        ],
+      });
+
+      expect(actions).toEqual([
+        expect.objectContaining({ rung: 10, target: idleOk, outcome: 'done', restore: 'stim worktree warm' }),
+      ]);
+      expect(existsSync(idleOk)).toBe(false);
+      expect([tooRecent, claimed, running, mainModules].every(existsSync)).toBe(true);
+    } finally {
+      releaseClaim(claim);
+    }
+  });
+
+  test('takes nothing when idle.dormantDays is 0', async () => {
+    const dormant = tree('old', 2 * GIB, 'node_modules', 2 * GIB, 2 * DAY_MS);
+    const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    await mark();
+    const config = loadConfig();
+    if (!config) throw new Error('missing fixture config');
+    saveConfig({ ...config, idle: { dormantDays: 0 } });
+
+    expect((await run('critical')).actions).toEqual([]);
+    expect(existsSync(dormant)).toBe(true);
+    expect(existsSync(idle)).toBe(true);
   });
 
   test('keeps trees at or below the private cutoff, clones, unknown sizes, and unmarked trees', async () => {
