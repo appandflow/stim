@@ -269,19 +269,20 @@ export async function rankDependencies(
     .map(({ dependency }) => dependency);
 }
 
-type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number };
+type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number; idleMs: number };
 
 // @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by private size
 export async function planCriticalDependencies(
   input: DeviceReading & { config: Config },
-  afterMs: number,
+  dormantMs: number,
   minBytes: number,
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
+  { idleMs = dormantMs, setting }: { idleMs?: number; setting?: string } = {},
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
-  const saved = normalDependencySelection(operation, between, afterMs, { safeOnly: true });
+  const saved = normalDependencySelection(operation, between, dormantMs, { safeOnly: true });
   const discovered = await discoverCheckouts(config, listedRoots(), operation);
   const signal = operation?.signal ?? new AbortController().signal;
   const inventory = await collectArtifactsAsync(
@@ -302,30 +303,45 @@ export async function planCriticalDependencies(
   );
   const holders = new Set(inventory.candidates.flatMap(({ keys }) => keys.map(canonicalOrNull)));
   if (!holders.size) return { take: [], problem: saved.problem };
-  const idle = await idleStageCandidates(config, input, afterMs, {
+  const idle = await idleStageCandidates(config, input, idleMs, {
     full: true,
-    setting: 'idle.dormantDays',
+    ...(setting ? { setting } : {}),
     discovered,
     between,
     reclaimable: (path) => holders.has(canonicalOrNull(path)),
     skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
   });
-  const eligible = new Set(idle.filter(({ role }) => role === 'linked').map(({ path }) => canonicalOrNull(path)));
+  const eligible = new Map<string, number>();
+  for (const entry of idle) {
+    if (entry.role !== 'linked') continue;
+    const key = canonicalOrNull(entry.path);
+    if (key !== null) eligible.set(key, entry.idleMs);
+  }
   const take: CriticalDependency[] = [];
   for (const candidate of inventory.candidates) {
     const registered = candidate.keys.filter((key) => getProject(key));
-    if (!registered.every((key) => eligible.has(canonicalOrNull(key)))) continue;
+    const registeredIdleMs: number[] = [];
+    for (const key of registered) {
+      const canonical = canonicalOrNull(key);
+      const ms = canonical === null ? undefined : eligible.get(canonical);
+      if (ms === undefined) break;
+      registeredIdleMs.push(ms);
+    }
+    if (registeredIdleMs.length !== registered.length) continue;
     await between();
     const privateBytes = await freshDependencyPrivateBytes(candidate.path, signal);
     if (!privateBytes || privateBytes <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate)))
       continue;
-    if (
-      !eligible.has(canonicalOrNull(candidate.worktree)) &&
-      'kept' in (await sourceCheckoutIdle(candidate.worktree, afterMs, 'idle.dormantDays', { operation }))
-    )
-      continue;
+    const worktreeKey = canonicalOrNull(candidate.worktree);
+    let worktreeIdleMs = worktreeKey === null ? undefined : eligible.get(worktreeKey);
+    if (worktreeIdleMs === undefined) {
+      const verdict = await sourceCheckoutIdle(candidate.worktree, idleMs, setting, { operation });
+      if ('kept' in verdict) continue;
+      worktreeIdleMs = verdict.idleMs;
+    }
     if (await regenerableDirProblem(candidate.worktree, candidate.path, signal)) continue;
-    take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes });
+    const candidateIdleMs = Math.min(worktreeIdleMs, ...registeredIdleMs);
+    take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes, idleMs: candidateIdleMs });
   }
   return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
 }

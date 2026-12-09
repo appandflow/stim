@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { reactNativeProjectDoctor, reactNativeDoctorSuccessLines } from '../integrations/react-native-doctor.ts';
 import { writeEndedOwnerRecord } from './_parity-fixture.ts';
 import { execFileSync, execSync } from 'node:child_process';
@@ -1622,6 +1623,7 @@ test('a configured remote with no agent-device is a cost, not a note', () => {
 });
 
 test('doctor finds the configured agent-device for a remote backend when PATH does not', async () => {
+  mockFixedAgentDeviceMissing();
   const project = join(testHome, 'project');
   mkdirSync(project);
   writeFileSync(join(project, 'package.json'), '{}');

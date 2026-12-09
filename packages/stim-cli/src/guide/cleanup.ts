@@ -275,7 +275,7 @@ DISK PRESSURE
   a main checkout's dependencies. Rung 9 cleans other tools' caches, Xcode's
   CompilationCache.noindex included, only at critical and only while the
   earlier rungs left the disk short. Rung 10 can then delete large dependency
-  trees of dormant linked worktrees (\`stim guide cleanup gc\`); the rest of
+  trees of idle linked worktrees (\`stim guide cleanup gc\`); the rest of
   Xcode DerivedData outside Stim is never deleted. Every command prints stderr lines while the daemon's last tick, at most 10
   minutes old, found the disk critical.
 
@@ -606,7 +606,7 @@ After updating Stim Host, unregister and register the helper again.`,
             every unpinned Gradle version,
             every device recording not being written, archived logs,
             recordings and agent actions, other tools' caches, and large
-            dependency trees in dormant linked worktrees
+            dependency trees in idle linked worktrees
   Never: anything building, driven, leased, hosted or pinned by
   maintenance.keep; source, tracked or unignored files; uncommitted or
   unpushed work; user-created simulators or emulators; what Stim only reports.
@@ -702,11 +702,14 @@ After updating Stim Host, unregister and register the helper again.`,
   Android NDKs (sdkmanager --uninstall "ndk;<version>"), Android system images
   no AVD uses (the sdkmanager command), ~/.cache/exact
     rung 9, reported only, with the command, never deleted.
-  Dormant linked worktrees' node_modules and ios/Pods
-    rung 10, C only, on a still-critical volume, largest first. Kept: main
-    checkout, in use, idle less than idle.dormantDays, no safe saved mark,
+  Idle linked worktrees' node_modules and ios/Pods
+    rung 10, C only, on a still-critical volume: dormant (idle.dormantDays)
+    first, then idle 2 minutes, largest private size first in each tier.
+    Kept: main checkout, in use, idle under 2 minutes, no safe saved mark,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
+    Setting idle.dormantDays to 0 turns off rung 10 entirely (both tiers,
+    including stim gc --pressure critical).
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
   with no activity for idle.dormantDays is reduced to its minimal size, by
@@ -1199,8 +1202,9 @@ THE PRESSURE LADDER
        recordings and agent actions
     9  critical only: caches Stim does not own, and the Android NDKs, system
        images and ~/.cache/exact it only reports
-   10  critical only: measured dependency trees above the minimum in dormant
-       linked worktrees, while their volume is still critical
+   10  critical only: measured dependency trees above the minimum in idle
+       linked worktrees (dormant first, then idle 2 minutes), while their
+       volume is still critical
   stim gc --pressure critical is the free-everything command.
   It runs whatever daemon.mode says and covers every registered workspace,
   the one gc runs in included: its dev server stops and its devices shut

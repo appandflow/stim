@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { StimContext } from '@stim-cli/core';
@@ -149,11 +149,13 @@ async function testPlugin(given: string, cwd: string, context: StimContext): Pro
   const state = operationState(context);
   state.exitCleanups.add(remove);
   state.handled = true;
+  const unusable = join(scratch, 'agent-device');
+  writeFileSync(unusable, '', { mode: 0o600 });
   const env = {
     HOME: join(scratch, 'home'),
     PATH: join(scratch, 'bin'),
     STIM_HOME: join(scratch, 'stim-home'),
-    STIM_AGENT_DEVICE_BIN: join(scratch, 'missing'),
+    STIM_AGENT_DEVICE_BIN: unusable,
   };
   try {
     for (const kind of tested) {

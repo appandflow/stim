@@ -97,7 +97,7 @@ review a committed value the way you review a build script.
   and dormant workspaces, deeper at critical. Below the hard floor, `start`,
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
 - `disk.criticalDependencyMinGb` (`1`, or
-  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): a dormant linked worktree's
+  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): an idle linked worktree's
   `node_modules` or Pods must exceed this private size in GiB for the
   critical disk-pressure ladder to delete it.
   `stim gc --dry-run --pressure critical` can use a different minimum from the
@@ -316,8 +316,9 @@ stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
 Changes reach stimd at its next start, but `stim status --json` reads status
 itself whenever its value is relative or differs from stimd's. The kept value
 also applies to stimd's own agent-device lookups for every workspace, such as
-device cleanup, so a path that later disappears is not replaced by the fixed
-folders until stimd restarts.
+device cleanup; if the named path does not exist, lookups fall back to the
+fixed folders (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) and then
+`PATH`.
 
 ## Environment variables
 
