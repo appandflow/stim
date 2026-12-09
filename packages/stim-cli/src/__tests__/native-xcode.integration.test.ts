@@ -265,7 +265,7 @@ test('a workspace resolves a project-owned scheme relative to the real project p
   try {
     symlinkSync(realDir, join(root, 'link'), 'dir');
   } catch (error) {
-    if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') context.skip();
+    if (process.platform === 'win32' && (error instanceof Error && 'code' in error && error.code === 'EPERM')) context.skip();
     throw error;
   }
   write(
