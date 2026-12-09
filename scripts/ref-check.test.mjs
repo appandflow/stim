@@ -151,10 +151,12 @@ test('reports LLP documents missing from the 0000 explainer index', () => {
     'llp/0000-stim-decisions.explainer.md',
     [
       ...header,
-      '- [LLP 0003](./0003-topic.decision.md) uses only the basename.',
+      '- [LLP 0003](./0003-topic.decision.md) and [LLP 0003](0003-topic.decision.md) use only the basename.',
       '<!--',
+      '## Commented heading',
       '- [LLP 0004](./0004-commented.decision.md) is commented out.',
       '-->',
+      '- [LLP 0006](topics/0006-after-comment.decision.md) follows a commented heading without ./ prefix.',
       '',
       '## Notes',
       '',
@@ -165,6 +167,7 @@ test('reports LLP documents missing from the 0000 explainer index', () => {
   write('llp/topics/0003-topic.decision.md', doc.replace('LLP 0001', 'LLP 0003'));
   write('llp/0004-commented.decision.md', doc.replace('LLP 0001', 'LLP 0004'));
   write('llp/0005-after.decision.md', doc.replace('LLP 0001', 'LLP 0005'));
+  write('llp/topics/0006-after-comment.decision.md', doc.replace('LLP 0001', 'LLP 0006'));
   const result = check();
   expect(result.status).toBe(1);
   for (const missing of [
@@ -175,15 +178,17 @@ test('reports LLP documents missing from the 0000 explainer index', () => {
   ])
     expect(result.stdout).toContain(missing);
   expect(result.stdout).not.toContain('LLP 0001');
+  expect(result.stdout).not.toContain('LLP 0006');
 
   write(
     'llp/0000-stim-decisions.explainer.md',
     [
       ...header,
-      '- [LLP 0002](./0002-extra.decision.md) covers extra.',
+      '- [LLP 0002](0002-extra.decision.md) covers extra.',
       '- [LLP 0003](./topics/0003-topic.decision.md) covers topic.',
       '- [LLP 0004](./0004-commented.decision.md) covers commented.',
       '- [LLP 0005](./0005-after.decision.md) covers after.',
+      '- [LLP 0006](topics/0006-after-comment.decision.md) covers after-comment.',
     ].join('\n'),
   );
   expect(check()).toMatchObject({ status: 0, stdout: expect.stringContaining('ref-check: ok') });

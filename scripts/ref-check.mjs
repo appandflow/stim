@@ -252,23 +252,21 @@ function check(root) {
 
   if (explainer) {
     let inDocuments = false;
-    const indexLines = [];
-    for (const [line] of markdownBodyLines(explainer.text)) {
+    const linked = new Set();
+    for (const [line] of markdownBodyLines(explainer.text.replace(/<!--[\s\S]*?-->/g, ''))) {
       if (HEADING.test(line)) {
         inDocuments = /^##\s+Documents\s*$/.test(line);
         continue;
       }
-      if (inDocuments) indexLines.push(line);
+      if (!inDocuments) continue;
+      for (const match of line.matchAll(/\]\(\s*<?(?:\.\/)?([^)\s>]+)>?(?:\s[^)]*)?\)/g)) {
+        linked.add(match[1]);
+      }
     }
-    const linked = new Set(
-      lines(indexLines.join('\n').replace(/<!--[\s\S]*?-->/g, '')).flatMap((line) =>
-        [...line.matchAll(/\]\(\s*<?(\.\/[^)\s>]+)>?(?:\s[^)]*)?\)/g)].map((match) => match[1]),
-      ),
-    );
     const explainerDir = posix.dirname(explainer.path);
     for (const [number, doc] of docs) {
       if (number === '0000') continue;
-      if (!linked.has(`./${posix.relative(explainerDir, doc.path)}`)) {
+      if (!linked.has(posix.relative(explainerDir, doc.path))) {
         errors.push(`${explainer.path}: index is missing LLP ${number} (${doc.path})`);
       }
     }
