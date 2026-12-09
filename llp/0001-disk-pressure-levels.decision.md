@@ -289,8 +289,12 @@ runs by yield); a step that needs sizes measures them at once. The shared
 caches at high are measured with one walk each, bounded at 120 s, and trimmed
 to half their cap; each directory entry evicted is sized with a bounded walk
 that does not block the event loop. A cache whose walk fails is kept with a
-kept action. At critical the caches are emptied whatever their size, with no
-walk of the cache or of any entry, and report 0 bytes freed.
+kept action. At critical rung 3 empties caches, including the fingerprint
+index and memo, without a size walk. Each action reports only the positive
+change in free space on its own volume before and after deletion. It reports
+0 if either read fails or free space does not rise. Space freed on a separate
+filesystem is not counted. Concurrent writes or deletes on the measured volume
+or another volume sharing its free space can skew the estimate.
 A recorded size is not used to choose what to trim at high: a `stim gc`
 running beside the daemon would evict against the same number. Host load
 defers the size, idle, worktree and sweep checks only while every volume is at
@@ -327,9 +331,8 @@ A pass frees something when one of its actions removed something it counted in
 bytes. An action that freed no bytes, such as a Gradle stop, a parked simulator
 shut down for memory, or a Cargo trim whose volume gained nothing because other
 writers filled it meanwhile, does not count, and it does not drop the git reads
-the rungs share. A cache emptied at critical reports 0 bytes, so a pass that
-only emptied caches counts as freeing nothing and waits, at most a minute at
-critical.
+the rungs share. A cache emptied at critical counts only when its volume
+reports a gain in free space.
 
 After a daemon ladder pass that freed nothing, the next pass waits four times
 that pass's duration, at most 15 minutes, or at most one minute at critical. A
