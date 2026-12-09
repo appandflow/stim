@@ -221,6 +221,28 @@ lists its account changes and asks before applying them.
 
 Maintainer decision: "Ok", 2026-12-08, choosing to use the React Native rule for native projects too ([comment](https://github.com/appandflow/stim/issues/7098#issuecomment-7520290304)).
 
+## Native Xcode projects in either file format
+
+A native Xcode project is read from its `project.pbxproj` or from the JSON
+`project.xcproj` that Xcode 27.2 writes, through the published `xcode-project`
+package. Both formats translate into the same object graph, so Stim's container,
+scheme, target, platform, configuration and Swift package selection stays
+shared, without shipping a compiled Swift binary (such as
+apple/xcode-project-format or tuist/XcodeProj) or paying the multi-second cost
+of `xcodebuild -list` and `-showBuildSettings`, which also cannot tell
+application schemes from package schemes. Per-configuration build settings in
+`project.xcproj` are the flat settings split by their `[config=...]` condition,
+with `*` and `?` wildcards. As in xcodebuild 27.1, a key without that condition
+wins over a wildcard condition, which wins over a configuration's name.
+
+A bundle with both files refuses, as Xcode does. A `project.xcproj` that lists
+`required-capabilities` refuses as a format this version does not read; doctor
+reports that as a note, since the project needs no fix. A `project.xcproj`
+project builds without artifact caching until Stim resolves its build inputs;
+the compilation cache still applies.
+
+Maintainer decision: "Can we support both formats? Would a 3rd party lib makes sense here if it performs well?", 2026-12-08, choosing to support both formats and to weigh a third-party parser ([comment](https://github.com/appandflow/stim/issues/7152#issuecomment-7531948045)).
+
 ## Native Gradle apps run under Isolated Projects
 
 A native Gradle app builds with the project's own Gradle mode: Stim does not
@@ -501,3 +523,4 @@ Maintainer decision: "Sure", 2026-12-08 ([#7169](https://github.com/appandflow/s
 - [Provisioning command](../packages/stim-cli/src/commands/device-provision.ts), [Android artifact path](../packages/stim-cli/src/commands/android/artifact.ts), and [iOS artifact path](../packages/stim-cli/src/commands/ios/artifact.ts).
 - [Prebuild planning and the clean regeneration of a gitignored directory](../packages/stim-cli/src/engine/prebuild.ts).
 - [The doctor finding for a project under /tmp](../packages/stim-cli/src/diagnostics/doctor.ts).
+- [Native Xcode project selection](../packages/stim-cli/src/integrations/native-xcode-project.ts) and [native Xcode input fingerprinting](../packages/stim-cli/src/integrations/native-xcode-inputs.ts).

@@ -347,8 +347,9 @@ WAITING FOR A CHANGE
       summary: 'native Xcode project selection, process launch, cache behavior and current limits',
       body: () => `NATIVE XCODE APPS
 Run from the directory containing the .xcodeproj or .xcworkspace. A Node
-package.json is not required. React Native and Expo apps keep their existing
-integration.
+package.json is not required. Stim reads either project.pbxproj or the JSON
+project.xcproj that Xcode 27.2 writes. React Native and Expo apps keep their
+existing integration.
 
   stim worktree warm   # once in a new worktree
   stim ios --scheme MyApp --configuration Debug
@@ -383,10 +384,11 @@ uses the shared compilation cache when the toolchain and settings support it.
 choosing a device.
 
 Inputs whose complete build closure cannot be established build locally with
-artifact caching skipped. This includes shell build phases, custom build rules,
-C-family header graphs, Swift package graphs and unresolved external input
-paths or compiler overrides. The miss reason explains the exclusion. --plan
-refuses such a prediction; omit --plan to prepare and build the app.
+artifact caching skipped. This includes project.xcproj projects, shell build
+phases, custom build rules, C-family header graphs, Swift package graphs and
+unresolved external input paths or compiler overrides. The miss reason explains
+the exclusion. --plan refuses such a prediction; omit --plan to prepare and
+build the app.
 
 A compatible approved remote Mac can compile a native Xcode app with
 --remote-build auto or --remote-build <name>. This first worker path requires a verified artifact identity

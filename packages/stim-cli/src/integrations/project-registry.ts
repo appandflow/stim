@@ -26,6 +26,7 @@ interface ProjectProblem {
   kind: 'not-an-app' | 'unreadable' | 'ambiguous';
   message: string;
   remedy: string;
+  unsupported?: true;
 }
 
 interface ProjectMatch {

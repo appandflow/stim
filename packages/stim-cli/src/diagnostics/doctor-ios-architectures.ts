@@ -28,7 +28,9 @@ function inspectionInputs(iosRoot: string): string {
   }
   return JSON.stringify(
     [
-      ...names.filter((name) => name.endsWith('.xcodeproj')).map((name) => join(iosRoot, name, 'project.pbxproj')),
+      ...names
+        .filter((name) => name.endsWith('.xcodeproj'))
+        .flatMap((name) => [join(iosRoot, name, 'project.pbxproj'), join(iosRoot, name, 'project.xcproj')]),
       ...names.filter((name) => name.endsWith('.xcconfig')).map((name) => join(iosRoot, name)),
       join(iosRoot, 'Podfile'),
       join(iosRoot, 'Podfile.lock'),

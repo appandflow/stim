@@ -119,8 +119,8 @@
   },
   "packages/stim-cli": {
     "src": {
-      "as": 825,
-      "nonNull": 337,
+      "as": 823,
+      "nonNull": 335,
       "refusalRemedy": 16,
       "commander": 0
     },
