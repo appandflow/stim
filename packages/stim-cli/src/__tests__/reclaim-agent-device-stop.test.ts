@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -85,6 +86,7 @@ console.log('Daemon stopped (forced).');
         vi.stubEnv('PATH', fixedBin);
         vi.stubEnv('STIM_AGENT_DEVICE_BIN', undefined);
       } else {
+        mockFixedAgentDeviceMissing();
         vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(bin, 'missing-agent-device'));
       }
       writeFileSync(

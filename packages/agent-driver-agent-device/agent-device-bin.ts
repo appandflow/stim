@@ -21,6 +21,20 @@ export const AGENT_DEVICE_RETIRE_MS: number = 75_000 + 2000 + 1000 + 1000;
 export interface AgentDeviceInvocation {
   command: string;
   args: string[];
+  source: 'explicit' | 'fixed-folder' | 'path';
+  missingExplicit?: string;
+}
+
+function invokeReal(
+  real: string,
+  source: 'explicit' | 'fixed-folder',
+  missingExplicit?: string,
+): AgentDeviceInvocation {
+  accessSync(real, constants.R_OK);
+  const extra = missingExplicit ? { missingExplicit } : {};
+  if (/\.(mjs|cjs|js)$/.test(real)) return { command: process.execPath, args: [real], source, ...extra };
+  if (process.platform !== 'win32') accessSync(real, constants.X_OK);
+  return { command: real, args: [], source, ...extra };
 }
 
 /**
@@ -30,20 +44,40 @@ export interface AgentDeviceInvocation {
  */
 export function resolveAgentDevice(env: NodeJS.ProcessEnv): AgentDeviceInvocation {
   const explicit = env[AGENT_DEVICE_BIN_ENV]?.trim();
-  const candidates = explicit ? [explicit] : CANDIDATES(env.HOME || homedir());
+  let missingExplicit: string | undefined;
+  if (explicit) {
+    let real: string | undefined;
+    try {
+      real = realpathSync(explicit);
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') missingExplicit = explicit;
+      else
+        throw Object.assign(
+          new Error(`${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is missing, unreadable, or not executable.`),
+          { code: UNAVAILABLE },
+        );
+    }
+    if (real !== undefined) {
+      try {
+        return invokeReal(real, 'explicit');
+      } catch {
+        throw Object.assign(
+          new Error(`${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is missing, unreadable, or not executable.`),
+          { code: UNAVAILABLE },
+        );
+      }
+    }
+  }
+  const candidates = CANDIDATES(env.HOME || homedir());
   for (const candidate of candidates) {
     try {
-      const real = realpathSync(candidate);
-      accessSync(real, constants.R_OK);
-      if (/\.(mjs|cjs|js)$/.test(real)) return { command: process.execPath, args: [real] };
-      if (process.platform !== 'win32') accessSync(real, constants.X_OK);
-      return { command: real, args: [] };
+      return invokeReal(realpathSync(candidate), 'fixed-folder', missingExplicit);
     } catch {}
   }
   throw Object.assign(
     new Error(
-      explicit
-        ? `${AGENT_DEVICE_BIN_ENV} names ${explicit}, which is missing, unreadable, or not executable.`
+      missingExplicit
+        ? `${AGENT_DEVICE_BIN_ENV} names ${missingExplicit}, which does not exist, and agent-device is not installed (looked in ${candidates.join(', ')}).`
         : `agent-device is not installed (looked in ${candidates.join(', ')}). Install it with: npm install --global --prefix "$HOME/.local" agent-device`,
     ),
     { code: UNAVAILABLE },
