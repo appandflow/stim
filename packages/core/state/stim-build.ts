@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+const BUILD_ID = /^[0-9a-f]{12}$/;
 
 /**
  * A digest of Stim's built code: the first 16 hex characters of the sha256 over the sorted `*.mjs` names and
@@ -25,7 +27,28 @@ export function stimBuildDigest(dir: string, suffix = '.mjs'): string | null {
   }
 }
 
-/** A build's id: the first 12 hex characters of its digest, which names its tree in the engine store. */
+/**
+ * A build's id: the 12-hex build recorded in its engine-store manifest when sealed, else the first 12 hex characters
+ * of its digest.
+ */
 export function stimBuildId(dir: string): string | null {
+  try {
+    if (!statSync(dir).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  try {
+    const manifest: unknown = JSON.parse(readFileSync(join(dir, '..', '.stim-manifest.json'), 'utf8'));
+    if (
+      typeof manifest === 'object' &&
+      manifest !== null &&
+      'build' in manifest &&
+      typeof manifest.build === 'string' &&
+      BUILD_ID.test(manifest.build) &&
+      basename(join(dir, '..')) === manifest.build
+    ) {
+      return manifest.build;
+    }
+  } catch {}
   return stimBuildDigest(dir)?.slice(0, 12) ?? null;
 }
