@@ -881,7 +881,7 @@ async function runCrashHold(
  * shared, which a stim-daemon from Stim 1.40 holding it exclusively refuses; serves the CLI socket,
  * whose address it writes to `run/stimd.json`; and ticks every minute while something runs in the home or the pressure
  * level is above normal, every 5 minutes otherwise or once a quiet home's last ladder pass freed nothing, on demand,
- * and at once when it starts under disk pressure, each tick measuring once, running the activity, dormant and pressure
+ * and 10 seconds after it starts under disk pressure unless a tick ran first, each tick measuring once, running the activity, dormant and pressure
  * passes and writing `snapshot.json`, then, unless it exits, starting the slow passes on the passes thread unless the
  * last ones still run. A command's contact brings it back to the minute. A detached stimd exits once its ticks have
  * found for 15 minutes nothing running, no work pending (`pendingWork`), disk pressure at normal, no slow pass running
@@ -2614,8 +2614,12 @@ async function runStimdInner(
   // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
   const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
   // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- the starting command's request queues before this tick
+  let firstTickRan = false;
   void underDiskPressure().then(
-    (under) => under && effectiveMode() !== 'off' && setTimeout(requestTick, PRESSURE_BOOT_TICK_MS).unref(),
+    (under) =>
+      under &&
+      effectiveMode() !== 'off' &&
+      setTimeout(() => firstTickRan || requestTick(), PRESSURE_BOOT_TICK_MS).unref(),
     () => undefined,
   );
   for (;;) {
@@ -2638,6 +2642,7 @@ async function runStimdInner(
     hasten = null;
     if (!maintenanceAllowed()) break;
     tickRequested = false;
+    firstTickRan = true;
     cleanups.settle();
     reportUnverified();
     threads.settle();

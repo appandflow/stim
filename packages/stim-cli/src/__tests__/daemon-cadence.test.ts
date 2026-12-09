@@ -1325,6 +1325,29 @@ describe.skipIf(process.platform === 'win32')(
       expect(Math.round((last - started) / MINUTE_MS)).toBe(27);
     });
 
+    test('a tick a command asks for before the 10 seconds is the first tick of a stimd started under disk pressure, with none added after it', async () => {
+      saveConfig({ version: 2, projects: {}, repos: {} });
+      vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
+      vi.stubEnv('STIM_DISK_CRITICAL_FREE_GB', '5');
+      freeMb = 10 * 1024;
+      vi.spyOn(ladder, 'runLadder').mockImplementation(async (_input, pressure) => ({ actions: [], pressure }));
+      const daemon = runStimd({ mode: 'on' });
+      try {
+        await vi.waitFor(() => expect(existsSync(stimdSocket())).toBe(true));
+        const socket = connect(stimdSocket());
+        socket.write(
+          [{ kind: 'cli', build: stimdBuildId() }, { op: 'tick' }].map((line) => `${JSON.stringify(line)}\n`).join(''),
+        );
+        await vi.waitFor(() => expect(ticks()).toHaveLength(1));
+        socket.destroy();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(ticks()).toHaveLength(1);
+      } finally {
+        process.emit('SIGTERM', 'SIGTERM');
+        await daemon;
+      }
+    });
+
     test("a gc the starting command sends within 10 seconds runs its ladder before the first tick's under disk pressure, never beside it", async () => {
       saveConfig({ version: 2, projects: {}, repos: {} });
       vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');

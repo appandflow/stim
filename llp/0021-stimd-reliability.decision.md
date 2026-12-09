@@ -468,7 +468,9 @@ about 10 seconds after boot instead of after one interval, except in
 `daemon.mode` off, which runs no ladder and would only end sooner, before the
 request that started it lands. The 10 seconds let a `stim gc` or build headroom
 request from the command that started stimd reach the disk owner first, so the
-scheduled pass queues after it. That tick takes its disk turn like any other: every ladder pass, `stim gc` pass and build headroom run takes turns on
+scheduled pass queues after it. A tick that runs before the 10 seconds, such as
+one a command under the hard floor asks for, is that first tick, and none is
+added after it. That tick takes its disk turn like any other: every ladder pass, `stim gc` pass and build headroom run takes turns on
 the disk owner of stimd's passes thread (LLP 0001, One task runs every gc
 deletion), and a command under the hard floor asks stimd for a tick and runs no
 ladder of its own (LLP 0001, Queue ownership replaces the maintenance claim).

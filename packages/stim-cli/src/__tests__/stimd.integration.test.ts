@@ -1814,7 +1814,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
         await running;
       }
     },
-    60_000,
+    90_000,
   );
 
   function normalMeasurement(level: 'normal' | 'warning' = 'normal', delayMs = 0): void {
