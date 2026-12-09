@@ -93,12 +93,26 @@ export const REFUSED_ARGENT_TOOLS: Readonly<Record<string, string>> = {
 const STIM_VALUE_FLAGS = ['--platform', '--slot'] as const;
 type StimValueFlag = (typeof STIM_VALUE_FLAGS)[number];
 
-const DEVICE_VALUE_FLAGS = ['--udid', '--device-id', '--device_id', '--device', '-d', '--serial'] as const;
-const DEVICE_JSON_FLAGS = ['--udid-json', '--device-id-json', '--device_id-json'] as const;
+const DEVICE_VALUE_FLAGS = [
+  '--udid',
+  '--device-id',
+  '--device_id',
+  '--deviceId',
+  '--device',
+  '-d',
+  '--serial',
+] as const;
+const DEVICE_JSON_FLAGS = [
+  '--udid-json',
+  '--device-id-json',
+  '--device_id-json',
+  '--deviceId-json',
+  '--device-json',
+  '--serial-json',
+] as const;
 const FOREIGN_SERVER_FLAGS = ['--tools-url', '--server-url', '--argent-home', '--home-dir'] as const;
 const ARGS_DEVICE_KEYS = ['udid', 'device_id', 'deviceId', 'device', 'serial'] as const;
 const GESTURE_VALUE_KEYS = new Set(['x', 'y', 'fromX', 'fromY', 'toX', 'toY', 'x2', 'y2', 'durationMs']);
-const KV_DEVICE_PREFIX = /^(udid|device_id|device-id|deviceId|serial)=(.*)$/;
 
 const KIND_ORDER: ArgentWorkspaceDevice['kind'][] = ['physical', 'hosted', 'eas', 'owned'];
 const DEFAULT_SWIPE_DURATION_MS = 300;
@@ -125,12 +139,68 @@ function nonNegativeNumber(value: unknown): number | null {
   return Number.isFinite(num) && num >= 0 ? num : null;
 }
 
-function matchFlag(arg: string, names: readonly string[]): { flag: string; inline?: string } | null {
+function matchFlag<T extends string>(arg: string, names: readonly T[]): { flag: T; inline?: string } | null {
   for (const name of names) {
     if (arg === name) return { flag: name };
     if (arg.startsWith(`${name}=`)) return { flag: name, inline: arg.slice(name.length + 1) };
   }
   return null;
+}
+
+function kebabToCamel(name: string): string {
+  return name.replace(/-([a-zA-Z0-9])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+function recordGestureFlag(flagValues: Record<string, unknown>, rawKey: string, rawValue: string): void {
+  if (rawKey.endsWith('-json')) {
+    const key = kebabToCamel(rawKey.slice(0, -'-json'.length));
+    if (!GESTURE_VALUE_KEYS.has(key)) return;
+    try {
+      const parsed: unknown = JSON.parse(rawValue);
+      flagValues[key] = typeof parsed === 'number' ? parsed : undefined;
+    } catch {
+      flagValues[key] = undefined;
+    }
+    return;
+  }
+  const key = kebabToCamel(rawKey);
+  if (GESTURE_VALUE_KEYS.has(key)) flagValues[key] = rawValue;
+}
+
+function parseDeviceJsonValue(flag: string, raw: string | undefined): { id: string } | { refusal: ArgentRefusal } {
+  if (raw === undefined || raw === '') {
+    return refusal(
+      'STIM_BAD_ARG',
+      `${flag} needs a value.`,
+      "Leave it out: stim argent injects this workspace's device automatically.",
+    );
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return refusal(
+      'STIM_BAD_ARG',
+      `${flag} is not valid JSON.`,
+      'Leave out device selector flags: stim argent selects the workspace device itself.',
+    );
+  }
+  if (typeof parsed !== 'string' || parsed.trim() === '') {
+    return refusal(
+      'STIM_BAD_ARG',
+      `${flag} must name this workspace's device ID.`,
+      'Leave out device selector flags: stim argent selects the workspace device itself.',
+    );
+  }
+  return { id: parsed };
+}
+
+function foreignServerRefusal(flag: string): { refusal: ArgentRefusal } {
+  return refusal(
+    'STIM_BAD_ARG',
+    `stim argent does not accept ${flag}: it talks only to this machine's local Argent tool-server.`,
+    `Leave out ${flag}.`,
+  );
 }
 
 function describe(device: ArgentWorkspaceDevice): string {
@@ -152,54 +222,66 @@ interface ParsedInvocation {
   rest: string[];
   namedDeviceIds: string[];
   rawPayload: Record<string, unknown>;
-  flagValues: Record<string, string>;
+  flagValues: Record<string, unknown>;
   helpRequested: boolean;
 }
 
+type SplitEntry = { kind: 'passthrough'; args: string[] } | { kind: 'toolToken'; token: string };
+
+// Mirrors Argent's `run.ts` (`splitOptions` before `flag-parser.ts`) so runner options (`--args`, `--out`, `--json`)
+// are validated before tool flags, and tool flag values (e.g. `--text -h`, `--text "serial=12345"`) are never
+// misclassified as help or device selectors.
 function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal: ArgentRefusal } {
   const stimFlags: Partial<Record<StimValueFlag, string>> = {};
   const rest: string[] = [];
   const namedDeviceIds: string[] = [];
   let rawPayload: Record<string, unknown> = {};
-  const flagValues: Record<string, string> = {};
+  const flagValues: Record<string, unknown> = {};
   let helpRequested = false;
 
-  const preTokens: string[] = [];
-  const queue = [...argv];
+  let tool: string | null = null;
+  let seenRun = false;
+  let idx = 0;
+  const preRest: string[] = [];
 
-  for (let i = 0; i < queue.length; i++) {
-    const arg = queue[i];
-    if (arg === undefined) continue;
+  while (idx < argv.length) {
+    const arg = argv[idx];
+    if (arg === undefined) {
+      idx += 1;
+      continue;
+    }
+
+    if (arg === '--') {
+      return refusal(
+        'STIM_BAD_ARG',
+        'stim argent does not accept `--`.',
+        'Pass tool flags directly after the tool name, or use `--flag=<value>` for values starting with `-`.',
+      );
+    }
 
     if (arg === '--help' || arg === '-h') {
       helpRequested = true;
-      preTokens.push(arg);
+      idx += 1;
       continue;
     }
 
     const foreignServer = matchFlag(arg, FOREIGN_SERVER_FLAGS);
-    if (foreignServer) {
-      return refusal(
-        'STIM_BAD_ARG',
-        `stim argent does not accept ${foreignServer.flag}: it talks only to this machine's local Argent tool-server.`,
-        `Leave out ${foreignServer.flag}.`,
-      );
-    }
+    if (foreignServer) return foreignServerRefusal(foreignServer.flag);
 
     const stimFlag = matchFlag(arg, STIM_VALUE_FLAGS);
     if (stimFlag) {
-      const value = stimFlag.inline !== undefined ? stimFlag.inline : queue[++i];
+      const value = stimFlag.inline !== undefined ? stimFlag.inline : argv[++idx];
       if (value === undefined || value === '') {
         return refusal('STIM_BAD_ARG', `${stimFlag.flag} needs a value.`, 'Pass the flag with its value.');
       }
-      if (stimFlag.flag === '--platform') stimFlags['--platform'] = value;
-      else if (stimFlag.flag === '--slot') stimFlags['--slot'] = value;
+      stimFlags[stimFlag.flag] = value;
+      idx += 1;
       continue;
     }
 
     const deviceFlag = matchFlag(arg, DEVICE_VALUE_FLAGS);
     if (deviceFlag) {
-      const value = deviceFlag.inline !== undefined ? deviceFlag.inline : queue[++i];
+      const value = deviceFlag.inline !== undefined ? deviceFlag.inline : argv[++idx];
       if (value === undefined || value === '') {
         return refusal(
           'STIM_BAD_ARG',
@@ -208,60 +290,83 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
         );
       }
       namedDeviceIds.push(value);
+      idx += 1;
       continue;
     }
 
     const deviceJsonFlag = matchFlag(arg, DEVICE_JSON_FLAGS);
     if (deviceJsonFlag) {
-      const raw = deviceJsonFlag.inline !== undefined ? deviceJsonFlag.inline : queue[++i];
-      if (raw === undefined || raw === '') {
-        return refusal(
-          'STIM_BAD_ARG',
-          `${deviceJsonFlag.flag} needs a value.`,
-          "Leave it out: stim argent injects this workspace's device automatically.",
-        );
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        return refusal(
-          'STIM_BAD_ARG',
-          `${deviceJsonFlag.flag} is not valid JSON.`,
-          'Leave out device selector flags: stim argent selects the workspace device itself.',
-        );
-      }
-      if (typeof parsed !== 'string' || parsed.trim() === '') {
-        return refusal(
-          'STIM_BAD_ARG',
-          `${deviceJsonFlag.flag} must name this workspace's device ID.`,
-          'Leave out device selector flags: stim argent selects the workspace device itself.',
-        );
-      }
-      namedDeviceIds.push(parsed);
+      const raw = deviceJsonFlag.inline !== undefined ? deviceJsonFlag.inline : argv[++idx];
+      const parsedDevice = parseDeviceJsonValue(deviceJsonFlag.flag, raw);
+      if ('refusal' in parsedDevice) return parsedDevice;
+      namedDeviceIds.push(parsedDevice.id);
+      idx += 1;
       continue;
     }
 
-    preTokens.push(arg);
+    if (!arg.startsWith('-')) {
+      if (arg === 'run' && !seenRun) {
+        seenRun = true;
+        idx += 1;
+        continue;
+      }
+      tool = arg;
+      idx += 1;
+      break;
+    }
+
+    preRest.push(arg);
+    idx += 1;
   }
 
-  let tool: string | null = null;
-  let startIndex = 0;
-  if (preTokens[0] === 'run') startIndex = 1;
-  const firstToken = preTokens[startIndex];
-  if (firstToken !== undefined && !firstToken.startsWith('-')) {
-    tool = firstToken;
-    startIndex += 1;
-  }
+  const afterTool = [...preRest, ...argv.slice(idx)];
+  const splitEntries: SplitEntry[] = [];
 
-  const toolTokens = preTokens.slice(startIndex);
-  for (let i = 0; i < toolTokens.length; i++) {
-    const arg = toolTokens[i];
+  for (let i = 0; i < afterTool.length; i++) {
+    const arg = afterTool[i];
     if (arg === undefined) continue;
+
+    if (arg === '--') {
+      return refusal(
+        'STIM_BAD_ARG',
+        'stim argent does not accept `--`.',
+        'Pass tool flags directly after the tool name, or use `--flag=<value>` for values starting with `-`.',
+      );
+    }
+
+    const foreignServer = matchFlag(arg, FOREIGN_SERVER_FLAGS);
+    if (foreignServer) return foreignServerRefusal(foreignServer.flag);
+
+    if (arg === '--json') {
+      splitEntries.push({ kind: 'passthrough', args: [arg] });
+      continue;
+    }
+
+    if (arg.startsWith('--out=')) {
+      splitEntries.push({ kind: 'passthrough', args: [arg] });
+      continue;
+    }
+    if (arg === '--out') {
+      const next = afterTool[i + 1];
+      if (next === undefined) {
+        splitEntries.push({ kind: 'passthrough', args: [arg] });
+        continue;
+      }
+      if (next.startsWith('-')) {
+        return refusal(
+          'STIM_BAD_ARG',
+          `--out needs a file path, not ${next}.`,
+          `Pass a file path after --out, or use --out=${next} if the file name starts with \`-\`.`,
+        );
+      }
+      splitEntries.push({ kind: 'passthrough', args: [arg, next] });
+      i += 1;
+      continue;
+    }
 
     if (arg === '--args' || arg.startsWith('--args=')) {
       const inline = arg.startsWith('--args=') ? arg.slice('--args='.length) : undefined;
-      const raw = inline !== undefined ? inline : toolTokens[++i];
+      const raw = inline !== undefined ? inline : afterTool[++i];
       if (raw === undefined || raw === '') {
         return refusal(
           'STIM_BAD_ARG',
@@ -302,30 +407,97 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
         namedDeviceIds.push(val);
       }
       rawPayload = parsed;
-      rest.push('--args', raw);
+      splitEntries.push({ kind: 'passthrough', args: ['--args', raw] });
       continue;
     }
 
-    const kvMatch = KV_DEVICE_PREFIX.exec(arg);
-    if (kvMatch) {
-      const value = kvMatch[2] ?? '';
+    splitEntries.push({ kind: 'toolToken', token: arg });
+  }
+
+  for (let i = 0; i < splitEntries.length; i++) {
+    const entry = splitEntries[i];
+    if (!entry) continue;
+    if (entry.kind === 'passthrough') {
+      rest.push(...entry.args);
+      continue;
+    }
+
+    const arg = entry.token;
+    if (arg === '--help' || arg === '-h') {
+      helpRequested = true;
+      continue;
+    }
+
+    const stimFlag = matchFlag(arg, STIM_VALUE_FLAGS);
+    if (stimFlag) {
+      let value = stimFlag.inline;
+      if (value === undefined) {
+        const nextEntry = splitEntries[i + 1];
+        if (nextEntry?.kind === 'toolToken') {
+          value = nextEntry.token;
+          i += 1;
+        }
+      }
+      if (value === undefined || value === '') {
+        return refusal('STIM_BAD_ARG', `${stimFlag.flag} needs a value.`, 'Pass the flag with its value.');
+      }
+      stimFlags[stimFlag.flag] = value;
+      continue;
+    }
+
+    const deviceFlag = matchFlag(arg, DEVICE_VALUE_FLAGS);
+    if (deviceFlag) {
+      let value = deviceFlag.inline;
+      if (value === undefined) {
+        const nextEntry = splitEntries[i + 1];
+        if (nextEntry?.kind === 'toolToken') {
+          value = nextEntry.token;
+          i += 1;
+        }
+      }
+      if (value === undefined || value === '') {
+        return refusal(
+          'STIM_BAD_ARG',
+          `${deviceFlag.flag} needs a value.`,
+          "Leave it out: stim argent injects this workspace's device automatically.",
+        );
+      }
       namedDeviceIds.push(value);
+      continue;
+    }
+
+    const deviceJsonFlag = matchFlag(arg, DEVICE_JSON_FLAGS);
+    if (deviceJsonFlag) {
+      let raw = deviceJsonFlag.inline;
+      if (raw === undefined) {
+        const nextEntry = splitEntries[i + 1];
+        if (nextEntry?.kind === 'toolToken') {
+          raw = nextEntry.token;
+          i += 1;
+        }
+      }
+      const parsedDevice = parseDeviceJsonValue(deviceJsonFlag.flag, raw);
+      if ('refusal' in parsedDevice) return parsedDevice;
+      namedDeviceIds.push(parsedDevice.id);
       continue;
     }
 
     if (arg.startsWith('--') && arg.length > 2) {
       const eq = arg.indexOf('=');
       if (eq > 2) {
-        const key = arg.slice(2, eq);
-        if (GESTURE_VALUE_KEYS.has(key)) flagValues[key] = arg.slice(eq + 1);
+        recordGestureFlag(flagValues, arg.slice(2, eq), arg.slice(eq + 1));
         rest.push(arg);
         continue;
       }
-      const key = arg.slice(2);
-      const next = toolTokens[i + 1];
-      if (GESTURE_VALUE_KEYS.has(key) && next !== undefined && !KV_DEVICE_PREFIX.test(next)) {
-        flagValues[key] = next;
-        rest.push(arg, next);
+      const rawKey = arg.slice(2);
+      if (rawKey.startsWith('no-')) {
+        rest.push(arg);
+        continue;
+      }
+      const nextEntry = splitEntries[i + 1];
+      if (nextEntry?.kind === 'toolToken' && !nextEntry.token.startsWith('--')) {
+        recordGestureFlag(flagValues, rawKey, nextEntry.token);
+        rest.push(arg, nextEntry.token);
         i += 1;
         continue;
       }
@@ -340,8 +512,8 @@ function parseInvocation(argv: readonly string[]): ParsedInvocation | { refusal:
 }
 
 function checkToolSafety(tool: string): ArgentRefusal | null {
-  const lifecycleRemedy = REFUSED_ARGENT_TOOLS[tool];
-  if (lifecycleRemedy) {
+  const lifecycleRemedy = Object.hasOwn(REFUSED_ARGENT_TOOLS, tool) ? REFUSED_ARGENT_TOOLS[tool] : undefined;
+  if (lifecycleRemedy !== undefined) {
     return {
       code: 'STIM_BAD_ARG',
       message: `stim argent does not run ${tool}: Stim owns the lifecycle of this workspace's devices and services.`,
@@ -361,7 +533,7 @@ function checkToolSafety(tool: string): ArgentRefusal | null {
 function extractGesture(
   tool: string,
   rawPayload: Record<string, unknown>,
-  flagValues: Record<string, string>,
+  flagValues: Record<string, unknown>,
 ): ArgentGesture | null {
   const read = (key: string): unknown => (Object.hasOwn(flagValues, key) ? flagValues[key] : rawPayload[key]);
 
@@ -525,7 +697,7 @@ export function planArgent(
 }
 
 /**
- * Builds the final `argent run <tool> ... --udid <deviceId>` argv after any workspace revive.
+ * Builds the final `argent run <tool> --udid <deviceId> ...` argv after any workspace revive.
  * Refuses when the owned device is not running or a caller-supplied device selector does not match.
  */
 export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: ArgentRefusal } {
@@ -553,7 +725,7 @@ export function argentArgs(plan: ArgentPlan): ArgentBuiltArgs | { refusal: Argen
     );
   }
   return {
-    args: ['run', plan.tool, ...plan.args, '--udid', device.id],
+    args: ['run', plan.tool, '--udid', device.id, ...plan.args],
     deviceId: device.id,
   };
 }

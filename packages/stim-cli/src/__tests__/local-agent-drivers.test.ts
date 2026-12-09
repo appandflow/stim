@@ -264,16 +264,18 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
 
   const localArgent = iosResultArgs(root, { agentDriver: () => 'argent' });
   reportIosResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain('stim argent describe --platform ios');
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform ios --udid SIM-UDID-1');
   expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
 
   const localArgentSlotted = iosResultArgs(root, { slot: 'tablet', agentDriver: () => 'argent' });
   reportIosResult(localArgentSlotted.args);
-  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform ios --slot tablet');
+  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform ios --udid SIM-UDID-1 --slot tablet');
 
   const localArgentJson = iosResultArgs(root, { json: true, agentDriver: () => 'argent' });
   reportIosResult(localArgentJson.args);
-  expect(localArgentJson.stderr).toEqual([expect.stringContaining('stim argent describe --platform ios')]);
+  expect(localArgentJson.stderr).toEqual([
+    expect.stringContaining('stim argent describe --platform ios --udid SIM-UDID-1'),
+  ]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   for (const launchState of ['unverified', 'bundling'] as const) {
@@ -332,16 +334,20 @@ test('reportAndroidResult switches local owned emulator hint for argent while le
   });
   const localArgent = androidResultArgs({ agentDriver: () => 'argent' });
   reportAndroidResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain('stim argent describe --platform android');
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform android --udid emulator-5554');
   expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
 
   const localArgentSlotted = androidResultArgs({ slot: 'tablet', agentDriver: () => 'argent' });
   reportAndroidResult(localArgentSlotted.args);
-  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform android --slot tablet');
+  expect(localArgentSlotted.stdout[0]).toContain(
+    'stim argent describe --platform android --udid emulator-5554 --slot tablet',
+  );
 
   const localArgentJson = androidResultArgs({ json: true, agentDriver: () => 'argent' });
   reportAndroidResult(localArgentJson.args);
-  expect(localArgentJson.stderr).toEqual([expect.stringContaining('stim argent describe --platform android')]);
+  expect(localArgentJson.stderr).toEqual([
+    expect.stringContaining('stim argent describe --platform android --udid emulator-5554'),
+  ]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   for (const launchState of ['unverified', 'bundling'] as const) {

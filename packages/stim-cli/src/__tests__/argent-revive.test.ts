@@ -1,10 +1,23 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { workspaceStateDir } from '@stim-cli/core';
+import { releaseClaim, tryAcquireClaim } from '@stim-cli/core/ownership-claim';
+import { stimdClaimRoot, stimdSocket, workspaceLogsDir } from '@stim-cli/core/state';
 import { runCli } from '../cli/define-op.ts';
 import argentCommand from '../commands/argent.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
+import { resetExecutor, setExecutor } from '../exec.ts';
 
 vi.mock('../run-operation.ts', () => ({ runOperation: async () => ({ admitted: 'revive' }) }));
 vi.mock('../commands/ios.ts', () => ({
@@ -78,6 +91,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  resetExecutor();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   process.exitCode = undefined;
@@ -106,3 +120,58 @@ test('automatic revive interrupted during stim argent emits STIM_CANCELLED and s
   expect(runIosOperation).toHaveBeenCalled();
   expect(existsSync(join(home, 'ran'))).toBe(false);
 });
+
+test.skipIf(process.platform === 'win32')(
+  'synchronous spawn throw still writes agent_failed and publishes presence phase end',
+  async () => {
+    writeFileSync(join(workspaceStateDir(root), 'state.json'), JSON.stringify({}));
+    mkdirSync(workspaceLogsDir(root), { recursive: true });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    setExecutor({
+      spawn: () => {
+        throw new Error('batch guard refused spawn');
+      },
+    });
+
+    const socket = stimdSocket();
+    mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
+    const claim = tryAcquireClaim({ root: stimdClaimRoot(), mode: 'exclusive', label: 'stimd' }).acquired;
+    const published: unknown[] = [];
+    const listener = createServer((peer) => {
+      peer.setEncoding('utf8');
+      peer.on('data', (data: string) => {
+        for (const line of data.split('\n').filter(Boolean)) {
+          const { op, params } = JSON.parse(line);
+          if (op === 'presence.publish') published.push(params);
+          peer.write(`${JSON.stringify({ op: op ?? 'hello' })}\n`);
+        }
+      });
+    });
+    await new Promise<void>((resolve) => listener.listen(socket, resolve));
+    try {
+      await runCli(argentCommand, ['gesture-tap', '--x', '0.5', '--y', '0.5'], { version: '0.0.0' });
+      expect(process.exitCode).toBe(127);
+      const written = readFileSync(join(workspaceLogsDir(root), 'argent-agent.ndjson'), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line));
+      expect(written).toEqual([
+        expect.objectContaining({
+          src: 'agent',
+          level: 'error',
+          event: 'agent_failed',
+          command: 'gesture-tap',
+          deviceId: 'U1',
+          presencePublished: true,
+        }),
+      ]);
+      expect(published).toEqual([
+        { workspace: root, platform: 'ios', command: 'gesture-tap', phase: 'start' },
+        { workspace: root, platform: 'ios', command: 'gesture-tap', phase: 'end' },
+      ]);
+    } finally {
+      listener.close();
+      if (claim) releaseClaim(claim);
+    }
+  },
+);

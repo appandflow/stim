@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -7,7 +7,7 @@ import {
   planArgent,
   type ArgentWorkspaceDevice,
 } from '@stim-cli/agent-driver-argent/plan';
-import { resolveArgentBin } from '../devices/local-agent-drivers.ts';
+import { resolveArgentInvocation } from '../devices/local-agent-drivers.ts';
 import { resetExecutor, setExecutor } from '../exec.ts';
 
 const sim: ArgentWorkspaceDevice = {
@@ -43,25 +43,25 @@ function build(devices: ArgentWorkspaceDevice[], argv: string[]) {
 
 describe('planArgent and argentArgs', () => {
   test.each([
-    ['direct tool', [sim], ['describe', '--json'], ['run', 'describe', '--json', '--udid', 'SIM-1']],
+    ['direct tool', [sim], ['describe', '--json'], ['run', 'describe', '--udid', 'SIM-1', '--json']],
     ['explicit run subcommand', [sim], ['run', 'ui-tree'], ['run', 'ui-tree', '--udid', 'SIM-1']],
     [
       'slotted simulator',
       [sim, tablet],
       ['screenshot', '--slot', 'tablet', '--out', './a.png'],
-      ['run', 'screenshot', '--out', './a.png', '--udid', 'SIM-2'],
+      ['run', 'screenshot', '--udid', 'SIM-2', '--out', './a.png'],
     ],
     [
       'android emulator',
       [sim, emulator],
       ['--platform', 'android', 'keyboard', '--text', 'hi'],
-      ['run', 'keyboard', '--text', 'hi', '--udid', 'emulator-5554'],
+      ['run', 'keyboard', '--udid', 'emulator-5554', '--text', 'hi'],
     ],
     [
       'open-url keeps --url',
       [sim],
       ['open-url', '--url', 'myapp://home'],
-      ['run', 'open-url', '--url', 'myapp://home', '--udid', 'SIM-1'],
+      ['run', 'open-url', '--udid', 'SIM-1', '--url', 'myapp://home'],
     ],
     ['screen recording start', [sim], ['screen-recording-start'], ['run', 'screen-recording-start', '--udid', 'SIM-1']],
     [
@@ -74,7 +74,37 @@ describe('planArgent and argentArgs', () => {
       'matching --args udid accepted',
       [sim],
       ['gesture-tap', '--args', '{"udid":"SIM-1","x":0.5,"y":0.5}'],
-      ['run', 'gesture-tap', '--args', '{"udid":"SIM-1","x":0.5,"y":0.5}', '--udid', 'SIM-1'],
+      ['run', 'gesture-tap', '--udid', 'SIM-1', '--args', '{"udid":"SIM-1","x":0.5,"y":0.5}'],
+    ],
+    [
+      'dangling --out cannot swallow leading --udid',
+      [sim],
+      ['screenshot', '--out'],
+      ['run', 'screenshot', '--udid', 'SIM-1', '--out'],
+    ],
+    [
+      'dangling --text cannot swallow leading --udid',
+      [sim],
+      ['keyboard', '--text'],
+      ['run', 'keyboard', '--udid', 'SIM-1', '--text'],
+    ],
+    [
+      'keyboard text containing serial= is not rejected',
+      [sim],
+      ['keyboard', '--text', 'serial=12345'],
+      ['run', 'keyboard', '--udid', 'SIM-1', '--text', 'serial=12345'],
+    ],
+    [
+      'keyboard text containing udid= is not rejected',
+      [sim],
+      ['keyboard', '--text', 'udid=abc'],
+      ['run', 'keyboard', '--udid', 'SIM-1', '--text', 'udid=abc'],
+    ],
+    [
+      'keyboard text -h is forwarded as value rather than triggering help',
+      [sim],
+      ['keyboard', '--text', '-h'],
+      ['run', 'keyboard', '--udid', 'SIM-1', '--text', '-h'],
     ],
   ])('plans safe device tool: %s', (_label, devices, argv, expectedArgs) => {
     expect(build(devices, argv)).toMatchObject({ args: expectedArgs });
@@ -95,9 +125,11 @@ describe('planArgent and argentArgs', () => {
     ['e2e-execute', 'stim guide agent device'],
     ['server', 'stim guide agent device'],
     ['link', 'stim guide agent device'],
+    ['constructor', 'stim guide agent device'],
+    ['toString', 'stim guide agent device'],
   ])('refuses unsafe or non-device tool %s with STIM_BAD_ARG', (tool, remedyText) => {
     for (const argv of [[tool], ['run', tool, '--json']]) {
-      expect(planArgent([sim], argv)).toMatchObject({
+      expect(JSON.parse(JSON.stringify(planArgent([sim], argv)))).toMatchObject({
         refusal: { code: 'STIM_BAD_ARG', remedy: expect.stringContaining(remedyText) },
       });
     }
@@ -109,6 +141,7 @@ describe('planArgent and argentArgs', () => {
     ['--udid before tool', ['--udid', 'OTHER', 'describe']],
     ['--device-id', ['describe', '--device-id', 'OTHER']],
     ['--device_id', ['describe', '--device_id', 'OTHER']],
+    ['--deviceId', ['describe', '--deviceId', 'OTHER']],
     ['--device', ['describe', '--device', 'OTHER']],
     ['-d', ['describe', '-d', 'OTHER']],
     ['--serial', ['describe', '--serial', 'emulator-5556']],
@@ -116,8 +149,10 @@ describe('planArgent and argentArgs', () => {
     ['--args udid', ['describe', '--args', '{"udid":"OTHER"}']],
     ['--args device_id', ['describe', '--args', '{"device_id":"OTHER"}']],
     ['--args stdin', ['describe', '--args', '-']],
-    ['kv udid=', ['describe', 'udid=OTHER']],
-    ['kv device_id= after --json', ['describe', '--json', 'device_id=OTHER']],
+    ['--out smuggling --args', ['screenshot', '--out', '--args', '{"udid":"OTHER"}']],
+    ['--text smuggling --args', ['keyboard', '--text', '--args', '{"udid":"OTHER"}']],
+    ['double-dash terminator after tool', ['describe', '--', '--args', '{"udid":"OTHER"}']],
+    ['double-dash terminator before tool', ['--', 'describe']],
     ['conflicting selectors', ['describe', '--udid', 'SIM-1', '--device-id', 'OTHER']],
     ['foreign --tools-url', ['describe', '--tools-url', 'http://other:3000']],
     ['foreign --argent-home', ['describe', '--argent-home', '/tmp/other']],
@@ -132,6 +167,9 @@ describe('planArgent and argentArgs', () => {
       refusal: { code: 'STIM_BAD_ARG', remedy: 'Pass --platform ios or --platform android.' },
     });
     expect(build([sim, phone], ['describe'])).toMatchObject({ deviceId: 'PHONE-1' });
+    expect(build([sim, phone], ['describe', '--platform', 'ios', '--udid', 'SIM-1'])).toMatchObject({
+      deviceId: 'SIM-1',
+    });
     expect(planArgent([sim], ['describe', '--platform', 'macos'])).toMatchObject({
       refusal: { code: 'STIM_BAD_ARG', remedy: expect.stringContaining('stim guide macos') },
     });
@@ -164,15 +202,42 @@ describe('planArgent and argentArgs', () => {
       { kind: 'tap', from: { x: 0.5, y: 0.25 }, durationMs: 0 },
     ],
     [
+      'tap via --x-json and --y-json',
+      ['gesture-tap', '--x-json', '0.4', '--y-json=0.6'],
+      { kind: 'tap', from: { x: 0.4, y: 0.6 }, durationMs: 0 },
+    ],
+    [
       'tap via --args with flag override',
       ['gesture-tap', '--args', '{"x":0.2,"y":0.7}', '--x=0.8'],
       { kind: 'tap', from: { x: 0.8, y: 0.7 }, durationMs: 0 },
+    ],
+    [
+      'tap via --x-json overriding --args regardless of order',
+      ['gesture-tap', '--x-json', '0.9', '--args', '{"x":0.2,"y":0.7}'],
+      { kind: 'tap', from: { x: 0.9, y: 0.7 }, durationMs: 0 },
     ],
     ['tap out of range yields null', ['gesture-tap', '--x', '1.5', '--y', '0.5'], null],
     [
       'swipe via fromX/fromY/toX/toY',
       ['gesture-swipe', '--fromX', '0.5', '--fromY', '0.8', '--toX', '0.5', '--toY', '0.2', '--durationMs', '450'],
       { kind: 'swipe', from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMs: 450 },
+    ],
+    [
+      'swipe via kebab-case -json flags overriding --args',
+      [
+        'gesture-swipe',
+        '--args',
+        '{"fromX":0.1,"fromY":0.2,"toX":0.9,"toY":0.8,"durationMs":200}',
+        '--from-x-json',
+        '0.3',
+        '--from-y-json',
+        '0.4',
+        '--to-x-json',
+        '0.7',
+        '--to-y-json',
+        '0.6',
+      ],
+      { kind: 'swipe', from: { x: 0.3, y: 0.4 }, to: { x: 0.7, y: 0.6 }, durationMs: 200 },
     ],
     [
       'swipe via --args with default duration',
@@ -193,7 +258,7 @@ describe('planArgent and argentArgs', () => {
 });
 
 describe('argentHelpOrVersion', () => {
-  test('handles version, general help, safe tool help, and refuses unsafe tool help', () => {
+  test('handles version, general help, safe tool help, flag values, and refuses unsafe tool help', () => {
     expect(argentHelpOrVersion(['--version'])).toEqual({ args: ['--version'] });
     expect(argentHelpOrVersion(['-v'])).toEqual({ args: ['--version'] });
     expect(argentHelpOrVersion([])).toEqual({ args: ['run', '--help'] });
@@ -201,14 +266,19 @@ describe('argentHelpOrVersion', () => {
     expect(argentHelpOrVersion(['run', '--help'])).toEqual({ args: ['run', '--help'] });
     expect(argentHelpOrVersion(['gesture-tap', '--help'])).toEqual({ args: ['run', 'gesture-tap', '--help'] });
     expect(argentHelpOrVersion(['run', 'describe', '-h'])).toEqual({ args: ['run', 'describe', '--help'] });
+    expect(argentHelpOrVersion(['describe', '--json', '-h'])).toEqual({ args: ['run', 'describe', '--help'] });
+    expect(argentHelpOrVersion(['keyboard', '--text', '-h'])).toBeNull();
     expect(argentHelpOrVersion(['boot-device', '--help'])).toMatchObject({ refusal: { code: 'STIM_BAD_ARG' } });
+    expect(argentHelpOrVersion(['constructor', '--help'])).toMatchObject({
+      refusal: { code: 'STIM_BAD_ARG', remedy: expect.stringContaining('stim guide agent device') },
+    });
     expect(argentHelpOrVersion(['describe'])).toBeNull();
   });
 });
 
-describe('resolveArgentBin', () => {
-  test('prefers project-local node_modules/.bin/argent walking up from workspace root over PATH', () => {
-    const workspace = mkdtempSync(join(tmpdir(), 'stim-argent-bin-'));
+describe('resolveArgentInvocation', () => {
+  test('prefers project-local installs over PATH and resolves JS CLI entrypoints to process.execPath', () => {
+    const workspace = realpathSync(mkdtempSync(join(tmpdir(), 'stim-argent-bin-')));
     const appDir = join(workspace, 'apps', 'mobile');
     mkdirSync(appDir, { recursive: true });
     setExecutor({ findExecutable: (name) => (name === 'argent' ? '/usr/local/bin/argent' : null) });
@@ -217,7 +287,10 @@ describe('resolveArgentBin', () => {
       rmSync(workspace, { recursive: true, force: true });
     });
 
-    expect(resolveArgentBin({}, { projectRoot: appDir })).toBe('/usr/local/bin/argent');
+    expect(resolveArgentInvocation({}, { projectRoot: appDir })).toEqual({
+      command: '/usr/local/bin/argent',
+      args: [],
+    });
 
     const binDir = join(workspace, 'node_modules', '.bin');
     mkdirSync(binDir, { recursive: true });
@@ -225,10 +298,77 @@ describe('resolveArgentBin', () => {
     writeFileSync(localBin, process.platform === 'win32' ? '@echo off\r\n' : '#!/bin/sh\nexit 0\n');
     if (process.platform !== 'win32') chmodSync(localBin, 0o755);
 
-    expect(resolveArgentBin({}, { projectRoot: appDir })).toBe(localBin);
+    expect(resolveArgentInvocation({}, { projectRoot: appDir })).toEqual({
+      command: localBin,
+      args: [],
+    });
 
-    setExecutor({ findExecutable: () => null });
+    const pkgDir = join(workspace, 'node_modules', '@swmansion', 'argent');
+    const cliJs = join(pkgDir, 'dist', 'cli.js');
+    mkdirSync(join(pkgDir, 'dist'), { recursive: true });
+    writeFileSync(
+      join(pkgDir, 'package.json'),
+      JSON.stringify({ name: '@swmansion/argent', bin: { argent: 'dist/cli.js' } }),
+    );
+    writeFileSync(cliJs, '#!/usr/bin/env node\n');
+
+    expect(resolveArgentInvocation({}, { projectRoot: appDir })).toEqual({
+      command: process.execPath,
+      args: [cliJs],
+    });
+
     rmSync(binDir, { recursive: true, force: true });
-    expect(resolveArgentBin({}, { projectRoot: appDir })).toBeNull();
+    expect(resolveArgentInvocation({}, { projectRoot: appDir })).toEqual({
+      command: process.execPath,
+      args: [cliJs],
+    });
+
+    rmSync(pkgDir, { recursive: true, force: true });
+    setExecutor({ findExecutable: () => null });
+    expect(resolveArgentInvocation({}, { projectRoot: appDir })).toBeNull();
+  });
+
+  test('resolves Windows .cmd shim directly to Node entrypoint', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-argent-shim-')));
+    const distDir = join(dir, 'pkg', 'dist');
+    const binDir = join(dir, 'bin');
+    mkdirSync(distDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+    const cliJs = join(distDir, 'cli.mjs');
+    writeFileSync(cliJs, 'console.log("ok");\n');
+    const cmdShim = join(binDir, 'argent.cmd');
+    writeFileSync(cmdShim, '@ECHO off\r\n"%~dp0\\..\\pkg\\dist\\cli.mjs" %*\r\n');
+    setExecutor({ findExecutable: (name) => (name === 'argent' ? cmdShim : null) });
+    onTestFinished(() => {
+      resetExecutor();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    expect(resolveArgentInvocation({})).toEqual({
+      command: process.execPath,
+      args: [cliJs],
+    });
+  });
+
+  test.skipIf(process.platform === 'win32')('resolves PATH JS symlinks directly to Node entrypoint', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-argent-symlink-')));
+    const distDir = join(dir, 'pkg', 'dist');
+    const binDir = join(dir, 'bin');
+    mkdirSync(distDir, { recursive: true });
+    mkdirSync(binDir, { recursive: true });
+    const cliJs = join(distDir, 'cli.mjs');
+    writeFileSync(cliJs, 'console.log("ok");\n');
+    const symlinkBin = join(binDir, 'argent');
+    symlinkSync(cliJs, symlinkBin);
+    setExecutor({ findExecutable: (name) => (name === 'argent' ? symlinkBin : null) });
+    onTestFinished(() => {
+      resetExecutor();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    expect(resolveArgentInvocation({})).toEqual({
+      command: process.execPath,
+      args: [cliJs],
+    });
   });
 });

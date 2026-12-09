@@ -411,7 +411,7 @@ export function reportIosResult({
     launchState === true && !host && !physical && !adapter && localDevice?.owned && udid
       ? mobileAgentOpenCommand('ios', bundleId, udid, slot)
       : null;
-  const argentLine =
+  const argentCommand =
     (!json || launchState === true) &&
     !host &&
     !facts.agent &&
@@ -420,8 +420,9 @@ export function reportIosResult({
     localDevice?.owned &&
     udid &&
     agentDriver() === 'argent'
-      ? phaseLine('argent', mobileArgentCommand('ios', slot))
+      ? mobileArgentCommand('ios', udid, slot)
       : null;
+  const argentLine = argentCommand ? phaseLine('argent', argentCommand) : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));
     if (launchState === true) {

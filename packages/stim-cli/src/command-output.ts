@@ -73,8 +73,9 @@ export function mobileAgentOpenCommand(
   return `stim agent-device open ${appId} --platform ${platform} ${selector} ${deviceId}${slot && slot !== 'default' ? ` --slot ${slot}` : ''}`;
 }
 
-export function mobileArgentCommand(platform: 'ios' | 'android', slot?: string): string {
-  return `stim argent describe --platform ${platform}${slot && slot !== 'default' ? ` --slot ${slot}` : ''}`;
+export function mobileArgentCommand(platform: 'ios' | 'android', deviceId: string, slot?: string): string | null {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(deviceId)) return null;
+  return `stim argent describe --platform ${platform} --udid ${deviceId}${slot && slot !== 'default' ? ` --slot ${slot}` : ''}`;
 }
 
 export function refuseNoProject(

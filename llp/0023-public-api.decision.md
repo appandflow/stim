@@ -104,11 +104,11 @@ the project (`node_modules/.bin/argent` or `@swmansion/argent`) and
 otherwise (including when both or neither are installed). `stim status --json`
 exposes `{ setting, resolved }` on each environment as `agentDriver`. Launch
 hints keep hosted `host.agent.command` and EAS Simulator output unchanged; for
-local owned iOS simulators when `argent` is resolved, they point the agent to
-pass `udid` on every Argent call and read `stim guide agent device`, while
-local Android emulators, macOS apps and verified web pages keep their
-`agent-device` guidance with an `argent` note stating that Argent applies only
-to local iOS simulators.
+local owned iOS simulators and Android emulators when `argent` is resolved,
+they print `stim argent describe --platform <ios|android> --udid <id>` (with
+`--slot <name>` when slotted), while macOS apps and verified web pages keep
+their `agent-device` guidance with an `argent` note stating that Argent applies
+only to local iOS and Android devices.
 Maintainer decision: "auto can be default", 2026-12-09
 ([#7232](https://github.com/appandflow/stim/issues/7232)).
 
@@ -118,17 +118,23 @@ outside `/local` and `/call-log` so the `status` and `net` closures stay small
 and dynamically imported by the command). It selects the workspace's local owned
 iOS simulator, owned Android emulator or leased phone by `--platform` and
 `--slot`, revives an idle-stopped workspace first, refuses with `STIM_BAD_ARG`
-foreign device selectors, linked remote tool-servers (`ARGENT_TOOLS_URL` or
-`link.json`), lifecycle and host-wide tools (`boot-device`,
+foreign device selectors, linked or non-loopback remote tool-servers
+(`ARGENT_TOOLS_URL`, `link.json`, or persisted `tool-server-*.json` records,
+including before named-tool `--help`), conflicting Android ADB server ports or
+sockets, lifecycle and host-wide tools (`boot-device`,
 `stop-all-simulator-servers`, `stop-metro`, `update-argent`, `list-devices`),
 and any tool outside its explicit allowlist of device-scoped UI, inspection and
-app tools. It resolves project-local `node_modules/.bin/argent` before `PATH`,
-injects `--udid` and `ARGENT_UDID`, passes Argent's stdout and exit code through
-untouched, publishes live presence (including normalized tap and swipe
-gestures), and appends `agent_action`/`agent_failed` records with durations to
-the workspace's `argent-agent.ndjson` log. When `agentDriver` resolves to
-`argent`, local owned iOS and Android launch output prints
-`stim argent describe --platform <ios|android>` (with `--slot` when slotted).
+app tools. It resolves project-local `node_modules/.bin/argent` and
+`@swmansion/argent` before `PATH` (resolving JS entrypoints directly under
+Node.js so Windows shims avoid `cmd.exe`), places `--udid <id>` before forwarded
+tool flags and passes `ARGENT_UDID` (plus `ANDROID_ADB_SERVER_PORT` on Android),
+passes Argent's stdout and exit code through untouched, publishes live presence
+(including normalized tap and swipe gestures), and appends
+`agent_action`/`agent_failed` records with durations and
+`presencePublished: true` to the workspace's `argent-agent.ndjson` log. When
+`agentDriver` resolves to `argent`, local owned iOS and Android launch output
+prints `stim argent describe --platform <ios|android> --udid <id>` (with
+`--slot` when slotted).
 Maintainer decision: "ok for 2 to", 2026-12-09
 ([#7233](https://github.com/appandflow/stim/issues/7233)).
 

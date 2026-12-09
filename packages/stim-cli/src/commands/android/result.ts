@@ -357,7 +357,7 @@ export function reportAndroidResult({
     launchState === true && !host && !physical && !adapter && localDevice?.owned && serial
       ? mobileAgentOpenCommand('android', androidPackage, serial, slot)
       : null;
-  const argentLine =
+  const argentCommand =
     (!json || launchState === true) &&
     !host &&
     !facts.agent &&
@@ -366,8 +366,9 @@ export function reportAndroidResult({
     localDevice?.owned &&
     serial &&
     agentDriver() === 'argent'
-      ? phaseLine('argent', mobileArgentCommand('android', slot))
+      ? mobileArgentCommand('android', serial, slot)
       : null;
+  const argentLine = argentCommand ? phaseLine('argent', argentCommand) : null;
   if (json) {
     emit(JSON.stringify({ ...facts, ...(links ? { links } : {}) }));
     if (launchState === true) {

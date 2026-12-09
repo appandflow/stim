@@ -132,7 +132,8 @@ export class LocalAgentPresence {
   }
 
   private record(workspace: string, follow: Follow, record: NdjsonRecord): void {
-    const { command, platform, slot, session, deviceId, ts, details } = record;
+    const { command, platform, slot, session, deviceId, ts, details, presencePublished } = record;
+    if (presencePublished === true) return;
     if (record.event !== 'agent_action' || typeof command !== 'string' || !AGENT_COMMAND.test(command)) return;
     if (platform !== 'ios' && platform !== 'android') return;
     const key = presenceKey(workspace, platform, typeof slot === 'string' ? slot : 'default', false);
