@@ -1179,12 +1179,21 @@ export async function teardownRemote(
   if (existsSync(ctx.root)) return endRemoteSession(ctx, sessionId, ctx.root);
   // eas-cli finds its project with pkg-dir from the working directory and refuses to run without a package.json
   // above it; simulator:get and simulator:stop need nothing else from the project once --id names the session.
-  const cwd = await mkdtemp(join(tmpdir(), 'stim-eas-'));
+  let cwd: string | undefined;
   try {
+    cwd = await mkdtemp(join(tmpdir(), 'stim-eas-'));
     await writeFile(join(cwd, 'package.json'), '{}\n');
+  } catch (error) {
+    if (cwd) await rm(cwd, { recursive: true, force: true }).catch(() => {});
+    return {
+      status: 'failed',
+      reason: `Could not prepare a directory to run eas-cli from: ${describe(error)}. The session record was kept for retry.`,
+    };
+  }
+  try {
     return await endRemoteSession(ctx, sessionId, cwd);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
   }
 }
 

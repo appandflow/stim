@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { workspaceAgentDeviceDir } from '../workspace/paths.ts';
@@ -174,6 +174,35 @@ test('closes the claimed sessions of a workspace whose folder was deleted', asyn
       [ios.name, null],
       [ios.name, stateDir],
     ]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('does not take a claim through a dangling symlink inside a live workspace as its own', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-agent-cleanup-')));
+  vi.stubEnv('STIM_HOME', join(home, 'stim'));
+  vi.stubEnv('AGENT_DEVICE_CLAIMS_DIR', join(home, 'claims'));
+  const workspace = join(home, 'app');
+  mkdirSync(workspace);
+  symlinkSync(join(home, 'gone'), join(workspace, 'link'));
+  mkdirSync(join(home, 'claims'));
+  writeFileSync(
+    join(home, 'claims', 'claim.json'),
+    JSON.stringify({ session: ios.name, workspace: join(workspace, 'link', 'sub'), device: { id: 'U1' } }),
+  );
+  const calls: string[][] = [];
+  setExecutor({
+    findExecutable: () => '/bin/agent-device',
+    runFile: (_file, args) => {
+      calls.push(args);
+      return args[0] === 'session' ? payload([ios]) : '{"success":true}';
+    },
+  });
+  try {
+    await closeOwnedDeviceSessions({ platform: 'ios', id: 'U1' }, () => true, workspace);
+    expect(calls.some((args) => args[0] === 'close')).toBe(false);
   } finally {
     vi.unstubAllEnvs();
     rmSync(home, { recursive: true, force: true });

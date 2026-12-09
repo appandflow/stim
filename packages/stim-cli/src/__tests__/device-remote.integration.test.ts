@@ -826,6 +826,20 @@ describe('teardown', () => {
     },
   );
 
+  test('a deleted workspace whose stop directory cannot be made keeps its session record', async () => {
+    const exec = mockExec();
+    rmSync(root, { recursive: true });
+    vi.stubEnv('TMPDIR', join(tmpHome, 'missing'));
+    try {
+      const result = await teardownRemote(ctx(), { sessionId: 'drs_42' });
+      expect(result.status).toBe('failed');
+      expect(result.reason).toMatch(/Could not prepare a directory to run eas-cli from: .*kept for retry/);
+      expect(exec.calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('isolates proxy credentials from both lookup and stop', async () => {
     const exec = mockExec({
       outputs: {
