@@ -444,6 +444,13 @@ function request(method: Method, params?: JsonSchema): JsonSchema {
   };
 }
 
+type HostedInputMethod = Extract<Method, `device-host.input.${string}`>;
+type SharedInputMethod = HostedInputMethod extends `device-host.${infer M}` ? M : never;
+
+function inputRequests(method: SharedInputMethod, params: JsonSchema): JsonSchema[] {
+  return [request(method, params), request(`device-host.${method}`, params)];
+}
+
 function session(properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema {
   return {
     type: 'object',
@@ -1697,66 +1704,6 @@ export function protocolJsonSchema(): JsonSchema {
           }),
           request('device-host.control.begin', session({ takeOver: { type: 'boolean' } })),
           request('device-host.control.end', session({})),
-          request(
-            'device-host.input.touch',
-            session(
-              {
-                phase: { enum: [...TOUCH_PHASES] },
-                x: { type: 'number', minimum: 0, maximum: 1 },
-                y: { type: 'number', minimum: 0, maximum: 1 },
-                x2: { type: 'number', minimum: 0, maximum: 1 },
-                y2: { type: 'number', minimum: 0, maximum: 1 },
-                display: { type: 'integer', minimum: 0, maximum: 3 },
-                duoRevision: { type: 'string', format: 'uuid' },
-              },
-              ['phase', 'x', 'y'],
-            ),
-          ),
-          request(
-            'device-host.input.text',
-            session(
-              {
-                text: { type: 'string', minLength: 1, maxLength: MAX_INPUT_TEXT, pattern: '^[\\x20-\\x7e\\n\\t\\b]+$' },
-              },
-              ['text'],
-            ),
-          ),
-          request(
-            'device-host.input.scroll',
-            session(
-              {
-                x: { type: 'number', minimum: 0, maximum: 1 },
-                y: { type: 'number', minimum: 0, maximum: 1 },
-                deltaX: { type: 'number', minimum: -1000, maximum: 1000 },
-                deltaY: { type: 'number', minimum: -1000, maximum: 1000 },
-              },
-              ['x', 'y', 'deltaX', 'deltaY'],
-            ),
-          ),
-          request(
-            'device-host.input.key',
-            session(
-              {
-                key: { enum: [...INPUT_KEYS] },
-                modifiers: { type: 'array', maxItems: 4, uniqueItems: true, items: { enum: [...KEY_MODIFIERS] } },
-              },
-              ['key'],
-            ),
-          ),
-          request(
-            'device-host.input.window',
-            session({ window: { oneOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: 4294967295 }] } }, [
-              'window',
-            ]),
-          ),
-          request(
-            'device-host.input.clipboard.set',
-            session({ text: { type: 'string', maxLength: MAX_CLIPBOARD_BYTES }, paste: { type: 'boolean' } }, ['text']),
-          ),
-          request('device-host.input.clipboard.get', session({})),
-          request('device-host.input.button', session({ button: { enum: [...INPUT_BUTTONS] } }, ['button'])),
-          request('device-host.input.rotate', session({ direction: { enum: [...ROTATE_DIRECTIONS] } }, ['direction'])),
-          request('device-host.input.posture', session({ posture: { enum: [...DEVICE_POSTURES] } }, ['posture'])),
           request('hello', { $ref: '#/$defs/HelloParams' }),
           request('desktop.authenticate', {
             type: 'object',
@@ -2152,7 +2099,7 @@ export function protocolJsonSchema(): JsonSchema {
           request('action', { $ref: '#/$defs/ActionParams' }),
           request('control.begin', { $ref: '#/$defs/ControlBeginParams' }),
           request('control.end', session({})),
-          request(
+          ...inputRequests(
             'input.touch',
             session(
               {
@@ -2162,11 +2109,12 @@ export function protocolJsonSchema(): JsonSchema {
                 x2: { type: 'number', minimum: 0, maximum: 1 },
                 y2: { type: 'number', minimum: 0, maximum: 1 },
                 display: { type: 'integer', minimum: 0, maximum: 3 },
+                duoRevision: { type: 'string', format: 'uuid' },
               },
               ['phase', 'x', 'y'],
             ),
           ),
-          request(
+          ...inputRequests(
             'input.text',
             session(
               {
@@ -2175,7 +2123,7 @@ export function protocolJsonSchema(): JsonSchema {
               ['text'],
             ),
           ),
-          request(
+          ...inputRequests(
             'input.scroll',
             session(
               {
@@ -2187,7 +2135,7 @@ export function protocolJsonSchema(): JsonSchema {
               ['x', 'y', 'deltaX', 'deltaY'],
             ),
           ),
-          request(
+          ...inputRequests(
             'input.key',
             session(
               {
@@ -2197,13 +2145,13 @@ export function protocolJsonSchema(): JsonSchema {
               ['key'],
             ),
           ),
-          request(
+          ...inputRequests(
             'input.window',
             session({ window: { oneOf: [{ type: 'null' }, { type: 'integer', minimum: 0, maximum: 4294967295 }] } }, [
               'window',
             ]),
           ),
-          request(
+          ...inputRequests(
             'input.clipboard.set',
             session(
               {
@@ -2213,10 +2161,10 @@ export function protocolJsonSchema(): JsonSchema {
               ['text'],
             ),
           ),
-          request('input.clipboard.get', session({})),
-          request('input.button', session({ button: { enum: [...INPUT_BUTTONS] } }, ['button'])),
-          request('input.rotate', session({ direction: { enum: [...ROTATE_DIRECTIONS] } }, ['direction'])),
-          request('input.posture', session({ posture: { enum: [...DEVICE_POSTURES] } }, ['posture'])),
+          ...inputRequests('input.clipboard.get', session({})),
+          ...inputRequests('input.button', session({ button: { enum: [...INPUT_BUTTONS] } }, ['button'])),
+          ...inputRequests('input.rotate', session({ direction: { enum: [...ROTATE_DIRECTIONS] } }, ['direction'])),
+          ...inputRequests('input.posture', session({ posture: { enum: [...DEVICE_POSTURES] } }, ['posture'])),
           request('input.simulator', {
             oneOf: [
               session({ action: { enum: ['read', 'shake'] } }, ['action']),
