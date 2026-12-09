@@ -554,7 +554,7 @@ function realStoredSessionStop(sessionOutput: string, calls: string[]) {
       root,
       sessionId,
       easBin: '/bin/eas',
-      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [], source: 'path' }),
       ledgerRoot: tmpHome,
     });
 }

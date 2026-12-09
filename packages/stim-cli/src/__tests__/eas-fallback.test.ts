@@ -1,5 +1,7 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { checkEasFallback, parseSimulatorAvailability } from '../engine/eas-fallback.ts';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { findAgentDevice } from '../exec.ts';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -63,6 +65,7 @@ const usable = {
 };
 
 test.skipIf(process.platform === 'win32')('EAS fallback checks agent-device on the caller PATH', async () => {
+  mockFixedAgentDeviceMissing();
   const root = mkdtempSync(join(tmpdir(), 'stim-eas-agent-device-'));
   try {
     const env = { PATH: root, STIM_AGENT_DEVICE_BIN: join(root, 'missing-agent-device') };
@@ -81,6 +84,43 @@ test.skipIf(process.platform === 'win32')('EAS fallback checks agent-device on t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test.skipIf(process.platform === 'win32')(
+  'findAgentDevice falls back from a missing explicit path to fixed folders and then PATH',
+  () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-find-agent-device-')));
+    try {
+      const missing = join(root, 'missing-agent-device');
+      const fixedDir = join(root, '.local', 'bin');
+      mkdirSync(fixedDir, { recursive: true });
+      const fixedBin = join(fixedDir, 'agent-device');
+      writeFileSync(fixedBin, '#!/bin/sh\n', { mode: 0o700 });
+      expect(findAgentDevice({ HOME: root, PATH: root, STIM_AGENT_DEVICE_BIN: missing })).toEqual({
+        command: fixedBin,
+        args: [],
+        source: 'fixed-folder',
+        missingExplicit: missing,
+      });
+
+      mockFixedAgentDeviceMissing();
+      const failures: string[] = [];
+      expect(
+        findAgentDevice({ HOME: root, PATH: root, STIM_AGENT_DEVICE_BIN: missing }, (reason) => failures.push(reason)),
+      ).toBeNull();
+      expect(failures).toEqual([expect.stringContaining('STIM_AGENT_DEVICE_BIN')]);
+
+      const pathBin = join(root, 'agent-device');
+      writeFileSync(pathBin, '#!/bin/sh\n', { mode: 0o700 });
+      expect(findAgentDevice({ HOME: root, PATH: root, STIM_AGENT_DEVICE_BIN: missing })).toEqual({
+        command: pathBin,
+        args: [],
+        source: 'path',
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 test('a run that --remote eas would refuse falls through before asking EAS', async () => {
   const availability = vi.fn<(bin: string) => Promise<{ stdout: string }>>(async () => ({

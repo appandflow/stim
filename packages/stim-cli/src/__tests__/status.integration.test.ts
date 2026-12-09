@@ -980,6 +980,9 @@ test('agentDevice.installed follows PATH and the fixed home install after its ca
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(true);
     vi.stubEnv('STIM_AGENT_DEVICE_BIN', join(bin, 'missing-agent-device'));
     vi.setSystemTime(new Date('2031-01-01T00:01:02Z'));
+    expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(true);
+    rmSync(join(bin, 'agent-device'));
+    vi.setSystemTime(new Date('2031-01-01T00:01:33Z'));
     expect((await runStatusJson()).environments[0].agentDevice?.installed).toBe(false);
     expect(lookup.mock.calls.filter(([name]) => name === 'agent-device')).toHaveLength(2);
   } finally {

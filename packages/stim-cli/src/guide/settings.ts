@@ -1007,7 +1007,9 @@ laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
 non-sensitive setting overrides for its lifetime (changes apply on restart). If
 STIM_AGENT_DEVICE_BIN is relative, differs, or is set on only one side, status
 --json reads in the caller. The kept value also applies to stimd's own
-agent-device lookups (such as cleanup) across workspaces until restart. status
+agent-device lookups (such as cleanup) across workspaces until restart, falling
+back to ~/.local/bin, /opt/homebrew/bin, /usr/local/bin and then PATH if the
+path does not exist. status
 and doctor show the running daemon's mode. Its log is
 STIM_HOME/daemon/daemon.ndjson and its last tick is
 STIM_HOME/daemon/snapshot.json.
@@ -1489,8 +1491,9 @@ The default, \`none\`, starts nothing. For macOS, \`agent-device\` starts its
 shared daemon only when that agent-device can lease a single app (its
 \`macos-app\` lease backend); otherwise agent control reports \`none\` with a
 notice, and no client is handed the Mac's desktop. STIM_AGENT_DEVICE_BIN in
-stim-server's environment names an agent-device binary to use instead of
-~/.local/bin/agent-device. Hosted iOS uses one daemon per simulator, pinned by
+stim-server's environment names an agent-device binary to try before the fixed
+folders (~/.local/bin, /opt/homebrew/bin, /usr/local/bin); if the named path
+does not exist, stim-server falls back to those folders. Hosted iOS uses one daemon per simulator, pinned by
 its UDID policy. Hosted Android uses one daemon per emulator, pinned by its
 serial policy. Both machines need agent-device 0.21.30 or later. See guide lifecycle
 hosted-ios. \`doctor\` on that Mac notes an installed hosted app that runs while
