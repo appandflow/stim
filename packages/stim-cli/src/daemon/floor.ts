@@ -57,7 +57,7 @@ async function spaceUsers(
     const canonical = canonicalPath(path);
     if (measured.has(canonical)) continue;
     measured.add(canonical);
-    targets.push(['project', path]);
+    targets.push(['project', canonical]);
     if (++projects === MAX_PROJECT_USAGE_TARGETS) break;
   }
   const sizes = await Promise.all(

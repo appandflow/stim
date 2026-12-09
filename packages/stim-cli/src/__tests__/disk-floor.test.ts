@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { daemonClaimRoot, readDormantStage } from '@stim-cli/core/state';
@@ -105,6 +114,18 @@ describe('largest uses on the short volume', () => {
     const { refusal } = await gate(process.env, worktree);
     expect(refusal?.message).toContain(`Largest uses: project ${project}: 8.0G; project ${worktree}: 6.0G.`);
     expect(size).not.toHaveBeenCalledWith(avd, expect.anything());
+  });
+
+  test('measures and labels the directory behind a registered project symlink', async () => {
+    const project = join(home, 'app');
+    const link = join(home, 'linked-app');
+    mkdirSync(project);
+    symlinkSync(project, link, 'junction');
+    upsertProject(link, {});
+    vi.spyOn(fsUtil, 'measuredDirectorySizeAsync').mockImplementation(async (path) => (path === project ? GB ** 3 : 0));
+
+    const { refusal } = await gate();
+    expect(refusal?.message).toContain(`Largest uses: project ${project}: 1.0G.`);
   });
 
   test('omits the list when no candidate is on the short volume', async () => {
