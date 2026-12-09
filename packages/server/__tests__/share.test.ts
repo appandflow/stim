@@ -44,6 +44,7 @@ interface Fixture {
   congestions: number;
   begins: unknown[];
   inputs: unknown[];
+  inputError?: Error;
   inputResult: { text: string } | { typed: true } | { code: 'action-failed' | 'device-busy'; message: string } | null;
   /** The simulator keyboard settings the control hub was handed, by control session. */
   keyboards: { session: string; enabled: boolean }[];
@@ -172,6 +173,7 @@ function fixture(limits: Partial<ShareLimits> = {}, deps: Partial<ShareDeps> = {
       input: async (_owner, session, command, participant) => {
         f.inputs.push({ session, command });
         f.inputBy.push(participant?.name ?? '');
+        if (f.inputError) throw f.inputError;
         if (f.busy !== null) return { code: 'device-busy', message: 'busy', busy: f.busy };
         return f.inputResult;
       },
@@ -538,6 +540,41 @@ describe('a web share', () => {
     expect(third.status).toBeNull();
     expect((await ask(cookie, 'c'.repeat(32))).status).toBe(503);
     for (const viewer of [second, other, stranger, third]) viewer.socket.close();
+  });
+
+  it('disconnects a signed-in control viewer whose input is rejected unexpectedly', async () => {
+    const share = await started(f, { control: true });
+    const url = local(share, f.hub.port ?? 0);
+    const cookie = await login(url, share.password ?? '');
+    const { socket } = await connect(url, { origin: origin(url), cookie });
+    f.inputError = new Error('input backend failed');
+    socket.send(JSON.stringify({ type: 'button', button: 'home' }));
+
+    await vi.waitFor(() => expect(socket.readyState).toBe(WebSocket.CLOSED));
+    expect(f.inputs).toHaveLength(1);
+    expect((await http(url, { cookie })).status).toBe(200);
+  });
+
+  it('frees the only viewer slot when setup throws after subscribing to frames', async () => {
+    f = fixture({ maxViewers: 1 });
+    const share = await started(f);
+    const url = local(share, f.hub.port ?? 0);
+    const cookie = await login(url, share.password ?? '');
+    vi.spyOn(f.presence, 'join').mockImplementationOnce(() => {
+      throw new Error('viewer presence setup failed');
+    });
+    const headers = { origin: origin(url), cookie };
+    const { socket } = await connect(url, headers);
+
+    await vi.waitFor(() => {
+      expect(socket.readyState).toBe(WebSocket.CLOSED);
+      expect(f.hub.list()[0]?.viewers).toBe(0);
+    });
+    expect(f.subscribed[0]?.unsubscribed).toBe(true);
+    const replacement = await connect(url, headers);
+    expect(replacement.status).toBeNull();
+    expect(f.hub.list()[0]?.viewers).toBe(1);
+    replacement.socket.close();
   });
 
   it('closes viewers without an ended message when stim-server itself stops, so their pages reconnect', async () => {
