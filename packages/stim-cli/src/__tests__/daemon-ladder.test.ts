@@ -28,6 +28,7 @@ import type { DaemonLadderAction, DaemonPressure } from '@stim-cli/core/state';
 import {
   daemonNdjsonFile,
   diskUsageCacheFile,
+  fingerprintIndexDir,
   gcMarkFile,
   readGcMark,
   IDLE_STOP_KEY,
@@ -36,10 +37,12 @@ import {
   readIdleStage,
   readInteractions,
   readJsonObject,
+  sharedCompilationCache,
   workspaceLightenedFile,
 } from '@stim-cli/core/state';
 import * as checkoutDiscovery from '../workspace/discovery.ts';
 import * as artifactPasses from '../stimd/passes/artifacts.ts';
+import { register } from '../cache/cache-manifest.ts';
 import * as cacheModule from '../cache/caches.ts';
 import * as gcDevices from '../commands/gc/devices.ts';
 import { recordGcResult } from '../commands/gc/results.ts';
@@ -2762,6 +2765,50 @@ describe('the pressure ladder', () => {
     expect(existsSync(join(buildCache(), 'ios', 'unused'))).toBe(false);
     expect(existsSync(join(buildCache(), 'ios', 'kept-key'))).toBe(true);
   });
+
+  test.each([
+    ['compilation cache', sharedCompilationCache, 12, 2],
+    ['registered cache', () => join(home, 'registered'), 13, 3],
+    ['build cache', buildCache, 14, 4],
+    ['fingerprint index', fingerprintIndexDir, 15, 5],
+    ['fingerprint memo', () => join(home, 'fingerprint-memo'), 16, 6],
+    ['negative delta', sharedCompilationCache, 9, 0],
+    ['unreadable volume', () => join(home, 'fingerprint-memo'), null, 0],
+  ] as const)(
+    'rung 3 at critical reports the volume gain for %s without a size walk',
+    async (name, dir, after, freed) => {
+      const target = dir();
+      const entry = join(target, 'ios', 'artifact');
+      mkdirSync(entry, { recursive: true });
+      writeFileSync(join(entry, 'blob'), 'data');
+      old(entry);
+      if (target === sharedCompilationCache()) register({ dir: target, name, prune: 'atomic' });
+      if (name === 'registered cache') register({ dir: target, name, entriesDepth: 2 });
+      const walks = vi.spyOn(fsUtil, 'measuredDirectorySizeAsync');
+      const volumeReads = vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths) => {
+        if (paths[0] !== target) return [];
+        const freeMb = existsSync(entry) ? 10 : after;
+        return freeMb === null ? [] : [{ volume: home, device: statSync(home).dev, freeMb }];
+      });
+
+      const { actions } = await runLadder(
+        { ...input(true, async () => pressure('critical')), fromRung: 3, lastRung: 3 },
+        pressure('critical'),
+      );
+
+      const fields = { rung: 3, kind: 'empty-cache', outcome: 'done', target, bytes: freed * 1024 ** 2 };
+      expect(existsSync(entry)).toBe(false);
+      expect(walks).not.toHaveBeenCalled();
+      expect(volumeReads.mock.calls.map(([paths]) => paths)).toEqual([[target], [target]]);
+      expect(actions).toContainEqual(expect.objectContaining(fields));
+      expect(log).toHaveBeenCalledWith(
+        'info',
+        'pressure_action',
+        expect.stringContaining(`(${freed ? `${freed}M` : '0K'} freed)`),
+        expect.objectContaining(fields),
+      );
+    },
+  );
 
   test('rung 3 sizes no cache entry at critical, and sizes entries at high only with a bounded walk that does not block', async () => {
     const walks = (level: 'high' | 'critical') => {
