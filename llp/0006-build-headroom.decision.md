@@ -24,6 +24,11 @@ an estimate, and the estimate is a guess.
 
 Maintainer decision: "headroom should never refuse builds tho", 2026-11-11.
 
+The check stays right before the local compile, not at the start of the build
+command. Maintainer decision: "Ok lets leave the check where it is then",
+2026-12-08, choosing to keep the check where it is and withdrawing a start at
+the beginning of the command.
+
 ## Only the build's own device counts
 
 The run uses the high level only, rungs 2 to 8, never rung 9 (LLP 0003). It
@@ -62,11 +67,28 @@ already running, and can reach its deadline there.
 One 60-second client deadline bounds asynchronous daemon startup/contact, queue
 wait, volume probes and cleanup waits. Expiry or an ordinary error lets the build
 continue; only real user cancellation propagates. A pending asynchronous read
-cannot hold the client past that deadline or change its build baseline later.
+cannot hold the client past that deadline and the re-measure bound below, or
+change its build baseline later.
 The inherited config, ledger, Git and project-detection setup remains synchronous:
 a read stalled on an unresponsive filesystem blocks the event loop and can
 exceed the deadline. The existing synchronous reads retain that rare limit.
 The deadline was chosen by the implementer, not required by the maintainer.
+
+When the first volume read found the build volume short, the client measures
+it once more after the turn, whether the turn finished, failed or expired, and
+prints the low-space warning when the volume is still short. That read gets what
+is left of the 60 seconds, counted on a monotonic clock, and at least 5 seconds,
+since an expired turn has spent the budget. The baseline read after a turn that
+was not short gets only what is left. A failure to print the warning does not
+stop the build; a cancellation that arrives while it prints does. This one
+re-measure is where a later refusal rule would read the result. An expired turn
+records no build baseline, since stimd may still be freeing space. A turn that
+ended before its first volume read answered leaves the shortfall unknown, so it
+warns nothing. The 5-second floor was chosen by the implementer of #7185, not
+the maintainer.
+
+Maintainer decision: "Also lets fix the warning case u mentionned just in case",
+2026-12-08, choosing to warn after a timed-out headroom turn as after any other.
 
 A queued request that expires or is cancelled never starts cleanup. An executing request stops
 at its existing safe unit boundaries and keeps ownership until that unit
@@ -103,7 +125,7 @@ by the coordinator and the reviews of #5517, not by the maintainer.
 
 ## Links
 
-- Issues: #5512, #5513, #6079. Pull request: #5517.
+- Issues: #5512, #5513, #6079, #7185. Pull request: #5517.
 - Code: `packages/stim-cli/src/engine/build-headroom-run.ts`
   (`createBuildHeadroom`), `packages/stim-cli/src/engine/build-headroom.ts`,
   `packages/stim-cli/src/daemon/passes.ts` (`runLadderToFree`).

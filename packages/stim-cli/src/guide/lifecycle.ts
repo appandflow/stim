@@ -2776,7 +2776,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   async contact, queue, probe and cleanup waits. Inherited synchronous config,
   ledger, Git and project reads can exceed it on a stalled filesystem. A step
   settles before the owner releases its turn. Off mode starts no daemon; report mode does not
-  delete. No daemon or an error never falls back to caller-side cleanup. If space
+  delete. No daemon or an error never falls back to caller-side cleanup. After
+  the request ends, finished, failed or past its deadline, Stim reads free space
+  once more, with at least 5 more seconds when the deadline is spent. If space
   is still short, one warning on stderr (also in --json mode) gives the bytes
   expected and available. The check adds no refusal and no error code, a
   failure inside it never fails the build; disk.hardFloorGb still refuses as
