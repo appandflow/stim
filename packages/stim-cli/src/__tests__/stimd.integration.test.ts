@@ -1910,8 +1910,6 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
     };
     setExecutor({
       ...real,
-      run: (command: string) => refuse(command),
-      runQuiet: (command: string) => refuse(command),
       runFile: (file: string, args: string[]) => refuse(file, args),
       runFileQuiet: (file: string, args: string[]) => refuse(file, args),
       spawn: (file: string, args: readonly string[] = []) => refuse(file, args),

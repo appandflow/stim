@@ -60,7 +60,6 @@ test('high load defers scans and every measured output/cache uses a bounded du c
       return '';
     },
     runFileQuiet: () => null,
-    runQuiet: () => null,
     findExecutable: () => null,
   });
   const load = vi.spyOn(os, 'loadavg').mockReturnValue([os.cpus().length * 5, 0, 0]);
@@ -95,7 +94,6 @@ test('the link left at the old compilation-cache name is measured once, as the r
   setExecutor({
     runFile: (file, args) => (file === 'du' ? `123\t${args[1]}\n` : ''),
     runFileQuiet: () => null,
-    runQuiet: () => null,
     findExecutable: () => null,
   });
 

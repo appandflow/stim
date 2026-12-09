@@ -1392,8 +1392,6 @@ function verifiedTeardown(sessionOutput: string, calls: string[]) {
       if (args[0] === 'simulator:stop') return JSON.stringify({ id: 'drs_42', status: 'STOPPED' });
       return '';
     },
-    run: () => '',
-    runQuiet: () => null,
     spawn: () => {},
   });
   return (root: string, sessionId: string) =>
@@ -1926,15 +1924,11 @@ test('stop --slot closes only the slot emulator sessions claimed in this workspa
   ];
   const closed: string[] = [];
   let running = true;
-  let offlineListings = 1;
   const previousClaims = process.env.AGENT_DEVICE_CLAIMS_DIR;
   process.env.AGENT_DEVICE_CLAIMS_DIR = claims;
   mkdirSync(join(tmpRoot, 'app'));
   recordCreatedDevice('android', 'stim-app-fold');
   setExecutor({
-    run: (cmd: string) =>
-      /adb\S* devices$/.test(cmd) && offlineListings-- > 0 ? 'List of devices attached\nemulator-5554\toffline\n' : '',
-    runQuiet: () => '',
     spawn: () => {},
     findExecutable: () => '/bin/agent-device',
     runFileQuiet: () => null,

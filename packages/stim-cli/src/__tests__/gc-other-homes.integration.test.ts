@@ -47,8 +47,6 @@ describe('gc reports the other Stim homes of the machine list', () => {
     const real = getExecutor();
     setExecutor({
       ...real,
-      run: () => '',
-      runQuiet: () => null,
       runFileAsync: async (file, args, options) => getExecutor().runFile(file, args, options),
       runFile: (file, args) =>
         file === 'xcrun' && args[0] === 'simctl' && args[1] === 'list'

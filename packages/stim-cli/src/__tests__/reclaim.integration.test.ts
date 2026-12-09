@@ -95,7 +95,7 @@ test('reclaimProject retains daemon state after a refusal and removes it after a
 });
 
 test('reclaimProject keeps the workspace, its devices and its entry while a native run or a build uses it', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, spawn: () => {} });
+  setExecutor({ spawn: () => {} });
   upsertProject('/proj', { metroPort: 8082 });
   setDevice('/proj', 'ios', { deviceUdid: 'U1', owned: true });
   ensureWorkspaceStorage('/proj');
@@ -119,7 +119,7 @@ test('reclaimProject keeps the workspace, its devices and its entry while a nati
 });
 
 test('reclaimProject keeps the workspace and its entry when the owned Chrome cannot be closed', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, runFileQuiet: () => null, spawn: () => {} });
+  setExecutor({ runFileQuiet: () => null, spawn: () => {} });
   upsertProject('/proj', { metroPort: 8082 });
   ensureWorkspaceStorage('/proj');
   const result = await reclaimProject('/proj', {
@@ -132,7 +132,7 @@ test('reclaimProject keeps the workspace and its entry when the owned Chrome can
 });
 
 test('reclaimProject keeps the workspace when a browser supervisor appears after its teardown', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, runFileQuiet: () => null, spawn: () => {} });
+  setExecutor({ runFileQuiet: () => null, spawn: () => {} });
   upsertProject('/proj', { metroPort: 8082 });
   ensureWorkspaceStorage('/proj');
   const result = await reclaimProject('/proj', {
@@ -331,7 +331,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test('reclaimProject leaves no workspace directory behind for a project that never had one', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, spawn: () => {} });
+  setExecutor({ spawn: () => {} });
   upsertProject('/proj', { metroPort: 8082 });
   plantClaim(join(tmpHome, 'build-locks', 'ios-key.lock'), 'exclusive', liveClaimOwner(), {
     details: { projectRoot: '/proj' },
@@ -346,14 +346,6 @@ test('reclaimProject leaves no workspace directory behind for a project that nev
 test('reclaimProject scans and sizes no build output at all', async () => {
   const calls: string[] = [];
   setExecutor({
-    run: (cmd) => {
-      calls.push(cmd);
-      return '';
-    },
-    runQuiet: (cmd) => {
-      calls.push(cmd);
-      return null;
-    },
     runFileQuiet: (file, args = []) => {
       calls.push([file, ...args].join(' '));
       return null;
@@ -382,12 +374,10 @@ test('reclaimProject keeps the config entry when an owned device delete fails', 
     },
   });
   setExecutor({
-    run: (cmd) => (cmd.includes('simctl list devices --json') ? listJson : ''),
     runFile: (_file, args = []) => {
       if (args[1] === 'delete') throw new Error('Unable to delete device');
       return listJson;
     },
-    runQuiet: (cmd) => (cmd.includes('simctl list devices --json') ? listJson : null),
     runFileQuiet: () => null,
     spawn: () => {},
   });
@@ -417,9 +407,7 @@ test('reclaimProject removes the entry when the owned device really is deleted',
     },
   });
   setExecutor({
-    run: (cmd) => (cmd.includes('simctl list devices --json') ? listJson : ''),
     runFile: () => listJson,
-    runQuiet: (cmd) => (cmd.includes('simctl list devices --json') ? listJson : null),
     runFileQuiet: () => null,
     spawn: () => {},
   });
@@ -434,7 +422,6 @@ test('reclaimProject removes the entry when the owned device really is deleted',
 
 test('reclaimProject refuses to kill an unidentified process on the port', async () => {
   setExecutor({
-    run: () => '',
     runFileQuiet: (file, args = []) => (file === 'lsof' && args.includes('-sTCP:LISTEN') ? '4242' : ''),
     spawn: () => {},
   });
@@ -560,8 +547,6 @@ function realStoredSessionStop(sessionOutput: string, calls: string[]) {
       if (args[0] === 'simulator:stop') return JSON.stringify({ id: 'drs_42', status: 'STOPPED' });
       return '';
     },
-    run: () => '',
-    runQuiet: () => null,
     spawn: () => {},
   });
   return (root: string, sessionId: string) =>
@@ -889,12 +874,12 @@ describe.skipIf(process.platform === 'win32')('POSIX process groups and SIGTERM 
         setDevice(root, 'ios', { deviceUdid: 'U1', owned: true });
         const commands: string[] = [];
         setExecutor({
-          run: (cmd) => {
-            commands.push(cmd);
+          runFile: (file, args = []) => {
+            commands.push([file, ...args].join(' '));
             return '';
           },
-          runQuiet: (cmd) => {
-            commands.push(cmd);
+          runFileQuiet: (file, args = []) => {
+            commands.push([file, ...args].join(' '));
             return null;
           },
           spawn: () => {},
@@ -920,7 +905,7 @@ describe.skipIf(process.platform === 'win32')('POSIX process groups and SIGTERM 
 });
 
 test('reclaimProject releases the leases the workspace holds', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, spawn: () => {} });
+  setExecutor({ spawn: () => {} });
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ws-')));
   try {
     ensureWorkspaceStorage(root);
@@ -964,7 +949,7 @@ test('reclaimProject removes the adb reverses a --device run left on the phone',
 });
 
 test('reclaimProject releases a lease whose token the recreated workspace lost', async () => {
-  setExecutor({ run: () => '', runQuiet: () => null, spawn: () => {} });
+  setExecutor({ spawn: () => {} });
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ws-')));
   try {
     takeLease({ root, platform: 'ios', id: 'UDID-1', kind: 'declared' });
@@ -995,10 +980,6 @@ test('worktree reclaim releases named ports without inspecting or signalling the
         : file === 'lsof'
           ? '41219'
           : '';
-    },
-    runQuiet: (cmd: string) => {
-      commands.push(cmd);
-      return cmd.startsWith('lsof ') ? '41219' : null;
     },
     runFileQuiet: (file: string, args: string[]) => {
       commands.push([file, ...args].join(' '));

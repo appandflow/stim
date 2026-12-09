@@ -317,8 +317,6 @@ test('gc reports ledger UDIDs a complete simctl listing lacks, and --delete forg
   });
   setExecutor({
     ...getExecutor(),
-    run: () => '',
-    runQuiet: () => null,
     runFileAsync: async (file, args, options) => getExecutor().runFile(file, args, options),
     runFile: (file, args) => {
       if (file === 'xcrun' && args[0] === 'simctl' && args[1] === 'list') {
@@ -379,14 +377,11 @@ describe('android ledger names', () => {
     setExecutor({
       ...getExecutor(),
       runFileAsync: async (file, args, options) => getExecutor().runFile(file, args, options),
-      run: (command) => {
+      runFile(file, args = []) {
+        const command = [file, ...args].join(' ');
         if (!command.includes('-list-avds')) return '';
         if (listing === null) throw new Error('emulator timed out');
         return listing;
-      },
-      runQuiet: () => null,
-      runFile(file, args = []) {
-        return this.run!([file, ...args].join(' '));
       },
     });
   });
@@ -514,18 +509,10 @@ test('gc sizes only listed owned Android AVDs after ownership classification', a
   const sized: string[] = [];
   const sizeTimeouts: Array<number | 'unbounded'> = [];
   setExecutor({
-    run(cmd) {
-      if (cmd.includes('simctl list devices --json')) return JSON.stringify({ devices: {} });
-      if (cmd.endsWith(' -list-avds')) {
-        return 'stim-orphan\nstim-stale\nstim-unreadable\nPixel_7\n';
-      }
-      throw new Error(`unexpected run: ${cmd}`);
-    },
-    runFile(file, args = []) {
-      if (args[0] === '-list-avds') return this.run!([file, ...args].join(' '));
+    runFile(_file, args = []) {
+      if (args[0] === '-list-avds') return 'stim-orphan\nstim-stale\nstim-unreadable\nPixel_7\n';
       return JSON.stringify({ devices: {} });
     },
-    runQuiet: () => null,
     runFileQuiet: () => null,
     spawn: () => null,
   });
@@ -672,12 +659,6 @@ function stubDu() {
 
 function installExecutor() {
   setExecutor({
-    run(cmd) {
-      throw new Error(`unexpected run: ${cmd}`);
-    },
-    runQuiet() {
-      return null;
-    },
     runFileQuiet() {
       return null;
     },
@@ -1539,12 +1520,6 @@ describe('EAS orphan session sweep', () => {
       );
       claimEasSessions(project, [{ id: 'drs_old', name: 'stim-old', platform: 'ios' }]);
       setExecutor({
-        run(cmd) {
-          throw new Error(`unexpected run: ${cmd}`);
-        },
-        runQuiet() {
-          return null;
-        },
         runFileQuiet(_file: string, args: string[]) {
           if (!args.includes('--git-common-dir')) return null;
           return args.some((arg) => arg.includes(otherWorkspace)) ? otherGitCommon : projectGitCommon;
@@ -2155,16 +2130,6 @@ function installDeviceExecutor({
   throwOnShutdownFor = new Set<string>(),
 }: InstallDeviceExecutorOptions) {
   setExecutor({
-    run(cmd) {
-      execCalls.push(cmd);
-      if (cmd.includes('simctl list devices --json')) return iosListJson(devices);
-      throw new Error(`unexpected run: ${cmd}`);
-    },
-    runQuiet(cmd) {
-      execCalls.push(cmd);
-      if (cmd.includes('simctl list devices --json')) return iosListJson(devices);
-      return '';
-    },
     runFile(file, args: string[] = []) {
       const cmd = [file, ...args].join(' ');
       execCalls.push(cmd);
@@ -2345,9 +2310,9 @@ test('gc --json lists every device with its owner and every runtime and system i
   const execCalls: string[] = [];
   const inventoryExecutor: Executor = {
     ...getExecutor(),
-    runFile(file, args: string[] = [], options) {
-      if (args[0] === '-list-avds') return this.run([file, ...args].join(' '), options);
+    runFile(file, args: string[] = []) {
       const cmd = [file, ...args].join(' ');
+      if (args[0] === '-list-avds') throw new Error(`unexpected runFile: ${cmd}`);
       execCalls.push(cmd);
       if (cmd === 'xcrun simctl list devices --json') return iosListJson(devices);
       if (cmd === 'xcrun simctl runtime list -j') return JSON.stringify(runtimes);
@@ -3316,8 +3281,6 @@ describe('gc against a claim taken while gc is deleting', { timeout: 60_000 }, (
         'syncBuiltinESMExports();',
         `const { setExecutor } = await import(${JSON.stringify(SRC_URL)} + 'exec.ts');`,
         'setExecutor({',
-        "  run: () => '',",
-        '  runQuiet: () => null,',
         '  runFileQuiet: () => null,',
         "  runFile: () => '',",
         "  spawn: () => { throw new Error('unexpected tool spawn'); },",
@@ -3544,13 +3507,6 @@ test('gc reports and reclaims named ports only for confirmed missing workspaces'
         return '';
       }
       return original.runFile(file, args, opts);
-    },
-    runQuiet: (cmd, opts) => {
-      if (cmd.startsWith('lsof ')) {
-        inspected.push(cmd.split(' ')[2]!);
-        return '';
-      }
-      return original.runQuiet(cmd, opts);
     },
   });
   const payload = await gcJson({ dryRun: true, pressure: 'normal' });

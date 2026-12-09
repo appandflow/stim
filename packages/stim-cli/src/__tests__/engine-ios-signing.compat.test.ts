@@ -54,7 +54,7 @@ describe('the re-seal primitive against the real codesign and security', { timeo
     if (process.platform !== 'darwin')
       throw new Error('Compatibility requires macOS with codesign, security, clang and openssl.');
     for (const tool of ['codesign', 'security', 'clang', 'openssl']) {
-      getExecutor().run('command -v ' + tool, { timeoutMs: 15_000 });
+      if (!getExecutor().findExecutable(tool)) throw new Error(`Missing required tool: ${tool}`);
     }
   });
 
@@ -78,9 +78,7 @@ describe('the re-seal primitive against the real codesign and security', { timeo
   }
 
   function sealIsValid(): boolean {
-    return (
-      getExecutor().runQuiet(`codesign --verify --strict ${JSON.stringify(appPath)}`, { timeoutMs: 60_000 }) !== null
-    );
+    return getExecutor().runFileQuiet('codesign', ['--verify', '--strict', appPath], { timeoutMs: 60_000 }) !== null;
   }
 
   function entitlementsOf(): string {
