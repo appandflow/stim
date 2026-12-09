@@ -67,12 +67,13 @@ a read stalled on an unresponsive filesystem blocks the event loop and can
 exceed the deadline. The existing synchronous reads retain that rare limit.
 The deadline was chosen by the implementer, not required by the maintainer.
 
-After the turn, however it ended (done, failed or expired), the client measures
-the build volume once more and prints the low-space warning when the volume is
-still short. That read gets what is left of the 60 seconds, counted on a
-monotonic clock. When the volume was short it gets at least 5 seconds, since an
-expired turn has spent the budget. A failure to print the warning does not stop
-the build; a cancellation that arrives while it prints does. This one
+When the first volume read found the build volume short, the client measures
+it once more after the turn, whether the turn finished, failed or expired, and
+prints the low-space warning when the volume is still short. That read gets what
+is left of the 60 seconds, counted on a monotonic clock, and at least 5 seconds,
+since an expired turn has spent the budget. The baseline read after a turn that
+was not short gets only what is left. A failure to print the warning does not
+stop the build; a cancellation that arrives while it prints does. This one
 re-measure is where a later refusal rule would read the result. An expired turn
 records no build baseline, since stimd may still be freeing space. A turn that
 ended before its first volume read answered leaves the shortfall unknown, so it
