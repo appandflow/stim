@@ -614,6 +614,13 @@ test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and su
   });
   expect(requestedKeys).not.toContain(legacyKey);
 
+  failStatusByKey.delete(tgzKey);
+  objects.delete(tgzKey);
+  failStatusByKey.set(legacyKey, 403);
+  await builds.store({ ...context, sourcePath: freshApk, overwrite: false });
+  expect(objects.has(tgzKey)).toBe(true);
+  failStatusByKey.delete(legacyKey);
+
   failStatusByKey.set(tgzKey, 403);
   const afterForbidden = await builds.resolve({ ...context, destinationDir: await destination('forbidden-out') });
   assert(afterForbidden);

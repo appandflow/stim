@@ -326,7 +326,12 @@ export function createCacheProvider({
         }, destinationDir);
       },
       async store({ platform, key, sourcePath, overwrite, signal }) {
-        if (!overwrite && (await files.stat({ key: `builds/${platform}/${key}`, signal }))) return;
+        if (!overwrite) {
+          const legacy = await files
+            .stat({ key: `builds/${platform}/${key}`, signal })
+            .catch((error: unknown) => (status(error) === 403 ? null : Promise.reject(error)));
+          if (legacy) return;
+        }
         await scratch(async (dir) => {
           signal.throwIfAborted();
           const archive = join(dir, 'artifact.tgz');
