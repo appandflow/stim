@@ -2611,7 +2611,7 @@ async function runStimdInner(
       process.kill(process.pid, 'SIGKILL');
     }
   };
-  // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
+  // @ref LLP 0021#the-thread-pool-is-woken-every-5-minutes-on-macos -- every parked pool worker wakes every 5 minutes
   const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
   // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- the starting command's request queues before this tick
   let firstTickRan = false;
