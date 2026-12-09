@@ -793,6 +793,37 @@ describe('teardown', () => {
     expect(exec.calls.some((call) => call.args[0] === 'simulator:stop')).toBe(true);
   });
 
+  test.each([true, false])(
+    'stops a session by id from a directory eas-cli accepts as a project, workspace folder present: %s',
+    async (present) => {
+      const exec = mockExec({
+        outputs: { 'simulator:get': JSON.stringify({ id: 'drs_42', name: 'stim-wt', status: 'IN_PROGRESS' }) },
+      });
+      const mocked = exec.runFileAsync.bind(exec);
+      const projects: boolean[] = [];
+      exec.runFileAsync = (file, args, opts) => {
+        const cwd = (opts as { cwd?: string }).cwd;
+        projects.push(cwd !== undefined && existsSync(join(cwd, 'package.json')));
+        return mocked(file, args, opts);
+      };
+      writeFileSync(join(root, 'package.json'), '{}');
+      if (!present) rmSync(root, { recursive: true });
+      expect(await teardownRemote(ctx(), { sessionId: 'drs_42' })).toEqual({ status: 'torn-down' });
+      const id = (args: string[]) => (args.includes('--id') ? args[args.indexOf('--id') + 1] : null);
+      expect(exec.calls.map((call) => [call.file, call.args[0], id(call.args)])).toEqual([
+        ['/bin/agent-device', 'disconnect', null],
+        ['/bin/eas', 'simulator:get', 'drs_42'],
+        ['/bin/eas', 'simulator:stop', 'drs_42'],
+      ]);
+      expect(projects).toEqual([true, true, true]);
+      const cwds = new Set(exec.calls.map((call) => call.cwd));
+      expect(cwds.size).toBe(1);
+      const [cwd] = cwds;
+      if (present) expect(cwd).toBe(root);
+      else expect(cwd !== root && !existsSync(cwd!)).toBe(true);
+    },
+  );
+
   test('isolates proxy credentials from both lookup and stop', async () => {
     const exec = mockExec({
       outputs: {

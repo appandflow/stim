@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, resolve as resolvePath } from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import { getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
@@ -1174,6 +1176,23 @@ export async function teardownRemote(
   ctx: RemoteContext,
   { sessionId }: { sessionId: string | null },
 ): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
+  if (existsSync(ctx.root)) return endRemoteSession(ctx, sessionId, ctx.root);
+  // eas-cli finds its project with pkg-dir from the working directory and refuses to run without a package.json
+  // above it; simulator:get and simulator:stop need nothing else from the project once --id names the session.
+  const cwd = await mkdtemp(join(tmpdir(), 'stim-eas-'));
+  try {
+    await writeFile(join(cwd, 'package.json'), '{}\n');
+    return await endRemoteSession(ctx, sessionId, cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+async function endRemoteSession(
+  ctx: RemoteContext,
+  sessionId: string | null,
+  cwd: string,
+): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
   const profilePath = remoteProfilePath(ctx.root);
   try {
     await remoteCommand(
@@ -1181,7 +1200,7 @@ export async function teardownRemote(
       ctx.agentDeviceBin,
       disconnectArgs(profilePath),
       {
-        cwd: ctx.root,
+        cwd,
         timeoutMs: AGENT_DEVICE_TIMEOUT_MS,
         killSignal: 'SIGKILL',
       },
@@ -1205,13 +1224,7 @@ export async function teardownRemote(
   };
   let sessionOutput: string;
   try {
-    sessionOutput = await remoteCommand(
-      ctx,
-      ctx.easBin,
-      getSessionArgs(sessionId),
-      easBoundedExecOptions(ctx.root),
-      true,
-    );
+    sessionOutput = await remoteCommand(ctx, ctx.easBin, getSessionArgs(sessionId), easBoundedExecOptions(cwd), true);
   } catch (err) {
     if (isDefinitiveMissingSessionError(err, sessionId)) {
       return { status: 'torn-down', reason: await removeClaim() };
@@ -1231,13 +1244,7 @@ export async function teardownRemote(
 
   let stopOutput: string;
   try {
-    stopOutput = await remoteCommand(
-      ctx,
-      ctx.easBin,
-      stopSessionArgs(sessionId),
-      easBoundedExecOptions(ctx.root),
-      true,
-    );
+    stopOutput = await remoteCommand(ctx, ctx.easBin, stopSessionArgs(sessionId), easBoundedExecOptions(cwd), true);
   } catch (err) {
     return {
       status: 'failed',

@@ -2,7 +2,7 @@ import { runOperationFile } from '../engine/operation-exec.ts';
 import { WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { ambientEnv, ambientWrite, type StimContext } from '@stim-cli/core';
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { workspaceAgentDeviceStateDirs } from '../workspace/paths.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
 import { getExecutor } from '../exec.ts';
@@ -85,8 +85,11 @@ function within(root: string, path: string): boolean {
 function canonical(path: string): string | null {
   try {
     return realpathSync(path);
-  } catch {
-    return null;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!isAbsolute(path) || (code !== 'ENOENT' && code !== 'ENOTDIR') || dirname(path) === path) return null;
+    const parent = canonical(dirname(path));
+    return parent === null ? null : join(parent, basename(path));
   }
 }
 

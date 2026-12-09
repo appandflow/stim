@@ -139,6 +139,47 @@ test('closes claimed workspace sessions with --state-dir even when the default i
   }
 });
 
+test('closes the claimed sessions of a workspace whose folder was deleted', async () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-agent-cleanup-')));
+  vi.stubEnv('STIM_HOME', join(home, 'stim'));
+  vi.stubEnv('AGENT_DEVICE_CLAIMS_DIR', join(home, 'claims'));
+  const workspace = join(home, 'app');
+  const stateDir = workspaceAgentDeviceDir(workspace);
+  mkdirSync(stateDir, { recursive: true });
+  writeFileSync(join(stateDir, 'daemon.json'), '{}');
+  mkdirSync(join(home, 'claims'));
+  for (const [name, claimed] of [
+    [ios.name, join(workspace, 'src')],
+    ['elsewhere', join(home, 'app-2')],
+  ])
+    writeFileSync(
+      join(home, 'claims', `${name}.json`),
+      JSON.stringify({ session: name, workspace: claimed, device: { id: 'U1' } }),
+    );
+  const calls: string[][] = [];
+  setExecutor({
+    findExecutable: () => '/bin/agent-device',
+    runFile: (_file, args) => {
+      calls.push(args);
+      return args[0] === 'session' ? payload([ios, { ...ios, name: 'elsewhere' }]) : '{"success":true}';
+    },
+  });
+  try {
+    await closeOwnedDeviceSessions({ platform: 'ios', id: 'U1' }, () => true, workspace);
+    expect(
+      calls
+        .filter((args) => args[0] === 'close')
+        .map((args) => [args[2], args.includes('--state-dir') ? args[args.indexOf('--state-dir') + 1] : null]),
+    ).toEqual([
+      [ios.name, null],
+      [ios.name, stateDir],
+    ]);
+  } finally {
+    vi.unstubAllEnvs();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test.each([
   { current: [] },
   { current: [{ ...ios, id: 'U2', device_udid: 'U2' }] },
