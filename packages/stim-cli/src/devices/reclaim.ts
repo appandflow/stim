@@ -159,7 +159,6 @@ async function reapCollectors(
   return { skippedDevices, failedDevices };
 }
 
-// eas simulator:stop needs a project cwd, so end the session before removing the worktree.
 async function reclaimRemoteSession(
   root: string,
   { stopSession = defaultStopSession, operation }: { stopSession?: StopSession; operation?: StimContext } = {},
@@ -195,7 +194,7 @@ async function reclaimRemoteSession(
       name: `remote session ${sessionId}`,
       reason:
         `${result.reason ?? 'stop failed'} -- it keeps billing until its max duration. ` +
-        `Stop it by hand from any directory of this project: eas simulator:stop --id ${sessionId}`,
+        `Stop it by hand from any directory with a package.json: eas simulator:stop --id ${sessionId}`,
     },
   };
 }
