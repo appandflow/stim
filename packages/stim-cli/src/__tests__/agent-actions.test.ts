@@ -262,4 +262,17 @@ describe('Argent MCP call log', () => {
     expect((await reader()).map((record) => record.command)).toEqual(['gesture-swipe', 'screenshot']);
     expect(await reader()).toEqual([]);
   });
+
+  test('a call log with more calls than a function call takes arguments reads in full', async () => {
+    const calls = 140_000;
+    const log = join(home, '.argent', 'mcp-calls.log');
+    mkdirSync(dirname(log), { recursive: true });
+    writeFileSync(
+      log,
+      Array.from({ length: calls }, (_, index) => `${called(index, 'describe', { udid: ARGENT_SIM })}\n`).join(''),
+    );
+    const records = await createAsyncAgentActionReader({ targets: [ios], home, startOf: live })();
+    expect(records).toHaveLength(calls);
+    expect(records.at(-1)).toMatchObject({ ts: T0 + calls - 1, command: 'describe' });
+  });
 });

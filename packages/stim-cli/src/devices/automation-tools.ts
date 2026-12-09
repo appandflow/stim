@@ -1,39 +1,9 @@
 import { basename } from 'node:path';
-
-type AutomationPlatform = 'ios' | 'android' | 'web';
-
-/**
- * A tool Stim reports as `activity.driver.tool` when it drives a device. Entries are checked in array order and
- * the first match wins, so a specific matcher must come before a generic one that also matches its command line.
- */
-export interface AutomationTool {
-  tool: string;
-  platforms: readonly AutomationPlatform[];
-  /** A host process whose command line also names the simulator's UDID or the emulator's serial. */
-  host?: RegExp;
-  /** An on-device process in `adb shell ps -A -o PID,ARGS` output. */
-  instrumentation?: RegExp;
-  /** A DevTools client connected to the owned Chrome's debugging port. */
-  cdp?: RegExp;
-}
+import type { AutomationTool } from '@stim-cli/agent-driver';
+import { LOCAL_AGENT_DRIVERS } from './local-agent-drivers.ts';
 
 export const AUTOMATION_TOOLS: readonly AutomationTool[] = [
-  // agent-device runs its managed agent-browser from <state dir>/tools/agent-browser/<version>/package.
-  { tool: 'agent-device', platforms: ['web'], cdp: /[/\\]tools[/\\]agent-browser[/\\][^/\\\s]+[/\\]package[/\\]/ },
-  { tool: 'agent-browser', platforms: ['web'], cdp: /agent-browser/i },
-  {
-    tool: 'agent-device',
-    platforms: ['ios', 'android', 'web'],
-    host: /agent-device/i,
-    cdp: /agent-device/i,
-  },
-  {
-    tool: 'argent',
-    platforms: ['ios', 'android', 'web'],
-    host: /\/bin\/[\w-]+\/(simulator-server(\.exe)?\s+(ios|android|android_device)|ax-service)\b|com\.argent\.androiddevtools/,
-    instrumentation: /com\.argent\.androiddevtools/,
-    cdp: /@swmansion\/argent\/dist\/tool-server/,
-  },
+  ...LOCAL_AGENT_DRIVERS.flatMap((driver) => driver.automationTools),
   { tool: 'idb', platforms: ['ios'], host: /idb_companion/ },
   { tool: 'maestro', platforms: ['ios', 'android'], host: /maestro/i },
   {

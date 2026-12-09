@@ -42,7 +42,7 @@ export default defineConfig({
           name: 'agent-driver-agent-device',
           test: (id) =>
             /[\\/]packages[\\/]agent-driver-agent-device[\\/]/.test(id) &&
-            !/(?:package\.json|agent-device-bin\.(?:ts|mjs))$/.test(id),
+            !/(?:package\.json|(?:agent-device-bin|local)\.(?:ts|mjs))$/.test(id),
         },
       ],
     },

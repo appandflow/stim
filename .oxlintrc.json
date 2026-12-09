@@ -200,8 +200,13 @@
         "stim/static-imports": [
           "error",
           {
-            "modules": ["@stim-cli/agent-driver-agent-device"],
-            "allow": ["@stim-cli/agent-driver-agent-device/agent-device-bin"]
+            "modules": ["@stim-cli/agent-driver-agent-device", "@stim-cli/agent-driver-argent"],
+            "allow": [
+              "@stim-cli/agent-driver-agent-device/agent-device-bin",
+              "@stim-cli/agent-driver-agent-device/local",
+              "@stim-cli/agent-driver-argent/local",
+              "@stim-cli/agent-driver-argent/call-log"
+            ]
           }
         ]
       }
@@ -309,7 +314,10 @@
       }
     },
     {
-      "files": ["packages/agent-driver-agent-device/**/*.{ts,mts,mjs,js}"],
+      "files": [
+        "packages/agent-driver-agent-device/**/*.{ts,mts,mjs,js}",
+        "packages/agent-driver-argent/**/*.{ts,mts,mjs,js}"
+      ],
       "excludeFiles": ["**/__tests__/**", "**/*.test.*", "**/tsdown.config.*"],
       "rules": {
         "no-restricted-imports": [

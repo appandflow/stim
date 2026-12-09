@@ -27,6 +27,8 @@ import type {
 } from '@stim-cli/core/state';
 import { workspaceAgentDeviceDir } from './workspace/paths.ts';
 import { findAgentDevice, getExecutor } from './exec.ts';
+import { agentDeviceLocalDriver } from '@stim-cli/agent-driver-agent-device/local';
+import { argentLocalDriver } from '@stim-cli/agent-driver-argent/local';
 import { ACTIVITY_RECENCY_BASES, loadState } from '@stim-cli/core/state';
 
 export type {
@@ -332,8 +334,11 @@ export function environmentState(
             healthy: Boolean(supervisor.healthy),
           }
         : null,
-    agentDevice: { stateDir: workspaceAgentDeviceDir(project.__path), installed: executableInstalled('agent-device') },
-    argent: { installed: executableInstalled('argent') },
+    agentDevice: {
+      stateDir: workspaceAgentDeviceDir(project.__path),
+      installed: executableInstalled(agentDeviceLocalDriver.executable),
+    },
+    argent: { installed: executableInstalled(argentLocalDriver.executable) },
     logs: logs ? { dir: logs.dir, errorsSinceMarker: logs.errorsSinceMarker ?? 0 } : null,
     worktree: enclosingWorktree(worktrees, project.__path),
     remoteDevices: remote ? [remote] : [],

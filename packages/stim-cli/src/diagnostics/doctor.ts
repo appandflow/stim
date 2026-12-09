@@ -7,17 +7,7 @@ import { reportSignal, reportTimeRemainingMs, trackReportResource } from '../rep
 import { sizeScanDeferred } from '../stimd/passes/measure.ts';
 import { workspaceName, type StimContext } from '@stim-cli/core';
 import { resolveOptimizations, type Optimizations } from '../optimizations.ts';
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-} from 'fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'fs';
 import { rm, rmdir } from 'fs/promises';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'path';
@@ -73,7 +63,10 @@ import { parseSlimProfile } from '../engine/simslim.ts';
 import { readHostMemoryPressureAsync, hostMemoryPressureAdvice, type HostMemoryPressure } from '../host-memory.ts';
 import { listBuildSlots } from '../engine/build-slots.ts';
 import { parkedMaxSetting, POOL_SETTING_REMEDY } from '../devices/sim-pool.ts';
-import { argentCallLogPath } from '../devices/argent-actions.ts';
+import { LOCAL_AGENT_DRIVERS } from '../devices/local-agent-drivers.ts';
+import type { LocalAgentDoctorCheck } from '@stim-cli/agent-driver';
+import { agentDeviceLocalDriver } from '@stim-cli/agent-driver-agent-device/local';
+import { argentLocalDriver } from '@stim-cli/agent-driver-argent/local';
 import { COMPILATION_CACHE_MIN_XCODE } from '../engine/xcode.ts';
 import { androidHome, hostSystemImageArch, listInstalledSystemImages } from '../devices/android.ts';
 import {
@@ -1192,9 +1185,12 @@ export async function runDoctor(
         )
       : null,
     simslimFinding,
-    localIos && localSimulatorPossible(remoteIosSetting(projectSettings))
-      ? argentFinding(projectRoot, lookupArgent, options.operation?.env ?? options.remoteEnv ?? process.env)
-      : null,
+    ...(await localAgentFindings(
+      projectRoot,
+      { [agentDeviceLocalDriver.id]: options.lookupAgentDevice ?? null, [argentLocalDriver.id]: lookupArgent },
+      options.operation?.env ?? options.remoteEnv ?? process.env,
+      localIos && localSimulatorPossible(remoteIosSetting(projectSettings)),
+    )),
     localIos && deviceWorkflowPlausible(readWorkspaceState(projectRoot), projectSettings)
       ? checkDeviceSigning(await lookupSigningIdentities())
       : null,
@@ -1579,36 +1575,37 @@ function localSimulatorPossible(remote: ReturnType<typeof remoteIosSetting>): bo
   );
 }
 
-function argentIsOnPath(): boolean {
+function executableOnPath(name: string): boolean {
   try {
-    return Boolean(getExecutor().findExecutable('argent'));
+    return Boolean(getExecutor().findExecutable(name));
   } catch {
     return false;
   }
 }
 
-function argentFinding(projectRoot: string, lookup: (() => boolean) | null, env: NodeJS.ProcessEnv): Finding | null {
-  const home = env.HOME || homedir();
-  const callLog = argentCallLogPath(env, home);
-  const argentHome = env.ARGENT_HOME_DIR?.trim() ? resolve(env.ARGENT_HOME_DIR.trim()) : join(home, '.argent');
-  try {
-    if (statSync(callLog).isFile()) return null;
-  } catch {}
-  if (
-    !existsSync(argentHome) &&
-    !(lookup ?? argentIsOnPath)() &&
-    !isPackageResolvable(projectRoot, '@swmansion/argent')
-  )
-    return null;
-  return {
-    code: 'argent-call-log',
-    ...finding(
-      'note',
-      'Stim finds no Argent MCP call log',
-      `Argent is set up on this machine or in this project, but ${callLog} is not a file. Argent's MCP server writes it once an editor connects, at ARGENT_MCP_LOG, else in ARGENT_HOME_DIR, else in ~/.argent; \`argent run\` never does. Until Stim finds it, \`stim logs --source agent\` shows no Argent calls.`,
-      "If an editor has connected Argent's MCP server and its config sets ARGENT_MCP_LOG or ARGENT_HOME_DIR, set the same location, as an absolute path, in the environment Stim runs in.",
-    ),
+async function localAgentFindings(
+  projectRoot: string,
+  lookups: Readonly<Record<string, (() => boolean) | null>>,
+  env: NodeJS.ProcessEnv,
+  localIosSimulator: boolean,
+): Promise<Finding[]> {
+  const checks: Readonly<Record<string, LocalAgentDoctorCheck>> = {
+    [argentLocalDriver.id]: (await import('@stim-cli/agent-driver-argent/doctor')).argentDoctorFinding,
   };
+  const installedDefaults: Readonly<Record<string, () => boolean>> = {
+    [agentDeviceLocalDriver.id]: () => agentDeviceIsInstalled(env),
+  };
+  const home = env.HOME || homedir();
+  return LOCAL_AGENT_DRIVERS.flatMap((driver) => {
+    const found = checks[driver.id]?.({
+      env,
+      home,
+      localIosSimulator,
+      installed: lookups[driver.id] ?? installedDefaults[driver.id] ?? (() => executableOnPath(driver.executable)),
+      packageResolvable: (name) => isPackageResolvable(projectRoot, name),
+    });
+    return found ? [found] : [];
+  });
 }
 
 function countActiveBuilds(): number {
