@@ -96,6 +96,12 @@ review a committed value the way you review a build script.
   (`5`): below the first two, the Stim daemon starts reclaiming caches, devices
   and dormant workspaces, deeper at critical. Below the hard floor, `start`,
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
+- `disk.criticalDependencyMinGb` (`1`, or
+  `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): a dormant linked worktree's
+  `node_modules` or Pods must exceed this private size in GiB for the
+  critical disk-pressure ladder to delete it.
+  `stim gc --dry-run --pressure critical` can use a different minimum from the
+  daemon, whose value governs acting runs it executes.
 - `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
   caches and temporary copies to another volume (absolute paths, machine only).
 - `ios.autoInstallRuntime` (default `false`): allow Stim to install an iOS

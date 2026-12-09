@@ -16,7 +16,7 @@ export interface ProjectOutputs {
   packageDependencies: readonly string[] | undefined;
   /** The build-output folders the project owns. */
   outputs: readonly ProjectOutput[];
-  /** Folders outside the project that the last rung of the pressure ladder reports and never deletes. */
+  /** Folders outside the project that rung 9 of the pressure ladder reports and never deletes. */
   caches: readonly ProjectCache[];
   /** The GB a cold local build writes per platform until the project has recorded builds. */
   headroomGb: Partial<Record<BuildLedgerPlatform, number>>;

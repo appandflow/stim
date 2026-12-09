@@ -20,7 +20,7 @@ import { readRunningProcessesAsync } from '../../workspace/running-from.ts';
 const SIZE_TIMEOUT_MS = 300_000;
 const CLEAN_TIMEOUT_MS = 15 * 60_000;
 
-/** A cache another tool owns, which the last rung empties through that tool's own command. */
+/** A cache another tool owns, which rung 9 empties through that tool's own command. */
 export interface ToolCache {
   /** The tool, as its executable is named. */
   tool: string;
@@ -32,7 +32,7 @@ export interface ToolCache {
   running: RegExp;
 }
 
-/** A cache or tool component the last rung only reports, with the command a person runs. */
+/** A cache or tool component rung 9 only reports, with the command a person runs. */
 export interface ReportedCache {
   label: string;
   path: string;
@@ -409,7 +409,7 @@ export async function cleanToolCache(
   };
 }
 
-/** What the last rung only reports: Android NDKs and the caches project types declare, each with the command to run. */
+/** What rung 9 only reports: Android NDKs and the caches project types declare, each with the command to run. */
 export function reportedCaches(env: NodeJS.ProcessEnv): ReportedCache[] {
   const reported: ReportedCache[] = [];
   const ndkRoot = join(androidHome(env), 'ndk');
