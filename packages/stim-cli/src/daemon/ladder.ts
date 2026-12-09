@@ -45,7 +45,7 @@ import { planCacheEmptying } from '../commands/gc/caches.ts';
 import { isInsideWorkspaces } from '../commands/gc/workspaces.ts';
 import { listedRoots } from '../commands/gc/worktrees.ts';
 import { causesOf, dormantAction, rungDecision, rungsFrom, type Cause, type Rung } from '../policy/pressure.ts';
-import { loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
+import { getProject, loadConfig, type Config, type ProjectRecord } from '../workspace/config.ts';
 import { targetedCheckouts } from '../workspace/discovery.ts';
 import { runBootedParkedPass } from './booted-parked.ts';
 import { LADDER_CLOCK_SLOTS } from './disk-owner.ts';
@@ -70,6 +70,7 @@ import {
   dormantAfterMs,
   dormantCandidates,
   notIdleReason,
+  sourceCheckoutIdle,
   stoppedOutputCandidates,
   stoppedOutputs,
 } from './stages.ts';
@@ -1105,11 +1106,24 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     operation?.signal.throwIfAborted();
   };
   if (!(await stillCritical())) return;
+  const pressureIdleMs = Math.min(PRESSURE_IDLE_MS, afterMs);
   const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between, {
-    idleMs: PRESSURE_IDLE_MS,
+    idleMs: pressureIdleMs,
   });
+  const dormantTrees = new Set<string>();
+  for (const { candidate, idleMs } of take) {
+    if (idleMs < afterMs) continue;
+    await between();
+    let dormant = true;
+    for (const key of candidate.keys.filter((key) => getProject(key))) {
+      if ('kept' in (await sourceCheckoutIdle(key, afterMs, 'idle.dormantDays', { operation }))) dormant = false;
+    }
+    if (dormant) dormantTrees.add(candidate.path);
+  }
   const ordered = take.toSorted(
-    (a, b) => Number(a.idleMs < afterMs) - Number(b.idleMs < afterMs) || b.privateBytes - a.privateBytes,
+    (a, b) =>
+      Number(!dormantTrees.has(a.candidate.path)) - Number(!dormantTrees.has(b.candidate.path)) ||
+      b.privateBytes - a.privateBytes,
   );
   const worktrees = act && ordered.length ? await artifactWorktreesFor(operation) : [];
   for (const { candidate, workspace, privateBytes, idleMs } of ordered) {
@@ -1117,8 +1131,8 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
     if (!(await stillCritical())) return;
     const target = candidate.path;
     if (!onShortPath(target)) continue;
-    const dormant = idleMs >= afterMs;
-    const tierIdleMs = dormant ? afterMs : PRESSURE_IDLE_MS;
+    const dormant = dormantTrees.has(target);
+    const tierIdleMs = dormant ? afterMs : pressureIdleMs;
     const tierSetting = dormant ? 'idle.dormantDays' : undefined;
     const reason = dormant
       ? `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`
