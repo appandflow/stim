@@ -55,9 +55,11 @@ above 40 GB when a volume fills fast, and before a native build that may not
 fit. Memory pressure alone shuts down booted parked simulators, runs the idle
 stage and stops daemons. At
 refuse, `start`, `ios` and `android` fail with
-`STIM_LOW_DISK`: free space, then retry. `stim gc --dry-run` shows what
-`stim gc` would delete; an agent shows you that list and runs `stim gc` only
-after you agree.
+`STIM_LOW_DISK`. The `Largest uses` list shows measured paths only on volumes
+below the hard floor, including up to 12 registered projects and worktrees.
+Free space on those volumes, then retry. The list does not say what is safe
+to delete. `stim gc --dry-run` shows what `stim gc` would delete; an agent
+shows you that list and runs `stim gc` only after you agree.
 
 Local native compiles also check build headroom after reclaiming. If the build
 volume has less than 60% of the estimated writes free, Stim refuses with

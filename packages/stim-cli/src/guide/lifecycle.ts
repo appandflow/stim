@@ -2751,6 +2751,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   building, unless daemon.mode is off; the idle stage of rung 1 is the
   daemon's, and a command with no daemon runs it only for owned devices
   whose workspace has no running dev server (IDLE SHUTDOWN below).
+  Largest uses lists measured paths only on volumes below the hard floor,
+  including up to 12 registered projects and worktrees. It is not a deletion plan.
 
   BUILD HEADROOM: before a local native compile (ios, android, macos; a cache
   hit or an offloaded build writes little here and is not checked), Stim

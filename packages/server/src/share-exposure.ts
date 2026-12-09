@@ -7,12 +7,16 @@ export interface ShareSettings {
   exposure: unknown;
   publicUrl: unknown;
   port: unknown;
+  trustForwardedFor?: unknown;
 }
+
+export type ForwardedForTrust = 'never' | 'proxy' | 'tailscale';
 
 export interface ResolvedExposure {
   mode: 'tailscale' | 'proxy';
   port: number;
   publicUrl: string | null;
+  forwardedFor: ForwardedForTrust;
   /** Whether `auto` chose the mode, so a later check may choose the other one, for example once Tailscale is up. */
   auto: boolean;
 }
@@ -66,7 +70,29 @@ export async function resolveExposure(
     );
   }
   const mode = choice === 'auto' ? ((await loggedIn()) ? 'tailscale' : 'proxy') : choice;
-  return { mode, port, publicUrl: publicUrl?.replace(/\/+$/, '') ?? null, auto: choice === 'auto' };
+  const forwardedFor =
+    mode === 'tailscale'
+      ? 'tailscale'
+      : valid('share.trustForwardedFor', settings.trustForwardedFor) === true
+        ? 'proxy'
+        : 'never';
+  return { mode, port, publicUrl: publicUrl?.replace(/\/+$/, '') ?? null, forwardedFor, auto: choice === 'auto' };
+}
+
+export function loginClient(
+  remote: string | undefined,
+  forwarded: string | string[] | undefined,
+  trust: ForwardedForTrust,
+): string {
+  if (
+    trust === 'proxy' ||
+    (trust === 'tailscale' && (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1'))
+  ) {
+    const chain = Array.isArray(forwarded) ? forwarded.at(-1) : forwarded;
+    const client = chain?.split(',').at(-1)?.trim();
+    if (client) return client;
+  }
+  return remote ?? 'local';
 }
 
 /** The link base proxy mode hands out: the public address, or the loopback listener with a warning. */
@@ -145,12 +171,12 @@ export class ExposedRoute {
   }
 
   /**
-   * Chooses the mode for the listener about to open and returns the loopback port to bind (0 for any free one). With
+   * Chooses the exposure of the listener about to open, including the loopback port to bind (0 for any free one). With
    * `savedOrigin`, the share being restored, the choice made here is the one checked against it, so no second answer
    * can differ from the one admitted: a different kind or address throws before anything opens, and a Funnel route
    * is opened only on the saved port.
    */
-  async prepare(savedOrigin?: string): Promise<number> {
+  async prepare(savedOrigin?: string): Promise<{ port: number; forwardedFor: ForwardedForTrust }> {
     this.current = null;
     this.funnelPort = undefined;
     const exposure = await resolveExposure(this.settings(), this.loggedIn);
@@ -160,7 +186,7 @@ export class ExposedRoute {
       if (exposure.mode === 'tailscale') this.funnelPort = Number(URL.parse(savedOrigin)?.port || 443);
     }
     this.current = exposure;
-    return exposure.mode === 'proxy' ? exposure.port : 0;
+    return { port: exposure.mode === 'proxy' ? exposure.port : 0, forwardedFor: exposure.forwardedFor };
   }
 
   /** Whether the choice `prepare` made is a reverse proxy at a public address: the only exposure whose listener is kept. */
