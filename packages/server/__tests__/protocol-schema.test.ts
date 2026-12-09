@@ -27,3 +27,20 @@ test('the worker path rules are in the schema for test.start dir and build.area.
   expect(validate(drop('a'.repeat(16)))).toBe(true);
   for (const repo of ['abc.claims', 'abc.CLAIMS']) expect(validate(drop(repo))).toBe(false);
 });
+
+test('the event schema carries the remote test output and exit events', () => {
+  const validate = new Ajv2020({ strict: false }).compile({ ...protocolJsonSchema(), $ref: '#/$defs/ServerEvent' });
+  expect(validate({ event: 'test.output', job: 'j', stream: 'stderr', data: 'aGk=' })).toBe(true);
+  expect(validate({ event: 'test.exit', job: 'j', code: 0, signal: null, started: true })).toBe(true);
+  expect(
+    validate({
+      event: 'test.exit',
+      job: 'j',
+      code: null,
+      signal: null,
+      started: false,
+      error: { code: 'x', message: 'y' },
+    }),
+  ).toBe(true);
+  expect(validate({ event: 'test.output', job: 'j', stream: 'other', data: '' })).toBe(false);
+});

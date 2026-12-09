@@ -2921,6 +2921,35 @@ export function protocolJsonSchema(): JsonSchema {
           },
           {
             type: 'object',
+            required: ['event', 'job', 'stream', 'data'],
+            additionalProperties: false,
+            properties: {
+              event: { const: 'test.output' },
+              job: { type: 'string' },
+              stream: { enum: ['stdout', 'stderr'] },
+              data: { type: 'string' },
+            },
+          },
+          {
+            type: 'object',
+            required: ['event', 'job', 'code', 'signal', 'started'],
+            additionalProperties: false,
+            properties: {
+              event: { const: 'test.exit' },
+              job: { type: 'string' },
+              code: { type: ['integer', 'null'] },
+              signal: { type: ['string', 'null'] },
+              started: { type: 'boolean' },
+              error: {
+                type: 'object',
+                required: ['code', 'message'],
+                additionalProperties: false,
+                properties: { code: { type: 'string' }, message: { type: 'string' } },
+              },
+            },
+          },
+          {
+            type: 'object',
             required: ['event', 'job'],
             additionalProperties: false,
             properties: {
