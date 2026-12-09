@@ -1200,15 +1200,15 @@ export interface BuildReactNativeIosToolchainFields {
   xcode: string;
   simulatorSdk: string;
   cocoapods: string;
-  jdk?: never;
+  jdk?: string;
 }
 
 export interface BuildReactNativeAndroidToolchainFields {
   jdk: string;
-  arch?: never;
-  xcode?: never;
-  simulatorSdk?: never;
-  cocoapods?: never;
+  arch?: string;
+  xcode?: string;
+  simulatorSdk?: string;
+  cocoapods?: string;
 }
 
 export interface BuildReactNativeIosOptions {
@@ -1223,17 +1223,17 @@ export interface BuildReactNativeIosArtifactQuery extends BuildReactNativeArtifa
   platform: 'ios';
   toolchain: BuildStimIdentity & BuildReactNativeIosToolchainFields;
   ios: BuildReactNativeIosOptions;
-  android?: never;
+  android?: BuildAndroidOptions;
 }
 
 export interface BuildReactNativeAndroidArtifactQuery extends BuildReactNativeArtifactQueryBase {
   platform: 'android';
   toolchain: BuildStimIdentity & BuildReactNativeAndroidToolchainFields;
   android: BuildAndroidOptions;
-  ios?: never;
+  ios?: BuildReactNativeIosOptions;
 }
 
-/** A post-mutation React Native fingerprint and the requested development build: iOS requires `ios` and iOS toolchain fields; Android requires `android` and `jdk`. */
+/** A post-mutation React Native fingerprint and the requested development build: iOS requires `ios` and the iOS toolchain fields; Android requires `android` and `jdk`. The other platform's fields are accepted and ignored. */
 export type BuildReactNativeArtifactQuery = BuildReactNativeIosArtifactQuery | BuildReactNativeAndroidArtifactQuery;
 
 /** A declared native Gradle request with a resolved variant, excluding worker-private inputs and APK identity. */
