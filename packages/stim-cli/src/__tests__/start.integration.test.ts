@@ -2,7 +2,7 @@ import { CliExit } from '../cli-operation.ts';
 import * as portProbes from '../ports.ts';
 import * as listeningPorts from '../listening-ports.ts';
 import assert from 'node:assert';
-import { workspaceId } from '@stim-cli/core';
+import { rotatedLogPath, workspaceId } from '@stim-cli/core';
 import { parseWorkspaceLink } from '@stim-cli/core/workspace-link';
 import { captureProcessToken, inspectProcessIdentity } from '../process-identity.ts';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -441,6 +441,31 @@ describe('failureEvidence (issue #24)', () => {
     expect(lines).toContain('metro: at loadConfig');
     expect(lines.some((l) => l.includes('old noise'))).toBe(false);
     expect(lines.at(-1)).toBe('Full records: `stim logs`');
+  });
+
+  test('falls back to rotated stderr .1 when the current file holds fewer than five lines', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    writeFileSync(rotatedLogPath(logFile), 'old-1\nold-2\nold-3\nold-4\nold-5\nold-6\n');
+    writeFileSync(logFile, '');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-2',
+      'old-3',
+      'old-4',
+      'old-5',
+      'old-6',
+      `Metro output: ${logFile}`,
+    ]);
+    writeFileSync(logFile, 'cur-1\ncur-2\n');
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      'old-4',
+      'old-5',
+      'old-6',
+      'cur-1',
+      'cur-2',
+      `Metro output: ${logFile}`,
+    ]);
   });
 });
 

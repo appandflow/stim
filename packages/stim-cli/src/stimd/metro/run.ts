@@ -115,12 +115,14 @@ async function runMetroHelper(argv: readonly string[]): Promise<void> {
           if (raw[stream] < 0) raw[stream] = openSync(rawFiles[stream], 'a', 0o600);
           rawBytes[stream] += writeSync(raw[stream], chunk);
           if (rawBytes[stream] >= LOG_ROTATE_BYTES) {
+            rawBytes[stream] = 0;
             const fd = raw[stream];
             raw[stream] = -1;
             closeSync(fd);
-            rotateLog(rawFiles[stream], LOG_ROTATE_BYTES);
-            rawBytes[stream] = 0;
-            raw[stream] = openSync(rawFiles[stream], 'w', 0o600);
+            try {
+              rotateLog(rawFiles[stream], LOG_ROTATE_BYTES);
+            } catch {}
+            raw[stream] = openSync(rawFiles[stream], 'a', 0o600);
           }
         } catch {}
       });

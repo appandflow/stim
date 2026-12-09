@@ -1,5 +1,6 @@
 import type { ChildProcess } from 'node:child_process';
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
+import { rotatedLogPath } from '@stim-cli/core';
 import type { NdjsonRecord, NdjsonWriter } from '../../ndjson.ts';
 import { createLineReader } from '../../process-output.ts';
 import { cancellableSleep } from '../../cancellation.ts';
@@ -42,7 +43,38 @@ export type MetroRunMessage =
 export const METRO_RUN_ACCEPT = 'metro-run-accept';
 
 const TAIL_MS = 200;
+const OUTPUT_TAIL_BYTES = 64 * 1024;
 const STREAMS: ('stdout' | 'stderr')[] = ['stdout', 'stderr'];
+
+function readFileTailLines(file: string, count: number): string[] {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const fileSize = fstatSync(fd).size;
+    if (fileSize <= 0) return [];
+    const length = Math.min(fileSize, OUTPUT_TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    const read = readSync(fd, buffer, 0, length, fileSize - length);
+    if (read <= 0) return [];
+    const lines = buffer
+      .toString('utf8', 0, read)
+      .split('\n')
+      .filter((line) => line.trim() !== '');
+    return (length < fileSize && lines.length > 1 ? lines.slice(1) : lines).slice(-count);
+  } catch {
+    return [];
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Reads the last `count` non-empty lines of `file`, falling back to its `.1` generation when `file` holds fewer. */
+export function readOutputTail(file: string, count: number): string[] {
+  if (count <= 0) return [];
+  const current = readFileTailLines(file, count);
+  if (current.length >= count) return current;
+  return [...readFileTailLines(rotatedLogPath(file), count - current.length), ...current];
+}
 
 function size(file: string): number {
   try {

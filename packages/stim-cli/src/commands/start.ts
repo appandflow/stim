@@ -3,7 +3,6 @@ import { exitCli, runProcessOperation } from '../cli-operation.ts';
 import { restoreLightenedDependencies } from '../workspace/lightened.ts';
 import { withDrainingCancellation } from '../engine/operation-state.ts';
 import type { ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defineOp, type Op } from '../cli/define-op.ts';
 import { phaseLine, stepTimer } from '../command-output.ts';
@@ -30,6 +29,7 @@ import { detectAppIds } from '../workspace/app-id.ts';
 import { remoteCliInvocation } from '../engine/node-cli.ts';
 import { writeAgentDeviceBootHook } from '../engine/agent-device.ts';
 import { migrateWorkspaceAgentDeviceDir } from '../workspace/noindex-folders.ts';
+import { readOutputTail } from '../stimd/metro/child-server.ts';
 import { MODE_EXPO, detectDevServer, devServerProbeAt, readMetroTunnel } from '../stimd/metro/state.ts';
 import { repackReachRefusal } from '../stimd/metro/server-repack.ts';
 import {
@@ -261,11 +261,7 @@ export function tailLines(text: unknown, n: number = LOG_TAIL_LINES): string[] {
 }
 
 export function readLogTail(file: string, n: number = LOG_TAIL_LINES): string[] {
-  try {
-    return tailLines(readFileSync(file, 'utf-8'), n);
-  } catch {
-    return [];
-  }
+  return readOutputTail(file, n);
 }
 
 interface StartCommandDeps {

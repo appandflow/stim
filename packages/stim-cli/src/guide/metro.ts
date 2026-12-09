@@ -410,10 +410,9 @@ end the job with \`stim stop\`.
   server is a no-op and cannot change its env: to apply a new env var,
   \`stop\` first, then \`start\` with it set.
 
-  The dev server's own output goes to the global workspace
-  logs/metro.stdout.log and logs/metro.stderr.log (each rotates at 8 MiB into
-  its .1 file, replacing the previous .1), and its helper parses it into
-  the NDJSON TIMELINE (metro.ndjson), until the output ends. On macOS,
+  Dev server output goes to logs/metro.stdout.log and logs/metro.stderr.log
+  (each rotates to .1 at 8 MiB), and its helper parses it into the NDJSON
+  timeline (metro.ndjson) until output ends. On macOS,
   output still buffered inside the dev server when it calls process.exit()
   after a burst larger than the pipe buffer (64 KB) is lost; everything it
   wrote before exiting is recorded. A failed \`start\` quotes the
