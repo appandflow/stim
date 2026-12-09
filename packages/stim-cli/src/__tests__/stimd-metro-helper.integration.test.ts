@@ -350,7 +350,7 @@ Promise.all([
     }
     const helper = spawn(
       process.execPath,
-      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', ''],
+      [spawnEntry('metro-run'), root, 'command-child', '--', process.execPath, '-e', 'setTimeout(() => {}, 300)'],
       { cwd: root, env: { ...process.env, STIM_HOME: home }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
     );
     spawned.push(helper);
