@@ -535,7 +535,7 @@ export const PLATFORMS = ['ios', 'android', 'web', 'macos'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 /** The platforms `build.plan` predicts builds for. */
-export type BuildPlatform = Extract<Platform, 'ios' | 'android'>;
+export type BuildRequestPlatform = Extract<Platform, 'ios' | 'android'>;
 export type ControlPlatform = Platform;
 
 /** `reload` also reaches the workspace's Stim-owned Chrome page. */
@@ -1069,7 +1069,7 @@ export interface InputPostureParams {
 /** Predicts the next `ios` or `android` build of `workspace` in `slot` (`default` when absent). */
 export interface BuildPlanParams {
   workspace: string;
-  platform: BuildPlatform;
+  platform: BuildRequestPlatform;
   slot?: string;
 }
 
@@ -1686,7 +1686,7 @@ export type NotificationTarget =
   | { kind: 'machine' }
   | { kind: 'workspace'; path: string }
   | { kind: 'device'; path: string; platform: Platform; slot: string }
-  | { kind: 'build'; path: string; platform: BuildPlatform }
+  | { kind: 'build'; path: string; platform: BuildRequestPlatform }
   | { kind: 'url'; path: string; url: string };
 
 /**
@@ -2127,12 +2127,13 @@ export type ClientRequest = {
   [M in Method]: { id: RequestId; method: M } & Pick<Methods[M], 'params'>;
 }[Method];
 
-export type BuildRefusalReason = 'capacity' | 'draining' | 'access' | 'attached';
+export const BUILD_REFUSAL_REASONS = ['capacity', 'draining', 'access', 'attached'] as const;
+export type BuildRefusalReason = (typeof BUILD_REFUSAL_REASONS)[number];
 
 export interface ProtocolError {
   code: ErrorCode;
   message: string;
-  reason?: string;
+  reason?: BuildRefusalReason;
 }
 
 export type ServerResponse =
