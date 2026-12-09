@@ -4,6 +4,9 @@ Status: approved design, 2026-11-02. It replaces the per-command budget gate, ma
 supervisor's two idle timers and the opt-in daemon prototype (#4792) with one model. Breaking changes to settings and
 behavior are accepted; the sections below say which.
 
+For current behavior, see [LLP 0006](../../llp/0006-build-headroom.decision.md).
+The build headroom refusal was added after this design.
+
 ## Goals
 
 - Everything is automatic. Stim keeps the machine healthy on its own; `stim gc --delete` becomes rare.

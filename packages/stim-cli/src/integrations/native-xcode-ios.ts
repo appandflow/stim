@@ -1,4 +1,4 @@
-import type { StimContext } from '@stim-cli/core';
+import { configDir, type StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { existsSync } from 'node:fs';
 import { iosToolchainAsync } from '../engine/toolchain.ts';
@@ -167,6 +167,7 @@ function nativeRecipe(root: string, context: IosArtifactContext): IosArtifactRec
     );
   };
   return {
+    outputPath: configDir(),
     async identity() {
       try {
         tools = await xcodeToolchain(context.target.sdk, context.operation);

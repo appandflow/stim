@@ -66,10 +66,10 @@ export function pluginMacosProject(
               `The plugin ${plugin.package} could not start ${executable}: it is not ${isAbsolute(executable) ? 'an executable file' : 'on PATH'}.`,
               install,
             );
-          const folder = join(workspaceDir(root), 'plugin-build', 'macos-debug');
-          await fs.rm(folder, { recursive: true, force: true });
-          await fs.mkdir(folder, { recursive: true });
-          const output = join(folder, `${plugin.id}.app`);
+          const exportDir = join(workspaceDir(root), 'plugin-build', 'macos-debug');
+          await fs.rm(exportDir, { recursive: true, force: true });
+          await fs.mkdir(exportDir, { recursive: true });
+          const output = join(exportDir, `${plugin.id}.app`);
           let waiting = false;
           // Godot's macOS export writes and deletes `<name>.entitlements` in NSTemporaryDirectory(), which TMPDIR does not move, so two exports of one game collide.
           const run = await withWorkspaceProcessLock(

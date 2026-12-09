@@ -46,6 +46,7 @@ import * as offload from '../offload/client.ts';
 import * as machines from '../offload/build-machines.ts';
 import * as slots from '../engine/build-slots.ts';
 import * as spawns from '../engine/spawn-claims.ts';
+import * as volumeBudget from '../stimd/passes/budget.ts';
 import { WorkspaceProcessCleanupError, workspaceProcessLockPath } from '../engine/workspace-process-lock.ts';
 import { markClaimChildPending, readClaimSet, releaseClaim, tryAcquireClaim } from '../ownership-claim.ts';
 import * as ownership from '../ownership-claim.ts';
@@ -1275,8 +1276,16 @@ describe('macOS build placement and promotion', () => {
   );
 
   it('marks the workspace for measurement when a local compile ends', async () => {
+    const readSpace = vi
+      .spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockResolvedValue([{ volume: '/', freeMb: 60 * 1024, device: 7 }]);
     await build({ buildMachine: 'local' });
     expect(localBuilds).toBe(1);
+    expect(readSpace.mock.calls.map(([paths]) => paths)).toEqual([
+      [getConfigDir()],
+      [getConfigDir()],
+      [getConfigDir()],
+    ]);
     expect(listBuildEndMarkers().map((marker) => marker.path)).toEqual([root]);
   });
 
