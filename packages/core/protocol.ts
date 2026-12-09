@@ -438,14 +438,7 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
 
 export const MAX_LOG_TAIL = 5000;
 
-/**
- * The Stim Desktop log viewer's filters, passed to `stim logs`. `workspace` is an environment `path` from a
- * status payload. Exactly one of `workspace` or `archive` (an `archived[].id`) is required. Without `sources`,
- * `errors` keeps the CLI's default error scope. `tail` defaults to {@link MAX_LOG_TAIL}, which is also its maximum.
- */
-export interface LogFilter {
-  workspace?: string;
-  archive?: string;
+export interface LogFilterBase {
   sources?: LogSource[];
   level?: LogLevel;
   slot?: string;
@@ -453,6 +446,23 @@ export interface LogFilter {
   errors?: boolean;
   tail?: number;
 }
+
+export interface WorkspaceLogFilter extends LogFilterBase {
+  workspace: string;
+  archive?: never;
+}
+
+export interface ArchiveLogFilter extends LogFilterBase {
+  archive: string;
+  workspace?: never;
+}
+
+/**
+ * The Stim Desktop log viewer's filters, passed to `stim logs`. `workspace` is an environment `path` from a
+ * status payload. Exactly one of `workspace` or `archive` (an `archived[].id`) is required. Without `sources`,
+ * `errors` keeps the CLI's default error scope. `tail` defaults to {@link MAX_LOG_TAIL}, which is also its maximum.
+ */
+export type LogFilter = WorkspaceLogFilter | ArchiveLogFilter;
 
 /** Complete retained output on the private local Desktop connection; slot and time bounds are applied by Desktop. */
 export interface DesktopLogFilter {
@@ -547,6 +557,40 @@ export const FRAME_FPS = { default: 5, max: 30, video: 60 } as const;
 
 export const FRAME_EDGE = { min: 240, default: 1280, max: 2048 } as const;
 
+export interface FrameTargetBase {
+  /** Requests installed ordinary-device artwork for this live subscription. */
+  deviceFrame?: boolean;
+  /** Requests a composed Duo image carrying the pose used to map its input. */
+  duoFrame?: boolean;
+  platform: Platform;
+  slot?: string;
+  fps?: number;
+  maxEdge?: number;
+  /** The codecs this client decodes. The server picks one when it can encode video; see {@link FramesSubscribeResult}. */
+  video?: VideoCodec[];
+  rate?: FramesSeekParams['rate'];
+  /** Asks for `presence` events about who acts on the device. */
+  presence?: boolean;
+}
+
+export interface WorkspaceFrameTarget extends FrameTargetBase {
+  workspace: string;
+  archive?: never;
+  physical?: boolean;
+  /**
+   * Starts the subscription replaying the footage recorded at `at`, as {@link FramesSeekParams} does, and needs
+   * `video`. It needs no running device until `frames.live`, so a stopped workspace's footage can be replayed.
+   */
+  at?: number;
+}
+
+export interface ArchiveFrameTarget extends FrameTargetBase {
+  archive: string;
+  workspace?: never;
+  physical?: false;
+  at: number;
+}
+
 /**
  * A device `stim status` lists as owned by `workspace`, in `slot` (`default` when absent). Frames come only
  * from a booted simulator or a running emulator Stim created, or from the page of the workspace's running
@@ -558,29 +602,7 @@ export const FRAME_EDGE = { min: 240, default: 1280, max: 2048 } as const;
  * Exactly one of `workspace` or `archive` (an `archived[].id`) is required. An archive needs `at`,
  * cannot be physical, and cannot return to live.
  */
-export interface FrameTarget {
-  /** Requests installed ordinary-device artwork for this live subscription. */
-  deviceFrame?: boolean;
-  /** Requests a composed Duo image carrying the pose used to map its input. */
-  duoFrame?: boolean;
-  workspace?: string;
-  archive?: string;
-  platform: Platform;
-  slot?: string;
-  physical?: boolean;
-  fps?: number;
-  maxEdge?: number;
-  /** The codecs this client decodes. The server picks one when it can encode video; see {@link FramesSubscribeResult}. */
-  video?: VideoCodec[];
-  /**
-   * Starts the subscription replaying the footage recorded at `at`, as {@link FramesSeekParams} does, and needs
-   * `video`. It needs no running device until `frames.live`, so a stopped workspace's footage can be replayed.
-   */
-  at?: number;
-  rate?: FramesSeekParams['rate'];
-  /** Asks for `presence` events about who acts on the device. */
-  presence?: boolean;
-}
+export type FrameTarget = WorkspaceFrameTarget | ArchiveFrameTarget;
 
 export const VIDEO_CODECS = ['h264'] as const;
 
@@ -623,13 +645,23 @@ export interface FramesLiveParams {
   subscription: string;
 }
 
-/** A device slot with exactly one of `workspace` or `archive` (an `archived[].id`), as `frames.subscribe` names it. */
-export interface ReplayTarget {
-  workspace?: string;
-  archive?: string;
-  platform: Platform;
+export interface ReplayTargetBase {
+  platform: ReloadPlatform;
   slot?: string;
 }
+
+export interface WorkspaceReplayTarget extends ReplayTargetBase {
+  workspace: string;
+  archive?: never;
+}
+
+export interface ArchiveReplayTarget extends ReplayTargetBase {
+  archive: string;
+  workspace?: never;
+}
+
+/** A device slot with exactly one of `workspace` or `archive` (an `archived[].id`), as `frames.subscribe` names it. */
+export type ReplayTarget = WorkspaceReplayTarget | ArchiveReplayTarget;
 
 /** A time range with recorded footage, in epoch milliseconds on the machine's clock. */
 export interface ReplaySpan {
@@ -752,10 +784,16 @@ export interface ArchiveDetailResult {
   recordings: { platform: 'ios' | 'android' | 'web'; slot: string; spans: ReplaySpan[] }[];
 }
 
-/** A device slot, as {@link ReplayTarget} names it, and a time in epoch milliseconds on the machine's clock. */
-export interface ReplayKeyframeParams extends ReplayTarget {
+export interface WorkspaceReplayKeyframeParams extends WorkspaceReplayTarget {
   at: number;
 }
+
+export interface ArchiveReplayKeyframeParams extends ArchiveReplayTarget {
+  at: number;
+}
+
+/** A device slot with exactly one of `workspace` or `archive`, and a time in epoch milliseconds on the machine's clock. */
+export type ReplayKeyframeParams = WorkspaceReplayKeyframeParams | ArchiveReplayKeyframeParams;
 
 /**
  * The keyframe that starts the recorded segment of about 5 seconds `frames.seek` would show `at` from: the first
@@ -892,27 +930,39 @@ export const TOUCH_PHASES = ['down', 'move', 'up'] as const;
 
 export type TouchPhase = (typeof TOUCH_PHASES)[number];
 
+export interface InputTouchParamsBase {
+  session: string;
+  phase: TouchPhase;
+  x: number;
+  y: number;
+}
+
+export interface StandardInputTouchParams extends InputTouchParamsBase {
+  x2?: number;
+  y2?: number;
+  display?: number;
+  duoRevision?: never;
+}
+
+export interface DuoInputTouchParams extends InputTouchParamsBase {
+  /** The revision of the composed Duo image actually displayed by the client. */
+  duoRevision: string;
+  x2?: never;
+  y2?: never;
+  display?: never;
+}
+
 /**
  * `x` and `y` are fractions of the upright screen, origin top-left; on a web page, of its viewport, where a
  * drag scrolls. `display` is 0 for the main display; without it, an iPhone Duo's touch goes to the panel its
- * frames show.
+ * frames show. `duoRevision` is mutually exclusive with `display`, `x2` and `y2`.
  *
  * `x2` and `y2`, given together, add a second finger at its own point, for a pinch or a two-finger pan on an iOS
  * simulator or an Android device. A two-finger gesture sends `down`, any `move`s and `up` each with both points,
  * and never changes the number of fingers between its `down` and its `up`. A web page, a native macOS app and an
  * iPhone Duo take one finger only.
  */
-export interface InputTouchParams {
-  session: string;
-  phase: TouchPhase;
-  x: number;
-  y: number;
-  x2?: number;
-  y2?: number;
-  display?: number;
-  /** The revision of the composed Duo image actually displayed by the client. */
-  duoRevision?: string;
-}
+export type InputTouchParams = StandardInputTouchParams | DuoInputTouchParams;
 
 /** Native macOS pixel scrolling at a normalized point of the captured window. Deltas are capped at 1000 pixels. */
 export interface InputScrollParams {
@@ -1124,31 +1174,67 @@ export interface BuildPluginPins {
   pins: Record<string, unknown>;
 }
 
-/**
- * Which Stim built an artifact: the build compatibility version from a client that reports one, else the exact Stim
- * build digest.
- */
-export type BuildStimIdentity = { stimBuild: string; compat?: never } | { compat: number; stimBuild?: never };
+export interface BuildStimBuildIdentity {
+  stimBuild: string;
+  compat?: never;
+}
 
-/** A post-mutation React Native fingerprint and the requested development build. */
-export type BuildReactNativeArtifactQuery = {
+export interface BuildCompatIdentity {
+  compat: number;
+  stimBuild?: never;
+}
+
+/**
+ * Which Stim built an artifact: exactly one of `stimBuild` (the exact Stim build digest) or `compat` (the build compatibility version).
+ */
+export type BuildStimIdentity = BuildStimBuildIdentity | BuildCompatIdentity;
+
+export interface BuildReactNativeArtifactQueryBase {
   project: string;
   fingerprint: string;
   isExpo: boolean;
-} & (
-  | {
-      platform: 'ios';
-      toolchain: BuildStimIdentity & { arch: string; xcode: string; simulatorSdk: string; cocoapods: string };
-      ios: {
-        runtime: string;
-        configuration: string;
-        scheme: string | null;
-        projectPath: string;
-        optimizations: { compilationCache: boolean; swiftCompilationCache: boolean | null; prefixMapping: boolean };
-      };
-    }
-  | { platform: 'android'; toolchain: BuildStimIdentity & { jdk: string }; android: BuildAndroidOptions }
-);
+}
+
+export interface BuildReactNativeIosToolchainFields {
+  arch: string;
+  xcode: string;
+  simulatorSdk: string;
+  cocoapods: string;
+  jdk?: never;
+}
+
+export interface BuildReactNativeAndroidToolchainFields {
+  jdk: string;
+  arch?: never;
+  xcode?: never;
+  simulatorSdk?: never;
+  cocoapods?: never;
+}
+
+export interface BuildReactNativeIosOptions {
+  runtime: string;
+  configuration: string;
+  scheme: string | null;
+  projectPath: string;
+  optimizations: { compilationCache: boolean; swiftCompilationCache: boolean | null; prefixMapping: boolean };
+}
+
+export interface BuildReactNativeIosArtifactQuery extends BuildReactNativeArtifactQueryBase {
+  platform: 'ios';
+  toolchain: BuildStimIdentity & BuildReactNativeIosToolchainFields;
+  ios: BuildReactNativeIosOptions;
+  android?: never;
+}
+
+export interface BuildReactNativeAndroidArtifactQuery extends BuildReactNativeArtifactQueryBase {
+  platform: 'android';
+  toolchain: BuildStimIdentity & BuildReactNativeAndroidToolchainFields;
+  android: BuildAndroidOptions;
+  ios?: never;
+}
+
+/** A post-mutation React Native fingerprint and the requested development build: iOS requires `ios` and iOS toolchain fields; Android requires `android` and `jdk`. */
+export type BuildReactNativeArtifactQuery = BuildReactNativeIosArtifactQuery | BuildReactNativeAndroidArtifactQuery;
 
 /** A declared native Gradle request with a resolved variant, excluding worker-private inputs and APK identity. */
 export interface BuildGradleArtifactQuery {
@@ -1160,8 +1246,7 @@ export interface BuildGradleArtifactQuery {
   android: BuildAndroidOptions & { variant: string };
 }
 
-/** A complete SwiftPM source transfer and repeatable build; private input values stay on the worker. */
-export type BuildSwiftpmArtifactQuery = BuildStimIdentity & {
+export interface BuildSwiftpmArtifactQueryBase {
   project: string;
   sourceDigest: string;
   inputs: {
@@ -1177,7 +1262,19 @@ export type BuildSwiftpmArtifactQuery = BuildStimIdentity & {
     resources: Record<string, string>;
     assetCatalog: string | null;
   };
-};
+}
+
+/** A complete SwiftPM source transfer and repeatable build with exactly one of `stimBuild` or `compat`; private input values stay on the worker. */
+export type BuildSwiftpmArtifactQuery = BuildSwiftpmArtifactQueryBase & BuildStimIdentity;
+
+/** Requests a cached build artifact by identity and optional platform-specific artifact query. */
+export interface BuildCachedArtifactParams {
+  repo: string;
+  artifact: BuildArtifactIdentity;
+  gradleArtifact?: BuildGradleArtifactQuery;
+  reactNativeArtifact?: BuildReactNativeArtifactQuery;
+  swiftpmArtifact?: BuildSwiftpmArtifactQuery;
+}
 
 /** A native artifact identity whose key includes its complete inputs, target and toolchain. */
 export interface BuildArtifactIdentity {
@@ -1287,7 +1384,7 @@ export interface BuildSyncParams {
 
 /** A chunk of replay inputs for this connection's synced build, consumed by its next build.start. */
 export type BuildFingerprintParams = Pick<
-  BuildStartParams,
+  BuildStartParamsBase,
   'repo' | 'fingerprintSources' | 'fingerprintEnv' | 'fingerprintInputs' | 'fingerprintPodspecs'
 >;
 
@@ -1319,22 +1416,37 @@ export interface GradleOffloadInputs {
   outputs: string[];
 }
 
-/**
- * Builds the synced manifest of `repo`. The machine refuses unless its fingerprint equals `fingerprint`. iOS
- * needs `runtime`; Android needs `android`; macOS needs `macos` and uses the manifest digest as its fingerprint.
- * Declared native Gradle jobs use a null fingerprint; their sourceDigest is only a transfer identity.
- */
-export interface BuildStartParams {
+export interface BuildStartNativeXcode {
+  provider: 'xcode';
+  sourceDigest: string;
+  cacheKey: string;
+  arch: 'arm64' | 'x86_64' | null;
+  /** The non-file parameters of the client's artifact identity, so the machine can name what differs. */
+  parameters: Record<string, unknown>;
+}
+
+export interface BuildStartNativeGradle {
+  provider: 'gradle';
+  sourceDigest: string;
+  inputs: GradleOffloadInputs;
+  cache?: { read: boolean; write: boolean; remote: boolean };
+}
+
+export interface BuildStartMacosOptions {
+  product: string;
+  infoPlist: string;
+  bundleId: string;
+  resources?: Record<string, string>;
+  assetCatalog?: string | null;
+  artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
+}
+
+export interface BuildStartParamsBase {
   repo: string;
   project: string;
-  platform: 'ios' | 'android' | 'macos';
   /** The client's project id (`BuildWarmth.project`); a successful build records it for later offers. */
   warmthProject?: string;
-  configuration?: string | null;
-  scheme?: string | null;
   iosProjectPath?: string | null;
-  runtime?: string | null;
-  fingerprint: string | null;
   /** The id and hash of each source of `fingerprint`, so the machine can name the sources its fingerprint differs in. */
   fingerprintSources?: BuildFingerprintSource[];
   fingerprintSchema?: number;
@@ -1349,33 +1461,7 @@ export interface BuildStartParams {
    * replaced by `<stim-checkout>`, and the paths those placeholders replaced, in order.
    */
   fingerprintPodspecs?: Record<string, { neutral: string; paths: string[] }>;
-  native?:
-    | {
-        provider: 'xcode';
-        sourceDigest: string;
-        cacheKey: string;
-        arch: 'arm64' | 'x86_64' | null;
-        /** The non-file parameters of the client's artifact identity, so the machine can name what differs. */
-        parameters: Record<string, unknown>;
-      }
-    | {
-        provider: 'gradle';
-        sourceDigest: string;
-        inputs: GradleOffloadInputs;
-        cache?: { read: boolean; write: boolean; remote: boolean };
-      };
-  packageName?: string | null;
-  isExpo?: boolean;
-  optimizations?: Record<string, unknown> | null;
   android?: BuildAndroidOptions | null;
-  macos?: {
-    product: string;
-    infoPlist: string;
-    bundleId: string;
-    resources?: Record<string, string>;
-    assetCatalog?: string | null;
-    artifactInputs?: BuildSwiftpmArtifactQuery['inputs'];
-  } | null;
   stimBuild: string;
   /** The client's Stim build compatibility version, compared instead of `stimBuild` by a machine that reports one. */
   compat?: number;
@@ -1406,6 +1492,48 @@ export interface BuildStartParams {
     arch?: 'arm64' | 'x86_64' | 'all';
   };
 }
+
+export interface BuildStartMobileRequiredFields {
+  configuration: string | null;
+  scheme: string | null;
+  runtime: string | null;
+  packageName: string | null;
+  isExpo: boolean;
+  optimizations: Record<string, unknown> | null;
+  macos?: BuildStartMacosOptions | null;
+}
+
+export interface BuildStartMacosParams extends BuildStartParamsBase {
+  platform: 'macos';
+  macos: BuildStartMacosOptions;
+  fingerprint: string;
+  native?: BuildStartNativeXcode;
+  configuration?: string | null;
+  scheme?: string | null;
+  runtime?: string | null;
+  packageName?: string | null;
+  isExpo?: boolean;
+  optimizations?: Record<string, unknown> | null;
+}
+
+export interface BuildStartMobileParams extends BuildStartParamsBase, BuildStartMobileRequiredFields {
+  platform: 'ios' | 'android';
+  fingerprint: string;
+  native?: BuildStartNativeXcode;
+}
+
+export interface BuildStartNativeGradleParams extends BuildStartParamsBase, BuildStartMobileRequiredFields {
+  platform: 'android';
+  fingerprint: null;
+  native: BuildStartNativeGradle;
+}
+
+/**
+ * Builds the synced manifest of `repo`: macOS requires `macos` and a string `fingerprint`; iOS and Android require
+ * `configuration`, `scheme`, `runtime`, `packageName`, `isExpo` and `optimizations`; native Gradle requires `platform: 'android'`
+ * and `fingerprint: null`, while every other build requires a string `fingerprint`.
+ */
+export type BuildStartParams = BuildStartMacosParams | BuildStartMobileParams | BuildStartNativeGradleParams;
 
 export interface BuildJobParams {
   job: string;
@@ -2106,13 +2234,7 @@ export interface Methods {
   'build.cancel': { params: BuildJobParams; result: Record<string, never> };
   'build.artifact': { params: BuildJobParams; result: BuildArtifactResult };
   'build.cached-artifact': {
-    params: {
-      repo: string;
-      artifact: BuildArtifactIdentity;
-      gradleArtifact?: BuildGradleArtifactQuery;
-      reactNativeArtifact?: BuildReactNativeArtifactQuery;
-      swiftpmArtifact?: BuildSwiftpmArtifactQuery;
-    };
+    params: BuildCachedArtifactParams;
     result: CachedBuildArtifact | null;
   };
   'build.attach': { params: BuildJobParams; result: BuildAttachResult };
