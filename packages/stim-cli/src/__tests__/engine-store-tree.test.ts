@@ -48,12 +48,12 @@ test.skipIf(process.platform === 'win32')('sealing and removing a tree preserves
 test('seal hashes dist instead of trusting a stale manifest copied into scratch', () => {
   temp = mkdtempSync(join(tmpdir(), 'stim-engine-tree-'));
   const root = join(temp, 'engine');
-  const scratch = join(root, '.tmp-package');
+  const stale = '000000000000';
+  const scratch = join(root, stale);
   mkdirSync(join(scratch, 'dist'), { recursive: true });
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ name: 'stim', version: '1.0.0' }));
   writeFileSync(join(scratch, 'dist', 'cli.mjs'), 'export const v = 1;\n');
   const expected = stimBuildDigest(join(scratch, 'dist'))?.slice(0, 12);
-  const stale = expected === '000000000000' ? 'ffffffffffff' : '000000000000';
   writeFileSync(
     join(scratch, '.stim-manifest.json'),
     JSON.stringify({ format: 1, build: stale, version: '0.0.0', engines: '', schema: 1 }),
