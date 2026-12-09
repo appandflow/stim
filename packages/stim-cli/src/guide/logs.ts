@@ -384,9 +384,9 @@ idle_stage, fingerprint_precompute and maintenance phases; they only log. A
 shutdown past 10 awake minutes writes daemon_shutdown_timeout (waiting names what it
 waits on) and is forced. With daemon.mode off, each loop while stimd stays up
 writes daemon_tick_off.
-On macOS, 2 checks (10 awake minutes) with no job of a libuv pool wake burst
-ending write daemon_pool_stuck (warn; completed, pending) once: the pool takes
-no work. A detached stimd writes daemon_pool_restart (error) and ends with
+On macOS, 2 checks (10 awake minutes) with no job of a libuv pool burst end
+write daemon_pool_stuck (warn; completed, pending) once: the pool takes
+no work. A detached stimd writes daemon_pool_restart (error), ends with
 SIGKILL, and a new stimd or its unit takes over. It writes
 daemon_pool_restart_held instead when attached, inside stim serve, or one
 restarted in the last hour.
