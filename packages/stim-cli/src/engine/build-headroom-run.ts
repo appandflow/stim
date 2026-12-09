@@ -130,7 +130,7 @@ export function createBuildHeadroom({
       if (!turnEnded && !short) return;
       let after: VolumeSpace | null;
       try {
-        after = await bounded(REMEASURE_MS, space);
+        after = await bounded(Math.max(deadline - Date.now(), REMEASURE_MS), space);
       } catch (error) {
         if (signal.aborted) throw error;
         return;
@@ -148,6 +148,7 @@ export function createBuildHeadroom({
           ),
         )}\n`,
       );
+      signal.throwIfAborted();
     },
     async finish() {
       if (before === null) return;

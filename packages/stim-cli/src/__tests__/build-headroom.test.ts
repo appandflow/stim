@@ -211,6 +211,34 @@ describe('the queued headroom budget of a local compile', () => {
     expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
   });
 
+  test('a slow re-measure after a quick cleanup keeps the rest of the 60 seconds and still warns', async () => {
+    const output = vi.fn<(stream: string, text: string) => void>();
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync')
+      .mockResolvedValueOnce(space(100))
+      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => resolve(space(100)), 6_000)));
+    const build = createBuildHeadroom({ root: home, platform: 'macos', context: { ...context(home), output } });
+    const begin = build.begin();
+    await vi.advanceTimersByTimeAsync(6_000);
+    await begin;
+    expect(output).toHaveBeenCalledWith('stderr', expect.stringContaining('building anyway'));
+  });
+
+  test('a cancellation while the warning prints stops the build', async () => {
+    const user = new AbortController();
+    const reason = new Error('user cancelled build');
+    vi.spyOn(daemonClient, 'runGcThroughStimd').mockResolvedValue({ headroom: true });
+    vi.spyOn(volumeBudget, 'readVolumeSpaceAsync').mockResolvedValue(space(100));
+    const output = () => user.abort(reason);
+    await expect(
+      createBuildHeadroom({
+        root: home,
+        platform: 'macos',
+        context: { ...context(home, user.signal), output },
+      }).begin(),
+    ).rejects.toBe(reason);
+  });
+
   test('enough free space sends no headroom request and prints nothing', async () => {
     const output = vi.fn<(stream: string, text: string) => void>();
     const request = vi.spyOn(daemonClient, 'runGcThroughStimd');

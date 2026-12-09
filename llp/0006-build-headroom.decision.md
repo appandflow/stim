@@ -68,12 +68,13 @@ exceed the deadline. The existing synchronous reads retain that rare limit.
 The deadline was chosen by the implementer, not required by the maintainer.
 
 After the turn, however it ended (done, failed or expired), the client measures
-the build volume once more, bounded by its own 5 seconds because the shared
-deadline may be spent, and prints the low-space warning when the volume is still
-short. This one re-measure is where a later refusal rule would read the result.
+the build volume once more, bounded by what is left of the 60 seconds or by 5
+seconds when less is left, since an expired turn has spent it, and prints the
+low-space warning when the volume is still short. A cancellation that arrives
+while the warning prints still stops the build. This one re-measure is where a later refusal rule would read the result.
 An expired turn records no build baseline, since stimd may still be freeing
 space. A first read that never answered leaves the shortfall unknown, so it
-warns nothing. The 5-second bound was chosen by the implementer of #7185, not
+warns nothing. The 5-second floor was chosen by the implementer of #7185, not
 the maintainer.
 
 Maintainer decision: "Also lets fix the warning case u mentionned just in case",
