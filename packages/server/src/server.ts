@@ -974,7 +974,12 @@ export async function startServer(options: ServerOptions): Promise<RunningServer
     shareRoute,
     () => {
       const share = loadConfig()?.share;
-      return { exposure: share?.exposure, publicUrl: share?.publicUrl, port: share?.port };
+      return {
+        exposure: share?.exposure,
+        publicUrl: share?.publicUrl,
+        port: share?.port,
+        trustForwardedFor: share?.trustForwardedFor,
+      };
     },
     async () => tailscaleLoggedIn(await tailnet.rawStatus()),
     async () => tailscaleHost(await tailnet.rawStatus()),

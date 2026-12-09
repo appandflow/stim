@@ -53,10 +53,10 @@ Leave a share running until the user wants it ended:
 A refusal prints its remedy. STIM_SHARE_REFUSED and STIM_SERVER_NOT_RUNNING
 name a missing requirement: macOS or Linux, a stim-server, and Tailscale Funnel
 or your own reverse proxy (stim guide share needs). STIM_DAEMON_UNAVAILABLE
-means a stimd of another Stim build, or one another command started, holds
-this Stim home; its remedy says what to do. Without Tailscale, the machine settings share.exposure proxy,
-share.publicUrl and share.port serve shares through a proxy to
-127.0.0.1:7790 (stim guide share proxy).`,
+means a stimd of another build or command holds this Stim home. Without
+Tailscale, use share.exposure proxy and share.publicUrl. The proxy forwards to
+127.0.0.1:7790 (share.port). See stim guide share proxy before enabling
+share.trustForwardedFor.`,
   sections: {
     passwords: {
       summary: 'the generated password, --password, --view-password, --no-password and --slug readable links',
@@ -422,8 +422,15 @@ share.publicUrl and ignores Host and X-Forwarded-*. A path prefix in
 share.publicUrl, such as https://example.com/stim, must be left on the path
 when forwarding (Caddy handle /stim/*, never handle_path); the session cookie
 and redirects are then scoped to the prefixed path. The proxy must end TLS:
-the cookie is Secure. A setting changed while a share is live applies to the
-next listener, after the last share ends; with the background service and
+the cookie is Secure.
+
+Share login limits use the connection address and ignore X-Forwarded-For
+unless share.trustForwardedFor is true (default false). Enable it only if
+your reverse proxy overwrites or appends X-Forwarded-For itself. Passing
+the header through unchanged can weaken the per-client limit.
+
+A setting changed while a share is live applies to the next listener, after
+the last share ends; with the background service and
 share.publicUrl set it applies when the next share starts or the service
 restarts. Only one stim-server can bind share.port at a time.
 

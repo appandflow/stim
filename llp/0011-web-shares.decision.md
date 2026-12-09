@@ -15,8 +15,8 @@ Funnel when the `tailscale` command is installed and logged in, else proxy),
 `tailscale` or `proxy`. Proxy mode never runs `tailscale serve` or
 `tailscale funnel`: the share listener binds `127.0.0.1` on the machine
 setting `share.port` for the user's own reverse proxy, links print under
-`share.publicUrl`, and the frame socket accepts exactly that URL's origin,
-never Host or `X-Forwarded-*`.
+`share.publicUrl`, and the frame socket accepts exactly that URL's origin.
+Host and `X-Forwarded-*` do not determine the origin.
 
 A viewer outside the tailnet needs a public link to one device. Serving the viewer separately keeps public exposure scoped to the share and leaves the pairing and machine RPC listener private. A configured origin identifies the proxy’s public endpoint regardless of forwarded headers. [Public shares](https://github.com/appandflow/stim/pull/4806), [Proxy exposure](https://github.com/appandflow/stim/pull/4838).
 
@@ -199,13 +199,25 @@ Maintainer decision: "Lets remove and keep stats panel", 2026-11-05.
 ## Limit password failures per client
 
 Fresh logins and session upgrades share a limit of 10 wrong passwords per
-client in a rolling 10-minute window. The loopback listener uses the last
-`X-Forwarded-For` entry, which the trusted proxy sets or appends, so earlier
-client-supplied entries cannot change the key. Requests without the header
-share the `local` key. A share-wide ceiling of 200 failures in the same window
-keeps guessing bounded across client addresses, but still blocks all new
-logins and upgrades once reached, until failures age out.
-[Issue #7139](https://github.com/appandflow/stim/issues/7139).
+client in a rolling 10-minute window. The key is the connection's remote
+address unless the request has a trusted `X-Forwarded-For` header, in which
+case the server uses its last entry. Tailscale Serve and Funnel share a
+reverse proxy whose [`addProxyForwardedHeaders` in `ipn/ipnlocal/serve.go`](https://github.com/tailscale/tailscale/blob/main/ipn/ipnlocal/serve.go#L1094-L1101)
+sets `X-Forwarded-For` to the connection's source address. Tailscale exposure
+trusts it only from loopback (`127.0.0.1`, `::1` or `::ffff:127.0.0.1`). Proxy exposure,
+including when `auto` chooses it, trusts it only when the machine setting
+`share.trustForwardedFor` is on (off by default). Enable it only if the proxy
+overwrites or appends the header itself. A share-wide ceiling of 200 failures
+in the same window keeps guessing bounded across client addresses, but still
+blocks all new logins and upgrades once reached, until failures age out.
+[Issue #7139](https://github.com/appandflow/stim/issues/7139),
+[Issue #7206](https://github.com/appandflow/stim/issues/7206).
+
+A local process on the same machine can still reach the loopback listener
+and send the header itself, a limitation tracked in
+[Issue #3706](https://github.com/appandflow/stim/issues/3706) and not addressed here.
+
+Maintainer decision: "Yes for all 4 points", 2026-12-09.
 
 ## Code
 

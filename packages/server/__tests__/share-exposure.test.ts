@@ -20,7 +20,15 @@ describe('resolving how shares are exposed', () => {
 
   it('defaults to auto: Funnel for a logged-in tailscale, proxy otherwise', async () => {
     expect(await resolveExposure(settings(), async () => true)).toMatchObject({ mode: 'tailscale', port: 7790 });
-    expect(await resolveExposure(settings(), async () => false)).toMatchObject({ mode: 'proxy', port: 7790 });
+    expect(await resolveExposure(settings(), async () => false)).toMatchObject({
+      mode: 'proxy',
+      port: 7790,
+      forwardedFor: 'never',
+    });
+    expect(await resolveExposure(settings({ trustForwardedFor: true }), async () => false)).toMatchObject({
+      mode: 'proxy',
+      forwardedFor: 'proxy',
+    });
   });
 
   it('treats a missing, logged-out or stopped tailscale as not logged in', () => {
@@ -60,6 +68,9 @@ describe('resolving how shares are exposed', () => {
       /share\.exposure/,
     );
     await expect(resolveExposure(settings({ port: 80 }), async () => true)).rejects.toThrow(/share\.port/);
+    await expect(resolveExposure(settings({ trustForwardedFor: 'true' }), async () => false)).rejects.toThrow(
+      /share\.trustForwardedFor/,
+    );
   });
 });
 
@@ -382,7 +393,7 @@ describe('the Funnel route of an auto exposure', () => {
       () => ({ exposure: undefined, publicUrl: undefined, port: undefined }),
       async () => true,
     );
-    expect(await exposed.prepare()).toBe(0);
+    expect(await exposed.prepare()).toEqual({ port: 0, forwardedFor: 'tailscale' });
     expect(await exposed.open(4321)).toEqual({ url: 'https://mac.tail.ts.net', port: 443 });
     expect(opened).toEqual([4321]);
   });

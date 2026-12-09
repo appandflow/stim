@@ -101,5 +101,11 @@ signed in and the proxy otherwise. The listener binds `127.0.0.1` only, so the
 proxy runs on the same machine. It must end TLS and forward WebSocket
 upgrades.
 
+By default, share login limits use the connection address, so viewers
+behind the proxy share a limit. Set `share.trustForwardedFor` to `true`
+for per-client limits only if your reverse proxy overwrites or appends
+`X-Forwarded-For` itself. Passing the header through unchanged can weaken
+the per-client limit. The setting does not affect Tailscale exposure.
+
 For the proxy's not-running page, reuse, restart behavior and the viewer's
 options, run `stim guide share`.
