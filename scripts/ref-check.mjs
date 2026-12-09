@@ -25,7 +25,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, resolve, sep } from 'node:path';
+import { isAbsolute, posix, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, TextDecoder } from 'node:util';
 
@@ -251,14 +251,24 @@ function check(root) {
   }
 
   if (explainer) {
+    let inDocuments = false;
+    const indexLines = [];
+    for (const [line] of markdownBodyLines(explainer.text)) {
+      if (HEADING.test(line)) {
+        inDocuments = /^##\s+Documents\s*$/.test(line);
+        continue;
+      }
+      if (inDocuments) indexLines.push(line);
+    }
     const linked = new Set(
-      markdownBodyLines(explainer.text).flatMap(([line]) =>
+      lines(indexLines.join('\n').replace(/<!--[\s\S]*?-->/g, '')).flatMap((line) =>
         [...line.matchAll(/\]\(\s*<?(\.\/[^)\s>]+)>?(?:\s[^)]*)?\)/g)].map((match) => match[1]),
       ),
     );
+    const explainerDir = posix.dirname(explainer.path);
     for (const [number, doc] of docs) {
       if (number === '0000') continue;
-      if (!linked.has(`./${doc.path.split('/').pop()}`)) {
+      if (!linked.has(`./${posix.relative(explainerDir, doc.path)}`)) {
         errors.push(`${explainer.path}: index is missing LLP ${number} (${doc.path})`);
       }
     }

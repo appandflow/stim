@@ -133,7 +133,7 @@ test('reports duplicate document numbers and invalid metadata', () => {
 });
 
 test('reports LLP documents missing from the 0000 explainer index', () => {
-  const explainer = [
+  const header = [
     '# LLP 0000',
     '**Type:** Explainer',
     '**Status:** Active',
@@ -141,22 +141,50 @@ test('reports LLP documents missing from the 0000 explainer index', () => {
     '**Author:** Stim',
     '**Date:** 2026-11-12',
     '',
+    'See [LLP 0002](./0002-extra.decision.md) in prose.',
+    '',
     '## Documents',
     '',
     '- [LLP 0001](./0001-workspace.decision.md) covers workspace.',
-  ].join('\n');
-  write('llp/0000-stim-decisions.explainer.md', explainer);
+  ];
+  write(
+    'llp/0000-stim-decisions.explainer.md',
+    [
+      ...header,
+      '- [LLP 0003](./0003-topic.decision.md) uses only the basename.',
+      '<!--',
+      '- [LLP 0004](./0004-commented.decision.md) is commented out.',
+      '-->',
+      '',
+      '## Notes',
+      '',
+      'See [LLP 0005](./0005-after.decision.md) after the index.',
+    ].join('\n'),
+  );
   write('llp/0002-extra.decision.md', doc.replace('LLP 0001', 'LLP 0002'));
+  write('llp/topics/0003-topic.decision.md', doc.replace('LLP 0001', 'LLP 0003'));
+  write('llp/0004-commented.decision.md', doc.replace('LLP 0001', 'LLP 0004'));
+  write('llp/0005-after.decision.md', doc.replace('LLP 0001', 'LLP 0005'));
   const result = check();
   expect(result.status).toBe(1);
-  expect(result.stdout).toContain(
+  for (const missing of [
     'llp/0000-stim-decisions.explainer.md: index is missing LLP 0002 (llp/0002-extra.decision.md)',
-  );
+    'llp/0000-stim-decisions.explainer.md: index is missing LLP 0003 (llp/topics/0003-topic.decision.md)',
+    'llp/0000-stim-decisions.explainer.md: index is missing LLP 0004 (llp/0004-commented.decision.md)',
+    'llp/0000-stim-decisions.explainer.md: index is missing LLP 0005 (llp/0005-after.decision.md)',
+  ])
+    expect(result.stdout).toContain(missing);
   expect(result.stdout).not.toContain('LLP 0001');
 
   write(
     'llp/0000-stim-decisions.explainer.md',
-    [explainer, '- [LLP 0002](./0002-extra.decision.md) covers extra.'].join('\n'),
+    [
+      ...header,
+      '- [LLP 0002](./0002-extra.decision.md) covers extra.',
+      '- [LLP 0003](./topics/0003-topic.decision.md) covers topic.',
+      '- [LLP 0004](./0004-commented.decision.md) covers commented.',
+      '- [LLP 0005](./0005-after.decision.md) covers after.',
+    ].join('\n'),
   );
   expect(check()).toMatchObject({ status: 0, stdout: expect.stringContaining('ref-check: ok') });
 });
