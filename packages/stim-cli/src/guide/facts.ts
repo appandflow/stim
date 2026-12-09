@@ -1319,9 +1319,8 @@ RULES
         "the status payload's lifecycle phase and stage, issues and their codes, build and device activity fields: a running build, its estimate, each platform's last build, who drives each device, whether the app runs on it, and what uses CPU and memory now",
       body: () => `  stim status --json
 
-  ageMs       present when the home's stimd answered from its snapshot:
-              how old that snapshot is in ms. --fresh makes stimd read
-              the state first.
+  ageMs       age in ms if stimd served a snapshot. --fresh reads first.
+              If STIM_AGENT_DEVICE_BIN differs, the caller reads instead.
   current     true on the environment status ran in (marked * in the
               human view). --current keeps only it, leaves out archived and
               empties unprovisionedWorktrees; outside a registered workspace
