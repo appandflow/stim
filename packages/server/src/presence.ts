@@ -172,7 +172,8 @@ function point(value: unknown): PresencePoint | null {
   return fraction(value.x) && fraction(value.y) ? { x: value.x, y: value.y } : null;
 }
 
-function gestureOf(value: unknown): PresenceGesture | null {
+/** Validates a normalized presence gesture object from IPC or an agent log record. */
+export function parsePresenceGesture(value: unknown): PresenceGesture | null {
   if (!isJsonObject(value)) return null;
   const { kind, from, to, durationMs, target, ...rest } = value;
   if (Object.keys(rest).length || (kind !== 'tap' && kind !== 'swipe')) return null;
@@ -203,7 +204,7 @@ export function parsePresencePublish(params: unknown): PresencePublishParams | s
   if (typeof command !== 'string' || !AGENT_COMMAND.test(command))
     return 'params.command must be an agent-device command.';
   if (phase !== 'start' && phase !== 'end') return 'params.phase must be start or end.';
-  const parsed = gesture === undefined ? undefined : gestureOf(gesture);
+  const parsed = gesture === undefined ? undefined : parsePresenceGesture(gesture);
   if (parsed === null) return 'params.gesture is not a presence gesture.';
   return {
     workspace,
@@ -227,7 +228,7 @@ export function parseHostedAgent(participants: unknown): { command: string; gest
     const { name, gesture } = participant;
     if (typeof name !== 'string' || !name.startsWith(AGENT_PREFIX)) return [];
     const command = name.slice(AGENT_PREFIX.length);
-    const parsed = gesture === undefined ? undefined : gestureOf(gesture);
+    const parsed = gesture === undefined ? undefined : parsePresenceGesture(gesture);
     if (!AGENT_COMMAND.test(command) || parsed === null) return [];
     return [{ command, ...(parsed ? { gesture: parsed } : {}) }];
   });

@@ -35,6 +35,7 @@ const deny = {
   ],
   'status-command': [...shared, fingerprint, ownFingerprint],
   'agent-device': [...shared, fingerprint, ownFingerprint],
+  argent: [...shared, fingerprint, ownFingerprint],
   api: shared,
   tiers: pluginRules,
   daemon: [ownFingerprint, ...pluginRules],
@@ -159,7 +160,7 @@ export function entryFiles(dist) {
   const base = [cli, join(dist, main[1])];
   const commands = readFileSync(base[1], 'utf8');
   const entries = { cli: base };
-  for (const name of ['ios', 'android', 'status', 'agent-device']) {
+  for (const name of ['ios', 'android', 'status', 'agent-device', 'argent']) {
     const chunk = new RegExp(`\\["${name}", \\(\\) => import\\("(\\./[^"]+\\.mjs)"\\)\\]`).exec(commands);
     if (!chunk) throw new Error(`${base[1]} loads no chunk for the ${name} command`);
     entries[name === 'status' ? 'status-command' : name] = [...base, join(dist, chunk[1])];

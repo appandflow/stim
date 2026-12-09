@@ -27,17 +27,18 @@ export function processContext(
   output: StimContext['output'] = (stream, text) => {
     process[stream].write(text);
   },
+  env: NodeJS.ProcessEnv = process.env,
 ): StimContext {
   if (!signal) {
     const current = ambientContext();
-    if (current) return current;
-    signal = new AbortController().signal;
+    if (current && env === process.env) return current;
+    signal = current?.signal ?? new AbortController().signal;
   }
   return {
     home: configDir(),
-    buildCache: process.env.STIM_BUILD_CACHE || null,
+    buildCache: env.STIM_BUILD_CACHE || null,
     projectRoot,
-    env: process.env,
+    env,
     cwd: process.cwd(),
     runId: runId(),
     signal,
@@ -65,10 +66,10 @@ export interface ProcessOperation {
 
 export function processOperation(
   projectRoot: string,
-  { hangup = false, output }: { hangup?: boolean; output?: StimContext['output'] } = {},
+  { hangup = false, output, env }: { hangup?: boolean; output?: StimContext['output']; env?: NodeJS.ProcessEnv } = {},
 ): ProcessOperation {
   const controller = new AbortController();
-  const context = processContext(projectRoot, controller.signal, output);
+  const context = processContext(projectRoot, controller.signal, output, env);
   let received: Interrupt | null = null;
   let handledStopInterrupt = false;
   const runExitCleanups = () => {
@@ -152,7 +153,7 @@ export function processOperation(
 export async function runProcessOperation<T>(
   projectRoot: string,
   fn: (context: StimContext) => Promise<T>,
-  options: { hangup?: boolean; output?: StimContext['output'] } = {},
+  options: { hangup?: boolean; output?: StimContext['output']; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ value: T; interrupted: number | null }> {
   const operation = processOperation(projectRoot, options);
   operation.listen();

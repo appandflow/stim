@@ -156,3 +156,53 @@ test('a gesture from `stim agent-device` on a device nobody follows does not wai
   await f.settle();
   expect(f.gestures).toEqual([undefined, swipe]);
 });
+
+test('skips wrapper-published records without measuring screen or broadcasting a duplicate end', async () => {
+  const f = fixture();
+  const events: { name: string; gesture: PresenceGesture | undefined }[] = [];
+  f.agents.subscribe(KEY, (participants) => {
+    for (const participant of participants)
+      if (participant.kind === 'agent') events.push({ name: participant.name, gesture: participant.gesture });
+  });
+  const tap: PresenceGesture = { kind: 'tap', from: { x: 0.5, y: 0.25 }, durationMs: 0 };
+  f.agents.published(KEY, 'gesture-tap', 'start', undefined);
+  f.agents.published(KEY, 'gesture-tap', 'end', tap);
+  f.agents.published(KEY, 'describe', 'start', undefined);
+  const countBeforeRecord = events.length;
+  f.follow().emit({
+    ts: NOW - 50,
+    src: 'agent',
+    level: 'info',
+    msg: 'argent gesture-tap',
+    event: 'agent_action',
+    command: 'gesture-tap',
+    platform: 'ios',
+    deviceId: 'UDID',
+    gesture: tap,
+    presencePublished: true,
+  });
+  await f.settle();
+  expect(f.screens).toEqual([]);
+  expect(events).toHaveLength(countBeforeRecord);
+  expect(events.at(-1)).toEqual({ name: expect.stringContaining('describe'), gesture: undefined });
+});
+
+test('emits normalized gesture from an unpublished wrapper record without measuring screen', async () => {
+  const f = fixture();
+  f.subscribe();
+  const tap: PresenceGesture = { kind: 'tap', from: { x: 0.5, y: 0.25 }, durationMs: 0 };
+  f.follow().emit({
+    ts: NOW - 50,
+    src: 'agent',
+    level: 'info',
+    msg: 'argent gesture-tap',
+    event: 'agent_action',
+    command: 'gesture-tap',
+    platform: 'ios',
+    deviceId: 'UDID',
+    gesture: tap,
+  });
+  await f.settle();
+  expect(f.screens).toEqual([]);
+  expect(f.gestures).toEqual([tap]);
+});

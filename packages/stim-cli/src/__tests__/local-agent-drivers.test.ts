@@ -1,9 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   agentDriverSetting,
   localAgentDriverLookups,
+  resolveArgentInvocation,
   resolveLocalAgentDriver,
 } from '../devices/local-agent-drivers.ts';
 import { reportIosResult, type ReportIosResultArgs } from '../commands/ios/result.ts';
@@ -132,6 +133,28 @@ test.skipIf(process.platform === 'win32')('non-executable project-local argent b
   });
 
   expect(resolveLocalAgentDriver('auto', localAgentDriverLookups({}, { projectRoot: workspace }))).toBe('agent-device');
+});
+
+test('resolveArgentInvocation resolves Windows .cmd shim without trailing slash after %~dp0', () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-driver-cmd-shim-')));
+  const distDir = join(dir, '@swmansion', 'argent', 'dist');
+  const binDir = join(dir, '.bin');
+  mkdirSync(distDir, { recursive: true });
+  mkdirSync(binDir, { recursive: true });
+  const cliJs = join(distDir, 'cli.js');
+  writeFileSync(cliJs, 'console.log("ok");\n');
+  const cmdShim = join(binDir, 'argent.cmd');
+  writeFileSync(cmdShim, '@ECHO off\r\n"%~dp0..\\@swmansion\\argent\\dist\\cli.js" %*\r\n');
+  setExecutor({ findExecutable: (name) => (name === 'argent' ? cmdShim : null) });
+  onTestFinished(() => {
+    resetExecutor();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  expect(resolveArgentInvocation({})).toEqual({
+    command: process.execPath,
+    args: [cliJs],
+  });
 });
 
 test('agentDriverState honors a passed env.PATH differing from process.env.PATH and probes PATH live', () => {
@@ -264,14 +287,17 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
 
   const localArgent = iosResultArgs(root, { agentDriver: () => 'argent' });
   reportIosResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain('pass udid SIM-UDID-1 on every Argent call (stim guide agent device)');
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform ios --udid SIM-UDID-1');
   expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
-  expect(localArgent.stdout[0]).not.toContain('stim argent');
+
+  const localArgentSlotted = iosResultArgs(root, { slot: 'tablet', agentDriver: () => 'argent' });
+  reportIosResult(localArgentSlotted.args);
+  expect(localArgentSlotted.stdout[0]).toContain('stim argent describe --platform ios --udid SIM-UDID-1 --slot tablet');
 
   const localArgentJson = iosResultArgs(root, { json: true, agentDriver: () => 'argent' });
   reportIosResult(localArgentJson.args);
   expect(localArgentJson.stderr).toEqual([
-    expect.stringContaining('pass udid SIM-UDID-1 on every Argent call (stim guide agent device)'),
+    expect.stringContaining('stim argent describe --platform ios --udid SIM-UDID-1'),
   ]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
@@ -322,7 +348,7 @@ test('reportIosResult switches local owned simulator hint for argent while leavi
   expect(eas.stdout[0]).not.toContain('Argent');
 });
 
-test('reportAndroidResult keeps stim agent-device with an honest argent note and leaves hosted and EAS untouched', () => {
+test('reportAndroidResult switches local owned emulator hint for argent while leaving hosted and EAS untouched', () => {
   const home = mkdtempSync(join(tmpdir(), 'stim-android-result-home-'));
   vi.stubEnv('STIM_HOME', home);
   onTestFinished(() => {
@@ -331,19 +357,19 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   });
   const localArgent = androidResultArgs({ agentDriver: () => 'argent' });
   reportAndroidResult(localArgent.args);
-  expect(localArgent.stdout[0]).toContain(
-    'stim agent-device open com.example.app --platform android --serial emulator-5554',
+  expect(localArgent.stdout[0]).toContain('stim argent describe --platform android --udid emulator-5554');
+  expect(localArgent.stdout[0]).not.toContain('stim agent-device open');
+
+  const localArgentSlotted = androidResultArgs({ slot: 'tablet', agentDriver: () => 'argent' });
+  reportAndroidResult(localArgentSlotted.args);
+  expect(localArgentSlotted.stdout[0]).toContain(
+    'stim argent describe --platform android --udid emulator-5554 --slot tablet',
   );
-  expect(localArgent.stdout[0]).toContain(
-    'iOS simulators only; use stim agent-device on Android (stim guide agent device)',
-  );
-  expect(localArgent.stdout[0]).not.toContain('stim argent');
 
   const localArgentJson = androidResultArgs({ json: true, agentDriver: () => 'argent' });
   reportAndroidResult(localArgentJson.args);
   expect(localArgentJson.stderr).toEqual([
-    expect.stringContaining('stim agent-device open com.example.app --platform android --serial emulator-5554'),
-    expect.stringContaining('iOS simulators only; use stim agent-device on Android (stim guide agent device)'),
+    expect.stringContaining('stim argent describe --platform android --udid emulator-5554'),
   ]);
 
   const unverifiedLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
@@ -380,7 +406,7 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   reportAndroidResult(hosted.args);
   expect(hostedLookup).not.toHaveBeenCalled();
   expect(hosted.stdout[0]).toContain('stim agent-device <command>');
-  expect(hosted.stdout[0]).not.toContain('iOS simulators only');
+  expect(hosted.stdout[0]).not.toContain('stim argent');
 
   const easLookup = vi.fn<() => 'agent-device' | 'argent'>(() => 'argent');
   const eas = androidResultArgs({
@@ -397,5 +423,5 @@ test('reportAndroidResult keeps stim agent-device with an honest argent note and
   reportAndroidResult(eas.args);
   expect(easLookup).not.toHaveBeenCalled();
   expect(eas.stdout[0]).toContain('stim agent-device <command>');
-  expect(eas.stdout[0]).not.toContain('iOS simulators only');
+  expect(eas.stdout[0]).not.toContain('stim argent');
 });

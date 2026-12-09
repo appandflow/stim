@@ -260,6 +260,33 @@ falling back to `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
 that order, if it is unset or does not exist. If those lookups do not find a
 usable launcher, they try `PATH`.
 
+### `argent`
+
+```bash
+stim argent describe
+stim argent gesture-tap --x 0.5 --y 0.5
+stim argent screenshot --out ./screen.png --platform android
+```
+
+Runs an [Argent](https://github.com/software-mansion/argent) device tool on this
+workspace's local iOS simulator, Android emulator, or leased physical device, so
+your agent never passes device IDs. Pass `<tool> [flags...]` (or
+`run <tool> [flags...]`); use `--platform ios|android` when a slot holds both,
+and `--slot <name>` for a named slot. Stim revives an idle-stopped workspace
+first, injects `--udid` and `ARGENT_UDID`, passes Argent's stdout and exit code
+through untouched so `--json` stays parseable, publishes live presence (with
+normalized tap and swipe gestures), and records `agent_action` or `agent_failed`
+entries with durations in `stim logs --source agent`.
+
+`stim argent` resolves a project-local `node_modules/.bin/argent` first (walking
+up from the workspace root), then `argent` on `PATH`. It refuses with
+`STIM_BAD_ARG` foreign device IDs, linked remote tool-servers
+(`ARGENT_TOOLS_URL` or `argent link`), lifecycle and host-wide tools
+(`boot-device`, `stop-all-simulator-servers`, `stop-metro`, `update-argent`,
+`list-devices`), and non-device tools such as Metro, debugger, profiler, network
+and flow tools. Hosted and EAS Simulator sessions, web pages
+(`stim agent-device --platform web`) and macOS apps keep `agent-device`.
+
 ## Logs and status
 
 ### `logs`
