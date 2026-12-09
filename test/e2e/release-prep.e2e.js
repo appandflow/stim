@@ -175,7 +175,7 @@ test('pnpm pack ships the CLI without private workspace runtime dependencies', (
       }
     }
     assert.equal(JSON.stringify(shipped).includes('workspace:'), false, 'a workspace: range reached the tarball');
-    const entries = execFileSync('tar', ['-tzf', packed], { encoding: 'utf8' }).split('\n');
+    const entries = execFileSync('tar', ['-tzf', packed], { encoding: 'utf8' }).split(/\r?\n/);
     for (const name of ['stim-host.c', 'helper-service.m', 'Info.plist']) {
       assert.ok(
         entries.includes(`package/dist/stim-host/${name}`),
