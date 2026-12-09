@@ -77,8 +77,6 @@ beforeEach(() => {
   process.env.STIM_DAEMON = 'report';
   process.env.STIM_DISK_MIN_FREE_GB = '20';
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     runFile: () => '',
     runFileQuiet: () => null,
     findExecutable: () => null,

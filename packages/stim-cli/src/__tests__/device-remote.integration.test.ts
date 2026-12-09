@@ -91,12 +91,6 @@ function mockExec({
       }
       return '';
     },
-    run() {
-      throw new Error('device-remote must use runFile, not the shell');
-    },
-    runQuiet() {
-      throw new Error('device-remote must use runFile, not the shell');
-    },
     runFileQuiet() {
       throw new Error('device-remote must use runFile, not runFileQuiet');
     },

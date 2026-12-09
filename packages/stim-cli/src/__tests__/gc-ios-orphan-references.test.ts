@@ -43,9 +43,7 @@ test('an orphaned iOS simulator that a project record references by delete time 
     return '';
   };
   setExecutor({
-    run: answer,
     runFile: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
-    runQuiet: answer,
     runFileQuiet: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
     spawn: () => {},
   });

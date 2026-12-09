@@ -1496,7 +1496,6 @@ test('registers a plugin project in a worktree made with git worktree add, and s
     ...getExecutor(),
     runFile: () => '',
     runFileAsync: async () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
   });
   vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');

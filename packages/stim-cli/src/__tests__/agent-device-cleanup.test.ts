@@ -229,7 +229,6 @@ test.each([
 function executor(lists: string[], close?: (args: string[]) => string) {
   const calls: string[][] = [];
   setExecutor({
-    runQuiet: () => '/bin/agent-device',
     findExecutable: () => '/bin/agent-device',
     runFile: (_file, args, options) => {
       calls.push(args);

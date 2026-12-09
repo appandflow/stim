@@ -1375,7 +1375,7 @@ export function emulatorFailureRemedy(lines: string[]): string {
   return emulatorDiskSpaceRemedy(lines) ?? 'Fix what the emulator reported above, then run `stim android` again.';
 }
 
-// runQuiet returns null whenever the command fails, which is the normal state
+// runFileQuietAsync returns null whenever the command fails, which is the normal state
 // for most of a boot: adb answers "device offline" or "device not found" until
 // the emulator has registered. Null is "not booted yet", so it reads as an
 // empty string and the poll continues.

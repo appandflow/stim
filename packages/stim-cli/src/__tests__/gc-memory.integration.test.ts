@@ -571,7 +571,6 @@ test.skipIf(process.platform === 'win32')(
     });
     setExecutor({
       runFileQuiet: () => null,
-      runQuiet: () => null,
       runFileAsync: async (file, args) => {
         if (file === 'ps') {
           const command = `/opt/jdk/bin/java -cp ${distribution}/lib/gradle-daemon-main-9.4.1.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 9.4.1`;

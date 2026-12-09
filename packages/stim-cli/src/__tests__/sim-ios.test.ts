@@ -119,9 +119,6 @@ test('deleteIosSim refuses to delete a sim not owned by Stim', async () => {
           ],
         },
       }),
-    runQuiet: () => {
-      throw new Error('should not be called');
-    },
     spawn: () => null,
   });
   await expect(deleteIosSim('UDID-A')).rejects.toThrow(/Stim/);
@@ -167,9 +164,6 @@ describe('clearIosAppData', () => {
   ) {
     const calls: string[][] = [];
     setExecutor({
-      run: () => {
-        throw new Error('must not invoke a shell');
-      },
       runFile(file, args = [], options) {
         calls.push([file, ...args]);
         inputs.push(options?.input);
@@ -178,7 +172,6 @@ describe('clearIosAppData', () => {
         if (args[1] === 'get_app_container') return `${container}\n`;
         return '';
       },
-      runQuiet: () => null,
       spawn: () => null,
     });
     return calls;
@@ -485,9 +478,6 @@ function ownedSimExecutor(udid: string): { calls: string[] } {
             },
           })
         : '';
-    },
-    runQuiet: () => {
-      throw new Error('should not be called');
     },
     spawn: () => null,
   });
