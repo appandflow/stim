@@ -2213,11 +2213,12 @@ async function removeOrRefuse(
   }
   const isSource = entry.path === source.path;
   const entryRoot = nativeCanonicalPath(entry.path);
-  const excludedRoots = worktrees.flatMap((candidate) => {
-    if (!isSource) return [];
-    const root = nativeCanonicalPath(candidate.path);
-    return isPathPrefix(root, entryRoot) ? [] : [root];
-  });
+  const reclaimExclusions = () =>
+    worktrees.flatMap((candidate) => {
+      if (!existsSync(join(candidate.path, '.git'))) return [];
+      const root = nativeCanonicalPath(candidate.path);
+      return isPathPrefix(root, entryRoot) ? [] : [root];
+    });
   if (entryRoot !== nativeCanonicalPath(path)) {
     const kind = isSource ? 'source checkout' : 'worktree';
     const wholeHint = isSource
@@ -2240,7 +2241,10 @@ async function removeOrRefuse(
       lockWait,
       opts.operation,
       opts.beforeRemove,
-      { preserveRootProject: !isSource && nativeCanonicalPath(project) === entryRoot, excludedRoots },
+      {
+        preserveRootProject: !isSource && nativeCanonicalPath(project) === entryRoot,
+        excludedRoots: reclaimExclusions(),
+      },
     );
     return;
   }
@@ -2252,7 +2256,7 @@ async function removeOrRefuse(
       lockWait,
       opts.operation,
       opts.beforeRemove,
-      { excludedRoots },
+      { excludedRoots: reclaimExclusions() },
     );
     return;
   }

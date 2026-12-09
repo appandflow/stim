@@ -570,6 +570,31 @@ describe('in a linked worktree, from a subfolder', () => {
     expect(exec.calls.run.some((cmd) => /update-ref -d .*worktree-feat-x/.test(cmd))).toBe(true);
   });
 
+  test('a linked subfolder reclaim keeps the workspace of a nested worktree', async () => {
+    const { wt, git } = realRepoWithWorktree(mainDir);
+    git('git worktree add -q -b nested .worktrees/nested', wt);
+    const nested = join(wt, '.worktrees', 'nested');
+    const sub = join(wt, 'src');
+    mkdirSync(sub);
+    for (const project of [wt, nested]) {
+      upsertProject(project, { metroPort: null });
+      ensureWorkspaceStorage(project);
+      writeFileSync(workspaceStateFile(project), '{}');
+    }
+
+    await captureAction(removeOp)(sub, {});
+
+    expect(process.exitCode).not.toBe(1);
+    expect(existsSync(workspaceStateFile(wt))).toBe(false);
+    expect(getProject(nested)).not.toBeNull();
+    expect(existsSync(workspaceStateFile(nested))).toBe(true);
+
+    const output = { error: vi.fn<(line: string) => void>(), fail: vi.fn<() => void>() };
+    await removeWorktreeTarget(wt, { output });
+    expect(output.error).toHaveBeenCalledWith(expect.stringContaining(`it contains the worktree ${nested}`));
+    expect(output.fail).toHaveBeenCalledOnce();
+  });
+
   test('the worktree root removes the whole worktree and every project under it', async () => {
     const { mobile, web, removedTree } = linkedWorktree();
     await captureAction(removeOp)(wtDir, {});
@@ -1354,7 +1379,7 @@ test('action: an unregistered nested remote start cannot bypass the worktree rem
   await expect(withManagedRemoteWorktreeLock(wtDir, async () => 'released')).resolves.toBe('released');
 });
 
-test('against a real repo: source checkout reclaim keeps nested linked worktree workspaces', async () => {
+test('against a real repo: source checkout reclaim keeps live nested worktree workspaces and reclaims a reused path', async () => {
   resetExecutor();
   const base = canon(mkdtempSync(join(tmpdir(), 'stim-test-remove-main-')));
   const repo = join(base, 'repo');
@@ -1373,8 +1398,11 @@ test('against a real repo: source checkout reclaim keeps nested linked worktree 
     writeFileSync(join(repo, 'marker.txt'), 'still here');
 
     git('git worktree add -q -b nested .worktrees/nested');
+    git('git worktree add -q -b stale apps/reused');
     const linked = join(repo, '.worktrees', 'nested');
-    const sourceProjects = [repo, join(repo, 'apps', 'mobile')];
+    const reused = join(repo, 'apps', 'reused');
+    rmSync(reused, { recursive: true, force: true });
+    const sourceProjects = [repo, join(repo, 'apps', 'mobile'), reused];
     const linkedProjects = [linked, join(linked, 'apps', 'mobile')];
     for (const project of [...sourceProjects, ...linkedProjects]) {
       mkdirSync(project, { recursive: true });

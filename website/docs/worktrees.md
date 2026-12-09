@@ -144,9 +144,10 @@ there; Stim names that lock and prints the `git worktree unlock` command for
 that session to run before it retries.
 
 Run from the source checkout, it reclaims that checkout's Stim environment and
-leaves the files. It keeps the workspaces of linked worktrees, including those
-nested inside the source checkout. If you or your agent's harness deleted a
-worktree, pass its path to `stim worktree remove` to reclaim what it held.
+leaves the files. It keeps workspaces for linked worktrees of the same
+repository, including those nested inside the source checkout. If you or your
+agent's harness deleted a worktree, pass its path to `stim worktree remove` to
+reclaim what it held.
 
 ## Remove finished worktrees in bulk {/* #remove-finished-worktrees-in-bulk */}
 
