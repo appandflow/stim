@@ -1007,9 +1007,8 @@ laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
 non-sensitive setting overrides for its lifetime (changes apply on restart). If
 STIM_AGENT_DEVICE_BIN is relative, differs, or is set on only one side, status
 --json reads in the caller. The kept value also applies to stimd's own
-agent-device lookups (such as cleanup) across workspaces until restart, falling
-back to ~/.local/bin, /opt/homebrew/bin, /usr/local/bin and then PATH if the
-path does not exist. status
+agent-device lookups (such as cleanup) across workspaces; a missing path falls
+back to the fixed folders and PATH. status
 and doctor show the running daemon's mode. Its log is
 STIM_HOME/daemon/daemon.ndjson and its last tick is
 STIM_HOME/daemon/snapshot.json.

@@ -326,9 +326,7 @@ parseable. Take snapshots with --json so viewers can outline the element each
 press acts on. It needs agent-device 0.21.30 or later; it does not drive macOS
 apps (guide macos). --platform web drives the stim web page (guide web). For a
 project-local agent-device, set STIM_AGENT_DEVICE_BIN to its absolute
-node_modules/.bin path; if the path does not exist, stim agent-device falls
-back to ~/.local/bin, /opt/homebrew/bin and /usr/local/bin (it does not search
-PATH; status, doctor, remote and cleanup lookups also try PATH). Without stim
+node_modules/.bin path; if missing, the usual folders, not PATH, are used. Without stim
 agent-device, set AGENT_DEVICE_STATE_DIR from
 agentDevice.stateDir in stim ios|android|macos --json or status --json. Do not
 set AGENT_DEVICE_IOS_RUNNER_DERIVED_PATH or AGENT_DEVICE_CLAIMS_DIR.
