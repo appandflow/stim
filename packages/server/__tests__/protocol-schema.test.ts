@@ -164,3 +164,11 @@ test('demo-server initial workspaces snapshot matches ServerEvent in the generat
   assert(event, 'expected an initial workspaces event from DemoMachine');
   expect(validate(event)).toBe(true);
 });
+
+test('the generated overlays reject a hosted offer with neither choice nor decline', () => {
+  const validate = new Ajv2020({ strict: false }).compile({
+    ...protocolJsonSchema(),
+    $ref: '#/$defs/HostedDeviceOffer',
+  });
+  expect(validate({ choice: null, declined: null })).toBe(false);
+});

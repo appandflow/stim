@@ -188,6 +188,8 @@ export function generateProtocolSchema() {
     transformed.RequestId.anyOf[1]?.type === 'string'
   ) {
     transformed.RequestId = { type: ['integer', 'string'] };
+  } else {
+    throw new Error('Expected RequestId to generate anyOf integer and string.');
   }
 
   // The three message roots partition disjointly by method / result-vs-error / event.
@@ -198,13 +200,13 @@ export function generateProtocolSchema() {
   }
 
   // HostedDeviceOffer cannot have both choice and declined null.
-  if (transformed.HostedDeviceOffer) {
-    transformed.HostedDeviceOffer.not = { properties: { choice: { type: 'null' }, declined: { type: 'null' } } };
-  }
+  if (!transformed.HostedDeviceOffer) throw new Error('Expected a HostedDeviceOffer definition.');
+  transformed.HostedDeviceOffer.not = { properties: { choice: { type: 'null' }, declined: { type: 'null' } } };
 
   // Desktop only asks for build and device-host approval; the phone validators keep the open SetupCapability type.
   const asking = transformed.DesktopSetupProgressEvent?.properties?.asking;
-  if (asking) transformed.DesktopSetupProgressEvent.properties.asking = { enum: ['build', 'device-host', null] };
+  if (!asking) throw new Error('Expected DesktopSetupProgressEvent to declare asking.');
+  transformed.DesktopSetupProgressEvent.properties.asking = { enum: ['build', 'device-host', null] };
 
   // HostedDeviceSession shares HostedDeviceSessionFields across platforms; narrow device and appSlot per platform.
   if (!Array.isArray(transformed.HostedDeviceSession?.anyOf)) {
@@ -233,7 +235,8 @@ export function generateProtocolSchema() {
   }
 
   // HostedAgentLease stays a flat interface in the frozen public API; the protocol enforces the per-backend deviceKey pattern.
-  if (transformed.HostedAgentLease?.properties) {
+  if (!transformed.HostedAgentLease?.properties) throw new Error('Expected a HostedAgentLease definition.');
+  {
     const { backend: _backend, deviceKey, ...otherProperties } = transformed.HostedAgentLease.properties;
     const baseRequired = (transformed.HostedAgentLease.required ?? []).filter((field) => field !== 'backend');
     const branch = (properties, extraRequired = []) => ({

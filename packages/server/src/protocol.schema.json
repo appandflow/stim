@@ -17261,7 +17261,7 @@
         "path",
         "warnings"
       ],
-      "description": "A workspace as the list of every workspace shows it: the environment `stim status --json` prints, without what only a shown workspace reads. A build drops its fingerprint, miss reason and every diagnostic but the first one with a file and a line. Each platform's history keeps its newest build and, while that one failed, every failure right before it, which is what a failure streak counts. `logs` keeps only its error count, a pull request drops its review decision and lookup time, a macOS app its launch arguments, `argent` is dropped, and `agentDevice` stays only on a tutorial workspace."
+      "description": "A workspace as the list of every workspace shows it: the environment `stim status --json` prints, without what only a shown workspace reads. A build drops its fingerprint, miss reason and every diagnostic but the first one with a file and a line. Each platform's history keeps its newest build and, while that one failed, every failure right before it, which is what a failure streak counts. `logs` keeps only its error count, a pull request drops its review decision and lookup time, a macOS app its launch arguments, `argent` and `agentDriver` are dropped, and `agentDevice` stays only on a tutorial workspace."
     },
     "SummaryBuild": {
       "type": "object",
@@ -19820,6 +19820,23 @@
           "additionalProperties": false,
           "description": "`installed` is whether the argent executable is on the PATH of the process that ran status; an Argent the project runs through npx or its node_modules is not."
         },
+        "agentDriver": {
+          "type": "object",
+          "properties": {
+            "setting": {
+              "$ref": "#/$defs/AgentDriverChoice"
+            },
+            "resolved": {
+              "$ref": "#/$defs/LocalAgentDriverId"
+            }
+          },
+          "required": [
+            "setting",
+            "resolved"
+          ],
+          "additionalProperties": false,
+          "description": "`setting` is this workspace's agentDriver and `resolved` the local driver its launch output names; auto is argent when Argent is installed and agent-device is not."
+        },
         "checkout": {
           "type": [
             "string",
@@ -20001,6 +20018,21 @@
         "state"
       ],
       "additionalProperties": false
+    },
+    "AgentDriverChoice": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "agent-device",
+        "argent"
+      ]
+    },
+    "LocalAgentDriverId": {
+      "type": "string",
+      "enum": [
+        "agent-device",
+        "argent"
+      ]
     },
     "MachineEvent": {
       "type": "object",
