@@ -232,12 +232,14 @@ simulator or emulator it does this only while that app is still running. After
 EAS Simulator session; Stim fetches the EAS token from eas-cli for each call
 and passes it only in the child environment.
 
-`stim agent-device` runs only the agent-device that `STIM_AGENT_DEVICE_BIN`
-names when it is set. Otherwise it runs the first one in `~/.local/bin`,
-`/opt/homebrew/bin` and `/usr/local/bin`. It does not search `PATH` or your
-project's dependencies. When agent-device is a dependency of your project, set
-the variable to the absolute path of its `node_modules/.bin/agent-device`, for
-example from the project root:
+When `STIM_AGENT_DEVICE_BIN` is set, `stim agent-device` tries that path first.
+If it is unset or the path does not exist, it falls back to the first
+agent-device in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. A
+path that exists but is unreadable or not executable fails instead of falling
+back. `stim agent-device` does not search `PATH` or your project's dependencies.
+When agent-device is a dependency of your project, set the variable to the
+absolute path of its `node_modules/.bin/agent-device`, for example from the
+project root:
 
 ```bash
 export STIM_AGENT_DEVICE_BIN="$PWD/node_modules/.bin/agent-device"
@@ -253,9 +255,10 @@ line break to one. Point the variable at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
 Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
 `stim doctor` for a configured remote backend, and session cleanup during
-`stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set.
-When unset, they try `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
-that order. If those lookups do not find a usable launcher, they try `PATH`.
+`stim stop` or workspace removal try `STIM_AGENT_DEVICE_BIN` first when set,
+falling back to `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, in
+that order, if it is unset or does not exist. If those lookups do not find a
+usable launcher, they try `PATH`.
 
 ## Logs and status
 
@@ -477,7 +480,7 @@ edit folder or a Solana keypair is copied to `$STIM_HOME/rescued` before its
 folder goes, kept 30 days and listed by `gc`. `--pressure high` or `critical`
 deletes more; `critical` empties every shared cache Stim registered and cleans
 other tools' caches. If the volume is still critical, it can also remove
-large dependency trees in dormant linked worktrees.
+large dependency trees in idle linked worktrees.
 
 `gc` never touches a workspace that is building, driven, leased, hosted or
 pinned with `maintenance.keep`, unpushed work, or a simulator or emulator you

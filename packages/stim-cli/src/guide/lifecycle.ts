@@ -2728,11 +2728,12 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        measures free disk again after the earlier rungs and runs it only if
        the disk is still under the critical level; an explicit
        \`stim gc --pressure critical\` always runs it
-   10. at critical only: node_modules and ios/Pods from linked worktrees
-       idle for idle.dormantDays, when a safe saved mark and measured private
-       size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private
-       size first, only while the volume is still critical. High and the main
-       checkout are excluded. Freed bytes are the gain on that volume.
+   10. at critical only: node_modules and ios/Pods from idle linked worktrees
+       (dormant for idle.dormantDays first, then idle for 2 minutes), when a
+       safe saved mark and measured private size above
+       disk.criticalDependencyMinGb (1 GiB) exist. Largest private size first
+       in each tier, only while the volume is still critical. High and the
+       main checkout are excluded. Freed bytes are the gain on that volume.
 
   A level raised only by memory runs only what frees memory: rung 0, the
   idle stage of rung 1, which shuts devices down, and the Gradle daemons and watchman of
