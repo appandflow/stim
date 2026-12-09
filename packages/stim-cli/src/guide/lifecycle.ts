@@ -2727,8 +2727,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
        the disk is still under the critical level; an explicit
        \`stim gc --pressure critical\` always runs it
    10. at critical only: node_modules and ios/Pods from linked worktrees
-       idle for idle.dormantDays, when a safe saved mark and a measured size
-       above disk.criticalDependencyMinGb (1 GiB) exist. Largest allocated
+       idle for idle.dormantDays, when a safe saved mark and measured private
+       size above disk.criticalDependencyMinGb (1 GiB) exist. Largest private
        size first, only while the volume is still critical. High and the main
        checkout are excluded. Freed bytes are the gain on that volume.
 

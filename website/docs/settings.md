@@ -98,7 +98,7 @@ review a committed value the way you review a build script.
   `ios` and `android` refuse with `STIM_LOW_DISK`. `0` turns a threshold off.
 - `disk.criticalDependencyMinGb` (`1`, or
   `STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB`): a dormant linked worktree's
-  `node_modules` or Pods must exceed this allocated size in GiB for the
+  `node_modules` or Pods must exceed this private size in GiB for the
   critical disk-pressure ladder to delete it.
 - `caches.buildCache`, `caches.metroCache` and `tempDir` move the large
   caches and temporary copies to another volume (absolute paths, machine only).

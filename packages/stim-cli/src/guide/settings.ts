@@ -15,7 +15,7 @@ threshold off. They apply in every Stim home, STIM_HOME ones included. A value
 of the wrong shape refuses start, ios and android with STIM_BAD_ARG. Memory
 has no threshold to set: it never refuses, and the ladder's memory level is
 fixed. At critical only, a dormant linked worktree's node_modules or Pods
-can go when its allocated size exceeds disk.criticalDependencyMinGb (1 GiB,
+can go when its private size exceeds disk.criticalDependencyMinGb (1 GiB,
 STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB). See \`guide lifecycle budget\` for the ladder.`;
 
 const DEVICE_POOL = `THE DEVICE POOL BOUNDS ARE MACHINE-LEVEL

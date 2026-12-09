@@ -871,7 +871,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 1,
     env: 'STIM_DISK_CRITICAL_DEPENDENCY_MIN_GB',
     description:
-      'Allocated size, in GB, that a dormant linked worktree node_modules or Pods tree must exceed for deletion by the critical disk-pressure ladder',
+      'Private size, in GiB, that a dormant linked worktree node_modules or Pods tree must exceed for deletion by the critical disk-pressure ladder',
   },
   {
     key: 'maintenance.logMaxMb',

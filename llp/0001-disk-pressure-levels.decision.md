@@ -411,7 +411,9 @@ ladder's pacing wait
 Rung 10 takes only `node_modules` and `ios/Pods` in linked worktrees dormant
 for `idle.dormantDays`. It requires a current dependency mark with no keep
 reason and rechecks worktree identity, idle evidence, in-use protections and
-regenerability. Merely reading files in an editor is not activity. High never
+regenerability. Both the Git worktree root and every registered workspace
+inside it must be dormant, including when warm recorded the root but only
+a nested app is registered. Merely reading files in an editor is not activity. High never
 takes dependencies, no rung takes the main checkout's dependencies or removes
 a whole worktree, and the ordinary dormant and worktree removal rules stay
 unchanged, including `idle.sourceDormantDays` for the main checkout. Rung 8
@@ -427,16 +429,14 @@ a tree that the ordinary dormant step would take only once.
 
 Chosen by the implementer of #7189: new rung 10 and
 `disk.criticalDependencyMinGb` defaulting to 1 GiB per tree, about 5% of the
-default critical free-space floor. A smaller tree is not worth an extra
-reinstall for emergency cleanup. The rung uses the existing disk-usage cache's
-install-matched allocated bytes to rank candidates largest first and skips
-unknown sizes and sizes at or below the minimum. The scan also records
-clone-aware private bytes with `real-size`. Private bytes alone can miss a
-group of dormant clones whose blocks are freed only when the last copy goes.
-At critical the allocated size makes that group worth trying. If a protected
-checkout still shares the blocks, deletion can free nothing and is recorded as
-zero. The per-volume gain is an estimate because other writers can change
-free space while the deletion runs.
+default critical free-space floor. Freeing less space is not worth an extra
+reinstall for emergency cleanup. The rung uses the existing disk-usage
+cache's install-matched private bytes measured by `real-size`, largest
+first. It skips trees with unknown private size and trees at or below the
+minimum. Clones of a protected main checkout stay unless they have enough
+private bytes of their own. The per-volume gain is an estimate because other
+writers can change free space while the deletion runs. Invalid minimums
+are logged and use the default.
 
 Reason: over 2026-11-16 to 2026-11-20 on the maintainer's MacBook, rung 5, rung
 7 and the dependency step of rung 8 took 30,179 s, 71% of all rung time, and
@@ -1193,7 +1193,8 @@ checked again under them, and removed one at a time; a recognised Cargo
 `target/`, untagged included, goes whole under the checks of LLP 0005 (The
 dormant reduction deletes an idle target whole). A removal puts its parent
 directory's modification time back, so the next output and the dependency step
-do not read Stim's own removal as a source write. The Metro transform cache is
+do not read Stim's own removal as a source write. Linked dependency removals
+likewise restore the parent's modification time for later rungs. The Metro transform cache is
 not a dormant output: every worktree of the app shares it, so one idle
 worktree would empty it for the one in use. Report mode runs the same
 checks and acts on nothing.
@@ -1346,9 +1347,9 @@ changed. Removals and reinstalls make a cached private size read too small,
 which under-reports what deleting frees and deletes nothing wrongly. The only
 case that reads too large is the source checkout right after a warm clones
 from it; the ordinary dormant stage uses that private size for up to 6 hours.
-Rung 10 uses allocated size for eligibility and counts the volume's gain
-after deletion. The
-day bounds clones made outside Stim that no member records.
+Rung 10 also requires private bytes for eligibility and counts the volume's
+gain after deletion. The day bounds clones made outside Stim that no member
+records.
 
 Maintainer decision: "can we avoid remesuring when we know smt didnt change
 tho?", 2026-11-25 (#6378).

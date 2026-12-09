@@ -5,6 +5,8 @@ import { buildCacheRoot, configDir, isScopedHome, metroCacheRoot, withDirLock, t
 import {
   fingerprintIndexDir,
   fingerprintIndexLock,
+  readDiskUsagePartial,
+  settingDefinition,
   sharedCompilationCache,
   type DaemonLadderAction,
   type DaemonPressure,
@@ -60,7 +62,7 @@ import {
 } from '../stimd/passes/unowned.ts';
 import { idleStageOutputs, PRESSURE_IDLE_MS, writeWorkspaceEvent, type IdlePassInput } from './idle.ts';
 import { planCriticalDependencies } from './dependencies.ts';
-import { trustedMeasure } from '../disk-usage.ts';
+import { knownPrivateBytes } from '../disk-usage.ts';
 import { regenerableDirProblem } from '../workspace/regenerable-dirs.ts';
 import {
   clearStoppedOutputs,
@@ -1084,9 +1086,12 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   if (context.level !== 'critical') return;
   const { act, config, operation, protectedRoot = '' } = context;
   const afterMs = dormantAfterMs(config, operation?.env);
-  const { value } = machineNumber('disk.criticalDependencyMinGb', config, operation?.env ?? process.env);
-  if (afterMs <= 0 || value === undefined) return;
-  const minBytes = value * GIB;
+  if (afterMs <= 0) return;
+  const setting = 'disk.criticalDependencyMinGb';
+  const { value, error: settingError } = machineNumber(setting, config, operation?.env ?? process.env);
+  const minGb = value ?? Number(settingDefinition(setting)?.default);
+  if (settingError) context.log('warn', 'pressure_settings_invalid', `${settingError} Using ${minGb} GiB.`);
+  const minBytes = minGb * GIB;
   const onShortPath = (path: string) => onShort(context, [path]);
   const forced = context.force && !context.force.measured;
   const stillCritical = async () => {
@@ -1102,16 +1107,16 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
   if (!(await stillCritical())) return;
   const { take, problem } = await planCriticalDependencies(context, afterMs, minBytes, onShortPath, between);
   const worktrees = act && take.length ? await artifactWorktreesFor(operation) : [];
-  for (const { candidate, workspace, bytes, privateBytes } of take) {
+  for (const { candidate, workspace, privateBytes } of take) {
     await between();
     if (!(await stillCritical())) return;
     const target = candidate.path;
     if (!onShortPath(target)) continue;
-    const reason = `${context.why}; dormant for idle.dormantDays; ${formatBytes(bytes ?? 0)} allocated`;
+    const reason = `${context.why}; dormant for idle.dormantDays; ${formatBytes(privateBytes)} private`;
     let result: { status: DaemonLadderAction['outcome']; bytes: number; detail: string } = {
       status: 'would',
-      bytes: privateBytes ?? 0,
-      detail: `${formatBytes(bytes ?? 0)} allocated; ${privateBytes === null ? 'private size unknown' : 'only private bytes are counted'}`,
+      bytes: privateBytes,
+      detail: 'estimated from measured private bytes',
     };
     if (act) {
       try {
@@ -1134,7 +1139,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
               }
               const directory = await regenerableDirProblem(worktree, target, operation?.signal);
               if (directory) return directory;
-              if ((trustedMeasure(target)?.bytes ?? 0) <= minBytes) return 'its measured size changed';
+              if ((knownPrivateBytes(target) ?? 0) <= minBytes) return 'its measured private size no longer qualifies';
               return (await stillCritical()) && onShortPath(target)
                 ? null
                 : 'its volume is not under the critical level';
@@ -1156,6 +1161,7 @@ async function criticalDependenciesRung(context: RungContext): Promise<void> {
         workspace,
         outcome: result.status,
         bytes: result.bytes,
+        ...(result.status === 'would' && readDiskUsagePartial(target) ? { partial: true } : {}),
         detail: result.detail,
         ...(result.status === 'done' ? { restore: 'stim worktree warm' } : {}),
       },

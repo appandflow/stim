@@ -268,14 +268,16 @@ export async function rankDependencies(
     .map(({ dependency }) => dependency);
 }
 
-// @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by allocated size
+type CriticalDependency = { candidate: ArtifactCandidate; workspace: string; privateBytes: number };
+
+// @ref LLP 0001#only-critical-takes-linked-worktree-dependencies -- use saved safe paths and rank by private size
 export async function planCriticalDependencies(
   input: DeviceReading & { config: Config },
   afterMs: number,
   minBytes: number,
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
-): Promise<{ take: RankedDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
+): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
   const saved = normalDependencySelection(operation, between, afterMs, { safeOnly: true });
@@ -291,7 +293,7 @@ export async function planCriticalDependencies(
       discovered,
       dependencyPaths: async (worktree) =>
         ((await saved.paths(worktree)) ?? []).filter(
-          (path) => onShort(path) && (trustedMeasure(path)?.bytes ?? 0) > minBytes,
+          (path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
         ),
     },
     signal,
@@ -308,24 +310,23 @@ export async function planCriticalDependencies(
     skipRegistered: async (path) => !holders.has(canonicalOrNull(path)),
   });
   const eligible = new Set(idle.filter(({ role }) => role === 'linked').map(({ path }) => canonicalOrNull(path)));
-  const ranked = await rankDependencies(idle, protectedRoot, operation, false, input.log, inventory);
-  const take: RankedDependency[] = [];
-  for (const dependency of ranked) {
-    const { candidate } = dependency;
-    const workspaces = new Set([...candidate.keys.filter((key) => getProject(key)), ...workspaceKeys(candidate.keys)]);
-    if (!(workspaces.size ? [...workspaces] : [candidate.worktree]).every((key) => eligible.has(canonicalOrNull(key))))
-      continue;
+  const take: CriticalDependency[] = [];
+  for (const candidate of inventory.candidates) {
+    const registered = candidate.keys.filter((key) => getProject(key));
+    if (!registered.every((key) => eligible.has(canonicalOrNull(key)))) continue;
     await between();
-    if ((dependency.bytes ?? 0) <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate))) continue;
+    const privateBytes = knownPrivateBytes(candidate.path);
+    if (!privateBytes || privateBytes <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate)))
+      continue;
     if (
       !eligible.has(canonicalOrNull(candidate.worktree)) &&
       'kept' in (await sourceCheckoutIdle(candidate.worktree, afterMs, 'idle.dormantDays', { operation }))
     )
       continue;
     if (await regenerableDirProblem(candidate.worktree, candidate.path, signal)) continue;
-    take.push(dependency);
+    take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes });
   }
-  return { take: take.toSorted((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)), problem: saved.problem };
+  return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
 }
 
 export interface SourceRule {

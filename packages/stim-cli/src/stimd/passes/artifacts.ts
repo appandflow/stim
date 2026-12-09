@@ -682,7 +682,7 @@ export async function clearArtifact(
       if (blocked) return blocked;
     }
     const parent = dirname(candidate.path);
-    const times = critical ? statSync(parent) : null;
+    const times = record ? statSync(parent) : null;
     if (record) recordLightened(candidate.keys, candidate.path);
     try {
       rmSync(candidate.path, { recursive: true, force: true });

@@ -705,7 +705,7 @@ After updating Stim Host, unregister and register the helper again.`,
   Dormant linked worktrees' node_modules and ios/Pods
     rung 10, C only, on a still-critical volume, largest first. Kept: main
     checkout, in use, idle less than idle.dormantDays, no safe saved mark,
-    or no measured allocated size above disk.criticalDependencyMinGb (1 GiB).
+    or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
