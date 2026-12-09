@@ -16,7 +16,9 @@ vi.mock('../process-group-exit.ts', async (importOriginal) => ({
 
 test('default executor runs commands and returns stdout trimmed', () => {
   resetExecutor();
-  const out = getExecutor().runFile('echo', ['hello'], { timeoutMs: 60_000 });
+  const out = getExecutor().runFile(process.execPath, ['-e', "process.stdout.write('  hello\\n')"], {
+    timeoutMs: 60_000,
+  });
   expect(out).toBe('hello');
 });
 
