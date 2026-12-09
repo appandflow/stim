@@ -92,3 +92,29 @@ test('ignores a malformed metro capability alongside an async build provider', a
     }),
   ).toBe(`${projectRoot}|cache|captured`);
 });
+
+test('preserves a files capability exposed through a class getter alongside builds', async () => {
+  writeModule(
+    'class-getter.mjs',
+    `class Provider {
+  get files() {
+    return { resolve: async () => 'file-hit', store: async () => {} };
+  }
+  builds = { resolve: async () => null, store: async () => {} };
+}
+export const apiVersion = 1;
+export const createCacheProvider = () => new Provider();
+`,
+  );
+
+  const loaded = await loadCacheProvider({ projectRoot, config: config('./class-getter.mjs') });
+  expect(loaded.unavailable).toBeUndefined();
+  expect(
+    await loaded.provider?.files?.resolve({
+      key: 'entry',
+      destinationDir: projectRoot,
+      signal: new AbortController().signal,
+    }),
+  ).toBe('file-hit');
+  expect(typeof loaded.provider?.builds?.resolve).toBe('function');
+});
