@@ -98,9 +98,7 @@ function iosExecutor({ sims = [], occupied = '', throwOn = null, shutdownSettles
   };
   return {
     calls,
-    run: answer,
     runFile: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
-    runQuiet: answer,
     runFileQuiet: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
     spawn: () => {},
   };
@@ -281,34 +279,33 @@ test('teardownOwnedIosSim parks an owned simulator and clears its project claim'
     });
     const calls: string[][] = [];
     setExecutor({
-      run(cmd) {
-        if (cmd.includes('list devicetypes')) {
-          return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
-        }
-        if (cmd.includes('list devices')) {
-          return JSON.stringify({
-            devices: {
-              'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-                {
-                  udid: 'U1',
-                  name: 'stim-app',
-                  state: 'Shutdown',
-                  isAvailable: true,
-                  deviceTypeIdentifier: 'iphone-17',
-                  dataPath: join(home, 'device-data'),
-                },
-              ],
-            },
-          });
-        }
-        return '';
-      },
       runFile(file, args = []) {
-        if (file === 'xcrun' && args[1] === 'list') return this.run!([file, ...args].join(' '));
+        if (file === 'xcrun' && args[1] === 'list') {
+          const cmd = [file, ...args].join(' ');
+          if (cmd.includes('list devicetypes')) {
+            return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
+          }
+          if (cmd.includes('list devices')) {
+            return JSON.stringify({
+              devices: {
+                'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
+                  {
+                    udid: 'U1',
+                    name: 'stim-app',
+                    state: 'Shutdown',
+                    isAvailable: true,
+                    deviceTypeIdentifier: 'iphone-17',
+                    dataPath: join(home, 'device-data'),
+                  },
+                ],
+              },
+            });
+          }
+          return '';
+        }
         calls.push([file, ...args]);
         return '';
       },
-      runQuiet: () => '',
       runFileQuiet: () => '',
       spawn: () => null,
     });
@@ -485,36 +482,36 @@ test('a failed overflow eviction retains its parked ownership record', async () 
     });
     let shutdown = false;
     setExecutor({
-      run(cmd) {
-        if (cmd.includes('list devicetypes')) {
-          return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
-        }
-        if (cmd.includes('list devices')) {
-          return JSON.stringify({
-            devices: {
-              'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-                {
-                  udid: 'U0',
-                  name: 'stim-parked (iPhone 17 26.5) u0',
-                  state: 'Shutdown',
-                  isAvailable: true,
-                  deviceTypeIdentifier: 'iphone-17',
-                },
-                {
-                  udid: 'U1',
-                  name: 'stim-app',
-                  state: shutdown ? 'Shutdown' : 'Booted',
-                  isAvailable: true,
-                  deviceTypeIdentifier: 'iphone-17',
-                },
-              ],
-            },
-          });
-        }
-        return '';
-      },
       runFile(_file, args = []) {
-        if (_file === 'xcrun' && args[1] === 'list') return this.run!([_file, ...args].join(' '));
+        if (_file === 'xcrun' && args[1] === 'list') {
+          const cmd = [_file, ...args].join(' ');
+          if (cmd.includes('list devicetypes')) {
+            return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
+          }
+          if (cmd.includes('list devices')) {
+            return JSON.stringify({
+              devices: {
+                'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
+                  {
+                    udid: 'U0',
+                    name: 'stim-parked (iPhone 17 26.5) u0',
+                    state: 'Shutdown',
+                    isAvailable: true,
+                    deviceTypeIdentifier: 'iphone-17',
+                  },
+                  {
+                    udid: 'U1',
+                    name: 'stim-app',
+                    state: shutdown ? 'Shutdown' : 'Booted',
+                    isAvailable: true,
+                    deviceTypeIdentifier: 'iphone-17',
+                  },
+                ],
+              },
+            });
+          }
+          return '';
+        }
         if (args[1] === 'delete' && args[2] === 'U0') throw new Error('simctl busy');
         return '';
       },
@@ -551,7 +548,8 @@ test('teardownOwnedIosSim falls back to deletion when parking fails', async () =
     });
     const calls: string[] = [];
     setExecutor({
-      run(cmd) {
+      runFile(file, args = []) {
+        const cmd = [file, ...args].join(' ');
         calls.push(cmd);
         if (cmd.includes('list devicetypes')) throw new Error('device types unavailable');
         if (cmd.includes('list devices')) {
@@ -571,10 +569,6 @@ test('teardownOwnedIosSim falls back to deletion when parking fails', async () =
         }
         return '';
       },
-      runFile(file, args = []) {
-        return this.run!([file, ...args].join(' '));
-      },
-      runQuiet: () => '',
       runFileQuiet: () => '',
       spawn: () => null,
     });
@@ -601,7 +595,8 @@ test('parking fallback re-resolves ownership immediately before deletion', async
     let lists = 0;
     const calls: string[] = [];
     setExecutor({
-      run(cmd) {
+      runFile(file, args = []) {
+        const cmd = [file, ...args].join(' ');
         calls.push(cmd);
         if (cmd.includes('list devices')) {
           lists++;
@@ -623,10 +618,6 @@ test('parking fallback re-resolves ownership immediately before deletion', async
         if (cmd.includes('list devicetypes')) throw new Error('device types unavailable');
         return '';
       },
-      runFile(file, args = []) {
-        return this.run!([file, ...args].join(' '));
-      },
-      runQuiet: () => '',
       runFileQuiet: () => '',
       spawn: () => null,
     });
@@ -655,9 +646,10 @@ test('teardownOwnedIosSim does not park a simulator that remains booted', async 
     });
     const calls: string[] = [];
     setExecutor({
-      run(cmd) {
+      runFile(file, args = []) {
+        const cmd = [file, ...args].join(' ');
         calls.push(cmd);
-        if (cmd.includes('list devices')) {
+        if (file === 'xcrun' && args[1] === 'list' && cmd.includes('list devices')) {
           return JSON.stringify({
             devices: {
               'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
@@ -672,11 +664,6 @@ test('teardownOwnedIosSim does not park a simulator that remains booted', async 
             },
           });
         }
-        return '';
-      },
-      runFile(file, args = []) {
-        if (file === 'xcrun' && args[1] === 'list') return this.run!([file, ...args].join(' '));
-        calls.push([file, ...args].join(' '));
         return '';
       },
       runFileQuiet(file, args = []) {
@@ -717,25 +704,25 @@ test('teardownOwnedIosSim waits for a lagging shutdown before parking the simula
     const calls: string[] = [];
     let bootedReportsLeft = 0;
     setExecutor({
-      run(cmd) {
-        if (cmd.includes('list devicetypes')) {
-          return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
-        }
-        if (cmd.includes('list devices')) {
-          const state = bootedReportsLeft > 0 ? 'Booted' : 'Shutdown';
-          if (bootedReportsLeft > 0) bootedReportsLeft--;
-          return JSON.stringify({
-            devices: {
-              'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
-                { udid: 'U1', name: 'stim-app', state, isAvailable: true, deviceTypeIdentifier: 'iphone-17' },
-              ],
-            },
-          });
-        }
-        return '';
-      },
       runFile(file, args = []) {
-        if (file === 'xcrun' && args[1] === 'list') return this.run!([file, ...args].join(' '));
+        if (file === 'xcrun' && args[1] === 'list') {
+          const cmd = [file, ...args].join(' ');
+          if (cmd.includes('list devicetypes')) {
+            return JSON.stringify({ devicetypes: [{ identifier: 'iphone-17', name: 'iPhone 17' }] });
+          }
+          if (cmd.includes('list devices')) {
+            const state = bootedReportsLeft > 0 ? 'Booted' : 'Shutdown';
+            if (bootedReportsLeft > 0) bootedReportsLeft--;
+            return JSON.stringify({
+              devices: {
+                'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [
+                  { udid: 'U1', name: 'stim-app', state, isAvailable: true, deviceTypeIdentifier: 'iphone-17' },
+                ],
+              },
+            });
+          }
+          return '';
+        }
         calls.push([file, ...args].join(' '));
         if (args[1] === 'rename' && bootedReportsLeft > 0) {
           throw new Error('Unable to rename device in current state: Booted');
@@ -787,9 +774,7 @@ function androidExecutor({ avds = [], adb = '', avdName = null, throwOn = null }
   };
   return {
     calls,
-    run: answer,
     runFile: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
-    runQuiet: answer,
     runFileQuiet: (file: string, args: string[] = []) => answer([file, ...args].join(' ')),
     spawn: () => {},
   };
@@ -973,10 +958,6 @@ test.each(['emulator -list-avds', 'adb devices'])(
     };
     setExecutor({
       ...fake,
-      run: (command) => {
-        const [file, ...args] = command.split(' ');
-        return inventory(file!, args);
-      },
       runFile: inventory,
     });
     const result = await teardownOwnedAvd('stim-app', { del: true, onRemoved, waitForShutdown: shutdown });
@@ -1016,10 +997,6 @@ test('an unavailable post-shutdown inventory retains the owned AVD and its ledge
     ...exec,
     findExecutable: () => '/bin/agent-device',
     runFileQuiet: () => null,
-    run: (command) => {
-      const [file, ...args] = command.split(' ');
-      return inventory(file!, args);
-    },
     runFile: inventory,
   });
   const shutdown = vi.fn<() => void>(() => {
@@ -1180,7 +1157,6 @@ test('iOS session close failure warns but shutdown still follows', async () => {
   setExecutor({
     ...exec,
     findExecutable: () => '/bin/agent-device',
-    runQuiet: (command) => exec.runQuiet(command),
     runFile: (file, args) => {
       if (file !== '/bin/agent-device') return exec.runFile(file, args);
       exec.calls.push([file, ...args].join(' '));
@@ -1209,7 +1185,6 @@ test('iOS ownership loss during session inventory prevents close and shutdown', 
   setExecutor({
     ...exec,
     findExecutable: () => '/bin/agent-device',
-    runQuiet: (command) => exec.runQuiet(command),
     runFile: (file, args) => {
       if (file !== '/bin/agent-device') return (listed ? renamed : exec).runFile(file, args);
       exec.calls.push([file, ...args].join(' '));

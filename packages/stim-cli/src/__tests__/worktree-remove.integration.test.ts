@@ -147,11 +147,6 @@ function makeExecutor({
   const runQuietCalls: string[] = [];
   const exec = {
     calls: { run: runCalls, runQuiet: runQuietCalls },
-    run(cmd: string) {
-      runCalls.push(cmd);
-      if (/simctl list devices --json/.test(cmd)) return simctlList;
-      throw new Error(`unexpected run: ${cmd}`);
-    },
     runFile(file: string, args: string[] = []) {
       const cmd = [file, ...args].join(' ');
       runCalls.push(cmd);
@@ -174,10 +169,6 @@ function makeExecutor({
         return out;
       }
       throw new Error(`unexpected runFile: ${cmd}`);
-    },
-    runQuiet(cmd: string) {
-      runQuietCalls.push(cmd);
-      return null;
     },
     runFileQuiet(file: string, args: string[] = []) {
       const cmd = [file, ...args].join(' ');
@@ -1476,8 +1467,6 @@ function realGitFakeSimctl(simctlList: string) {
     return '';
   };
   const exec = {
-    run: fake,
-    runQuiet: fake,
     runFile(file: string, args: string[] = [], opts: Parameters<typeof real.runFile>[2] = { timeoutMs: 60_000 }) {
       return file === 'git' ? real.runFile(file, args, opts) : fake([file, ...args].join(' '));
     },

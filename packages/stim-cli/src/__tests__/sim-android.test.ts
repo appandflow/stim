@@ -616,7 +616,6 @@ test('waitForBoot keeps waiting after the boot properties until the package mana
   const calls: string[] = [];
   let pmAnswers = 0;
   setExecutor({
-    run: () => '',
     runFileQuiet: (file: string, args: string[] = []) => {
       const cmd = [file, ...args].join(' ');
       calls.push(cmd);
@@ -723,8 +722,6 @@ test('parseDfAvailableBytes reads the free bytes of /data from toybox df -k', ()
 test('bootAndroidEmulator still boots when the log file cannot be opened', async () => {
   const spawned: Array<Record<string, unknown>> = [];
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     spawn: (_cmd: string, _args: string[], opts: Record<string, unknown>) => {
       spawned.push(opts);
       return { unref: () => {} };

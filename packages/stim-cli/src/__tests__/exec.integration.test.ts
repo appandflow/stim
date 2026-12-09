@@ -16,7 +16,7 @@ vi.mock('../process-group-exit.ts', async (importOriginal) => ({
 
 test('default executor runs commands and returns stdout trimmed', () => {
   resetExecutor();
-  const out = getExecutor().run('echo hello', { timeoutMs: 60_000 });
+  const out = getExecutor().runFile('echo', ['hello'], { timeoutMs: 60_000 });
   expect(out).toBe('hello');
 });
 
@@ -58,12 +58,6 @@ test('executable selection resolves a relative PATH against the supplied project
   }
 });
 
-test('runQuiet returns null on failure', () => {
-  resetExecutor();
-  const out = getExecutor().runQuiet('false', { timeoutMs: 60_000 });
-  expect(out).toBe(null);
-});
-
 test('runFileQuiet returns trimmed stdout and null on failure', () => {
   resetExecutor();
   expect(getExecutor().runFileQuiet('echo', ['hello'], { timeoutMs: 60_000 })).toBe('hello');
@@ -93,21 +87,6 @@ test('an opt-in hard deadline terminates a child that ignores SIGTERM before ret
   expect(Date.now() - started).toBeLessThan(3000);
   expect(failure.pid).toBeGreaterThan(1);
   expect(() => process.kill(failure.pid!, 0)).toThrow(/ESRCH/);
-});
-
-test('a shell command that outlives its deadline fails with a message naming the command and the deadline', () => {
-  resetExecutor();
-  let failure: NodeJS.ErrnoException = new Error('did not fail');
-  try {
-    getExecutor().run(`"${process.execPath}" -e "setInterval(() => {}, 1000)"`, {
-      timeoutMs: 200,
-      killSignal: 'SIGKILL',
-    });
-  } catch (error) {
-    failure = error as typeof failure;
-  }
-  expect(failure.code).toBe('ETIMEDOUT');
-  expect(failure.message).toMatch(/^Command timed out after 200ms: .*setInterval/);
 });
 
 test('a non-zero exit throws with status, stdout and stderr, the fields callers read', () => {
@@ -273,7 +252,6 @@ test('an unbounded call runs to completion, and a budget that is not positive is
   for (const timeoutMs of [0, -1, Number.NaN]) {
     expect(() => executor.runFile(process.execPath, script, { timeoutMs })).toThrow(RangeError);
     expect(() => executor.runFileQuiet(process.execPath, script, { timeoutMs })).toThrow(RangeError);
-    expect(() => executor.runQuiet('true', { timeoutMs })).toThrow(RangeError);
     await expect(executor.runFileAsync(process.execPath, script, { timeoutMs })).rejects.toThrow(RangeError);
   }
 });

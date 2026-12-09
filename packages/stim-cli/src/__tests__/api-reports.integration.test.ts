@@ -743,9 +743,6 @@ test('explicit doctor checks record completed platforms in their own homes while
 
 test('doctor reports the selected project without synchronous children or recording a CLI run', async () => {
   const item = fixture('doctor');
-  const run = vi.spyOn(getExecutor(), 'run').mockImplementation(() => {
-    throw new Error('Synchronous child');
-  });
   const file = vi.spyOn(getExecutor(), 'runFile').mockImplementation(() => {
     throw new Error('Synchronous child');
   });
@@ -756,12 +753,10 @@ test('doctor reports the selected project without synchronous children or record
     const report = await createStim({ projectRoot: item.root, home: item.home, env: item.env }).doctor();
     expect(report.project).toBe(item.root);
     expect(report.findings.some((finding) => finding.code === 'not-an-app')).toBe(true);
-    expect(run).not.toHaveBeenCalled();
     expect(file).not.toHaveBeenCalled();
     expect(quiet).not.toHaveBeenCalled();
     expect(JSON.parse(readFileSync(join(item.home, 'config.json'), 'utf8'))).toEqual({ daemon: { mode: 'off' } });
   } finally {
-    run.mockRestore();
     file.mockRestore();
     quiet.mockRestore();
   }

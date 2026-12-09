@@ -3244,9 +3244,7 @@ describe('the ladder stim gc forces', () => {
       throw new Error(`unexpected ${file} ${args.join(' ')}`);
     };
     setExecutor({
-      run: (cmd) => unexpected(cmd),
       runFile: unexpected,
-      runQuiet: (cmd) => unexpected(cmd),
       runFileQuiet: (file, args) => (file === 'ps' ? '' : unexpected(file, args)),
       runFileQuietAsync: async (file, args) => unexpected(file, args),
       spawn: (cmd, args) => unexpected(cmd, args),

@@ -178,8 +178,6 @@ beforeEach(() => {
   const real = getExecutor();
   setExecutor({
     ...real,
-    run: () => '',
-    runQuiet: () => null,
     runFile: (file, args, opts) => (file === 'du' || file === 'git' ? real.runFile(file, args, opts) : ''),
     runFileQuiet: (file, args, opts) => (file === 'git' ? real.runFileQuiet(file, args, opts) : null),
     findExecutable: (name) => (name === 'gh' ? null : real.findExecutable(name)),
@@ -2468,8 +2466,6 @@ test('a gc dry run lists simulators and AVDs the same number of times however ma
   };
   setExecutor({
     ...real,
-    run: fake,
-    runQuiet: fake,
     runFile: (file, args = [], opts) =>
       file === 'git' || file === 'du' ? real.runFile(file, args, opts) : fake([file, ...args].join(' ')),
     runFileQuiet: (file, args = [], opts) =>
@@ -3507,8 +3503,6 @@ test('gc keeps a just-merged worktree for the grace period, then removes it and 
   };
   setExecutor({
     ...real,
-    run: fake,
-    runQuiet: fake,
     runFile: (file, args = [], opts) =>
       file === 'git' ? real.runFile(file, args, opts) : fake([file, ...args].join(' ')),
     runFileQuiet: (file, args = [], opts) =>
