@@ -2117,6 +2117,7 @@ describe.skipIf(process.platform === 'win32')('stimd', () => {
       STIM_DISK_MIN_FREE_GB: '12',
       STIM_MAINTENANCE_IDLE_STOP_HOURS: '2',
       AGENT_DEVICE_CLAIMS_DIR: '/claims',
+      STIM_AGENT_DEVICE_BIN: '/project/node_modules/.bin/agent-device',
       ANDROID_SDK_HOME: '/android',
       ANDROID_ADB_SERVER_PORT: '5038',
       GRADLE_USER_HOME: '/gradle',

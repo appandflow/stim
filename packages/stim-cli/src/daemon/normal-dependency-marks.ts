@@ -19,7 +19,7 @@ export function normalDependencySelection(
   operation: StimContext | undefined,
   between: () => Promise<void>,
   idleMs: number,
-  source = false,
+  { source = false, safeOnly = false }: { source?: boolean; safeOnly?: boolean } = {},
 ) {
   const role = source ? 'source' : 'linked';
   const threshold = source ? sourceDormantAfterMs : dormantAfterMs;
@@ -40,9 +40,11 @@ export function normalDependencySelection(
       const mark = await read(root);
       const config = loadConfig();
       if (!config || threshold(config, operation?.env) !== idleMs) return [];
-      if (dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env))) return undefined;
+      if (dependencyMarkDue(mark, Date.now(), dormantAfterMs(config, operation?.env))) return safeOnly ? [] : undefined;
       if (!mark?.dependencies || mark.dependencies.role !== role) return [];
-      return mark.dependencies.candidates.map((candidate) => candidate.path);
+      return mark.dependencies.candidates
+        .filter((candidate) => !safeOnly || !candidate.keep)
+        .map((candidate) => candidate.path);
     } catch (error) {
       uncertain(error);
       return [];
@@ -87,6 +89,7 @@ export function normalDependencySelection(
           return 'its saved dependency path is outside its current holder';
         const saved = observation.candidates.find(({ path }) => path === candidate.path);
         if (!saved) return 'its dependency path is absent from the saved generation';
+        if (safeOnly && saved.keep) return saved.keep.reason;
         const signal = operation?.signal;
         if ((await answered(mark.root, () => stat(mark.root), 3_000, signal)).dev !== mark.device)
           return 'the marked checkout changed volume';
