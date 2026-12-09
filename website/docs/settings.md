@@ -312,6 +312,13 @@ These live only in `~/.stim/config.json`.
 daemon's mode, its last action and each workspace's stage. Its log is
 `~/.stim/daemon/daemon.ndjson`.
 
+stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
+Changes reach stimd at its next start, but `stim status --json` reads status
+itself whenever its value is relative or differs from stimd's. The kept value
+also applies to stimd's own agent-device lookups for every workspace, such as
+device cleanup, so a path that later disappears is not replaced by the fixed
+folders until stimd restarts.
+
 ## Environment variables
 
 These override a setting and win over every layer:
