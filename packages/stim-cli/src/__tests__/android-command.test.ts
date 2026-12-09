@@ -778,17 +778,10 @@ describe('adopted Android installs', () => {
       let installs = 0;
       setExecutor(
         makeExecutor({
-          run(cmd) {
-            if (cmd.includes('-list-avds')) return 'stim-adopted';
-            if (cmd.endsWith('adb devices') || cmd.endsWith('adb" devices'))
-              return 'List of devices attached\nemulator-5584\tdevice';
-            if (cmd.includes('emu avd name')) return 'stim-adopted\nOK';
-            throw new Error(`Unexpected run: ${cmd}`);
-          },
           runFileQuiet: (_file, args = []) => (args.join(' ').includes('emu avd name') ? 'stim-adopted\nOK' : null),
           runFile(file, args = []) {
-            if (args[0] === '-list-avds' || args[0] === 'devices')
-              return this.run!([file, ...args].join(' '), { timeoutMs: 60_000 });
+            if (args[0] === '-list-avds') return 'stim-adopted';
+            if (args[0] === 'devices') return 'List of devices attached\nemulator-5584\tdevice';
             const cmd = [file, ...args].join(' ');
             commands.push(cmd);
             if (args.includes('list')) return 'package:com.example.app\npackage:com.example.other';
@@ -855,13 +848,6 @@ describe('adopted Android installs with a recorded signed tail', () => {
     let installs = 0;
     setExecutor(
       makeExecutor({
-        run(cmd) {
-          if (cmd.includes('-list-avds')) return 'stim-adopted';
-          if (cmd.endsWith('adb devices') || cmd.endsWith('adb" devices'))
-            return 'List of devices attached\nemulator-5584\tdevice';
-          if (cmd.includes('emu avd name')) return 'stim-adopted\nOK';
-          throw new Error(`Unexpected run: ${cmd}`);
-        },
         runFileQuiet: (_file, args = []) => (args.join(' ').includes('emu avd name') ? 'stim-adopted\nOK' : null),
         runFile(file, args = []) {
           if (args[0] === '-list-avds') return 'stim-adopted';
@@ -916,17 +902,10 @@ describe('adopted Android storage', () => {
     let boots = 0;
     setExecutor(
       makeExecutor({
-        run(cmd) {
-          if (cmd.includes('-list-avds')) return 'stim-adopted';
-          if (cmd.endsWith('adb devices') || cmd.endsWith('adb" devices'))
-            return 'List of devices attached\nemulator-5584\tdevice';
-          if (cmd.includes('emu avd name')) return 'stim-adopted\nOK';
-          throw new Error(`Unexpected run: ${cmd}`);
-        },
         runFileQuiet: (_file, args = []) => (args.join(' ').includes('emu avd name') ? 'stim-adopted\nOK' : null),
         runFile(file, args = []) {
-          if (args[0] === '-list-avds' || args[0] === 'devices')
-            return this.run!([file, ...args].join(' '), { timeoutMs: 60_000 });
+          if (args[0] === '-list-avds') return 'stim-adopted';
+          if (args[0] === 'devices') return 'List of devices attached\nemulator-5584\tdevice';
           if (args.includes('list')) return 'package:com.example.app';
           if (args.includes('clear')) return 'Success';
           if (args.includes('path')) return '';

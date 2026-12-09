@@ -62,6 +62,7 @@ export default ({ production }: { production?: boolean }): KnipConfig => ({
       ignoreDependencies: production ? ['stim'] : [],
     },
     'packages/server': {
+      entry: ['tsdown-assets.ts!'],
       ignore: ['share-viewer/**'],
       ignoreBinaries: ['plutil', 'ditto', 'mkfifo', 'cc'],
     },

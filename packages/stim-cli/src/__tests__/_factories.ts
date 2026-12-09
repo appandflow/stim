@@ -124,10 +124,8 @@ export function makeWriter(overrides: Partial<NdjsonWriter> = {}): NdjsonWriter 
 
 export function makeExecutor(overrides: Partial<Executor> = {}): Executor {
   const base: Executor = {
-    run: () => '',
     runFile: () => '',
     runFileAsync: async () => '',
-    runQuiet: () => null,
     runFileQuiet: (file) => (file === 'ps' ? '' : null),
     runFileQuietAsync: async (file) => (file === 'ps' ? '' : null),
     spawn: () => makeChildProcess(),

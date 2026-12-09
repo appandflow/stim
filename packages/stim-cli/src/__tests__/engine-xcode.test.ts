@@ -149,8 +149,6 @@ describe('listSchemes and resolveScheme', () => {
     mkdirSync(ios);
     if (appJson !== null) writeFileSync(join(tmp, 'app.json'), appJson);
     setExecutor({
-      run: () => '',
-      runQuiet: () => null,
       spawn: () => {},
       runFile: () =>
         JSON.stringify({
@@ -192,8 +190,6 @@ describe('listSchemes and resolveScheme', () => {
       mkdirSync(appSchemes, { recursive: true });
       for (const name of appShared) writeFileSync(join(appSchemes, `${name}.xcscheme`), '');
       setExecutor({
-        run: () => '',
-        runQuiet: () => null,
         spawn: () => {},
         runFile: () => JSON.stringify({ workspace: { name: 'Shop', schemes } }),
       });
@@ -218,8 +214,6 @@ describe('listSchemes and resolveScheme', () => {
 
   test('an empty scheme listing keeps the share-scheme remedy', async () => {
     setExecutor({
-      run: () => '',
-      runQuiet: () => null,
       spawn: () => {},
       runFile: () => '{"workspace":{"name":"App","schemes":[]}}',
     });
@@ -350,8 +344,6 @@ describe('reading the bundle id', () => {
       Buffer.concat([Buffer.from('bplist00'), ...objects, Buffer.from(offsets), trailer]),
     );
     setExecutor({
-      run: () => '',
-      runQuiet: () => null,
       spawn: () => {},
       runFile: () => {
         throw Object.assign(new Error('spawnSync ENOENT'), { code: 'ENOENT' });
@@ -377,8 +369,6 @@ describe('reading the bundle executable', () => {
   test('falls back to `defaults read`, which takes the path WITHOUT the extension', async () => {
     const calls: string[] = [];
     setExecutor({
-      run: () => '',
-      runQuiet: () => null,
       spawn: () => {},
       runFile: (file, _args) => {
         calls.push(file);
@@ -402,7 +392,6 @@ describe('buildIos with a mocked executor', () => {
   ) {
     const spawnCalls: { cmd: string; args: readonly string[] | undefined; opts: SpawnOptions | undefined }[] = [];
     setExecutor({
-      run: () => '',
       runFileQuietAsync: async () => null,
       runFile: (file, args) => {
         if (file === 'xcodebuild') return listing;
@@ -469,7 +458,6 @@ describe('buildIos with a mocked executor', () => {
     const child = fakeChild();
     const spawnCalls = harness(tmp, { child });
     setExecutor({
-      run: () => '',
       runFileAsync: async (cmd) =>
         cmd === 'xcrun'
           ? 'Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)\n'
@@ -529,7 +517,6 @@ describe('buildIos with a mocked executor', () => {
     const spawnCalls = harness(tmp, { child });
     stubReactNative(tmp, '0.86.3');
     setExecutor({
-      run: () => '',
       runFileAsync: async (cmd) =>
         cmd === 'xcrun'
           ? 'Apple Swift version 6.4 (swiftlang-6.4.0.1.2 clang-2200.0.1.3)\n'
@@ -567,7 +554,6 @@ describe('buildIos with a mocked executor', () => {
     const spawnCalls = harness(tmp, { child });
     stubReactNative(tmp, '0.88.0-rc.0');
     setExecutor({
-      run: () => '',
       runFileAsync: async (cmd) =>
         cmd === 'xcrun'
           ? 'Apple Swift version 6.4 (swiftlang-6.4.0.1.2 clang-2200.0.1.3)\n'

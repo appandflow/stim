@@ -136,10 +136,14 @@ export function useDeviceStream(
   }, []);
   const key =
     connection && options.enabled && (!archive || startAt !== null)
-      ? frameTarget(
-          { ...(archive ? { archive } : { workspace: workspace! }), platform, slot, physical },
-          { fps, maxEdge, video, startAt, deviceFrame, duoFrame },
-        ).key
+      ? frameTarget(archive ? { archive, platform, slot } : { workspace: workspace!, platform, slot, physical }, {
+          fps,
+          maxEdge,
+          video,
+          startAt,
+          deviceFrame,
+          duoFrame,
+        }).key
       : null;
   const [meter] = useState(() => new VideoMeter());
   const [playhead] = useState<ReplayPlayhead>(() => createStore(() => ({ at: null })));
@@ -194,17 +198,22 @@ export function useDeviceStream(
       setLatest((prev) => ({ ...(prev && prev.key === key ? prev : { key, ...EMPTY }), ...next, key }));
     };
     updateRef.current = update;
+    const common = {
+      fps,
+      maxEdge,
+      video,
+      ...(deviceFrame ? { deviceFrame: true } : {}),
+      ...(duoFrame ? { duoFrame: true } : {}),
+    };
     const unsubscribe = connection.subscribe(
       'frames.subscribe',
-      {
-        ...frameTarget({ ...(archive ? { archive } : { workspace: workspace! }), platform, slot, physical }).params,
-        fps,
-        maxEdge,
-        video,
-        ...(deviceFrame ? { deviceFrame: true } : {}),
-        ...(duoFrame ? { duoFrame: true } : {}),
-        ...(startAt !== null ? { at: startAt, rate: 0 as const } : {}),
-      },
+      archive && startAt !== null
+        ? { ...frameTarget({ archive, platform, slot }).params, ...common, at: startAt, rate: 0 as const }
+        : {
+            ...frameTarget({ workspace: workspace!, platform, slot, physical }).params,
+            ...common,
+            ...(startAt !== null ? { at: startAt, rate: 0 as const } : {}),
+          },
       (event) => {
         if (event.event === 'frame') {
           if (!supportsFrame(event, platform)) return;

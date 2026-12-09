@@ -19,9 +19,7 @@ beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-gc-archives-')));
   process.env.STIM_HOME = home;
   setExecutor({
-    run: () => '',
     runFile: () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
     runFileAsync: async () => '',
   });

@@ -24,9 +24,7 @@ beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-gc-cache-failures-')));
   process.env.STIM_HOME = home;
   setExecutor({
-    run: () => '',
     runFile: () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
     runFileAsync: async () => '',
   });
@@ -92,9 +90,7 @@ test('cache cap dry runs agree with acting runs for recent and old entries', asy
   vi.stubEnv('STIM_CACHES_METRO_CACHE_MAX_GB', '0.00002');
   try {
     setExecutor({
-      run: () => '',
       runFile: () => '',
-      runQuiet: () => null,
       runFileQuiet: () => null,
       runFileAsync: async (file, args) => (file === 'du' ? `9766\t${args.at(-1)}\n` : ''),
     });
@@ -159,9 +155,7 @@ test('cache cap dry runs agree with acting runs for recent and old entries', asy
 
 test('an age sweep the acting run keeps is kept in the dry run too', async () => {
   setExecutor({
-    run: () => '',
     runFile: () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
     runFileAsync: async (file, args) => (file === 'du' ? `9766\t${args.at(-1)}\n` : ''),
   });

@@ -129,9 +129,6 @@ function posixExecutor(listening: () => boolean, command = 'node /sibling/vite')
   const calls: Argv[] = [];
   setExecutor({
     findExecutable: (name: string) => (name === 'lsof' ? '/usr/sbin/lsof' : null),
-    runQuiet: () => {
-      throw new Error('POSIX must not inspect listeners through the shell');
-    },
     runFile: (file: string, args: string[] = [], opts: { timeoutMs?: number } = {}) => {
       calls.push({ file, args });
       if (file !== 'lsof') throw new Error(`unexpected runFile ${file}`);
@@ -175,7 +172,7 @@ test('release is scoped and never inspects listeners or changes Metro', async ()
   const refuse = () => {
     throw new Error('must not inspect listeners');
   };
-  setExecutor({ run: refuse, runFile: refuse, runQuiet: refuse, runFileQuiet: refuse });
+  setExecutor({ runFile: refuse, runFileQuiet: refuse });
   await clearNamedPorts(root, { label: 'web', log: () => {} });
   expect(getProject(root)?.ports).toEqual({ api: 8901 });
   await clearNamedPorts(root, { log: () => {} });

@@ -111,7 +111,6 @@ function fixture({
   const calls: string[][] = [];
   const real = getExecutor();
   setExecutor({
-    runQuiet: () => '/eas',
     findExecutable: () => '/eas',
     runFile: (file, args, options) => {
       if (file === 'git') return real.runFile(file, args, options);

@@ -56,8 +56,6 @@ beforeEach(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'stim-ws-')));
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'fixture' }));
   setExecutor({
-    run: () => '',
-    runQuiet: () => null,
     runFileQuiet: () => null,
     spawn() {
       throw new Error('stats spawns nothing');
@@ -507,7 +505,6 @@ test('plain stats reports agent-device state after the machine section', async (
   setExecutor({
     runFileAsync: async () => `10\t${join(dir, 'sessions')}\n12\t${dir}`,
     runFileQuiet: () => null,
-    runQuiet: () => null,
   });
   const { out } = await inDir(root, () => runStats());
   expect(out.join('\n')).toMatch(/agent-device .*measured .* ago/);
@@ -522,7 +519,7 @@ test('stats JSON returns its measured usage even when the cache cannot be replac
   const dir = join(tmpHome, '.agent-device');
   mkdirSync(dir);
   mkdirSync(join(tmpHome, 'agent-device-usage.json'));
-  setExecutor({ runFileAsync: async () => `12\t${dir}`, runFileQuiet: () => null, runQuiet: () => null });
+  setExecutor({ runFileAsync: async () => `12\t${dir}`, runFileQuiet: () => null });
   const { out } = await inDir(root, () => runStats(['--json']));
   expect(out).toHaveLength(1);
   expect(JSON.parse(out[0]!).agentDevice).toMatchObject({ bytes: 12 * 1024, complete: true });
@@ -540,7 +537,6 @@ test('stats includes measured SwiftPM usage in one JSON payload and after agent-
   setExecutor({
     runFileAsync: async () => `1536\t${dir}\n12\t${agent}`,
     runFileQuiet: () => null,
-    runQuiet: () => null,
   });
   const { out } = await inDir(root, () => runStats(['--json']));
   expect(out).toHaveLength(1);
