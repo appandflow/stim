@@ -84,6 +84,7 @@ export interface StartedShare extends ShareRow {
 export interface ShareLimits {
   maxViewers: number;
   maxFailures: number;
+  maxShareFailures: number;
   /** New view sessions one share admits per `failureWindowMs`. */
   maxViewLogins: number;
   failureWindowMs: number;
@@ -97,6 +98,7 @@ export interface ShareLimits {
 const SHARE_LIMITS: ShareLimits = {
   maxViewers: 5,
   maxFailures: 10,
+  maxShareFailures: 200,
   maxViewLogins: 30,
   failureWindowMs: 10 * 60_000,
   statusWaitMs: 20_000,
@@ -301,6 +303,12 @@ function cookieOf(request: IncomingMessage): string | null {
   return null;
 }
 
+function loginClient(request: IncomingMessage): string {
+  const forwarded = request.headers['x-forwarded-for'];
+  const chain = Array.isArray(forwarded) ? forwarded.at(-1) : forwarded;
+  return chain?.split(',').at(-1)?.trim() || 'local';
+}
+
 /** A signed-in browser, known by its cookie: the access its password gave and the name it chose. */
 interface Login {
   access: ShareAccess;
@@ -365,7 +373,7 @@ interface Share {
   failingOn: string | null;
   retry: NodeJS.Timeout | null;
   sessions: Map<string, Login>;
-  failures: number[];
+  failures: { client: string; at: number }[];
   /** When each recent new view session was admitted. */
   viewLogins: number[];
   viewers: Set<Viewer>;
@@ -1281,8 +1289,12 @@ export class ShareHub {
       });
       response.end();
     };
-    share.failures = share.failures.filter((at) => now - at < this.limits.failureWindowMs);
-    if (share.failures.length >= this.limits.maxFailures) {
+    const client = loginClient(request);
+    share.failures = share.failures.filter(({ at }) => now - at < this.limits.failureWindowMs);
+    if (
+      share.failures.length >= this.limits.maxShareFailures ||
+      share.failures.filter((failure) => failure.client === client).length >= this.limits.maxFailures
+    ) {
       return existing
         ? back('?upgrade=limited')
         : this.respond(response, 429, loginPage('Too many wrong access codes. Try again later.', share.app));
@@ -1290,7 +1302,7 @@ export class ShareHub {
     const form = new URLSearchParams(body);
     const matched = accessFor(form.get('access') ?? form.get('password') ?? '', share.passwordDigest, share.viewDigest);
     if (!matched) {
-      share.failures.push(now);
+      share.failures.push({ client, at: now });
       return existing
         ? back('?upgrade=wrong')
         : this.respond(response, 401, loginPage('Wrong access code.', share.app));
