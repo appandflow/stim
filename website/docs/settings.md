@@ -308,7 +308,10 @@ daemon's mode, its last action and each workspace's stage. Its log is
 
 stimd keeps the starting command's `STIM_AGENT_DEVICE_BIN` for its lifetime.
 Changes reach stimd at its next start, but `stim status --json` reads status
-itself whenever its value differs from stimd's.
+itself whenever its value differs from stimd's. The kept value also applies to
+stimd's own agent-device lookups for every workspace, such as device cleanup, so
+a path that later disappears is not replaced by the fixed folders until stimd
+restarts.
 
 ## Environment variables
 

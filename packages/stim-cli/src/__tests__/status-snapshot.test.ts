@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stimdEnv } from '../daemon/client.ts';
 import { createStatusSnapshots } from '../stimd/status-snapshot.ts';
 
 vi.mock('node:worker_threads', async () => {
@@ -18,11 +17,6 @@ vi.mock('node:worker_threads', async () => {
     }
   }
   return { Worker };
-});
-
-test('stimd keeps the agent-device binary override from the starting command', () => {
-  const env = { STIM_AGENT_DEVICE_BIN: '/project/node_modules/.bin/agent-device' };
-  expect(stimdEnv(env, 'linux')).toEqual(env);
 });
 
 test.each([

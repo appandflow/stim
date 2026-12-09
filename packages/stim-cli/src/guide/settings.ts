@@ -1004,9 +1004,12 @@ later change to the machine setting can make a running daemon stricter, never
 laxer. The daemon keeps the starting command's CI, STIM_AGENT_DEVICE_BIN and
 non-sensitive setting overrides for its lifetime. A changed value reaches
 stimd only at its next start. If STIM_AGENT_DEVICE_BIN differs, including when
-only one side has it set, status --json reads in the caller instead. status and
-doctor show the running daemon's mode. Its log is STIM_HOME/daemon/daemon.ndjson
-and its last tick is STIM_HOME/daemon/snapshot.json.
+only one side has it set, status --json reads in the caller instead. The kept
+value also applies to stimd's own agent-device lookups for every workspace,
+such as device cleanup, so a path that later disappears is not replaced by the
+fixed folders until stimd restarts. status and doctor show the running daemon's
+mode. Its log is STIM_HOME/daemon/daemon.ndjson and its last tick is
+STIM_HOME/daemon/snapshot.json.
   stim settings set daemon.mode report --scope machine
 
 daemon.attachedExitWaitSeconds STIM_DAEMON_ATTACHED_EXIT_WAIT_SECONDS  default
