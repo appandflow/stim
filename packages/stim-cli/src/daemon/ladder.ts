@@ -28,7 +28,7 @@ import { timedStep, type StepTally } from './step-timing.ts';
 import { describeSizeFailure, lastSizeFailure } from '../size-failures.ts';
 import { forgetGitReads } from '../workspace/git-reads.ts';
 import { executeAction, type ActContext, type ActionOutcome } from '../stimd/passes/act.ts';
-import { cacheBlocked } from '../stimd/passes/measure.ts';
+import { cacheBlocked, cacheBytesFreed } from '../stimd/passes/measure.ts';
 import { cacheEntryProtectionFor, maintenancePinnedReader } from '../stimd/passes/protect.ts';
 import { readVolumeSpaceAsync } from '../stimd/passes/budget.ts';
 import type { FirstFreeObserver } from './pacer.ts';
@@ -574,6 +574,8 @@ async function trim(
     };
   const protect = await cacheEntryProtectionFor(context.config, context.operation);
   context.stop?.throwIfAborted();
+  const signal = context.stop ?? context.operation?.signal;
+  const [before] = context.act && context.level === 'critical' ? await readVolumeSpaceAsync([cache.dir], signal) : [];
   const result = await pruneCache(cache, {
     olderThanDays: recentDays,
     dryRun: !context.act,
@@ -582,8 +584,10 @@ async function trim(
     evictBytes,
     // @ref LLP 0001#pressure-acts-without-waiting-for-measurement-or-load -- at critical no entry is sized
     entrySizes: Number.isFinite(evictBytes) ? 'bounded' : 'none',
-    ...(context.stop || context.operation ? { signal: context.stop ?? context.operation?.signal } : {}),
+    ...(signal ? { signal } : {}),
   });
+  if (context.act && context.level === 'critical')
+    result.bytes = result.removed ? await cacheBytesFreed(cache.dir, before, signal) : 0;
   if (result.skipped) return { outcome: 'kept', bytes: 0, detail: result.skipped };
   const kept = result.protectedEntries ? `; ${result.protectedEntries} protected entries kept` : '';
   if (result.failed)
@@ -821,11 +825,15 @@ async function sharedCachesStep(context: RungContext): Promise<void> {
     await actionBoundary(context);
     if (!critical || !existsSync(directory) || !onShort(context, [directory]) || !(await context.stillShort()))
       continue;
-    const bytes =
-      !context.act && context.measure
-        ? ((await measuredDirectorySizeAsync(directory, { timeoutMs: SIZE_TIMEOUT_MS })) ?? 0)
-        : 0;
-    if (context.act) withDirLock(lock, () => rmSync(directory, { recursive: true, force: true }));
+    let bytes = 0;
+    if (context.act) {
+      const signal = context.stop ?? context.operation?.signal;
+      const [before] = await readVolumeSpaceAsync([directory], signal);
+      withDirLock(lock, () => rmSync(directory, { recursive: true, force: true }));
+      bytes = await cacheBytesFreed(directory, before, signal);
+    } else if (context.measure) {
+      bytes = (await measuredDirectorySizeAsync(directory, { timeoutMs: SIZE_TIMEOUT_MS })) ?? 0;
+    }
     recordAction(
       context,
       {
