@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { withAmbientContext, type StimContext } from '@stim-cli/core';
 import { captureProcessIdentity, inspectProcessIdentity, waitForProcessExit } from '@stim-cli/core/process-identity';
 import * as identities from '../process-identity.ts';
@@ -26,6 +27,7 @@ let avdHome: string;
 let savedAvdRoots: Record<string, string | undefined>;
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   avdHome = mkdtempSync(join(tmpdir(), 'stim-teardown-avds-'));
   savedAvdRoots = Object.fromEntries(
     ['STIM_HOME', 'HOME', 'ANDROID_AVD_HOME', 'ANDROID_SDK_HOME', 'ANDROID_USER_HOME', 'ANDROID_EMULATOR_HOME'].map(

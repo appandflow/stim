@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { dormantAction } from '../policy/pressure.ts';
 import { shellQuoted } from '../workspace/git.ts';
 import * as runningFrom from '../workspace/running-from.ts';
@@ -111,6 +112,7 @@ let deleted: string[];
 const log = vi.fn<(level: string, event: string, msg: string, fields?: Record<string, unknown>) => void>();
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   home = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ladder-')));
   projects = realpathSync(mkdtempSync(join(tmpdir(), 'stim-ladder-projects-')));
   process.env.STIM_HOME = home;

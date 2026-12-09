@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import * as helperState from '@stim-cli/core/state';
 import { isRpcEvent } from '@stim-cli/core/receive-protocol';
 import { writeHostedNative } from '../workspace/placement-state.ts';
@@ -1001,6 +1002,7 @@ test('agentDevice.installed follows PATH and the fixed home install after its ca
 
 test('argent.installed follows the argent executable on PATH, apart from agent-device', async () => {
   const root = mkdtempSync(join(tmpdir(), 'stim-proj-'));
+  mockFixedAgentDeviceMissing();
   vi.useFakeTimers({ toFake: ['Date'] });
   try {
     saveConfig(makeConfig({ version: 2, projects: { [root]: { label: 'agent-1', platforms: {} } } }));

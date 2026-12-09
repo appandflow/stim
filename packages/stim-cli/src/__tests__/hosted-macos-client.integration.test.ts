@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import { PEER } from '@stim-cli/core/protocol';
 import { testContext } from './_context.ts';
 import { createStim } from '../api.ts';
@@ -245,6 +246,7 @@ function credentials(state: 'approved' | 'pending' = 'approved', serverKey = FAK
 }
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   vi.stubEnv('AGENT_DEVICE_SESSION', undefined);
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'stim-hosted-macos-')));
   process.env.STIM_HOME = join(dir, 'home');

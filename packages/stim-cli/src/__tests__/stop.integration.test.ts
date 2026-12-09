@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from 'fs';
@@ -885,6 +886,7 @@ let tmpHome: string;
 let tmpRoot: string;
 
 beforeEach(() => {
+  mockFixedAgentDeviceMissing();
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
   tmpRoot = mkdtempSync(join(tmpdir(), 'stim-proj-'));

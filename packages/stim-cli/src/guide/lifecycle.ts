@@ -586,11 +586,7 @@ Commit the Package.resolved the first iOS build writes, or each new worktree
 builds once more. Builds run uncached outside Git, with GIT_DIR or related
 Git redirection set, or with a native project outside the app folder. The
 cache plan checks packaged SVGs under .nitro, not TMPDIR, and later plans
-remove stale scratch from cancelled plans. After changing a gitignored file
-the build reads, such as an xcconfig with secrets, build once with
---no-build-cache. When worktrees need different values of such a file, turn
-the cache off in each: stim settings set optimizations.buildCache false
---scope workspace.`,
+remove stale scratch from cancelled plans.`,
     },
     godot: {
       summary: 'Godot games: the plugin, Android and macOS exports, no iOS, doctor',

@@ -1,3 +1,4 @@
+import { mockFixedAgentDeviceMissing } from './_mock-fixed-agent-device-missing.ts';
 import assert from 'node:assert';
 import {
   chmodSync,
@@ -889,6 +890,7 @@ function claimEasSessions(
 }
 
 beforeEach(({ signal }) => {
+  mockFixedAgentDeviceMissing();
   testSignal = signal;
   tmpHome = mkdtempSync(join(tmpdir(), 'stim-test-'));
   process.env.STIM_HOME = tmpHome;
