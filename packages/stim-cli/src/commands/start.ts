@@ -253,13 +253,6 @@ function startError({
   return { code, message, remedy: remedy ?? null };
 }
 
-export function tailLines(text: unknown, n: number = LOG_TAIL_LINES): string[] {
-  const lines = String(text || '')
-    .split('\n')
-    .filter((l) => l.trim() !== '');
-  return lines.slice(-n);
-}
-
 export function readLogTail(file: string, n: number = LOG_TAIL_LINES): string[] {
   return readOutputTail(file, n);
 }

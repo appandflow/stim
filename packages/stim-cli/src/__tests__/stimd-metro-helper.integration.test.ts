@@ -400,9 +400,10 @@ run();
     writeFileSync(
       join(root, 'noisy-fail.cjs'),
       `async function run() {
+  const finalLine = 'fatal after rotation\\n';
   const chunk = 'x'.repeat(65535) + '\\n';
   let written = 0;
-  const beforeFinal = ${LOG_ROTATE_BYTES - 1024};
+  const beforeFinal = ${LOG_ROTATE_BYTES} - finalLine.length;
   while (written + chunk.length <= beforeFinal) {
     if (!process.stderr.write(chunk)) await new Promise((done) => process.stderr.once('drain', done));
     written += chunk.length;
@@ -410,7 +411,7 @@ run();
   if (written < beforeFinal) {
     await new Promise((done) => process.stderr.write('x'.repeat(beforeFinal - written - 1) + '\\n', done));
   }
-  await new Promise((done) => process.stderr.write('x'.repeat(1024) + '\\nfatal after rotation\\n', done));
+  await new Promise((done) => process.stderr.write(finalLine, done));
   process.exit(1);
 }
 run();

@@ -486,11 +486,11 @@ describe('failureEvidence (issue #24)', () => {
     expect(readOutputTail(logFile, 1)).toEqual(['Error: cannot resolve module']);
   });
 
-  test('preserves complete lines at the 64 KiB tail window boundary and drops only partial first segments', () => {
+  test('preserves complete lines at the 1 MiB tail window cap and drops only partial first segments', () => {
     const logsDir = join(root, '.stim', 'logs');
     mkdirSync(logsDir, { recursive: true });
     const logFile = join(logsDir, 'metro.stderr.log');
-    const windowBytes = 64 * 1024;
+    const windowBytes = 1024 * 1024;
 
     const afterNewline = 'first-complete';
     const fillerOnNewline = 'y'.repeat(windowBytes - afterNewline.length - 3);
@@ -506,6 +506,24 @@ describe('failureEvidence (issue #24)', () => {
     const fillerMidLine = 'w'.repeat(windowBytes - partial.length - 2);
     writeFileSync(logFile, `prefix${partial}\n${fillerMidLine}\n`);
     expect(readOutputTail(logFile, 5)).toEqual([fillerMidLine]);
+  });
+
+  test('widens the tail window past 64 KiB so a long error line before a short shutdown line is kept', () => {
+    const logsDir = join(root, '.stim', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const logFile = join(logsDir, 'metro.stderr.log');
+    const longError = `Error: ${'e'.repeat(70 * 1024)}`;
+
+    writeFileSync(logFile, `${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 5)).toEqual([longError, 'shutdown']);
+    expect(failureEvidence({ logFile, logsDir, sinceTs: 2000 })).toEqual([
+      longError,
+      'shutdown',
+      `Metro output: ${logFile}`,
+    ]);
+
+    writeFileSync(logFile, `${'p'.repeat(128 * 1024)}\n${longError}\nshutdown\n`);
+    expect(readOutputTail(logFile, 2)).toEqual([longError, 'shutdown']);
   });
 });
 
