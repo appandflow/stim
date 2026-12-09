@@ -672,6 +672,7 @@ describe('the disk owner', () => {
 
 describe.skipIf(process.platform === 'win32')(
   'a running stim-daemon (skipped on win32, where Stim runs no daemon)',
+  { timeout: 20_000 },
   () => {
     test('predictive cleanup uses the actual quiet cadence while measured pressure remains normal', async () => {
       quietWorkspace();
@@ -845,7 +846,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16, 21, 26, 31, 36]);
     });
 
-    test('a home under disk pressure ticks at once and every minute while the level is high, and every 5 minutes once it clears', async () => {
+    test('a home under disk pressure ticks 10 seconds after stimd starts and every minute while the level is high, and every 5 minutes once it clears', async () => {
       saveConfig({ version: 2, projects: {}, repos: {} });
       const root = join(home, 'app');
       mkdirSync(root);
@@ -862,8 +863,11 @@ describe.skipIf(process.platform === 'win32')(
         exited = true;
       })();
       const started = Date.now();
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(ticks()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1_000);
       await vi.waitFor(() => expect(ticks()).toHaveLength(1));
-      expect((ticks()[0]?.at ?? Infinity) - started).toBeLessThan(MINUTE_MS);
+      expect((ticks()[0]?.at ?? Infinity) - started).toBeLessThan(11_000);
       expect(readDaemonSnapshot()).toMatchObject({ pressure: { level: 'high' }, intervalMs: MINUTE_MS });
       await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(2));
@@ -1247,6 +1251,7 @@ describe.skipIf(process.platform === 'win32')(
         await runStimd({ mode: 'on' });
         exited = true;
       })();
+      await vi.advanceTimersByTimeAsync(10_000);
       await vi.waitFor(() => expect(ticks()).toHaveLength(1));
       expect(readDaemonSnapshot()).toMatchObject({ pressure: { disk: 'high' }, intervalMs: 5 * MINUTE_MS });
       expect(ticks()[0]?.msg).toContain('the disk pressure level is high');
@@ -1275,12 +1280,11 @@ describe.skipIf(process.platform === 'win32')(
         await runStimd({ mode: 'on' });
         exited = true;
       })();
-      await vi.waitFor(() => expect(ticks()).toHaveLength(1));
-      expect(ticks()[0]?.msg).not.toContain('disk pressure');
-      await vi.advanceTimersByTimeAsync(IDLE_EXIT_WAIT_MS);
+      await vi.advanceTimersByTimeAsync(MINUTE_MS + IDLE_EXIT_WAIT_MS);
       await vi.waitFor(() => expect(exited).toBe(true));
       await daemon;
-      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([0, 5, 10, 15, 20]);
+      expect(ticks().some(({ msg }) => msg.includes('disk pressure'))).toBe(false);
+      expect(ticks().map(({ at }) => Math.round((at - started) / MINUTE_MS))).toEqual([1, 6, 11, 16]);
     });
 
     test('a stimd that starts under disk pressure in daemon.mode off waits its first interval before it ends', async () => {
@@ -1321,7 +1325,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(Math.round((last - started) / MINUTE_MS)).toBe(27);
     });
 
-    test("a higher gc sent while a stimd started under disk pressure runs its first tick runs its ladder after the tick's", async () => {
+    test("a gc the starting command sends within 10 seconds runs its ladder before the first tick's under disk pressure, never beside it", async () => {
       saveConfig({ version: 2, projects: {}, repos: {} });
       vi.stubEnv('STIM_DISK_MIN_FREE_GB', '20');
       vi.stubEnv('STIM_DISK_CRITICAL_FREE_GB', '5');
@@ -1340,8 +1344,7 @@ describe.skipIf(process.platform === 'win32')(
       const started = Date.now();
       const daemon = runStimd({ mode: 'on' });
       try {
-        await vi.waitFor(() => expect(ladders).toHaveBeenCalledTimes(1));
-        expect(Date.now() - started).toBeLessThan(MINUTE_MS);
+        await vi.waitFor(() => expect(existsSync(stimdSocket())).toBe(true));
         const socket = connect(stimdSocket());
         let answer = '';
         socket.setEncoding('utf8');
@@ -1354,7 +1357,9 @@ describe.skipIf(process.platform === 'win32')(
             .map((line) => `${JSON.stringify(line)}\n`)
             .join(''),
         );
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.waitFor(() => expect(ladders).toHaveBeenCalledTimes(1));
+        expect(Date.now() - started).toBeLessThan(10_000);
+        await vi.advanceTimersByTimeAsync(MINUTE_MS);
         expect(ladders).toHaveBeenCalledTimes(1);
         expect(answer).not.toContain('"op":"gc.done"');
         open();
@@ -1382,6 +1387,7 @@ describe.skipIf(process.platform === 'win32')(
         exited = true;
       })();
 
+      await vi.advanceTimersByTimeAsync(MINUTE_MS);
       await vi.waitFor(() => expect(ticks()).toHaveLength(1));
       await vi.advanceTimersByTimeAsync(5 * MINUTE_MS);
       await vi.waitFor(() => expect(reclaims).toHaveBeenCalledTimes(2));

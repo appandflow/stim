@@ -195,6 +195,7 @@ const SLOW_TICKS = 5;
 const CLAIM_TRIES = 30;
 const CLAIM_RETRY_MS = 100;
 const IDLE_EXIT_TICKS = 15;
+const PRESSURE_BOOT_TICK_MS = 10_000;
 const RECENT_ACTIONS = 20;
 const WAKE_GRACE_MS = 2000;
 const RECORD_FORMAT = 1;
@@ -617,9 +618,10 @@ function idleSinceAfter(
   return idle && !streamsRunning ? Math.max(since ?? Date.now(), lastContact) : null;
 }
 
-/** Whether a volume stimd measures is under disk pressure now. */
+/** Whether a volume stimd measures is under disk pressure now, in a home with a config, where a ladder can run. */
 async function underDiskPressure(): Promise<boolean> {
   const config = loadConfig();
+  if (!config) return false;
   return diskPressure(await measureDisk(config), diskThresholds(config).thresholds).level !== 'normal';
 }
 
@@ -628,13 +630,19 @@ async function underDiskPressure(): Promise<boolean> {
  * alone holds a quiet home whose last ladder pass freed nothing; `slowTickMs` otherwise.
  */
 function tickInterval(
-  held: { alive: string | null; pending: string | null; pressure: DaemonPressure; ladder: LadderPass | null },
+  held: {
+    alive: string | null;
+    pending: string | null;
+    streams: boolean;
+    pressure: DaemonPressure;
+    ladder: LadderPass | null;
+  },
   tickMs: number,
   slowTickMs: number,
 ): number {
   if (held.alive) return tickMs;
   // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- a spent ladder in a quiet home ticks slowly
-  const spent = !held.pending && held.pressure.disk !== 'normal' && held.ladder?.freed !== true;
+  const spent = !held.pending && !held.streams && held.pressure.disk !== 'normal' && held.ladder?.freed !== true;
   return held.pressure.level !== 'normal' && !spent ? tickMs : slowTickMs;
 }
 
@@ -2605,9 +2613,9 @@ async function runStimdInner(
   };
   // @ref LLP 0021#the-thread-pool-is-woken-every-minute-on-macos -- every parked pool worker wakes once a minute
   const stopPoolRefresh = refreshPoolWaiters(log, { wedged: restartForWedgedPool });
-  // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- a stimd that starts under disk pressure ticks at once
+  // @ref LLP 0021#a-detached-stimd-stays-up-15-idle-minutes-and-under-disk-pressure -- the starting command's request queues before this tick
   void underDiskPressure().then(
-    (under) => under && effectiveMode() !== 'off' && requestTick(),
+    (under) => under && effectiveMode() !== 'off' && setTimeout(requestTick, PRESSURE_BOOT_TICK_MS).unref(),
     () => undefined,
   );
   for (;;) {
@@ -2744,7 +2752,11 @@ async function runStimdInner(
             ? 'an engine update check runs'
             : await pendingWork(config, measured, slowTickMs, mode === 'on', operation);
       wentDormant = actions.some((action) => action.kind === 'dormant-stage' && action.outcome === 'done');
-      interval = tickInterval({ alive, pending, pressure, ladder: passes.ladder }, tickMs, slowTickMs);
+      interval = tickInterval(
+        { alive, pending, streams: logsRunning(), pressure, ladder: passes.ladder },
+        tickMs,
+        slowTickMs,
+      );
       lapTail('pendingMs');
       markSegment('tick disk pacer');
       const prediction = await runDiskPacer({
@@ -2829,7 +2841,7 @@ async function runStimdInner(
       settleForeground();
     }
     if (!maintenanceAllowed()) break;
-    const idle = !alive && !pending && !wentDormant && Date.now() - lastContact >= tickMs;
+    const idle = !alive && !pending && !wentDormant;
     idleSince = idleSinceAfter(idle, logsRunning(), idleSince, lastContact);
     const tookMs = Math.round(performance.now() - tickStarted);
     await new Promise((done) => setTimeout(done, 0));

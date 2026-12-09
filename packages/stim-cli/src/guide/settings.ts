@@ -928,7 +928,7 @@ run waiting to boot, and automatic maintenance.
           home, scoped homes included, on Windows too. It ticks each minute while
           anything runs there or the pressure level is above normal, and
           every 5 minutes otherwise or once its last ladder pass in a quiet
-          home freed nothing. Started under disk pressure, it ticks at once.
+          home freed nothing. Started under disk pressure, it ticks after 10 seconds.
           It exits once the home has been quiet for 15 minutes: no command,
           nothing running, disk pressure normal, no maintenance pass and no
           workspace waiting for its dormant stage, so the stage fires in a
