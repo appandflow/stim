@@ -451,7 +451,7 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
       ...getExecutor(),
       findExecutable: () => '/fake/agent-device',
       runFile: (file: string, commandArgs: string[]) => {
-        expect(file).toBe('agent-device');
+        expect(file).toBe('/fake/agent-device');
         expect(existsSync(config)).toBe(true);
         expect(host.methods).not.toContain('device-host.stop');
         calls.push(commandArgs);
@@ -558,7 +558,7 @@ describe.skipIf(process.platform !== 'darwin')('stim macos --remote (SwiftPM and
         ...getExecutor(),
         findExecutable: () => (scenario === 'unavailable' ? null : '/fake/agent-device'),
         runFile: (file: string, args: string[]) => {
-          expect(file).toBe('agent-device');
+          expect(file).toBe('/fake/agent-device');
           expect(host.methods).not.toContain('device-host.stop');
           expect(existsSync(config)).toBe(scenario !== 'missing config');
           calls.push(args);

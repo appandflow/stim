@@ -392,7 +392,7 @@ else {
           env: operation.env,
           operation,
           resolveBin,
-          onPath: () => true,
+          agentDeviceInstalled: () => true,
         });
       },
       { write: () => {} },
@@ -642,7 +642,7 @@ if (process.argv[2] === 'simulator:get') {
         root,
         sessionId: 'drs_existing',
         easBin: tool,
-        lookupAgentDevice: () => tool,
+        lookupAgentDevice: () => ({ command: tool, args: [] }),
         ledgerRoot: join(root, 'ledger'),
       });
     const cleanup = client ? withAmbientContext(client, end) : end();

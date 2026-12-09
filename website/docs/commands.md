@@ -250,7 +250,10 @@ file, and Stim refuses to pass an argument that contains a double quote or a
 line break to one. Point the variable at the package's JavaScript entry instead,
 `node_modules/agent-device/bin/agent-device.mjs`, which Stim runs with its own
 Node. Launching with `--remote eas` or `--remote proxy`, `stim status`,
-`stim doctor` and workspace removal still look for agent-device on `PATH`.
+`stim doctor` for a configured remote backend, and session cleanup during
+`stim stop` or workspace removal look on `PATH` first. If not found there,
+they use `STIM_AGENT_DEVICE_BIN` when set. Otherwise they try `~/.local/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin`, in that order.
 
 ## Logs and status
 

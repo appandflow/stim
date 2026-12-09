@@ -2,7 +2,7 @@ import type { StimContext } from '@stim-cli/core';
 import type { EasFallbackCheck } from '../device-host/placement.ts';
 import { childEnvironment } from '../workspace/git-read.ts';
 import { throwIfCancelled } from '../cancellation.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { readMetroTunnel, readRemoteSession } from '../stimd/metro/state.ts';
 import { getProject } from '../workspace/config.ts';
 import { isEasAuthFailureText, resolveEasCliBin } from './remote-cache.ts';
@@ -64,6 +64,7 @@ export async function checkEasFallback({
   readVersion = readInstalledEasCliVersionAsync,
   operation,
   onPath = (bin: string) => getExecutor().findExecutable(bin) !== null,
+  agentDeviceInstalled = () => findAgentDevice() !== null,
   readTunnel = readMetroTunnel,
   readSession = readRemoteSession,
   metroPort = () => getProject(root)?.metroPort ?? null,
@@ -101,6 +102,7 @@ export async function checkEasFallback({
   readVersion?: (bin: string, root: string, operation?: StimContext) => string | null | Promise<string | null>;
   operation?: StimContext;
   onPath?: (bin: string) => boolean;
+  agentDeviceInstalled?: () => boolean;
   readTunnel?: typeof readMetroTunnel;
   readSession?: typeof readRemoteSession;
   metroPort?: () => number | null;
@@ -121,7 +123,7 @@ export async function checkEasFallback({
       'eas-session-busy',
       `this workspace's EAS Simulator session ${session.sessionId} runs ${session.deviceType ?? 'the model EAS chose'}, not ${deviceTypeFlag.trim()}`,
     );
-  if (!onPath('agent-device')) return unusable('eas-no-agent-device', 'agent-device is not on PATH');
+  if (!agentDeviceInstalled()) return unusable('eas-no-agent-device', 'agent-device is not installed');
   throwIfCancelled(operation?.signal, 'EAS availability');
   const bin = resolveBin(root);
   if (!bin) return unusable('eas-no-cli', 'eas-cli is not installed for this project or on PATH');

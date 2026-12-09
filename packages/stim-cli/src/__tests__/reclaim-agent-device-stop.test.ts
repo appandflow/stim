@@ -34,11 +34,11 @@ afterEach(() => {
 
 describe.skipIf(process.platform === 'win32')('POSIX signals; skipped on win32', () => {
   test.each([
-    { layout: 'the native state directory, agent-device on PATH', web: false },
+    { layout: 'the native state directory, agent-device on PATH before STIM_AGENT_DEVICE_BIN', web: false },
     { layout: 'the web state directory, agent-device named by STIM_AGENT_DEVICE_BIN', web: true },
   ])('reclaim waits for agent-device to force-stop a daemon that ignores SIGTERM in $layout', async ({ web }) => {
     const release = join(bin, 'release');
-    const fake = join(bin, 'agent-device');
+    const fake = join(bin, web ? 'agent-device.cjs' : 'agent-device');
     writeFileSync(
       fake,
       `#!${process.execPath}
@@ -78,8 +78,12 @@ console.log('Daemon stopped (forced).');
       const stateDir = web ? workspaceAgentDeviceWebDir('/proj') : workspaceAgentDeviceDir('/proj');
       mkdirSync(stateDir, { recursive: true });
       if (web) {
-        process.env.PATH = path;
+        process.env.PATH = bin;
         vi.stubEnv('STIM_AGENT_DEVICE_BIN', fake);
+      } else {
+        const other = join(bin, 'wrong-agent-device.cjs');
+        writeFileSync(other, 'process.exit(1)');
+        vi.stubEnv('STIM_AGENT_DEVICE_BIN', other);
       }
       writeFileSync(
         join(stateDir, 'daemon.json'),

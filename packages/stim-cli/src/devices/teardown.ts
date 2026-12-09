@@ -33,7 +33,7 @@ import {
   type OwnedProcess,
 } from '../web/state.ts';
 import { workspaceDir } from '../workspace/paths.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { repoRootAsync } from '../workspace/worktree.ts';
 import {
   deleteParkedIosSim,
@@ -230,7 +230,7 @@ const ADB_RELEASE_WAIT_MS = 3_000;
 const AVD_INVENTORY_TIMEOUT_MS = 15_000;
 
 async function repoRootAbove(workspace: string | undefined, operation?: StimContext): Promise<string | undefined> {
-  if (workspace === undefined || !getExecutor().findExecutable('agent-device')) return undefined;
+  if (workspace === undefined || !findAgentDevice()) return undefined;
   const root = await repoRootAsync(workspace, {
     declareFor: operation,
     env: operation?.env,

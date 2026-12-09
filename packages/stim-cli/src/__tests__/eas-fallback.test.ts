@@ -52,7 +52,8 @@ const usable = {
   env: {},
   resolveBin: () => ({ file: '/bin/eas', source: 'path' as const }),
   readVersion: () => 'eas-cli/24.8.0 darwin-arm64 node-v22.22.2',
-  onPath: (bin: string) => bin === 'agent-device' || bin === 'ngrok',
+  agentDeviceInstalled: () => true,
+  onPath: (bin: string) => bin === 'ngrok',
   readTunnel: () => null,
   readSession: () => null,
   metroPort: () => 8081,
@@ -67,11 +68,11 @@ test('a run that --remote eas would refuse falls through before asking EAS', asy
   const cases: [Partial<Parameters<typeof checkEasFallback>[0]>, string][] = [
     [{ slot: 'tablet' }, 'eas-named-slot'],
     [{ localOnlyFlags: ['--runtime'] }, 'eas-local-flags'],
-    [{ onPath: () => false }, 'eas-no-agent-device'],
+    [{ agentDeviceInstalled: () => false }, 'eas-no-agent-device'],
     [{ resolveBin: () => null }, 'eas-no-cli'],
     [{ readVersion: () => 'eas-cli/21.5.0 darwin-arm64' }, 'eas-cli-too-old'],
     [{ readVersion: () => 'eas-cli/22.1.0 darwin-arm64', deviceTypeFlag: 'iPhone 17' }, 'eas-cli-too-old'],
-    [{ onPath: (bin) => bin === 'agent-device' }, 'eas-metro-unreachable'],
+    [{ onPath: () => false }, 'eas-metro-unreachable'],
     [{ tunnelMode: 'tailscale', onPath: () => true }, 'eas-metro-unreachable'],
     [{ tunnelMode: 'expo', isExpo: true }, 'eas-metro-unreachable'],
     [{ tunnelMode: 'off' }, 'eas-metro-unreachable'],
@@ -84,7 +85,7 @@ test('a run that --remote eas would refuse falls through before asking EAS', asy
 
   expect(await check({})).toEqual({ usable: true });
   expect(await check({ readSession: () => session, deviceTypeFlag: 'iPhone 17' })).toEqual({ usable: true });
-  expect(await check({ release: true, onPath: (bin) => bin === 'agent-device' })).toEqual({ usable: true });
+  expect(await check({ release: true, onPath: () => false })).toEqual({ usable: true });
   expect(
     await check({
       tunnelMode: 'expo',
@@ -92,7 +93,7 @@ test('a run that --remote eas would refuse falls through before asking EAS', asy
       readTunnel: () => ({ kind: 'expo', url: 'https://x.exp.direct' }),
     }),
   ).toEqual({ usable: true });
-  expect(await check({ onPath: (bin) => bin === 'agent-device', publicUrl: 'https://metro.example' })).toEqual({
+  expect(await check({ onPath: () => false, publicUrl: 'https://metro.example' })).toEqual({
     usable: true,
   });
   expect(availability).toHaveBeenCalledWith('/bin/eas');

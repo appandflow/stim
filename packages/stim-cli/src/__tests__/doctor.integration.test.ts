@@ -1624,6 +1624,39 @@ test('a configured remote with no agent-device is a cost, not a note', () => {
   expect(f.detail).not.toContain('`stim ios --remote`');
 });
 
+test('doctor finds the configured agent-device for a remote backend when PATH does not', async () => {
+  const project = join(testHome, 'project');
+  mkdirSync(project);
+  writeFileSync(join(project, 'package.json'), '{}');
+  writeFileSync(join(project, '.stim.json'), JSON.stringify({ ios: { remote: 'proxy' } }));
+  const script = join(testHome, 'agent-device.mjs');
+  vi.stubEnv('STIM_AGENT_DEVICE_BIN', script);
+  const executor = getExecutor();
+  setExecutor({
+    ...executor,
+    findExecutable: (name, options) => (name === 'agent-device' ? null : executor.findExecutable(name, options)),
+  });
+  const findings = () =>
+    runDoctor(project, {
+      platform: 'ios',
+      concurrency: () => ({ maxBuilds: 0, maxDevices: 0 }),
+      remoteEnv: {
+        AGENT_DEVICE_DAEMON_BASE_URL: 'https://proxy.example/agent-device',
+        AGENT_DEVICE_DAEMON_AUTH_TOKEN: 'tok_proxy',
+      },
+    });
+  try {
+    expect((await findings()).map(({ title }) => title)).toContain(
+      'A remote device is configured, but agent-device is missing',
+    );
+    writeFileSync(script, '');
+    expect((await findings()).map(({ title }) => title)).toContain('This project uses a remote proxy');
+  } finally {
+    resetExecutor();
+    vi.unstubAllEnvs();
+  }
+});
+
 test('the eas backend reports an eas-cli without the simulator commands', () => {
   const f = checkRemoteDevice({
     configured: 'eas',

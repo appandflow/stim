@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { withWorkspaceStateLockAsync } from '../workspace/workspace-state.ts';
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve as resolvePath } from 'node:path';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import type { StimContext } from '@stim-cli/core';
 import { processContext } from '../cli-operation.ts';
 import { cancellableSleep, throwIfCancelled } from '../cancellation.ts';
@@ -150,6 +150,7 @@ export interface RemoteContext {
   backend: RemoteDeviceBackend;
   easBin: string;
   agentDeviceBin: string;
+  agentDeviceArgs?: string[];
   operation?: StimContext;
   platform?: 'ios' | 'android';
   maxDurationMinutes?: number | null;
@@ -543,7 +544,7 @@ export async function resolveRemoteContext({
   platform = 'ios',
   easBin,
   env = process.env,
-  lookupAgentDevice = defaultLookupAgentDevice,
+  lookupAgentDevice = findAgentDevice,
   readEasCliVersion = readInstalledEasCliVersionAsync,
   checkAuth = checkEasAuth,
   operation,
@@ -560,17 +561,17 @@ export async function resolveRemoteContext({
   metroPort?: number | string;
   available?: readonly ManagedProvider[];
   env?: NodeJS.ProcessEnv;
-  lookupAgentDevice?: () => string | null;
+  lookupAgentDevice?: typeof findAgentDevice;
   readEasCliVersion?: (easBin: string, root: string, operation?: StimContext) => string | null | Promise<string | null>;
   checkAuth?: typeof checkEasAuth;
   operation?: StimContext;
   maxDurationMinutes?: number | null;
   deviceType?: string | null;
 }): Promise<{ ctx: RemoteContext } | { failed: string; remedy: string; code?: string }> {
-  const agentDeviceBin = lookupAgentDevice();
-  if (!agentDeviceBin) {
+  const agentDevice = lookupAgentDevice();
+  if (!agentDevice) {
     return {
-      failed: 'agent-device is not on PATH, and it is what drives a remote device.',
+      failed: 'agent-device is not installed, and it is what drives a remote device.',
       remedy: `Install it (\`npm i -g agent-device\`), then run \`stim ${platform} --remote ${backend}\` again.`,
     };
   }
@@ -667,7 +668,8 @@ export async function resolveRemoteContext({
       backend,
       platform,
       easBin: easBin ?? '',
-      agentDeviceBin,
+      agentDeviceBin: agentDevice.command,
+      agentDeviceArgs: agentDevice.args,
       operation,
       maxDurationMinutes: sessionMaxMinutes,
       deviceType: backend === 'eas' ? deviceType : null,
@@ -695,12 +697,6 @@ export function binOnPath(bin: string): boolean {
   } catch {
     return false;
   }
-}
-
-function defaultLookupAgentDevice(): string | null {
-  const found = getExecutor().findExecutable('agent-device');
-  const file = (String(found ?? '').split('\n')[0] ?? '').trim();
-  return file || null;
 }
 
 // eas sim can return before its agent-device endpoint exists; cloud VM boot can take minutes.
@@ -1118,18 +1114,18 @@ export async function endRecordedSession({
   root,
   sessionId,
   easBin,
-  lookupAgentDevice,
+  lookupAgentDevice = findAgentDevice,
   ledgerRoot,
   operation = processContext(root),
 }: {
   root: string;
   sessionId: string;
   easBin: string | null;
-  lookupAgentDevice?: () => string | null;
+  lookupAgentDevice?: typeof findAgentDevice;
   ledgerRoot?: string;
   operation?: StimContext;
 }): Promise<{ status: 'torn-down' | 'failed'; reason?: string }> {
-  const agentDeviceBin = (lookupAgentDevice ?? defaultLookupAgentDevice)();
+  const agentDevice = lookupAgentDevice();
   const record = readRemoteSession(root);
   if (record?.sessionId === sessionId && remoteSessionExpired(record, Date.now())) {
     const ledger = readEasSessionLedger(ledgerRoot);
@@ -1159,7 +1155,8 @@ export async function endRecordedSession({
           sessionName: '',
           backend: 'eas',
           easBin,
-          agentDeviceBin: agentDeviceBin ?? '',
+          agentDeviceBin: agentDevice?.command ?? '',
+          agentDeviceArgs: agentDevice?.args,
           operation,
           existingDaemon: null,
           easLedgerRoot: ledgerRoot,

@@ -815,7 +815,7 @@ describe.skipIf(process.platform === 'win32')('Android teardown cancellation', (
         ...fake,
         findExecutable: () => 'fixture-agent-device',
         runFileAsync: async (file, args, options) => {
-          if (file === 'agent-device')
+          if (file === 'fixture-agent-device')
             return JSON.stringify({
               success: true,
               data: {
@@ -1004,7 +1004,7 @@ test('an unavailable post-shutdown inventory retains the owned AVD and its ledge
   let stopped = false;
   const inventory = (file: string, args: string[] = []) => {
     if (file === 'git' && args.includes('--show-toplevel')) return repo;
-    if (file === 'agent-device') return JSON.stringify({ success: true, data: { sessions: [] } });
+    if (file === '/bin/agent-device') return JSON.stringify({ success: true, data: { sessions: [] } });
     if (stopped && file === 'adb' && args[0] === 'devices') {
       throw new Error('Command timed out: adb devices');
     }
@@ -1180,7 +1180,7 @@ test('iOS session close failure warns but shutdown still follows', async () => {
     findExecutable: () => '/bin/agent-device',
     runQuiet: (command) => exec.runQuiet(command),
     runFile: (file, args) => {
-      if (file !== 'agent-device') return exec.runFile(file, args);
+      if (file !== '/bin/agent-device') return exec.runFile(file, args);
       exec.calls.push([file, ...args].join(' '));
       if (args[0] === 'close') throw new Error('close timed out');
       return JSON.stringify({
@@ -1191,7 +1191,7 @@ test('iOS session close failure warns but shutdown still follows', async () => {
   });
   try {
     expect((await teardownOwnedIosSim('U1')).status).toBe('torn-down');
-    const close = exec.calls.findIndex((command) => command.startsWith('agent-device close'));
+    const close = exec.calls.findIndex((command) => command.startsWith('/bin/agent-device close'));
     expect(close).toBeGreaterThan(-1);
     expect(close).toBeLessThan(exec.calls.findIndex((command) => command.includes('simctl shutdown')));
     expect(write).toHaveBeenCalledWith(expect.stringContaining('could not close agent-device session'));
@@ -1209,7 +1209,7 @@ test('iOS ownership loss during session inventory prevents close and shutdown', 
     findExecutable: () => '/bin/agent-device',
     runQuiet: (command) => exec.runQuiet(command),
     runFile: (file, args) => {
-      if (file !== 'agent-device') return (listed ? renamed : exec).runFile(file, args);
+      if (file !== '/bin/agent-device') return (listed ? renamed : exec).runFile(file, args);
       exec.calls.push([file, ...args].join(' '));
       listed = true;
       return JSON.stringify({
@@ -1245,7 +1245,7 @@ test('a stopped AVD closes its stale sessions unless another device now holds th
     ...exec,
     findExecutable: () => '/bin/agent-device',
     runFile: (file, args) => {
-      if (file !== 'agent-device') return exec.runFile(file, args);
+      if (file !== '/bin/agent-device') return exec.runFile(file, args);
       exec.calls.push([file, ...args].join(' '));
       if (args[0] === 'close') return '{"success":true}';
       return JSON.stringify({ success: true, data: { sessions } });
@@ -1257,8 +1257,8 @@ test('a stopped AVD closes its stale sessions unless another device now holds th
       waitForShutdown: () => {},
     });
     expect(result.status).toBe('torn-down');
-    expect(exec.calls.filter((command) => command.startsWith('agent-device close'))).toEqual([
-      'agent-device close --session stale --session-lock reject --platform android --serial emulator-5554 --json --daemon-transport socket',
+    expect(exec.calls.filter((command) => command.startsWith('/bin/agent-device close'))).toEqual([
+      '/bin/agent-device close --session stale --session-lock reject --platform android --serial emulator-5554 --json --daemon-transport socket',
     ]);
   } finally {
     write.mockRestore();
@@ -1296,7 +1296,7 @@ test.each([
       },
       runFile: (file: string, args: string[] = []) => {
         if (file === 'git' && args.includes('--show-toplevel')) return `${repo}\n`;
-        if (file !== 'agent-device') return exec.runFile(file, args);
+        if (file !== '/bin/agent-device') return exec.runFile(file, args);
         if (args[0] !== 'close') return JSON.stringify({ success: true, data: { sessions } });
         events.push(`agent-device close --session ${args[2]}`);
         sessions = sessions.filter((entry) => entry.name !== args[2]);
@@ -1327,7 +1327,7 @@ test('stop reports a busy agent-device daemon once although it checks before and
     findExecutable: () => '/bin/agent-device',
     runFile: (file: string, args: string[] = []) => {
       if (file === 'git' && args.includes('--show-toplevel')) return `${repo}\n`;
-      if (file !== 'agent-device') return exec.runFile(file, args);
+      if (file !== '/bin/agent-device') return exec.runFile(file, args);
       throw Object.assign(new Error('Command failed: agent-device session list'), {
         status: 1,
         stdout: JSON.stringify({
@@ -1390,7 +1390,7 @@ const timer = setInterval(() => {
       file === 'git' ? native.runFileQuiet(process.execPath, [script], options) : sdk.runFileQuiet(file, args),
     runFileAsync: async (file, args, options) => {
       if (file === 'git') return native.runFileAsync(process.execPath, [script], options);
-      if (file === 'agent-device') return JSON.stringify({ success: true, data: { sessions: [] } });
+      if (file === '/fixture/agent-device') return JSON.stringify({ success: true, data: { sessions: [] } });
       return sdk.runFile(file, args);
     },
   });

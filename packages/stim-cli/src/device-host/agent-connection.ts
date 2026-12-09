@@ -2,7 +2,7 @@ import { ambientWrite } from '@stim-cli/core';
 import { isJsonObject, parseNdjsonLine } from '@stim-cli/core/state';
 import { realpathSync } from 'node:fs';
 import { phaseLine, quotedPath } from '../command-output.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 
 function canonical(path: string): string | null {
   try {
@@ -19,7 +19,8 @@ function report(message: string): void {
 /** Closes each named agent-device connection that uses `remoteConfig`. */
 export function closeAgentConnection(remoteConfig: string, standard: string, explicit?: string): void {
   const exec = getExecutor();
-  if (!exec.findExecutable('agent-device')) return;
+  const invocation = findAgentDevice();
+  if (!invocation) return;
   const config = canonical(remoteConfig);
   if (config === null) return;
   const deadline = Date.now() + 30_000;
@@ -27,7 +28,7 @@ export function closeAgentConnection(remoteConfig: string, standard: string, exp
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error('agent-device cleanup timed out');
     const result = JSON.parse(
-      exec.runFile('agent-device', [...args, '--json'], {
+      exec.runFile(invocation.command, [...invocation.args, ...args, '--json'], {
         timeoutMs: Math.min(10_000, remaining),
         killSignal: 'SIGKILL',
       }),

@@ -64,7 +64,7 @@ test('reclaimProject retains daemon state after a refusal and removes it after a
     makeExecutor({
       findExecutable: () => '/bin/agent-device',
       runFileAsync: async (file) => {
-        if (file === 'agent-device') {
+        if (file === '/bin/agent-device') {
           if (refuse) throw new Error('agent-device could not prove daemon ownership');
         }
         return '';
@@ -249,7 +249,7 @@ test('reclaim holds the browser lock through log drain and agent shutdown', asyn
     makeExecutor({
       findExecutable: () => '/bin/agent-device',
       runFileAsync: async (file) => {
-        if (file === 'agent-device') {
+        if (file === '/bin/agent-device') {
           stopEntered();
           await stopWait;
         }
@@ -567,7 +567,7 @@ function realStoredSessionStop(sessionOutput: string, calls: string[]) {
       root,
       sessionId,
       easBin: '/bin/eas',
-      lookupAgentDevice: () => '/bin/agent-device',
+      lookupAgentDevice: () => ({ command: '/bin/agent-device', args: [] }),
       ledgerRoot: tmpHome,
     });
 }

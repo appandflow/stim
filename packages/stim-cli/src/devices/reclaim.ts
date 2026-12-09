@@ -58,7 +58,8 @@ import { readWebRecord, webLogFile } from '../web/state.ts';
 import { endRecordedSession } from '../engine/device-remote.ts';
 import { releaseWorkspaceLeases, type ReleasedLease } from '../engine/device-lease.ts';
 import { removePhoneReverses } from './phone-reverses.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
+import { AGENT_DEVICE_RETIRE_MS } from '@stim-cli/agent-driver-agent-device/agent-device-bin';
 import { runOperationFile } from '../engine/operation-exec.ts';
 import { withWorkspaceProcessLock, WorkspaceProcessCleanupError } from '../engine/workspace-process-lock.ts';
 import { agentDeviceDaemon } from './activity.ts';
@@ -489,14 +490,8 @@ async function removeWorkspaceOutput(
     if (agentDeviceDaemon(stateDir) === 'none') continue;
     const exec = getExecutor();
     try {
-      const { AGENT_DEVICE_RETIRE_MS, resolveAgentDevice } =
-        await import('@stim-cli/agent-driver-agent-device/agent-device-bin');
-      let invocation: { command: string; args: string[] } = { command: 'agent-device', args: [] };
-      try {
-        invocation = resolveAgentDevice(process.env);
-      } catch {
-        if (!exec.findExecutable('agent-device')) throw new Error('agent-device is not on PATH');
-      }
+      const invocation = findAgentDevice();
+      if (!invocation) throw new Error('agent-device is not installed');
       const args = [...invocation.args, 'daemon', 'stop', '--state-dir', stateDir, '--clean'];
       await runOperationFile(operation, exec, invocation.command, args, {
         cwd: operation?.cwd,

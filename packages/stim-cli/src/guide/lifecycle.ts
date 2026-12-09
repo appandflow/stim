@@ -539,7 +539,7 @@ use Exact's own commands.`,
       summary: 'NitroUI apps: the plugin, its dev server and Fast Refresh, Release, the build cache',
       body: () => `NITROUI APPS
 A NitroUI app has app.json and a package.json that declares nitro-ui-core.
-Stim serves it through the NitroUI plugin, installed once per machine:
+This guide describes @stim-cli/plugin-nitro-ui 1.1.0. Install it once per machine:
 
   stim plugin add @stim-cli/plugin-nitro-ui
 
@@ -547,10 +547,10 @@ Until then, stim ios, stim android and stim start at the app's root refuse
 with STIM_NO_PROJECT and print that command. stim status names the folder a
 NitroUI project. Run Stim from that root; its ios/ and android/ folders
 resolve to it. The plugin needs the app's dependencies installed with
-bun install, with nitro-ui-cli in the app's own node_modules (a hoisted one
-passes stim doctor but fails stim start and Debug launches), a bun on PATH
-that has Bun.JSONC, and Xcode 27 or later for iOS; stim doctor reports the
-rest when missing or too old.
+bun install and a bun on PATH with Bun.JSONC. A hoisted nitro-ui-cli passes
+stim doctor but fails stim start and Debug launches: the dev server needs
+it in the app's own node_modules. iOS needs Xcode 27 or later. Android needs
+macOS or Linux, the Android SDK and the NDK version pinned by the app.
 
   stim worktree warm   # once in a new worktree
   stim ios --json      # or stim android --json
@@ -562,29 +562,35 @@ app, which loads its JavaScript from it: a JavaScript edit reaches the
 running app through Fast Refresh, with no new build, except an edit that
 renders an SVG the app did not render before, since a Debug app reads SVGs
 only from its own resources; run stim ios or stim android again for that one.
-The launch prints
-"dev server answers on port <n>", yet reports the runtime as "native process
-(no Metro)" with metroPort null, because Stim sees no bundle fetch to verify;
-stim status lists that same dev server as metro. stim start runs only the
-server and stim stop stops it. stim reload and stim start --reset-cache
-refuse. A hosted simulator cannot reach that dev server, so a Debug run uses
-this Mac's simulator (--remote local); only Release runs on a hosted one.
+The launch verifies the app process and the server, not a bundle fetch. It
+reports "native process (no Metro)" with metroPort null; stim status lists
+the dev server as metro. stim start runs only the server and stim stop stops
+it. stim revive does not restart it. stim reload and stim start --reset-cache
+refuse. Use --remote local for Debug on iOS; a hosted simulator cannot
+reach the dev server and accepts only Release.
+
+On local devices, "NitroUI Renderer Error:" and "NitroUI Renderer Caught Error:"
+lines appear in stim logs --errors. A verified launch warns about matching
+lines already captured but still reports launched true. Hosted device logs
+do not get this classification.
 
 --configuration Release on iOS, or --variant release on Android, compiles the
 JavaScript into the app and launches it without a dev server, so each edit
-needs a new build. Release builds are not cached, so the first Release build
-of each worktree compiles in full.
+needs a new build. Release builds are not cached.
 
-Debug builds go in this machine's build cache, and other worktrees of the app
-reuse them, but only when the app is in a git repository: the key holds the
-files git lists under ios/ and android/, so outside git every run builds.
-After changing a gitignored file the build reads, such as an xcconfig with
-secrets, build once with --no-build-cache. When worktrees need different
-values of such a file, turn the cache off in each of them:
-stim settings set optimizations.buildCache false --scope workspace.
-Commit the Package.resolved that
-the first iOS build writes under ios/NitroUI.xcodeproj, or each new worktree
-builds once more.`,
+Other worktrees reuse Debug builds from this machine's cache. The key
+includes native project and app.json modules inputs, including gitignored
+files such as a secrets xcconfig, but excludes build outputs. iOS keys
+SwiftPM pins, registries and mirrors, not the checkout-specific originHash.
+Commit the Package.resolved the first iOS build writes, or each new worktree
+builds once more. Builds run uncached outside Git, with GIT_DIR or related
+Git redirection set, or with a native project outside the app folder. The
+cache plan checks packaged SVGs under .nitro, not TMPDIR, and later plans
+remove stale scratch from cancelled plans. After changing a gitignored file
+the build reads, such as an xcconfig with secrets, build once with
+--no-build-cache. When worktrees need different values of such a file, turn
+the cache off in each: stim settings set optimizations.buildCache false
+--scope workspace.`,
     },
     godot: {
       summary: 'Godot games: the plugin, Android and macOS exports, no iOS, doctor',

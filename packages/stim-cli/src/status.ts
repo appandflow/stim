@@ -26,7 +26,7 @@ import type {
   WorktreeGit,
 } from '@stim-cli/core/state';
 import { workspaceAgentDeviceDir } from './workspace/paths.ts';
-import { getExecutor } from './exec.ts';
+import { findAgentDevice, getExecutor } from './exec.ts';
 import { ACTIVITY_RECENCY_BASES, loadState } from '@stim-cli/core/state';
 
 export type {
@@ -783,7 +783,7 @@ function executableInstalled(name: string): boolean {
   if (cached && age >= 0 && age < EXECUTABLE_CACHE_MS) return cached.installed;
   let installed = false;
   try {
-    installed = Boolean(getExecutor().findExecutable(name));
+    installed = Boolean(name === 'agent-device' ? findAgentDevice() : getExecutor().findExecutable(name));
   } catch {
     installed = false;
   }

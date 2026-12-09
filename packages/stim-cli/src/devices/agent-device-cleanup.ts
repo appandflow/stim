@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 import { workspaceAgentDeviceStateDirs } from '../workspace/paths.ts';
 import { phaseLine, quotedPath } from '../command-output.ts';
-import { getExecutor } from '../exec.ts';
+import { findAgentDevice, getExecutor } from '../exec.ts';
 import { agentDeviceDaemon, readAgentDeviceRecords } from './activity.ts';
 import { userHome } from '@stim-cli/core/state';
 
@@ -139,7 +139,8 @@ export async function closeOwnedDeviceSessions(
   const exec = getExecutor();
   try {
     operation?.signal.throwIfAborted();
-    if (!exec.findExecutable('agent-device')) return;
+    const invocation = findAgentDevice();
+    if (!invocation) return;
     const root = workspace === undefined ? undefined : canonical(workspace);
     if (root === null) return;
     const owner =
@@ -162,8 +163,15 @@ export async function closeOwnedDeviceSessions(
           return await runOperationFile(
             operation,
             exec,
-            'agent-device',
-            [...args, ...(dir ? ['--state-dir', dir] : []), '--json', '--daemon-transport', 'socket'],
+            invocation.command,
+            [
+              ...invocation.args,
+              ...args,
+              ...(dir ? ['--state-dir', dir] : []),
+              '--json',
+              '--daemon-transport',
+              'socket',
+            ],
             {
               timeoutMs: Math.min(5000, remaining),
               killSignal: 'SIGKILL',
