@@ -370,7 +370,7 @@ differently; a fix that makes a failing worker build succeed, or a field
 negotiated by a `hello` feature, needs no bump. `pnpm run lint` fails until
 `node scripts/build-compat.mjs --update` records the change, and the
 reviewer checks that record against this rule. The compatibility version
-never enters the local cache key.
+never enters the local cache key. Project parsing lives in the exact-pinned `xcode-project` package, which `scripts/build-compat.json` cannot list: bumping that pin needs the same review against this rule.
 
 A client job can run on a different engine, but a retained artifact still needs proof that its producer would build and describe the same artifact. Keeping the version out of the local key preserves locally valid cache entries when a wire contract changes. [Wire versions](https://github.com/appandflow/stim/pull/5327).
 

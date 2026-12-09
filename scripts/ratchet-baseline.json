@@ -107,7 +107,7 @@
   },
   "packages/core": {
     "src": {
-      "as": 170,
+      "as": 169,
       "nonNull": 49,
       "refusalRemedy": 1,
       "commander": 0
@@ -131,8 +131,8 @@
   },
   "packages/stim-cli": {
     "src": {
-      "as": 825,
-      "nonNull": 337,
+      "as": 823,
+      "nonNull": 335,
       "refusalRemedy": 16,
       "commander": 0
     },
