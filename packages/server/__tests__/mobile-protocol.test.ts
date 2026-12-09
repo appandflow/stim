@@ -402,6 +402,11 @@ test('the wire schema accepts each input request, including a Duo touch revision
       for (const params of cases) assert.isTrue(accepts({ id: 1, method, params }), method);
     }
   }
+  for (const method of ['input.touch', 'device-host.input.touch']) {
+    for (const conflict of [{ display }, { x2 }, { y2 }]) {
+      assert.isFalse(accepts({ id: 1, method, params: { ...touch, duoRevision, ...conflict } }), method);
+    }
+  }
 });
 
 test('the build.start wire schema accepts podsOnWorker as a boolean and refuses other fields', () => {

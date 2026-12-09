@@ -2099,9 +2099,8 @@ export function protocolJsonSchema(): JsonSchema {
           request('action', { $ref: '#/$defs/ActionParams' }),
           request('control.begin', { $ref: '#/$defs/ControlBeginParams' }),
           request('control.end', session({})),
-          ...inputRequests(
-            'input.touch',
-            session(
+          ...inputRequests('input.touch', {
+            ...session(
               {
                 phase: { enum: [...TOUCH_PHASES] },
                 x: { type: 'number', minimum: 0, maximum: 1 },
@@ -2113,7 +2112,8 @@ export function protocolJsonSchema(): JsonSchema {
               },
               ['phase', 'x', 'y'],
             ),
-          ),
+            not: { anyOf: ['display', 'x2', 'y2'].map((field) => ({ required: ['duoRevision', field] })) },
+          }),
           ...inputRequests(
             'input.text',
             session(
