@@ -33,6 +33,7 @@ installed version.
 stim doctor
 stim start
 stim ios                  # or: stim android, or: stim web
+stim agent-device snapshot # or: stim argent describe
 stim stop
 ```
 

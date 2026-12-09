@@ -76,3 +76,51 @@ test("an agent action lands where its session's measured screen puts it", () => 
     { at: 1300, kind: 'action', command: 'press', label: 'Tapped' },
   ]);
 });
+
+test('agent actions with normalized record.gesture carry coordinates without a session viewport', () => {
+  const records = [
+    {
+      ts: 1150,
+      startedAt: 1100,
+      src: 'agent',
+      event: 'agent_action',
+      platform: 'ios',
+      command: 'gesture-tap',
+      msg: 'argent gesture-tap',
+      gesture: { kind: 'tap', from: { x: 0.25, y: 0.75 }, durationMs: 0 },
+    },
+    {
+      ts: 1250,
+      startedAt: 1200,
+      src: 'agent',
+      event: 'agent_action',
+      platform: 'ios',
+      command: 'gesture-swipe',
+      msg: 'argent gesture-swipe',
+      gesture: { kind: 'swipe', from: { x: 0.5, y: 0.8 }, to: { x: 0.5, y: 0.2 }, durationMs: 300 },
+    },
+    {
+      ts: 1300,
+      src: 'agent',
+      event: 'agent_action',
+      platform: 'ios',
+      command: 'gesture-tap',
+      msg: 'out of range',
+      gesture: { kind: 'tap', from: { x: 1.5, y: 0.5 }, durationMs: 0 },
+    },
+  ];
+  expect(timelineMarkers(records, 'ios', 'default', 1000)).toEqual([
+    { at: 1100, kind: 'action', command: 'gesture-tap', label: 'argent gesture-tap', x: 0.25, y: 0.75 },
+    {
+      at: 1200,
+      kind: 'action',
+      command: 'gesture-swipe',
+      label: 'argent gesture-swipe',
+      x: 0.5,
+      y: 0.8,
+      x2: 0.5,
+      y2: 0.2,
+    },
+    { at: 1300, kind: 'action', command: 'gesture-tap', label: 'out of range' },
+  ]);
+});

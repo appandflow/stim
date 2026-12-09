@@ -1684,21 +1684,25 @@ describe.skipIf(process.platform === 'win32')('selected configured-URL runtime',
     const err = vi.spyOn(console, 'error').mockImplementation((line: string) => void stderr.push(String(line)));
     try {
       await runCli(webCommand, [], { version: '0.0.0' });
-      expect(stdout.join('\n')).toContain('iOS simulators only; web pages use stim agent-device --platform web');
+      expect(stdout.join('\n')).toContain(
+        'iOS and Android devices only; web pages use stim agent-device --platform web',
+      );
 
       stdout.length = 0;
       stderr.length = 0;
       await runCli(webCommand, ['--json'], { version: '0.0.0' });
       expect(stdout).toHaveLength(1);
       expect(JSON.parse(stdout[0] ?? '')).toMatchObject({ platform: 'web', url, launched: true, running: true });
-      expect(stderr.join('\n')).toContain('iOS simulators only; web pages use stim agent-device --platform web');
+      expect(stderr.join('\n')).toContain(
+        'iOS and Android devices only; web pages use stim agent-device --platform web',
+      );
 
       upsertProject(root, { settings: { agentDriver: 'agent-device', web: { url } } });
       stdout.length = 0;
       stderr.length = 0;
       await runCli(webCommand, ['--json'], { version: '0.0.0' });
       expect(stdout).toHaveLength(1);
-      expect(stderr.join('\n')).not.toContain('iOS simulators only');
+      expect(stderr.join('\n')).not.toContain('iOS and Android devices only');
     } finally {
       cwd.mockRestore();
       log.mockRestore();
