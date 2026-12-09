@@ -110,6 +110,7 @@ it('classifies each environment-named setting by the process that makes its deci
     'disk.criticalDependencyMinGb',
   ];
   const cli = [
+    'agentDriver',
     'optimizations.android.casToolchain',
     'ios.appStoreConnectKeyId',
     'ios.appStoreConnectIssuerId',
