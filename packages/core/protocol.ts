@@ -438,7 +438,7 @@ type SlotName = string;
 
 /**
  * @pattern ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$
- * @stimNotEnum __proto__,constructor,prototype
+ * @stimNotEnum RESERVED_SLOT_NAMES
  */
 type SafeSlotName = string;
 

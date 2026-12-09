@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGenerator } from 'ts-json-schema-generator';
@@ -34,6 +34,13 @@ const PATTERN_CONSTANTS = {
 
 const ENUM_CONSTANTS = {
   RESERVED_SHARE_SLUGS: [...RESERVED_SHARE_SLUGS],
+  RESERVED_SLOT_NAMES: ['__proto__', 'constructor', 'prototype'],
+};
+
+const HOSTED_SESSION_DEVICE_REF = {
+  ios: '#/$defs/HostedIosDevice',
+  android: '#/$defs/HostedAndroidDevice',
+  macos: '#/$defs/HostedMacosDevice',
 };
 
 const NUMBER_CONSTANTS = {
@@ -119,13 +126,7 @@ function transform(node) {
       continue;
     }
     if (key === 'stimNotEnum') {
-      const values = Object.hasOwn(ENUM_CONSTANTS, value)
-        ? ENUM_CONSTANTS[value]
-        : String(value)
-            .split(',')
-            .map((entry) => entry.trim())
-            .filter(Boolean);
-      out.not = { enum: values };
+      out.not = { enum: lookup(ENUM_CONSTANTS, value, key) };
       continue;
     }
     if (key === 'stimNotPattern') {
@@ -201,42 +202,69 @@ export function generateProtocolSchema() {
     transformed.HostedDeviceOffer.not = { properties: { choice: { type: 'null' }, declined: { type: 'null' } } };
   }
 
+  // Desktop only asks for build and device-host approval; the phone validators keep the open SetupCapability type.
+  const asking = transformed.DesktopSetupProgressEvent?.properties?.asking;
+  if (asking) transformed.DesktopSetupProgressEvent.properties.asking = { enum: ['build', 'device-host', null] };
+
+  // HostedDeviceSession shares HostedDeviceSessionFields across platforms; narrow device and appSlot per platform.
+  if (!Array.isArray(transformed.HostedDeviceSession?.anyOf)) {
+    throw new Error('Expected HostedDeviceSession to generate an anyOf union per platform.');
+  }
+  const seenPlatforms = new Set();
+  for (const branch of transformed.HostedDeviceSession.anyOf) {
+    const platform = branch?.properties?.platform?.const;
+    if (typeof platform !== 'string' || !Object.hasOwn(HOSTED_SESSION_DEVICE_REF, platform)) {
+      throw new Error(`Unexpected HostedDeviceSession branch platform: ${String(platform)}`);
+    }
+    seenPlatforms.add(platform);
+    branch.properties.device = {
+      anyOf: [{ $ref: HOSTED_SESSION_DEVICE_REF[platform] }, { type: 'null' }],
+    };
+    if (platform === 'macos') {
+      branch.required = [...new Set([...(branch.required ?? []), 'appSlot'])].toSorted();
+    } else {
+      delete branch.properties.appSlot;
+    }
+  }
+  for (const platform of Object.keys(HOSTED_SESSION_DEVICE_REF)) {
+    if (!seenPlatforms.has(platform)) {
+      throw new Error(`Missing HostedDeviceSession branch for platform: ${platform}`);
+    }
+  }
+
   // HostedAgentLease stays a flat interface in the frozen public API; the protocol enforces the per-backend deviceKey pattern.
   if (transformed.HostedAgentLease?.properties) {
-    const { tenant, runId, clientId } = transformed.HostedAgentLease.properties;
-    const base = { tenant, runId, clientId };
-    const baseRequired = ['clientId', 'deviceKey', 'runId', 'tenant'];
+    const { backend: _backend, deviceKey, ...otherProperties } = transformed.HostedAgentLease.properties;
+    const baseRequired = (transformed.HostedAgentLease.required ?? []).filter((field) => field !== 'backend');
+    const branch = (properties, extraRequired = []) => ({
+      type: 'object',
+      additionalProperties: false,
+      properties: { ...otherProperties, ...properties },
+      required: [...new Set([...baseRequired, ...extraRequired])].toSorted(),
+    });
     transformed.HostedAgentLease = {
       anyOf: [
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
+        branch(
+          {
             backend: { type: 'string', const: 'ios-instance' },
-            deviceKey: { type: 'string', pattern: '^ios:mobile:[a-fA-F0-9-]{36}$' },
-            ...base,
+            deviceKey: { ...deviceKey, type: 'string', pattern: '^ios:mobile:[a-fA-F0-9-]{36}$' },
           },
-          required: ['backend', ...baseRequired],
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
+          ['backend'],
+        ),
+        branch(
+          {
             backend: { type: 'string', const: 'android-instance' },
-            deviceKey: { type: 'string', pattern: '^android:mobile:emulator-[0-9]+$' },
-            ...base,
+            deviceKey: { ...deviceKey, type: 'string', pattern: '^android:mobile:emulator-[0-9]+$' },
           },
-          required: ['backend', ...baseRequired],
-        },
-        {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            deviceKey: { type: 'string', pattern: '^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$' },
-            ...base,
+          ['backend'],
+        ),
+        branch({
+          deviceKey: {
+            ...deviceKey,
+            type: 'string',
+            pattern: '^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$',
           },
-          required: baseRequired,
-        },
+        }),
       ],
       ...(transformed.HostedAgentLease.description ? { description: transformed.HostedAgentLease.description } : {}),
     };
@@ -272,4 +300,13 @@ function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+function isMain() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) main();

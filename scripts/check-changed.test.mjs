@@ -63,3 +63,8 @@ test('a changed live demo test uses the live test config', () => {
   expect(commands).toContain('node scripts/ratchet.mjs apps/demo-server');
   expect(commands).toContain('pnpm --filter stim-demo-server run test:live');
 });
+
+test('a protocol schema generator or tsconfig change schedules protocol:check', () => {
+  expect(plan(['scripts/generate-protocol-schema.mjs'])).toContain('pnpm run protocol:check');
+  expect(plan(['scripts/protocol-tsconfig.json'])).toContain('pnpm run protocol:check');
+});

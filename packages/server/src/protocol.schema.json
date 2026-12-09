@@ -14201,7 +14201,7 @@
             "device": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/HostedDevice"
+                  "$ref": "#/$defs/HostedIosDevice"
                 },
                 {
                   "type": "null"
@@ -14213,11 +14213,6 @@
               "minimum": 5554,
               "maximum": 5584,
               "multipleOf": 2
-            },
-            "appSlot": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 64
             },
             "createdAt": {
               "type": "string"
@@ -14340,7 +14335,7 @@
             "device": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/HostedDevice"
+                  "$ref": "#/$defs/HostedAndroidDevice"
                 },
                 {
                   "type": "null"
@@ -14352,11 +14347,6 @@
               "minimum": 5554,
               "maximum": 5584,
               "multipleOf": 2
-            },
-            "appSlot": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 64
             },
             "createdAt": {
               "type": "string"
@@ -14479,7 +14469,7 @@
             "device": {
               "anyOf": [
                 {
-                  "$ref": "#/$defs/HostedDevice"
+                  "$ref": "#/$defs/HostedMacosDevice"
                 },
                 {
                   "type": "null"
@@ -14581,6 +14571,7 @@
             }
           },
           "required": [
+            "appSlot",
             "attempt",
             "client",
             "createdAt",
@@ -14786,6 +14777,18 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
+            "clientId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
             "backend": {
               "type": "string",
               "const": "ios-instance"
@@ -14793,18 +14796,6 @@
             "deviceKey": {
               "type": "string",
               "pattern": "^ios:mobile:[a-fA-F0-9-]{36}$"
-            },
-            "tenant": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "runId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "clientId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
             }
           },
           "required": [
@@ -14819,6 +14810,18 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "tenant": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
+            "clientId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
             "backend": {
               "type": "string",
               "const": "android-instance"
@@ -14826,18 +14829,6 @@
             "deviceKey": {
               "type": "string",
               "pattern": "^android:mobile:emulator-[0-9]+$"
-            },
-            "tenant": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "runId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
-            },
-            "clientId": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9._-]{1,128}$"
             }
           },
           "required": [
@@ -14852,10 +14843,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "deviceKey": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$"
-            },
             "tenant": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._-]{1,128}$"
@@ -14867,6 +14854,10 @@
             "clientId": {
               "type": "string",
               "pattern": "^[A-Za-z0-9._-]{1,128}$"
+            },
+            "deviceKey": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)+@[1-9][0-9]{0,9}$"
             }
           },
           "required": [
@@ -15962,13 +15953,10 @@
           "$ref": "#/$defs/SetupJournal"
         },
         "asking": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SetupCapability"
-            },
-            {
-              "type": "null"
-            }
+          "enum": [
+            "build",
+            "device-host",
+            null
           ]
         }
       },
