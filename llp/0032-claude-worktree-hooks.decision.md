@@ -135,8 +135,25 @@ worktree and its branch. Agents that ran `stim worktree remove` themselves
 then saw `ExitWorktree` refuse, unable to verify the worktree, and fell back to
 `action: "keep"`. The text keeps `stim worktree remove`
 for an agent whose `ExitWorktree` cannot exit the worktree, such as a subagent
-or a later session.
+or a later session, and for a folder that is already gone.
 Every other worktree keeps the `stim worktree remove` text.
+
+## The guide removes a worktree before its merge
+
+An agent that merges its own pull request first runs `stim stop` and removes
+the worktree: `stim worktree remove` from its root, or `ExitWorktree` with
+`"remove"` in a hook-made worktree. It then runs `gh pr merge <number>` from
+the source checkout, never with `--delete-branch`. Reason: since gh 2.99.0,
+`gh pr merge --delete-branch` removes a clean linked worktree that has the pull
+request branch checked out before it deletes the branch (cli/cli#14007), so the
+folder goes with no Stim involvement and its devices and workspace record stay
+behind. GitHub's "Automatically delete head branches" setting already deletes
+the remote branch on merge, so the flag adds nothing there. When the folder is
+already gone, the guide sends the agent to `stim worktree remove <path>` from
+the source checkout, which reclaims a deleted folder since #7176. `stim stop`
+gets no path argument for this case.
+
+Maintainer decision: "Yes for both", 2026-12-09, choosing: before merging, run `stim stop && stim worktree remove`; do not pass `--delete-branch` to `gh pr merge`; if the folder is already gone, run `stim worktree remove <old path>` from the source checkout; no new `stim stop <path>` flag. (#7187)
 
 ## macOS and Linux only
 

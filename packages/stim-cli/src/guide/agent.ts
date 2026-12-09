@@ -1,6 +1,7 @@
 import type { GuideContext } from './types.ts';
 
 // @ref LLP 0032#the-guide-sends-a-hook-worktree-to-exitworktree -- one ExitWorktree call, no stim worktree remove first
+// @ref LLP 0032#the-guide-removes-a-worktree-before-its-merge -- remove before gh pr merge, never --delete-branch
 function cleanUpWorktree({ claudeHookWorktree }: GuideContext = {}): string {
   if (claudeHookWorktree)
     return `Claude Code made this worktree with Stim's hook. You must leave it with
@@ -8,18 +9,24 @@ ExitWorktree, action "remove" and discard_changes: true once its work is
 merged or abandoned. The hook then runs stim worktree remove, which keeps
 unsaved work: first commit and push it, or discard only work you were told
 to drop, new files too; otherwise leave with "keep" and report the files.
-Do not run stim worktree remove first. Before the merge, run stim stop,
-leave with "keep" and end your report with the worktree path and stim
-worktree remove <path>. Where ExitWorktree cannot exit, as in a subagent,
-run that from the worktree root.`;
+Do not run stim worktree remove first. To merge it yourself, run stim stop
+and leave with "remove" first, then gh pr merge <number> from the source
+checkout, never with --delete-branch: that deletes the folder without Stim.
+If someone else merges, run stim stop, leave with "keep" and end your report
+with the worktree path and stim worktree remove <path>. Where ExitWorktree
+cannot exit, as in a subagent, run that from the worktree root. If the folder
+is already gone, run stim worktree remove <path> from the source checkout.`;
   return `You must remove each linked worktree you created: run stim worktree remove from
 its root once the work is merged or abandoned. It releases the simulator, Metro
 and slots; leftover worktrees fill the disk. If you finish before the pull
 request merges, end your final report with the worktree path and that command so
-whoever merges can run it. Stim's cleanup is the safety net, not the plan.
+whoever merges can run it. To merge it yourself, run stim stop && stim worktree
+remove first, then gh pr merge <number> from the source checkout, never with
+--delete-branch: that deletes the folder without Stim. Stim's cleanup is the
+safety net, not the plan.
 A harness may lock a worktree it made while its session works there; follow the
-remedy remove prints. If the harness removed the folder itself, still run
-stim worktree remove <path> to reclaim its simulator, port and record.`;
+remedy remove prints. If a harness or gh removed the folder, run stim worktree
+remove <path> from the source checkout to reclaim its simulator, port and record.`;
 }
 
 export default {
