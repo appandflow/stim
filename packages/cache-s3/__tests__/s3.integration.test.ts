@@ -613,6 +613,15 @@ test('builds resolve falls back to legacy uncompressed tar, prefers .tgz, and su
     $metadata: { httpStatusCode: 500 },
   });
   expect(requestedKeys).not.toContain(legacyKey);
+
+  failStatusByKey.set(tgzKey, 403);
+  const afterForbidden = await builds.resolve({ ...context, destinationDir: await destination('forbidden-out') });
+  assert(afterForbidden);
+  expect(requestedKeys).toContain(legacyKey);
+  objects.delete(legacyKey);
+  await expect(builds.resolve({ ...context, destinationDir: await destination('denied-out') })).rejects.toMatchObject({
+    $metadata: { httpStatusCode: 403 },
+  });
 });
 
 test('corrupt gzip and SHA-256 mismatch fail build resolve without leaving a staging directory', async () => {

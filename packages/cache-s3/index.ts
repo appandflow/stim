@@ -272,9 +272,17 @@ export function createCacheProvider({
     builds: {
       async resolve({ platform, key, destinationDir, signal }) {
         return scratch(async (dir) => {
-          const archive =
-            (await files.resolve({ key: `builds/${platform}/${key}.tgz`, destinationDir: dir, signal })) ??
-            (await files.resolve({ key: `builds/${platform}/${key}`, destinationDir: dir, signal }));
+          const legacy = () => files.resolve({ key: `builds/${platform}/${key}`, destinationDir: dir, signal });
+          let archive: string | null;
+          try {
+            archive =
+              (await files.resolve({ key: `builds/${platform}/${key}.tgz`, destinationDir: dir, signal })) ??
+              (await legacy());
+          } catch (error) {
+            if (status(error) !== 403) throw error;
+            archive = await legacy();
+            if (!archive) throw error;
+          }
           if (!archive) return null;
           const staging = await mkdtemp(join(destinationDir, 's3-'));
           try {
