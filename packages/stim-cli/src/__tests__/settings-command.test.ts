@@ -838,3 +838,40 @@ test.each([
   const warnings = note.filter((line) => line.startsWith('Warning:'));
   expect(warnings).toEqual(expected);
 });
+
+test('agentDriver defaults to auto, prefers project over machine, honors STIM_AGENT_DRIVER, and refuses invalid choices', async () => {
+  expect(JSON.parse((await settings(['get', 'agentDriver', '--json'])).out[0] ?? '')).toMatchObject({
+    key: 'agentDriver',
+    value: 'auto',
+    origin: 'default',
+  });
+
+  expect((await settings(['set', 'agentDriver', 'argent', '--scope', 'machine'])).exitCode).toBe(0);
+  expect(JSON.parse((await settings(['get', 'agentDriver', '--json'])).out[0] ?? '')).toMatchObject({
+    value: 'argent',
+    origin: 'machine',
+  });
+
+  expect((await settings(['set', 'agentDriver', 'agent-device', '--scope', 'workspace'])).exitCode).toBe(0);
+  expect(JSON.parse((await settings(['get', 'agentDriver', '--json'])).out[0] ?? '')).toMatchObject({
+    value: 'agent-device',
+    origin: 'workspace',
+    layers: { workspace: 'agent-device', machine: 'argent' },
+  });
+
+  expect(
+    JSON.parse((await settings(['get', 'agentDriver', '--json'], { STIM_AGENT_DRIVER: 'argent' })).out[0] ?? ''),
+  ).toMatchObject({
+    value: 'argent',
+    origin: 'env',
+    env: { name: 'STIM_AGENT_DRIVER', value: 'argent' },
+  });
+
+  const badSet = await settings(['set', 'agentDriver', 'maestro', '--scope', 'workspace', '--json']);
+  expect(badSet.exitCode).toBe(1);
+  expect(JSON.parse(badSet.out[0] ?? '')).toMatchObject({ code: 'STIM_BAD_ARG' });
+
+  const badEnv = await settings(['get', 'agentDriver', '--json'], { STIM_AGENT_DRIVER: 'maestro' });
+  expect(badEnv.exitCode).toBe(1);
+  expect(JSON.parse(badEnv.out[0] ?? '')).toMatchObject({ code: 'STIM_BAD_ARG' });
+});

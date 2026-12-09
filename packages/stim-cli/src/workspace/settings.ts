@@ -102,6 +102,7 @@ const SETTINGS_GUIDE_SECTIONS: Record<string, string> = {
   'android.offloadInputs': 'android-build',
   'android.keystore': 'android-build',
   'android.keystorePassword': 'android-build',
+  agentDriver: 'project',
   androidEmulatorApp: 'viewers',
   iosSimulatorApp: 'viewers',
   archive: 'storage',

@@ -658,6 +658,7 @@ interface FinishIosRunArgs {
   releaseLease: () => void | Promise<void>;
   recordRun: ReportIosResultArgs['recordRun'];
   devServer: ReportIosResultArgs['devServer'];
+  agentDriver?: ReportIosResultArgs['agentDriver'];
   enterPhase: (phase: BuildPhase) => void;
   enterActivity: BuildProgress['activity'];
 }
@@ -1057,6 +1058,7 @@ export async function finishIosRun({
   releaseLease,
   recordRun,
   devServer,
+  agentDriver,
   enterPhase,
   enterActivity,
 }: FinishIosRunArgs): Promise<IosRunCompletion | null> {
@@ -1520,6 +1522,7 @@ export async function finishIosRun({
     devicePlacement,
     root,
     agentDevicePlacement: { physical, adapter: remoteDevice, device },
+    agentDriver,
     slot,
     json,
     release,

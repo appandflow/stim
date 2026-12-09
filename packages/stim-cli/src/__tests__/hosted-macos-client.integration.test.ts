@@ -822,6 +822,28 @@ chmodSync(join(app, 'Contents', 'MacOS', 'Game'), 0o755);
     expect(lines[0]).not.toContain(GRANT_TOKEN);
   });
 
+  test('hosted macOS output stays untouched when agentDriver resolves to argent', async () => {
+    host.grant = GRANT;
+    vi.stubEnv('STIM_AGENT_DRIVER', 'argent');
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => void stdout.push(String(line)));
+    const err = vi.spyOn(console, 'error').mockImplementation((line: string) => void stderr.push(String(line)));
+    const cwd = process.cwd();
+    process.chdir(root);
+    try {
+      await runCli(macosCommand, ['--remote', 'mini', '--json'], { version: '0.0.0' });
+    } finally {
+      process.chdir(cwd);
+      log.mockRestore();
+      err.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    expect(stdout).toHaveLength(1);
+    expect(JSON.parse(stdout[0] ?? '').host).toMatchObject({ machine: 'mini', agent: { driver: 'agent-device' } });
+    expect(stderr.join('\n')).not.toContain('iOS simulators only');
+  });
+
   test.each([
     [
       'an unlisted machine',

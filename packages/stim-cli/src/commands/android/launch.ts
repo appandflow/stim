@@ -689,6 +689,7 @@ interface FinishAndroidRunArgs {
   emit: (line: string) => void;
   recordRun: ReportAndroidResultArgs['recordRun'];
   devServer: ReportAndroidResultArgs['devServer'];
+  agentDriver?: ReportAndroidResultArgs['agentDriver'];
   enterPhase: (phase: BuildPhase) => void;
   enterActivity: BuildProgress['activity'];
   rebootDevice: () => Promise<AndroidBootLike>;
@@ -938,6 +939,7 @@ export async function finishAndroidRun({
   emit,
   recordRun,
   devServer,
+  agentDriver,
   enterPhase,
   enterActivity,
   rebootDevice,
@@ -1348,6 +1350,7 @@ export async function finishAndroidRun({
   const facts = reportAndroidResult({
     root,
     agentDevicePlacement: { physical, adapter: remoteDevice, device },
+    agentDriver,
     slot,
     json,
     useBuildCache,

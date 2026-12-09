@@ -5,7 +5,7 @@ import type { MaintenanceStatus } from './maintenance.ts';
 import type { DaemonStatus } from './daemon.ts';
 import type { ArchivedWorkspace, ArchivedUsage } from './archive.ts';
 import type { MacosAppState } from './macos.ts';
-import type { TunnelMode, WebViewport } from './settings-registry.ts';
+import type { AgentDriverChoice, LocalAgentDriverId, TunnelMode, WebViewport } from './settings-registry.ts';
 import type {
   DeviceIdleShutdownRecord,
   DormantStageRecord,
@@ -752,6 +752,8 @@ export interface EnvironmentState {
   agentDevice?: { stateDir: string; installed?: boolean };
   /** `installed` is whether the argent executable is on the PATH of the process that ran status; an Argent the project runs through npx or its node_modules is not. */
   argent?: { installed: boolean };
+  /** `setting` is this workspace's agentDriver and `resolved` the local driver its launch output names; auto is argent when Argent is installed and agent-device is not. */
+  agentDriver?: { setting: AgentDriverChoice; resolved: LocalAgentDriverId };
   /** The verified canonical Git checkout root, including primary checkouts; null outside Git or when unreadable. This does not imply removable worktree ownership. */
   checkout?: string | null;
   worktree?: WorktreeFacts | null;

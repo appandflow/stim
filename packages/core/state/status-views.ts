@@ -20,11 +20,11 @@ type SummaryPlatforms<K extends 'lastBuilds' | 'builds', V> = Partial<
  * shown workspace reads. A build drops its fingerprint, miss reason and every diagnostic but the first one with a file
  * and a line. Each platform's history keeps its newest build and, while that one failed, every failure right before
  * it, which is what a failure streak counts. `logs` keeps only its error count, a pull request drops its review
- * decision and lookup time, a macOS app its launch arguments, `argent` is dropped, and `agentDevice` stays only on a tutorial workspace.
+ * decision and lookup time, a macOS app its launch arguments, `argent` and `agentDriver` are dropped, and `agentDevice` stays only on a tutorial workspace.
  */
 export type WorkspaceSummary = Omit<
   EnvironmentState,
-  'logs' | 'builds' | 'lastBuilds' | 'macos' | 'agentDevice' | 'argent' | 'worktree'
+  'logs' | 'builds' | 'lastBuilds' | 'macos' | 'agentDevice' | 'argent' | 'agentDriver' | 'worktree'
 > & {
   logs?: { errorsSinceMarker: number } | null;
   lastBuilds?: SummaryPlatforms<'lastBuilds', SummaryBuild>;
@@ -101,7 +101,17 @@ function summaryWorktree({ pullRequest, ...worktree }: WorktreeFacts): NonNullab
 
 /** The summary of one environment of a status payload. */
 export function workspaceSummary(environment: StatusPayload['environments'][number]): WorkspaceSummary {
-  const { logs, builds, lastBuilds, macos, agentDevice, argent: _argent, worktree, ...rest } = environment;
+  const {
+    logs,
+    builds,
+    lastBuilds,
+    macos,
+    agentDevice,
+    argent: _argent,
+    agentDriver: _agentDriver,
+    worktree,
+    ...rest
+  } = environment;
   const summary: WorkspaceSummary = rest;
   if (worktree !== undefined) summary.worktree = worktree && summaryWorktree(worktree);
   if (logs !== undefined) summary.logs = logs && { errorsSinceMarker: logs.errorsSinceMarker };

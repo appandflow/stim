@@ -221,6 +221,13 @@ stim settings set recording.enabled false --scope machine
   Do not quit it to free memory.
 - `androidEmulatorApp`: `stim-desktop` (the default with Stim Desktop
   installed) or `emulator`.
+- `agentDriver` (default `auto`, overridden by `STIM_AGENT_DRIVER`): selects
+  which local UI automation tool Stim's launch output points a coding agent to
+  (`auto`, `agent-device`, or `argent`). `auto` resolves to `argent` when
+  Argent is installed on `PATH` or in the project and `agent-device` is not,
+  and to `agent-device` otherwise. Project and machine scopes; `stim status --json`
+  reports `{ setting, resolved }` on each environment. Hosted devices keep the
+  host's advertised driver, and EAS sessions keep their own agent command.
 
 ### Engine updates
 

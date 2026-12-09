@@ -150,6 +150,12 @@ export const IOS_SIMULATOR_APPS = ['xcode', 'siniulator', 'stim-desktop', 'none'
 
 export const ANDROID_EMULATOR_APPS = ['emulator', 'stim-desktop'] as const;
 
+export const AGENT_DRIVER_CHOICES = ['auto', 'agent-device', 'argent'] as const;
+
+export type AgentDriverChoice = (typeof AGENT_DRIVER_CHOICES)[number];
+
+export type LocalAgentDriverId = Exclude<AgentDriverChoice, 'auto'>;
+
 // compat C5 permanent
 export interface RemovedSetting {
   key?: string;
@@ -764,6 +770,15 @@ export const SETTINGS: readonly SettingDefinition[] = [
     desktopDefault: 'stim-desktop',
     description:
       'App that displays an owned Android emulator Stim boots on macOS; stim-desktop by default when Stim Desktop is installed',
+  },
+  {
+    key: 'agentDriver',
+    type: { kind: 'choice', choices: AGENT_DRIVER_CHOICES },
+    scopes: EVERY,
+    default: 'auto',
+    env: 'STIM_AGENT_DRIVER',
+    description:
+      "Tool Stim's launch output points a coding agent to for this machine's own devices: agent-device, argent, or auto, which is argent when Argent is installed and agent-device is not, else agent-device",
   },
   {
     key: 'concurrency.maxBuilds',

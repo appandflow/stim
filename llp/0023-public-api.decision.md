@@ -95,6 +95,23 @@ in their own modules, which only `stim doctor` and `stim logs` load.
 Maintainer decision: "I actually like that it is if its the case" / "Yes lets do that and start on local refactor too", 2026-12-09
 ([#7231](https://github.com/appandflow/stim/issues/7231)).
 
+The `agentDriver` setting (project and machine scopes, overridden by
+`STIM_AGENT_DRIVER`) chooses which local driver Stim's launch output names for
+this machine's owned devices: `auto` (the default), `agent-device`, or
+`argent`. `auto` resolves to `argent` when Argent is installed on `PATH` or in
+the project (`node_modules/.bin/argent` or `@swmansion/argent`) and
+`agent-device` is not available via `resolveAgentDevice`, and to `agent-device`
+otherwise (including when both or neither are installed). `stim status --json`
+exposes `{ setting, resolved }` on each environment as `agentDriver`. Launch
+hints keep hosted `host.agent.command` and EAS Simulator output unchanged; for
+local owned iOS simulators when `argent` is resolved, they point the agent to
+pass `udid` on every Argent call and read `stim guide agent device`, while
+local Android emulators, macOS apps and verified web pages keep their
+`agent-device` guidance with an `argent` note stating that Argent applies only
+to local iOS simulators.
+Maintainer decision: "auto can be default", 2026-12-09
+([#7232](https://github.com/appandflow/stim/issues/7232)).
+
 The `project` kind is experimental as well, and it is the one experimental kind
 that loads from outside the package. A project plugin is a directory whose
 `package.json` declares `stimPlugin.kinds.project` and a `stimPlugin.project`
