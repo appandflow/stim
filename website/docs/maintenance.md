@@ -92,7 +92,9 @@ saved mark and a measured private size above `disk.criticalDependencyMinGb`
 (1 GiB). It takes the largest first in each tier and stops once no volume is
 critical. High pressure never runs this rung, and it never takes the main
 checkout's dependencies. Freed bytes reflect the volume's gain. Clones of the
-main checkout stay when their private size is at or below the cutoff.
+main checkout stay when their private size is at or below the cutoff. Setting
+`idle.dormantDays` to `0` turns off rung 10 entirely (both tiers, including
+`stim gc --pressure critical`).
 
 **Never touched:**
 

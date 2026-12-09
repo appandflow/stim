@@ -708,6 +708,8 @@ After updating Stim Host, unregister and register the helper again.`,
     Kept: main checkout, in use, idle under 2 minutes, no safe saved mark,
     or no measured private size above disk.criticalDependencyMinGb (1 GiB).
     A dry run counts only private bytes; deletion records the volume's gain.
+    Setting idle.dormantDays to 0 turns off rung 10 entirely (both tiers,
+    including stim gc --pressure critical).
 
   At idle.dormantDays the dormant reduction and stage are the same work: a workspace
   with no activity for idle.dormantDays is reduced to its minimal size, by

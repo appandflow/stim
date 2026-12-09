@@ -3772,7 +3772,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     const idleLarge = tree('idle-large', 4 * GIB, 'node_modules', 4 * GIB, 5 * MINUTE_MS);
     await mark();
 
+    const collect = vi.spyOn(artifactPasses, 'collectArtifactsAsync');
     const dry = await run('critical', { act: false, force: { level: 'critical', why: 'explicit gc' } });
+    expect(collect).toHaveBeenCalledTimes(1);
     expect(dry.actions).toEqual([
       expect.objectContaining({ rung: 10, target: dormantLarge, outcome: 'would', bytes: 3 * GIB }),
       expect.objectContaining({ rung: 10, target: dormantSmall, outcome: 'would', bytes: 2 * GIB }),
@@ -3781,7 +3783,9 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     ]);
 
     log.mockClear();
+    collect.mockClear();
     const { actions } = await run('critical');
+    expect(collect).toHaveBeenCalledTimes(1);
     expect(actions).toEqual([
       expect.objectContaining({
         rung: 10,
@@ -3836,6 +3840,41 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     expect(existsSync(idle)).toBe(true);
   });
 
+  test('when the claim recheck keeps a dormant tree, it is not retried and an idle tree is still taken', async () => {
+    const dormant = tree('dormant', 3 * GIB, 'node_modules', 3 * GIB, 2 * DAY_MS);
+    const dormantRoot = join(projects, 'dormant');
+    const idle = tree('idle', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
+    await mark();
+    const device = statSync(projects).dev;
+    const real = diskBudget.readVolumeSpaceAsync;
+    const clear = vi.spyOn(artifactPasses, 'clearArtifact');
+    let liveClaims = 0;
+    vi.spyOn(diskBudget, 'readVolumeSpaceAsync').mockImplementation(async (paths, signal) => {
+      if (paths[0] === dormant) {
+        liveClaims = readClaimSet(workspaceNativeRunClaim(dormantRoot)).live.length;
+        recordWorkspaceUse(dormantRoot, new Date(Date.now() - 5 * MINUTE_MS));
+        return [{ volume: '/', device, freeMb: 1024 }];
+      }
+      return real(paths, signal);
+    });
+
+    const { actions } = await run('critical');
+
+    expect(liveClaims).toBe(1);
+    expect(actions).toEqual([
+      expect.objectContaining({
+        rung: 10,
+        target: dormant,
+        outcome: 'kept',
+        detail: expect.stringMatching(/is no longer idle/),
+      }),
+      expect.objectContaining({ rung: 10, target: idle, outcome: 'done' }),
+    ]);
+    expect(clear.mock.calls.filter(([action]) => action.target === dormant)).toHaveLength(1);
+    expect(existsSync(dormant)).toBe(true);
+    expect(existsSync(idle)).toBe(false);
+  });
+
   test('keeps idle worktrees that are in use, under the pressure idle threshold, or the main checkout', async () => {
     const idleOk = tree('idle-ok', 2 * GIB, 'node_modules', 2 * GIB, 5 * MINUTE_MS);
     const tooRecent = tree('too-recent', 2 * GIB, 'node_modules', 2 * GIB, MINUTE_MS);
@@ -3879,7 +3918,7 @@ describe.skipIf(process.platform === 'win32')('critical linked-worktree dependen
     await mark();
     const config = loadConfig();
     if (!config) throw new Error('missing fixture config');
-    saveConfig({ ...config, idle: { ...(config.idle ?? {}), dormantDays: 0 } });
+    saveConfig({ ...config, idle: { dormantDays: 0 } });
 
     expect((await run('critical')).actions).toEqual([]);
     expect(existsSync(dormant)).toBe(true);

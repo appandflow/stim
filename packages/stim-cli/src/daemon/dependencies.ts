@@ -278,7 +278,7 @@ export async function planCriticalDependencies(
   minBytes: number,
   onShort: (path: string) => boolean,
   between: () => Promise<void>,
-  { idleMs = dormantMs, setting, exclude }: { idleMs?: number; setting?: string; exclude?: ReadonlySet<string> } = {},
+  { idleMs = dormantMs, setting }: { idleMs?: number; setting?: string } = {},
 ): Promise<{ take: CriticalDependency[]; problem: ReturnType<typeof normalDependencySelection>['problem'] }> {
   const { config, operation } = input;
   const protectedRoot = input.protectedRoot ?? '';
@@ -295,7 +295,7 @@ export async function planCriticalDependencies(
       discovered,
       dependencyPaths: async (worktree) =>
         ((await saved.paths(worktree)) ?? []).filter(
-          (path) => !exclude?.has(path) && onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
+          (path) => onShort(path) && (knownPrivateBytes(path) ?? 0) > minBytes,
         ),
     },
     signal,
@@ -320,8 +320,14 @@ export async function planCriticalDependencies(
   const take: CriticalDependency[] = [];
   for (const candidate of inventory.candidates) {
     const registered = candidate.keys.filter((key) => getProject(key));
-    const registeredKeys = registered.map(canonicalOrNull);
-    if (registeredKeys.some((key) => key === null || !eligible.has(key))) continue;
+    const registeredIdleMs: number[] = [];
+    for (const key of registered) {
+      const canonical = canonicalOrNull(key);
+      const ms = canonical === null ? undefined : eligible.get(canonical);
+      if (ms === undefined) break;
+      registeredIdleMs.push(ms);
+    }
+    if (registeredIdleMs.length !== registered.length) continue;
     await between();
     const privateBytes = await freshDependencyPrivateBytes(candidate.path, signal);
     if (!privateBytes || privateBytes <= minBytes || !onShort(candidate.path) || (await saved.problem(candidate)))
@@ -334,10 +340,7 @@ export async function planCriticalDependencies(
       worktreeIdleMs = verdict.idleMs;
     }
     if (await regenerableDirProblem(candidate.worktree, candidate.path, signal)) continue;
-    const candidateIdleMs = Math.min(
-      worktreeIdleMs,
-      ...registeredKeys.map((key) => (key === null ? worktreeIdleMs : (eligible.get(key) ?? worktreeIdleMs))),
-    );
+    const candidateIdleMs = Math.min(worktreeIdleMs, ...registeredIdleMs);
     take.push({ candidate, workspace: registered[0] ?? candidate.worktree, privateBytes, idleMs: candidateIdleMs });
   }
   return { take: take.toSorted((a, b) => b.privateBytes - a.privateBytes), problem: saved.problem };
