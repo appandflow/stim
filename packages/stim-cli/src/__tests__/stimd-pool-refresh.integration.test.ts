@@ -21,7 +21,7 @@ test('every pool worker is occupied during a burst', async () => {
     const until = performance.now() + 1_500;
     while (performance.now() < until) {
       const latencies = await Promise.all(Array.from({ length: threads }, probe));
-      if (Math.min(...latencies) >= 5) blocked++;
+      if (Math.min(...latencies) >= 10) blocked++;
       await new Promise((resolve) => setImmediate(resolve));
     }
   } finally {
