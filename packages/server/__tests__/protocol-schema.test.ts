@@ -3,12 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { generateNoiseKeyPair } from '@stim-cli/core/noise';
-import { isJsonObject } from '@stim-cli/core/state';
+import { statusViews } from '@stim-cli/core/phone-protocol';
+import { isJsonObject, withDerivedFacts, type StatusPayload } from '@stim-cli/core/state';
 import { METHODS, protocolJsonSchema } from '../src/protocol.ts';
 
 const generator = fileURLToPath(new URL('../../../scripts/generate-protocol-schema.mjs', import.meta.url));
 const demoServerModule = fileURLToPath(new URL('../../../apps/demo-server/src/demo.ts', import.meta.url));
 const demoFixturesModule = fileURLToPath(new URL('../../../apps/demo-server/test/load-fixtures.ts', import.meta.url));
+const mockFixturesModule = fileURLToPath(new URL('../../../apps/mobile/mock-server/fixtures.mjs', import.meta.url));
+const mockFakeModule = fileURLToPath(new URL('../../../apps/mobile/mock-server/fake.mjs', import.meta.url));
+const mockPayloadsModule = fileURLToPath(new URL('../../../apps/mobile/mock-server/payloads.mjs', import.meta.url));
 
 test('the checked-in generated protocol schema matches the core types', () => {
   expect(() => execFileSync(process.execPath, [generator, '--check'], { encoding: 'utf8' })).not.toThrow();
@@ -125,7 +129,143 @@ test('desktop-setup-progress limits asking to build, device-host or null', () =>
   for (const asking of ['test', 'settings']) expect(validate(event(asking))).toBe(false);
 });
 
-test('demo-server initial workspaces snapshot matches ServerEvent in the generated schema', async () => {
+test('machine.details reply with a configured build machine matches MachineDetails and ServerResponse', () => {
+  const validator = new Ajv2020({ strict: false });
+  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const validateDetails = validator.getSchema('protocol#/$defs/MachineDetails');
+  const validateResponse = validator.getSchema('protocol#/$defs/ServerResponse');
+  assert(validateDetails && validateResponse, 'expected MachineDetails and ServerResponse validators');
+
+  const details = {
+    gc: { volumes: [] },
+    stats: { builds: 4 },
+    buildMachines: [
+      {
+        machine: 'studio-mac:7443',
+        state: 'approved',
+        priority: 1,
+        diagnosis: {
+          layer: 'server',
+          code: 'connect-failed',
+          title: 'Not answering',
+          message: 'Timed out once.',
+          remedy: 'Run stim service status.',
+        },
+        dnsName: 'studio-mac.tail0000.ts.net',
+        fingerprint: 'aa:bb:cc:dd',
+        deviceId: 'fff01a8e',
+        requestedAt: '2026-09-24T23:34:58.162Z',
+        tailnet: {
+          name: 'example.com',
+          suffix: 'tail0000.ts.net',
+          id: 'T123456',
+        },
+        expiresAt: '2026-09-25T00:34:58.162Z',
+        host: {
+          name: 'Stim Host',
+          screenRecording: true,
+          accessibility: true,
+        },
+        offloadable: false,
+        reasons: ['no Xcode there', 'no iOS-26-0 simulator runtime there; this follows from the Xcode problem'],
+        problems: [
+          {
+            code: 'xcode',
+            reason: 'no Xcode there',
+            commands: ['sudo xcode-select -s /Applications/Xcode.app/Contents/Developer'],
+            lead: 'select Xcode',
+          },
+          {
+            code: 'runtime',
+            reason: 'no iOS-26-0 simulator runtime there; this follows from the Xcode problem',
+            followsFrom: 'xcode',
+          },
+        ],
+        notes: [
+          {
+            code: 'ndk',
+            reason: 'NDK 27.1.12297006 is not installed there; Gradle downloads it on the first build',
+            commands: ['sdkmanager "ndk;27.1.12297006"'],
+            lead: 'install the package now so the first build does not download it',
+          },
+        ],
+        capacity: {
+          running: 0,
+          max: 2,
+          diskFreeBytes: 812_000_000_000,
+          minDiskFreeBytes: 10_737_418_240,
+          cpus: 10,
+          loadPerCore: 0.4,
+          builds: 0,
+          maxBuilds: 2,
+          maxLoadPerCore: 2,
+          memoryUsedBytes: 9_663_676_416,
+          memoryTotalBytes: 17_179_869_184,
+          declined: null,
+        },
+      },
+    ],
+    buildMachinesAt: '2026-09-25T04:00:00.000Z',
+    buildMachinesPending: false,
+    buildClients: [
+      {
+        id: 'laptop-1',
+        name: 'Laptop',
+        builds: 3,
+        failed: 1,
+        buildMs: 42_000,
+        today: { builds: 2, failed: 0, buildMs: 28_000 },
+        lastAt: '2026-09-25T03:55:00.000Z',
+      },
+    ],
+    measuredAt: '2026-09-25T04:00:00.000Z',
+  };
+
+  expect(validateDetails(details)).toBe(true);
+  expect(validateResponse({ id: 1, result: details })).toBe(true);
+});
+
+test('build.offer reply with worker bundler matches BuildOfferResult and ServerResponse', () => {
+  const validator = new Ajv2020({ strict: false });
+  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const validateOffer = validator.getSchema('protocol#/$defs/BuildOfferResult');
+  const validateResponse = validator.getSchema('protocol#/$defs/ServerResponse');
+  assert(validateOffer && validateResponse, 'expected BuildOfferResult and ServerResponse validators');
+
+  const offer = {
+    toolchain: {
+      stimBuild: 'a1b2c3d4',
+      compat: 13,
+      os: 'darwin',
+      arch: 'arm64',
+      xcode: 'Xcode 26.0 / Build version 17A321',
+      simulatorSdk: '26.0',
+      macosSdk: '26.0',
+      cocoapods: '1.16.2',
+      bundler: 'Bundler version 2.6.2',
+      runtimes: ['com.apple.CoreSimulator.SimRuntime.iOS-26-0'],
+      jdk: '17',
+      jdks: ['17'],
+      developerDir: '/Applications/Xcode.app/Contents/Developer',
+      androidSdk: { ndk: ['27.1.12297006'], buildTools: ['35.0.0'], platforms: ['android-35'] },
+      androidLicenses: true,
+      androidHome: '/Users/dev/Library/Android/sdk',
+    },
+    capacity: {
+      running: 0,
+      max: 2,
+      diskFreeBytes: 500_000_000_000,
+      minDiskFreeBytes: 10_737_418_240,
+      declined: null,
+    },
+    warm: { checkout: true, dependencies: true, build: false, project: false },
+  };
+
+  expect(validateOffer(offer)).toBe(true);
+  expect(validateResponse({ id: 1, result: offer })).toBe(true);
+});
+
+test('demo-server initial workspaces and workspace snapshots match ServerEvent in the generated schema', async () => {
   const validate = new Ajv2020({ strict: false }).compile({ ...protocolJsonSchema(), $ref: '#/$defs/ServerEvent' });
   const demoMod: {
     DemoMachine: new (
@@ -139,8 +279,9 @@ test('demo-server initial workspaces snapshot matches ServerEvent in the generat
       ): { receive(text: string): Promise<void>; close(): void };
     };
   } = await import(demoServerModule);
-  const fixturesMod: { loadFixtures: () => unknown } = await import(demoFixturesModule);
-  const machine = new demoMod.DemoMachine(fixturesMod.loadFixtures(), 'Demo Mac', {
+  const fixturesMod: { loadFixtures: () => { status: StatusPayload } } = await import(demoFixturesModule);
+  const fixtures = fixturesMod.loadFixtures();
+  const machine = new demoMod.DemoMachine(fixtures, 'Demo Mac', {
     token: undefined,
     keyPair: generateNoiseKeyPair(),
     devices: new Map(),
@@ -157,18 +298,201 @@ test('demo-server initial workspaces snapshot matches ServerEvent in the generat
     await connection.receive(JSON.stringify({ id: 1, method: 'hello', params: {} }));
     await connection.receive(JSON.stringify({ id: 2, method: 'workspaces.subscribe', params: {} }));
     await vi.advanceTimersByTimeAsync(0);
+    let nextId = 3;
+    for (const env of fixtures.status.environments) {
+      const subId = nextId++;
+      await connection.receive(
+        JSON.stringify({ id: subId, method: 'workspace.subscribe', params: { workspace: env.path } }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      const reply = received.find((message) => isJsonObject(message) && message.id === subId);
+      assert(
+        isJsonObject(reply) && isJsonObject(reply.result) && typeof reply.result.subscription === 'string',
+        `expected subscription for ${env.path}`,
+      );
+      await connection.receive(
+        JSON.stringify({ id: nextId++, method: 'unsubscribe', params: { subscription: reply.result.subscription } }),
+      );
+    }
   } finally {
     connection.close();
   }
-  const event = received.find((message) => isJsonObject(message) && message.event === 'workspaces');
-  assert(event, 'expected an initial workspaces event from DemoMachine');
-  expect(validate(event)).toBe(true);
+  const events = received.filter((message) => isJsonObject(message) && typeof message.event === 'string');
+  const workspacesEvent = events.find((message) => isJsonObject(message) && message.event === 'workspaces');
+  const workspaceEvents = events.filter((message) => isJsonObject(message) && message.event === 'workspace');
+  assert(workspacesEvent, 'expected an initial workspaces event from DemoMachine');
+  expect(workspaceEvents).toHaveLength(fixtures.status.environments.length);
+  for (const event of events) {
+    expect(validate(event)).toBe(true);
+  }
+});
+
+test('mock-server initial workspaces and workspace snapshots match ServerEvent for every fixture set', async () => {
+  const validate = new Ajv2020({ strict: false }).compile({ ...protocolJsonSchema(), $ref: '#/$defs/ServerEvent' });
+  const fixturesMod: {
+    loadFixtures: (opts?: { slotWaits?: boolean; capacity?: boolean }) => {
+      capturedAt: string;
+      stimVersion: string;
+      home: string;
+      status: StatusPayload;
+      logs: { ts: number }[];
+      plans: Record<string, unknown>;
+      machineDetails: Record<string, unknown>;
+      frames: Record<string, unknown>;
+      archiveDetails: Record<string, unknown>;
+    };
+  } = await import(mockFixturesModule);
+  const fakeMod: {
+    createFakeHandlers: (
+      machine: Record<string, unknown>,
+      connection: {
+        send: (message: unknown) => void;
+        every: (method: string, ms: number, tick: (subscription: string) => void) => string;
+        later: (fn: () => void) => void;
+        active: (subscription: string) => boolean;
+        stop: (subscription: string) => void;
+      },
+    ) => Record<string, (params?: Record<string, unknown>) => { result?: unknown; error?: [string, string] }>;
+  } = await import(mockFakeModule);
+  const payloadsMod: { shiftTimestamps: <T>(value: T, deltaMs: number) => T } = await import(mockPayloadsModule);
+
+  const LINUX_OWNER_ROOT = /^\/home\/floco\//;
+  const fixtureSets = [
+    { name: 'default', slotWaits: false, capacity: false, linuxOwner: false },
+    { name: 'slotWaits', slotWaits: true, capacity: false, linuxOwner: false },
+    { name: 'capacity', slotWaits: false, capacity: true, linuxOwner: false },
+    { name: 'linuxOwner', slotWaits: false, capacity: false, linuxOwner: true },
+  ];
+
+  for (const variant of fixtureSets) {
+    const fixtures = fixturesMod.loadFixtures({ slotWaits: variant.slotWaits, capacity: variant.capacity });
+    const shiftMs = Date.now() - Date.parse(fixtures.capturedAt);
+    const assembleStatus = (): StatusPayload => {
+      const shifted = payloadsMod.shiftTimestamps(fixtures.status, shiftMs);
+      const payload: StatusPayload = {
+        ...shifted,
+        environments: shifted.environments.map((env) => withDerivedFacts({ ...env, recording: { enabled: true } })),
+      };
+      if (variant.linuxOwner) {
+        Object.assign(payload, { simctlAvailable: false, deviceLeases: [], archived: [] });
+      }
+      const archived = payload.archived ?? [];
+      payload.archivedUsage = {
+        count: archived.length,
+        bytes: archived.reduce((sum, archive) => sum + archive.bytes.total, 0),
+        byKind: {
+          logs: archived.reduce((sum, archive) => sum + archive.bytes.logs, 0),
+          recordings: archived.reduce((sum, archive) => sum + archive.bytes.recordings, 0),
+          agentActions: archived.reduce((sum, archive) => sum + archive.bytes.agentActions, 0),
+          record: archived.reduce((sum, archive) => sum + archive.bytes.record, 0),
+        },
+      };
+      if (!variant.linuxOwner) return payload;
+      const environments = payload.environments.filter((env) => LINUX_OWNER_ROOT.test(env.path));
+      const live = environments.filter((env) => env.live);
+      return {
+        ...payload,
+        environments,
+        unprovisionedWorktrees: payload.unprovisionedWorktrees.filter((facts) => LINUX_OWNER_ROOT.test(facts.path)),
+        capacity: {
+          ...payload.capacity,
+          liveCount: live.length,
+          committedMb: live.reduce((sum, env) => sum + env.memoryMb, 0),
+        },
+      };
+    };
+
+    const sent: unknown[] = [];
+    const deferred: Array<() => void> = [];
+    let nextSub = 1;
+    const handlers = fakeMod.createFakeHandlers(
+      {
+        kind: 'mock',
+        fixtures,
+        statusViews,
+        status: assembleStatus,
+        shiftMs,
+        logsFor: () => fixtures.logs,
+        notifications: [],
+        notificationLog: 'mock',
+        readOnly: false,
+        recordingEnabled: true,
+        busy: new Set(),
+        freeGb: () => 212,
+        historyFreeGb: 212,
+        changedFiles: () => [],
+        diffPatches: () => [],
+        hello: {
+          server: { name: 'studio', version: '0.0.0-mock', stim: fixtures.stimVersion, home: fixtures.home },
+          hostCapabilities: ['physical-ios', 'physical-android'],
+          features: [],
+          device: { id: 'abcd1234', name: 'Phone' },
+        },
+      },
+      {
+        send: (message) => sent.push(message),
+        every: () => `s${nextSub++}`,
+        later: (fn) => deferred.push(fn),
+        active: () => true,
+        stop: () => {},
+      },
+    );
+
+    const environments = assembleStatus().environments;
+    expect(environments.some((env) => env.path === '/Users/dev/Developer/hosted-ios')).toBe(!variant.linuxOwner);
+    expect(environments.some((env) => env.path === '/Users/dev/Developer/hosted-android')).toBe(!variant.linuxOwner);
+    expect(environments.some((env) => LINUX_OWNER_ROOT.test(env.path))).toBe(true);
+
+    const workspacesSubscribe = handlers['workspaces.subscribe'];
+    const workspaceSubscribe = handlers['workspace.subscribe'];
+    assert(workspacesSubscribe && workspaceSubscribe, 'expected subscribe handlers');
+    expect(workspacesSubscribe({}).result).toBeDefined();
+    for (const env of environments) {
+      expect(workspaceSubscribe({ workspace: env.path }).result).toBeDefined();
+    }
+    for (const run of deferred) run();
+
+    const workspacesEvent = sent.find((message) => isJsonObject(message) && message.event === 'workspaces');
+    const workspaceEvents = sent.filter((message) => isJsonObject(message) && message.event === 'workspace');
+    assert(workspacesEvent, `expected workspaces event for mock fixture set ${variant.name}`);
+    expect(workspaceEvents).toHaveLength(environments.length);
+    for (const event of sent) {
+      expect(validate(event), `invalid event for mock fixture set ${variant.name}`).toBe(true);
+    }
+  }
 });
 
 test('the generated overlays reject a hosted offer with neither choice nor decline', () => {
-  const validate = new Ajv2020({ strict: false }).compile({
-    ...protocolJsonSchema(),
-    $ref: '#/$defs/HostedDeviceOffer',
-  });
-  expect(validate({ choice: null, declined: null })).toBe(false);
+  const validator = new Ajv2020({ strict: false });
+  validator.addSchema(protocolJsonSchema(), 'protocol');
+  const validate = validator.getSchema('protocol#/$defs/HostedDeviceOffer');
+  assert(validate, 'expected HostedDeviceOffer validator');
+
+  const offer = {
+    platform: 'ios',
+    choice: {
+      deviceTypeId: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
+      runtimeId: 'com.apple.CoreSimulator.SimRuntime.iOS-26-0',
+      deviceType: 'iPhone 17 Pro',
+      runtime: 'iOS 26.0',
+      architecture: 'arm64',
+    },
+    declined: null,
+    resources: {
+      cpus: 10,
+      loadPerCore: 0.4,
+      memoryFreeBytes: 8 * 1024 ** 3,
+      memoryPressure: 'normal',
+      workerDiskFreeBytes: 100 * 1024 ** 3,
+    },
+    capacity: {
+      running: 0,
+      max: 2,
+      available: 2,
+    },
+  };
+
+  expect(validate(offer)).toBe(true);
+  expect(validate({ ...offer, choice: null, declined: 'at capacity' })).toBe(true);
+  expect(validate({ ...offer, choice: null, declined: null })).toBe(false);
 });

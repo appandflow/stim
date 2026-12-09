@@ -4,6 +4,7 @@
     "live": true,
     "memoryMb": 0,
     "warnings": [],
+    "issues": [],
     "slots": [
       {
         "slot": "tablet",
@@ -65,6 +66,7 @@
     "live": false,
     "memoryMb": 0,
     "warnings": [],
+    "issues": [],
     "android": {
       "name": "pixel_6 (API 30)",
       "serial": "",
@@ -99,6 +101,7 @@
     "live": true,
     "memoryMb": 0,
     "warnings": ["janics-mac-mini is unavailable."],
+    "issues": [],
     "android": {
       "name": "pixel_6 (API 30)",
       "serial": "",

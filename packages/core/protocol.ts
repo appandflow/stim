@@ -28,6 +28,7 @@ import type {
   SettingWriteResult,
   SetupCapability,
   SetupJournal,
+  TailnetIdentity,
 } from './state/index.ts';
 
 export const PROTOCOL_VERSION = 2;
@@ -1534,6 +1535,8 @@ export interface BuildToolchain {
   simulatorSdk: string | null;
   macosSdk: string | null;
   cocoapods: string | null;
+  /** Bundler version on PATH for projects whose Gemfile.lock pins CocoaPods; absent from a stim-server older than this field. */
+  bundler?: string | null;
   /** Installed iOS simulator runtime identifiers that support an iPhone simulator to build for. */
   runtimes: string[];
   /** The major version of the JDK Gradle runs on there. */
@@ -1989,10 +1992,20 @@ export interface RemoteDiagnosis {
   remedy: string;
 }
 
+export interface BuildMachineProblem {
+  code: string;
+  reason: string;
+  commands?: string[];
+  lead?: string;
+  followsFrom?: string;
+}
+
 /** One `remote.machines` entry as `stim doctor --json` reports it; `guide facts payloads` defines the fields. */
 export interface BuildMachineReport {
   machine: string;
   state: string;
+  /** 1-based position in `remote.machines`, added by `stim doctor --json`. */
+  priority?: PositiveInteger;
   /** Present for a state that stops at a layer below approval (`tailscale-off`, `not-on-tailnet`, `unreachable`, `outdated`). */
   diagnosis?: RemoteDiagnosis;
   dnsName?: string;
@@ -2000,9 +2013,14 @@ export interface BuildMachineReport {
   fingerprint?: string;
   deviceId?: string;
   requestedAt?: string;
+  /** The tailnet this machine was signed in to when it first reached the machine; absent for a pairing from before it was kept. */
+  tailnet?: TailnetIdentity;
+  expiresAt?: string;
+  host?: NonNullable<HelloHost['app']>;
   offloadable?: boolean;
   reasons?: string[];
-  problems?: { code: string; reason: string }[];
+  problems?: BuildMachineProblem[];
+  notes?: BuildMachineProblem[];
   capacity?: BuildMachineCapacity;
 }
 

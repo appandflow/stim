@@ -12430,6 +12430,11 @@
         "state": {
           "type": "string"
         },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based position in `remote.machines`, added by `stim doctor --json`."
+        },
         "diagnosis": {
           "$ref": "#/$defs/RemoteDiagnosis",
           "description": "Present for a state that stops at a layer below approval (`tailscale-off`, `not-on-tailnet`, `unreachable`, `outdated`)."
@@ -12447,6 +12452,40 @@
         "requestedAt": {
           "type": "string"
         },
+        "tailnet": {
+          "$ref": "#/$defs/TailnetIdentity",
+          "description": "The tailnet this machine was signed in to when it first reached the machine; absent for a pairing from before it was kept."
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "host": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "screenRecording": {
+                  "type": "boolean"
+                },
+                "accessibility": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "accessibility",
+                "name",
+                "screenRecording"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "offloadable": {
           "type": "boolean"
         },
@@ -12459,20 +12498,13 @@
         "problems": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "code",
-              "reason"
-            ],
-            "additionalProperties": false
+            "$ref": "#/$defs/BuildMachineProblem"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildMachineProblem"
           }
         },
         "capacity": {
@@ -12521,6 +12553,53 @@
       ],
       "additionalProperties": false,
       "description": "The first layer that stops this machine from using a remote machine, as `stim doctor --json` reports it under `diagnosis`. `code` is stable; `title` is a short label for a status pill; `message` says what failed and `remedy` what to do. `guide remote` lists the codes."
+    },
+    "TailnetIdentity": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "suffix": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "The tailnet a Mac was signed in to, from `tailscale status --json` `CurrentTailnet`: `name` is its account name, `suffix` its MagicDNS suffix when MagicDNS is on, `id` its StableID."
+    },
+    "BuildMachineProblem": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lead": {
+          "type": "string"
+        },
+        "followsFrom": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "reason"
+      ],
+      "additionalProperties": false
     },
     "BuildMachineCapacity": {
       "type": "object",
@@ -13071,6 +13150,13 @@
             "string",
             "null"
           ]
+        },
+        "bundler": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Bundler version on PATH for projects whose Gemfile.lock pins CocoaPods; absent from a stim-server older than this field."
         },
         "runtimes": {
           "type": "array",
