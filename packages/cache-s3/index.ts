@@ -13,6 +13,7 @@ import { basename, dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createGzip } from 'node:zlib';
 import { create } from 'tar';
 import type { CacheProvider, FileCacheCapability } from 'stim/plugin';
 import { scopedClientContext, type ScopedClientContext } from './credentials.ts';
@@ -54,6 +55,19 @@ function status(error: unknown): number | undefined {
   return typeof metadata.httpStatusCode === 'number' ? metadata.httpStatusCode : undefined;
 }
 
+interface ScopedClientEntry {
+  context: ScopedClientContext;
+  client: S3Client;
+  inFlight: number;
+  retired: boolean;
+}
+
+function retireClient(entry: ScopedClientEntry): void {
+  if (entry.retired) return;
+  entry.retired = true;
+  if (entry.inFlight === 0) entry.client.destroy();
+}
+
 /** Stores opaque files; each cache adapter owns its key and serialization. Credentials use the AWS SDK chain. */
 export function createS3FileCache(
   options: S3FileCacheOptions,
@@ -70,37 +84,43 @@ export function createS3FileCache(
   };
   const environment = options.env === undefined ? undefined : { ...options.env };
   const defaultClient = environment ? undefined : new S3Client(config);
-  let context: ScopedClientContext | undefined;
+  let scoped: ScopedClientEntry | undefined;
   async function withClient<T>(signal: AbortSignal, run: (client: S3Client) => Promise<T>): Promise<T> {
     signal.throwIfAborted();
     if (defaultClient) return run(defaultClient);
+    let entry = scoped;
     if (
-      !context ||
-      (context.credentials.expiration && context.credentials.expiration.getTime() - Date.now() < 300_000)
+      !entry ||
+      (entry.context.credentials.expiration && entry.context.credentials.expiration.getTime() - Date.now() < 300_000)
     ) {
-      context = await scopedClientContext(
+      const context = await scopedClientContext(
         environment ?? {},
         options.projectRoot ?? process.cwd(),
         { profile: options.profile, region: options.region ?? 'us-east-1', endpoint: options.endpoint },
         signal,
       );
+      signal.throwIfAborted();
+      const client = new S3Client({
+        ...config,
+        ...context.requestConfig,
+        credentials: context.credentials,
+        ignoreConfiguredEndpointUrls: true,
+        useArnRegion: async () => context.requestConfig.useArnRegion,
+        disableS3ExpressSessionAuth: async () => context.requestConfig.disableS3ExpressSessionAuth,
+        sigv4aSigningRegionSet: async () => context.requestConfig.sigv4aSigningRegionSet,
+        userAgentAppId: async () => context.requestConfig.userAgentAppId,
+      });
+      const previous = scoped;
+      entry = { context, client, inFlight: 0, retired: false };
+      scoped = entry;
+      if (previous) retireClient(previous);
     }
-    signal.throwIfAborted();
-    const captured = context;
-    const scoped = new S3Client({
-      ...config,
-      ...captured.requestConfig,
-      credentials: captured.credentials,
-      ignoreConfiguredEndpointUrls: true,
-      useArnRegion: async () => captured.requestConfig.useArnRegion,
-      disableS3ExpressSessionAuth: async () => captured.requestConfig.disableS3ExpressSessionAuth,
-      sigv4aSigningRegionSet: async () => captured.requestConfig.sigv4aSigningRegionSet,
-      userAgentAppId: async () => captured.requestConfig.userAgentAppId,
-    });
+    entry.inFlight++;
     try {
-      return await run(scoped);
+      return await run(entry.client);
     } finally {
-      scoped.destroy();
+      entry.inFlight--;
+      if (entry.retired && entry.inFlight === 0) entry.client.destroy();
     }
   }
   const prefix = (options.prefix ?? 'stim/v1').replace(/^\/+|\/+$/g, '');
@@ -252,7 +272,9 @@ export function createCacheProvider({
     builds: {
       async resolve({ platform, key, destinationDir, signal }) {
         return scratch(async (dir) => {
-          const archive = await files.resolve({ key: `builds/${platform}/${key}`, destinationDir: dir, signal });
+          const archive =
+            (await files.resolve({ key: `builds/${platform}/${key}.tgz`, destinationDir: dir, signal })) ??
+            (await files.resolve({ key: `builds/${platform}/${key}`, destinationDir: dir, signal }));
           if (!archive) return null;
           const staging = await mkdtemp(join(destinationDir, 's3-'));
           try {
@@ -298,14 +320,15 @@ export function createCacheProvider({
       async store({ platform, key, sourcePath, overwrite, signal }) {
         await scratch(async (dir) => {
           signal.throwIfAborted();
-          const archive = join(dir, 'artifact.tar');
+          const archive = join(dir, 'artifact.tgz');
           await pipeline(
             create({ cwd: dirname(sourcePath), portable: true }, [basename(sourcePath)]),
+            createGzip(),
             createWriteStream(archive, { flags: 'wx' }),
             { signal },
           );
           signal.throwIfAborted();
-          await files.store({ key: `builds/${platform}/${key}`, sourcePath: archive, overwrite, signal });
+          await files.store({ key: `builds/${platform}/${key}.tgz`, sourcePath: archive, overwrite, signal });
         });
       },
     },
