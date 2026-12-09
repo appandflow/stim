@@ -2182,6 +2182,8 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
       getExecutor().findExecutable(file, { env: process.env, cwd: root }),
     ),
     nodeOptions: process.env.NODE_OPTIONS,
+    cwd: root,
+    env: process.env,
   });
   const basis = `${job.cores} cores, ${job.slots} test slot${job.slots === 1 ? '' : 's'}, load ${load1}`;
   note(
@@ -2191,7 +2193,11 @@ async function runTestJob(job: TestWorkerJob): Promise<Record<string, unknown>> 
       : `no worker count passed: ${plan.skipped}`,
   );
   const [file = '', ...args] = plan.argv;
-  const child = getExecutor().spawn(file, args, { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = getExecutor().spawn(file, args, {
+    cwd: root,
+    env: { ...process.env, ...plan.env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   const closed = new Promise((resolve) => child.once('close', resolve));
   const relay = (stream: 'stdout' | 'stderr') => (chunk: Buffer) =>
     emit({ type: 'output', stream, data: chunk.toString('base64') });

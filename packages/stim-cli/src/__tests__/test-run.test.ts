@@ -211,6 +211,38 @@ test.each([
   expect(plan.applied === null).toBe(plan.skipped !== null);
 });
 
+test('nextest receives its thread limit before the test arguments', () => {
+  const plan = planTestRun({ argv: ['cargo', 'nextest', 'run', '--', 'my_test'], workers: 3 });
+  expect(plan.argv).toEqual(['cargo', 'nextest', 'run', '--test-threads', '3', '--', 'my_test']);
+  expect(plan.env).toEqual({ CARGO_BUILD_JOBS: '3' });
+});
+
+test.each([
+  { args: ['test', '-j2'], env: {}, why: 'Cargo already limits build jobs' },
+  { args: ['test', '--', '--test-threads=1'], env: {}, why: 'libtest already limits threads' },
+  { args: ['test'], env: { CARGO_BUILD_JOBS: '1' }, why: 'the caller sets build jobs in its environment' },
+  { args: ['nextest', 'run', '--build-jobs=1'], env: {}, why: 'nextest already limits build jobs' },
+])('leaves cargo $args unchanged when $why', ({ args, env }) => {
+  const argv = ['cargo', ...args];
+  const plan = planTestRun({ argv, workers: 3, env });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
+  expect(plan.applied).toBeNull();
+});
+
+test('Cargo keeps the build.jobs configured in an ancestor directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'stim-cargo-config-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, '.cargo'));
+  writeFileSync(join(root, '.cargo', 'config.toml'), '[build]\njobs = 1\n');
+  const cwd = join(root, 'crate');
+  mkdirSync(cwd);
+  const argv = ['cargo', 'test'];
+  const plan = planTestRun({ argv, workers: 3, cwd });
+  expect(plan.argv).toEqual(argv);
+  expect(plan.env).toBeUndefined();
+});
+
 test.each([
   { file: 'jest.config.json', text: '{"maxWorkers":1}', expected: { jest: true, vitest: false } },
   { file: 'jest.config.json', text: '{"testEnvironment":"node"}', expected: { jest: false, vitest: false } },

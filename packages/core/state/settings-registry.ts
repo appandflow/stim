@@ -803,7 +803,7 @@ export const SETTINGS: readonly SettingDefinition[] = [
     default: 0,
     env: 'STIM_TEST_WORKERS',
     description:
-      'Workers stim test passes to Jest, Vitest or node --test in each run, with no load-based reduction; 0 derives floor((CPU cores - 1) / concurrency.maxTests), reduced when the load is past the core count',
+      'Workers stim test passes to recognized runners in each run, with no load-based reduction; 0 derives floor((CPU cores - 1) / concurrency.maxTests), reduced when the load is past the core count',
   },
   {
     key: 'test.remote',

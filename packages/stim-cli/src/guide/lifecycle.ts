@@ -2480,17 +2480,14 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
                             daemon.testWaiting entry; a running one shows as
                             capacity.tests and a "tests" status line.
 
-  STIM TEST: stim test runs every test kind the project has; stim test <kind>
-  runs one (js, rust, android, macos, web, ios, android-device, e2e-ios,
-  e2e-android, or e2e for both e2e kinds). Only js runs so far; another kind
-  is refused. js is the project's test script, through the package manager
-  whose lockfile is nearest (pnpm, yarn, bun, else npm), from its
-  package.json's directory; stim test js -- <args> passes the args to it.
-  stim test -- <command> runs that command, with no shell and no stdin. A word
-  before -- that is not a kind is refused. A kind whose runner the test script
-  already names (cargo, gradlew, playwright, cypress, xcodebuild, detox,
-  maestro) is skipped. stim test --list [--json] prints the kinds and their
-  commands and runs nothing. It takes a test slot first
+  STIM TEST: stim test runs detected kinds in order (js, then rust), skipping
+  rust if the test script already names cargo. stim test <kind>... runs the
+  named kinds in the given order. Runs continue after failures and return the
+  first failure's exit code. js runs the nearest package.json's test script
+  (pnpm, yarn, bun or npm, by lockfile); rust runs cargo test from the nearest
+  Cargo.toml. One kind accepts extra args after --. With no kind, -- introduces
+  the whole command, run without a shell or stdin. stim test --list [--json]
+  prints the detected kinds and commands without running them. A run takes a slot
   (--wait <seconds> bounds the wait, else at most 90 minutes; --no-wait
   refuses a full cap with STIM_AT_CAPACITY), then picks a worker count:
 
@@ -2514,9 +2511,10 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   also get --minWorkers=1; older or unknown versions get nothing. node --test
   gets --test-concurrency=<n> right after --test, or appended to a test script
   that is node --test with no test file, unless the command or NODE_OPTIONS
-  sets it. Otherwise
-  the command runs unchanged, with no variables added; one stderr line says
-  which.
+  sets it. Direct cargo test and cargo nextest run get CARGO_BUILD_JOBS and
+  --test-threads, unless flags, env or Cargo config already set parallelism.
+  Set CARGO_BUILD_JOBS to opt out for a custom harness that rejects libtest
+  options. Unrecognized commands run unchanged.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach

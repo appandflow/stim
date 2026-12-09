@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { gitQuiet } from '../workspace/git.ts';
 
 export type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
@@ -295,18 +296,76 @@ function nodeTestAt(words: readonly string[], whole: boolean): number | null {
 
 export interface TestPlan {
   argv: string[];
+  env?: Record<string, string>;
   /** How the worker count reaches the runner, or why it does not. */
   applied: string | null;
   skipped: string | null;
 }
 
-export type Runner = 'jest' | 'vitest' | 'node';
+export type Runner = 'jest' | 'vitest' | 'node' | 'cargo';
 
 /** The runner the project's `test` script runs, when it is a plain command Stim can pass a worker count to. */
-export function scriptRunner(script: string): Runner | null {
+export function scriptRunner(script: string): Exclude<Runner, 'cargo'> | null {
   const plain = PLAIN_SCRIPT.exec(script.trim());
   if (plain?.[1] === 'jest' || plain?.[1] === 'vitest') return plain[1];
   return NODE_SCRIPT.test(script.trim()) && nodeTestAt(script.trim().split(/\s+/), true) !== null ? 'node' : null;
+}
+
+function cargoConfigSetsJobs(cwd: string, env: NodeJS.ProcessEnv): boolean {
+  const dirs = [resolve(cwd, env.CARGO_HOME || join(env.HOME || homedir(), '.cargo'))];
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    dirs.push(join(dir, '.cargo'));
+    if (dirname(dir) === dir) break;
+  }
+  return dirs.some((dir) => {
+    const legacy = join(dir, 'config');
+    try {
+      const text = readFileSync(existsSync(legacy) ? legacy : join(dir, 'config.toml'), 'utf8');
+      return (
+        /^\s*build\s*\.\s*jobs\s*=/m.test(text) ||
+        /^\s*build\s*=\s*\{[^\n}]*\bjobs\s*=/m.test(text) ||
+        text.split(/(?=^[ \t]*\[)/m).some((table) => /^\s*\[\s*build\s*\]/.test(table) && /^\s*jobs\s*=/m.test(table))
+      );
+    } catch {
+      return false;
+    }
+  });
+}
+
+function planCargoRun(
+  argv: string[],
+  workers: number,
+  cwd: string | undefined,
+  env: NodeJS.ProcessEnv,
+): TestPlan | null {
+  if (runnerName(argv[0] ?? '') !== 'cargo') return null;
+  const start = argv[1]?.startsWith('+') ? 2 : 1;
+  const nextest = argv[start] === 'nextest' && argv[start + 1] === 'run';
+  if (!nextest && argv[start] !== 'test') return null;
+  const separator = argv.indexOf('--', start + 1);
+  const end = separator < 0 ? argv.length : separator;
+  const options = argv.slice(start + 1, end);
+  const testOptions = nextest ? options : argv.slice(end + 1);
+  const unchanged = (skipped: string): TestPlan => ({ argv, applied: null, skipped });
+  if (
+    env.CARGO_BUILD_JOBS !== undefined ||
+    env[nextest ? 'NEXTEST_TEST_THREADS' : 'RUST_TEST_THREADS'] !== undefined ||
+    options.some((word) => /^-j|^--(?:jobs|build-jobs)(?:=|$)/.test(word)) ||
+    testOptions.some((word) => /^--test-threads(?:=|$)/.test(word))
+  )
+    return unchanged('the command or environment already sets Cargo jobs or test threads');
+  if (options.some((word) => /^--config(?:=|$)/.test(word)) || (cwd && cargoConfigSetsJobs(cwd, env)))
+    return unchanged('a Cargo config may set build.jobs');
+
+  // Cargo forwards the arguments after -- to the test binary. For a non-libtest harness, set CARGO_BUILD_JOBS to opt out.
+  const at = nextest ? end : separator < 0 ? end : end + 1;
+  const flag = ['--test-threads', String(workers)];
+  return {
+    argv: [...argv.slice(0, at), ...(!nextest && separator < 0 ? ['--'] : []), ...flag, ...argv.slice(at)],
+    env: { CARGO_BUILD_JOBS: String(workers) },
+    applied: `CARGO_BUILD_JOBS=${workers} and ${flag.join(' ')}`,
+    skipped: null,
+  };
 }
 
 /**
@@ -328,6 +387,8 @@ export function planTestRun({
   scripts = [],
   vitestVersion = null,
   nodeOptions = '',
+  cwd,
+  env = {},
 }: {
   argv: string[];
   workers: number;
@@ -343,7 +404,13 @@ export function planTestRun({
   vitestVersion?: string | null;
   /** The run's `NODE_OPTIONS`, which node reads before its command line. */
   nodeOptions?: string;
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
 }): TestPlan {
+  if (!script) {
+    const cargo = planCargoRun([...argv, ...extra], workers, cwd, env);
+    if (cargo) return cargo;
+  }
   const withScript = (flags: string[]) =>
     flags.length + extra.length && manager === 'npm'
       ? [...argv, '--', ...flags, ...extra]
@@ -351,12 +418,12 @@ export function planTestRun({
   const unchanged = (skipped: string): TestPlan => ({ argv: withScript([]), applied: null, skipped });
   const direct = script ? null : runnerAt(argv, scripts);
   const nodeAt = script ? null : nodeTestAt(argv, false);
-  const runner: Runner | null = script ? scriptRunner(script) : (direct?.runner ?? (nodeAt === null ? null : 'node'));
+  const runner = script ? scriptRunner(script) : (direct?.runner ?? (nodeAt === null ? null : 'node'));
   if (!runner)
     return unchanged(
       script
         ? 'the test script is not a plain jest, vitest or node --test command, so Stim cannot pass it a worker count'
-        : 'Stim recognises no direct Jest, Vitest or node --test run in it',
+        : 'Stim recognises no direct Jest, Vitest, node --test, Cargo or nextest run in it',
     );
   const name = runner === 'jest' ? 'Jest' : runner === 'vitest' ? 'Vitest' : 'node --test';
   if (runner !== 'node' && configured[runner])

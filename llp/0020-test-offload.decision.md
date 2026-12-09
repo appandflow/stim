@@ -98,7 +98,7 @@ The machine setting `concurrency.testWorkers` (environment
 `STIM_TEST_WORKERS`) fixes the worker count every `stim test` run passes. At
 `0`, the default, the count comes from the formula above. Above `0`, each run
 passes exactly that count, wherever it would pass a derived one: the same
-Jest, Vitest and `node --test` rules decide whether a run gets a count at all,
+Jest, Vitest, `node --test` and Cargo rules decide whether a run gets a count at all,
 and the setting changes only the number. The stderr line and the
 `test_workers` debug log name the setting as the source.
 
@@ -161,16 +161,26 @@ the recommendations D1 to D10 of the plan on
 among them that a bare operand must be a kind and that a kind the test script
 already runs is skipped.
 
-Only `js` runs so far: a project has it when the nearest `package.json` has a
-`test` script, so plain `stim test` on such a project runs what it ran before
-kinds. Naming any other kind is refused with `STIM_BAD_ARG`. The other kinds
-arrive one pull request at a time, as the plan's phasing on #5951 lists.
-`stim test js -- <args>` passes the words to the script after the worker
-flag, `stim test --list [--json]` prints the detected kinds without running
-them, and node's test runner gets `--test-concurrency`, from the same formula,
-where Stim sees the whole `node --test` command. The refusal of other kinds,
-the `--list` payload and the `node --test` rules are proposals in the pull
-request, not quoted decisions.
+Stim runs `js` when the nearest `package.json` has a `test` script and `rust`
+when it finds a `Cargo.toml` in the current directory or an ancestor. The
+Rust kind runs `cargo test` from that manifest's directory. Plain `stim test`
+runs JS then Rust under one test slot per kind, unless the JS script already
+names Cargo. Naming kinds bypasses that duplicate check and runs them in
+the given order. A multi-kind run continues after a failure, reports each
+result, and returns the first failure's status. Unimplemented kinds are
+refused with `STIM_BAD_ARG`. `stim test <kind> -- <args>` passes arguments to
+one kind, and `stim test --list [--json]` lists detected kinds without running
+them.
+
+Node gets `--test-concurrency` where Stim sees the whole `node --test` command.
+Direct `cargo test` and `cargo nextest run` use the same slot formula for
+`CARGO_BUILD_JOBS` and `--test-threads`. Cargo forwards the latter through
+`--` to libtest, while nextest reads it before `--`. Explicit job or thread
+flags, environment settings, and visible Cargo configs that set `build.jobs`
+leave the Rust command unchanged. A custom harness that does not accept
+libtest flags can opt out by setting `CARGO_BUILD_JOBS`. Nextest is an explicit
+command, not a detection default. Worker placement uses the runner's own
+environment, as it does for JS.
 
 ## Test runs on a worker
 

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   nearestPackageDir,
   packageManagerFor,
@@ -22,7 +24,7 @@ export const TEST_KINDS = [
 export type TestKind = (typeof TEST_KINDS)[number];
 
 /** The kinds this version of Stim can run. */
-export const AVAILABLE_KINDS: readonly TestKind[] = ['js'];
+export const AVAILABLE_KINDS: readonly TestKind[] = ['js', 'rust'];
 
 const isKind = (word: string): word is TestKind => TEST_KINDS.some((kind) => kind === word);
 
@@ -66,21 +68,37 @@ export interface DetectedKind {
   argv: string[];
   cwd: string;
   manager: PackageManager;
-  script: string;
+  script: string | null;
   /** The runner Stim can size, or null when it runs the command unchanged. */
   runner: Runner | null;
 }
 
 /**
- * The kinds the project at `cwd` has, in run order: `js` when the nearest package.json has a `test` script, run through
- * the package manager whose lockfile is nearest.
+ * The kinds the project at `cwd` has, in run order, and the working directory for each runner.
  */
 export function detectKinds(cwd: string): DetectedKind[] {
+  const kinds: DetectedKind[] = [];
   const script = testScriptFor(cwd);
   const dir = nearestPackageDir(cwd);
-  if (script === null || dir === null) return [];
-  const manager = packageManagerFor(cwd);
-  return [{ kind: 'js', argv: [manager, 'run', 'test'], cwd: dir, manager, script, runner: scriptRunner(script) }];
+  if (script !== null && dir !== null) {
+    const manager = packageManagerFor(cwd);
+    kinds.push({ kind: 'js', argv: [manager, 'run', 'test'], cwd: dir, manager, script, runner: scriptRunner(script) });
+  }
+  for (let at = cwd; ; at = dirname(at)) {
+    if (existsSync(join(at, 'Cargo.toml'))) {
+      kinds.push({
+        kind: 'rust',
+        argv: ['cargo', 'test'],
+        cwd: at,
+        manager: packageManagerFor(at),
+        script: null,
+        runner: 'cargo',
+      });
+      break;
+    }
+    if (dirname(at) === at) break;
+  }
+  return kinds;
 }
 
 /**
@@ -92,7 +110,7 @@ export function skipScriptKinds(kinds: readonly DetectedKind[]): {
   skipped: { kind: TestKind; reason: string }[];
 } {
   const script = kinds.find((each) => each.kind === 'js')?.script;
-  const covered = script === undefined ? new Map<TestKind, string>() : scriptRunsKinds(script);
+  const covered = scriptRunsKinds(script ?? '');
   return {
     run: kinds.filter((each) => !covered.has(each.kind)),
     skipped: kinds.flatMap((each) => {

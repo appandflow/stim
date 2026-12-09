@@ -19,6 +19,7 @@ import {
   scriptRunsKinds,
   skipScriptKinds,
   TEST_KINDS,
+  type TestKind,
 } from '../engine/test-kinds.ts';
 import {
   configuredWorkers,
@@ -228,6 +229,7 @@ function heldTestRun(marker: string): boolean {
 }
 
 interface TestRun {
+  kind: TestKind | null;
   argv: string[];
   dir: string;
   script: string | null;
@@ -239,11 +241,11 @@ interface TestRun {
  * The run that `stim test` asked for: the operands before `--` name kinds, and with no kind named, the words after `--`
  * are the whole command. Without either, the project's detected kinds run.
  */
-function resolveRun(
+function resolveRuns(
   context: StimContext,
   kindWords: string[],
   after: string[],
-): { run: TestRun } | { refused: number } {
+): { runs: TestRun[] } | { refused: number } {
   const { cwd } = context;
   const refuse = (message: string, remedy: string) => ({ refused: refusal(context, 'STIM_BAD_ARG', message, remedy) });
   const named = namedKinds(kindWords);
@@ -266,17 +268,27 @@ function resolveRun(
         `No package.json with a test script was found from ${cwd}.`,
         'Pass the test command after --, for example: stim test -- npx jest',
       );
-    return { run: { argv: after, dir: cwd, script, manager: scriptRun ?? packageManagerFor(cwd), extra: [] } };
+    return {
+      runs: [{ kind: null, argv: after, dir: cwd, script, manager: scriptRun ?? packageManagerFor(cwd), extra: [] }],
+    };
   }
-  const { run, skipped } = skipScriptKinds(detectKinds(cwd));
-  for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
-  const js = run.find((each) => each.kind === 'js');
-  if (!js)
+  const detected = detectKinds(cwd);
+  const { run, skipped } = named.kinds.length ? { run: detected, skipped: [] } : skipScriptKinds(detected);
+  const selected = named.kinds.length ? named.kinds : run.map((each) => each.kind);
+  if (!selected.length)
     return refuse(
-      `No package.json with a test script was found from ${cwd}.`,
+      `No test kinds found from ${cwd}: looked for a package.json with a test script or a Cargo.toml.`,
       'Pass the test command after --, for example: stim test -- npx jest',
     );
-  return { run: { argv: js.argv, dir: js.cwd, script: js.script, manager: js.manager, extra: after } };
+  const runs: TestRun[] = [];
+  for (const kind of selected) {
+    const entry = run.find((each) => each.kind === kind);
+    if (!entry)
+      return refuse(`No ${kind} test kind found from ${cwd}.`, 'Run stim test --list to see the detected kinds.');
+    runs.push({ kind, argv: entry.argv, dir: entry.cwd, script: entry.script, manager: entry.manager, extra: after });
+  }
+  for (const each of skipped) note(context, `${each.kind}: skipped, ${each.reason}`);
+  return { runs };
 }
 
 /** `stim test --list`: the kinds the project has, with the command each runs, on stdout. */
@@ -290,8 +302,9 @@ function listKinds(context: StimContext, json: boolean): number {
     script: each.script,
     runner: each.runner,
     needs: ['test-slot'],
-    runnable: true,
-    scriptRuns: [...scriptRunsKinds(each.script).keys()],
+    runnable:
+      each.kind !== 'rust' || getExecutor().findExecutable('cargo', { cwd: each.cwd, env: context.env }) !== null,
+    scriptRuns: [...scriptRunsKinds(each.script ?? '').keys()],
   }));
   if (json) {
     context.output('stdout', `${JSON.stringify({ kinds, skipped }, null, 2)}\n`);
@@ -302,7 +315,7 @@ function listKinds(context: StimContext, json: boolean): number {
     const runner = each.runner ? `${each.runner}, sized` : 'not sized';
     context.output(
       'stdout',
-      `${each.kind}  ${each.command.join(' ')}  (${runner}; in ${each.cwd}; takes a test slot)\n`,
+      `${each.kind}  ${each.command.join(' ')}  (${runner}; in ${each.cwd}; takes a test slot${each.runnable ? '' : '; cargo not on PATH'})\n`,
     );
     if (each.scriptRuns.length)
       context.output('stdout', `    the test script also runs ${each.scriptRuns.join(', ')}\n`);
@@ -319,7 +332,6 @@ async function runTest(
   list: { json: boolean } | null,
   remoteFlag: string | undefined,
 ): Promise<number> {
-  const { cwd, env } = context;
   if (process.platform === 'win32')
     return refusal(
       context,
@@ -327,7 +339,6 @@ async function runTest(
       'stim test is not supported on Windows: Stim cannot stop the process tree of a test command there.',
       'Run the test command directly on Windows, or run stim test on macOS or Linux.',
     );
-  const started = Date.now();
   const kindWords = operands.slice(0, beforeDash);
   const after = operands.slice(beforeDash);
   if (list) {
@@ -342,11 +353,38 @@ async function runTest(
       'Arguments after -- go to one kind; several kinds were named.',
       `stim test ${kindWords[0] ?? 'js'} -- ${after.join(' ')}`,
     );
-  const resolved = resolveRun(context, kindWords, after);
+  const resolved = resolveRuns(context, kindWords, after);
   if ('refused' in resolved) return resolved.refused;
-  const { argv, dir, script, manager, extra } = resolved.run;
   const where = await remotePlacement(context, remoteFlag);
   if ('refused' in where) return where.refused;
+  const { runs } = resolved;
+  const multiple = runs.length > 1;
+  const summary: string[] = [];
+  let firstFailure = 0;
+  if (multiple) note(context, `plan: ${runs.map(({ kind, argv }) => `${kind} (${argv.join(' ')})`).join(', ')}`);
+  for (const run of runs) {
+    if (context.signal.aborted) break;
+    const started = Date.now();
+    if (multiple) note(context, `${run.kind}: starting`);
+    const exit = await runResolvedTest(context, run, ceilingMs, where);
+    if (exit !== 0) firstFailure ||= exit;
+    if (multiple)
+      summary.push(
+        `${run.kind}: ${exit === 0 ? 'passed' : `failed (exit ${exit})`} in ${formatElapsed(Date.now() - started)}`,
+      );
+  }
+  if (summary.length) note(context, `summary: ${summary.join(', ')}`);
+  return firstFailure || (context.signal.aborted ? 1 : 0);
+}
+
+async function runResolvedTest(
+  context: StimContext,
+  { argv, dir, script, manager, extra }: TestRun,
+  ceilingMs: number | undefined,
+  where: { selected: string; source: string },
+): Promise<number> {
+  const { cwd, env } = context;
+  const started = Date.now();
   const { selected, source } = where;
   const program = basename(argv[0] ?? '');
   debugLog.log('test_start', { program, script: script !== null, manager });
@@ -413,6 +451,9 @@ async function runTest(
     const slots = testSlotLimit({ env }).max;
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
+    // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
+    const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
+    const runnerEnv = { ...env, ...services, STIM_TEST_RUN: marker };
     const plan = planTestRun({
       argv,
       workers,
@@ -423,6 +464,8 @@ async function runTest(
       scripts: packageScripts(dir),
       vitestVersion: vitestVersionFor(argv, dir, (file) => getExecutor().findExecutable(file, { env, cwd: dir })),
       nodeOptions: env.NODE_OPTIONS,
+      cwd: dir,
+      env: runnerEnv,
     });
     debugLog.log('test_workers', {
       workers,
@@ -440,15 +483,7 @@ async function runTest(
         ? `${workers} workers (${fixed ? 'set by concurrency.testWorkers' : basis}) through ${plan.applied}`
         : `no worker count passed: ${plan.skipped} (${fixed ? `concurrency.testWorkers ${fixed}` : basis})`,
     );
-    // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
-    const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
-    const result = await runCommand(
-      context,
-      plan.argv,
-      dir,
-      { ...env, ...services, STIM_TEST_RUN: marker },
-      slot !== undefined,
-    );
+    const result = await runCommand(context, plan.argv, dir, { ...runnerEnv, ...plan.env }, slot !== undefined);
     retain = result.survivors;
     signal = result.signal;
     exit = signal ? 128 + (constants.signals[signal] ?? 0) : (result.code ?? 1);
@@ -473,7 +508,7 @@ const test: Op = defineOp({
     'kind...': `the test kinds to run (${TEST_KINDS.join(', ')}, or e2e); without one, every kind the project has. A command to run instead goes after --.`,
   },
   description:
-    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests), with Jest's, Vitest's or node --test's worker count sized to this machine. The js kind runs the project's test script through its package manager. Output and exit status are the test command's own.",
+    "Run a project's tests by kind, or a test command after --, under a machine-wide test slot (concurrency.maxTests). Sizes Jest, Vitest, node --test, Cargo and nextest. The js kind runs the project's test script; rust runs cargo test. Runner output is unchanged; the first failure sets the exit status.",
   options: {
     wait: {
       flags: '--wait <seconds>',

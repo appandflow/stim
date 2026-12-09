@@ -564,16 +564,26 @@ model.
 ```bash
 stim test
 stim test js -- src/cart.test.ts
+stim test rust -- -p my-crate
+stim test -- cargo nextest run
 stim test --list
 stim test --remote local
 ```
 
 Runs the project's tests under a machine-wide test slot, so parallel agents
-queue instead of each starting one worker per core. This version runs the
-`js` kind: the project's `test` script through its package manager. The output
-and exit status are the test command's own. When this machine is loaded, a run
-goes to a paired worker that approved test runs; `--remote`, or the
-`test.remote` setting, picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
+queue instead of each starting one worker per core. Plain `stim test` runs
+`js` (the package's `test` script) then `rust` (`cargo test` from the nearest
+`Cargo.toml`), when detected. It skips the separate Rust run if the script
+already invokes Cargo. Named kinds run in the order given. A failure does not
+stop later kinds, and the first failure determines the exit status.
+
+Stim sizes Cargo compilation and test threads for `cargo test` and for an
+explicit `cargo nextest run`. It respects existing jobs and thread settings
+in the command, environment or Cargo config. Set `CARGO_BUILD_JOBS` to opt out
+if a custom test harness cannot accept libtest flags.
+
+When this machine is loaded, a run goes to a paired worker that approved test
+runs. `--remote` or the `test.remote` setting picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
 
 ### `ci`
 

@@ -91,6 +91,8 @@ function start(args: string[], env: NodeJS.ProcessEnv = {}, cwd = app): Run {
   const childEnv: NodeJS.ProcessEnv = { ...process.env };
   delete childEnv.STIM_TEST_RUN;
   delete childEnv.VITEST_MAX_WORKERS;
+  delete childEnv.CARGO_BUILD_JOBS;
+  delete childEnv.RUST_TEST_THREADS;
   Object.assign(childEnv, {
     STIM_HOME: home,
     STIM_DAEMON: 'off',
@@ -113,6 +115,16 @@ const ran = (stdout: string): { argv: string[]; vitest: string | null; run: stri
   JSON.parse(stdout.trim().split('\n').at(-1) ?? '');
 const announced = (stderr: string) => /test\s+(\d+) workers \(/.exec(stderr)?.[1];
 const liveSlots = () => listTestSlots().filter((slot) => slot.alive || slot.unresolved);
+
+function fakeCargo() {
+  writeFileSync(
+    join(bin, 'cargo'),
+    `#!/usr/bin/env node
+console.log(JSON.stringify({ cwd: process.cwd(), argv: process.argv.slice(2), jobs: process.env.CARGO_BUILD_JOBS }));
+`,
+    { mode: 0o755 },
+  );
+}
 
 describe.skipIf(process.platform === 'win32')('stim test', () => {
   test('passes a direct Jest run its worker count and its exit status, and frees the slot on a failure', async () => {
@@ -207,7 +219,7 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     ]).done;
     expect(code).toBe(0);
     expect(stdout.trim()).toBe('2');
-    expect(stderr).toContain('no worker count passed: Stim recognises no direct Jest, Vitest or node --test run in it');
+    expect(stderr).toContain('no worker count passed: Stim recognises no direct');
   }, 60_000);
 
   test('a second run waits for the slot, then runs once the first exits', async () => {
@@ -369,6 +381,62 @@ describe.skipIf(process.platform === 'win32')('stim test', () => {
     const { code, stdout, stderr } = await start(['js', '--', 'src/a.test.ts']).done;
     expect(code).toBe(0);
     expect(ran(stdout).argv).toEqual(['--ci', `--maxWorkers=${announced(stderr)}`, 'src/a.test.ts']);
+  }, 60_000);
+
+  test('discovers the nearest Cargo package from a subdirectory and runs it with the slot worker count', async () => {
+    fakeCargo();
+    rmSync(join(app, 'package.json'));
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\nmembers = ["crate"]\n');
+    const crate = join(app, 'crate');
+    const src = join(crate, 'src');
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(crate, 'Cargo.toml'), '[package]\nname = "fixture"\nversion = "0.1.0"\n');
+    const listed = await start(['--list', '--json'], {}, src).done;
+    expect(listed.code).toBe(0);
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      kinds: [{ kind: 'rust', command: ['cargo', 'test'], cwd: crate, runner: 'cargo', runnable: true }],
+      skipped: [],
+    });
+    const { code, stdout } = await start(['rust', '--', '--lib', '--', '--nocapture'], { STIM_TEST_WORKERS: '2' }, src)
+      .done;
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      cwd: crate,
+      argv: ['test', '--lib', '--', '--test-threads', '2', '--nocapture'],
+      jobs: '2',
+    });
+  }, 60_000);
+
+  test('plain stim test runs Rust after JS, even if JS fails, and returns the first failure', async () => {
+    fakeCargo();
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    const { code, stdout, stderr } = await start([], { FAKE_EXIT: '3', STIM_TEST_WORKERS: '2' }).done;
+    expect(code).toBe(3);
+    expect(
+      stdout
+        .trim()
+        .split('\n')
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line).argv),
+    ).toEqual([
+      ['--ci', '--maxWorkers=2'],
+      ['test', '--', '--test-threads', '2'],
+    ]);
+    expect(stderr).toContain('js: failed (exit 3)');
+    expect(stderr).toContain('rust: passed');
+  }, 60_000);
+
+  test('plain stim test skips Rust when the test script already invokes Cargo, but naming Rust still runs it', async () => {
+    fakeCargo();
+    writeFileSync(join(app, 'Cargo.toml'), '[workspace]\n');
+    writeFileSync(join(app, 'package.json'), JSON.stringify({ scripts: { test: 'cargo test --doc' } }));
+    const plain = await start([]).done;
+    expect(plain.code).toBe(0);
+    expect(plain.stderr).toContain('rust: skipped, the test script runs cargo');
+    expect(JSON.parse(plain.stdout.trim().split('\n').at(-1) ?? '').argv).toEqual(['test', '--doc']);
+    const explicit = await start(['rust'], { STIM_TEST_WORKERS: '2' }).done;
+    expect(explicit.code).toBe(0);
+    expect(JSON.parse(explicit.stdout).argv).toEqual(['test', '--', '--test-threads', '2']);
   }, 60_000);
 
   test.each([
