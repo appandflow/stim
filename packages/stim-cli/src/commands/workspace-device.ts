@@ -6,6 +6,7 @@ import {
   readIdleStop,
   type WorkspaceState,
 } from '@stim-cli/core/state';
+import { processContext } from '../cli-operation.ts';
 import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { deviceSlotKey, parseDeviceSlotKey, projectDeviceSlots } from '../devices/device-slots.ts';
 import { remoteProfilePath } from '../engine/agent-device.ts';
@@ -122,14 +123,20 @@ export async function resolveWorkspaceDevices(
   root: string,
   project: ProjectRecord | null,
   state: WorkspaceState | null,
+  opts: { androidEnv?: NodeJS.ProcessEnv; skipAndroidDiscovery?: boolean } = {},
 ): Promise<WorkspaceDevice[]> {
   const devices = workspaceDevices(project, state);
   for (const device of devices) if (device.kind === 'eas') device.remoteConfig = remoteProfilePath(root);
   const launches = readWorkspaceLaunches(root);
+  const androidOperation = opts.androidEnv ? { ...processContext(root), env: opts.androidEnv } : undefined;
   for (const device of devices) {
     if (device.platform !== 'android' || device.kind !== 'owned' || !device.avdName) continue;
+    if (opts.skipAndroidDiscovery) continue;
     const recorded = launches[deviceSlotKey('android', device.slot)]?.deviceId;
-    const resolved = await resolveOwnedAvdSerialAsync(device.avdName, recorded ? { preferredSerial: recorded } : {});
+    const resolved = await resolveOwnedAvdSerialAsync(device.avdName, {
+      ...(recorded ? { preferredSerial: recorded } : {}),
+      ...(androidOperation ? { operation: androidOperation } : {}),
+    });
     device.id = resolved.serial ?? null;
   }
   const browser = readWebRecord(root);
@@ -174,6 +181,7 @@ export async function reviveWorkspaceDevice(
   const { result, interrupted } = await reviveInProcess(root, {
     note,
     requestedDevice: device.platform === 'ios' ? device.id : (device.avdName ?? null),
+    env,
   });
   if (!result.ok)
     return {

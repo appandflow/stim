@@ -35,6 +35,7 @@ const payload = {
   argentHomeDir: process.env.ARGENT_HOME_DIR ?? null,
   adbServerPort: process.env.ANDROID_ADB_SERVER_PORT ?? null,
   adbServerAddress: process.env.ANDROID_ADB_SERVER_ADDRESS ?? null,
+  adbServerSocket: process.env.ADB_SERVER_SOCKET ?? null,
 };
 if (args[1] === 'screenshot' && args.includes('--fail')) {
   process.stdout.write(JSON.stringify(payload) + '\\n');
@@ -120,6 +121,7 @@ describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () 
       argentHomeDir: argentHome,
       adbServerPort: null,
       adbServerAddress: null,
+      adbServerSocket: null,
     });
     expect(ok.stderr).toContain('argent stderr note');
 
@@ -339,9 +341,24 @@ describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () 
       adbServerPort: '5039',
     });
 
-    // IPv6 loopback ANDROID_ADB_SERVER_ADDRESS isolates under ipv6-loopback-<port>, while non-loopback is refused.
+    // ADB_SERVER_SOCKET=tcp:localhost:<port> is canonicalized to explicit IPv4 127.0.0.1 so adb and Argent
+    // cannot diverge across IPv4/IPv6 loopback.
+    const localhostSocket = runCli(['argent', 'describe', '--platform', 'android', '--json'], app, {
+      ADB_SERVER_SOCKET: 'tcp:localhost:5039',
+      ANDROID_ADB_SERVER_PORT: '',
+      ANDROID_ADB_SERVER_ADDRESS: '',
+    });
+    expect(localhostSocket.status).toBe(0);
+    expect(JSON.parse(localhostSocket.stdout)).toMatchObject({
+      argentHomeDir: scopedCustomHome,
+      adbServerPort: '5039',
+      adbServerAddress: '127.0.0.1',
+      adbServerSocket: 'tcp:127.0.0.1:5039',
+    });
+
+    // IPv6 loopback ANDROID_ADB_SERVER_ADDRESS keeps brackets ([::1]) required by adb while isolating under ipv6-loopback-<port>.
     const ipv6Call = runCli(['argent', 'describe', '--platform', 'android', '--json'], app, {
-      ANDROID_ADB_SERVER_ADDRESS: '::1',
+      ANDROID_ADB_SERVER_ADDRESS: '[::1]',
       ANDROID_ADB_SERVER_PORT: '5041',
       ADB_SERVER_SOCKET: '',
     });
@@ -349,7 +366,7 @@ describe.skipIf(process.platform === 'win32')('stim argent CLI integration', () 
     expect(JSON.parse(ipv6Call.stdout)).toMatchObject({
       argentHomeDir: argentAdbHomeDir('::1', 5041),
       adbServerPort: '5041',
-      adbServerAddress: '::1',
+      adbServerAddress: '[::1]',
     });
 
     const remoteAddress = runCli(['argent', 'describe', '--platform', 'android', '--json'], app, {

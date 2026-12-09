@@ -151,8 +151,21 @@ function remoteLinkRefusal(env: NodeJS.ProcessEnv): ArgentRefusal | null {
 
 interface AndroidAdbTarget {
   host: string;
+  adbHost: string;
   port: number;
   homeDir: string;
+}
+
+function applyAndroidAdbEnv(baseEnv: NodeJS.ProcessEnv, target: AndroidAdbTarget): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...baseEnv,
+    ANDROID_ADB_SERVER_PORT: String(target.port),
+    ANDROID_ADB_SERVER_ADDRESS: target.adbHost,
+  };
+  if (env.ADB_SERVER_SOCKET?.trim()) {
+    env.ADB_SERVER_SOCKET = `tcp:${target.adbHost}:${target.port}`;
+  }
+  return env;
 }
 
 function resolveAndroidAdbTarget(
@@ -248,7 +261,8 @@ function resolveAndroidAdbTarget(
     }
   }
 
-  return { host: effectiveHost, port: effectivePort, homeDir: scopedHomeDir };
+  const adbHost = effectiveHost === '::1' ? '[::1]' : '127.0.0.1';
+  return { host: effectiveHost, adbHost, port: effectivePort, homeDir: scopedHomeDir };
 }
 
 function publish(params: PresencePublishParams): Promise<boolean> {
@@ -352,23 +366,28 @@ async function runArgent(argv: string[]): Promise<void> {
 
   let project = getProject(root);
   let state = readWorkspaceState(root);
-  let plan = planArgent(await resolveWorkspaceDevices(root, project, state), argv);
+  const androidAdbProbe = resolveAndroidAdbTarget(process.env, root);
+  const androidDiscoveryOpts =
+    'refusal' in androidAdbProbe
+      ? { skipAndroidDiscovery: true }
+      : { androidEnv: applyAndroidAdbEnv(process.env, androidAdbProbe) };
+  let plan = planArgent(await resolveWorkspaceDevices(root, project, state, androidDiscoveryOpts), argv);
   if ('refusal' in plan) return refuse(plan.refusal, json);
 
-  const androidAdb = plan.device.platform === 'android' ? resolveAndroidAdbTarget(process.env, root) : null;
+  const androidAdb = plan.device.platform === 'android' ? androidAdbProbe : null;
   if (androidAdb && 'refusal' in androidAdb) return refuse(androidAdb.refusal, json);
 
   if (needsRevive(project, state, plan.device)) {
     const failed = await reviveWorkspaceDevice(root, plan.device, {
       commandName: 'stim argent',
       binaryName: 'argent',
-      env: process.env,
+      env: androidAdb ? applyAndroidAdbEnv(process.env, androidAdb) : process.env,
       note: (line) => console.error(line),
     });
     if (failed) return refuse(failed.refusal, json, failed.exitCode);
     project = getProject(root);
     state = readWorkspaceState(root);
-    plan = planArgent(await resolveWorkspaceDevices(root, project, state), argv);
+    plan = planArgent(await resolveWorkspaceDevices(root, project, state, androidDiscoveryOpts), argv);
     if ('refusal' in plan) return refuse(plan.refusal, json);
   }
 
@@ -376,17 +395,13 @@ async function runArgent(argv: string[]): Promise<void> {
   if ('refusal' in built) return refuse(built.refusal, json);
 
   const childEnv: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...(androidAdb ? applyAndroidAdbEnv(process.env, androidAdb) : process.env),
     ARGENT_UDID: built.deviceId,
   };
   if (androidAdb) {
     mkdirSync(androidAdb.homeDir, { recursive: true, mode: 0o700 });
     if (process.platform !== 'win32') chmodSync(androidAdb.homeDir, 0o700);
     childEnv.ARGENT_HOME_DIR = androidAdb.homeDir;
-    childEnv.ANDROID_ADB_SERVER_PORT = String(androidAdb.port);
-    if (childEnv.ANDROID_ADB_SERVER_ADDRESS?.trim()) {
-      childEnv.ANDROID_ADB_SERVER_ADDRESS = androidAdb.host;
-    }
   }
 
   const platform = plan.device.platform;

@@ -47,6 +47,7 @@ vi.mock('../devices/ios.ts', async (importOriginal) => ({
     },
   })),
 }));
+import { resolveOwnedAvdSerialAsync } from '../devices/android.ts';
 import { runIosOperation } from '../commands/ios.ts';
 
 let home: string;
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.stubEnv('ARGENT_HOME_DIR', join(home, 'argent-home'));
   vi.stubEnv('ARGENT_TOOLS_URL', '');
   vi.mocked(runOperation).mockClear();
+  vi.mocked(resolveOwnedAvdSerialAsync).mockClear();
   vi.spyOn(process, 'cwd').mockReturnValue(root);
   writeFileSync(
     join(home, 'config.json'),
@@ -171,8 +173,42 @@ test('refuses invalid Android ADB config before reviving an idle-stopped emulato
     remedy: expect.stringContaining('ANDROID_ADB_SERVER_ADDRESS'),
   });
   expect(process.exitCode).toBe(1);
+  expect(resolveOwnedAvdSerialAsync).not.toHaveBeenCalled();
   expect(runOperation).not.toHaveBeenCalled();
   expect(existsSync(join(home, 'ran'))).toBe(false);
+});
+
+test('passes the explicit canonical ADB endpoint to Android device discovery', async () => {
+  writeFileSync(
+    join(home, 'config.json'),
+    JSON.stringify({
+      version: 2,
+      projects: {
+        [root]: { metroPort: 8082, platforms: { android: { avdName: 'stim-app', owned: true } } },
+      },
+      repos: {},
+    }),
+  );
+  writeFileSync(join(workspaceStateDir(root), 'state.json'), JSON.stringify({}));
+  vi.stubEnv('ADB_SERVER_SOCKET', 'tcp:localhost:5039');
+  vi.stubEnv('ANDROID_ADB_SERVER_PORT', '');
+  vi.stubEnv('ANDROID_ADB_SERVER_ADDRESS', '');
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  await runCli(argentCommand, ['describe', '--platform', 'android', '--json'], { version: '0.0.0' });
+  expect(resolveOwnedAvdSerialAsync).toHaveBeenCalledWith(
+    'stim-app',
+    expect.objectContaining({
+      operation: expect.objectContaining({
+        env: expect.objectContaining({
+          ADB_SERVER_SOCKET: 'tcp:127.0.0.1:5039',
+          ANDROID_ADB_SERVER_ADDRESS: '127.0.0.1',
+          ANDROID_ADB_SERVER_PORT: '5039',
+        }),
+      }),
+    }),
+  );
 });
 
 test.skipIf(process.platform === 'win32')(
