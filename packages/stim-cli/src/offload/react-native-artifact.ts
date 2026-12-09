@@ -82,6 +82,17 @@ export function reactNativeArtifactReceipt(
   return { identity: { hash: identity.fingerprint, key: identity.cacheKey }, receipt };
 }
 
+// BSD tar and GNU tar octal-escape non-ASCII member names under the C/POSIX locale.
+const TAR_LIST_LOCALE = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
+
+export async function listArchiveMembers(archive: string): Promise<string> {
+  return getExecutor().runFileAsync('tar', ['-tf', archive], {
+    timeoutMs: 600_000,
+    untrimmed: true,
+    env: { LC_ALL: TAR_LIST_LOCALE },
+  });
+}
+
 export function archiveMembersContained(listing: string, name: string): boolean {
   const expected = name.normalize('NFC');
   const members = listing.split(/\r?\n/).filter(Boolean);
@@ -115,7 +126,7 @@ export async function reusedReactNativeArtifact(
   const archive = join(out, 'app.tgz');
   await rename(fetched.path, archive);
   const { name, size, sha256 } = fetched.artifact;
-  const listing = await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 });
+  const listing = await listArchiveMembers(archive);
   if (!archiveMembersContained(listing, name)) {
     await rm(out, { recursive: true, force: true });
     throw new Error('The retained archive contains paths outside its app.');

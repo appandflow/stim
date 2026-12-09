@@ -17,7 +17,12 @@ import { reactNativeArtifactQuery } from '@stim-cli/core';
 import type { BuildReactNativeArtifactQuery } from '@stim-cli/core/protocol';
 import { getExecutor } from '../exec.ts';
 import { BuildArtifactCache } from '../offload/build-artifact-cache.ts';
-import { reactNativeArtifactReceipt, reusedReactNativeArtifact } from '../offload/react-native-artifact.ts';
+import {
+  archiveMembersContained,
+  listArchiveMembers,
+  reactNativeArtifactReceipt,
+  reusedReactNativeArtifact,
+} from '../offload/react-native-artifact.ts';
 
 const PRE = 'a'.repeat(40);
 const POST = 'b'.repeat(40);
@@ -54,15 +59,20 @@ function query(fingerprint: string): BuildReactNativeArtifactQuery {
   return value;
 }
 
-async function retain(fingerprint: string, customize?: (app: string) => void, appName = 'App.app'): Promise<string> {
+async function retain(
+  fingerprint: string,
+  customize?: (app: string, staged: string) => void,
+  appName = 'App.app',
+  extraMembers: readonly string[] = [],
+): Promise<string> {
   const staged = join(directory, 'staged');
   rmSync(staged, { recursive: true, force: true });
   const app = join(staged, appName);
   mkdirSync(app, { recursive: true });
   writeFileSync(join(app, 'Info.plist'), `built under ${fingerprint}`);
-  customize?.(app);
+  customize?.(app, staged);
   const archive = join(directory, 'app.tgz');
-  expect(spawnSync('tar', ['-czf', archive, '-C', staged, appName]).status).toBe(0);
+  expect(spawnSync('tar', ['-czf', archive, '-C', staged, ...extraMembers, appName]).status).toBe(0);
   const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
   const receipt = reactNativeArtifactReceipt(query(fingerprint), toolchain);
   if (!receipt) throw new Error('invalid receipt');
@@ -124,6 +134,49 @@ test('accepts tar listings whose app name differs only in Unicode normalization'
   } finally {
     tarSpy.mockRestore();
   }
+});
+
+describe.skipIf(process.platform === 'win32')('real tar non-ASCII archive listing under LC_ALL=C', () => {
+  test.each(['NFC', 'NFD'] as const)('reuses a non-ASCII %s app archive with real tar under LC_ALL=C', async (form) => {
+    const appName = 'Caf\u00e9.app'.normalize(form);
+    const sha256 = await retain(POST, undefined, appName);
+    vi.stubEnv('LC_ALL', 'C');
+    vi.stubEnv('LANG', 'C');
+    try {
+      const reused = await reusedReactNativeArtifact(
+        { artifactCache: cacheDir, reuseArtifact: true, expectedFingerprint: PRE },
+        query(POST),
+        out,
+        new AbortController().signal,
+      );
+      const archive = join(out, 'app.tgz');
+      expect(reused).toEqual({ path: archive, name: appName, size: statSync(archive).size, sha256 });
+      expect(archiveMembersContained(await listArchiveMembers(archive), 'Caf\u00e9.app')).toBe(true);
+      expect(readFileSync(join(out, appName, 'Info.plist'), 'utf8')).toBe(`built under ${POST}`);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+test('rejects a real archive whose first member has a leading space beside the app', async () => {
+  await retain(
+    POST,
+    (_app, staged) => {
+      writeFileSync(join(staged, ' App.app'), 'outside');
+    },
+    'App.app',
+    [' App.app'],
+  );
+  await expect(
+    reusedReactNativeArtifact(
+      { artifactCache: cacheDir, reuseArtifact: true, expectedFingerprint: PRE },
+      query(POST),
+      out,
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow('paths outside its app');
+  expect(existsSync(out)).toBe(false);
 });
 
 describe.skipIf(process.platform === 'win32')('reused artifact symlink containment', () => {

@@ -63,7 +63,7 @@ import type { FingerprintInputs } from '../fingerprint/operation.ts';
 import { STIM_VERSION } from '../stim-version.ts';
 import { spawnEntry, stimBuild } from '../spawn-entry.ts';
 import { isReleaseConfiguration } from '../commands/ios/support.ts';
-import { archiveMembersContained, reactNativeBuildQuery } from './react-native-artifact.ts';
+import { archiveMembersContained, listArchiveMembers, reactNativeBuildQuery } from './react-native-artifact.ts';
 import { namedBuildMachine, OffloadRefusal, workerFailureReason } from '../build-placement.ts';
 import type { PlacementCandidate } from '../placement-log.ts';
 import { toolchainMismatches, toolchainNotes, cocoapodsDifference, type OffloadProblem } from './toolchain.ts';
@@ -1701,7 +1701,7 @@ async function fetchArtifact({
     const reason = `fetch: the artifact's sha256 ${digest.slice(0, 12)} does not match ${String(artifact.sha256).slice(0, 12)}`;
     return { failure: reason };
   }
-  const listing = await getExecutor().runFileAsync('tar', ['-tf', archive], { timeoutMs: 600_000 });
+  const listing = await listArchiveMembers(archive);
   if (!archiveMembersContained(listing, name)) return { failure: 'fetch: the archive contains paths outside its app' };
   await getExecutor().runFileAsync('tar', ['-xf', archive, '-C', stagingDir], { timeoutMs: 600_000 });
   checkCancelled();

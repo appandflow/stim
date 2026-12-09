@@ -514,7 +514,7 @@ describe.skipIf(process.platform === 'win32')('iOS framework link containment', 
     const dir = await destination('chained-rejected');
     await writeFile(join(dir, 'outside'), 'secret');
     await expect(loaded.provider.builds.resolve({ ...context, key: 'chained', destinationDir: dir })).rejects.toThrow(
-      'outside',
+      'The cache provider returned an artifact with a symbolic link outside its bundle.',
     );
   });
 });

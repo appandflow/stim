@@ -1886,11 +1886,16 @@ describe('exact peer artifacts', () => {
             },
             plist: readFileSync(join(outcome.artifactPath, 'Info.plist'), 'utf8'),
           }
-        : { stagingRemoved: !existsSync(stagingDir) };
+        : { stagingRemoved: !existsSync(stagingDir), reason: outcome.reason };
+      const failureReason = expect.stringContaining(
+        cachedFetch === 'escaping-link' || cachedFetch === 'chained-escaping-link'
+          ? 'an app link resolves outside its bundle'
+          : '',
+      );
       expect(observed).toEqual(
         cachedFetch === 'hit'
           ? { cacheHit: true, timings: { syncMs: 0, uploadedBytes: 0, workerMs: 0 }, plist: 'verified plist' }
-          : { stagingRemoved: true },
+          : { stagingRemoved: true, reason: failureReason },
       );
       expect(machine.methods).toEqual(['hello', 'job.start', 'build.offer', 'build.cached-artifact']);
       const lookup = machine.requests.find((entry) => entry.method === 'build.offer');
