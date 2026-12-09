@@ -826,10 +826,10 @@ describe('teardown', () => {
     },
   );
 
-  test('a deleted workspace whose stop directory cannot be made keeps its session record', async () => {
+  test('a deleted workspace whose stop directory cannot be made fails without running eas', async () => {
     const exec = mockExec();
     rmSync(root, { recursive: true });
-    vi.stubEnv('TMPDIR', join(tmpHome, 'missing'));
+    for (const key of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(key, join(tmpHome, 'missing'));
     try {
       const result = await teardownRemote(ctx(), { sessionId: 'drs_42' });
       expect(result.status).toBe('failed');
