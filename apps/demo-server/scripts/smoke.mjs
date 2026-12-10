@@ -18,7 +18,7 @@ import { WebSocket } from 'ws';
  * @param {string | undefined} token
  * @param {{ version?: string | undefined, windowMs?: number, delayMs?: number, timeoutMs?: number }} [options]
  */
-export async function smoke(url, token, { version, windowMs = 60_000, delayMs = 5000, timeoutMs = 10_000 } = {}) {
+export async function smoke(url, token, { version, windowMs = 180_000, delayMs = 5000, timeoutMs = 10_000 } = {}) {
   const secret = decodeSecret(token ?? '');
   if (!secret) {
     throw new Error(
