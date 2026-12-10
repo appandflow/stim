@@ -69,3 +69,50 @@ export function cargoWrapperConfigured(cwd: string, env: NodeJS.ProcessEnv): boo
   }
   return false;
 }
+
+function resolveCargoConfigEnv(cwd: string, env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const seen = new Set<string>();
+  const readEntry = (file: string, doc: ReturnType<typeof parseToml>): { value: string; force: boolean } | null => {
+    let real: string;
+    try {
+      real = realpathSync(file);
+    } catch {
+      return null;
+    }
+    if (seen.has(real)) return null;
+    seen.add(real);
+    const configuredEnv = doc.env;
+    if (isTomlTable(configuredEnv) && configuredEnv[key] !== undefined) {
+      const entry = configuredEnv[key];
+      if (typeof entry === 'string') return { value: entry, force: false };
+      if (isTomlTable(entry) && typeof entry.value === 'string') {
+        return { value: entry.value, force: entry.force === true };
+      }
+    }
+    const includes = Array.isArray(doc.include) ? doc.include : [doc.include];
+    for (const entry of includes) {
+      const path = isTomlTable(entry) ? entry.path : entry;
+      if (typeof path !== 'string') continue;
+      const included = resolve(dirname(file), path);
+      try {
+        const found = readEntry(included, parseToml(readFileSync(included, 'utf8')));
+        if (found) return found;
+      } catch {}
+    }
+    return null;
+  };
+  // Nearest directory config takes precedence over parent directories and CARGO_HOME.
+  const [cargoHome, ...projectConfigs] = [...cargoConfigs(cwd, env)];
+  const ordered = cargoHome ? [...projectConfigs, cargoHome] : [];
+  for (const { file, doc } of ordered) {
+    const found = readEntry(file, doc);
+    if (!found) continue;
+    if (found.force || env[key] === undefined) return found.value;
+    return env[key];
+  }
+  return env[key];
+}
+
+export function cargoConfigEnvValue(cwd: string, env: NodeJS.ProcessEnv, key: string): string | undefined {
+  return resolveCargoConfigEnv(cwd, env, key);
+}

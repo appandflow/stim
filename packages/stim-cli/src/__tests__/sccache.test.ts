@@ -88,6 +88,8 @@ test.each([
   { SCCACHE_BUCKET: 'bucket' },
   { SCCACHE_REDIS_ENDPOINT: 'redis://server' },
   { SCCACHE_REDIS: 'redis://server', SCCACHE_SERVER_PORT: '4567' },
+  { SCCACHE_COS_BUCKET: 'cos-bucket' },
+  { SCCACHE_MULTILEVEL_CHAIN: 'disk,s3' },
 ])('preserves explicit sccache storage and endpoint configuration (%j)', async (custom) => {
   const configured = await withSccache(cwd, { ...env, ...custom }, received);
   expect(configured).toEqual({ ...env, ...custom, RUSTC_WRAPPER: bin });
@@ -98,11 +100,25 @@ test('skips automatic wrapping when CARGO_INCREMENTAL is enabled without SCCACHE
   expect(await withSccache(cwd, incremental, received)).toEqual(incremental);
   expect(find).not.toHaveBeenCalled();
 
-  const allowed = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: '1' };
-  expect(await withSccache(cwd, allowed, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+  const truthyNonNumeric = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: 'true' };
+  expect(await withSccache(cwd, truthyNonNumeric, received)).toEqual(truthyNonNumeric);
+
+  const allowedOne = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: '1' };
+  expect(await withSccache(cwd, allowedOne, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+
+  const allowedCache = { ...env, CARGO_INCREMENTAL: '1', SCCACHE_ALLOW_INCREMENTAL: 'cache' };
+  expect(await withSccache(cwd, allowedCache, received)).toMatchObject({ RUSTC_WRAPPER: bin });
 
   const disabled = { ...env, CARGO_INCREMENTAL: '0' };
   expect(await withSccache(cwd, disabled, received)).toMatchObject({ RUSTC_WRAPPER: bin });
+
+  const projectDir = join(cwd, 'cargo-inc-config');
+  mkdirSync(join(projectDir, '.cargo'), { recursive: true });
+  writeFileSync(join(projectDir, '.cargo', 'config.toml'), '[env]\nCARGO_INCREMENTAL = "1"\n');
+  expect(await withSccache(projectDir, env, received)).toEqual(env);
+  expect(await withSccache(projectDir, { ...env, CARGO_INCREMENTAL: '0' }, received)).toMatchObject({
+    RUSTC_WRAPPER: bin,
+  });
 });
 
 test('a cold daemon starts without the runner group or pipes and prevents cleanup during the run', async () => {

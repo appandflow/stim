@@ -7,16 +7,22 @@ import type { Finding } from '../diagnostics/doctor.ts';
 import { cacheClaimRoot } from '../cache/cache-claim.ts';
 import { getExecutor, windowsSystemExecutable } from '../exec.ts';
 import { releaseClaim, tryAcquireClaim, type ClaimHandle } from '../ownership-claim.ts';
-import { cargoWrapperConfigured } from './cargo-config.ts';
+import { cargoConfigEnvValue, cargoWrapperConfigured } from './cargo-config.ts';
 import { declareSpawnsOn, stopDeclaringSpawnsOn } from './spawn-claims.ts';
 
 const SCCACHE_STORAGE_ENV =
-  /^SCCACHE_(?:DIR|CONF|CACHED_CONF|BUCKET|S3_|REDIS|MEMCACHED|GCS_|AZURE_|WEBDAV_|GHA_|OSS_|DIST_)/;
+  /^SCCACHE_(?:DIR|CONF|CACHED_CONF|BUCKET|S3_|REDIS|MEMCACHED|GCS_|AZURE_|WEBDAV_|GHA_|OSS_|COS_|MULTILEVEL_|DIST_)/;
 
 function envEnabled(value: string | undefined): boolean {
   if (value === undefined) return false;
   const normalized = value.trim().toLowerCase();
   return normalized !== '' && normalized !== '0' && normalized !== 'false';
+}
+
+function sccacheAllowsIncremental(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  const normalized = value.trim();
+  return normalized === '1' || normalized === 'cache';
 }
 
 function customStorageConfigured(env: NodeJS.ProcessEnv): boolean {
@@ -78,7 +84,8 @@ export async function withSccache<T>(
 ): Promise<T> {
   if (
     env.SCCACHE_NO_DAEMON === '1' ||
-    (envEnabled(env.CARGO_INCREMENTAL) && !envEnabled(env.SCCACHE_ALLOW_INCREMENTAL)) ||
+    (envEnabled(cargoConfigEnvValue(cwd, env, 'CARGO_INCREMENTAL')) &&
+      !sccacheAllowsIncremental(cargoConfigEnvValue(cwd, env, 'SCCACHE_ALLOW_INCREMENTAL'))) ||
     cargoWrapperConfigured(cwd, env)
   )
     return run(env);

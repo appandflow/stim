@@ -2514,8 +2514,8 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
   sets it. cargo test gets CARGO_BUILD_JOBS and RUST_TEST_THREADS (no arg
   changes); cargo nextest run gets CARGO_BUILD_JOBS and --test-threads. Explicit
   flags, env, build.jobs or nextest test-threads leave it unchanged, as do
-  unrecognized commands. Direct Cargo runs use sccache from the execution
-  host's PATH when installed and no Rust wrapper is configured.
+  unrecognized commands. Direct Cargo runs wrap rustc with sccache on PATH
+  unless wrapped, incremental, or daemon start fails.
 
   The command runs in its own process group, with no stdin, so a watch run has
   no prompt and holds its slot until stopped. SIGINT, SIGTERM and SIGHUP reach
