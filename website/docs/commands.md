@@ -586,8 +586,10 @@ harnesses) and `cargo nextest run` (via `CARGO_BUILD_JOBS` and
 `--test-threads`). It respects existing jobs and thread settings in the
 command, environment, Cargo config or `.config/nextest.toml`.
 
-When this machine is loaded, a run goes to a paired worker that approved test
-runs. `--remote` or the `test.remote` setting picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
+When this machine is loaded, or when a detected kind is unavailable locally
+(such as `rust` without `cargo` on `PATH`), an `auto` run first asks a paired
+worker that approved test runs before falling back locally. `--remote` or the
+`test.remote` setting picks the placement, as described in [remote machines](./remote-machines.md#test-approval).
 
 ### `ci`
 

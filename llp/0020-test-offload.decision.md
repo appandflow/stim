@@ -191,11 +191,13 @@ uses that host's environment, as it does for JS.
 `test.remote` setting below it, decides where a run goes; the default is
 `auto`. A refusal names whichever of the two chose the placement, and both
 refuse `eas` and `proxy`. With `auto` a run stays on this
-machine unless the machine is loaded: every `concurrency.maxTests` slot is
-taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`.
-An unloaded `auto` run makes no network call. A loaded run, and every
-`remote` run, asks the machines in `remote.machines` order whose credential
-pins the machine's server key, and the first that takes it runs it. A build
+machine unless the machine is loaded (every `concurrency.maxTests` slot is
+taken, or its 5-minute load per core is at or above `server.maxLoadPerCore`) or
+the detected kind is unavailable on this host (such as `rust` without `cargo` on
+`PATH`). An unloaded `auto` run whose kind is locally available makes no network
+call. A loaded or locally unavailable `auto` run, and every `remote` run, asks
+the machines in `remote.machines` order whose credential pins the machine's
+server key, and the first that takes it runs it. A build
 or device-host credential pins the key; a worker that approved only `test`
 refuses the build hello after the ticket handshake, so that check then sends
 a `test` hello with the key the handshake proved and, once it grants `test`

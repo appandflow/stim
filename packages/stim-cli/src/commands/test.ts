@@ -237,14 +237,25 @@ interface TestRun {
   extra: string[];
 }
 
+function effectiveEnv(context: StimContext): NodeJS.ProcessEnv {
+  const root = findServerWorkspace(context.cwd)?.root ?? null;
+  // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
+  const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
+  return { ...context.env, ...services };
+}
+
 function detectProjectKinds(context: StimContext) {
+  const env = effectiveEnv(context);
   return detectKinds(context.cwd, {
-    findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env: context.env }),
+    findExecutable: (file, dir) => getExecutor().findExecutable(file, { cwd: dir, env }),
   });
 }
 
 function localUnavailability(context: StimContext, run: TestRun): string | null {
-  if (run.kind === 'rust' && getExecutor().findExecutable('cargo', { cwd: run.dir, env: context.env }) === null) {
+  if (
+    run.kind === 'rust' &&
+    getExecutor().findExecutable('cargo', { cwd: run.dir, env: effectiveEnv(context) }) === null
+  ) {
     return 'cargo not on PATH';
   }
   return null;
@@ -307,6 +318,7 @@ function resolveRuns(
 
 /** `stim test --list`: the kinds the project has, with the command each runs, on stdout. */
 function listKinds(context: StimContext, json: boolean): number {
+  const env = effectiveEnv(context);
   const { run, skipped } = skipScriptKinds(detectProjectKinds(context));
   const kinds = run.map((each) => ({
     kind: each.kind,
@@ -316,8 +328,7 @@ function listKinds(context: StimContext, json: boolean): number {
     script: each.script,
     runner: each.runner,
     needs: ['test-slot'],
-    runnable:
-      each.kind !== 'rust' || getExecutor().findExecutable('cargo', { cwd: each.cwd, env: context.env }) !== null,
+    runnable: each.kind !== 'rust' || getExecutor().findExecutable('cargo', { cwd: each.cwd, env }) !== null,
     scriptRuns: [...scriptRunsKinds(each.script ?? '').keys()],
   }));
   if (json) {
@@ -498,9 +509,7 @@ async function runResolvedTest(
     const slots = testSlotLimit({ env }).max;
     const load1 = Math.round((loadavg()[0] ?? 0) * 10) / 10;
     const workers = testWorkerCount({ cores, slots, load1, fixed });
-    // @ref LLP 0027#commands-get-the-services-env -- service values win over the caller's environment
-    const services = root ? Object.assign({}, ...Object.values(serviceRecords(root)).map((record) => record.env)) : {};
-    const runnerEnv = { ...env, ...services, STIM_TEST_RUN: marker };
+    const runnerEnv = { ...effectiveEnv(context), STIM_TEST_RUN: marker };
     const plan = planTestRun({
       argv,
       workers,

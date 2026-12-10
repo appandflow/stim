@@ -2535,8 +2535,9 @@ ADMISSION: DERIVED CONCURRENCY LIMITS
 
   --remote <local|auto|remote|remote-only|machine>, or test.remote, places
   the run. auto, the default, sends it to a paired machine that approved test
-  runs (stim setup --test) only while every slot here is taken or load per
-  core is at or above server.maxLoadPerCore. The worker syncs the files git does not ignore
+  runs (stim setup --test) when every slot here is taken, load per core is at
+  or above server.maxLoadPerCore, or a detected kind is unavailable on this
+  host. The worker syncs the files git does not ignore
   (no build output or .env), installs dependencies, and relays output and exit
   status; a refusal before the command starts runs it here, except under
   remote-only or a machine name.
