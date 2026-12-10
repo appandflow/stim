@@ -30,7 +30,7 @@ import {
   stopManagedMetro,
 } from '../stimd/metro/children.ts';
 import { requestDevServerStop } from '../stimd/metro/stop-cause.ts';
-import { METRO_RUN_ACCEPT, readOutputTail } from '../stimd/metro/child-server.ts';
+import { METRO_RUN_ACCEPT, readOutputTail, truncateOutputLine } from '../stimd/metro/child-server.ts';
 import { spawnEntry } from '../spawn-entry.ts';
 
 const SERVER = `
@@ -430,6 +430,30 @@ run();
         message: 'fatal after rotation',
       });
       expect(statSync(join(workspaceLogsDir(root), 'metro.stderr.log')).size).toBe(0);
+    } finally {
+      await closeMetroChildren();
+    }
+  }, 30_000);
+
+  test('awaitReady truncates an over-1-MiB stderr exit line while keeping the raw log line whole', async () => {
+    const longError = `Error: ${'e'.repeat(1536 * 1024)}`;
+    writeFileSync(
+      join(root, 'huge-line-fail.cjs'),
+      `process.stderr.write('Error: ' + 'e'.repeat(${1536 * 1024}) + '\\n', () => process.exit(1));\n`,
+    );
+    writeFileSync(
+      join(root, '.stim.json'),
+      JSON.stringify({ metro: { command: ['node', 'huge-line-fail.cjs', '{port}'] } }),
+    );
+    upsertProject(root, { metroPort: 8304 });
+    openMetroChildren();
+    try {
+      expect(await ensureMetro({ root, port: 8304 }, () => {})).toEqual({
+        op: 'error',
+        code: 'metro-exited',
+        message: truncateOutputLine(longError),
+      });
+      expect(readOutputTail(join(workspaceLogsDir(root), 'metro.stderr.log'), 1)).toEqual([longError]);
     } finally {
       await closeMetroChildren();
     }
