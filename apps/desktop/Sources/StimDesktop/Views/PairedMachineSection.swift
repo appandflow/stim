@@ -30,7 +30,7 @@ struct PairedMachineSection: View {
               ForEach(capacity.meters, id: \.kind) { meter in
                 if capacity.load != nil || meter.kind != capacity.meters.first?.kind { Divider() }
                 row(
-                  icon: meter.kind.countsDevices ? "iphone" : "hammer", title: meter.label, detail: meter.reason,
+                  icon: meter.kind.icon, title: meter.label, detail: meter.reason,
                   value: meter.value)
               }
             }
